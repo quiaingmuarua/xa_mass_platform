@@ -96,7 +96,7 @@ async function read(stack: string[] = []) {
   if (stack.length) query.set("cursor", stack[stack.length - 1]);
   try {
     const value =
-      import.meta.env.DEV && props.preview && demo
+      __LLM_DEMO__ && props.preview && demo
         ? previewUsage(
             query,
             props.admin,

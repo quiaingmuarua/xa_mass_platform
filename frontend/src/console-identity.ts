@@ -258,7 +258,7 @@ function browserStorage() {
 function directorySource() {
   if (import.meta.env.VITE_RUNTIME_DATA_SOURCE !== "mock")
     return new ApiUserDirectorySource();
-  if (import.meta.env.DEV && import.meta.env.MODE === "llm-preview")
+  if (__LLM_DEMO__)
     return new MockUserDirectorySource(
       developmentUsers.map((u) => ({ ...u, projectIds: [...u.projectIds, "chat"] })),
       [

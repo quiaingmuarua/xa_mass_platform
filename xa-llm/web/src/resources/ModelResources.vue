@@ -1,13 +1,28 @@
 <script setup lang="ts">
+import { computed, ref, toRefs } from "vue";
+import {
+  ArrowDown,
+  ArrowRight,
+  Plus,
+  Search,
+  Filter,
+  Monitor
+} from "@element-plus/icons-vue";
 import { useJourney } from "../shared/journey";
-import { computed, toRefs, watch } from "vue";
-import { Box, ArrowRight, Monitor, Search } from "@element-plus/icons-vue";
-import { usageTypeLabel, type Observation } from "../shared/observations";
-import { states, type Management } from "../supply/managed";
+import {
+  usageTypeLabel,
+  type Observation,
+  type ProviderView
+} from "../shared/observations";
+import { states, type Management, type EditSupply } from "../supply/managed";
 import type { Directory } from "../supply/definitions";
-import { label } from "../supply/onboarding";
-import { coordinate } from "./inventory";
-import type { Inventory } from "./inventory";
+import {
+  channelName,
+  coordinate,
+  hostDeployment,
+  needsReview,
+  type Inventory
+} from "./inventory";
 import { resourceLink } from "../pages";
 
 const props = defineProps<{
@@ -15,715 +30,550 @@ const props = defineProps<{
   inventory: Inventory;
   managed?: Management;
   directory?: Directory;
+  configure: boolean;
+  canConnect: boolean;
 }>();
-function online(host: string, id: string) {
-  const m = props.managed;
-  return m && m.hostKey === host && Object.hasOwn(m.providers, id)
-    ? m.providers[id]
-    : undefined;
-}
-function managementLabel(host: string, id: string) {
-  const v = online(host, id);
-  return v
-    ? states[v.state] +
-        " · " +
-        v.maxParallel +
-        " / " +
-        v.installedWorkers +
-        " / " +
-        v.activeExecutions
-    : "—";
-}
-defineEmits<{ add: [channel: string] }>();
-const { table, status, host, channel, search, usage, source, folded } = toRefs(
+defineEmits<{
+  add: [channel: string];
+  configure: [host: string, channel: string];
+  manage: [EditSupply];
+}>();
+const { status, channel, search, usage, folded } = toRefs(
   useJourney().filters.providers
 );
-function service(host: string, id: string) {
-  const key = props.inventory.channels.get(coordinate(host, id))?.declaration
-    ?.definitionId;
-  return key ? label(props.directory?.apiProviders[key]?.displayName, id) : id;
+const activeFilters = computed(
+  () => [status.value, channel.value, usage.value].filter(Boolean).length
+);
+const filtering = ref(!!activeFilters.value);
+function reset() {
+  for (const filter of [search, channel, status, usage]) filter.value = "";
 }
-const supply = computed(() =>
-  props.data.sample || props.inventory.declarations.size > 0
-    ? {
-        providers: props.inventory.instances,
-        hosts: [...props.inventory.hosts.keys()].sort(),
-        unassigned: props.inventory.unassigned
-      }
-    : undefined
-);
-const declared = computed(
-  () => new Set(props.data.config?.models.map((m) => m.modelId))
-);
+const available = computed(() => !!props.data.sample || !!props.inventory.byHost.size);
+function builtIn(host: string) {
+  return hostDeployment(props.inventory, host, props.managed?.hostKey) === "built-in";
+}
 const channels = computed(() =>
   [
     ...new Set(
-      supply.value?.providers.flatMap((p) => (p.apiProvider ? [p.apiProvider] : []))
+      [...props.inventory.channels.values()]
+        .filter((c) => builtIn(c.host))
+        .map((c) => c.id)
     )
   ].sort()
 );
-const sources = computed(() =>
-  [...new Set(supply.value?.providers.map((p) => p.source))].sort()
-);
-const rows = computed(() => {
-  const query = search.value.trim().toLowerCase();
-  return (
-    supply.value?.providers.filter(
-      (p) =>
-        (!status.value || online(p.host, p.id)?.state === status.value) &&
-        (!host.value || host.value === p.host) &&
-        (!channel.value || channel.value === p.apiProvider) &&
-        (!usage.value || p.usageType === usage.value) &&
-        (!source.value || source.value === p.source) &&
-        (!query ||
-          [p.host, p.id, service(p.host, p.apiProvider ?? ""), ...p.models].some(
-            (value) => value.toLowerCase().includes(query)
-          ))
-    ) ?? []
-  );
-});
-const sections = computed(() => {
-  const map = new Map<
-    string,
-    {
-      host: string;
-      id: string;
-      name: string;
-      rows: typeof rows.value;
-      disabled: boolean;
-      canAdd: boolean;
-    }
-  >();
-  function group(h: string, id: string, disabled = false, unique = "") {
-    const key = JSON.stringify([h, id, disabled, unique]);
-    let g = map.get(key);
-    if (!g) {
-      g = {
-        host: h,
-        id,
-        name: id ? service(h, id) : "内联配置或渠道未知",
-        disabled,
-        rows: [],
-        canAdd:
-          !disabled &&
-          !!props.managed?.available &&
-          props.managed.hostKey === h &&
-          Object.hasOwn(props.managed.apiProviders, id)
-      };
-      map.set(key, g);
-    }
-    return g;
+const query = computed(() => search.value.trim().toLowerCase());
+function matches(...values: string[]) {
+  return !query.value || values.some((v) => v.toLowerCase().includes(query.value));
+}
+function account(p: ProviderView) {
+  const m = props.managed;
+  const live =
+    m?.available && m.hostKey === p.host && Object.hasOwn(m.providers, p.id)
+      ? m.providers[p.id]
+      : undefined;
+  const budget = props.inventory.declarations.get(p.key)?.maxParallel;
+  const warning = needsReview(props.inventory, p);
+  // Keep large model sets scannable and retain the search hit in the preview.
+  const models = [...p.models];
+  const visible = models.slice(0, 3);
+  if (query.value && models.length > 3 && !matches(...visible)) {
+    const hit = models.find((id) => matches(id));
+    if (hit) visible[2] = hit;
   }
-  for (const p of rows.value) {
-    const id = online(p.host, p.id)?.apiProvider ?? p.apiProvider ?? "";
-    group(
-      p.host,
-      id,
-      online(p.host, p.id)?.state === "disabled",
-      id ? "" : p.id
-    ).rows.push(p);
-  }
-  if (!status.value && !source.value && !usage.value && props.managed?.available) {
-    const h = props.managed.hostKey;
-    const occupied = new Set(
-      Object.values(props.managed.providers).map((p) => p.apiProvider)
+  return { p, live, budget, warning, visible };
+}
+// Group only by Host-local identity. A declaration may have no sampled Worker yet.
+const services = computed(() => {
+  const inv = props.inventory;
+  const result = new Map<string, ReturnType<typeof service>>();
+  const occupied = new Set<string>();
+  const populated = new Set<string>();
+  function service(h: string, id: string) {
+    const key = coordinate(h, id);
+    const declaration = inv.channels.get(key)?.declaration;
+    const name = channelName(inv, h, id, props.directory);
+    const local = props.managed?.hostKey === h;
+    const canAdd = !!(
+      local &&
+      props.managed?.available &&
+      id &&
+      Object.hasOwn(props.managed.apiProviders, id)
     );
-    for (const id of Object.keys(props.managed.apiProviders)) {
-      if (
-        !occupied.has(id) &&
-        (!host.value || host.value === h) &&
-        (!channel.value || channel.value === id) &&
-        [h, service(h, id)].some((s) =>
-          s.toLowerCase().includes(search.value.trim().toLowerCase())
-        )
-      )
-        group(h, id);
-    }
+    return {
+      key,
+      h,
+      id,
+      name: name || id,
+      local,
+      canAdd,
+      declaration,
+      rows: [] as ReturnType<typeof account>[]
+    };
   }
-  return [...map.entries()].sort(
-    ([, a], [, b]) =>
-      Number(a.disabled) - Number(b.disabled) || Number(b.canAdd) - Number(a.canAdd)
-  );
+  function include(h: string, id: string, row?: ReturnType<typeof account>) {
+    if (channel.value && channel.value !== id) return;
+    const key = coordinate(h, id);
+    const group = result.get(key) ?? service(h, id);
+    if (row) {
+      const { p, live } = row;
+      if (
+        (status.value && live?.state !== status.value) ||
+        (usage.value && p.usageType !== usage.value) ||
+        !matches(h, id, group.name, p.id, ...p.models)
+      )
+        return;
+      group.rows.push(row);
+    } else if (
+      status.value ||
+      usage.value ||
+      !matches(h, id, group.name, ...Object.keys(group.declaration?.modelMapping ?? {}))
+    )
+      return;
+    result.set(key, group);
+  }
+  for (const p of inv.instances) {
+    if (!builtIn(p.host)) continue;
+    const row = account(p);
+    const id = row.live?.apiProvider ?? p.apiProvider ?? "";
+    occupied.add(coordinate(p.host, id));
+    populated.add(p.host);
+    include(p.host, id, row);
+  }
+  for (const [key, c] of inv.channels) {
+    if (!builtIn(c.host)) continue;
+    populated.add(c.host);
+    if (!occupied.has(key)) include(c.host, c.id);
+  }
+  for (const h of inv.hosts.keys())
+    if (builtIn(h) && !populated.has(h) && h !== props.managed?.hostKey) include(h, "");
+  return [...result.values()].sort((a, b) => a.h.localeCompare(b.h));
 });
-const total = computed(() => rows.value.reduce((sum, p) => sum + p.channels, 0));
-const remote = computed(() => rows.value.filter((p) => p.source === "远程"));
-const connected = computed(() =>
-  remote.value.length && remote.value.every((p) => p.connected !== undefined)
-    ? remote.value.reduce((sum, p) => sum + (p.connected ?? 0), 0)
-    : undefined
-);
-watch(supply, (next) => {
-  if (!next || props.data.loading) return;
-  if (next && !next.hosts.includes(host.value)) host.value = "";
-  if (!channels.value.includes(channel.value)) channel.value = "";
-  if (!sources.value.some((s) => s === source.value)) source.value = "";
-});
+const count = computed(() => services.value.reduce((n, g) => n + g.rows.length, 0));
+function toggle(key: string) {
+  if (!folded.value.delete(key)) folded.value.add(key);
+}
 </script>
+
 <template>
-  <section class="llm-panel providers" aria-label="Provider 供给">
-    <header class="llm-section">
-      <div class="summary">
-        <div class="gateway-tabs">
-          <button :aria-pressed="!table" @click="table = false">按服务</button
-          ><button :aria-pressed="table" @click="table = true">表格</button>
+  <section class="providers" aria-label="Provider 供给">
+    <div class="controls">
+      <label class="gateway-search"
+        ><Search /><input
+          v-model="search"
+          type="search"
+          placeholder="搜索服务、账号或模型"
+          aria-label="筛选 Provider"
+          autocomplete="off"
+      /></label>
+      <button
+        class="llm-button"
+        :aria-expanded="filtering"
+        @click="filtering = !filtering"
+      >
+        <Filter />筛选 {{ activeFilters || "" }}
+      </button>
+      <button v-if="search || activeFilters" class="llm-text" @click="reset">
+        重置
+      </button>
+    </div>
+    <div v-if="filtering" class="controls filters">
+      <select v-if="managed" v-model="status" aria-label="筛选状态">
+        <option value="">全部状态</option>
+        <option v-for="(text, state) in states" :key="state" :value="state">
+          {{ text }}
+        </option>
+      </select>
+      <select v-model="channel" aria-label="筛选 API 渠道">
+        <option value="">全部渠道</option>
+        <option v-for="key in channels" :key="key" :value="key">{{ key }}</option>
+      </select>
+      <select v-model="usage" aria-label="筛选使用类型">
+        <option value="">全部类型</option>
+        <option
+          v-for="v in ['subscription', 'pay-as-you-go', 'self-hosted']"
+          :key="v"
+          :value="v"
+        >
+          {{ usageTypeLabel(v) }}
+        </option>
+      </select>
+    </div>
+    <section class="host-section" aria-label="内置供给">
+      <div class="host-heading">
+        <h3>内置 Host</h3>
+        <slot name="builtin" />
+      </div>
+      <div v-if="services.length" class="llm-panel services">
+        <div class="columns">
+          <strong>{{ count }} 个账号</strong>
+          <span>供给模型</span><span>共享并发</span><span>账号状态</span><span></span>
         </div>
-        <span class="llm-badge">{{ supply ? rows.length : "—" }}</span>
-        <span v-if="supply && rows.length" class="llm-muted">
-          <b>{{ total }}</b> 个通道样本
-          <span v-if="connected !== undefined"> · 远程已连接 {{ connected }}</span>
-        </span>
-      </div>
-      <div class="filters">
-        <select v-if="managed" v-model="status" aria-label="筛选状态">
-          <option value="">全部状态</option>
-          <option v-for="(text, state) in states" :key="state" :value="state">
-            {{ text }}
-          </option>
-        </select>
-        <select v-model="channel" aria-label="筛选 API 渠道">
-          <option value="">全部渠道</option>
-          <option v-for="key in channels" :key="key" :value="key">{{ key }}</option>
-        </select>
-        <select v-model="usage" aria-label="筛选使用类型">
-          <option value="">全部类型</option>
-          <option
-            v-for="v in ['subscription', 'pay-as-you-go', 'self-hosted']"
-            :key="v"
-            :value="v"
-          >
-            {{ usageTypeLabel(v) }}
-          </option>
-        </select>
-        <select v-model="source" aria-label="筛选执行来源">
-          <option value="">全部来源</option>
-          <option v-for="key in sources" :key="key" :value="key">{{ key }}</option>
-        </select>
-        <label class="gateway-search"
-          ><Search /><input
-            v-model="search"
-            type="search"
-            aria-label="筛选 Provider"
-            placeholder="搜索实例、渠道或模型"
-            autocomplete="off"
-        /></label>
-      </div>
-    </header>
-    <div
-      v-if="supply?.hosts.length"
-      role="group"
-      aria-label="筛选 Host"
-      class="host-tabs gateway-tabs"
-    >
-      <button :aria-pressed="!host" @click="host = ''">全部 Host</button>
-      <button
-        v-for="key in supply.hosts"
-        :key="key"
-        :aria-pressed="host === key"
-        @click="host = key"
-      >
-        <Monitor />{{ key }}
-      </button>
-    </div>
-    <div v-if="!table && sections.length" class="services">
-      <button
-        v-if="sections.some(([, g]) => g.disabled)"
-        type="button"
-        class="llm-text"
-        :aria-expanded="!folded"
-        @click="folded = !folded"
-      >
-        {{ folded ? "展开" : "收起" }}已停用账号 ·
-        {{
-          sections
-            .filter(([, g]) => g.disabled)
-            .reduce((n, [, g]) => n + g.rows.length, 0)
-        }}
-      </button>
-      <article
-        v-for="[key, g] in sections"
-        v-show="!folded || !g.disabled || status === 'disabled'"
-        :key="key"
-        :class="{ inactive: g.disabled }"
-      >
-        <header>
-          <span class="service-icon" :data-tone="g.name.charCodeAt(0) % 3">{{
-            g.name.slice(0, 1).toUpperCase()
-          }}</span>
-          <div>
-            <strong>{{ g.name }}</strong
-            ><small
-              >{{ g.host }} · {{ g.rows.length }} 份账号
-              {{ g.disabled ? " · 已停用" : "" }}</small
+        <section v-for="g in services" :key="g.key" :aria-label="g.h + ' / ' + g.id">
+          <header>
+            <button
+              class="fold"
+              :aria-expanded="!folded.has(g.key)"
+              @click="toggle(g.key)"
             >
-          </div>
-          <router-link
-            v-if="g.id"
-            class="llm-text"
-            :to="resourceLink('channels', g.host, g.id)"
-            >查看渠道</router-link
-          >
-          <button v-if="g.canAdd" class="llm-button" @click="$emit('add', g.id)">
-            ＋ 添加账号
-          </button>
-        </header>
-        <router-link
-          v-for="p in g.rows"
-          :key="p.key"
-          class="account"
-          :to="resourceLink('instances', p.host, p.id)"
-        >
-          <div>
-            <strong>{{ p.id }}</strong
-            ><small
-              >{{ online(p.host, p.id) ? "内置" : p.source }} ·
-              {{ usageTypeLabel(p.usageType) }}</small
-            >
-          </div>
-          <div>
-            <span>{{
-              inventory.declarations.has(p.key)
-                ? inventory.declarations.get(p.key)?.maxParallel + " 共享并发"
-                : "预算未知"
-            }}</span
-            ><small
-              >{{ p.channels }} 个样本{{
-                p.source === "远程" && p.connected !== undefined
-                  ? " · 已连接 " + p.connected
-                  : p.source === "内置"
-                    ? " · 网络不适用"
-                    : ""
-              }}</small
-            >
-          </div>
-          <div>
-            <span>{{ p.models.size }} 个模型</span
-            ><small
-              >{{ [...p.models].slice(0, 2).join(" · ")
-              }}{{ p.models.size > 2 ? " …" : "" }}</small
-            >
-            <small v-if="p.inconsistent" class="llm-warning">模型声明不一致</small>
-            <small v-if="p.conflict" class="llm-warning">通道编号冲突</small>
-            <small v-if="p.routeConflict" class="llm-warning"
-              >渠道或使用类型不一致</small
-            >
-          </div>
-          <span
-            class="llm-badge"
-            :class="{
-              primary: online(p.host, p.id)?.state === 'enabled',
-              warning:
-                p.conflict ||
-                p.inconsistent ||
-                p.routeConflict ||
-                online(p.host, p.id)?.state === 'failed'
-            }"
-            >{{
-              p.conflict ||
-              p.inconsistent ||
-              p.routeConflict ||
-              p.workers.some((w) => inventory.differences.has(w.workerId))
-                ? "核对差异"
-                : online(p.host, p.id)
-                  ? states[online(p.host, p.id)!.state]
-                  : p.channels
-                    ? "已观测"
-                    : "仅有声明"
-            }}</span
-          ><ArrowRight />
-        </router-link>
-      </article>
-    </div>
-    <div v-else-if="!rows.length" class="llm-empty">
-      {{
-        !supply
-          ? data.loading
-            ? "正在读取资源…"
-            : "通道样本暂时不可用"
-          : !supply.providers.length
-            ? "本次未观测到可归属的 Provider"
-            : "没有匹配的 Provider"
-      }}
-      <button v-if="search" class="llm-text" @click="search = ''">清除搜索</button>
-    </div>
-    <table v-else class="resource-table provider-table">
-      <thead>
-        <tr>
-          <th>Provider 实例 / Host</th>
-          <th>API 渠道</th>
-          <th>支持模型</th>
-          <th v-if="managed">状态 · 预算 / 路由 / 在途</th>
-          <th>采样通道</th>
-          <th>已连接</th>
-          <th>恢复中</th>
-          <th>已暂停</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="p in rows"
-          :key="p.key"
-          class="clickable"
-          @click="$router.push(resourceLink('instances', p.host, p.id))"
-        >
-          <td>
-            <strong class="provider-name"><Box />{{ p.id }}</strong>
-            <span
-              class="llm-badge delivery"
-              :class="{
-                primary: p.source === '内置',
-                warning: p.source === '来源冲突'
-              }"
-              >{{ p.source }}</span
-            >
-            <span class="host-key">{{ p.host }}</span>
-            <small v-if="!p.channels">仅有声明 · 未观测</small>
-            <small v-if="managed && !online(p.host, p.id)">外部管理或历史身份</small>
-            <small
-              v-else-if="p.workers.some((w) => inventory.differences.has(w.workerId))"
-              class="llm-badge warning"
-              >与声明不同</small
-            >
-            <small v-if="p.conflict" class="llm-badge warning">通道编号冲突</small>
-          </td>
-          <td class="route">
-            <small v-if="p.routeConflict" class="llm-badge warning"
-              >渠道或使用类型不一致</small
-            >
-            <template v-else>
-              <span class="channel-name">{{ p.apiProvider ?? "—" }}</span>
-              <span class="usage-type">{{ usageTypeLabel(p.usageType) }}</span>
-            </template>
-          </td>
-          <td class="models">
-            <span
-              v-for="model in p.models"
-              :key="model"
-              class="llm-badge"
-              :class="{ primary: declared.has(model) }"
-              >{{ model
-              }}<template v-if="data.config && !declared.has(model)">
-                · 未上架</template
-              ></span
-            >
-            <small v-if="!p.models.size" class="llm-badge warning">模型声明无效</small>
-            <small v-if="p.inconsistent" class="llm-badge warning"
-              >模型声明不一致</small
-            >
-          </td>
-          <td v-if="managed" data-label="状态 · 预算 / 路由 / 在途">
-            {{ managementLabel(p.host, p.id) }}
-          </td>
-          <td class="stat" data-label="登记">{{ p.channels }}</td>
-          <td class="capacity" data-label="连接">
-            <div class="ratio">
-              <span v-if="p.source === '内置'">不适用</span>
-              <strong v-else>{{ p.connected ?? "未知" }}</strong>
-              <span
-                v-if="p.connected !== undefined"
-                class="bar"
-                :class="{ partial: p.connected < p.channels }"
-                ><i :style="{ width: (p.connected / p.channels) * 100 + '%' }"
-              /></span>
-            </div>
-          </td>
-          <td class="stat" data-label="恢复中">{{ p.recovering ?? "—" }}</td>
-          <td class="stat" data-label="已暂停">{{ p.paused ?? "—" }}</td>
-          <td class="actions">
+              <ArrowDown /><b>{{
+                g.name || (g.rows.length ? "内联配置或渠道未知" : "尚未配置渠道")
+              }}</b>
+              <small v-if="g.name !== g.id">{{ g.id }}</small>
+            </button>
             <router-link
-              :to="resourceLink('instances', p.host, p.id)"
-              :aria-label="'查看 ' + p.host + ' / ' + p.id"
-              @click.stop
-              >详情 <ArrowRight
-            /></router-link>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <footer v-if="data.sample && supply" class="llm-foot">
-      <span
-        >样本 {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
-        登记数含历史身份，实际容量取决于当前部署和调度状态</span
+              v-if="!g.local"
+              class="host-key"
+              :title="'查看 Host ' + g.h"
+              :to="resourceLink('hosts', g.h)"
+              ><Monitor />{{ g.h }}</router-link
+            >
+            <small class="service-count">{{ g.rows.length }} 个账号</small>
+            <router-link v-if="g.id" :to="resourceLink('channels', g.h, g.id)"
+              >渠道详情</router-link
+            >
+            <button
+              v-if="g.canAdd"
+              :disabled="!canConnect"
+              class="llm-text add"
+              :aria-label="'为 ' + g.h + ' / ' + g.id + ' 添加账号'"
+              @click="$emit('add', g.id)"
+            >
+              <Plus />添加账号
+            </button>
+            <button
+              v-else-if="configure && g.declaration && !g.local"
+              class="llm-text add"
+              @click="$emit('configure', g.h, g.id)"
+            >
+              生成新增片段
+            </button>
+          </header>
+          <template v-if="!folded.has(g.key)">
+            <div v-if="!g.rows.length" class="empty-service">
+              暂无账号。{{
+                g.declaration
+                  ? "已配置映射，尚无实例提供这些模型。"
+                  : "可从 Host 详情查看部署方式。"
+              }}
+            </div>
+            <div
+              v-for="{ p, live, budget, warning, visible } in g.rows"
+              :key="p.key"
+              class="account"
+            >
+              <router-link
+                class="account-link"
+                :to="resourceLink('instances', p.host, p.id)"
+              >
+                <span class="route"
+                  ><strong>{{ p.id }}</strong>
+                  <small> {{ usageTypeLabel(p.usageType) }}</small>
+                  <small v-if="p.conflict" class="difference">通道编号冲突</small>
+                  <small v-if="p.routeConflict" class="difference"
+                    >渠道或使用类型不一致</small
+                  >
+                </span>
+                <span class="models">
+                  <span v-for="model in visible" :key="model"
+                    >{{ model
+                    }}<template
+                      v-if="data.config && !inventory.models.get(model)?.catalog"
+                    >
+                      · 未上架</template
+                    ></span
+                  >
+                  <small v-if="p.models.size > visible.length"
+                    >另 {{ p.models.size - visible.length }} 个模型</small
+                  >
+                  <small v-if="!p.models.size" class="difference">模型声明无效</small>
+                  <small v-if="p.inconsistent" class="difference">模型声明不一致</small>
+                </span>
+                <span
+                  >{{ budget === undefined ? "未知" : budget + " 并发"
+                  }}<small v-if="live?.activeExecutions"
+                    >{{ live.activeExecutions }} 个请求执行中</small
+                  ></span
+                >
+                <span
+                  class="llm-badge"
+                  :class="{
+                    primary: live?.state === 'enabled' && !warning,
+                    warning: warning || live?.state === 'failed'
+                  }"
+                >
+                  {{
+                    warning
+                      ? "核对差异"
+                      : live?.verifying
+                        ? "验证中"
+                        : live
+                          ? states[live.state]
+                          : p.channels
+                            ? "已观测"
+                            : "仅有声明"
+                  }}
+                </span>
+              </router-link>
+              <button
+                v-if="
+                  live &&
+                  !live.verifying &&
+                  ['enabled', 'disabled'].includes(live.state)
+                "
+                class="llm-text"
+                :aria-label="'编辑账号 ' + p.id"
+                @click="$emit('manage', { action: 'configure', id: p.id })"
+              >
+                编辑
+              </button>
+              <router-link
+                v-else
+                :to="resourceLink('instances', p.host, p.id)"
+                :aria-label="'查看 ' + p.host + ' / ' + p.id"
+                ><ArrowRight
+              /></router-link>
+            </div>
+          </template>
+        </section>
+      </div>
+    </section>
+    <p
+      v-if="
+        !services.length &&
+        (!managed || search || activeFilters || Object.keys(managed.providers).length)
+      "
+      class="llm-panel llm-empty"
+    >
+      {{
+        data.loading
+          ? "正在读取内置供给…"
+          : search || activeFilters
+            ? "没有匹配的服务或账号"
+            : !available
+              ? "当前无法读取内置供给"
+              : "未观测到内置供给。"
+      }}
+      <router-link
+        v-if="!data.loading && !activeFilters && !search"
+        :to="resourceLink('hosts')"
+        >查看远程 Host</router-link
       >
-      <span
-        v-if="data.sample.sampledCount >= data.sample.sampleLimit"
-        class="llm-badge warning"
-        >已达采样上限，仅显示部分通道</span
-      >
-      <span v-if="data.sample.unreadableCount"
-        >{{ data.sample.unreadableCount }} 条记录不可读</span
-      >
-      <span v-if="supply.unassigned"
-        >{{ supply.unassigned }} 个通道缺少 Host 或 Provider 声明</span
-      >
-      <span v-if="connected === 0 && rows.length">本次未观测到已连接的远程通道</span>
-    </footer>
+    </p>
   </section>
 </template>
 <style scoped>
-.summary,
-.host-tabs,
-.host-tabs button,
-.provider-name,
-.ratio {
+.host-section {
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+}
+.host-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
 }
-.summary .llm-muted {
-  margin-left: 10px;
-  padding-left: 16px;
-  border-left: 1px solid var(--rv-border-strong);
+.host-heading h3 {
+  font-size: 16px;
+  margin: 0;
 }
-.summary b {
-  color: var(--rv-text);
-}
-.filters {
+.providers {
+  display: grid;
+  gap: 12px;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.controls,
+.services header,
+.fold,
+.add {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
-.filters select {
-  color: var(--rv-text);
-  background: var(--rv-surface);
-  font: inherit;
-  font-size: 13px;
-  border: 1px solid var(--rv-border-strong);
-  border-radius: 7px;
-  height: 34px;
-  padding-inline: 9px;
-  max-width: min(155px, 42vw);
+.controls .gateway-search {
+  flex: 1 1 250px;
+}
+.controls select {
+  max-width: min(100%, 220px);
+  height: 36px;
   text-overflow: ellipsis;
 }
-.filters .gateway-search {
-  min-width: 0;
-  flex: 1 1 185px;
+.controls .llm-button {
+  height: 36px;
 }
-.providers .llm-section {
-  flex-wrap: wrap;
-  gap: 10px;
-  border: 0;
-  padding: 14px 18px 6px;
-  min-height: auto;
+.controls .llm-button[aria-expanded="true"] {
+  color: var(--rv-primary);
+  border-color: currentColor;
 }
 .providers svg {
-  width: 15px;
   height: 15px;
-  flex: none;
+  width: 15px;
+  vertical-align: middle;
 }
-.providers .host-tabs {
-  padding-inline: 18px;
-  gap: 22px;
+.services {
+  --grid: minmax(0, 1.3fr) minmax(0, 2.3fr) minmax(96px, 0.85fr) 92px;
+  --gutter: 16px;
 }
-.provider-table th:nth-child(1) {
-  width: 22%;
+.columns,
+.account,
+.account-link {
+  display: grid;
+  align-items: center;
+  gap: 12px;
 }
-.provider-table th:nth-child(2) {
-  width: 14%;
+.columns,
+.account {
+  padding: 0 var(--gutter);
+  border-top: 1px solid var(--rv-border);
 }
-.provider-table th:nth-child(3) {
-  width: 20%;
-}
-.delivery {
-  margin-top: 5px;
-}
-.provider-name svg {
-  color: var(--rv-primary);
-  width: 18px;
-  height: 18px;
-}
-.usage-type {
-  display: block;
-  margin-top: 5px;
+.columns {
+  border-top: none;
+  grid-template-columns: var(--grid) 36px;
+  min-height: 36px;
   color: var(--rv-text-secondary);
   font-size: 12px;
 }
-.host-key {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--rv-text-secondary);
-}
-.models .llm-badge {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  margin: 2px 4px 2px 0;
-  user-select: all;
-}
-.ratio {
-  gap: 5px;
-  white-space: nowrap;
-  color: var(--rv-text-secondary);
-}
-.ratio strong {
+.columns strong {
+  font-size: 13px;
   color: var(--rv-text);
 }
-.bar {
-  margin-left: 5px;
-  background: var(--rv-border);
-  height: 6px;
-  border-radius: 6px;
-  width: 54px;
-  overflow: hidden;
-}
-.bar i {
-  display: block;
-  background: var(--rv-success);
-  height: 100%;
-}
-.bar.partial i {
-  background: var(--rv-warning);
-}
-.stat,
-.provider-table th:nth-child(4),
-.provider-table th:nth-child(6),
-.provider-table th:nth-child(7) {
-  text-align: center;
-}
-.providers .llm-foot {
-  padding: 10px 18px;
-  font-size: 12px;
-}
-@media (max-width: 1050px) {
-  .bar {
-    display: none;
-  }
-}
-@media (max-width: 920px) {
-  .provider-table tr {
-    grid-template-columns: 0.9fr 1.4fr 1fr 1fr;
-  }
-  .provider-table .route {
-    grid-column: 1/-1;
-    grid-row: 2;
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
-  }
-  .provider-table .route::before {
-    content: "API 渠道";
-    color: var(--rv-text-secondary);
-    font-size: 12px;
-    flex: none;
-  }
-  .provider-table .usage-type {
-    flex: none;
-    margin: 0;
-  }
-  .provider-table td:first-child {
-    grid-column: 1/3;
-  }
-  .provider-table .models {
-    grid-column: 1/-1;
-  }
-  .provider-table .actions {
-    grid-column: 3/-1;
-    grid-row: 1;
-    align-self: start;
-  }
-  .provider-table td[data-label] {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-  }
-  .provider-table td[data-label]::before {
-    content: attr(data-label);
-    color: var(--rv-text-secondary);
-    font-size: 12px;
-  }
-}
-@media (max-width: 580px) {
-  .filters {
-    width: 100%;
-  }
-  .filters select {
-    flex: 1;
-    max-width: calc(50% - 4px);
-  }
-  .filters .gateway-search {
-    flex-basis: 100%;
-  }
-  .host-tabs {
-    gap: 14px;
-  }
-  .summary {
-    flex-wrap: wrap;
-  }
-  .summary .llm-muted {
-    flex-basis: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-}
-</style>
-<style scoped>
-.services {
-  display: grid;
-  gap: 16px;
-  margin-top: 14px;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.services article {
-  border: 1px solid var(--rv-border);
-  border-radius: 14px;
-  overflow: hidden;
-}
-.services header,
-.account {
-  padding: 14px 18px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+.services header {
   background: var(--rv-bg);
-}
-.services header > div {
-  flex: 1;
-  min-width: 120px;
-}
-.services strong {
-  font-weight: 600;
-}
-.services small {
-  display: block;
-  color: var(--rv-text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-  margin-top: 4px;
-}
-.services .account {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr 1.6fr auto 16px;
-  background: var(--rv-surface);
-  color: inherit;
+  padding: 7px var(--gutter);
+  gap: 8px 16px;
+  min-height: 43px;
   border-top: 1px solid var(--rv-border);
+}
+.fold {
+  min-width: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  border: none;
+  padding: 3px 0;
+  background: none;
+  color: inherit;
+  gap: 6px;
+}
+.fold b {
+  font-size: 14px;
+}
+.fold svg {
+  flex: none;
+}
+.fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.providers .add {
+  gap: 4px;
+}
+.services .host-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--rv-text);
+  padding: 2px 7px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 5px;
+}
+.services .host-key svg {
+  flex: none;
+  color: var(--rv-text-secondary);
+  width: 13px;
+}
+.service-count {
+  margin-right: auto;
+}
+.account {
+  grid-template-columns: minmax(0, 1fr) 36px;
+}
+.services .account-link {
+  grid-template-columns: var(--grid);
+  min-height: 50px;
+  line-height: 1.45;
+  padding-block: 6px;
+  color: inherit;
+  font-weight: 400;
   text-decoration: none;
 }
 .services .account:hover {
   background: var(--rv-primary-soft);
 }
-.account svg {
-  width: 14px;
+.services .account-link:focus-visible {
+  outline-offset: -1px;
 }
-.inactive header {
+.account strong {
+  font-weight: 600;
+}
+.account small,
+.models > span {
+  display: block;
+  font-size: 12px;
+}
+.account .difference {
+  color: var(--rv-warning);
+}
+.models > span {
+  font-family: ui-monospace, monospace;
+}
+.account .llm-badge {
+  justify-self: start;
+}
+.empty-service {
+  padding: 14px var(--gutter);
   color: var(--rv-text-secondary);
 }
-@media (max-width: 840px) {
-  .services .account {
-    grid-template-columns: 1fr 1fr;
-    padding: 14px;
+@media (max-width: 1080px) {
+  .services {
+    --gutter: 12px;
   }
-  .account svg {
+  .columns,
+  .account,
+  .account-link {
+    gap: 6px;
+  }
+}
+@media (max-width: 780px) {
+  .columns {
     display: none;
   }
+  .services .account-link {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding-block: 10px;
+  }
+  .route {
+    grid-column: 1;
+  }
+  .models {
+    grid-column: 1/-1;
+  }
   .account .llm-badge {
-    justify-self: start;
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .service-count {
+    margin-right: 0;
+  }
+  .controls .gateway-search {
+    flex-basis: 100%;
+  }
+  .controls select {
+    max-width: 55%;
+    flex: 1 1 130px;
+  }
+  .filters select {
+    max-width: 100%;
   }
   .services header {
-    padding: 12px;
+    gap: 7px 12px;
   }
 }
 </style>

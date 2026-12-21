@@ -13,6 +13,18 @@
       "destination": "/docs/index.html"
     },
     {
+      "source": "/llm",
+      "destination": "/llm/index.html"
+    },
+    {
+      "source": "/llm/:path*",
+      "destination": "/llm/index.html"
+    },
+    {
+      "source": "/chat",
+      "destination": "/llm/index.html"
+    },
+    {
       "source": "/((?!docs(?:/|$)).*)",
       "destination": "/index.html"
     }

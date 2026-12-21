@@ -7,6 +7,7 @@ import {
   type Model
 } from "../shared/observations";
 import type { Declaration, Summary } from "../supply/summary";
+import type { Directory } from "../supply/definitions";
 
 export interface Group {
   id: string;
@@ -107,9 +108,6 @@ export function inventory(
           workers: [],
           source: "未知",
           channels: 0,
-          connected: undefined,
-          paused: undefined,
-          recovering: undefined,
           routeConflict: false,
           inconsistent: false,
           conflict: false
@@ -188,4 +186,35 @@ export function inventory(
 export type Inventory = ReturnType<typeof inventory>;
 export function sourceLabel(g: Group) {
   return g.sources.size > 1 ? "来源冲突" : ([...g.sources][0] ?? "未观测");
+}
+
+// A deployment describes the whole Host. It never authorizes changes.
+export function hostDeployment(inv: Inventory, key: string, managedHost?: string) {
+  if (key === managedHost) return "built-in";
+  const declared = inv.byHost.get(key);
+  if (declared) return declared.deployment;
+  const host = inv.hosts.get(key);
+  if (!host) return undefined;
+  const source = sourceLabel(host);
+  return source === "远程" ? "remote" : source === "内置" ? "built-in" : "unknown";
+}
+
+export function needsReview(inv: Inventory, p: ProviderView) {
+  return (
+    p.conflict ||
+    p.inconsistent ||
+    p.routeConflict ||
+    p.source === "来源冲突" ||
+    p.workers.some((w) => inv.differences.has(w.workerId))
+  );
+}
+
+export function channelName(
+  inv: Inventory,
+  host: string,
+  id: string,
+  directory?: Directory
+) {
+  const ref = inv.channels.get(coordinate(host, id))?.declaration?.definitionId;
+  return (ref && directory?.apiProviders[ref]?.displayName) || id;
 }

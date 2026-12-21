@@ -7,6 +7,7 @@ import { consoleMockKey } from "@/console-mock";
 import { Connection, Menu, Moon, Sunny, View } from "@element-plus/icons-vue";
 import ConsoleNavigation from "./ConsoleNavigation.vue";
 import AppSwitch from "./AppSwitch.vue";
+import BuildInfo from "./BuildInfo.vue";
 import ConfigErrorView from "@/views/ConfigErrorView.vue";
 import type { RuntimeViewerConfigError } from "@/runtime-viewer/types";
 
@@ -49,9 +50,7 @@ const mobileNavigation = ref(false);
 const taskSession = inject(taskSessionKey, undefined);
 function loadPlatform() {
   const probeAll = () => {
-    showLlm.value =
-      canUseConsole(identity, "chat.use") &&
-      (!demo || import.meta.env.MODE === "llm-preview");
+    showLlm.value = canUseConsole(identity, "chat.use") && (!demo || __LLM_DEMO__);
     if (canUseConsole(identity, "messages.use")) void messages.load();
     if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
   };
@@ -162,8 +161,10 @@ onMounted(() => theme.apply());
           <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
         </el-breadcrumb>
         <div class="runtime-topbar__actions">
-          <span class="console-current-user" data-testid="current-user"
-            >{{ identity.displayName }} · {{ identity.userId }}</span
+          <BuildInfo
+            ><span class="console-current-user" data-testid="current-user"
+              >{{ identity.displayName }} · {{ identity.userId }}</span
+            ></BuildInfo
           >
           <span class="source-badge">{{ roles[identity.role].label }}</span>
           <el-button @click="consoleIdentity.logout()">退出</el-button>

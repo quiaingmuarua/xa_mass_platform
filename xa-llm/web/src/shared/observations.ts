@@ -192,7 +192,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
         if (!sample || signal.aborted) return;
         publish({ sample });
         const rows = sample.workers;
-        if (!rows.length || view === "models") return;
+        if (!rows.length || view !== "scheduling") return;
         const remote = rows.filter((row) => deliverySource(row) === "远程");
         await Promise.all([
           remote.length &&
@@ -306,9 +306,6 @@ export interface ProviderView {
   workers: WorkerView[];
   channels: number;
   source: ReturnType<typeof deliverySource> | "来源冲突";
-  connected: number | undefined;
-  paused: number | undefined;
-  recovering: number | undefined;
   inconsistent: boolean;
   conflict: boolean;
 }
@@ -363,9 +360,6 @@ export function providerSupply(data: Observation) {
         source,
         workers: [],
         channels: 0,
-        connected: 0,
-        paused: 0,
-        recovering: 0,
         inconsistent: false,
         conflict: false
       };
@@ -393,15 +387,6 @@ export function providerSupply(data: Observation) {
     for (const model of models) row.models.add(model);
     row.workers.push(worker);
     row.channels++;
-    const network = data.network?.get(workerId)?.state;
-    const scheduling = data.scheduling?.get(workerId)?.state;
-    if (row.source !== "远程" || !network || network === "unknown")
-      row.connected = undefined;
-    else if (row.connected !== undefined && network === "connected") row.connected++;
-    if (!scheduling) row.recovering = row.paused = undefined;
-    else if (row.recovering !== undefined && scheduling === "recovery")
-      row.recovering++;
-    else if (row.paused !== undefined && scheduling === "paused") row.paused++;
   }
   return {
     hosts: [...hosts].sort(),

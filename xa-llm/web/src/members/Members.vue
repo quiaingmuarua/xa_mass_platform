@@ -11,7 +11,7 @@ import {
 } from "@element-plus/icons-vue";
 import { callerHeaders, TaskApiError } from "@/task-caller";
 import { isAccessKey } from "@/access-session";
-import { captureTaskCaller, expireLogin, previewMode } from "../identity";
+import { captureTaskCaller, expireLogin } from "../identity";
 
 import CopyValue from "../resources/CopyValue.vue";
 import type { ChatCatalog } from "../chat/source";
@@ -43,7 +43,7 @@ async function create() {
   error.value = "";
   try {
     const caller = captureTaskCaller();
-    if (import.meta.env.DEV && previewMode) {
+    if (__LLM_DEMO__) {
       issued.value = await (
         await import("../preview")
       ).previewCreate(userId, displayName);

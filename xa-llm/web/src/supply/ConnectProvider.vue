@@ -21,7 +21,6 @@ import type { Model } from "../shared/observations";
 import ServicePicker from "./ServicePicker.vue";
 import RegisterService, { type ServiceDraft } from "./RegisterService.vue";
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
-import "./connect.css";
 const props = defineProps<{
   directory: Directory;
   view: Management;
@@ -151,6 +150,13 @@ function saved(v: Management, key: string, kind: string, models: string[] = []) 
   stage.value = "status";
 }
 const verified = ref<boolean>();
+function anotherAccount() {
+  accounts.delete(channel.value);
+  selected.delete(channel.value);
+  verified.value = undefined;
+  id.value = "";
+  local(channel.value);
+}
 const grantPath =
   "/consumption/grants/" + encodeURIComponent(llmIdentity.requireCurrent().userId);
 const granted = ref<boolean>();
@@ -282,7 +288,15 @@ function details(tab: "instances" | "channels") {
     :model-value="true"
     class="xa-detail"
     size="min(590px,100%)"
-    :title="stage === 'status' ? '接入进度' : '核对渠道'"
+    :title="
+      stage !== 'status'
+        ? '核对渠道'
+        : instance?.state === 'enabled'
+          ? '账号已启用'
+          : instance?.state === 'disabled'
+            ? '已保存，等待启用'
+            : '接入进度'
+    "
     :before-close="() => emit('close')"
   >
     <div class="llm connect-form">
@@ -440,7 +454,7 @@ function details(tab: "instances" | "channels") {
             <small v-else>尚无可分配模型，请核对上架、厂商归属及模型授权。</small>
           </template>
         </template>
-        <router-link :to="{ path: '/llm/usage' }"
+        <router-link v-if="instance.enabled" :to="{ path: '/llm/usage' }"
           >查看 Usage 核对实际调用 →</router-link
         >
       </template>
@@ -453,5 +467,13 @@ function details(tab: "instances" | "channels") {
         </button></template
       >
     </div>
+    <template v-if="stage === 'status' && instance?.state === 'enabled'" #footer>
+      <div class="detail-actions">
+        <button class="llm-button" :disabled="busy" @click="anotherAccount">
+          继续添加账号
+        </button>
+        <button class="solid-action" @click="emit('close')">完成</button>
+      </div>
+    </template>
   </ElDrawer>
 </template>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, onBeforeUnmount } from "vue";
 import { ElDrawer } from "element-plus";
-import { useRouter } from "vue-router";
 import { demoKey } from "../preview/key";
 import { resourceLink } from "../pages";
 import {
@@ -26,8 +25,7 @@ const emit = defineEmits<{
   close: [];
   saved: [Management, string, string];
 }>();
-const demo = inject(demoKey, null),
-  router = useRouter();
+const demo = inject(demoKey, null);
 const live = computed(() =>
   props.managed?.hostKey === props.target.host ? props.managed : undefined
 );
@@ -112,7 +110,7 @@ async function confirm() {
   if (issues.value.length || saving.value || !confirmed.value) return;
   const local = name.value,
     def = c.value;
-  if (!live.value && !props.source.demo) {
+  if (!live.value) {
     const file =
       (props.source.deployment === "remote" ? "worker" : "builtin") +
       ".channel-" +
@@ -136,13 +134,7 @@ async function confirm() {
       previous,
       updates.value
     );
-    if (!signal.signal.aborted) {
-      if (live.value) emit("saved", result, local, "channels");
-      else {
-        emit("close");
-        void router.push(resourceLink("channels", props.source.hostKey, local));
-      }
-    }
+    if (!signal.signal.aborted) emit("saved", result, local, "channels");
   } catch (e) {
     error.value = e instanceof SupplyFailure ? e.message : "操作结果未知，请刷新核对。";
   } finally {
@@ -220,7 +212,7 @@ async function confirm() {
             ></template
           >
         </fieldset>
-        <p v-if="!live && !source.demo">
+        <p v-if="!live">
           摘要无法证明真实地址或当前运行状态。核对原文件目标、认证及版本，保留凭据和身份。{{
             adopt
               ? "完整替换该渠道映射，仅调整列出的实例 models。"
@@ -248,7 +240,7 @@ async function confirm() {
           :disabled="saving || !!issues.length || !confirmed"
           @click="confirm"
         >
-          {{ live || source.demo ? "确认" + title : "下载配置片段" }}
+          {{ live ? "确认" + title : "下载配置片段" }}
         </button>
       </div>
     </div></ElDrawer

@@ -36,6 +36,8 @@ export interface Channel {
   mapping: Record<string, string>;
 }
 export interface Instance {
+  // An older offline summary can disagree with the current Host.
+  checkedCount?: number;
   disabled?: boolean;
   draining?: boolean;
   workerPrefix: string;
@@ -49,7 +51,7 @@ export interface Instance {
 }
 export const hosts = ["runtime-main", "llm-lab", "edge-node"];
 const [local, lab, edge] = hosts;
-function initial() {
+function initial(fleet = false) {
   const a = "deepseek-flash",
     b = "deepseek-pro",
     c = "qwen3-1.7b",
@@ -192,6 +194,49 @@ function initial() {
       route.definitionRevision = 1;
     }
   }
+  if (fleet) {
+    // The original two remote Hosts have seven accounts. Add 193 across 28
+    // Hosts with repeated local IDs, and keep the normal observation limit.
+    const templates = channels.filter((c) => c.host === lab || c.host === edge);
+    for (let n = 1; n <= 28; n++) {
+      const host =
+        ["north", "south", "east", "west"][(n - 1) % 4] +
+        "-node-" +
+        String(n).padStart(2, "0");
+      const machine = n % 2 ? lab : edge;
+      for (const ch of templates)
+        if (ch.host === machine)
+          channels.push({ ...ch, host, mapping: { ...ch.mapping } });
+      for (let j = 1; j <= (n === 28 ? 4 : 7); j++) {
+        const key = String(j).padStart(2, "0");
+        if (machine === lab) {
+          if (j % 3)
+            supply(
+              host,
+              "subscription-" + key,
+              "aggregator",
+              j % 2 ? [a, b] : [a, e],
+              2,
+              "subscription"
+            );
+          else supply(host, "gateway-" + key, "gateway", [f, g], 1, "pay-as-you-go");
+        } else {
+          supply(
+            host,
+            "local-" + key,
+            j % 3 ? "local-qwen" : "research",
+            j % 2 ? [c, d] : [c],
+            2,
+            "self-hosted"
+          );
+        }
+      }
+    }
+    const changed = instances.find(
+      (p) => p.host === "north-node-01" && p.id === "subscription-01"
+    )!;
+    changed.checkedCount = 1;
+  }
   return { models, channels, instances, defaultModel: a, directory };
 }
 export type Declarations = ReturnType<typeof initial>;
@@ -302,7 +347,7 @@ export function createDemo() {
   let sequence = 6000;
   let epoch = 0;
   const records = shallowRef<Call[]>(history(data.value));
-  function reset(empty = false) {
+  function reset(empty: boolean | "fleet" = false) {
     epoch++;
     version++;
     busy.clear();
@@ -310,8 +355,8 @@ export function createDemo() {
     access.clear();
     resetGuide();
     approvals = [];
-    const state = initial();
-    if (empty) {
+    const state = initial(empty === "fleet");
+    if (empty === true) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
       for (const [id, maker] of [
@@ -329,7 +374,7 @@ export function createDemo() {
       });
     }
     data.value = state;
-    records.value = empty ? [] : history(data.value);
+    records.value = empty === true ? [] : history(data.value);
     chat.controls.selectScenario("complete");
   }
   const seededChannels = Object.keys(data.value.directory.apiProviders);
@@ -449,6 +494,7 @@ export function createDemo() {
     return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
+    const personalMode = userId === "first" || userId === "guide" || userId === "1000";
     return {
       catalog: async () => ({
         ...catalogOf(
@@ -460,7 +506,7 @@ export function createDemo() {
             : data.value,
           manager
         ),
-        consumptionEnabled: userId === "first" || userId === "guide" || undefined
+        consumptionEnabled: personalMode || undefined
       }),
       async stream(model, messages, signal, trace, text, _session, keyId) {
         const startedAt = Date.now(),
@@ -473,8 +519,7 @@ export function createDemo() {
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
         const required = maker && key?.assignments[maker];
-        if ((userId === "first" || userId === "guide") && !key)
-          throw new Error("请选择支持此模型的个人 Key");
+        if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
         if (
           keyId &&
           (!required ||
@@ -561,49 +606,51 @@ export function createDemo() {
   }
   function supplies(): Declaration[] {
     const state = data.value;
-    return hosts.map((hostKey) => ({
+    const groups = new Map<string, { channels: Channel[]; instances: Instance[] }>();
+    function entry(id: string) {
+      if (!groups.has(id)) groups.set(id, { channels: [], instances: [] });
+      return groups.get(id)!;
+    }
+    hosts.forEach(entry);
+    for (const c of state.channels) entry(c.host).channels.push(c);
+    for (const p of state.instances) entry(p.host).instances.push(p);
+    return [...groups].map(([hostKey, { channels, instances }]) => ({
       demo: true,
       hostKey,
-      schemaVersion: state.channels.some((c) => c.host === hostKey && c.definitionId)
-        ? 2
-        : 1,
+      schemaVersion: channels.some((c) => c.definitionId) ? 2 : 1,
       deployment: hostKey === local ? "built-in" : "remote",
       capturedAt: "",
       apiProviders: Object.fromEntries(
-        state.channels
-          .filter((c) => c.host === hostKey)
-          .map((c) => [
-            c.id,
-            {
-              authentication:
-                c.anonymous || (!c.definitionId && c.endpoint.startsWith("http:"))
-                  ? "none"
-                  : c.auth,
-              definitionId: c.definitionId,
-              definitionRevision: c.definitionRevision,
-              modelMapping: c.mapping
-            }
-          ])
+        channels.map((c) => [
+          c.id,
+          {
+            authentication:
+              c.anonymous || (!c.definitionId && c.endpoint.startsWith("http:"))
+                ? "none"
+                : c.auth,
+            definitionId: c.definitionId,
+            definitionRevision: c.definitionRevision,
+            modelMapping: c.mapping
+          }
+        ])
       ),
       providers: Object.fromEntries(
-        state.instances
-          .filter((p) => p.host === hostKey)
-          .map((p): [string, Declaration["providers"][string]] => [
-            p.id,
-            {
-              apiProvider: p.channel || undefined,
-              authentication: p.channel ? undefined : "none",
-              models: p.models,
-              usageType:
-                p.usage === "subscription" ||
-                p.usage === "pay-as-you-go" ||
-                p.usage === "self-hosted"
-                  ? p.usage
-                  : undefined,
-              maxParallel: p.count,
-              credentialConfigured: !!p.credential
-            }
-          ])
+        instances.map((p): [string, Declaration["providers"][string]] => [
+          p.id,
+          {
+            apiProvider: p.channel || undefined,
+            authentication: p.channel ? undefined : "none",
+            models: p.models,
+            usageType:
+              p.usage === "subscription" ||
+              p.usage === "pay-as-you-go" ||
+              p.usage === "self-hosted"
+                ? p.usage
+                : undefined,
+            maxParallel: p.checkedCount ?? p.count,
+            credentialConfigured: !!p.credential
+          }
+        ])
       )
     }));
   }

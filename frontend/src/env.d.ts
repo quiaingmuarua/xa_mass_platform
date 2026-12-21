@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+declare const __LLM_DEMO__: boolean;
+declare const __FRONTEND_REVISION__: string;
 
 interface ImportMetaEnv {
   readonly VITE_RUNTIME_DATA_SOURCE?: string;

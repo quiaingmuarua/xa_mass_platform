@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
+import { suggestId } from "./onboarding";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import {
   channelChoices,
@@ -21,15 +22,30 @@ const props = defineProps<{
   host?: string;
   channel?: string;
   definition?: string;
+  deployment?: "built-in" | "remote";
   directory?: Directory;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const d = reactive(newDraft());
+if (props.deployment) d.deployment = props.deployment;
 const add = ref(!!props.host);
 const steps = ["部署方式", "Host", "API 渠道", "Provider 实例", "检查并导出"];
 const step = ref(0);
 const tab = ref("配置摘要");
 const dirty = ref(false);
+// Keep the whole inventory for collision checks. Only offer targets from the
+// deployment type selected in Provider management.
+const targets = computed(() =>
+  props.hosts.filter(
+    (h) =>
+      !props.deployment ||
+      h.id === props.host ||
+      (h.declaration
+        ? h.declaration.deployment === props.deployment
+        : h.sources?.size === 1 &&
+          h.sources.has(props.deployment === "remote" ? "远程" : "内置"))
+  )
+);
 const base = computed(() =>
   add.value ? props.hosts.find((h) => h.id === d.host) : undefined
 );
@@ -45,7 +61,8 @@ watch(step, () => body.value?.scrollIntoView?.({ block: "start" }));
 function selectHost(host: string) {
   d.host = host;
   const h = base.value;
-  if (h)
+  if (props.deployment) d.deployment = props.deployment;
+  else if (h)
     d.deployment =
       h.declaration?.deployment ?? (h.sources?.has("内置") ? "built-in" : "remote");
 }
@@ -71,9 +88,14 @@ function moreChannel() {
   d.channels.push({ id: "", auth: "bearer", endpoint: "", pairs: [["", ""]] });
   dirty.value = true;
 }
+function accountId(channel: string) {
+  if (!channel) return "";
+  const used = [...(base.value?.instances ?? []), ...d.instances];
+  return suggestId(channel, Object.fromEntries(used.map((p) => [p.id, p])));
+}
 function moreInstance(channel = routes.value.keys().next().value ?? "") {
   d.instances.push({
-    id: "",
+    id: accountId(channel),
     channel,
     models: [],
     count: 1,
@@ -137,7 +159,13 @@ async function copy() {
 <template>
   <ElDrawer
     :model-value="true"
-    title="生成供给配置"
+    :title="
+      add && d.host
+        ? '新增配置片段 · ' + d.host
+        : deployment === 'remote'
+          ? '生成远程配置'
+          : '生成供给配置'
+    "
     class="xa-detail"
     size="min(720px,100%)"
     :before-close="close"
@@ -162,10 +190,10 @@ async function copy() {
             v-for="mode in [false, true]"
             :key="String(mode)"
             :aria-pressed="add === mode"
-            :disabled="mode && !hosts.length"
+            :disabled="mode && !targets.length"
             @click="
               add = mode;
-              selectHost(mode ? hosts[0].id : '');
+              selectHost(mode ? (props.host ?? targets[0].id) : '');
             "
           >
             {{ mode ? "已有 Host · 新增片段" : "新建 Host · 完整配置" }}
@@ -177,11 +205,18 @@ async function copy() {
               :value="d.host"
               @change="selectHost(($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="h in hosts" :key="h.id">{{ h.id }}</option>
+              <option v-for="h in targets" :key="h.id">{{ h.id }}</option>
             </select></label
           >
           <p>仅导出新对象。手工合并时保留旧身份和部署参数，禁止覆盖原文件。</p>
         </template>
+        <p v-else-if="deployment">
+          {{
+            deployment === "remote"
+              ? "独立 Host · worker.json，凭据留在目标主机。"
+              : "内置 Host · builtin.json，凭据留在 Runtime 主机。"
+          }}
+        </p>
         <template v-else>
           <button
             v-for="mode in ['built-in', 'remote'] as const"
@@ -212,7 +247,7 @@ async function copy() {
         <label
           >部署方式<select
             v-model="d.deployment"
-            :disabled="!add || !!base?.declaration"
+            :disabled="!!deployment || !add || !!base?.declaration"
           >
             <option value="built-in">内置 Host</option>
             <option value="remote">独立 Host</option>
@@ -305,6 +340,10 @@ async function copy() {
         <button class="llm-button" @click="moreChannel">添加渠道</button>
       </template>
       <template v-else-if="step === 3">
+        <small v-if="add"
+          >仅新增账号。下载后将片段合并到
+          {{ d.host }} 的原配置，校验并重启后生效。</small
+        >
         <fieldset v-for="(p, i) in d.instances" :key="i">
           <legend>实例 {{ i + 1 }}</legend>
           <label
@@ -431,7 +470,10 @@ xa.mass.scenarios.llm.built-in-host-file: /etc/xa-mass/llm/builtin.json</pre
       </template>
     </div>
     <template #footer
-      ><div v-if="step > 0 && problem" role="alert">{{ problem }}</div>
+      ><small v-if="step === 3 && d.instances.some((p) => !p.models.length)"
+        >请为每个账号至少选择一个供给模型。</small
+      >
+      <div v-else-if="step > 0 && problem" role="alert">{{ problem }}</div>
       <div class="detail-actions">
         <button class="llm-text" @click="close">取消</button>
         <button v-if="step" class="llm-button" @click="step--">上一步</button>

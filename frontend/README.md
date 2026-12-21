@@ -196,9 +196,10 @@ Vite serves only the exact
 returns `404` when the projection is missing and never exposes the surrounding
 Gradle build directory. Mock mode does not fabricate a dictionary.
 
-The public Vercel deployment is built with `pnpm build:demo` and therefore uses
-that explicit Mock mode. It is a current UI and architecture demonstration, not
-a hosted XA Mass Runtime: platform Task and Direct Debug mutations remain disabled,
+The public Vercel deployment is built with `pnpm build:demo` and uses the same
+XA LLM fixtures as `pnpm dev:llm`. `/messages` opens Console message tasks.
+Use the application switcher or `/llm/login` for the model workspace.
+Both applications run in explicit Mock mode. Platform Task and Direct Debug mutations remain disabled,
 and no request is proxied to a local or remote Server. Real Runtime data is
 served only by the frontend bundled with the Server Runtime on the same origin.
 The public `/api-reference` (and Vercel-only `/scalar` alias) renders the
@@ -425,8 +426,8 @@ See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation)
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
 owns login, routing and Playground lifetime. The catalog shows declared model
-makers. Providers groups sampled Workers by Host and instance, with local
-channel and source filters. Usage shows each model spelling. Channel and usage
+makers. Provider management groups built-in accounts by service and remote
+instances by Host. Usage shows each model spelling. Channel and usage
 type follow the Server's resource observation permissions. The site shares the current tab key
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
@@ -442,10 +443,12 @@ Run `pnpm dev:llm` from `frontend` and visit
 `http://127.0.0.1:18510/llm/login`. Pick a fixture there or use
 `/llm/?preview=admin`, `/llm/members?preview=llm-admin` or `/llm/?preview=member`.
 New fixture credentials only work in the current document, until reload.
-This local development mode selects a public Mock identity and uses synthetic
-inventory and streams with the API proxy disabled. Its displayed Base URL
-illustrates the integration format only. Production and `dev:mock` keep their
-own identity contracts.
+The local preview, `dev:mock` and `build:demo` use public Mock identities,
+synthetic inventory and simulated streams. Their displayed Base URL illustrates
+the integration format only. Never enter real credentials. Production uses
+Runtime authentication. Click the current user in either app to check the
+frontend build, source revision and data source. XA LLM also reports the
+consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
 Administrators use **厂商与模型** (`tab=actual-models`) to browse and create
@@ -456,9 +459,16 @@ work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
+**API 渠道** groups channel definitions, user grants and remote approvals.
+Only the personal-key mode enables the latter two actions. The administrator,
+first-use and multi-channel demo scenarios use this mode.
 
-Open `/llm/providers?tab=overview&preview=admin` for the resource overview.
-Use **生成供给配置** for a browser-local deployment draft or **导入校验摘要**
+Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
+**Provider 管理 → 内置供给** groups accounts by service. Only a managed
+built-in Host offers online onboarding. **添加账号** inherits the service's
+local channel. Accounts display their model set and shared concurrency budget.
+File-based built-in supply uses **生成供给配置**. In **远程 Host**, use
+**生成远程配置** for a browser-local draft or **导入校验摘要**
 to compare an independent Host's version 1 or 2 declaration (up to 4 MiB).
 The [deployment workflow](../xa-llm/deployment/README.md#supply-configuration)
 also works in production for platform administrators with chat and runtime
@@ -468,11 +478,20 @@ the draft. Reloading or signing out also clears imported declarations.
 Production supplies the effective built-in snapshot on the configuration
 read. The development editor separately changes synthetic resources.
 
+Open `/llm/providers?tab=hosts&preview=fleet` to exercise **远程 Host** with
+30 remote Hosts, 200 instances and a sample capped at 100 registered Workers.
+The initial page shows up to 20 collapsed Hosts. Expand a Host to see its
+instances. Search `subscription-01` across Hosts or combine terms such as
+`east-node-07 deepseek-pro` to narrow the results. **需要关注** focuses the
+comparison on discrepancies. **内置供给** keeps a separate search. Follow
+the instance or channel link to inspect details, then return to the same list.
+Per-Worker connection and scheduling observations belong to **调度观测**.
+
 For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
 or choose **空受管 Host** at login. In **接入 Provider** select DeepSeek
 Official, check Flash and Pro and review both mappings. The first account
 inherits the selection. Choose a simulated credential and budget, save and
-enable separately. Try **添加账号** for a second Flash-only account or
+enable separately. Try **继续添加账号** for a second Flash-only account or
 OpenCode Go for coding-only models from multiple makers. A new channel
 requires a separate personal grant. The administrator reset restores the
 mixed Host fixture.
@@ -535,7 +554,17 @@ starts with its maker and retains the original target during issuance. A
 custom Pi selection stays in document memory. An empty selection suppresses
 export. Examples read `XA_LLM_API_KEY` from the client environment.
 The catalog exposes enabled Desktop names by authorized model via
-`desktopAliases`. Use **全局定义 → Desktop 兼容** for administrator changes.
+`desktopAliases`. Under **全局定义 → API 渠道** create or edit one channel.
+Select a registered model or enter a new ID. To use a new ID on the
+compatibility path, select its maker and confirm registration. This separate
+save survives canceling the channel draft and grants no access.
+The mapping row shows optional client names
+on the left and the outbound name on the right. **添加名称** opens that same
+row. Client names apply to the maker's Messages compatibility path used
+by Claude Desktop. Native aliases remain independent. **入口地址与开关**
+shows the path and the shared activation state. **兼容入口设置** opens
+the full maker editor, including names outside any one channel. Old
+`tab=desktop` links open this drawer under API channels.
 The [Desktop mapping contract](../xa-llm/deployment/README.md#desktop-mappings)
 explains activation and rollback. Revoking a key clears its selection in
 open conversations. Choose another explicitly. Usage preserves past details.

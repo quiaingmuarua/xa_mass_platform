@@ -6,7 +6,7 @@ import { fileURLToPath, URL } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv, type Connect, type Plugin } from "vite";
 import { docsDeliveryPlugin } from "./docs/delivery";
-import { developmentWatchExcludes } from "./docs/site.mjs";
+import { developmentWatchExcludes, git } from "./docs/site.mjs";
 
 const diagnosticCodesPath = "/reference/platform-diagnostic-codes.json";
 const chatWeb = fileURLToPath(new URL("../xa-llm/web/", import.meta.url));
@@ -141,15 +141,30 @@ function proxyFor(target: string, docs = false) {
   };
 }
 
-export default defineConfig(({ mode, command }) => {
-  if (mode === "llm-preview") {
-    if (command !== "serve") throw new Error("llm-preview is development only");
-    process.env.VITE_RUNTIME_DATA_SOURCE = "mock";
+function frontendRevision() {
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+  if (sha && /^[0-9a-f]{40}$/i.test(sha)) return sha.slice(0, 9);
+  try {
+    return git("rev-parse", "HEAD").slice(0, 9);
+  } catch {
+    return "未提供";
   }
+}
+
+export default defineConfig(({ mode, command }) => {
+  if (mode === "llm-preview" && command !== "serve")
+    throw new Error("llm-preview is development only");
+  // Both explicit demos use the same fixtures. Never enable them from a URL or stored setting.
+  const demo = mode === "llm-preview" || mode === "mock";
+  if (demo) process.env.VITE_RUNTIME_DATA_SOURCE = "mock";
   const env = loadEnv(mode, process.cwd(), "");
   const proxyTarget = env.VITE_RUNTIME_PROXY_TARGET || "http://127.0.0.1:18082";
 
   return {
+    define: {
+      __LLM_DEMO__: JSON.stringify(demo),
+      __FRONTEND_REVISION__: JSON.stringify(frontendRevision())
+    },
     plugins: [
       independentSite(),
       vue(),
@@ -178,16 +193,13 @@ export default defineConfig(({ mode, command }) => {
       strictPort: true,
       fs: { allow: [fileURLToPath(new URL(".", import.meta.url)), chatWeb] },
       watch: { ignored: developmentWatchExcludes() },
-      proxy:
-        mode === "chat-mock" || mode === "llm-preview"
-          ? undefined
-          : proxyFor(proxyTarget, true)
+      proxy: mode === "chat-mock" || demo ? undefined : proxyFor(proxyTarget, true)
     },
     preview: {
       host: "127.0.0.1",
       port: 4173,
       strictPort: true,
-      proxy: proxyFor(proxyTarget)
+      proxy: demo ? undefined : proxyFor(proxyTarget)
     },
     build: {
       outDir: mode === "mock" ? "dist-demo" : "dist",
