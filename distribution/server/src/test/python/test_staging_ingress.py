@@ -22,6 +22,15 @@ def configuration(**changes):
 
 
 class StagingIngressTest(unittest.TestCase):
+    def test_magpie_discovery_is_one_admin_post(self):
+        def allows(method, path):
+            return any(re.fullmatch(operation_pattern(m, p), method + ":/api/v1/llm/supply/" + path)
+                       for m, p in ADMIN_OPERATIONS)
+        self.assertTrue(allows("POST", "magpie/discover"))
+        self.assertFalse(allows("GET", "magpie/discover"))
+        for path in ("magpie", "magpie/discover/", "magpie/accounts", "magpie/quotas", "magpie/discover/models"):
+            self.assertFalse(allows("POST", path))
+
     def test_only_messages_accepts_large_bodies_and_keeps_auth_and_no_retry(self):
         text = render(configuration())
         self.assertIn("client_max_body_size 16m;", text)

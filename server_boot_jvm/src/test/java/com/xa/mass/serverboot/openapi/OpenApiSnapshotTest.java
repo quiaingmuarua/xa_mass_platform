@@ -28,6 +28,10 @@ class OpenApiSnapshotTest {
                 .contains("mode", "source", "queryStatus", "thresholds");
         assertThat(reference.at("/components/schemas/QuotaSettings/properties").propertyNames())
                 .containsExactlyInAnyOrder("mode", "referenceBalance", "currency");
+        var magpieDiscovery = paths.path("/api/v1/llm/supply/magpie/discover");
+        assertThat(magpieDiscovery.has("post")).isTrue();
+        assertThat(magpieDiscovery.has("get")).isFalse();
+        assertThat(magpieDiscovery.path("post").path("responses").has("502")).isTrue();
         var managed = paths.path("/api/v1/llm/supply/instances").path("post");
         assertThat(managed.path("responses").propertyNames()).contains("201", "400", "401", "403", "404", "409", "503");
         for (var input : List.of("CreateInstance", "ConfigureInstance"))

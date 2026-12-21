@@ -1,5 +1,7 @@
 package com.xa.mass.worker.javase;
 
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.URI;
@@ -53,6 +55,18 @@ final class ManagedOrigin {
                 second == 1 && (third < 2 || third == 0xd && fourth == 0xb8))
                 || first == 0x26 && second == 0x20 && third == 0 && fourth == 0x4f
                 || first == 0x3f && second == 0xff && third < 0x10);
+    }
+
+    static OkHttpClient singleGet(OkHttpClient transport, int seconds) {
+        return transport.newBuilder().callTimeout(seconds, TimeUnit.SECONDS)
+                .readTimeout(seconds, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                // OkHttp can otherwise follow a 503 Retry-After: 0 even with connection retry off.
+                .addNetworkInterceptor(chain -> {
+                    var guard = chain.request().tag(java.util.concurrent.atomic.AtomicBoolean.class);
+                    if (guard == null || !guard.compareAndSet(false, true)) throw new IOException("Repeated metadata GET");
+                    return chain.proceed(chain.request());
+                }).build();
     }
 
     static OkHttpClient client() {

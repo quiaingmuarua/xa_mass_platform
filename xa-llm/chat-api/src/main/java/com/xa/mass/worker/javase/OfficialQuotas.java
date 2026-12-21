@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import okhttp3.Call;
 import okhttp3.OkHttpClient;
 import tools.jackson.core.StreamReadFeature;
@@ -33,15 +32,7 @@ public final class OfficialQuotas implements AutoCloseable {
     OfficialQuotas(SupplyPolicy policy, Clock clock, OkHttpClient transport) {
         this.policy = policy;
         this.clock = clock;
-        client = transport == null ? null : transport.newBuilder().callTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
-                .retryOnConnectionFailure(false)
-                // OkHttp can otherwise follow a 503 Retry-After: 0 even with connection retry off.
-                .addNetworkInterceptor(chain -> {
-                    var guard = chain.request().tag(java.util.concurrent.atomic.AtomicBoolean.class);
-                    if (guard == null || !guard.compareAndSet(false, true)) throw new IOException("Repeated quota GET");
-                    return chain.proceed(chain.request());
-                }).build();
+        client = transport == null ? null : ManagedOrigin.singleGet(transport, 5);
     }
 
     public List<SupplyPolicy.Threshold> thresholds() { return policy == null ? List.of() : policy.thresholds(); }

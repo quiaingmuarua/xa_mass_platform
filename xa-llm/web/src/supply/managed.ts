@@ -140,6 +140,16 @@ export function declared(v: Management): Declaration {
   };
 }
 const errors: Record<string, string> = {
+  magpie_authentication: "Gateway Key 验证失败，请检查密钥。",
+  magpie_denied: "此 Key 无权读取模型目录。",
+  magpie_rate_limit: "网关限流，请稍后手动发现。",
+  magpie_upstream: "网关拒绝了目录请求，请确认服务地址与版本。",
+  magpie_unreachable: "无法连接 Magpie，请检查公网地址与 HTTPS 证书。",
+  magpie_timeout: "目录请求超时，请检查网关连接。",
+  magpie_invalid: "模型目录格式不兼容，请核对 Magpie 版本。",
+  magpie_empty: "没有可接入的聊天模型，请核对 Key 范围与渠道设置。",
+  magpie_limit: "模型目录超过 4 MiB 或 10,000 条，请缩小 Key 可见范围。",
+  discovery_busy: "已有目录读取正在进行，请稍后重试。",
   invalid_desktop_mapping: "请核对兼容名和已登记的同厂商实际模型。",
   confirm_desktop_change: "请确认停用、删除或改指对已有客户端的影响。",
   model_provider_locked:

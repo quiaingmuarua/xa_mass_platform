@@ -414,6 +414,23 @@ function history(data: Declarations) {
   });
 }
 // One volatile scenario per preview document. Snapshot call facts at dispatch.
+function discoverMagpie(origin: string) {
+  const models = [
+    ["copilot", "claude-haiku-4.5", "gemini-3.1-flash-lite", "gpt-example"],
+    ["gemini", "gemini-3.1-flash-lite", "gemini-example"],
+    ["codex", "gpt-example", "gpt-mini-example"],
+    ["claude", "claude-haiku-4.5"],
+    ["google", "models/gemini-3.1-flash-lite"]
+  ];
+  return {
+    endpoint: origin + "/v1/messages",
+    excluded: 2,
+    providers: models.map(([id, ...list]) => ({
+      id,
+      models: list.map((name) => ({ id: id + "/" + name, displayName: name }))
+    }))
+  };
+}
 export function createDemo({ prepared = true, official = false } = {}) {
   const data = shallowRef(initial(false, prepared, official));
   const chat = createChatMock();
@@ -1091,6 +1108,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
   }
   return {
     data,
+    discoverMagpie,
     quotaDemo,
     groups,
     get keyGroups() {
