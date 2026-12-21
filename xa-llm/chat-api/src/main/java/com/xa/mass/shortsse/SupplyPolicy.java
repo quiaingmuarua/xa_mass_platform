@@ -8,8 +8,9 @@ import java.util.*;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /** XA LLM supply protection. Percentages limit eligible replicas, never reserve requests. */
-public record SupplyPolicy(boolean enabled, @DefaultValue("60s") Duration checkInterval,
+public record SupplyPolicy(boolean enabled, boolean officialEnabled, @DefaultValue("60s") Duration checkInterval,
                            List<Threshold> thresholds, List<Binding> instances) {
+    @io.swagger.v3.oas.annotations.media.Schema(name = "LlmQuotaThreshold")
     public record Threshold(int remainingPercent, int capacityPercent) {}
     public record Binding(String hostKey, String providerId, boolean builtIn, String providerUserId, Path quotaFile) {
         public Binding {
@@ -41,7 +42,9 @@ public record SupplyPolicy(boolean enabled, @DefaultValue("60s") Duration checkI
             capacity = t.capacityPercent;
         }
         instances = instances == null ? List.of() : List.copyOf(instances);
-        if (enabled && instances.isEmpty() ||
+        if (officialEnabled && checkInterval.compareTo(Duration.ofMinutes(1)) < 0)
+            throw new IllegalArgumentException("Official quota checks require check-interval >= 60s");
+        if (enabled && !officialEnabled && instances.isEmpty() ||
                 instances.stream().map(Binding::identity).distinct().count() != instances.size() ||
                 instances.stream().map(Binding::quotaFile).distinct().count() != instances.size())
             throw new IllegalArgumentException("Supply policy requires distinct instances and quota files");
@@ -52,9 +55,18 @@ public record SupplyPolicy(boolean enabled, @DefaultValue("60s") Duration checkI
     }
 
     Decision decide(ProviderQuotaSource.Quota quota) {
+        if (!quota.limited().isEmpty()) return new Decision(0, quota.limited().getFirst());
+        if (Boolean.FALSE.equals(quota.available())) return new Decision(0, "unavailable");
         var decision = new Decision(100, null);
-        for (var window : quota.windows())
-            decision = limit(decision, window.id(), window.remaining(), window.limit());
+        for (var window : quota.windows()) {
+            // Go reports integer percentages. Only rate-limited confirms exhaustion at a rounded 100%.
+            var remaining = window.remaining();
+            if (remaining.signum() == 0 && Boolean.TRUE.equals(quota.available())) {
+                if (!thresholds.isEmpty()) decision = new Decision(thresholds.getLast().capacityPercent(), window.id());
+                continue;
+            }
+            decision = limit(decision, window.id(), remaining, window.limit());
+        }
         var balance = quota.balance();
         return balance == null ? decision : limit(decision, "balance", balance.remaining(), balance.reference());
     }

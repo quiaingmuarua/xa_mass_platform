@@ -13,6 +13,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import com.xa.mass.worker.javase.OfficialQuotas;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -28,34 +32,53 @@ final class InstanceCooldowns implements SmartLifecycle {
     private final WorkerResourceCommandService resources;
     private final AtomicBoolean writing = new AtomicBoolean();
     private final SupplyPolicy policy;
-    private final ProviderQuotaSource source;
-    private final Map<Instance, Account> accounts = new LinkedHashMap<>();
+    private final OfficialQuotas official;
+    private final Map<Instance, Account> accounts = new ConcurrentHashMap<>();
+    private volatile boolean stopped;
+    private ExecutorService requests;
+    private ScheduledFuture<?> wake;
+    private final PriorityQueue<Account> pending = new PriorityQueue<>(Comparator.comparingLong(a -> a.due));
+    private final Set<Instance> inFlight = new HashSet<>();
     private ScheduledExecutorService timer;
 
     // Retain only confirmed automatic deadlines. Manual writes invalidate any earlier observation.
     private static final class Account {
-        final SupplyPolicy.Binding binding;
+        final Instance id;
+        final String owner;
+        final ProviderQuotaSource source;
+        final OfficialQuotas.Reader reader;
+        long due;
         final Map<String, Long> owned = new HashMap<>();
         volatile long revision;
         volatile Check last;
         Instant newest;
-        Account(SupplyPolicy.Binding binding) { this.binding = binding; }
+        Account(Instance id, String owner, ProviderQuotaSource source) {
+            this.id = id;
+            this.owner = owner;
+            this.source = source;
+            reader = source instanceof OfficialQuotas.Reader r ? r : null;
+        }
+        boolean current() { return reader == null || reader.current(); }
+        String mode() { return reader == null ? "protect" : reader.settings().mode(); }
+        Object guard() { return reader == null ? this : reader; }
     }
 
     private record Check(long time, ProviderQuotaSource.Quota quota, SupplyPolicy.Decision decision, String issue, int unconfirmed) {}
 
     InstanceCooldowns(TargetPoolAdmissionService targets, WorkerPropertyQuery query, WorkerResourceCommandService resources,
-                      Clock clock, SupplyPolicy policy, ProviderQuotaSource source) {
+                      Clock clock, SupplyPolicy policy,
+                      java.util.function.Function<SupplyPolicy.Binding, ProviderQuotaSource> local, OfficialQuotas official) {
         this.targets = targets;
         this.query = query;
         this.resources = resources;
         this.clock = clock;
         this.policy = policy;
-        this.source = source;
+        this.official = official;
         if (policy != null && policy.enabled()) {
             if (!enabled()) throw new IllegalArgumentException(
                     "XA LLM supply-policy requires chat-model-target cooldown-until-property: " + PROPERTY);
-            for (var binding : policy.instances()) accounts.put(binding.identity(), new Account(binding));
+            for (var binding : policy.instances())
+                accounts.put(binding.identity(), new Account(binding.identity(), binding.providerUserId(), local.apply(binding)));
         }
     }
 
@@ -79,7 +102,7 @@ final class InstanceCooldowns implements SmartLifecycle {
             var ids = List.copyOf(snapshot.deadlines().keySet());
             var account = accounts.get(instance);
             if (account == null) return patch(ids, until, null);
-            synchronized (account) {
+            synchronized (account.guard()) {
                 account.revision++;
                 account.owned.clear();
                 return patch(ids, until, null);
@@ -92,7 +115,7 @@ final class InstanceCooldowns implements SmartLifecycle {
     private Receipt patch(List<String> ids, Long until, Account automatic) {
         int applied = 0, unchanged = 0, failed = 0, unconfirmed = 0;
         for (int i = 0; i < ids.size(); i += 100) {
-            if (automatic != null && (writing.get() || Thread.currentThread().isInterrupted() || clock.millis() >= until)) {
+            if (automatic != null && (stopped || !automatic.current() || writing.get() || Thread.currentThread().isInterrupted() || clock.millis() >= until)) {
                 failed += ids.size() - i;
                 break;
             }
@@ -124,24 +147,37 @@ final class InstanceCooldowns implements SmartLifecycle {
 
     Protection protection(Instance instance, WorkerPropertyQuery.Selection snapshot, long now, int cooling) {
         var account = accounts.get(instance);
-        if (account == null) return null;
+        if (account == null || !account.current()) return null;
+        var reader = account.reader;
         var last = account.last;
-        if (last == null) return new Protection("unknown", null, null, null, null, null, 0);
-        if (!snapshot.complete() || !Objects.equals(snapshot.providerUserId(), account.binding.providerUserId()))
-            return new Protection("unknown", last.time, null, null, null, null, 0);
-        if (last.decision == null || !last.quota.fresh(Instant.ofEpochMilli(now), interval() * 2))
-            return new Protection(last.quota == null ? "unknown" : "stale", last.time, last.quota, null, null, null, 0);
+        var quota = last == null ? null : last.quota;
+        boolean valid = last != null && last.decision != null &&
+                quota.fresh(Instant.ofEpochMilli(now), interval() * 2);
+        String queryStatus = last == null ? "pending" : last.decision == null ? last.issue : valid ? "ok" : "stale";
+        boolean matched = snapshot.complete() && Objects.equals(snapshot.providerUserId(), account.owner);
+        if (!matched) quota = null;
         int n = snapshot.deadlines().size();
-        int keep = last.decision.keep(n);
-        boolean releasing;
-        synchronized (account) {
-            releasing = cooling > n - keep && account.owned.entrySet().stream()
-                    .anyMatch(e -> e.getValue() > now && e.getValue().equals(snapshot.deadlines().get(e.getKey())));
+        var decision = valid && matched ? last.decision : null;
+        Integer keep = decision == null ? null : decision.keep(n);
+        String status;
+        if (!matched) status = "unknown";
+        else if (!valid) status = queryStatus.equals("stale") ? "stale" : "unknown";
+        else if (account.mode().equals("observe")) status = "observing";
+        else {
+            boolean releasing;
+            synchronized (account.guard()) {
+                releasing = cooling > n - keep && account.owned.entrySet().stream()
+                        .anyMatch(e -> e.getValue() > now && e.getValue().equals(snapshot.deadlines().get(e.getKey())));
+            }
+            status = last.issue != null ? last.issue : cooling < n - keep ? "pending"
+                    : releasing ? "recovering" : decision.percent() == 0 ? "exhausted"
+                    : decision.percent() < 100 ? "protecting" : "normal";
         }
-        String status = last.issue != null ? last.issue : cooling < n - keep ? "pending"
-                : releasing ? "recovering" : last.decision.percent() == 0 ? "exhausted"
-                : last.decision.percent() < 100 ? "protecting" : "normal";
-        return new Protection(status, last.time, last.quota, last.decision.reason(), last.decision.percent(), keep, last.unconfirmed);
+        return new Protection(status, last == null ? null : last.time, quota, decision == null ? null : decision.reason(),
+                decision == null ? null : decision.percent(), keep, decision == null ? 0 : last.unconfirmed,
+                reader == null ? "file" : reader.preset(), account.mode(), policy.thresholds(), queryStatus,
+                reader == null ? null : reader.settings().currency(),
+                reader == null ? null : reader.settings().referenceBalance());
     }
 
     private long interval() { return policy.checkInterval().toMillis(); }
@@ -149,20 +185,28 @@ final class InstanceCooldowns implements SmartLifecycle {
     void check() {
         for (var account : accounts.values()) {
             if (Thread.currentThread().isInterrupted()) return;
-            try {
-                check(account);
-            } catch (Exception ignored) {
-                // File and transport errors may contain private input. Publish only a bounded status.
-                account.last = new Check(clock.millis(), null, null, "unknown", 0);
-            }
+            if (account.reader == null) attempt(account);
+        }
+    }
+
+    private void attempt(Account a) {
+        if (stopped || !a.current()) return;
+        try {
+            check(a);
+        } catch (Exception failure) {
+            // Keep the last reading for display only. Never propagate supplier text or retry a GET.
+            String reason = failure instanceof ProviderQuotaSource.Unavailable safe ? safe.getMessage() : "unknown";
+            var previous = a.last;
+            a.last = new Check(clock.millis(), previous == null ? null : previous.quota, null, reason, 0);
         }
     }
 
     private void check(Account a) throws java.io.IOException {
         long revision = a.revision;
         long started = clock.millis();
-        synchronized (a) { a.owned.values().removeIf(until -> until <= started); }
-        var quota = source.read(a.binding);
+        synchronized (a.guard()) { a.owned.values().removeIf(until -> until <= started); }
+        var quota = a.source.read();
+        if (stopped || !a.current()) return;
         long now = clock.millis();
         if (a.newest != null && quota.observedAt().isBefore(a.newest)) {
             a.last = new Check(now, quota, null, "stale", 0);
@@ -174,16 +218,16 @@ final class InstanceCooldowns implements SmartLifecycle {
         }
         a.newest = quota.observedAt();
         var decision = policy.decide(quota);
-        if (decision.percent() == 100) {
+        if (decision.percent() == 100 || a.mode().equals("observe")) {
             a.last = new Check(now, quota, decision, null, 0);
             return;
         }
         if (writing.get()) return;
-        var current = lookup(a.binding.identity());
-        synchronized (a) {
-            if (writing.get() || revision != a.revision || !quota.fresh(clock.instant(), interval() * 2)) return;
+        var current = lookup(a.id);
+        synchronized (a.guard()) {
+            if (stopped || !a.current() || writing.get() || revision != a.revision || !quota.fresh(clock.instant(), interval() * 2)) return;
             if (!current.complete() || current.deadlines().isEmpty()
-                    || !Objects.equals(current.providerUserId(), a.binding.providerUserId())) {
+                    || !Objects.equals(current.providerUserId(), a.owner)) {
                 a.last = new Check(now, quota, decision, "unknown", 0);
                 return;
             }
@@ -214,22 +258,90 @@ final class InstanceCooldowns implements SmartLifecycle {
         return patch(updates, now + 3 * interval(), a);
     }
 
+    // One due entry per idle instance. HTTP never runs on the file-check thread.
+    private synchronized void refreshOfficial() {
+        if (timer == null || stopped) return;
+        var live = official.readers();
+        accounts.values().removeIf(a -> !a.current());
+        pending.removeIf(a -> !a.current());
+        live.forEach((id, reader) -> {
+            if (!accounts.containsKey(id)) {
+                var a = new Account(id, null, reader);
+                accounts.put(id, a);
+                if (!inFlight.contains(id)) pending.add(a);
+            }
+        });
+        dispatch();
+    }
+
+    private synchronized void dispatch() {
+        if (timer == null || stopped) return;
+        if (wake != null) wake.cancel(false);
+        wake = null;
+        while (inFlight.size() < 4 && !pending.isEmpty()) {
+            var a = pending.peek();
+            long now = clock.millis();
+            if (a.due > now) {
+                wake = timer.schedule(this::dispatch, a.due - now, TimeUnit.MILLISECONDS);
+                return;
+            }
+            pending.remove();
+            if (!a.current()) continue;
+            inFlight.add(a.id);
+            a.due = now + interval();
+            requests.execute(() -> {
+                try { attempt(a); }
+                finally { finished(a); }
+            });
+        }
+    }
+
+    private synchronized void finished(Account a) {
+        inFlight.remove(a.id);
+        var next = accounts.get(a.id);
+        if (!stopped && next != null && next.current()) pending.add(next);
+        dispatch();
+    }
+
     @Override public synchronized void start() {
-        if (accounts.isEmpty() || timer != null) return;
-        timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("llm-quota").factory());
-        timer.scheduleWithFixedDelay(this::check, 0, interval(), TimeUnit.MILLISECONDS);
+        if (timer != null || accounts.isEmpty() && !official.allowed()) return;
+        stopped = false;
+        var scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
+                Thread.ofPlatform().daemon().name("llm-quota").factory());
+        scheduler.setRemoveOnCancelPolicy(true);
+        timer = scheduler;
+        if (!accounts.isEmpty()) timer.scheduleWithFixedDelay(this::check, 0, interval(), TimeUnit.MILLISECONDS);
+        if (official.allowed()) {
+            requests = Executors.newFixedThreadPool(4, Thread.ofPlatform().daemon().name("llm-quota-http-", 1).factory());
+            official.onChange(this::refreshOfficial);
+            refreshOfficial();
+        }
     }
 
     @Override public synchronized boolean isRunning() { return timer != null; }
 
-    @Override public synchronized void stop() {
-        if (timer == null) return;
-        timer.shutdownNow();
+    @Override public void stop() {
+        ExecutorService scheduled, http;
+        synchronized (this) {
+            if (timer == null) return;
+            stopped = true;
+            official.onChange(() -> {});
+            scheduled = timer;
+            timer = null;
+            http = requests;
+            pending.clear();
+            accounts.values().removeIf(a -> a.reader != null);
+            scheduled.shutdownNow();
+            if (http != null) {
+                official.cancel();
+                http.shutdownNow();
+            }
+        }
         try {
-            timer.awaitTermination(5, TimeUnit.SECONDS);
+            scheduled.awaitTermination(5, TimeUnit.SECONDS);
+            if (http != null) http.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-        timer = null;
     }
 }

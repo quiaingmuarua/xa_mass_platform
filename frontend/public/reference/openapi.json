@@ -492,6 +492,9 @@
             },
             "type" : "array"
           },
+          "quota" : {
+            "$ref" : "#/components/schemas/QuotaSettings"
+          },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
@@ -547,6 +550,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "quota" : {
+            "$ref" : "#/components/schemas/QuotaSettings"
           },
           "revision" : {
             "format" : "int64",
@@ -1238,6 +1244,9 @@
             },
             "type" : "array"
           },
+          "quota" : {
+            "$ref" : "#/components/schemas/QuotaSettings"
+          },
           "state" : {
             "type" : "string"
           },
@@ -1410,10 +1419,25 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "currency" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "queryStatus" : {
+            "type" : "string"
+          },
           "quota" : {
             "$ref" : "#/components/schemas/LlmQuotaSnapshot"
           },
           "reason" : {
+            "type" : "string"
+          },
+          "referenceBalance" : {
+            "type" : "number"
+          },
+          "source" : {
             "type" : "string"
           },
           "status" : {
@@ -1422,6 +1446,12 @@
           "targetCapacity" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "thresholds" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LlmQuotaThreshold"
+            },
+            "type" : "array"
           },
           "unconfirmed" : {
             "format" : "int32",
@@ -1505,8 +1535,23 @@
       },
       "LlmQuotaSnapshot" : {
         "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
           "balance" : {
             "$ref" : "#/components/schemas/LlmQuotaBalance"
+          },
+          "balances" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            },
+            "type" : "array"
+          },
+          "limited" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "observedAt" : {
             "format" : "date-time",
@@ -1517,6 +1562,19 @@
               "$ref" : "#/components/schemas/LlmQuotaWindow"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmQuotaThreshold" : {
+        "properties" : {
+          "capacityPercent" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "remainingPercent" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1656,6 +1714,23 @@
               "type" : "array"
             },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "Money" : {
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "granted" : {
+            "type" : "number"
+          },
+          "toppedUp" : {
+            "type" : "number"
+          },
+          "total" : {
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -2063,6 +2138,20 @@
           },
           "scoreProperty" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "QuotaSettings" : {
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "referenceBalance" : {
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -3374,15 +3463,30 @@
           "hostKey" : {
             "type" : "string"
           },
+          "officialEnabled" : {
+            "type" : "boolean"
+          },
           "providers" : {
             "additionalProperties" : {
               "$ref" : "#/components/schemas/Instance"
             },
             "type" : "object"
           },
+          "quotaPresets" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "thresholds" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LlmQuotaThreshold"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"

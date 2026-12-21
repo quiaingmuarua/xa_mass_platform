@@ -4,6 +4,7 @@ import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.QuotaSettings;
 import com.xa.mass.worker.javase.SupplyDefinitions;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,11 +54,11 @@ public final class SupplyController {
     }
     public record CreateInstance(long revision, String id, String apiProvider, String usageType,
                                  @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey,
-                                 List<String> models, int maxParallel) {
+                                 List<String> models, int maxParallel, QuotaSettings quota) {
         @Override public String toString() { return "CreateInstance[redacted]"; }
     }
     public record ConfigureInstance(long revision, String usageType, List<String> models, Integer maxParallel,
-                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey) {
+                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota) {
         @Override public String toString() { return "ConfigureInstance[redacted]"; }
     }
     public record VerifyInstance(long revision, String model) {}

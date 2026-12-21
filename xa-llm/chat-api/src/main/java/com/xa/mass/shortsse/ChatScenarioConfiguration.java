@@ -14,6 +14,7 @@ import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.worker.javase.SupplySummary;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.OfficialQuotas;
 import com.xa.mass.worker.javase.SupplyDefinitions;
 import java.time.Duration;
 import java.util.List;
@@ -157,13 +158,16 @@ public class ChatScenarioConfiguration {
         return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply, definitions);
     }
 
+    @Bean OfficialQuotas officialQuotas(java.util.Optional<SupplyPolicy> policy) {
+        return new OfficialQuotas(policy.orElse(null));
+    }
+
     @Bean InstanceCooldowns instanceCooldowns(TargetPoolAdmissionService targets,
             com.xa.mass.server.worker.resource.WorkerPropertyQuery query,
             com.xa.mass.server.worker.resource.WorkerResourceCommandService resources,
-            java.util.Optional<SupplyPolicy> policy) {
+            java.util.Optional<SupplyPolicy> policy, OfficialQuotas official) {
         return new InstanceCooldowns(targets, query, resources, java.time.Clock.systemUTC(),
-                policy.orElse(null), policy.filter(SupplyPolicy::enabled)
-                        .map(p -> new ProviderQuotaSource.Local()).orElse(null));
+                policy.orElse(null), ProviderQuotaSource.Local::new, official);
     }
 
     @Bean InstanceCooldownController instanceCooldownController(InstanceCooldowns controls) {

@@ -50,7 +50,9 @@ public final class InstanceCooldownController {
 
     @Schema(name = "LlmCooldownProtection")
     public record Protection(String status, Long checkedAt, ProviderQuotaSource.Quota quota, String reason,
-                             Integer capacityPercent, Integer targetCapacity, int unconfirmed) {}
+                             Integer capacityPercent, Integer targetCapacity, int unconfirmed,
+                             String source, String mode, List<SupplyPolicy.Threshold> thresholds,
+                             String queryStatus, String currency, java.math.BigDecimal referenceBalance) {}
     @Schema(name = "LlmCooldownReceipt")
     public record Receipt(int matched, int applied, int unchanged, int failed, int unconfirmed, boolean complete) {}
 

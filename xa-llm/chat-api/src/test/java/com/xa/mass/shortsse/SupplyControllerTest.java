@@ -44,7 +44,7 @@ class SupplyControllerTest {
         var query = mock(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);
         var commands = mock(com.xa.mass.server.worker.resource.WorkerResourceCommandService.class);
         var clock = java.time.Clock.fixed(java.time.Instant.ofEpochMilli(1000), java.time.ZoneOffset.UTC);
-        var control = new InstanceCooldownController(new InstanceCooldowns(targets, query, commands, clock, null, null));
+        var control = new InstanceCooldownController(new InstanceCooldowns(targets, query, commands, clock, null, null, new com.xa.mass.worker.javase.OfficialQuotas(null)));
         var reader = caller("observer", ACCESS, CHAT);
         var base = "{\"hostKey\":\"h\",\"providerId\":\"seat\",\"builtIn\":false";
         var read = request(base + "}");

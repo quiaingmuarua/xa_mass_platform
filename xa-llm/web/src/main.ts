@@ -33,7 +33,9 @@ async function start() {
   }
   const app = createApp(App);
   if (__LLM_DEMO__) {
-    const data = (await import("./preview/data")).createDemo();
+    const data = (await import("./preview/data")).createDemo({
+      official: new URL(location.href).searchParams.get("quotaDemo") === "1"
+    });
     const { previewKeys } = await import("./preview");
     if (key === previewKeys.empty) data.reset(true);
     if (key === previewKeys.fleet) data.reset("fleet");

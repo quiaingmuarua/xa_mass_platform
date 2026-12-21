@@ -15,6 +15,10 @@ import { validEndpoint } from "./draft";
 import {
   online,
   SupplyFailure,
+  modeLabel,
+  officialPreset,
+  presetLabel,
+  type QuotaSettings,
   type Management,
   type EditSupply,
   type Verification
@@ -237,7 +241,30 @@ async function checkSaved() {
   }
 }
 const verification = ref<Verification>();
-const editing = action === "create" || action === "configure";
+const quotaOnly = !!props.edit.quotaOnly;
+const editing = action === "create" || (action === "configure" && !quotaOnly);
+const preset = computed(() => officialPreset(initial, route.value));
+const mode = ref<QuotaSettings["mode"]>(old?.quota?.mode ?? "off");
+const withReference = ref(old?.quota?.referenceBalance != null);
+const currency = ref(old?.quota?.currency ?? "CNY");
+const amount = ref(old?.quota?.referenceBalance?.toString() ?? "");
+watch(channel, () => {
+  mode.value = "off";
+  withReference.value = false;
+  amount.value = "";
+});
+function quotaInput(): QuotaSettings {
+  if (mode.value === "off") return { mode: "off" };
+  if (!initial.officialEnabled || !preset.value)
+    throw new InputError("当前渠道未启用官方额度查询");
+  if (preset.value === "deepseek" && withReference.value) {
+    const referenceBalance = Number(amount.value);
+    if (!Number.isFinite(referenceBalance) || referenceBalance <= 0)
+      throw new InputError("请填写正数参考金额");
+    return { mode: mode.value, currency: currency.value, referenceBalance };
+  }
+  return { mode: mode.value };
+}
 const needsKey = action === "create" || props.edit.replace;
 const title = {
   channel: "新建本机服务",
@@ -245,7 +272,7 @@ const title = {
   enable: "启用实例",
   disable: "停用实例",
   verify: "验证上游",
-  configure: needsKey ? "替换 API Key" : "编辑配置"
+  configure: quotaOnly ? "额度设置" : needsKey ? "替换 API Key" : "编辑配置"
 }[action];
 const submitTitle = {
   channel: "创建渠道",
@@ -253,7 +280,7 @@ const submitTitle = {
   enable: "启用并参与调度",
   disable: "停用并排空",
   verify: "确认验证一次",
-  configure: old?.enabled ? "保存并恢复服务" : "保存修改"
+  configure: quotaOnly ? "保存额度设置" : old?.enabled ? "保存并恢复服务" : "保存修改"
 }[action];
 const reasons: Record<string, string> = {
   authentication: "认证失败或权限不足",
@@ -287,6 +314,8 @@ onBeforeUnmount(() => {
 function input(edit: EditSupply) {
   const data: Record<string, unknown> = { revision: initial.revision };
   if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
+  if (edit.quotaOnly) return { revision: initial.revision, quota: quotaInput() };
+  if (edit.action === "create" && mode.value !== "off") data.quota = quotaInput();
   if (edit.action === "channel") {
     const mapping = Object.fromEntries(pairs.value);
     if (
@@ -652,6 +681,80 @@ async function submit(stop = false) {
               >新账号默认停用。保存后可先验证，再单独启用。</small
             >
           </template>
+          <section
+            v-if="(quotaOnly || action === 'create') && preset && !needsSelection"
+            class="quota-settings"
+          >
+            <strong>{{ presetLabel[preset] }}</strong>
+            <small v-if="!initial.officialEnabled">当前部署未允许官方额度查询。</small>
+            <template v-else>
+              <label
+                >额度管理
+                <select v-model="mode" aria-label="额度管理" @change="dirty = true">
+                  <option
+                    v-for="(text, value) in modeLabel"
+                    :key="value"
+                    :value="value"
+                  >
+                    {{ text }}
+                  </option>
+                </select>
+              </label>
+              <small v-if="mode === 'off'"
+                >不再采集，之前设置的冷却按原期限到期。</small
+              >
+              <template v-else>
+                <small
+                  >{{
+                    demo
+                      ? "本地模拟，不访问供应商。"
+                      : "启用实例后将用它的 Key 定期读取官方额度，不提交推理。"
+                  }}{{
+                    mode === "observe"
+                      ? "仅显示建议容量，不改变调度。"
+                      : "额度耗尽时目标容量归零。"
+                  }}</small
+                >
+                <template v-if="preset === 'deepseek'">
+                  <label class="choice"
+                    ><input
+                      v-model="withReference"
+                      type="checkbox"
+                      @change="dirty = true"
+                    />按参考金额分档</label
+                  >
+                  <div v-if="withReference" class="amount">
+                    <input
+                      v-model="amount"
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="参考金额"
+                      aria-label="参考金额"
+                      required
+                      @input="dirty = true"
+                    />
+                    <select v-model="currency" aria-label="币种" @change="dirty = true">
+                      <option>CNY</option>
+                      <option>USD</option>
+                    </select>
+                  </div>
+                  <small v-else>仅在官方明确余额不可用时建议停供。</small>
+                </template>
+                <small v-else class="llm-warning"
+                  >订阅额度耗尽时仍可能产生按量费用。请核对官方 Use balance
+                  设置。</small
+                >
+                <small v-if="preset === 'opencode-go' || withReference">
+                  <span v-for="step in initial.thresholds" :key="step.remainingPercent"
+                    >剩余 ≤ {{ step.remainingPercent }}% 保留
+                    {{ step.capacityPercent }}%　</span
+                  >
+                </small>
+              </template>
+              <small v-if="quotaOnly">仅保存额度设置，现有连接和在途请求保持。</small>
+            </template>
+          </section>
           <template v-if="action === 'verify'">
             <label
               >验证模型<select v-model="model" required>
@@ -950,5 +1053,17 @@ small {
 }
 code {
   font-size: 13px;
+}
+.quota-settings {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 10px;
+}
+.amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 8px;
 }
 </style>

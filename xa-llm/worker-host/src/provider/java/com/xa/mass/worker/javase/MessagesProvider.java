@@ -105,6 +105,20 @@ final class MessagesProvider {
     List<String> models() { return models; }
     String authenticationMode() { return key == null ? "none" : channel.authentication; }
 
+    Request quotaRequest() {
+        String preset = QuotaSettings.preset(channel);
+        if (preset == null || key == null) throw new IllegalStateException("Unsupported quota target");
+        String url = switch (preset) {
+            case "deepseek" -> "https://api.deepseek.com/user/balance";
+            case "opencode-go" -> "https://opencode.ai/inference/go/v1/usage";
+            default -> throw new IllegalStateException("Unsupported quota target");
+        };
+        return new Request.Builder().url(url).get()
+                .tag(java.util.concurrent.atomic.AtomicBoolean.class, new java.util.concurrent.atomic.AtomicBoolean())
+                .header("Authorization", "Bearer " + key)
+                .header("Accept", "application/json").build();
+    }
+
     Request request(Map<String, Object> input, String streamId) throws IOException {
         if (!(input.get("messagesBody") instanceof String body)
                 || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");

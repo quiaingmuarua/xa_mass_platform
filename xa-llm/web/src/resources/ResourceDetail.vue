@@ -2,7 +2,14 @@
 import { capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
-import { states, type Management, type EditSupply } from "../supply/managed";
+import {
+  states,
+  modeLabel,
+  presetLabel,
+  officialPreset,
+  type Management,
+  type EditSupply
+} from "../supply/managed";
 import { computed, inject } from "vue";
 import { useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
@@ -237,6 +244,15 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             </div>
           </dd>
         </dl>
+        <p v-if="officialPreset(local, local.apiProviders[live.apiProvider])">
+          {{
+            presetLabel[officialPreset(local, local.apiProviders[live.apiProvider])!]
+          }}
+          ·
+          {{
+            local.officialEnabled ? modeLabel[live.quota?.mode ?? "off"] : "部署未授权"
+          }}
+        </p>
         <p v-if="live.state === 'failed'" class="llm-warning">
           已保存，安装失败。请核对运行配置后重试或停用。
         </p>
@@ -249,6 +265,16 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           "
           class="detail-actions"
         >
+          <button
+            v-if="
+              local.officialEnabled &&
+              officialPreset(local, local.apiProviders[live.apiProvider])
+            "
+            class="llm-button"
+            @click="$emit('manage', { action: 'configure', id: p.id, quotaOnly: true })"
+          >
+            额度设置
+          </button>
           <button
             v-if="!live.enabled"
             class="llm-button"

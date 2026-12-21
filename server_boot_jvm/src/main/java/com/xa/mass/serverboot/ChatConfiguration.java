@@ -3,6 +3,7 @@ package com.xa.mass.serverboot;
 import com.xa.mass.shortsse.ChatScenarioConfiguration;
 import com.xa.mass.worker.javase.BuiltInChatHost;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.OfficialQuotas;
 import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.shortsse.SupplyPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -84,11 +85,12 @@ public class ChatConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.managed-supply", name = "enabled", havingValue = "true")
-    ManagedBuiltInChatHost managedHost(Settings settings, ChatResources resources, ObjectProvider<Consumption> consumption) {
+    ManagedBuiltInChatHost managedHost(Settings settings, ChatResources resources,
+                                       ObjectProvider<Consumption> consumption, OfficialQuotas quotas) {
         if (settings.builtInHostFile() != null)
             throw new IllegalArgumentException("Choose either managed-supply or built-in-host-file");
         var supply = settings.managedSupply();
-        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable());
+        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable(), quotas);
     }
 
     @Bean SupplyPolicy llmSupplyPolicy(Settings settings) { return settings.supplyPolicy(); }

@@ -9,6 +9,10 @@ import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.worker.resource.WorkerPropertyQuery;
 import com.xa.mass.server.worker.resource.WorkerResourceCommandService;
 import com.xa.mass.shortsse.ProviderQuotaSource.*;
+import com.xa.mass.worker.javase.OfficialQuotas;
+import com.xa.mass.worker.javase.QuotaSettings;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,7 +39,7 @@ class SupplyPolicyTest {
     SupplyPolicy.Binding binding;
     SupplyPolicy policy;
     InstanceCooldowns controls;
-    final Local source = new Local();
+    final java.util.function.Function<SupplyPolicy.Binding, ProviderQuotaSource> source = Local::new;
     int written;
     boolean partial;
     String owner = "supplier";
@@ -43,7 +47,7 @@ class SupplyPolicyTest {
 
     void setup(int n) throws Exception {
         binding = new SupplyPolicy.Binding("lab", "seat", false, owner, temp.resolve("quota.json"));
-        policy = new SupplyPolicy(true, Duration.ofSeconds(1), null, List.of(binding));
+        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(binding));
         for (int i = 0; i < n; i++) ids.put("w" + i, 0L);
         when(targets.targetPoolForFunction("chat-workers", "worker.chat.model")).thenReturn(Optional.of(
                 new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(), "llm.cooldownUntil")));
@@ -59,7 +63,7 @@ class SupplyPolicyTest {
                     return new WorkerResourceCommandService.PatchReport(changed, batch.size()-changed, 0,
                             partial ? batch.size() : 0);
                 });
-        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source);
+        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null));
         quota(100, 100, 100);
     }
 
@@ -82,16 +86,16 @@ class SupplyPolicyTest {
         setup(8);
         for (int[] row : new int[][]{{21,100,100,8}, {20,50,100,4}, {50,5,100,2}, {100,100,0,0}, {0,1,2,0}}) {
             quota(row[0], row[1], row[2]);
-            assertThat(policy.decide(source.read(binding)).keep(8)).isEqualTo(row[3]);
+            assertThat(policy.decide(source.apply(binding).read()).keep(8)).isEqualTo(row[3]);
         }
         var single = new SupplyPolicy.Decision(25, "weekly");
         assertThat(single.keep(1)).isOne();
         assertThat(single.keep(10)).isEqualTo(3);
         assertThat(policy.decide(new Quota(clock.instant(), null, new Balance(BigDecimal.ONE, null))).percent()).isEqualTo(100);
-        var custom = new SupplyPolicy(true, Duration.ofSeconds(1), List.of(new SupplyPolicy.Threshold(40, 80)), List.of(binding));
+        var custom = new SupplyPolicy(true, false, Duration.ofSeconds(1), List.of(new SupplyPolicy.Threshold(40, 80)), List.of(binding));
         quota(30, 50, 90);
-        assertThat(custom.decide(source.read(binding)).keep(10)).isEqualTo(8);
-        assertThatThrownBy(() -> new SupplyPolicy(true, Duration.ofMinutes(1), null, List.of(binding, binding)))
+        assertThat(custom.decide(source.apply(binding).read()).keep(10)).isEqualTo(8);
+        assertThatThrownBy(() -> new SupplyPolicy(true, false, Duration.ofMinutes(1), null, List.of(binding, binding)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -162,7 +166,7 @@ class SupplyPolicyTest {
         controls.check();
         assertThat(written).isEqualTo(3);
         assertThat(cold()).isEqualTo(4);
-        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source);
+        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null));
         time.addAndGet(1000);
         controls.check();
         assertThat(written).isEqualTo(3);
@@ -190,7 +194,7 @@ class SupplyPolicyTest {
         assertThat(written).isEqualTo(8);
         controls.change(instance, stamp, null);
         assertThat(cold()).isZero();
-        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source);
+        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null));
         controls.check();
         assertThat(cold()).isEqualTo(8);
     }
@@ -207,10 +211,10 @@ class SupplyPolicyTest {
         assertThat(view().status()).isEqualTo("stale");
         assertThat(written).isEqualTo(4);
         var tick = new java.util.concurrent.CountDownLatch(1);
-        var loop = new InstanceCooldowns(targets, query, commands, clock, policy, input -> {
+        var loop = new InstanceCooldowns(targets, query, commands, clock, policy, input -> () -> {
             tick.countDown();
-            return source.read(input);
-        });
+            return source.apply(input).read();
+        }, new OfficialQuotas(null));
         loop.start();
         try {
             assertThat(tick.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -222,13 +226,97 @@ class SupplyPolicyTest {
         setup(8);
         quota(5, 20, 100);
         var absent = new SupplyPolicy.Binding("other", "seat", false, owner, temp.resolve("no.json"));
-        policy = new SupplyPolicy(true, Duration.ofSeconds(1), null, List.of(absent, binding));
-        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source);
+        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(absent, binding));
+        controls = new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null));
         controls.check();
         assertThat(controls.protection(absent.identity(), current(), time.get(), 0).status()).isEqualTo("unknown");
         assertThat(cold()).isEqualTo(6);
         assertThat(view().targetCapacity()).isEqualTo(2);
         assertThat(view().reason()).isEqualTo("5h");
+    }
+
+    @Test void explicitStatusWinsWithoutInventingAmounts() throws Exception {
+        setup(8);
+        var rounded = new Window("5h",BigDecimal.ZERO,BigDecimal.valueOf(100),null);
+        assertThat(policy.decide(new Quota(clock.instant(),List.of(rounded),null,true,List.of(),List.of()))
+                .keep(8)).isEqualTo(2);
+        var low = new Window("monthly", BigDecimal.TEN, BigDecimal.valueOf(100), null);
+        assertThat(policy.decide(new Quota(clock.instant(),List.of(low),null,false,List.of(),List.of("monthly")))
+                .keep(8)).isZero();
+        assertThat(policy.decide(new Quota(clock.instant(),List.of(),new Balance(BigDecimal.ONE,null),
+                false,List.of(),List.of())).keep(8)).isZero();
+        assertThat(policy.decide(new Quota(clock.instant(),List.of(),new Balance(new BigDecimal("0.50"),BigDecimal.TEN),
+                true,List.of(),List.of())).keep(8)).isEqualTo(2);
+    }
+
+    @Test void fourSlowCallsCannotStarveFileReadsOrDropRemainingInstances() throws Exception {
+        setup(200);
+        var official = mock(OfficialQuotas.class);
+        when(official.allowed()).thenReturn(true);
+        var reads = new AtomicInteger();
+        var active = new AtomicInteger();
+        var peak = new AtomicInteger();
+        var first = new CountDownLatch(4);
+        var pause = new CountDownLatch(1);
+        var all = new CountDownLatch(9);
+        var readers = new LinkedHashMap<InstanceCooldownController.Instance,OfficialQuotas.Reader>();
+        for(int i=0;i<9;i++) {
+            var r = mock(OfficialQuotas.Reader.class);
+            when(r.current()).thenReturn(true);
+            when(r.settings()).thenReturn(new QuotaSettings("observe",null,null));
+            when(r.read()).thenAnswer(invocation -> {
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                reads.incrementAndGet();
+                first.countDown();
+                try {
+                    assertThat(pause.await(5, TimeUnit.SECONDS)).isTrue();
+                    return new Quota(clock.instant(),null,new Balance(BigDecimal.ZERO,null));
+                } finally { active.decrementAndGet(); all.countDown(); }
+            });
+            readers.put(new InstanceCooldownController.Instance("host","p"+i,true),r);
+        }
+        when(official.readers()).thenReturn(readers);
+        var file = new CountDownLatch(1);
+        var mixed = new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of(binding));
+        controls = new InstanceCooldowns(targets,query,commands,clock,mixed, input -> () -> {
+            file.countDown();
+            return source.apply(input).read();
+        },official);
+        controls.start();
+        try {
+            assertThat(first.await(3,TimeUnit.SECONDS)).isTrue();
+            assertThat(file.await(3,TimeUnit.SECONDS)).isTrue();
+            assertThat(reads.get()).isEqualTo(4);
+            pause.countDown();
+            assertThat(all.await(3,TimeUnit.SECONDS)).isTrue();
+        } finally { pause.countDown(); controls.stop(); }
+        assertThat(peak.get()).isEqualTo(4);
+        assertThat(reads.get()).isEqualTo(9);
+        verifyNoInteractions(query,commands);
+    }
+
+    @Test void aLateOfficialResponseCannotCoolAReplacement() throws Exception {
+        setup(200);
+        var reader = mock(OfficialQuotas.Reader.class);
+        var current = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(reader.current()).thenAnswer(i -> current.get());
+        when(reader.settings()).thenReturn(new QuotaSettings("protect",null,null));
+        var done = new CountDownLatch(1);
+        when(reader.read()).thenAnswer(i -> {
+            current.set(false);
+            done.countDown();
+            return new Quota(clock.instant(),null,new Balance(BigDecimal.ZERO,null));
+        });
+        var official = mock(OfficialQuotas.class);
+        when(official.allowed()).thenReturn(true);
+        when(official.readers()).thenReturn(Map.of(new InstanceCooldownController.Instance("host","p",true),reader));
+        controls = new InstanceCooldowns(targets,query,commands,clock,
+                new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of()),source,official);
+        controls.start();
+        try { assertThat(done.await(3,TimeUnit.SECONDS)).isTrue(); }
+        finally { controls.stop(); }
+        verify(reader).read();
+        verifyNoInteractions(query, commands);
     }
 
     @Test void observerCannotSeeQuotaAndMissingPoolFailsOnlyWhenEnabled() throws Exception {
@@ -247,9 +335,9 @@ class SupplyPolicyTest {
             assertThat(view.protection() != null).isEqualTo(role.equals("admin"));
         }
         reset(targets);
-        assertThatThrownBy(() -> new InstanceCooldowns(targets, query, commands, clock, policy, source))
+        assertThatThrownBy(() -> new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null)))
                 .isInstanceOf(IllegalArgumentException.class);
-        var disabled = new InstanceCooldowns(targets, query, commands, clock, null, source);
+        var disabled = new InstanceCooldowns(targets, query, commands, clock, null, source, new OfficialQuotas(null));
         disabled.start();
         assertThat(disabled.isRunning()).isFalse();
     }

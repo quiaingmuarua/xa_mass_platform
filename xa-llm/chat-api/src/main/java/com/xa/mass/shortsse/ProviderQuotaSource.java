@@ -12,8 +12,19 @@ import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** One normalized, bounded observation per account. Never pass through the supplier response. */
-interface ProviderQuotaSource {
-    Quota read(SupplyPolicy.Binding binding) throws IOException;
+public interface ProviderQuotaSource {
+    Quota read() throws IOException;
+
+    final class Unavailable extends IOException {
+        public Unavailable(String reason) { super(reason); }
+    }
+
+    public record Money(String currency, BigDecimal total, BigDecimal granted, BigDecimal toppedUp) {
+        public Money {
+            if (!amount(total) || !amount(granted) || !amount(toppedUp))
+                throw new IllegalArgumentException("Invalid balance information");
+        }
+    }
 
     @io.swagger.v3.oas.annotations.media.Schema(name = "LlmQuotaWindow")
     record Window(String id, BigDecimal remaining, BigDecimal limit, Instant resetAt) {
@@ -38,10 +49,16 @@ interface ProviderQuotaSource {
     }
 
     @io.swagger.v3.oas.annotations.media.Schema(name = "LlmQuotaSnapshot")
-    record Quota(Instant observedAt, List<Window> windows, Balance balance) {
+    record Quota(Instant observedAt, List<Window> windows, Balance balance, Boolean available,
+                 List<Money> balances, List<String> limited) {
+        public Quota(Instant observedAt, List<Window> windows, Balance balance) {
+            this(observedAt, windows, balance, null, List.of(), List.of());
+        }
         public Quota {
             windows = windows == null ? List.of() : List.copyOf(windows);
-            if (observedAt == null || windows.isEmpty() && balance == null || windows.size() > 16 ||
+            balances = List.copyOf(balances);
+            limited = List.copyOf(limited);
+            if (observedAt == null || windows.isEmpty() && balance == null && available == null || windows.size() > 16 ||
                     windows.stream().map(Window::id).distinct().count() != windows.size())
                 throw new IllegalArgumentException("Invalid quota observation");
         }
@@ -52,7 +69,7 @@ interface ProviderQuotaSource {
         }
     }
 
-    final class Local implements ProviderQuotaSource {
+    record Local(SupplyPolicy.Binding binding) implements ProviderQuotaSource {
         private static final int LIMIT = 65536;
         private static final JsonMapper JSON = JsonMapper.builder()
                 .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -63,7 +80,7 @@ interface ProviderQuotaSource {
         private record FileSnapshot(int schemaVersion, String hostKey, String providerId, String observedAt,
                                     List<Window> windows, Balance balance) {}
 
-        @Override public Quota read(SupplyPolicy.Binding binding) throws IOException {
+        @Override public Quota read() throws IOException {
             var path = binding.quotaFile();
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Quota unavailable");
             try (var file = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
