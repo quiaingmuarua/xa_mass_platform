@@ -42,7 +42,7 @@ final class InstanceCooldowns implements SmartLifecycle {
         Account(SupplyPolicy.Binding binding) { this.binding = binding; }
     }
 
-    private record Check(long time, ProviderQuotaSource.Quota quota, SupplyPolicy.Decision decision, String issue) {}
+    private record Check(long time, ProviderQuotaSource.Quota quota, SupplyPolicy.Decision decision, String issue, int unconfirmed) {}
 
     InstanceCooldowns(TargetPoolAdmissionService targets, WorkerPropertyQuery query, WorkerResourceCommandService resources,
                       Clock clock, SupplyPolicy policy, ProviderQuotaSource source) {
@@ -126,11 +126,11 @@ final class InstanceCooldowns implements SmartLifecycle {
         var account = accounts.get(instance);
         if (account == null) return null;
         var last = account.last;
-        if (last == null) return new Protection("unknown", null, null, null, null, null);
+        if (last == null) return new Protection("unknown", null, null, null, null, null, 0);
         if (!snapshot.complete() || !Objects.equals(snapshot.providerUserId(), account.binding.providerUserId()))
-            return new Protection("unknown", last.time, null, null, null, null);
+            return new Protection("unknown", last.time, null, null, null, null, 0);
         if (last.decision == null || !last.quota.fresh(Instant.ofEpochMilli(now), interval() * 2))
-            return new Protection(last.quota == null ? "unknown" : "stale", last.time, last.quota, null, null, null);
+            return new Protection(last.quota == null ? "unknown" : "stale", last.time, last.quota, null, null, null, 0);
         int n = snapshot.deadlines().size();
         int keep = last.decision.keep(n);
         boolean releasing;
@@ -141,7 +141,7 @@ final class InstanceCooldowns implements SmartLifecycle {
         String status = last.issue != null ? last.issue : cooling < n - keep ? "pending"
                 : releasing ? "recovering" : last.decision.percent() == 0 ? "exhausted"
                 : last.decision.percent() < 100 ? "protecting" : "normal";
-        return new Protection(status, last.time, last.quota, last.decision.reason(), last.decision.percent(), keep);
+        return new Protection(status, last.time, last.quota, last.decision.reason(), last.decision.percent(), keep, last.unconfirmed);
     }
 
     private long interval() { return policy.checkInterval().toMillis(); }
@@ -153,7 +153,7 @@ final class InstanceCooldowns implements SmartLifecycle {
                 check(account);
             } catch (Exception ignored) {
                 // File and transport errors may contain private input. Publish only a bounded status.
-                account.last = new Check(clock.millis(), null, null, "unknown");
+                account.last = new Check(clock.millis(), null, null, "unknown", 0);
             }
         }
     }
@@ -165,17 +165,17 @@ final class InstanceCooldowns implements SmartLifecycle {
         var quota = source.read(a.binding);
         long now = clock.millis();
         if (a.newest != null && quota.observedAt().isBefore(a.newest)) {
-            a.last = new Check(now, quota, null, "stale");
+            a.last = new Check(now, quota, null, "stale", 0);
             return;
         }
         if (!quota.fresh(clock.instant(), interval() * 2)) {
-            a.last = new Check(now, quota, null, "stale");
+            a.last = new Check(now, quota, null, "stale", 0);
             return;
         }
         a.newest = quota.observedAt();
         var decision = policy.decide(quota);
         if (decision.percent() == 100) {
-            a.last = new Check(now, quota, decision, null);
+            a.last = new Check(now, quota, decision, null, 0);
             return;
         }
         if (writing.get()) return;
@@ -184,11 +184,11 @@ final class InstanceCooldowns implements SmartLifecycle {
             if (writing.get() || revision != a.revision || !quota.fresh(clock.instant(), interval() * 2)) return;
             if (!current.complete() || current.deadlines().isEmpty()
                     || !Objects.equals(current.providerUserId(), a.binding.providerUserId())) {
-                a.last = new Check(now, quota, decision, "unknown");
+                a.last = new Check(now, quota, decision, "unknown", 0);
                 return;
             }
             var result = protect(a, current.deadlines(), decision, clock.millis());
-            a.last = new Check(now, quota, decision, result.complete() ? null : "partial");
+            a.last = new Check(now, quota, decision, result.complete() ? null : "partial", result.failed() + result.unconfirmed());
         }
     }
 

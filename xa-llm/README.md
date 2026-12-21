@@ -608,8 +608,8 @@ soft limit to enforce an invoice, a strict rate or an execution reservation.
 
 Only a supply administrator sees the optional `protection` field on
 `POST /api/v1/llm/supply/cooldowns/observe`. It contains the last check,
-the bounded quota snapshot, limiting reason, percentage and target capacity
-for the current verified set. Missing or stale data has no current target.
+the bounded quota snapshot, limiting reason, percentage, target capacity
+for the current verified set and the count of unconfirmed updates. Missing or stale data has no current target.
 The ordinary cooling count still includes manual holds. Status can lag a
 concurrent change. Refresh to read again without triggering quota collection.
 Ordinary runtime observers receive the existing cooldown view.

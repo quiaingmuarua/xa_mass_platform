@@ -1422,6 +1422,10 @@
           "targetCapacity" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "unconfirmed" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"

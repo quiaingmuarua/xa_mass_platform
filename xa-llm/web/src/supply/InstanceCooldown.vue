@@ -16,6 +16,7 @@ const signal = new AbortController();
 const identity = { hostKey: props.host, providerId: props.id, builtIn: props.builtIn };
 const count = z.number().int().nonnegative();
 const protection = z.object({
+  unconfirmed: count.optional(),
   status: z.string(),
   checkedAt: count.nullish(),
   targetCapacity: count.nullish(),
@@ -236,6 +237,9 @@ onBeforeUnmount(() => {
           statusText[policy.status] ?? "状态未知"
         }}</span>
       </header>
+      <p v-if="policy.unconfirmed" role="alert">
+        上轮有 {{ policy.unconfirmed }} 个副本写入或候选失效未确认，请刷新核对。
+      </p>
       <div v-for="w in policy.quota?.windows" :key="w.id" class="window">
         <span>{{ label(w.id) }}</span>
         <progress

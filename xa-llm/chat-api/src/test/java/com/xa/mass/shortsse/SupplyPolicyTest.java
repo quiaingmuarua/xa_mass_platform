@@ -135,6 +135,7 @@ class SupplyPolicyTest {
         partial = true;
         controls.check();
         assertThat(view().status()).isEqualTo("partial");
+        assertThat(view().unconfirmed()).isEqualTo(200);
         assertThat(cold()).isEqualTo(200);
         time.addAndGet(1000);
         partial = false;
