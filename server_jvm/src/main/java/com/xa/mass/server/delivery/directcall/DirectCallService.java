@@ -66,6 +66,10 @@ public final class DirectCallService {
         long timeoutMillis = resolveTimeout(request.waitTimeoutMillis());
         long deadline = System.currentTimeMillis() + timeoutMillis;
 
+        // Reverse membership is restricted to authenticated in-process management operations.
+        if (com.xa.mass.workerdelivery.adapter.application.AdapterServiceability.PROPERTIES_QUERY_EVENT.equals(request.messageType()))
+            throw invalid("Reserved Adapter event");
+
         boolean hasWorkerGroup = request.workerGroupId() != null;
         boolean hasWorkerPayloads = request.workerPayloads() != null;
         if (hasWorkerGroup != hasWorkerPayloads) {

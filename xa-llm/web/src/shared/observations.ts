@@ -315,6 +315,13 @@ export interface ProviderView {
   conflict: boolean;
 }
 
+export function coolingSamples(p: ProviderView, now = Date.now()) {
+  return p.workers.filter((w) => {
+    const until = w.platformProperties["llm.cooldownUntil"];
+    return typeof until === "number" && until > now;
+  }).length;
+}
+
 export function providerSupply(data: Observation) {
   const providers = new Map<string, ProviderView>();
   const samplesByModel = new Map<string, number>();

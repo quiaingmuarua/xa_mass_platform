@@ -72,6 +72,25 @@ public final class AdapterEventDispatcher {
                     ));
             return Jsons.toJson(Map.of("outcomeByWorkerId", encoded));
         });
+        handlers.put(AdapterServiceability.PROPERTIES_QUERY_EVENT, payload -> {
+            try {
+                var request = Jsons.parseObject(payload);
+                if (request.size() != 2 || !(request.get("workerGroupId") instanceof String group)
+                        || group.isBlank() || group.length() > 128
+                        || !(request.get("properties") instanceof Map<?, ?> fields)
+                        || fields.isEmpty() || fields.size() > 4) throw new InvalidPayload("Invalid properties query");
+                var filter = new LinkedHashMap<String, String>();
+                fields.forEach((key, value) -> {
+                    if (!(key instanceof String name) || name.isBlank() || name.length() > 128
+                            || !(value instanceof String text) || text.isBlank() || text.length() > 256)
+                        throw new InvalidPayload("Invalid exact property");
+                    filter.put(name, text);
+                });
+                return Jsons.toJson(connections.queryProperties(group, filter));
+            } catch (IllegalArgumentException invalid) {
+                throw new InvalidPayload("Invalid properties query");
+            }
+        });
         handlers.put(WORKER_PROPERTIES_SNAPSHOT_EVENT, payload -> {
             Map<String, Object> encoded = new LinkedHashMap<>();
             connections.workerProperties(AdapterServiceability.parseWorkerIds(payload))

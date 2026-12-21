@@ -20,6 +20,7 @@ xa:
       target-pools:
         pools:
           chat-model-target:
+            cooldown-until-property: llm.cooldownUntil
             function-name: worker.chat.model
             dimensions:
               - name: model

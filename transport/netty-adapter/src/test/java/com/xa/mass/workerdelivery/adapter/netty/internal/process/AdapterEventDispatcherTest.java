@@ -26,6 +26,21 @@ import org.junit.jupiter.api.Test;
 class AdapterEventDispatcherTest {
 
     @Test
+    void boundedExactPropertyQueryHasNoWildcardOrBulkSnapshotFallback() {
+        var connections = mock(WorkerConnectionMechanism.class);
+        var dispatcher = AdapterEventDispatcher.defaults("adapter-1", connections);
+        var match = Map.of("host", "east", "instance", "p1");
+        when(connections.queryProperties("group", match)).thenReturn(Map.of("workerIds", List.of("w"), "unknown", 1));
+        var event = AdapterServiceability.PROPERTIES_QUERY_EVENT;
+        var result = dispatcher.dispatch(command(event, Jsons.toJson(Map.of("workerGroupId", "group", "properties", match))));
+        assertThat(Jsons.parseObject(result.payload())).containsOnlyKeys("workerIds","unknown")
+                .containsEntry("workerIds", List.of("w")).containsEntry("unknown", 1L);
+        for (var invalid : List.of("null", "{}", "{\"workerGroupId\":\"group\",\"properties\":{}}",
+                "{\"workerGroupId\":\"group\",\"properties\":{\"host\":[\"east\"]}}"))
+            assertThat(dispatcher.dispatch(command(event, invalid)).diagnosticCode()).isEqualTo("23004");
+    }
+
+    @Test
     void systemCommandCannotEnterServerOwnedAdapterControls() {
         AtomicInteger calls = new AtomicInteger();
         AdapterEventDispatcher dispatcher = new AdapterEventDispatcher(

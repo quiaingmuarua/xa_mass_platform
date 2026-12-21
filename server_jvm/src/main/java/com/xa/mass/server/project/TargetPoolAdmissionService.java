@@ -18,7 +18,7 @@ public class TargetPoolAdmissionService {
 
     public record Dimension(String name, String source, String propertyKey, boolean required, boolean multiValue) {}
 
-    public record TargetPool(String poolName, List<Dimension> dimensions) {
+    public record TargetPool(String poolName, List<Dimension> dimensions, String cooldownUntilProperty) {
         public TargetPool {
             dimensions = List.copyOf(dimensions);
         }
@@ -59,7 +59,7 @@ public class TargetPoolAdmissionService {
                         d.propertyKey(),
                         d.required(), d.multiValue()))
                 .toList();
-        return Optional.of(new TargetPool(poolName, dimensions));
+        return Optional.of(new TargetPool(poolName, dimensions, meta.cooldownUntilProperty()));
     }
 
     public WorkerQuery normalizeQuery(String workerGroupId, WorkerQuery query) {

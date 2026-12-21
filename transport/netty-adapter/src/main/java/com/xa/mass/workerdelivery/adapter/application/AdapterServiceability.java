@@ -14,6 +14,7 @@ import java.util.Map;
 
 /** Shared encoding and input checks. Only the owning Adapter can observe a route transition. */
 public final class AdapterServiceability {
+    public static final String PROPERTIES_QUERY_EVENT = "platform.adapter.worker-properties.query";
     public static final String CONNECTION_SNAPSHOT_EVENT = "platform.adapter.worker-connections.snapshot";
     public static final int MAX_WORKER_IDS = 100;
     private static final String EVIDENCE_FORWARD = "worker-serviceability-evidence:v1";

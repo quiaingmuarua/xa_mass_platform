@@ -1927,6 +1927,44 @@ describe("Template ranges and account onboarding", () => {
     find()!.click();
     await nextTick();
   }
+  it("applies and clears instance cooldown without changing enabled intent or credentials", async () => {
+    const demo = createDemo();
+    const sample = await previewObservations(demo.data.value).preview(
+      group,
+      new AbortController().signal
+    );
+    const selected = demo.data.value.instances.find(
+      (p) => !p.disabled && p.host === "runtime-main"
+    )!;
+    const path =
+      "/providers?tab=instances&host=" + selected.host + "&instance=" + selected.id;
+    const { host } = await mount(
+      path,
+      true,
+      source(sample.workers),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await click(host, "查看冷却");
+    await click(host, "临时冷却");
+    const credential = selected.credential;
+    host
+      .querySelector(".cooldown form")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(selected.cooldownUntil).toBeGreaterThan(Date.now()));
+    expect(selected.disabled).toBeFalsy();
+    expect(selected.credential).toBe(credential);
+    await click(host, "提前解除");
+    host
+      .querySelector(".cooldown form")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(selected.cooldownUntil).toBeUndefined());
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("clears the secret and confirmation across target changes and restores only the previous channel draft", async () => {
     const channel = (id: string) => ({
       displayName: id,

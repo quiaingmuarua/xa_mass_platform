@@ -39,6 +39,45 @@ class SupplyControllerTest {
         return request;
     }
 
+    @Test void cooldownIsBoundToTheCurrentSetAndSeparatesPatchFromInvalidation() {
+        var targets = mock(com.xa.mass.server.project.TargetPoolAdmissionService.class);
+        var query = mock(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);
+        var commands = mock(com.xa.mass.server.worker.resource.WorkerResourceCommandService.class);
+        var clock = java.time.Clock.fixed(java.time.Instant.ofEpochMilli(1000), java.time.ZoneOffset.UTC);
+        var control = new InstanceCooldownController(targets, query, commands, clock);
+        var reader = caller("observer", ACCESS, CHAT);
+        var base = "{\"hostKey\":\"h\",\"providerId\":\"seat\",\"builtIn\":false";
+        var read = request(base + "}");
+        assertThatThrownBy(() -> control.change(reader, read, response)).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> control.observe(reader, read, response)).isInstanceOf(Failure.class)
+                .hasMessageContaining("cooldown_not_enabled");
+        verifyNoInteractions(query, commands);
+        when(targets.targetPoolForFunction("chat-workers", "worker.chat.model")).thenReturn(Optional.of(
+                new com.xa.mass.server.project.TargetPoolAdmissionService.TargetPool("chat-model-target",
+                        List.of(), "llm.cooldownUntil")));
+        var ids = new java.util.LinkedHashMap<String, Long>();
+        for (int i = 0; i < 200; ++i) ids.put("w" + i, i < 4 ? 5000L : 1000L);
+        var snapshot = new com.xa.mass.server.worker.resource.WorkerPropertyQuery.Selection(ids, true);
+        when(query.observe(eq("chat-workers"), isNull(), eq(java.util.Map.of("llm.hostKey", "h", "llm.providerId", "seat")),
+                eq("llm.replica"), eq("llm.cooldownUntil"))).thenReturn(snapshot);
+        var view = control.observe(reader, request(base + "}"), response);
+        assertThat(view.matched()).isEqualTo(200);
+        assertThat(view.cooling()).isEqualTo(4);
+        var write = base + ",\"selection\":\"" + view.selection() + "\",\"cooldownUntil\":";
+        for (var bad : List.of("1000}", "null,\"workerIds\":[]}", "true}", "0.5}", "null,\"cooldownUntil\":2200}"))
+            assertThatThrownBy(() -> control.change(admin, request(write + bad), response)).isInstanceOf(Failure.class);
+        when(commands.patchSelection(eq("chat-workers"), anyList(), eq("llm.cooldownUntil"), eq(9000L)))
+                .thenReturn(new com.xa.mass.server.worker.resource.WorkerResourceCommandService.PatchReport(100, 0, 0, 0),
+                        new com.xa.mass.server.worker.resource.WorkerResourceCommandService.PatchReport(95, 3, 2, 1));
+        assertThat(control.change(admin, request(write + "9000}"), response))
+                .isEqualTo(new InstanceCooldownController.Receipt(200, 195, 3, 2, 1, false));
+        ids.remove("w7");
+        assertThatThrownBy(() -> control.change(admin, request(write + "null}"), response))
+                .isInstanceOf(Failure.class).hasMessageContaining("selection_changed");
+        verify(commands, times(2)).patchSelection(anyString(), anyList(), anyString(), any());
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    }
+
     @Test void bothReadsAndWritesRequireAllFourGrants() {
         for (var identity : List.of(caller("operator", ACCESS, CHAT), caller("llm-admin", ACCESS, CHAT),
                 caller("admin", List.of("chat.use"), CHAT), caller("admin", List.of("runtime.view"), CHAT),

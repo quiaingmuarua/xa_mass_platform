@@ -53,6 +53,9 @@ public final class WorkerConnectionMechanism {
     private static final String WORKER_PROPERTIES_SNAPSHOT_EVENT =
             "platform.worker.properties.snapshot";
     private static final int MAX_PROPERTIES_REPORT_BYTES = 1_000_000;
+    // Cache eviction or connection replacement must also invalidate reverse lookup evidence.
+    private static final AttributeKey<java.lang.ref.WeakReference<WorkerPropertiesCache.CachedProperties>> BASELINE =
+            AttributeKey.valueOf(WorkerConnectionMechanism.class, "propertiesBaseline");
     private static final AttributeKey<String> VERIFIED_GROUP =
             AttributeKey.valueOf(WorkerConnectionMechanism.class, "verifiedGroup");
     private static final AttributeKey<VerifiedRouteExtension.Route> EXTENSION_ROUTE =
@@ -211,6 +214,27 @@ public final class WorkerConnectionMechanism {
             List<String> workerIds
     ) {
         return routes.connectionStates(workerIds);
+    }
+
+    /** Only a fresh full baseline of this exact verified connection can identify a match. */
+    public Map<String, Object> queryProperties(String group, Map<String, String> equals) {
+        var ids = new ArrayList<String>();
+        var unknown = new java.util.concurrent.atomic.AtomicInteger();
+        routes.visitConnected((id, channel) -> {
+            if (!group.equals(channel.attr(VERIFIED_GROUP).get())) return;
+            var baseline = channel.attr(BASELINE).get();
+            var current = propertiesCache.current(id);
+            if (baseline == null || current == null || baseline.get() != current
+                    || !channel.isActive() || !routes.isCurrentConnected(id, channel)) {
+                unknown.incrementAndGet();
+                return;
+            }
+            if (current.properties().entrySet().containsAll(equals.entrySet())) {
+                if (ids.size() >= 15_000 || id.length() > 48) throw new IllegalStateException("Adapter result limit");
+                ids.add(id);
+            }
+        });
+        return Map.of("workerIds", ids, "unknown", unknown.get());
     }
 
     public Map<String, WorkerPropertiesObservation> workerProperties(
@@ -405,7 +429,7 @@ public final class WorkerConnectionMechanism {
             return;
         }
 
-        if (extension != null) channel.attr(VERIFIED_GROUP).set(decision.verifiedGroupId());
+        channel.attr(VERIFIED_GROUP).set(decision.verifiedGroupId());
         WorkerRouteRegistry.Activation activation = routes.completeVerification(workerId, channel);
         if (activation == null) {
             routes.onChannelClosed(channel);
@@ -542,6 +566,11 @@ public final class WorkerConnectionMechanism {
             if (!routes.isCurrentConnected(workerId, channel)) {
                 propertiesCache.rollback(write);
                 return;
+            }
+            var previous = channel.attr(BASELINE).get();
+            if (WORKER_PROPERTIES_REPLACED.equals(report.messageType())
+                    || previous != null && previous.get() == write.previous()) {
+                channel.attr(BASELINE).set(new java.lang.ref.WeakReference<>(write.written()));
             }
             var observed = write.written().properties();
             if (extension != null) observed = extension.observe(extensionRoute(workerId, channel), false,

@@ -157,6 +157,12 @@ public class ChatScenarioConfiguration {
         return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply, definitions);
     }
 
+    @Bean InstanceCooldownController instanceCooldownController(TargetPoolAdmissionService targets,
+            com.xa.mass.server.worker.resource.WorkerPropertyQuery query,
+            com.xa.mass.server.worker.resource.WorkerResourceCommandService resources) {
+        return new InstanceCooldownController(targets, query, resources, java.time.Clock.systemUTC());
+    }
+
     @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed,
                                           java.util.Optional<SupplyDefinitions> definitions) {
         return new SupplyController(managed, resources, definitions);

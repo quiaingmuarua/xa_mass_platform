@@ -29,6 +29,10 @@ public class ChatApiExportConfiguration {
         return new ConsumptionController(null);
     }
 
+    @Bean InstanceCooldownController cooldownDocumentation() {
+        return new InstanceCooldownController(null, null, null, java.time.Clock.systemUTC());
+    }
+
     @Bean SupplyController supplyDocumentation() {
         return new SupplyController(java.util.Optional.empty(), mock(ChatResources.class));
     }

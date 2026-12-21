@@ -10,6 +10,7 @@ import {
 } from "@element-plus/icons-vue";
 import { useJourney } from "../shared/journey";
 import {
+  coolingSamples,
   usageTypeLabel,
   type Observation,
   type ProviderView
@@ -323,6 +324,9 @@ function toggle(key: string) {
                       : "账号 · " + shortIdentity(p.id)
                   }}</strong>
                   <small> {{ usageTypeLabel(p.usageType) }}</small>
+                  <small v-if="coolingSamples(p)" class="difference"
+                    >冷却样本 {{ coolingSamples(p) }}/{{ p.channels }}</small
+                  >
                   <small v-if="p.conflict" class="difference">通道编号冲突</small>
                   <small v-if="p.routeConflict" class="difference"
                     >渠道或使用类型不一致</small

@@ -40,6 +40,7 @@ export interface Channel {
 }
 export interface Instance {
   // An older offline summary can disagree with the current Host.
+  cooldownUntil?: number;
   checkedCount?: number;
   disabled?: boolean;
   draining?: boolean;
@@ -335,6 +336,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
   const matches = data.instances.filter(
     (p) =>
       !p.disabled &&
+      (p.cooldownUntil ?? 0) <= Date.now() &&
       p.models.includes(model) &&
       (!required ||
         data.channels.some(
