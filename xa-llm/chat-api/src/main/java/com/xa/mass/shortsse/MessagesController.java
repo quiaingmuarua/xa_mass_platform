@@ -124,7 +124,8 @@ public final class MessagesController {
 
     @Capability("chat.use")
     @Operation(summary = "Run Playground with an owned personal key ID and platform login",
-            parameters = @Parameter(in = ParameterIn.HEADER, name = ConsumptionController.SELECTOR, required = true),
+            parameters = {@Parameter(in = ParameterIn.HEADER, name = ConsumptionController.SELECTOR, required = true),
+                    @Parameter(in = ParameterIn.HEADER, name = "X-XA-Expected-Channel", required = true)},
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(mediaType = "application/json", schema = @Schema(type = "object"))),
             responses = {@ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
@@ -191,6 +192,11 @@ public final class MessagesController {
                     return;
                 }
                 assignment = scope == null ? null : channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
+                if (playground && assignment != null &&
+                        !java.util.Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(java.util.List.of(assignment.channel))) {
+                    output.reject(403);
+                    return;
+                }
                 if (call != null) call.assignment = assignment;
                 if (!model.equals(resource.modelId()))
                     raw = resolveBody(token, raw, bytes.length, resource.modelId(), admission);

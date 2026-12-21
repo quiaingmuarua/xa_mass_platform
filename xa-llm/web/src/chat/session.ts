@@ -177,7 +177,8 @@ export function createChatSession(source?: ChatSource) {
           turn.reply += text;
         },
         c.sessionId,
-        c.keyId
+        c.keyId,
+        c.channel
       );
       if (!controller.signal.aborted) turn.status = "complete";
     } catch (error) {

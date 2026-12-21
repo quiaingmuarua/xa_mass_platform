@@ -119,7 +119,7 @@ final class GatewayProof {
             long before = Evidence.baseline(usage(), true);
             try {
                 task.exercise(() -> observe("/runtime-view/worker-groups/chat-workers/pools:observe",
-                        "{\"poolName\":\"chat-model-target\",\"sampleLimit\":16}"));
+                        "{\"poolName\":\"chat-model-target\",\"sampleLimit\":16}"), this::switchGroup);
             } catch (Exception error) {
                 if (origin.failure != null) throw new Main.Failure(origin.failure);
                 throw error;
@@ -168,6 +168,20 @@ final class GatewayProof {
 
     private JsonObject observe(String path, String body) throws Exception {
         return JsonParser.parseString(endpoint(path, value("admin"), body, 200)).getAsJsonObject();
+    }
+
+    private void switchGroup(String group) throws Exception {
+        String path = "/llm/consumption/groups";
+        var policy = observe(path, null);
+        var body = new JsonObject();
+        body.add("revision", policy.get("revision"));
+        body.add("definitionRevision", policy.get("definitionRevision"));
+        body.addProperty("userId", "consumer");
+        body.addProperty("groupId", group);
+        var review = observe(path + "/review", body.toString());
+        require(review.get("keys").getAsInt() == 2, "group_impact");
+        body.add("confirmation", review.get("confirmation"));
+        observe(path, body.toString());
     }
 
     private JsonArray workers() throws Exception {

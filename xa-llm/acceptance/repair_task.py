@@ -33,10 +33,26 @@ def provision(api, run, witness):
         define("channels", channel, displayName=channel, addressMode="host", authentication="bearer",
                modelMapping={MODEL: channel + "/" + MODEL})
     user = create_member(api, run, witness)
-    api.http(run.url, API + "/consumption/grants/consumer", dict(revision=0, channels=["x", "y"]))
-    tokens = {channel: api.http(run.url, API + "/keys", dict(name=channel, assignments=dict(example=channel)),
-                                key=user)["token"] for channel in ("x", "y")}
+    policy = API + "/consumption/groups"
+
+    def save(**change):
+        current = api.http(run.url, policy)
+        body = dict(revision=current["revision"], definitionRevision=current["definitionRevision"], **change)
+        review = api.http(run.url, policy + "/review", body)
+        api.http(run.url, policy, dict(body, confirmation=review["confirmation"]))
+
+    for channel in ("x", "y"):
+        save(group=dict(id=channel, name=channel, revision=0, description="", enabled=True, recommended=False,
+                        routes={"example": dict(channel=channel, models=[MODEL])}))
+    save(userId="consumer", groupId="x")
+    api.http(run.url, policy, key=user, expected=403)
+    tokens = {channel: api.http(run.url, API + "/keys", dict(name=channel), key=user)["token"]
+              for channel in ("x", "y")}
     witness.add_credentials(tokens)
+    for token in tokens.values():
+        discovered = api.http(run.url, API + "/v1/models", key=token)
+        if [row["id"] for row in discovered["data"]] != [MODEL]:
+            raise RuntimeError("Group discovery differs from the selected subset")
     return tokens
 
 

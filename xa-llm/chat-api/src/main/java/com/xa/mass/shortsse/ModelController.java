@@ -123,7 +123,10 @@ public final class ModelController {
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
-        var visible = channel.resources.models().stream().filter(m -> m.allows(caller.userId())).toList();
+        var allowed = channel.consumption == null || caller.role().equals("admin") ? null
+                : channel.consumption.allowedModels(caller.userId());
+        var visible = channel.resources.models().stream().filter(m -> m.allows(caller.userId())
+                && (allowed == null || allowed.contains(m.modelId()))).toList();
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var playground = visible.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList();
         var preferred = channel.resources.defaultModel();

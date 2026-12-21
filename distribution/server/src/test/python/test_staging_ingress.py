@@ -49,6 +49,9 @@ class StagingIngressTest(unittest.TestCase):
             self.assertFalse(admitted(method, "a/v1/" + tail + "/"))
         self.assertIn("location ^~ /api/v1/llm/keys {", render(configuration()))
         self.assertIn(("POST", "/api/v1/llm/keys/{keyId}/revoke"), ADMIN_OPERATIONS)
+        for method, path in (("GET", "groups"), ("POST", "groups/review"), ("POST", "groups")):
+            self.assertIn((method, "/api/v1/llm/consumption/" + path), ADMIN_OPERATIONS)
+        self.assertNotIn(("POST", "/api/v1/llm/consumption/grants/{userId}"), ADMIN_OPERATIONS)
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"), ADMIN_OPERATIONS)
 
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):

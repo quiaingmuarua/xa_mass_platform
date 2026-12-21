@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { workspaceRequest, SupplyFailure } from "../supply/managed";
+import { directorySchema } from "../supply/definitions";
+import { validId, validModel } from "../supply/summary";
+import type { GroupDraft } from "./groups";
+
+const revision = z.number().int().nonnegative();
+const id = z.string().refine(validId);
+const model = z.string().refine(validModel);
+const optionalId = z.union([id, z.literal("")]);
+const path = "/consumption/groups";
+const groups = z.strictObject({
+  revision,
+  definitionRevision: revision,
+  recommended: optionalId,
+  groups: z.array(
+    z.strictObject({
+      id,
+      name: z.string(),
+      description: z.string(),
+      enabled: z.boolean(),
+      revision,
+      routes: z.record(id, z.strictObject({ channel: id, models: z.array(model) }))
+    })
+  ),
+  members: z.array(
+    z.strictObject({
+      id: z.string(),
+      name: z.string(),
+      groupId: optionalId,
+      keys: revision
+    })
+  )
+});
+const review = z.strictObject({
+  confirmation: z.string().min(1),
+  changes: z.array(z.strictObject({ model, from: optionalId, to: optionalId })),
+  bound: revision,
+  users: z.array(z.string()),
+  keys: revision,
+  recommended: optionalId,
+  available: revision
+});
+export function parsePolicy(value: unknown) {
+  return groups.parse(value);
+}
+export type LivePolicy = Awaited<ReturnType<typeof loadPolicy>>;
+export async function loadPolicy(base: string, signal: AbortSignal) {
+  const [policy, directory] = await Promise.all([
+    workspaceRequest(base, signal, path).then(parsePolicy),
+    workspaceRequest(base, signal, "/supply/definitions").then((v) =>
+      directorySchema.parse(v)
+    )
+  ]);
+  if (policy.definitionRevision !== directory.revision)
+    throw new SupplyFailure("revision_conflict");
+  const { revision, definitionRevision } = policy;
+  async function inspect(
+    change: { group: GroupDraft } | { userId: string; groupId: string }
+  ) {
+    const body = { revision, definitionRevision, ...change };
+    const result = review.parse(
+      await workspaceRequest(base, signal, path + "/review", body)
+    );
+    return {
+      ...result,
+      async commit() {
+        const saved = review.parse(
+          await workspaceRequest(base, signal, path, {
+            ...body,
+            confirmation: result.confirmation
+          })
+        );
+        if (saved.confirmation !== result.confirmation)
+          throw new SupplyFailure("revision_conflict");
+      }
+    };
+  }
+  return { ...policy, directory, inspect };
+}
+export function policyError(e: unknown) {
+  return e instanceof SupplyFailure
+    ? e.message
+    : "变更结果未确认。请重新读取并核对，不要重复提交。";
+}

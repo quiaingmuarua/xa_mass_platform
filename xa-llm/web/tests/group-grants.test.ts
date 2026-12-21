@@ -2,8 +2,16 @@ import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
 import { demoKey } from "@/llm/preview/key";
-import GroupGrants from "@/llm/preview/GroupGrants.vue";
-import { issued } from "@/llm/consumption/keys";
+import GroupGrants from "@/llm/consumption/GroupMembers.vue";
+import {
+  commonChannels,
+  makerRoutes,
+  groupProblem,
+  serviceRoutes,
+  coversService,
+  type GroupDraft
+} from "@/llm/consumption/groups";
+import { issued, type PersonalKey } from "@/llm/consumption/keys";
 
 it("previews a reduced scope, requires confirmation, and preserves another user's grants", async () => {
   const demo = createDemo();
@@ -18,246 +26,229 @@ it("previews a reduced scope, requires confirmation, and preserves another user'
         .click();
     click("新消费者");
     await nextTick();
-    const old = demo.grantsFor("first");
-    const self = demo.grantsFor("1000");
-    const toggle = host.querySelector<HTMLInputElement>('input[value="aggregate"]')!;
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event("change"));
+    const light = host.querySelector<HTMLInputElement>('input[value="light"]')!;
+    expect(light.type).toBe("radio");
+    light.checked = true;
+    light.dispatchEvent(new Event("change", { bubbles: true }));
     await nextTick();
-    expect(host.querySelector(".removed")?.textContent).toContain("DeepSeek");
-    expect(host.querySelectorAll(".removed")).toHaveLength(1);
-    expect(host.querySelector(".kept")?.textContent).toContain("保留");
-    click("保存授权");
+    expect(host.querySelectorAll("input:checked")).toHaveLength(1);
+    expect(host.querySelector(".impact")?.textContent).toContain("DeepSeek Flash");
+    expect(host.querySelector(".impact")?.textContent).not.toContain("DeepSeek Pro");
+    click("核对变更");
     await vi.waitFor(() => expect(host.textContent).toContain("确认保存"));
-    expect(demo.grantsFor("first")).toEqual(old);
+    expect(host.querySelector(".review")?.textContent).toContain("direct → aggregator");
+    expect(demo.groups.groupFor("first")?.id).toBe("default");
     click("确认保存");
     await nextTick();
-    expect(demo.grantsFor("first").groups).not.toContain("aggregate");
-    expect(demo.grantsFor("1000")).toEqual(self);
+    expect(demo.groups.groupFor("first")?.id).toBe("light");
+    expect(demo.groups.groupFor("1000")?.id).toBe("default");
     expect(requests).not.toHaveBeenCalled();
   } finally {
     app.unmount();
     requests.mockRestore();
   }
 });
-it("retains shared maker routes, blocks new calls on revoked pairs and keeps issued assignments", async () => {
+
+const flash = "deepseek-flash",
+  pro = "deepseek-pro";
+function setup() {
   const demo = createDemo();
+  const group = demo.groups;
   const user = "first";
-  const key = issued.parse(
-    demo.consumer(user, "/keys", {
-      name: "test",
-      assignments: { DeepSeek: "aggregator", Anthropic: "aggregator" }
-    })
-  ).key;
-  demo.saveGroups(user, 0, ["default", "development"]);
-  expect(() => demo.saveGroups(user, 0, ["aggregate"])).toThrow(
-    expect.objectContaining({ code: "revision_conflict" })
-  );
-  demo.resetConsumer("guide");
-  expect(demo.assignedGroups(user).map((g) => g.id)).toEqual([
-    "default",
-    "development"
-  ]);
-  const routes = demo.choicesFor(user);
-  expect(routes.aggregator.models["claude-haiku-4.5"]).toBe("Anthropic");
-  expect(routes.aggregator.models["deepseek-flash"]).toBeUndefined();
-  expect(routes.direct.models["deepseek-flash"]).toBe("DeepSeek");
-  expect(() =>
-    demo.consumer(user, "/keys", {
-      name: "no",
-      assignments: { DeepSeek: "aggregator" }
-    })
-  ).toThrow();
-  const before = demo.records.value;
-  await expect(
+  const issue = () =>
+    issued.parse(demo.consumer(user, "/keys", { name: "my client" })).key;
+  const mine = () => demo.consumer(user, "/keys") as PersonalKey[];
+  const assign = (id: string) => group.assign(user, id, group.version, demo.data.value);
+  const stream = (key: PersonalKey, id: string, expected?: string) =>
     demo
       .source(user, false, false)
       .stream(
-        "deepseek-flash",
+        id,
         [],
         new AbortController().signal,
         {},
         vi.fn(),
         undefined,
-        key.keyId
-      )
-  ).rejects.toThrow(/无法使用/);
-  expect(demo.records.value).toBe(before);
-  expect(demo.consumer(user, "/keys")).toEqual([key]);
-  demo.saveGroups(user, 1, ["development"]);
-  expect(demo.choicesFor(user)).not.toHaveProperty("aggregator");
-  expect(demo.choicesFor(user).direct.models["deepseek-pro"]).toBe("DeepSeek");
-  demo.saveGroups(user, 2, []);
-  expect(demo.choicesFor(user)).toEqual({});
-  demo.resetConsumer(user);
-  expect(demo.assignedGroups(user)).toEqual([]);
-  demo.reset();
-  expect(demo.choicesFor(user)).toHaveProperty("aggregator");
-});
-it("preserves legacy direct grants until explicit removal and forbids new ones", () => {
-  const demo = createDemo();
-  const path = "/consumption/grants/guide";
-  const prior = demo.consumer("guide", path) as {
-    channels: string[];
-    revision: number;
+        key.keyId,
+        expected
+      );
+  return { demo, group, user, issue, mine, assign, stream };
+}
+it("matches the selected model subset and one common channel per maker", () => {
+  const { demo } = setup();
+  const d = demo.data.value.directory,
+    routes = makerRoutes(d);
+  expect(commonChannels(routes, "DeepSeek", [flash])).toContain("gateway");
+  expect(commonChannels(routes, "DeepSeek", [flash, pro])).not.toContain("gateway");
+  const seed = { models: [flash], channel: "direct" };
+  const draft: GroupDraft = {
+    ...demo.keyGroups[0],
+    routes: serviceRoutes(d, seed),
+    recommended: false
   };
-  expect(() =>
-    demo.consumer("guide", path, {
-      revision: prior.revision,
-      channels: [...prior.channels, "anthropic-direct"]
-    })
-  ).toThrow();
-  demo.saveGroups("guide", 0, ["default"]);
-  expect(demo.choicesFor("guide").aggregator.models["deepseek-pro"]).toBeUndefined();
-  demo.saveGroups("guide", 1, ["coding"]);
-  expect(Object.keys(demo.choicesFor("guide")).sort()).toEqual([
-    "gateway",
-    "opencode-go"
-  ]);
-  demo.saveGroups("guide", 2, ["coding"], []);
-  expect(demo.choicesFor("guide")).not.toHaveProperty("gateway");
-  expect(() => demo.saveGroups("guide", 3, ["coding"], ["gateway"])).toThrow();
-  demo.saveGroups("1000", 0, ["coding"]);
-  const available = demo.choicesFor("1000");
-  expect(available["opencode-go"].models["glm-5.3-coding"]).toBe("Zhipu");
-  demo.setEnabled("glm-5.3-coding", false);
+  expect(coversService(draft, seed, d)).toBe(true);
+  expect(coversService(draft, { ...seed, models: [flash, pro] }, d)).toBe(false);
   expect(
-    demo.choicesFor("1000")["opencode-go"].models["glm-5.3-coding"]
-  ).toBeUndefined();
-  demo.saveGroups("guide", 3, ["default"]);
+    groupProblem(
+      { ...draft, routes: { DeepSeek: { channel: "gateway", models: [flash, pro] } } },
+      demo.keyGroups,
+      routes
+    )
+  ).toContain(pro);
   expect(
-    demo.choicesFor("guide").aggregator.models["claude-haiku-4.5"]
-  ).toBeUndefined();
+    groupProblem(
+      { ...draft, routes: { DeepSeek: { channel: "direct", models: [flash, flash] } } },
+      demo.keyGroups,
+      routes
+    )
+  ).toContain("一次");
+  for (const g of demo.keyGroups)
+    expect(groupProblem({ ...g, recommended: false }, demo.keyGroups, routes)).toBe("");
 });
-
-it("reviews an impact against the current grants and protects the destination of an existing key", async () => {
-  const demo = createDemo();
-  const group = demo.keyGroups.find((g) => g.id === "default")!;
-  const key = issued.parse(
-    demo.consumer("first", "/keys", {
-      name: "Daily",
-      assignments: { DeepSeek: "direct", Google: "aggregator" }
-    })
-  ).key;
-  demo.saveGroups("first", 0, ["default"]);
-  const change = () =>
-    demo.groups.reviewGroup({
-      ...group,
-      recommended: true,
-      assignments: { ...group.assignments, DeepSeek: "aggregator" }
-    });
-  const planned = change();
-  expect(planned.impact).toMatchObject({ bound: 3, lost: 1, kept: 2, blockedKeys: 1 });
-  expect(planned.changes).toEqual([
-    { maker: "DeepSeek", from: "direct", to: "aggregator" }
+it("a group is an allow-list of individual models, even for a shared channel", async () => {
+  const { demo, user, assign, issue, stream, mine } = setup();
+  const key = issue(),
+    other = issue();
+  const oldVersion = demo.groups.version;
+  assign("light");
+  expect(() =>
+    demo.groups.assign(user, "default", oldVersion, demo.data.value)
+  ).toThrow();
+  expect(demo.choicesFor(user)).toEqual({
+    aggregator: { displayName: "aggregator", models: { [flash]: "DeepSeek" } }
+  });
+  expect(mine().map((k) => k.assignments)).toEqual([
+    { DeepSeek: "aggregator" },
+    { DeepSeek: "aggregator" }
   ]);
-  expect(demo.choicesFor("first").direct).toBeDefined();
-  demo.saveGroups("guide", 0, ["development"]);
-  expect(() => planned.commit()).toThrow(
-    expect.objectContaining({ code: "revision_conflict" })
-  );
-  const updated = change().commit();
-  expect(updated.revision).toBe(2);
-  expect(demo.consumer("first", "/keys")).toEqual([key]);
-  expect(demo.choicesFor("first").direct).toBeUndefined();
-  expect(demo.choicesFor("first").aggregator.models["deepseek-pro"]).toBe("DeepSeek");
+  const catalog = await demo
+    .source(user, false, false)
+    .catalog(new AbortController().signal);
+  expect(catalog?.models).toEqual([flash]);
+  expect(catalog?.desktopAliases).not.toHaveProperty(pro);
   const before = demo.records.value;
-  await expect(
-    demo
-      .source("first", false, false)
-      .stream(
-        "deepseek-pro",
-        [],
-        new AbortController().signal,
-        {},
-        vi.fn(),
-        undefined,
-        key.keyId
-      )
-  ).rejects.toThrow(/无法使用/);
+  for (const id of [pro, "gemini-3.1-flash-lite", "claude-haiku-4.5"])
+    await expect(stream(key, id)).rejects.toThrow(/无法使用/);
+  await expect(stream(key, flash, "direct")).rejects.toThrow(/渠道已变更/);
   expect(demo.records.value).toBe(before);
-  expect(() => change()).toThrow();
-});
-
-it("separates group creation, membership, default selection, suspension and restoration", () => {
-  const demo = createDemo();
-  demo.groups.addMember("newmember", "New member");
-  const user = "newmember";
-  const draft = {
-    name: "New",
-    description: "Team",
-    id: "new",
-    revision: 0,
-    enabled: true,
-    recommended: true,
-    assignments: { DeepSeek: "direct" }
-  };
   expect(() =>
-    demo.groups.reviewGroup({ ...draft, assignments: { Anthropic: "direct" } })
+    demo.consumer(user, "/keys", { name: "extra", assignments: { DeepSeek: "direct" } })
   ).toThrow();
-  const created = demo.groups.reviewGroup(draft).commit();
-  expect(demo.assignedGroups(user)).toEqual([]);
+  expect(() =>
+    demo.consumer(user, "/consumption/grants/" + user, {
+      channels: ["direct"],
+      revision: 0
+    })
+  ).toThrow();
+  demo.consumer(user, "/keys/" + key.keyId + "/revoke", { revision: key.revision });
+  expect(mine().map((k) => k.keyId)).toEqual([other.keyId]);
+  assign("");
   expect(demo.choicesFor(user)).toEqual({});
-  expect(demo.groups.recommended.value).toBe("new");
-  expect(demo.assignedGroups("first").some((g) => g.recommended)).toBe(false);
-  demo.saveGroups(user, 0, [created.id]);
-  expect(demo.assignedGroups(user)[0].recommended).toBe(true);
-  const key = issued.parse(
-    demo.consumer(user, "/keys", { name: "test", assignments: { DeepSeek: "direct" } })
-  ).key;
-  const off = demo.groups
-    .reviewGroup({ ...created, enabled: false, recommended: false })
-    .commit();
-  expect(demo.groups.recommended.value).toBe("");
-  expect(demo.assignedGroups(user)).toEqual([]);
-  expect(demo.choicesFor(user)).toEqual({});
-  expect(demo.grantsFor(user).groups).toEqual(["new"]);
-  expect(() => demo.saveGroups("first", 0, ["new"])).toThrow();
-  for (const channel of ["", "direct"]) {
-    expect(() =>
-      demo.groups.reviewGroup({
-        ...off,
-        recommended: false,
-        assignments: { ...off.assignments, Anthropic: channel }
-      })
-    ).toThrow(/Anthropic/);
-  }
-  const resume = demo.groups.reviewGroup({ ...off, enabled: true, recommended: false });
-  expect(resume.impact.restoredKeys).toBe(1);
-  resume.commit();
-  expect(demo.choicesFor(user).direct.models["deepseek-pro"]).toBe("DeepSeek");
-  expect(demo.consumer(user, "/keys")).toEqual([key]);
+  expect(() => issue()).toThrow();
+  expect(mine()[0].assignments).toEqual({});
+  await expect(stream(other, flash)).rejects.toThrow(/无法使用/);
+  demo.resetConsumer(user);
+  expect(demo.groups.groupFor(user)).toBeUndefined();
   demo.reset();
-  expect(demo.choicesFor(user)).toEqual({});
-  expect(demo.keyGroups.some((g) => g.id === "new")).toBe(false);
+  expect(demo.groups.groupFor(user)?.id).toBe("default");
 });
-
-it("lets an administrator suspend a stale mapping but requires repair before restoration", () => {
-  const demo = createDemo();
-  const group = demo.keyGroups.find((g) => g.id === "development")!;
-  const directory = demo.data.value.directory;
+it("keeps dispatched calls on the old target and uses the new channel with the same key", async () => {
+  const { demo, issue, stream, mine, group, user } = setup();
+  const key = issue();
+  const old = group.groupFor(user)!;
+  const plan = () =>
+    group.reviewGroup({
+      ...old,
+      recommended: true,
+      routes: {
+        ...old.routes,
+        DeepSeek: { channel: "aggregator", models: [flash, pro] }
+      }
+    });
+  const stale = plan();
+  issue();
+  expect(() => stale.commit()).toThrow();
+  const count = demo.records.value.length;
+  const call = stream(key, flash, "direct");
+  const review = plan();
+  expect(review.impact.keys).toBe(4);
+  expect(review.changes).toHaveLength(2);
+  review.commit();
+  await call;
+  expect(mine().find((k) => k.keyId === key.keyId)?.assignments.DeepSeek).toBe(
+    "aggregator"
+  );
+  await stream(key, flash, "aggregator");
+  expect(demo.records.value).toHaveLength(count + 2);
+  expect(
+    demo.records.value.slice(0, 2).map((c) => [c.consumptionKeyId, c.actualApiProvider])
+  ).toEqual([
+    [key.keyId, "aggregator"],
+    [key.keyId, "direct"]
+  ]);
+});
+it("keeps recommendation separate from membership and supports suspension and restoration", () => {
+  const { demo, group, user, issue, mine } = setup();
+  group.addMember("extra", "新成员");
+  expect(group.groupFor("extra")).toBeUndefined();
+  expect(demo.choicesFor("extra")).toEqual({});
+  const key = issue();
+  const active = group.groupFor(user)!;
+  const off = group
+    .reviewGroup({ ...active, enabled: false, recommended: false })
+    .commit();
+  expect(group.groupFor(user)?.id).toBe(active.id);
+  expect(demo.choicesFor(user)).toEqual({});
+  expect(() => group.assign("extra", off.id, group.version, demo.data.value)).toThrow();
+  group.reviewGroup({ ...off, enabled: true, recommended: true }).commit();
+  expect(mine()[0]).toEqual(key);
+  expect(group.groupFor("extra")).toBeUndefined();
+});
+it("permits suspending unchanged stale routes but rejects new or restored broken pairings", () => {
+  const { demo, group, user } = setup();
+  const active = group.groupFor(user)!;
+  const dir = demo.data.value.directory;
   demo.define(
     "apiProviders",
     "direct",
-    {
-      ...directory.apiProviders.direct,
-      modelMapping: { "claude-haiku-4.5": "other-model" }
-    },
-    directory.revision
+    { ...dir.apiProviders.direct, modelMapping: { [flash]: "flash" } },
+    dir.revision
   );
-  const disabled = demo.groups
-    .reviewGroup({ ...group, enabled: false, recommended: false })
+  expect(demo.choicesFor(user).direct.models).not.toHaveProperty(pro);
+  const off = group
+    .reviewGroup({ ...active, enabled: false, recommended: false })
     .commit();
   expect(() =>
-    demo.groups.reviewGroup({ ...disabled, enabled: true, recommended: false })
-  ).toThrow(/DeepSeek/);
-  const fixed = demo.groups
-    .reviewGroup({
-      ...disabled,
-      enabled: true,
-      recommended: false,
-      assignments: { ...disabled.assignments, DeepSeek: "aggregator" }
+    group.reviewGroup({ ...off, enabled: true, recommended: false })
+  ).toThrow();
+  expect(() =>
+    group.reviewGroup({
+      ...off,
+      routes: { DeepSeek: { channel: "direct", models: ["other"] } },
+      recommended: false
     })
-    .commit();
-  expect(fixed.enabled).toBe(true);
+  ).toThrow();
+  expect(
+    group
+      .reviewGroup({
+        ...off,
+        routes: { DeepSeek: { channel: "direct", models: [flash] } },
+        enabled: true,
+        recommended: false
+      })
+      .commit().enabled
+  ).toBe(true);
+});
+it("at 32 credentials permits renaming and revoking, without allowing a 33rd", () => {
+  const { demo, issue, mine, user } = setup();
+  const first = issue();
+  for (let i = 1; i < 32; i++) issue();
+  expect(() => issue()).toThrow();
+  demo.consumer(user, "/keys/" + first.keyId + "/configure", {
+    revision: 1,
+    name: "new"
+  });
+  expect(mine()[0].name).toBe("new");
+  demo.consumer(user, "/keys/" + first.keyId + "/revoke", { revision: 2 });
+  expect(mine()).toHaveLength(31);
 });

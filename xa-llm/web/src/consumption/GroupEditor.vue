@@ -2,9 +2,11 @@
 import { computed, inject, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteUpdate, onBeforeRouteLeave } from "vue-router";
+import { policyError, type LivePolicy } from "./policy";
 import { demoKey } from "../preview/key";
 import {
   groupProblem,
+  commonChannels,
   type GroupDraft,
   type MakerRoutes,
   type ModelGroup
@@ -12,27 +14,85 @@ import {
 
 const props = defineProps<{
   initial: GroupDraft;
+  live?: LivePolicy;
+  catalog: { id: string; listed: boolean; coding: boolean }[];
   routes: MakerRoutes;
   confirmOnly: boolean;
 }>();
 const emit = defineEmits<{ saved: [group: ModelGroup]; close: [] }>();
 const demo = inject(demoKey)!;
-const draft = ref({ ...props.initial, assignments: { ...props.initial.assignments } });
-const prior = demo.keyGroups.find((g) => g.id === draft.value.id);
-const directory = demo.data.value.directory;
-const version = demo.groups.version;
-const defaultGroup = demo.keyGroups.find((g) => g.id === demo.groups.recommended.value);
+const draft = ref({
+  ...props.initial,
+  routes: Object.fromEntries(
+    Object.entries(props.initial.routes).map(([maker, r]) => [
+      maker,
+      { channel: r.channel, models: [...r.models] }
+    ])
+  )
+});
+const groups = props.live?.groups ?? demo.keyGroups;
+const recommended = props.live?.recommended ?? demo.groups.recommended.value;
+const prior = groups.find((g) => g.id === draft.value.id);
+const directory = props.live?.directory ?? demo.data.value.directory;
+const version = demo?.groups.version;
+const defaultGroup = groups.find((g) => g.id === recommended);
 const error = ref("");
-const review = shallowRef<ReturnType<typeof demo.groups.reviewGroup>>();
+const busy = ref(false);
+type GroupReview = Omit<ReturnType<typeof demo.groups.reviewGroup>, "commit"> & {
+  commit: () => ModelGroup | Promise<ModelGroup>;
+};
+const review = shallowRef<GroupReview>();
 const makerTitle = (maker: string) =>
   directory.modelProviders[maker]?.displayName || maker;
 const channelTitle = (id?: string) =>
   id ? directory.apiProviders[id]?.displayName || id : "未分配";
-const ids = computed(() => Object.keys(draft.value.assignments));
-const makerList = computed(() => [
-  ...new Set([...Object.keys(directory.modelProviders), ...ids.value])
-]);
-const problem = computed(() => groupProblem(draft.value, demo.keyGroups, props.routes));
+const query = ref("");
+const selectedCount = computed(() =>
+  Object.values(draft.value.routes).reduce((n, r) => n + r.models.length, 0)
+);
+const catalog = new Map(props.catalog.map((m) => [m.id, m]));
+const titleOf = (id: string) => directory.actualModels[id]?.displayName || id;
+const candidates = new Map<string, string[]>();
+for (const [id, m] of Object.entries(directory.actualModels)) {
+  if (!m.modelProvider) continue;
+  if (!candidates.has(m.modelProvider)) candidates.set(m.modelProvider, []);
+  candidates.get(m.modelProvider)!.push(id);
+}
+for (const [maker, route] of Object.entries(draft.value.routes))
+  candidates.set(maker, [
+    ...new Set([...(candidates.get(maker) ?? []), ...route.models])
+  ]);
+const sections = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  return [...candidates].flatMap(([maker, models]) => {
+    const selected = draft.value.routes[maker]?.models ?? [];
+    const rows = models
+      .filter((id) =>
+        [titleOf(id), id, maker, makerTitle(maker)].some((v) =>
+          v.toLowerCase().includes(term)
+        )
+      )
+      .map((id) => ({
+        id,
+        offered: commonChannels(props.routes, maker, [id]).length > 0,
+        checked: selected.includes(id)
+      }));
+    if (!rows.length) return [];
+    const visible = rows.filter((r) => r.offered || r.checked).map((r) => r.id);
+    const checked = rows.filter((r) => r.checked).length;
+    return [
+      {
+        maker,
+        rows,
+        selected,
+        visible,
+        checked,
+        channels: commonChannels(props.routes, maker, selected)
+      }
+    ];
+  });
+});
+const problem = computed(() => groupProblem(draft.value, groups, props.routes));
 const title = computed(() =>
   props.confirmOnly
     ? draft.value.enabled
@@ -46,21 +106,47 @@ const dirty = computed(
   () => JSON.stringify(draft.value) !== JSON.stringify(props.initial)
 );
 const unchanged = computed(() => !!prior && !props.confirmOnly && !dirty.value);
-function toggle(maker: string) {
-  const pairs = draft.value.assignments;
-  if (Object.hasOwn(pairs, maker)) delete pairs[maker];
-  else {
-    const available = [...(props.routes.get(maker)?.keys() ?? [])];
-    draft.value.assignments = {
-      ...pairs,
-      [maker]: available.length === 1 ? available[0] : ""
-    };
+function toggle(maker: string, ids: string[], add: boolean) {
+  const prev = draft.value.routes[maker];
+  const models = add
+    ? [...new Set([...(prev?.models ?? []), ...ids])]
+    : prev.models.filter((id) => !ids.includes(id));
+  if (!models.length) {
+    delete draft.value.routes[maker];
+    return;
   }
+  const options = commonChannels(props.routes, maker, models);
+  // Keep an existing choice visible even if a newly selected model conflicts.
+  const channel = prev?.channel || (options.length === 1 ? options[0] : "");
+  draft.value.routes = { ...draft.value.routes, [maker]: { channel, models } };
+  error.value = "";
 }
-function check() {
+async function check() {
+  if (busy.value) return;
   error.value = "";
   if (problem.value) {
     error.value = problem.value;
+    return;
+  }
+  if (props.live) {
+    busy.value = true;
+    try {
+      const group = JSON.parse(JSON.stringify(draft.value)) as GroupDraft;
+      const details = await props.live.inspect({ group });
+      review.value = {
+        changes: details.changes,
+        defaultId: details.recommended,
+        impact: details,
+        async commit() {
+          await details.commit();
+          return { ...group, revision: group.revision + 1 };
+        }
+      };
+    } catch (e) {
+      error.value = policyError(e);
+    } finally {
+      busy.value = false;
+    }
     return;
   }
   if (version !== demo.groups.version || directory !== demo.data.value.directory) {
@@ -76,17 +162,20 @@ function check() {
     error.value = e instanceof Error ? e.message : "请核对后重试。";
   }
 }
-function commit() {
-  if (!review.value) return;
+async function commit() {
+  if (!review.value || busy.value) return;
+  busy.value = true;
   try {
-    emit("saved", review.value.commit());
-  } catch {
+    emit("saved", await review.value.commit());
+  } catch (e) {
     review.value = undefined;
-    error.value = "配置或授权已变化，请关闭并重新核对。";
+    error.value = policyError(e);
+  } finally {
+    busy.value = false;
   }
 }
 function leave() {
-  return !dirty.value || window.confirm("放弃尚未保存的分组修改？");
+  return !busy.value && (!dirty.value || window.confirm("放弃尚未保存的分组修改？"));
 }
 function close() {
   if (leave()) emit("close");
@@ -98,7 +187,7 @@ if (props.confirmOnly) check();
 <template>
   <ElDialog
     :model-value="true"
-    width="min(650px,95vw)"
+    width="min(780px,95vw)"
     align-center
     :title="review ? '确认' + title : title"
     :close-on-click-modal="false"
@@ -108,45 +197,34 @@ if (props.confirmOnly) check();
     <div class="editor-body">
       <template v-if="review">
         <h3>{{ draft.name }}</h3>
-        <p v-if="review.defaultId !== demo.groups.recommended.value">
+        <p v-if="review.defaultId !== recommended">
           默认推荐 · {{ defaultGroup?.name || "未设置" }} →
           {{ review.defaultId ? draft.name : "未设置" }}
         </p>
-        <div v-for="c in review.changes" :key="c.maker" class="change">
-          <strong>{{ makerTitle(c.maker) }}</strong>
-          <span>{{ channelTitle(c.from) }} → {{ channelTitle(c.to) }}</span>
-          <small v-if="c.from && c.to">{{ c.from }} → {{ c.to }}</small>
+        <div v-for="c in review.changes" :key="c.model" class="change">
+          <strong>{{ titleOf(c.model) }}</strong>
+          <span
+            >{{ c.from ? channelTitle(c.from) : "未开放" }} →
+            {{ c.to ? channelTitle(c.to) : "移除" }}</span
+          >
+          <small>{{ c.model }} · {{ c.from || "—" }} → {{ c.to || "—" }}</small>
         </div>
-        <p v-if="!review.impact.bound">
-          当前没有用户绑定此组。设置默认推荐不会自动授权。
-        </p>
+        <p v-if="!review.impact.bound">当前没有成员使用此组。推荐不会自动授权。</p>
         <div v-else-if="review.changes.length" class="impact">
-          <p>
-            绑定本组的用户 <strong>{{ review.impact.bound }}</strong>
-          </p>
-          <p>
-            失去部分渠道资格 <strong>{{ review.impact.lost }}</strong>
-          </p>
-          <p>
-            其他授权完整保留原资格 <strong>{{ review.impact.kept }}</strong>
-          </p>
-          <p>
-            新增渠道资格 <strong>{{ review.impact.gained }}</strong>
-          </p>
-          <p>
-            有分配失效的 Key <strong>{{ review.impact.blockedKeys }}</strong>
-          </p>
-          <p>
-            有分配恢复的 Key <strong>{{ review.impact.restoredKeys }}</strong>
+          <strong
+            >{{ review.impact.bound }} 位组内成员 · 当前影响
+            {{ review.impact.users.length }} 位成员、{{ review.impact.keys }} 把
+            Key</strong
+          >
+          <p v-if="review.impact.users.length">{{ review.impact.users.join("、") }}</p>
+          <p>保存后，新请求立即使用最新范围和渠道。已开始的请求保留原去向。</p>
+          <p v-if="review.changes.some((c) => c.to && c.from)">
+            外部客户端可能再次发送历史消息，请提醒成员在切换后新建会话。
           </p>
         </div>
-        <p v-else>此次修改不改变任何已授权的厂商与渠道组合。</p>
-        <p v-if="review.changes.length && review.impact.bound">
-          按厂商与渠道计算资格。已有 Key
-          保留原去向，撤权后对应项停止使用。恢复相同资格后原分配可再次生效。
-        </p>
+        <p v-else>本次操作不改变当前成员的使用范围。</p>
       </template>
-      <template v-else-if="!confirmOnly">
+      <template v-else-if="!confirmOnly && !busy">
         <label
           >分组名称<input
             v-model="draft.name"
@@ -163,57 +241,106 @@ if (props.confirmOnly) check();
             placeholder="哪些场景适合使用这组模型？"
             @keydown.enter.prevent
         /></label>
-        <div>
-          <strong>模型厂商</strong>
-          <div class="makers">
-            <button
-              v-for="m in makerList"
-              :key="m"
-              type="button"
-              :disabled="!routes.has(m) && !ids.includes(m)"
-              :title="routes.has(m) ? m : '暂无支持该厂商的渠道'"
-              :aria-pressed="ids.includes(m)"
-              @click="toggle(m)"
+        <div class="picker">
+          <div class="model-head">
+            <strong>选择模型</strong
+            ><small
+              >已选 {{ selectedCount }} 个模型 ·
+              {{ Object.keys(draft.routes).length }} 个厂商</small
             >
-              {{ ids.includes(m) ? "✓ " : "" }}{{ makerTitle(m)
-              }}{{ !routes.has(m) ? " · 无渠道" : "" }}
-            </button>
           </div>
+          <p>同一厂商的所选型号共用一个渠道。新增型号不会自动加入。</p>
+          <input
+            v-model="query"
+            type="search"
+            placeholder="搜索型号、模型 ID 或厂商"
+            aria-label="搜索型号、模型 ID 或厂商"
+          />
+          <p v-if="!sections.length">没有匹配的型号。已勾选的模型仍然保留。</p>
+          <section v-for="s in sections" :key="s.maker" class="maker">
+            <div class="model-head">
+              <label class="pick">
+                <input
+                  type="checkbox"
+                  :aria-label="makerTitle(s.maker) + ' 全选当前结果'"
+                  :checked="s.checked > 0 && s.checked === s.visible.length"
+                  :indeterminate="s.checked > 0 && s.checked < s.visible.length"
+                  :disabled="!s.visible.length"
+                  @change="toggle(s.maker, s.visible, s.checked !== s.visible.length)"
+                />
+                {{ makerTitle(s.maker) }} <small>{{ s.selected.length }} 已选</small>
+              </label>
+              <select
+                v-if="s.selected.length"
+                v-model="draft.routes[s.maker].channel"
+                :aria-label="s.maker + ' 的服务渠道'"
+                @change="error = ''"
+              >
+                <option disabled value="">
+                  {{ s.channels.length ? "请选择服务渠道" : "没有覆盖全部型号的渠道" }}
+                </option>
+                <option
+                  v-if="
+                    draft.routes[s.maker].channel &&
+                    !s.channels.includes(draft.routes[s.maker].channel)
+                  "
+                  disabled
+                  :value="draft.routes[s.maker].channel"
+                >
+                  {{ channelTitle(draft.routes[s.maker].channel) }} · 需调整
+                </option>
+                <option v-for="id in s.channels" :key="id" :value="id">
+                  {{ channelTitle(id) }}{{ id === channelTitle(id) ? "" : " · " + id }}
+                </option>
+              </select>
+              <small v-else>{{
+                s.visible.length ? "勾选后选择渠道" : "暂无支持的渠道"
+              }}</small>
+            </div>
+            <p v-if="s.selected.length && !s.channels.length" class="problem">
+              没有同时支持这些型号的渠道，请减少勾选或调整渠道映射。
+            </p>
+            <p
+              v-else-if="
+                s.selected.length &&
+                draft.routes[s.maker].channel &&
+                !s.channels.includes(draft.routes[s.maker].channel)
+              "
+              class="problem"
+            >
+              原渠道无法覆盖所选型号，请重新选择。
+            </p>
+            <div class="model-grid">
+              <label
+                v-for="row in s.rows"
+                :key="row.id"
+                class="pick model"
+                :class="{ chosen: row.checked }"
+              >
+                <input
+                  type="checkbox"
+                  :aria-label="row.id"
+                  :disabled="!row.offered && !row.checked"
+                  :checked="row.checked"
+                  @change="toggle(s.maker, [row.id], !row.checked)"
+                />
+                <span
+                  >{{ titleOf(row.id)
+                  }}<small v-if="row.id !== titleOf(row.id)">{{ row.id }}</small>
+                  <small v-if="!row.offered">无匹配渠道</small>
+                  <small v-else-if="!catalog.get(row.id)?.listed"
+                    >未启用 · 可预先配置</small
+                  >
+                  <small v-else-if="catalog.get(row.id)?.coding">仅编码</small>
+                </span>
+              </label>
+            </div>
+          </section>
         </div>
-        <section v-if="ids.length">
-          <strong>服务渠道 · {{ ids.length }} 个厂商</strong>
-          <p>每个厂商选择一个渠道。后续符合资格的新型号也会纳入范围。</p>
-          <div v-for="m in ids" :key="m" class="pair">
-            <span>{{ makerTitle(m) }}</span>
-            <select v-model="draft.assignments[m]" :aria-label="m + ' 的服务渠道'">
-              <option value="" disabled>请选择渠道</option>
-              <option
-                v-if="draft.assignments[m] && !routes.get(m)?.has(draft.assignments[m])"
-                :value="draft.assignments[m]"
-                disabled
-              >
-                {{ draft.assignments[m] }} · 需核对
-              </option>
-              <option v-for="[id, models] in routes.get(m) ?? []" :key="id" :value="id">
-                {{ channelTitle(id) }}{{ id === channelTitle(id) ? "" : " · " + id }} ·
-                {{ models.length }} 个型号
-              </option>
-            </select>
-            <details v-if="routes.get(m)?.has(draft.assignments[m])">
-              <summary>查看模型</summary>
-              <small v-for="id in routes.get(m)?.get(draft.assignments[m])" :key="id"
-                >{{ id }} →
-                {{
-                  directory.apiProviders[draft.assignments[m]].modelMapping[id]
-                }}</small
-              >
-            </details>
-          </div>
-        </section>
         <label v-if="draft.enabled" class="default"
           ><input v-model="draft.recommended" type="checkbox" />设为默认推荐分组</label
         >
-        <p v-if="draft.recommended">只为已获授权的用户预选，不会自动向新用户授权。</p>
+        <p v-if="draft.recommended">为未分组成员推荐此组，确认分配后才生效。</p>
         <p v-if="!draft.enabled">
           分组已停用。修改后仍保持停用，恢复时再核对生效范围。
         </p>
@@ -228,13 +355,14 @@ if (props.confirmOnly) check();
     </div>
     <template #footer>
       <p
-        v-if="error || (!review && problem)"
+        v-if="error || (!review && draft.name.trim() && problem)"
         class="problem"
         :role="error ? 'alert' : 'status'"
       >
         {{ error || problem }}
       </p>
-      <div class="editor-actions">
+      <p v-if="busy" role="status">处理中…</p>
+      <div v-else class="editor-actions">
         <button
           v-if="review && !confirmOnly"
           type="button"
@@ -254,7 +382,11 @@ if (props.confirmOnly) check();
           :disabled="!!problem || unchanged"
           @click="check"
         >
-          {{ prior || (draft.recommended && defaultGroup) ? "核对变更" : "创建分组" }}
+          {{
+            live || prior || (draft.recommended && defaultGroup)
+              ? "核对变更"
+              : "创建分组"
+          }}
         </button>
       </div>
     </template>
@@ -264,7 +396,7 @@ if (props.confirmOnly) check();
 .editor-body {
   display: grid;
   gap: 18px;
-  max-height: 60vh;
+  max-height: min(68vh, calc(100dvh - 200px));
   overflow: auto;
   overscroll-behavior: contain;
   padding: 2px 6px 4px 2px;
@@ -278,8 +410,7 @@ label {
   font-weight: 600;
 }
 input:not([type="checkbox"]),
-select,
-.makers button {
+select {
   padding: 9px 12px;
   background: var(--rv-surface);
   font: inherit;
@@ -295,7 +426,6 @@ select:focus,
 input:focus {
   outline: 2px solid var(--rv-primary);
 }
-.makers,
 .editor-actions,
 .default {
   display: flex;
@@ -303,23 +433,72 @@ input:focus {
   gap: 8px;
   align-items: center;
 }
-.makers {
-  margin-top: 10px;
+.model-head,
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.makers button,
+.model-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.model-head select {
+  max-width: min(100%, 320px);
+  font-size: 13px;
+}
+.picker {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.maker {
+  min-width: 0;
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.maker .model-head {
+  padding: 10px 14px;
+  background: var(--rv-bg);
+}
+.maker .problem {
+  margin: 8px 14px;
+}
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 6px;
+  padding: 8px;
+}
+.pick,
 summary {
   cursor: pointer;
 }
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
+.model {
+  padding: 9px 10px;
+  border-radius: 7px;
+  font-weight: 500;
+  line-height: 1.45;
 }
-.makers button[aria-pressed="true"] {
+.model small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.model:hover,
+.model.chosen {
   background: var(--rv-primary-soft);
-  border-color: var(--rv-primary);
+}
+.model.chosen {
   color: var(--rv-primary);
 }
+.pick:has(input:disabled) {
+  cursor: default;
+  color: var(--rv-text-secondary);
+}
+.pick input,
 .default input {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   accent-color: var(--rv-primary);
@@ -338,7 +517,6 @@ summary {
 small {
   display: block;
 }
-.pair,
 .change {
   padding: 10px 0;
   border-bottom: 1px solid var(--rv-border);
@@ -347,7 +525,6 @@ small {
   align-items: center;
   gap: 6px 12px;
 }
-.pair details,
 .change small {
   grid-column: 2;
 }
@@ -374,15 +551,17 @@ summary {
   margin: 0 0 10px;
   color: var(--rv-warning);
 }
+.editor-actions button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
 .editor-actions {
   justify-content: flex-end;
 }
 @media (max-width: 550px) {
-  .pair,
   .change {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pair details,
   .change small {
     grid-column: 1;
   }

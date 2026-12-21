@@ -23,7 +23,15 @@ import { decide, explanation } from "../consumption/access";
 import { useKeys, eligible } from "../consumption/keys";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
 const journey = useJourney();
-const { keys, choices, error, run, load, busy: reading } = useKeys(props.base ?? "");
+const {
+  keys,
+  choices,
+  error,
+  run,
+  load,
+  busy: reading,
+  grouped
+} = useKeys(props.base ?? "");
 
 const collapsed = ref(false);
 const historyDrawer = ref(false);
@@ -42,9 +50,22 @@ const ready = ref(false);
 function refresh() {
   if (reading.value) return;
   ready.value = false;
+  const previous = current.value;
   void run(async () => {
     await load();
     ready.value = true;
+    // A group change applies immediately. Keep any old history and draft on
+    // their original conversation, even when the credential itself is unchanged.
+    if (
+      grouped &&
+      previous === current.value &&
+      previous.keyId &&
+      previous.channel &&
+      !previous.keyRevoked
+    ) {
+      const next = target(previous.model, previous.keyId);
+      if (next.channel && next.channel !== previous.channel) chat.switchTo(next);
+    }
   });
 }
 onMounted(() => {
@@ -68,7 +89,11 @@ const access = computed(() => {
   if (decision.state !== "ready") return explanation(decision);
   if (c.channel && c.channel !== decision.channel)
     return (
-      "渠道已改变，从 " + c.channel + " 到 " + decision.channel + "。请确认后另开会话。"
+      "渠道已改变，从 " +
+      c.channel +
+      " 到 " +
+      decision.channel +
+      (grouped ? "。请在新会话中继续。" : "。请确认后另开会话。")
     );
   if (!c.keyId || !c.channel) return "请选择 Key，确认新的输入去向。";
   return "";
@@ -316,7 +341,7 @@ const selectionLabels: Record<string, string> = {
           class="llm-button"
           @click="journey.play(target(current.model, current.keyId))"
         >
-          确认新渠道
+          {{ grouped ? "开始新会话" : "确认新渠道" }}
         </button>
         <button
           v-if="error || (access && ready)"
@@ -327,7 +352,9 @@ const selectionLabels: Record<string, string> = {
           {{ error ? "重新读取" : "刷新资格" }}
         </button>
         <button
-          v-if="current.turns.length && canCreate && ready && !!access"
+          v-if="
+            current.turns.length && canCreate && ready && !!access && !channelChanged
+          "
           class="llm-button primary-action"
           @click="
             journey.createFor({

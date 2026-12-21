@@ -434,7 +434,7 @@ leaves the document and discards the conversation after confirmation.
 
 The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
 maker and check the catalog purpose before reusing a model. In the preview,
-a personal key assigned to `aggregator` for Anthropic can call `claude-haiku-4.5`.
+the default group explicitly offers `claude-haiku-4.5` via `aggregator`.
 Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
 Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
 when adding more supply.
@@ -488,9 +488,10 @@ work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
-In the live workspace, **API 渠道** groups channel definitions, user grants and
-remote approvals. The administrator preview puts user grants under **模型分组**.
-Only personal-key mode enables consumption grants and remote approvals.
+**API 渠道** holds channel definitions and remote approvals. **模型分组**
+holds exact model selections, one channel per maker and membership.
+Only personal mode enables groups and remote approvals. Membership administration
+requires a platform administrator with chat access, `runtime.view` and `users.manage`.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **Provider 管理 → 内置供给** groups accounts by service. Only a managed
@@ -589,44 +590,43 @@ In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key
 at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playground
 uses the platform login and the private workspace Messages operation. Changing keys
 after a turn starts a new conversation. Usage shows the historical selection and
-qualified delivery. Administrators can grant channels and approve remote bindings
+qualified delivery. Administrators can assign groups and approve remote bindings
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
-At `/llm/keys?preview=consumer`, choose **创建 Key**. The local preview
-preselects **默认分组** when available. Each model group fills one specific
-channel per maker, restricted to the user's eligible assignments. Unavailable
-routes are omitted. An empty group is hidden. **自定义分配** copies the current
-choices for editing. **模型及渠道** starts expanded on each open. It shows the
-current destinations and model names. Switch to **显示模型 ID** for exact IDs
-or expand the remaining entries when a maker has more than four models. Issuance
-stores the assignments only. Later group edits leave issued keys unchanged.
-Keys started for a specific model, maker or supply account retain that scope.
-The live workspace uses the deployment's granted channels without demo groups.
+At `/llm/keys?preview=consumer`, choose **创建 Key**. In both the preview and live workspace, issuance
+requires only a name. **模型及渠道** opens with the current group's destinations,
+eligible model names and an option to show exact IDs. Each key keeps its own
+identity for Usage and revocation. All keys inherit the member's current group.
+On a channel change Playground opens a fresh conversation. It sends the expected
+destination together with the key ID so a concurrent change cannot redirect
+a draft. The destination header never grants access.
 
-Open `/llm/providers?tab=model-groups&preview=admin` for the local **模型分组**
-prototype. Create a group from registered makers and channels or start with an
-API channel or Provider account. Editing or disabling a group previews the
-affected users and Key assignments. A default recommendation never grants
-access. Disabling a group clears its recommendation and retains its members.
+Open `/llm/providers?tab=model-groups&preview=admin` for **模型分组**.
+Select individual actual models, or select the visible results for a maker.
+One channel per maker must cover every checked model. The editor keeps a
+conflicting choice visible until the administrator changes it or narrows the
+selection. New models require explicit selection. Starting from a Provider
+account carries its exact subset into the draft.
 
-Under **用户授权** choose a simulated user, review the effective maker/channel
-pairs, and confirm. Removing one group preserves each pair still covered by
-another group or a historical direct grant. Use **多渠道接入** to inspect a
-direct grant. Only explicit removal drops that grant. Newly created preview
-members have no initial groups. A platform administrator can proceed to their
-grant editor after saving the one-time login credential.
+Under **成员分组**, choose one group or leave the member unassigned.
+Recommendation only suggests a choice. Newly created members begin without a
+group. A platform administrator can assign one after saving the initial login
+credential. Review additions, removals and changes of destination before
+saving. Disabling a group retains its members and suspends access. Restoring
+it checks the current mappings. A channel change affects subsequent calls.
+A dispatched call keeps its original destination and Usage evidence. Start a
+new conversation when destinations change, including in external clients.
 
-Use the same tab to switch identities. Simulated group choices and issued Key
-assignments survive logout. The secret display and chat session close on exit.
-Use the toolbar to explicitly reset one consumer. Reloading the page or resetting
-the administrator fixture restores the initial group definitions and grants.
-These preview actions never submit live management requests.
+Use the same tab to switch identities. Simulated membership and issued
+credentials survive logout. The secret display and chat session close on
+exit. Resetting a consumer preserves membership. Reloading the page or
+resetting the administrator fixture restores the initial groups and members.
+These actions never submit live management requests.
 
 Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
-Select **开发与研究** to compare a two-maker Pi configuration with a
-single-maker filter. Other fixture keys have narrower, coding-only or
-unavailable coverage. **新消费者** still starts without any keys.
+The two demo keys share the same effective model scope. Compare a multi-maker
+Pi configuration with a single-maker filter. **新消费者** starts without keys.
 
 Open **接入指南** from a model or key. In personal mode `/llm/guide` accepts
 an owned `keyId`, a visible `model`, an optional `maker` and `client=desktop`,

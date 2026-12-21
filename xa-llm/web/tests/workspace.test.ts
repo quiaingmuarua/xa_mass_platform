@@ -383,7 +383,15 @@ async function mount(
       permissions: observe
         ? observe === "restricted"
           ? ["chat.use", "runtime.view", "console.view"]
-          : ["chat.use", "runtime.view", "platform.use", "console.view"]
+          : role === "admin"
+            ? [
+                "chat.use",
+                "runtime.view",
+                "platform.use",
+                "console.view",
+                "users.manage"
+              ]
+            : ["chat.use", "runtime.view", "platform.use", "console.view"]
         : ["chat.use"]
     }
   });
@@ -903,6 +911,9 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
 
 describe("personal Key model groups in preview", () => {
   async function openGroups(demo: Demo) {
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
       .catalog(new AbortController().signal);
@@ -933,30 +944,56 @@ describe("personal Key model groups in preview", () => {
     input.value = "Group test";
     input.dispatchEvent(new Event("input"));
     await nextTick();
-    const pick = async (name: string) => {
-      const choice = form.querySelector<HTMLInputElement>(
-        '.groups input[value="' + name + '"]'
-      )!;
-      choice.checked = true;
-      choice.dispatchEvent(new Event("change"));
-      await nextTick();
-    };
     return {
       host,
       form,
-      pick,
       click,
       submit: () => form.dispatchEvent(new Event("submit", { cancelable: true }))
     };
   }
 
-  it("preselects reviewed routes, shows their exact scope and sends only assignments", async () => {
+  it("starts empty on a changed group destination with the same key without replaying the original draft", async () => {
+    const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
+    const sourceForMember = demo.source("first", false, false);
+    const initial = await sourceForMember.catalog(new AbortController().signal);
+    const { key } = demo.consumer("first", "/keys", { name: "editor" }) as {
+      key: { keyId: string };
+    };
+    const stream = vi.fn();
+    const { router, session } = await mount(
+      "/keys",
+      false,
+      source(),
+      stream,
+      initial,
+      "llm-member",
+      demo
+    );
+    session.switchTo({ model: "deepseek-flash", keyId: key.keyId, channel: "direct" });
+    const old = session.current.value;
+    old.draft = "private on A";
+    demo.groups.assign("first", "light", demo.groups.version, demo.data.value);
+    await router.push("/llm/playground");
+    await vi.waitFor(() => expect(session.current.value.channel).toBe("aggregator"));
+    expect(session.current.value).toMatchObject({
+      model: "deepseek-flash",
+      keyId: key.keyId,
+      draft: "",
+      turns: []
+    });
+    expect(old.draft).toBe("private on A");
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("shows the inherited scope and sends only a name when issuing a Key", async () => {
     const demo = createDemo();
     const calls = vi.spyOn(demo, "consumer");
     const { host, form, submit, click } = await openGroups(demo);
-    expect(form.querySelector<HTMLInputElement>(".groups input:checked")?.value).toBe(
-      "默认分组"
-    );
+    expect(form.textContent).toContain("默认分组");
+    expect(form.querySelector("select, input[type=radio]")).toBeNull();
     expect(form.querySelector(".maker-grid")).toBeNull();
     expect(form.textContent).not.toContain("官方直连");
     expect(form.textContent).not.toContain("编码订阅");
@@ -972,31 +1009,23 @@ describe("personal Key model groups in preview", () => {
     review.open = false;
     submit();
     await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
-    const assignments = {
-      Anthropic: "aggregator",
-      DeepSeek: "direct",
-      Google: "aggregator",
-      Qwen: "local-qwen"
-    };
     expect(
       calls.mock.calls
         .filter(([, path, body]) => path === "/keys" && body)
         .map(([, , body]) => body)
-    ).toEqual([{ name: "Group test", assignments }]);
+    ).toEqual([{ name: "Group test" }]);
     click("我已保存");
     await nextTick();
-    click("编辑分配");
+    click("修改名称");
     await vi.waitFor(() =>
-      expect(
-        host.querySelector<HTMLSelectElement>('[aria-label="DeepSeek 渠道"]')?.value
-      ).toBe("direct")
+      expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
-    expect(host.querySelector("#key-assignment .groups")).toBeNull();
+    expect(host.querySelector("#key-assignment select")).toBeNull();
     expect(host.querySelector<HTMLDetailsElement>(".route-review")?.open).toBe(true);
     expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
   });
 
-  it("keeps the review collapsed across changes and expands long model lists per maker", async () => {
+  it("only expands a group to explicitly selected new models and renders long lists", async () => {
     const demo = createDemo();
     for (const id of ["extra-a", "extra-b", "extra-c"]) {
       demo.define(
@@ -1022,69 +1051,42 @@ describe("personal Key model groups in preview", () => {
       },
       d.revision
     );
-    const { form, pick } = await openGroups(demo);
+    expect(demo.choicesFor("first").direct.models).not.toHaveProperty("extra-a");
+    const current = demo.groups.groupFor("first")!;
+    demo.groups
+      .reviewGroup({
+        ...current,
+        recommended: true,
+        routes: {
+          ...current.routes,
+          DeepSeek: {
+            channel: "direct",
+            models: Object.keys(
+              demo.data.value.directory.apiProviders.direct.modelMapping
+            )
+          }
+        }
+      })
+      .commit();
+    const { form } = await openGroups(demo);
     const review = form.querySelector<HTMLDetailsElement>(".route-review")!;
     expect(review.querySelector(".more-models summary")?.textContent).toContain(
       "其余 1 个模型"
     );
     expect(review.querySelector(".more-models")?.textContent).toContain("extra-c");
     review.open = false;
-    await pick("统一出口");
     expect(review.open).toBe(false);
-    expect(review.querySelector(".more-models")).toBeNull();
-    expect(review.querySelectorAll(".route-row")).toHaveLength(3);
-    expect(review.textContent).not.toContain("DeepSeek Direct");
-  });
-
-  it("replaces a group in one choice and lets a user refine its exact maker assignments", async () => {
-    const demo = createDemo();
-    const { host, form, pick, submit } = await openGroups(demo);
-    await pick("统一出口");
-    expect(form.querySelectorAll(".route-row")).toHaveLength(3);
-    expect(form.querySelector(".route-review")?.textContent).not.toContain("Qwen");
-    await pick("");
-    const channel = (maker: string) =>
-      form.querySelector<HTMLSelectElement>('[aria-label="' + maker + ' 渠道"]')!;
-    expect(channel("DeepSeek").value).toBe("aggregator");
-    channel("Google").value = "";
-    channel("Google").dispatchEvent(new Event("change"));
-    channel("DeepSeek").value = "direct";
-    channel("DeepSeek").dispatchEvent(new Event("change"));
-    await nextTick();
-    submit();
-    await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
-    expect(demo.consumer("", "/keys")).toEqual([
-      expect.objectContaining({
-        assignments: { Anthropic: "aggregator", DeepSeek: "direct" }
-      })
-    ]);
-  });
-
-  it("intersects exact grants and blocks a revoked route instead of redirecting to another channel", async () => {
-    const demo = createDemo();
-    demo.consumer("", "/consumption/grants/", {
-      revision: 0,
-      channels: ["direct", "gateway"]
-    });
-    const { host, form, submit } = await openGroups(demo);
-    // Both the direct and lightweight routes remain, plus custom allocation.
-    expect(form.querySelectorAll(".groups .group-option")).toHaveLength(3);
-    expect(form.querySelector(".groups")?.textContent).toContain("轻量接入");
-    expect(form.querySelectorAll(".route-row")).toHaveLength(1);
-    expect(form.querySelector(".route-row")?.textContent).toContain("direct");
-    demo.consumer("", "/consumption/grants/", { revision: 1, channels: ["gateway"] });
-    submit();
-    await vi.waitFor(() => expect(host.textContent).toContain("渠道资格已变化"));
-    expect(demo.consumer("", "/keys")).toEqual([]);
-    expect(form.querySelector(".route-row")?.textContent).not.toContain("gateway");
-    expect(form.querySelector(".maker-grid")?.textContent).toContain("已失效");
+    expect(review.querySelectorAll(".route-row")).toHaveLength(4);
   });
 });
 
 it.each(["playground", "desktop"])(
-  "signs only for the original model and resumes %s without sending",
+  "inherits the group and resumes the original model for %s without sending",
   async (destination) => {
     const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const stream = vi.fn();
     const catalog = await demo
       .source("first", false, false)
@@ -1112,13 +1114,11 @@ it.each(["playground", "desktop"])(
     }
     await vi.waitFor(() => expect(button("为 deepseek-pro 创建 Key")).toBeDefined());
     button("为 deepseek-pro 创建 Key")!.click();
-    const radio = (v: string) =>
-      host.querySelector<HTMLInputElement>('input[type="radio"][value="' + v + '"]');
-    await vi.waitFor(() => expect(radio("gateway")?.disabled).toBe(true));
-    expect(button("签发并显示一次")?.disabled).toBe(true);
-    radio("direct")!.checked = true;
-    radio("direct")!.dispatchEvent(new Event("change"));
-    await nextTick();
+    await vi.waitFor(() =>
+      expect(host.querySelector("#key-assignment")).not.toBeNull()
+    );
+    expect(host.querySelector('#key-assignment input[type="radio"]')).toBeNull();
+    expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
     expect(button("签发并显示一次")?.disabled).toBe(false);
     host
       .querySelector("#key-assignment")!
@@ -1151,6 +1151,9 @@ it.each([true, false])(
   "returns from Pi issuance with the original maker scope, with no implicit model (single maker %s)",
   async (limited) => {
     const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
       .catalog(new AbortController().signal);
@@ -1175,25 +1178,8 @@ it.each([true, false])(
     await vi.waitFor(() =>
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
-    if (limited) {
-      expect(host.querySelector("#key-assignment .groups")).toBeNull();
-      const direct = host.querySelector<HTMLInputElement>('input[value="direct"]')!;
-      direct.checked = true;
-      direct.dispatchEvent(new Event("change"));
-    } else {
-      const custom = host.querySelector<HTMLInputElement>('.groups input[value=""]')!;
-      custom.checked = true;
-      custom.dispatchEvent(new Event("change"));
-      await nextTick();
-      for (const choice of host.querySelectorAll<HTMLSelectElement>(
-        ".maker-grid select"
-      )) {
-        choice.value =
-          choice.getAttribute("aria-label") === "DeepSeek 渠道" ? "direct" : "";
-        choice.dispatchEvent(new Event("change"));
-      }
-    }
-    await nextTick();
+    expect(host.querySelector("#key-assignment .groups")).toBeNull();
+    expect(host.querySelector("#key-assignment select")).toBeNull();
     host
       .querySelector("#key-assignment")!
       .dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1209,10 +1195,11 @@ it.each([true, false])(
     );
     expect(router.currentRoute.value.query.model).toBeUndefined();
     const providers = JSON.parse(host.querySelector("pre")!.textContent!).providers;
-    expect(providers["xa-llm"].models.map((m: { id: string }) => m.id)).toEqual([
-      "deepseek-flash",
-      "deepseek-pro"
-    ]);
+    expect(providers["xa-llm"].models.map((m: { id: string }) => m.id).sort()).toEqual(
+      limited
+        ? ["deepseek-flash", "deepseek-pro"]
+        : [...initial!.playgroundModels].sort()
+    );
     expect(stream).not.toHaveBeenCalled();
     expect(api.configuration).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("xllm_");
@@ -2998,6 +2985,116 @@ describe("Claude Desktop in API channels", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+it("reviews and commits a live single membership against the same definition snapshot", async () => {
+  const demo = createDemo();
+  const directory = demo.data.value.directory;
+  const policy = {
+    definitionRevision: directory.revision,
+    revision: 6,
+    recommended: "default",
+    groups: demo.keyGroups,
+    members: [{ id: "alice", name: "Alice", groupId: "default", keys: 1 }]
+  };
+  const change = {
+    confirmation: "checked",
+    changes: [{ model: "deepseek-flash", from: "direct", to: "aggregator" }],
+    keys: 1,
+    bound: 1,
+    users: ["alice"],
+    recommended: "default",
+    available: 1
+  };
+  const writes: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/definitions")) return Response.json(directory);
+    if (!options?.body) return Response.json(policy);
+    writes.push(JSON.parse(String(options.body)));
+    if (String(url).endsWith("/groups")) policy.members[0].groupId = "light";
+    return Response.json(change);
+  });
+  const { host, router } = await mount(
+    "",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  await router.push("/llm/providers?tab=consumer-grants");
+  await vi.waitFor(() =>
+    expect(host.querySelector('input[value="light"]')).not.toBeNull()
+  );
+  const light = host.querySelector<HTMLInputElement>('input[value="light"]')!;
+  light.checked = true;
+  light.dispatchEvent(new Event("change"));
+  const press = (label: string) =>
+    [...host.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === label)!
+      .click();
+  await nextTick();
+  press("核对变更");
+  await vi.waitFor(() => expect(host.textContent).toContain("确认保存"));
+  const expected = {
+    userId: "alice",
+    groupId: "light",
+    revision: 6,
+    definitionRevision: directory.revision
+  };
+  expect(writes).toEqual([expected]);
+  press("确认保存");
+  await vi.waitFor(() => expect(host.textContent).toContain("保存成功"));
+  expect(writes).toEqual([expected, { ...expected, confirmation: "checked" }]);
+});
+
+it("issues a name-only key and projects the current live group without a route on the wire", async () => {
+  const writes: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/consumption"))
+      return Response.json({
+        groupName: "Basic",
+        enabled: true,
+        channels: {
+          direct: { displayName: "Direct", models: { "deepseek-flash": "DeepSeek" } }
+        }
+      });
+    if (!options?.body) return Response.json([]);
+    writes.push(JSON.parse(String(options.body)));
+    return Response.json({
+      key: {
+        name: "Editor",
+        keyId: "00000001-0000-4000-8000-000000000000",
+        createdAt: "2026-12-21",
+        revision: 1
+      },
+      token: "xllm_" + "z".repeat(43)
+    });
+  });
+  const { host } = await mount(
+    "/keys",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "llm-member"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Basic"));
+  host.querySelector<HTMLButtonElement>(".consumer header .primary")!.click();
+  await vi.waitFor(() => expect(host.querySelector("#key-assignment")).not.toBeNull());
+  const input = host.querySelector<HTMLInputElement>(
+    "#key-assignment input[required]"
+  )!;
+  input.value = "Editor";
+  input.dispatchEvent(new Event("input"));
+  await nextTick();
+  host
+    .querySelector("#key-assignment")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
+  expect(writes).toEqual([{ name: "Editor" }]);
+  expect(host.textContent).toContain("Direct");
+  expect(host.textContent).not.toContain("z".repeat(43));
+});
+
 it("allows independent definitions without an online Host only to a platform administrator", async () => {
   const calls = vi.fn(async (raw: string) =>
     raw.endsWith("/definitions")
@@ -3026,7 +3123,8 @@ it("allows independent definitions without an online Host only to a platform adm
   await vi.waitFor(() => expect(host.textContent).toContain("添加 API 渠道"));
   expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(11);
   expect(host.querySelector('.gateway-side a[href="/llm/keys"]')).toBeNull();
-  expect(host.querySelectorAll(".channel-views a")).toHaveLength(3);
+  expect(host.querySelectorAll(".channel-views a")).toHaveLength(2);
+  expect(host.querySelector('a[href*="consumer-grants"]')).toBeNull();
   expect(
     host.querySelector('nav a[href="/llm/providers?tab=model-providers"]')
   ).toBeNull();

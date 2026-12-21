@@ -33,11 +33,16 @@ class OpenApiSnapshotTest {
         assertThat(discovery.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403", "503");
         assertThat(discovery.at("/responses/200/content/*~1*/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/ModelPage");
+        assertThat(paths.path("/api/v1/llm/consumption/groups").propertyNames()).contains("get", "post");
+        assertThat(paths.path("/api/v1/llm/consumption/groups/review").has("post")).isTrue();
+        assertThat(paths.has("/api/v1/llm/consumption/grants/{userId}")).isFalse();
         assertThat(paths.path("/api/v1/llm/keys").propertyNames()).contains("get", "post");
         assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/0/name").asText())
                 .isEqualTo("X-XA-Consumption-Key-Id");
         assertThat(reference.at("/components/schemas/PersonalKey/properties").propertyNames())
-                .contains("assignments", "keyId", "revision").doesNotContain("hash", "token");
+                .contains("keyId", "revision").doesNotContain("hash", "token", "assignments");
+        assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/1/name").asText())
+                .isEqualTo("X-XA-Expected-Channel");
         assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/models").has("get")).isTrue();
         assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/messages").path("post")
                 .at("/responses/200/content/text~1event-stream/schema/type").asText()).isEqualTo("string");

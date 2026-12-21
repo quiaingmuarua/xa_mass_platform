@@ -1,0 +1,480 @@
+<script setup lang="ts">
+import { computed, inject, onMounted, ref, shallowRef } from "vue";
+import { ElDialog } from "element-plus";
+import { coversService, type GroupStart } from "../consumption/groups";
+import type { KeySeed } from "../consumption/keys";
+import { demoKey } from "../preview/key";
+import { routeChanges } from "./groups";
+import { policyError, type LivePolicy } from "./policy";
+import { llmIdentity } from "../identity";
+
+const demo = inject(demoKey)!;
+const props = defineProps<{ start?: GroupStart; live?: LivePolicy }>();
+const groupUsers = props.live?.members ?? demo.groupUsers;
+const byUser = new Map(props.live?.members.map((member) => [member.id, member]));
+const keyGroups = computed(() => props.live?.groups ?? demo.keyGroups);
+const recommended = computed(
+  () => props.live?.recommended ?? demo.groups.recommended.value
+);
+const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
+function groupFor(id: string) {
+  if (!props.live) return demo.groups.groupFor(id);
+  const assigned = byUser.get(id)?.groupId;
+  return keyGroups.value.find((g) => g.id === assigned);
+}
+function keyCount(id: string) {
+  return byUser.get(id)?.keys ?? demo?.groups.keyCount(id) ?? 0;
+}
+const busy = ref(false);
+const reviewed = shallowRef<Awaited<ReturnType<LivePolicy["inspect"]>>>();
+
+const emit = defineEmits<{
+  saved: [id: string];
+  consumed: [];
+  issue: [seed: KeySeed];
+}>();
+const start = props.start,
+  service = start?.service;
+const user = ref(
+  groupUsers.find((u) => u.id === start?.user) ??
+    groupUsers.find((u) => u.id === llmIdentity.current.value?.userId) ??
+    groupUsers[0]
+);
+const original = shallowRef(groupFor(user.value.id));
+const draft = ref("");
+const selected = computed(() => keyGroups.value.find((g) => g.id === draft.value));
+const search = ref(""),
+  review = ref(false),
+  message = ref("");
+const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
+let version = demo?.groups.version,
+  data = demo?.data.value;
+function restore(suggest = false) {
+  version = demo?.groups.version;
+  data = demo?.data.value;
+  original.value = groupFor(user.value.id);
+  const target = start?.group ?? (!original.value ? recommended.value : undefined);
+  draft.value =
+    (suggest
+      ? keyGroups.value.find((g) => g.enabled && g.id === target)?.id
+      : undefined) ??
+    original.value?.id ??
+    "";
+  message.value = "";
+}
+restore(!!start?.user);
+onMounted(() => emit("consumed"));
+function choose(next: typeof user.value) {
+  if (user.value.id === next.id) return;
+  if (dirty.value && !window.confirm("放弃当前成员尚未保存的分组选择？")) return;
+  user.value = next;
+  restore(!start?.user);
+  search.value = "";
+}
+const channel = (id?: string) =>
+  id ? directory.value.apiProviders[id]?.displayName || id : "未开放";
+const title = (id: string) => directory.value.actualModels[id]?.displayName || id;
+const groups = computed(() =>
+  keyGroups.value
+    .map((g) => ({
+      ...g,
+      suggested:
+        g.id === start?.group ||
+        !!(service && coversService(g, service, directory.value)),
+      models: Object.values(g.routes).flatMap((r) => r.models)
+    }))
+    .filter((g) =>
+      [g.name, ...Object.keys(g.routes), ...g.models, ...g.models.map(title)]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.value.trim().toLowerCase())
+    )
+    .sort((a, b) => Number(b.suggested) - Number(a.suggested))
+);
+const changes = computed(
+  () => reviewed.value?.changes ?? routeChanges(original.value, selected.value)
+);
+const active = computed(() =>
+  props.live ? null : demo.choicesFor(user.value.id, selected.value ?? null)
+);
+const count = computed(() =>
+  active.value === null
+    ? Object.values(selected.value?.routes ?? {}).flatMap((r) => r.models).length
+    : Object.values(active.value).reduce((n, c) => n + Object.keys(c.models).length, 0)
+);
+const canIssue = computed(
+  () =>
+    service &&
+    user.value.id === llmIdentity.current.value?.userId &&
+    !dirty.value &&
+    (active.value
+      ? service.models.some((m) => active.value?.[service.channel]?.models[m])
+      : selected.value && coversService(selected.value, service, directory.value))
+);
+async function check() {
+  if (busy.value) return;
+  busy.value = true;
+  const userId = user.value.id,
+    groupId = draft.value;
+  try {
+    reviewed.value = await props.live?.inspect({ userId, groupId });
+    if (userId === user.value.id && groupId === draft.value) review.value = true;
+  } catch (e) {
+    message.value = policyError(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function save() {
+  if (busy.value) return;
+  if (props.live) {
+    if (!reviewed.value) return;
+    busy.value = true;
+    try {
+      await reviewed.value.commit();
+      emit("saved", user.value.id);
+    } catch (e) {
+      message.value = policyError(e);
+    } finally {
+      busy.value = false;
+      review.value = false;
+    }
+    return;
+  }
+  review.value = false;
+  try {
+    demo.groups.assign(user.value.id, draft.value, version!, data!);
+    restore();
+    emit("saved", user.value.id);
+    message.value =
+      user.value.name + " · " + (original.value?.name ?? "未分配") + "，已保存";
+  } catch {
+    restore();
+    message.value = "分组、模型或 Key 已变化，请重新核对。";
+  }
+}
+</script>
+<template>
+  <section class="grants">
+    <header>
+      <h2>成员分组</h2>
+      <p>每位成员只属于一个模型分组。所有个人 Key 共享当前分组的模型和渠道。</p>
+    </header>
+    <div class="people" role="group" aria-label="选择成员">
+      <button
+        v-for="p in groupUsers"
+        :key="p.id"
+        :aria-pressed="user.id === p.id"
+        @click="choose(p)"
+      >
+        {{ p.name }}{{ live ? " · " + p.id : ""
+        }}<small>{{ groupFor(p.id)?.name ?? "未分配" }}</small>
+      </button>
+    </div>
+    <p v-if="start?.group || service" class="hint">
+      目标{{
+        service
+          ? "渠道 · " + channel(service.channel)
+          : "分组 · " + keyGroups.find((g) => g.id === start?.group)?.name
+      }}。换组将替换所选成员的整个模型范围。
+    </p>
+    <div class="grant-layout">
+      <section class="llm-panel options">
+        <header>
+          <h3>选择一个分组</h3>
+          <small>当前 · {{ original?.name ?? "未分配" }}</small>
+        </header>
+        <input
+          v-if="keyGroups.length > 6"
+          v-model="search"
+          type="search"
+          class="search"
+          placeholder="搜索分组、厂商或型号"
+          aria-label="查找分组"
+        />
+        <p v-if="!groups.length">没有匹配的分组</p>
+        <label v-for="g in groups" :key="g.id" :class="{ selected: draft === g.id }">
+          <input
+            v-model="draft"
+            type="radio"
+            name="membership"
+            :value="g.id"
+            :disabled="!g.enabled"
+            :aria-label="g.name"
+            @change="message = ''"
+          />
+          <span
+            ><strong>{{ g.name }}</strong>
+            {{ g.suggested ? " · 目标分组" : g.id === recommended ? " · 推荐" : "" }}
+            <small>{{ Object.keys(g.routes).join(" · ") }}</small></span
+          >
+          <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
+        </label>
+        <label :class="{ selected: !draft }"
+          ><input
+            v-model="draft"
+            type="radio"
+            name="membership"
+            value=""
+            @change="message = ''"
+          /><span>未分配<small>允许登录，暂停个人模型调用</small></span></label
+        >
+      </section>
+      <section class="llm-panel impact">
+        <header>
+          <h3>{{ user.name }} · {{ selected?.name ?? "未分配" }}</h3>
+          <small>{{ live ? "已选" : "当前可用" }} {{ count }} 个模型</small>
+        </header>
+        <p v-if="!count" class="empty">当前没有可消费的型号。已有 Key 将保留。</p>
+        <details v-for="(r, maker) in selected?.routes" :key="maker" open>
+          <summary>
+            {{ maker }} <span class="arrow">→ {{ channel(r.channel) }}</span>
+          </summary>
+          <div class="evidence">
+            <span v-for="id in r.models" :key="id"
+              >{{ title(id)
+              }}{{
+                !active || active[r.channel]?.models[id] ? "" : " · 暂不可用"
+              }}</span
+            >
+          </div>
+        </details>
+        <p v-if="dirty">
+          已有 {{ keyCount(user.id) }} 把 Key，确认后新请求立即使用新范围。
+        </p>
+      </section>
+    </div>
+    <footer class="llm-panel">
+      <span role="status">{{
+        message ||
+        (dirty
+          ? (original?.name ?? "未分配") + " → " + (selected?.name ?? "未分配")
+          : live
+            ? "以目录授权及当前渠道支持为准"
+            : "仅在当前预览中生效")
+      }}</span>
+      <button
+        v-if="canIssue && service"
+        class="solid-action"
+        @click="emit('issue', service)"
+      >
+        创建个人 Key
+      </button>
+      <button class="llm-button" :disabled="!dirty" @click="restore()">还原</button>
+      <button class="solid-action" :disabled="busy || !dirty" @click="check">
+        核对变更
+      </button>
+    </footer>
+    <ElDialog
+      v-model="review"
+      title="确认成员分组"
+      width="min(540px,94vw)"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <div v-if="review" class="review">
+        <strong
+          >{{ user.name }} · {{ original?.name ?? "未分配" }} →
+          {{ selected?.name ?? "未分配" }}</strong
+        >
+        <p>
+          {{ keyCount(user.id) }} 把个人 Key 跟随当前分组。{{
+            !(reviewed?.available ?? count)
+              ? "保存后没有可调用的模型。"
+              : "已经开始的请求保留原去向。"
+          }}
+        </p>
+        <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
+        <div class="changes">
+          <p v-for="c in changes" :key="c.model">
+            {{ title(c.model) }} · {{ c.from || "未开放" }} → {{ c.to || "移除" }}
+          </p>
+        </div>
+        <p v-if="changes.some((c) => c.from && c.to)">
+          外部客户端可能再次发送历史消息，请提醒成员切换后新建会话。
+        </p>
+      </div>
+      <template #footer
+        ><button class="llm-button" @click="review = false">取消</button
+        ><button class="solid-action" :disabled="busy" @click="save">
+          确认保存
+        </button></template
+      >
+    </ElDialog>
+  </section>
+</template>
+<style scoped>
+.changes {
+  max-height: 34vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.hint {
+  padding: 10px;
+  background: var(--rv-bg);
+  border-radius: 8px;
+}
+.search {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--rv-bg);
+  padding: 8px 10px;
+  color: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--rv-border);
+  margin-top: 10px;
+}
+.options label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.grants {
+  max-width: 1120px;
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.grants h2,
+.grants h3,
+.grants p {
+  margin: 0;
+}
+.grants h2 {
+  font-size: 20px;
+}
+.grants h3 {
+  font-size: 16px;
+}
+.grants p,
+.grants small,
+.arrow,
+.evidence,
+footer span {
+  color: var(--rv-text-secondary);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.grants p {
+  margin-top: 6px;
+}
+.people,
+footer,
+.grant-layout header,
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.people {
+  flex-wrap: wrap;
+}
+.people button {
+  border: 1px solid var(--rv-border);
+  border-radius: 9px;
+  color: var(--rv-text);
+  background: var(--rv-surface);
+  padding: 10px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+.people button[aria-pressed="true"],
+.options label.selected {
+  background: var(--rv-primary-soft);
+  border-color: var(--rv-primary);
+  color: var(--rv-primary);
+}
+.people small,
+.options h3 small {
+  margin-left: 6px;
+}
+.grant-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.grant-layout section {
+  padding: 18px;
+}
+.grant-layout header {
+  justify-content: space-between;
+}
+.options label {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--rv-border);
+  cursor: pointer;
+}
+.options label:hover,
+.people button:hover {
+  border-color: var(--rv-primary);
+}
+.options input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--rv-primary);
+}
+.options label span,
+footer span {
+  flex: 1;
+  min-width: 0;
+}
+.options label span small {
+  display: block;
+}
+.impact details {
+  border-top: 1px solid var(--rv-border);
+}
+.impact details:first-of-type {
+  margin-top: 14px;
+}
+.impact summary {
+  cursor: pointer;
+  padding: 13px 0;
+}
+.impact summary small {
+  float: right;
+  margin-left: 6px;
+}
+.evidence {
+  display: grid;
+  gap: 4px;
+  padding: 0 10px 12px 16px;
+}
+.empty,
+.review p {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--rv-bg);
+}
+footer {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 16px;
+  z-index: 1;
+}
+.grants button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+@media (max-width: 970px) {
+  .grant-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grant-layout section {
+    padding: 14px;
+  }
+  .people button {
+    padding: 8px 10px;
+  }
+  footer {
+    flex-wrap: wrap;
+  }
+}
+</style>

@@ -117,6 +117,8 @@ const errors: Record<string, string> = {
     "消费路由已锁定模型厂商。如需调整归属，请使用新的实际模型 ID。",
   channel_denied: "暂无所选渠道的使用资格，请检查最新授权与模型映射。",
   consumption_unavailable: "消费目录暂不可用，请联系管理员核对受保护存储。",
+  invalid_group_mapping: "分组中有型号与厂商或渠道不符，请刷新核对。",
+  group_unavailable: "分组已停用或不存在，请重新读取。",
   key_limit: "当前账号已达到 32 把个人 Key 的上限。",
   invalid_request: "请检查输入、供给账号资格和渠道映射。",
   unknown_user: "找不到该账号。",

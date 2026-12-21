@@ -43,15 +43,43 @@ class ConsumptionTest {
                             Map.of("flash","vendor/flash","code","code","future","future","hidden","hidden")));
     }
 
+    private Map<String,Object> input(Consumption c, Map<String,Object> edit) {
+        var policy = c.policy();
+        var input = new java.util.HashMap<>(edit);
+        input.put("revision", policy.revision());
+        input.put("definitionRevision", policy.definitionRevision());
+        return input;
+    }
+
+    private Consumption.Review apply(Consumption c, Map<String,Object> edit) {
+        var body = input(c, edit);
+        var review = c.change(body, false);
+        body.put("confirmation", review.confirmation());
+        return c.change(body, true);
+    }
+
+    private Map<String,Object> draft(String id, String channel, long revision, boolean enabled, List<String> models) {
+        return Map.of("group", Map.of("id",id,"name",id,"description","","enabled",enabled,
+                "recommended",false,"revision",revision, "routes",Map.of(
+                        "one",Map.of("channel",channel,"models",models),
+                        "two",Map.of("channel","gateway","models",List.of("code")))));
+    }
+
+    private void assign(Consumption c, String channel) {
+        if (!channel.isEmpty() && c.policy().groups().stream().noneMatch(g -> g.id().equals(channel)))
+            apply(c,draft(channel, channel, 0L, true, List.of("flash")));
+        apply(c, Map.of("userId","alice","groupId",channel));
+    }
+
     @Test void ownershipIntersectionOverlappingChannelsAndRestart() throws Exception {
         String token, id;
         try (var defs = definitions(); var c = open(defs)) {
             configure(defs);
-            var form = Map.<String,Object>of("name","Coding","assignments",Map.of("one","direct","two","gateway"));
-            assertThat(c.channels("alice")).isEmpty();
+            var form = Map.<String,Object>of("name","Coding");
+            assertThat(c.access("alice").channels()).isEmpty();
             assertThatThrownBy(() -> c.issue("alice", null, form)).isInstanceOf(Failure.class);
-            c.grant("alice", Map.of("revision",0L,"channels",List.of("direct","gateway")));
-            assertThat(c.channels("alice").get("gateway").models()).containsOnlyKeys("flash","code");
+            assign(c,"direct");
+            assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("code");
             var issued = c.issue("alice", null, form);
             token = issued.token();
             id = issued.key().keyId();
@@ -70,11 +98,11 @@ class ConsumptionTest {
             assertThat(c.scope("alice", id).channel("flash")).isEqualTo("direct");
             assertThat(c.scope("alice", id).channel("code")).isEqualTo("gateway");
             assertThat(c.scope("alice", id).channel("alias")).isNull();
-            var update = Map.<String,Object>of("revision",1L,"name","Shared","assignments",Map.of("one","gateway","two","gateway"));
+            var update = Map.<String,Object>of("revision",1L,"name","Shared");
             assertThat(c.issue("alice", id, update).token()).isNull();
             assertThatThrownBy(() -> c.issue("alice", id, update)).isInstanceOf(Failure.class);
             assertThat(c.scope("alice", id).channel("pro")).isNull();
-            c.grant("alice",Map.of("revision",1L,"channels",List.of()));
+            assign(c,"");
             assertThat(c.scope("alice", id).channel("flash")).isNull();
         }
         try (var defs = definitions()) {
@@ -83,7 +111,7 @@ class ConsumptionTest {
                     .isInstanceOf(Failure.class).hasMessageContaining("model_provider_locked");
             try (var c = open(defs)) {
                 assertThat(c.resolve(token).keyId()).isEqualTo(id);
-                c.grant("alice",Map.of("revision",2L,"channels",List.of("gateway")));
+                assign(c,"gateway");
                 assertThat(c.scope("alice", id).channel("flash")).isEqualTo("gateway");
                 Files.delete(root.resolve("keys/consumption.enc"));
                 assertThatThrownBy(() -> c.keys("alice")).isInstanceOf(Failure.class);
@@ -95,8 +123,8 @@ class ConsumptionTest {
     @Test void verifiedOwnerHostAndLocalNameFenceOldRemoteRoutes() {
         try (var defs = definitions(); var c = open(defs)) {
             configure(defs);
-            c.grant("alice",Map.of("revision",0L,"channels",List.of("direct","gateway")));
-            var key = c.issue("alice",null,Map.of("name","First","assignments",Map.of("one","direct"))).key();
+            assign(c,"direct");
+            var key = c.issue("alice",null,Map.of("name","First")).key();
             var select = c.new Selection("alice",c.scope("alice",key.keyId()),"flash");
             var facts = Map.of("llm.hostKey","lab","llm.apiProvider","shared","llm.definitionId","direct",
                     "llm.definitionRevision","1","chat.models","[\"flash\"]");
@@ -118,7 +146,7 @@ class ConsumptionTest {
             c.approve(approval,false);
             assertThat(select.accepts(remote)).isFalse();
             assertThat(select.accepts(c.qualify(false,"supplier",facts))).isTrue();
-            c.grant("alice",Map.of("revision",1L,"channels",List.of("gateway")));
+            assign(c,"gateway");
             assertThat(select.accepts(c.qualify(true,null,facts))).isFalse();
         }
     }
@@ -142,8 +170,8 @@ class ConsumptionTest {
         String lost, retained;
         try (var definitions = definitions(); var c = open(definitions)) {
             configure(definitions);
-            c.grant("alice", Map.of("revision",0L,"channels",List.of("direct")));
-            var input = Map.<String,Object>of("name","Editor","assignments",Map.of("one","direct"));
+            assign(c,"direct");
+            var input = Map.<String,Object>of("name","Editor");
             var first = c.issue("alice",null,input);
             var second = c.issue("alice",null,input);
             String id = first.key().keyId();
@@ -161,12 +189,11 @@ class ConsumptionTest {
             assertThatThrownBy(selection::requireActive).hasMessageContaining("channel_denied");
             assertThat(c.resolve(lost)).isNull();
             assertThat(c.keys("alice")).containsExactly(second.key());
-            assertThatThrownBy(() -> c.issue("alice",id,Map.of("revision",1L,"name","revive",
-                    "assignments",Map.of("one","direct")))).hasMessageContaining("key_required");
+            assertThatThrownBy(() -> c.issue("alice",id,Map.of("revision",1L,"name","revive"))).hasMessageContaining("key_required");
         }
         try (var definitions = definitions(); var c = open(definitions)) {
-            c.grant("alice",Map.of("revision",1L,"channels",List.of()));
-            c.grant("alice",Map.of("revision",2L,"channels",List.of("direct")));
+            assign(c,"");
+            assign(c,"direct");
             assertThat(c.resolve(lost)).isNull();
             assertThat(c.resolve(retained)).isNotNull();
         }
@@ -208,15 +235,85 @@ class ConsumptionTest {
             assertThat(disabled.desktopMappings().get("one").enabled()).isFalse();
             assertThat(defs.desktop("one",Map.of("revision",disabled.revision(),"enabled",false,
                     "confirmChange",true,"models",Map.of())).desktopMappings()).containsOnlyKeys("two");
-            assertThat(c.channels("alice")).isEmpty();
+            assertThat(c.access("alice").channels()).isEmpty();
+        }
+    }
+
+    @Test void exactSubsetReviewAndRouteChangesFencePendingDelivery() {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            var key = c.issue("alice", null, Map.of("name","K")).key();
+            assertThatThrownBy(() -> c.issue("alice",null,Map.of("name","K","assignments",Map.of("one","gateway"))))
+                    .isInstanceOf(IllegalArgumentException.class);
+            var scope = c.scope("alice",key.keyId());
+            assertThat(scope.channel("pro")).isNull();
+            assertThat(c.allowedModels("alice")).containsExactlyInAnyOrder("flash","code");
+            assertThatThrownBy(() -> apply(c,draft("direct","gateway",1,true,List.of("flash","pro"))))
+                    .hasMessageContaining("invalid_group_mapping");
+            var pending = c.new Selection("alice",scope,"flash");
+            var update = draft("direct","gateway",1,true,List.of("flash","hidden","future"));
+            var body = input(c,update);
+            var review = c.change(body,false);
+            assertThat(review.users()).containsExactly("alice");
+            assertThat(review.keys()).isOne();
+            assertThat(c.scope("alice",key.keyId()).channel("flash")).isEqualTo("direct");
+            assertThatThrownBy(()->c.change(body,true)).hasMessageContaining("revision_conflict");
+            body.put("confirmation",review.confirmation());
+            c.issue("alice",null,Map.of("name","other"));
+            assertThatThrownBy(()->c.change(body,true)).hasMessageContaining("revision_conflict");
+            apply(c,update);
+            assertThatThrownBy(pending::requireActive).hasMessageContaining("channel_denied");
+            for (String id : List.of("direct","gateway"))
+                assertThat(pending.accepts(c.qualify(true,null,Map.of("llm.definitionId",id,
+                        "llm.definitionRevision","1","chat.models","[\"flash\"]")))).isFalse();
+            assertThat(c.keys("alice")).allMatch(k->c.scope("alice",k.keyId()).channel("flash").equals("gateway"));
+            assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("flash","code");
+            apply(c,draft("direct","gateway",2,false,List.of("flash")));
+            assertThat(c.allowedModels("alice")).isEmpty();
+            assertThat(c.access("alice").enabled()).isFalse();
+            apply(c,draft("direct","gateway",3,true,List.of("flash")));
+            assertThat(c.scope("alice",key.keyId()).channel("flash")).isEqualTo("gateway");
+        }
+    }
+
+    @Test void legacyCutoverRequiresExplicitRetirementAndPreservesApprovalsAndBackup() throws Exception {
+        var path = root.resolve("keys");
+        String document = """
+                {"schemaVersion":1,"grants":{"alice":{"revision":1,"channels":["direct"]}},
+                "keys":{"old":{"owner":"alice","hash":"unused"}},
+                "remote":{"revision":7,"approvals":[{"providerUserId":"supplier","hostKey":"lab",
+                "apiProvider":"local","definitionId":"direct"}]}}
+                """;
+        try (var defs=definitions()) {
+            configure(defs);
+            try (var store=ManagedSupplyStore.consumption(path,document.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
+            byte[] before=Files.readAllBytes(path.resolve("consumption.enc"));
+            try (var blocked=open(defs)) {
+                assertThatThrownBy(()->blocked.keys("alice")).hasMessageContaining("consumption_unavailable");
+                assertThat(Files.readAllBytes(path.resolve("consumption.enc"))).isEqualTo(before);
+            }
+            try (var cutover=new Consumption(path,defs,resources,()->users,true)) {
+                assertThat(cutover.approvals().revision()).isEqualTo(7);
+                assertThat(cutover.approvals().approvals()).hasSize(1);
+                assertThat(cutover.keys("alice")).isEmpty();
+                assertThat(cutover.allowedModels("alice")).isEmpty();
+                assertThat(Files.readAllBytes(path.resolve("consumption.v1.enc"))).isEqualTo(before);
+                assign(cutover,"direct");
+                cutover.issue("alice",null,Map.of("name","new"));
+            }
+            try (var reopened=new Consumption(path,defs,resources,()->users,true)) {
+                assertThat(reopened.keys("alice")).hasSize(1);
+                assertThat(reopened.approvals().revision()).isEqualTo(7);
+            }
         }
     }
 
     @Test void onlyActiveKeysOccupyThePerOwnerLimit() {
         try (var definitions = definitions(); var c = open(definitions)) {
             configure(definitions);
-            c.grant("alice", Map.of("revision",0L,"channels",List.of("direct")));
-            var form = Map.<String,Object>of("name","Test","assignments",Map.of("one","direct"));
+            assign(c,"direct");
+            var form = Map.<String,Object>of("name","Test");
             var first = c.issue("alice",null,form);
             for (int n=1; n<32; n++) c.issue("alice",null,form);
             assertThatThrownBy(() -> c.issue("alice",null,form)).hasMessageContaining("key_limit");

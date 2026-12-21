@@ -2,6 +2,7 @@ import { shallowRef, type ShallowRef } from "vue";
 import type { Choices, PersonalKey } from "../consumption/keys";
 import {
   groupProblem,
+  routeChanges,
   makerRoutes,
   type GroupDraft,
   type ModelGroup
@@ -11,67 +12,54 @@ import { SupplyFailure } from "../supply/managed";
 import { validId } from "../supply/summary";
 import { presets } from "../supply/references";
 
-// Document-local group grants. Keys continue to store concrete maker/channel pairs.
 const initialUsers = [
   { id: "1000", name: "平台管理员" },
   { id: "first", name: "新消费者" },
   { id: "guide", name: "多渠道接入" }
 ];
-type PreviewAccess = {
-  revision: number;
-  groups?: string[];
-  channels: string[]; // Separate direct grants, e.g. from account setup.
-};
-const initialGroups: Pick<ModelGroup, "id" | "name" | "assignments">[] = [
-  {
-    id: "default",
-    name: "默认分组",
-    assignments: {
-      Anthropic: "aggregator",
-      DeepSeek: "direct",
-      Google: "aggregator",
-      Qwen: "local-qwen"
-    }
-  },
-  {
-    id: "development",
-    name: "开发与研究",
-    assignments: { DeepSeek: "direct", Qwen: "local-qwen" }
-  },
-  {
-    id: "aggregate",
-    name: "统一出口",
-    assignments: {
-      Anthropic: "aggregator",
-      DeepSeek: "aggregator",
-      Google: "aggregator"
-    }
-  },
-  {
-    id: "light",
-    name: "轻量接入",
-    assignments: { DeepSeek: "gateway", Google: "gateway", Qwen: "research" }
-  },
-  {
-    id: "official",
-    name: "官方直连",
-    assignments: { Anthropic: "anthropic-direct", DeepSeek: "deepseek-direct" }
-  },
-  {
-    id: "coding",
-    name: "编码订阅",
-    assignments: { Zhipu: "opencode-go", Moonshot: "opencode-go" }
-  }
-];
 
-function seed() {
-  return initialGroups.map((group) => ({
-    ...group,
-    assignments: { ...group.assignments },
-    description: "",
-    enabled: true,
-    revision: 1
-  }));
+function seed(prepared: boolean): ModelGroup[] {
+  const flash = "deepseek-flash",
+    pro = "deepseek-pro";
+  const route = (channel: string, ...models: string[]) => ({ channel, models });
+  function group(id: string, name: string, routes: ModelGroup["routes"]): ModelGroup {
+    return { id, name, routes, description: "", enabled: true, revision: 1 };
+  }
+  return [
+    group("default", "默认分组", {
+      DeepSeek: route("direct", flash, pro),
+      Anthropic: route("aggregator", "claude-haiku-4.5", "claude-haiku-5-5"),
+      Google: route("aggregator", "gemini-3.1-flash-lite"),
+      Qwen: route("local-qwen", "qwen3-1.7b", "qwen3-0.6b", "qwen-coder")
+    }),
+    group("development", "开发与研究", {
+      DeepSeek: route("direct", flash, pro),
+      Qwen: route("research", "qwen3-1.7b")
+    }),
+    group("aggregate", "统一出口", {
+      DeepSeek: route("aggregator", flash, pro),
+      Anthropic: route("aggregator", "claude-haiku-4.5", "claude-haiku-5-5"),
+      Google: route("aggregator", "gemini-3.1-flash-lite")
+    }),
+    group("light", "轻量接入", { DeepSeek: route("aggregator", flash) }),
+    ...(prepared
+      ? [
+          group("official", "官方直连", {
+            Anthropic: route(
+              "anthropic-direct",
+              "claude-sonnet-5-5",
+              "claude-haiku-5-5-general",
+              "claude-opus-5-5"
+            ),
+            DeepSeek: route("deepseek-direct", flash, pro)
+          }),
+          group("coding", "编码订阅", {
+            Zhipu: route("opencode-go", "glm-5.3-coding"),
+            Moonshot: route("opencode-go", "kimi-k3.1-pro-coding")
+          })
+        ]
+      : [])
+  ];
 }
 
 export function createGroupAccess(
@@ -79,140 +67,102 @@ export function createGroupAccess(
   personal: Map<string, PersonalKey[]>
 ) {
   const groupUsers = [...initialUsers];
-  const directory = shallowRef<ModelGroup[]>(seed());
+  const prepared = Object.hasOwn(data.value.directory.apiProviders, "opencode-go");
+  const directory = shallowRef(seed(prepared));
   const recommended = shallowRef("default");
+  const members = shallowRef(new Map(initialUsers.map((u) => [u.id, "default"])));
   let version = 0;
-  const access = new Map<string, PreviewAccess>();
-  const seededChannels = Object.keys(data.value.directory.apiProviders).filter(
-    (id) => !presets.some((p) => p.id === id)
-  );
-
+  const managed = (user: string) => groupUsers.some((u) => u.id === user);
+  const groupFor = (user: string) =>
+    directory.value.find((g) => g.id === members.value.get(user));
+  const keyCount = (user: string) => personal.get(user)?.length ?? 0;
   function addMember(id: string, name: string) {
-    if (!groupUsers.some((u) => u.id === id)) groupUsers.push({ id, name });
+    if (!managed(id)) {
+      groupUsers.push({ id, name });
+      version++;
+    }
   }
   function reset() {
-    access.clear();
-    directory.value = seed();
+    legacy.clear();
+    members.value = new Map(initialUsers.map((u) => [u.id, "default"]));
+    directory.value = seed(prepared);
     recommended.value = "default";
     version++;
   }
-  function grantsFor(user: string): PreviewAccess {
-    if (access.has(user)) return access.get(user)!;
-    if (initialUsers.some((u) => u.id === user))
-      return {
-        revision: 0,
-        groups: ["default", "development", "aggregate", "light"],
-        channels: user === "guide" ? ["gateway"] : []
-      };
-    if (groupUsers.some((u) => u.id === user))
-      return { revision: 0, groups: [], channels: [] };
-    return { revision: 0, channels: seededChannels };
-  }
-  function assignedGroups(user: string) {
-    const ids = grantsFor(user).groups;
-    return directory.value
-      .filter((g) => g.enabled && (!ids || ids.includes(g.id)))
-      .map((g) => ({ ...g, recommended: g.id === recommended.value }))
-      .sort((a, b) => Number(b.recommended) - Number(a.recommended));
-  }
-  function saveGroups(
+  function assign(
     user: string,
-    revision: number,
-    ids: string[],
-    direct = grantsFor(user).channels,
-    expected = version
+    id: string,
+    expected: number,
+    expectedData: Declarations
   ) {
-    const prior = grantsFor(user);
-    if (revision !== prior.revision || expected !== version)
+    if (expected !== version || data.value !== expectedData)
       throw new SupplyFailure("revision_conflict");
     if (
-      !prior.groups ||
-      new Set(ids).size !== ids.length ||
-      ids.length > 32 ||
-      ids.some(
-        (id) =>
-          !directory.value.some(
-            (g) => g.id === id && (g.enabled || prior.groups?.includes(id))
-          )
-      ) ||
-      direct.some((id) => !prior.channels.includes(id))
+      !managed(user) ||
+      (id && !directory.value.some((g) => g.id === id && g.enabled))
     )
       throw new SupplyFailure("channel_denied");
-    access.set(user, {
-      revision: revision + 1,
-      groups: [...ids],
-      channels: [...new Set(direct)]
-    });
+    const next = new Map(members.value);
+    if (id) next.set(user, id);
+    else next.delete(user);
+    members.value = next;
     version++;
   }
-  function permits(
-    a: PreviewAccess,
-    maker: string,
-    channel: string,
-    groups = directory.value
-  ) {
-    return (
-      a.channels.includes(channel) ||
-      groups.some(
-        (g) => g.enabled && a.groups?.includes(g.id) && g.assignments[maker] === channel
-      )
-    );
-  }
-  function grantList(a: PreviewAccess) {
-    const grouped = directory.value
-      .filter((g) => g.enabled && a.groups?.includes(g.id))
-      .flatMap((g) => Object.values(g.assignments));
-    return {
-      revision: a.revision,
-      channels: [...new Set([...a.channels, ...grouped])]
+  // Keep old direct-channel fixtures isolated from the personal group scenario.
+  const legacy = new Map<string, { revision: number; channels: string[] }>();
+  const seededChannels = Object.keys(data.value.directory.apiProviders).filter(
+    (id) => !presets.some((p) => p.id === id)
+  );
+  function legacyGrant(user: string, body?: Record<string, unknown>) {
+    if (managed(user)) throw new SupplyFailure("channel_denied");
+    const prior = legacy.get(user) ?? { revision: 0, channels: seededChannels };
+    if (!body) return prior;
+    if (body.revision !== prior.revision) throw new SupplyFailure("revision_conflict");
+    const next = {
+      revision: prior.revision + 1,
+      channels: [...(body.channels as string[])]
     };
+    legacy.set(user, next);
+    return next;
   }
-  function legacyGrant(target: string, body?: Record<string, unknown>) {
-    const prior = grantsFor(target);
-    if (body) {
-      if (body.revision !== prior.revision)
-        throw new SupplyFailure("revision_conflict");
-      // The old grant form is only exercised by channel-only compatibility fixtures.
-      if (prior.groups) throw new SupplyFailure("channel_denied");
-      access.set(target, {
-        revision: prior.revision + 1,
-        channels: [...(body.channels as string[])]
-      });
-      version++;
-    }
-    return grantList(grantsFor(target));
-  }
-  function choicesFor(user: string, allowed = grantsFor(user)): Choices {
-    const dir = data.value.directory;
-    return Object.fromEntries(
-      grantList(allowed).channels.flatMap((id) => {
-        const channel = dir.apiProviders[id];
-        if (!channel) return [];
-        const models: Record<string, string> = {};
-        for (const m of data.value.models) {
-          const maker = dir.actualModels[m.id]?.modelProvider;
-          if (
-            maker &&
-            visibleTo(user, m) &&
-            Object.hasOwn(channel.modelMapping, m.id) &&
-            permits(allowed, maker, id)
-          )
-            models[m.id] = maker;
-        }
-        return Object.keys(models).length
-          ? [[id, { displayName: channel.displayName, models }]]
-          : [];
-      })
-    );
-  }
-  // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
   function visibleTo(user: string, m: Listing) {
     return m.listed && (user !== "guide" || m.id !== "claude-haiku-4.5");
   }
-
+  function choicesFor(
+    user: string,
+    group: ModelGroup | null | undefined = groupFor(user)
+  ): Choices {
+    const dir = data.value.directory;
+    const result: Choices = Object.create(null);
+    const direct = managed(user) ? undefined : legacyGrant(user).channels;
+    for (const m of data.value.models) {
+      const maker = dir.actualModels[m.id]?.modelProvider;
+      if (!maker || !visibleTo(user, m)) continue;
+      const route = group?.enabled ? group.routes[maker] : undefined;
+      const ids = direct ?? (route?.models.includes(m.id) ? [route.channel] : []);
+      for (const id of ids) {
+        const channel = dir.apiProviders[id];
+        if (!channel || !Object.hasOwn(channel.modelMapping, m.id)) continue;
+        (result[id] ??= {
+          displayName: channel.displayName,
+          models: Object.create(null)
+        }).models[m.id] = maker;
+      }
+    }
+    return result;
+  }
+  // This projection keeps the existing guide and Playground readers working.
+  // No destination or model scope is saved on a personal group credential.
+  function assignmentsFor(user: string) {
+    return Object.fromEntries(
+      Object.entries(choicesFor(user)).flatMap(([id, c]) =>
+        Object.values(c.models).map((maker) => [maker, id])
+      )
+    );
+  }
   function reviewGroup(draft: GroupDraft) {
-    const groups = directory.value;
-    const prior = groups.find((g) => g.id === draft.id);
+    const groups = directory.value,
+      prior = groups.find((g) => g.id === draft.id);
     if ((prior?.revision ?? 0) !== draft.revision)
       throw new SupplyFailure("revision_conflict");
     const problem = groupProblem(draft, groups, makerRoutes(data.value.directory));
@@ -223,8 +173,13 @@ export function createGroupAccess(
       name: draft.name.trim(),
       description: draft.description.trim(),
       enabled: draft.enabled,
-      assignments: { ...draft.assignments },
-      revision: draft.revision + 1
+      revision: draft.revision + 1,
+      routes: Object.fromEntries(
+        Object.entries(draft.routes).map(([maker, r]) => [
+          maker,
+          { channel: r.channel, models: [...r.models] }
+        ])
+      )
     };
     const updated = prior
       ? groups.map((g) => (g === prior ? next : g))
@@ -235,41 +190,22 @@ export function createGroupAccess(
         : recommended.value === next.id
           ? ""
           : recommended.value;
-    const before = prior?.enabled ? prior.assignments : {},
-      after = next.enabled ? next.assignments : {};
-    const changes = [
-      ...new Set([...Object.keys(before), ...Object.keys(after)])
-    ].flatMap((maker) => {
-      const from = Object.hasOwn(before, maker) ? before[maker] : undefined;
-      const to = Object.hasOwn(after, maker) ? after[maker] : undefined;
-      return from === to ? [] : [{ maker, from, to }];
+    const changes = routeChanges(prior, next);
+    const bound = groupUsers.filter((u) => members.value.get(u.id) === next.id);
+    const affected = bound.filter((u) => {
+      const before = choicesFor(u.id, prior ?? null),
+        after = choicesFor(u.id, next);
+      return changes.some(
+        (c) =>
+          (c.from && before[c.from]?.models[c.model]) ||
+          (c.to && after[c.to]?.models[c.model])
+      );
     });
     const impact = {
-      bound: 0,
-      lost: 0,
-      kept: 0,
-      gained: 0,
-      blockedKeys: 0,
-      restoredKeys: 0
+      bound: bound.length,
+      users: affected.map((u) => u.name),
+      keys: affected.reduce((sum, u) => sum + keyCount(u.id), 0)
     };
-    for (const user of groupUsers) {
-      const grant = grantsFor(user.id);
-      if (!grant.groups?.includes(next.id)) continue;
-      impact.bound++;
-      const lost = changes.filter(
-        (c) => c.from && !permits(grant, c.maker, c.from, updated)
-      );
-      const gained = changes.filter(
-        (c) => c.to && !permits(grant, c.maker, c.to, groups)
-      );
-      if (lost.length) impact.lost++;
-      else if (changes.some((c) => c.from)) impact.kept++;
-      if (gained.length) impact.gained++;
-      for (const k of personal.get(user.id) ?? []) {
-        if (lost.some((c) => k.assignments[c.maker] === c.from)) impact.blockedKeys++;
-        if (gained.some((c) => k.assignments[c.maker] === c.to)) impact.restoredKeys++;
-      }
-    }
     const revision = version,
       state = data.value;
     return {
@@ -290,12 +226,13 @@ export function createGroupAccess(
     groupUsers,
     directory,
     recommended,
+    managed,
+    groupFor,
+    assign,
     addMember,
-    grantsFor,
-    assignedGroups,
-    saveGroups,
-    permits,
+    keyCount,
     choicesFor,
+    assignmentsFor,
     visibleTo,
     legacyGrant,
     reviewGroup,
