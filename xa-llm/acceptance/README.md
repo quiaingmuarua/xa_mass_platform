@@ -671,8 +671,10 @@ The fixture requires only loopback and no external route. A test-only
 JVM hosts file and trust store point both official names at an isolated
 HTTPS responder. The startup-file case checks 200 + 4 replicas and a
 single GET per account. The managed case changes mode during an active
-stream, exercises real cooldown, borrowing and recovery, and correlates
-SDK deliveries with Usage. Allow several minutes for natural expiry.
+stream and exercises real cooldown and borrowing. After expiration it
+uses an exclusive-model request to drive refill, observes ready TARGET
+inventory and checks preference reuse and recovered concurrency. It
+correlates SDK deliveries with Usage. Allow several minutes for expiry.
 This checks the simulated wire formats and local scheduling behavior.
 It does not contact suppliers or verify acceptance of live credentials.
 

@@ -12,7 +12,6 @@ import ssl
 import subprocess
 import tempfile
 import threading
-import time
 
 from archives import runtime_inputs, verified_runtime
 from messages_proof import check
@@ -302,7 +301,7 @@ def exercise(args, root, runtime, managed):
                 headers = stream.response.headers
                 worker = headers["x-xa-worker-id"]
                 if choice:
-                    check(headers["x-xa-selection"] == choice, "Wrong session selection")
+                    check(headers["x-xa-selection"] == choice, f"Expected session selection {choice}")
                 events = iter(stream)
                 check(any(e.type == "content_block_delta" for e in events), "No body")
                 try:
@@ -319,6 +318,15 @@ def exercise(args, root, runtime, managed):
         wait("deep", 4, 2, "observe")
         before = ids()
         check(len(before) == 12, "Incomplete worker roster")
+
+        def ready(provider):
+            pool = api.http(
+                run.url,
+                "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                dict(poolName="chat-model-target", bucketLimit=50, sampleLimit=50),
+            )
+            return any(w["ready"] and before.get(w["workerId"]) == provider for w in pool["samples"])
+
         results = []
         for percent, keep in [(0, 8), (80, 4), (95, 2), (100, 0)]:
             if percent:
@@ -345,12 +353,15 @@ def exercise(args, root, runtime, managed):
         run.wait_for(
             lambda: state()["cooling"] == 0 and state()["protection"]["targetCapacity"] == 8, 235, "natural recovery"
         )
-        with turn("reused") as worker:
-            check(before[worker] == "go", "No return")
         origin.hold.clear()
         with ExitStack() as occupied:
-            active = {occupied.enter_context(turn(hold=True)) for _ in range(8)}
-            check(len(active) == 8, "Missing recovered capacity")
+            # Expiry restores eligibility. Drive refill with real demand on Go's exclusive model.
+            active = {occupied.enter_context(turn(hold=True))}
+            run.wait_for(lambda: ready("go"), 15, "recovered Go inventory")
+            with turn("reused") as worker:
+                check(before[worker] == "go", "No return")
+            active.update(occupied.enter_context(turn(hold=True)) for _ in range(7))
+            check(len(active) == 8 and all(before[w] == "go" for w in active), "Missing recovered capacity")
             results.append(len(active))
             origin.hold.set()
         edit("/instances/go/configure", quota=dict(mode="off"))
