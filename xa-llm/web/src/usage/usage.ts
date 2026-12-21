@@ -17,8 +17,8 @@ export const choices = {
   borrowed: "借用"
 };
 export const entryNames = {
-  native: "Native",
-  desktop: "Desktop 兼容",
+  native: "原生 API",
+  desktop: "客户端兼容",
   playground: "Playground"
 } as const;
 // Actual identities are always a Host/instance pair.

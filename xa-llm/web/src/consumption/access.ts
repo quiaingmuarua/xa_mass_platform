@@ -148,6 +148,6 @@ export function explanation(result: AccessDecision) {
     case "create-key":
       return "有 " + result.channels.length + " 个渠道支持此模型，请先创建个人 Key。";
     case "coding-only":
-      return "仅编码用途，请使用 Claude Code。";
+      return "仅限编码用途，请在接入指南中选择支持的编码客户端。";
   }
 }

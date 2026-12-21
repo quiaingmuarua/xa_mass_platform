@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, computed, ref, shallowRef, reactive, inject, watch } from "vue";
+import { nextTick, computed, ref, shallowRef, inject, watch } from "vue";
 import { ElDrawer } from "element-plus";
 import { useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
@@ -13,12 +13,11 @@ import {
   requestedAssignments,
   type KeySeed
 } from "../consumption/keys";
-import { presets, type Preset } from "./references";
+import { presets } from "./references";
 import { label, type Start } from "./onboarding";
 import { prepareAccountChannel, sameMapping, type Directory } from "./definitions";
 import { states, SupplyFailure, type Management, type EditSupply } from "./managed";
 import type { Model } from "../shared/observations";
-import ServicePicker from "./ServicePicker.vue";
 import RegisterService, { type ServiceDraft } from "./RegisterService.vue";
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
 const props = defineProps<{
@@ -39,11 +38,8 @@ const emit = defineEmits<{
 const router = useRouter();
 const demo = inject(demoKey, null);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
-const stage = ref<"templates" | "create" | "register" | "status" | "link" | "account">(
-  "account"
-);
+const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
 const target = shallowRef<{ local?: string; definition?: string }>({});
-const template = shallowRef<Preset>();
 const selected = ref("");
 const installed = computed(() =>
   Object.entries(props.view.apiProviders).filter(
@@ -51,7 +47,6 @@ const installed = computed(() =>
   )
 );
 const resume = shallowRef<{ channel?: string; definition?: string }>();
-const picker = reactive({ query: "", top: 0 });
 const drafts = new Map<string, ServiceDraft>();
 const accounts = new Map<string, AccountDraft>();
 const draftId = computed(() =>
@@ -203,7 +198,7 @@ function selectChannel(id?: string) {
     channel: pending.value ? undefined : channel.value,
     definition: target.value.definition || selected.value
   };
-  stage.value = "templates";
+  stage.value = "create";
 }
 function cancelCreation() {
   const previous = resume.value;
@@ -287,31 +282,17 @@ function details(tab: "instances" | "channels") {
 }
 </script>
 <template>
-  <ServicePicker
-    v-if="stage === 'templates'"
-    :memory="picker"
-    :directory="directory"
-    online-only
-    @remember="Object.assign(picker, $event)"
-    @create="
-      template = $event;
-      stage = 'create';
-    "
-    @close="cancelCreation"
-  />
   <RegisterService
-    v-else-if="stage === 'create'"
+    v-if="stage === 'create'"
     key="new-channel"
     :base="base"
     :directory="directory"
-    :preset="template"
     :model="start.model"
     :catalog="catalog"
     :personal="personal"
     @changed="emit('changed', $event)"
     @created="created"
     @close="cancelCreation"
-    @back="stage = 'templates'"
     @refresh="emit('refresh')"
   />
   <RegisterService
@@ -520,7 +501,7 @@ function details(tab: "instances" | "channels") {
                     : !directory.actualModels[m]?.modelProvider && personal
                       ? "请在实际模型中补齐厂商"
                       : models.get(m)?.codingOnly
-                        ? "仅编码 · 请使用 Claude Code"
+                        ? "仅编码 · 请使用编码客户端"
                         : "已上架 · 通用"
               }}{{
                 def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""

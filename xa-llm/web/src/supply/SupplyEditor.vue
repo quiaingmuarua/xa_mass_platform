@@ -2,12 +2,13 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { type resourceLink } from "../pages";
-import { ElDrawer, ElMessage } from "element-plus";
+import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
 import type { Pair } from "./onboarding";
 import type { Directory } from "./definitions";
 import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
+import ProtocolField from "./ProtocolField.vue";
 import AccountChannel from "./AccountChannel.vue";
 import { validId, validMapping } from "./summary";
 import { validEndpoint } from "./draft";
@@ -143,6 +144,35 @@ function suggestedCredential() {
 }
 const credential = ref(suggestedCredential());
 const confirmed = ref(false);
+const usageOptions = [
+  { value: "subscription", name: "订阅", hint: "使用套餐" },
+  { value: "pay-as-you-go", name: "按量付费", hint: "按实际用量" },
+  { value: "self-hosted", name: "自托管", hint: "自有服务" },
+  { value: "", name: "暂不指定", hint: "稍后填写" }
+];
+const maxCount = computed(
+  () =>
+    15000 -
+    Object.values(initial.providers).reduce((sum, p) => sum + p.maxParallel, 0) +
+    (old?.maxParallel ?? 0)
+);
+const countValid = computed(
+  () =>
+    Number.isInteger(count.value) && count.value > 0 && count.value <= maxCount.value
+);
+function searchLabel(m: string) {
+  return modelName(m) + " " + modelLabel(m);
+}
+const hint = computed(() => {
+  if (awaitingTarget.value)
+    return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
+  if (!models.value.length) return "请先选择供给模型";
+  if (!countValid.value)
+    return maxCount.value > 0
+      ? "可分配并发为 1 至 " + maxCount.value
+      : "Host 并发预算已用完";
+  return models.value.length + " 个模型共享 " + count.value + " 并发";
+});
 const saving = ref(false),
   dirty = ref(props.adding?.setup?.dirty ?? false),
   busy = ref(false),
@@ -264,7 +294,7 @@ function input(edit: EditSupply) {
       !endpoint.value.startsWith("https:") ||
       new URL(endpoint.value).port
     )
-      throw new InputError("请填写公网 HTTPS 443 的完整 Messages 地址");
+      throw new InputError("请填写完整的公网 HTTPS 请求地址，使用 443 端口");
     if (Object.keys(mapping).length !== pairs.value.length || !validMapping(mapping))
       throw new InputError("请填写 1–100 组有效、唯一且不串联的映射");
     Object.assign(data, {
@@ -291,11 +321,7 @@ function input(edit: EditSupply) {
       )
     )
       throw new InputError("请选择模型并确认使用条件");
-    const sum =
-      Object.values(initial.providers).reduce((n, p) => n + p.maxParallel, 0) -
-      (old?.maxParallel ?? 0) +
-      count.value;
-    if (!Number.isInteger(count.value) || count.value < 1 || sum > 15000)
+    if (!countValid.value)
       throw new InputError("实例预算须为正整数，Host 合计不超过 15000");
     Object.assign(data, {
       maxParallel: count.value,
@@ -393,12 +419,18 @@ async function submit(stop = false) {
 }
 </script>
 <template>
-  <ElDrawer
+  <component
+    :is="adding ? ElDialog : ElDrawer"
     class="xa-detail"
+    :class="{ 'xa-form-dialog': !!adding }"
     :title="title"
     :close-on-click-modal="false"
     :model-value="true"
-    size="min(600px,100%)"
+    v-bind="
+      adding
+        ? { width: 'min(836px, 96vw)', top: 'min(5vh,44px)' }
+        : { size: 'min(600px,100%)' }
+    "
     :before-close="close"
   >
     <form
@@ -412,7 +444,11 @@ async function submit(stop = false) {
       @input="dirty = true"
       @change="dirty = true"
     >
-      <small
+      <div v-if="adding" class="host-note">
+        <span>{{ initial.hostKey }}</span>
+        <small>{{ demo ? "本地模拟 · 仅使用演示凭据" : "内置 Host" }}</small>
+      </div>
+      <small v-else
         >{{ demo ? "本地模拟 · 仅使用演示凭据" : "在线管理" }} ·
         {{ initial.hostKey }}</small
       >
@@ -420,7 +456,7 @@ async function submit(stop = false) {
         <template v-if="action === 'channel'">
           <small>本机渠道 ID 自动生成。保存服务后，再为它添加账号。</small>
           <label
-            >Endpoint · Anthropic Messages<input
+            >API 地址<input
               v-model.trim="endpoint"
               type="url"
               required
@@ -467,6 +503,7 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
+          <ProtocolField v-if="adding" />
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>
@@ -490,19 +527,42 @@ async function submit(stop = false) {
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
           <template v-if="editing">
-            <label v-if="needsKey && demo"
-              >演示凭据<select
-                v-model="credential"
-                :disabled="needsSelection"
-                aria-label="演示凭据"
-              >
-                <option v-if="awaitingTarget" value="" disabled>选择渠道后可用</option>
-                <option v-for="letter in ['A', 'B', 'C', 'D']" :key="letter">
-                  演示凭据 {{ letter }}
-                </option>
-              </select></label
-            >
-            <div v-else-if="needsKey" class="secret-field">
+            <section v-if="adding && !needsSelection" class="account-types">
+              <strong>账号使用类型</strong>
+              <div role="group" aria-label="账号使用类型" class="type-options">
+                <button
+                  v-for="option in usageOptions"
+                  :key="option.value"
+                  type="button"
+                  :aria-pressed="usage === option.value"
+                  @click="
+                    usage = option.value;
+                    dirty = true;
+                  "
+                >
+                  <b>{{ option.name }}</b
+                  ><small>{{ option.hint }}</small>
+                </button>
+              </div>
+            </section>
+            <div v-if="needsKey && demo && !needsSelection" class="demo-field">
+              <strong>演示凭据</strong>
+              <div role="group" aria-label="演示凭据" class="credential-options">
+                <button
+                  v-for="letter in ['A', 'B', 'C', 'D']"
+                  :key="letter"
+                  type="button"
+                  :aria-pressed="credential === '演示凭据 ' + letter"
+                  @click="
+                    credential = '演示凭据 ' + letter;
+                    dirty = true;
+                  "
+                >
+                  凭据 {{ letter }}
+                </button>
+              </div>
+            </div>
+            <div v-else-if="needsKey && !demo && !needsSelection" class="secret-field">
               <label for="upstream-key">上游 API Key</label>
               <input
                 id="upstream-key"
@@ -529,7 +589,7 @@ async function submit(stop = false) {
                 {{ visible ? "隐藏" : "显示" }}
               </button>
             </div>
-            <small v-if="needsKey && !demo"
+            <small v-if="needsKey && !demo && !needsSelection"
               >保存后无法回读，由 {{ initial.hostKey }} 保管。<template
                 v-if="edit.replace"
                 >请在供应商侧撤销旧 Key。</template
@@ -540,8 +600,12 @@ async function submit(stop = false) {
               v-model:count="count"
               v-model:usage="usage"
               :advanced="!!adding"
-              :awaiting-target="awaitingTarget"
+              :model-label="searchLabel"
+              :channel="channel"
+              :awaiting-target="needsSelection"
               :candidates="adding?.candidates ?? Object.keys(route?.modelMapping ?? {})"
+              @update:models="dirty = true"
+              @update:count="dirty = true"
             >
               <template v-if="adding" #model="{ model: m }">
                 <b>{{ modelName(m) }}</b>
@@ -584,7 +648,9 @@ async function submit(stop = false) {
                 ? "仅在实例空闲时自动停接、修改、恢复。繁忙时保持原服务。"
                 : "保存后保持停用，可单独验证或启用。"
             }}</small>
-            <small v-else>新账号默认停用。保存后可先验证，再单独启用。</small>
+            <small v-else-if="!needsSelection"
+              >新账号默认停用。保存后可先验证，再单独启用。</small
+            >
           </template>
           <template v-if="action === 'verify'">
             <label
@@ -598,7 +664,7 @@ async function submit(stop = false) {
               {{
                 demo
                   ? "模拟请求，不连接供应商。"
-                  : "将发送一次固定的 Messages 请求，最多输出 8 个 Token，可能产生实际费用。"
+                  : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
               }}
             </p>
             <section v-if="verification" role="status" class="target">
@@ -617,7 +683,7 @@ async function submit(stop = false) {
               >
             </section>
           </template>
-          <template v-if="action === 'enable' || editing">
+          <template v-if="action === 'enable' || (editing && !needsSelection)">
             <div v-if="!adding && models.length" class="mapping">
               <div v-for="m in models" :key="m">
                 <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
@@ -627,7 +693,7 @@ async function submit(stop = false) {
                     modelInfo.has(m)
                       ? modelInfo.get(m)?.codingOnly
                         ? "仅编码"
-                        : "通用 Messages"
+                        : "通用"
                       : "未上架"
                   }}</small
                 >
@@ -659,6 +725,10 @@ async function submit(stop = false) {
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="recovery" role="status">{{ recovery }}</p>
       <div class="detail-actions">
+        <div v-if="adding && !stale" class="account-summary" role="status">
+          <b v-if="route" :title="route.endpoint">{{ adding.name }}</b>
+          <span>{{ hint }}</span>
+        </div>
         <button class="llm-text" :disabled="saving" @click="close">
           {{ verification ? "完成" : "取消" }}
         </button>
@@ -677,6 +747,7 @@ async function submit(stop = false) {
           :disabled="
             saving ||
             needsSelection ||
+            (adding && (!countValid || !confirmed || (!demo && !key))) ||
             (action === 'verify' && !model) ||
             (editing && !models.length)
           "
@@ -685,9 +756,120 @@ async function submit(stop = false) {
         </button>
       </div>
     </template>
-  </ElDrawer>
+  </component>
 </template>
+
 <style scoped>
+.host-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.host-note span {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--rv-text);
+  background: var(--rv-bg);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.account-summary {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  margin-right: auto;
+  font-weight: 500;
+  text-align: left;
+}
+.account-summary b {
+  color: var(--rv-text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: min(240px, 100%);
+}
+.account-types,
+.demo-field {
+  display: grid;
+  gap: 9px;
+}
+.type-options,
+.credential-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.type-options button,
+.credential-options button {
+  display: flex;
+  align-items: center;
+  position: relative;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid var(--rv-border);
+  border-radius: 9px;
+  cursor: pointer;
+  background: var(--rv-surface);
+  padding: 9px 10px;
+  color: var(--rv-text);
+  font: inherit;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+.type-options button {
+  align-items: flex-start;
+  flex-direction: column;
+}
+.type-options button b {
+  font-weight: 550;
+}
+.type-options button[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 12px;
+}
+.type-options button:hover,
+.credential-options button:hover {
+  border-color: var(--rv-primary);
+}
+.type-options button[aria-pressed="true"],
+.credential-options button[aria-pressed="true"] {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  border-color: var(--rv-primary);
+}
+.credential-options button {
+  font-size: 13px;
+}
+.account-types small {
+  font-size: 12px;
+}
+.xa-form-dialog .online-editor .target {
+  padding: 10px 14px;
+  background: var(--rv-bg);
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .type-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .credential-options button {
+    padding-inline: 3px;
+  }
+  .account-summary {
+    flex: 1;
+    min-width: 100px;
+  }
+}
 .solid-action:disabled {
   opacity: 0.5;
   cursor: not-allowed;

@@ -43,7 +43,7 @@ function inputSize(bytes: number) {
       </div>
       <div>
         <dt>工作模式</dt>
-        <dd>模型精确匹配 · Messages</dd>
+        <dd>模型精确匹配</dd>
       </div>
       <div>
         <dt>默认模型</dt>

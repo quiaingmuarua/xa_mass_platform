@@ -428,9 +428,9 @@ onBeforeUnmount(() => active?.abort());
             </template>
             <select v-model="entrypoint" aria-label="筛选接入入口">
               <option value="">全部入口</option>
-              <option value="native">Native</option>
-              <option value="desktop">Desktop 兼容</option>
-              <option value="playground">Playground</option>
+              <option v-for="(label, key) in entryNames" :key="key" :value="key">
+                {{ label }}
+              </option>
             </select>
             <select v-model="outcome" aria-label="筛选结果">
               <option value="">全部结果</option>

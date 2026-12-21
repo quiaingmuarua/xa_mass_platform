@@ -453,14 +453,34 @@ consumption mode from the current catalog.
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
 Administrators use **模型库** (`tab=actual-models`) to browse and create
 models grouped by maker, including empty makers and unassigned models.
-Choose **添加模型** to use a suggestion or register a custom model and its
-maker together. **添加账号** opens the complete form. Its selector lists
-only saved fixed API channels. Capacity can be set before choosing a channel.
-The destination and eligible models update in place. Changing channels clears
+Choose **添加模型** to select one existing or new maker. Combine suggested
+models with pasted IDs separated by commas or newlines, then review the
+list and choose **确认登记**. Duplicate IDs count once. Existing definitions
+for this maker are skipped. Resolve aliases and conflicting ownership first.
+The workspace registers a missing maker and each pending model in sequence,
+using the revision returned by each save. If a response is uncertain, choose
+**重新核对** to read the directory again. Only explicit confirmation resumes
+pending writes. On a live Gateway, registration leaves publication, supply and
+access under their existing controls.
+
+**添加账号** shows saved fixed API channels as selectable cards.
+Choose a channel to reveal the destination, credentials, usage type and
+eligible models. The footer summarizes shared concurrency as the selection
+changes. The local preview alone shows disabled Chat Completions and Responses
+placeholders. They have no request or configuration behavior. Changing channels clears
 the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
-Templates and custom configuration belong to this separate step. It does
-not require or store an upstream credential.
+The channel form opens directly. Fill it manually or choose a named preset
+when a common channel has not yet been registered.
+Under **按厂商添加模型**, select multiple makers to bring their eligible
+library models into the draft. Remove or restore individual models and
+review the outbound names. Only the resulting model mappings are saved.
+Later additions to a maker do not change the channel. Presets supply the
+maker for suggested models. New manually entered IDs may need registration.
+Review the generated channel ID under **高级设置**.
+Only the global channel list offers **由 Host 提供** for file deployment.
+Saving a channel never submits an account credential. The current API
+protocol is Anthropic Messages. Client-specific instructions live in **接入指南**.
 Neither definition list needs a Worker sample or managed Host read.
 Existing `tab=model-providers` links open the same list with maker details
 when requested. Both this list and **API 渠道** (`tab=api-providers`)
@@ -496,11 +516,22 @@ comparison on discrepancies. **内置供给** keeps a separate search. Follow
 the instance or channel link to inspect details, then return to the same list.
 Per-Worker connection and scheduling observations belong to **调度观测**.
 
+The preview starts with shared maker and model definitions and the fixed
+OpenCode Go, DeepSeek Official and Anthropic Official channels. These
+fixtures grant no channels and install no accounts. The general Haiku 5.5
+fixture has a separate ID from the existing coding-only entry.
+
+In the **local preview**, prepared and newly registered models start enabled
+in the simulated catalog. In **模型库**, switch off a model to exclude it
+from discovery and new calls. Select **已禁用** to find it again. Switching
+it back on preserves its aliases and coding restriction. Changing a display
+name leaves disabled models disabled. Choose another default in the model
+supply details before disabling the current default. These switches are
+preview-only. Enabling a model leaves accounts and channel grants unchanged.
+
 For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
-or choose **空受管 Host** at login. Choose **添加账号 → 添加 API 渠道** and
-select the DeepSeek Official template. Keep both mappings and click
-**保存渠道**. The new channel is selected when you return to the account
-form. Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
+or choose **空受管 Host** at login. Choose **添加账号 → DeepSeek Official**.
+Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
 the listed changes and creates a disabled account. Enable separately.
 Try **继续添加账号** for a second Pro-only account with a budget of 2 or
 OpenCode Go for coding-only models from multiple makers. A new channel
@@ -562,6 +593,15 @@ qualified delivery. Administrators can grant channels and approve remote binding
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
+At `/llm/keys?preview=consumer`, choose **创建 Key**. The local preview
+preselects **默认分组** when available. Each model group fills one specific
+channel per maker, restricted to the user's eligible assignments. Unavailable
+routes are omitted. An empty group is hidden. **自定义分配** copies the current
+choices for editing. Open **模型及渠道** to review all destinations. Issuance
+stores the assignments only. Later group edits leave issued keys unchanged.
+Keys started for a specific model, maker or supply account retain that scope.
+The live workspace uses the deployment's granted channels without demo groups.
+
 Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
 Select **开发与研究** to compare a two-maker Pi configuration with a
 single-maker filter. Other fixture keys have narrower, coding-only or
@@ -578,8 +618,9 @@ The catalog exposes enabled Desktop names by authorized model via
 Select a registered model or enter a new ID. To use a new ID on the
 compatibility path, select its maker and confirm registration. This separate
 save survives canceling the channel draft and grants no access.
-The mapping row shows optional client names
-on the left and the outbound name on the right. **添加名称** opens that same
+For a new custom channel, select **配置客户端请求名** to expand the optional
+client names. The outbound name defaults to the actual ID and remains editable.
+**添加名称** opens that same
 row. Client names apply to the maker's Messages compatibility path used
 by Claude Desktop. Native aliases remain independent. **入口地址与开关**
 shows the path and the shared activation state. **兼容入口设置** opens

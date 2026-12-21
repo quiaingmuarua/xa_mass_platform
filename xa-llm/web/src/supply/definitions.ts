@@ -187,7 +187,8 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
     id: string,
     data: Record<string, unknown>,
     revision: number,
-    create: boolean
+    create: boolean,
+    previewCodingOnly = false
   ) => {
     const key =
       tab === "model-providers"
@@ -195,7 +196,7 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
         : tab === "actual-models"
           ? "actualModels"
           : "apiProviders";
-    if (demo) return demo.define(key, id, data, revision);
+    if (demo) return demo.define(key, id, data, revision, previewCodingOnly);
     return directorySchema.parse(
       await supplyRequest(base, signal, "/definitions/" + paths[tab], {
         operation: create ? "create" : "update",

@@ -1,220 +1,414 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Search } from "@element-plus/icons-vue";
 import type { Model } from "../shared/observations";
 import type { Directory } from "./definitions";
-import {
-  keywords,
-  resolveReference,
-  type Preset,
-  type ReferenceModel,
-  type SuggestedPair
-} from "./references";
-const props = defineProps<{ preset: Preset; catalog: Model[]; directory: Directory }>();
+import { templatePairs, type Preset, type SuggestedPair } from "./references";
+
+const props = defineProps<{
+  directory: Directory;
+  catalog: Model[];
+  preset?: Preset;
+}>();
 const rows = defineModel<SuggestedPair[]>({ required: true });
-const emit = defineEmits<{ changed: []; resolve: [] }>();
+const emit = defineEmits<{ changed: []; manual: [] }>();
 const search = ref("");
-const selected = computed(() => new Map(rows.value.map((row) => [row.reference, row])));
-const groups = computed(() => {
-  const result = new Map<string, ReferenceModel[]>();
-  const q = search.value.trim().toLowerCase();
-  for (const item of props.preset.models) {
-    if (
-      ![
-        ...keywords(item),
-        suggestions.value.get(item.id)!.actual,
-        selected.value.get(item.id)?.actual ?? ""
-      ].some((v) => v.toLowerCase().includes(q))
-    )
-      continue;
-    if (!result.has(item.maker)) result.set(item.maker, []);
-    result.get(item.maker)!.push(item);
-  }
-  return [...result];
-});
-const published = new Map(props.catalog.map((m) => [m.modelId, m]));
-function status(id: string) {
-  if (!id) return "待确认";
-  const local = published.get(id);
-  return [
-    Object.hasOwn(props.directory.actualModels, id) ? "已登记" : "待登记",
-    local ? (local.codingOnly ? "已上架 · 仅编码" : "已上架") : "未上架"
-  ].join(" · ");
-}
-const suggestions = computed(
-  () =>
-    new Map(
-      props.preset.models.map((item) => [
-        item.id,
-        resolveReference(
-          item,
-          props.directory.actualModels,
-          props.catalog,
-          props.preset.coding
-        )
-      ])
-    )
+// A selection expands once into this draft. No maker wildcard is saved.
+const removed = new Map<string, SuggestedPair>();
+const published = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
+const references = computed(() =>
+  props.preset ? templatePairs(props.preset, props.directory, props.catalog) : []
 );
-function toggle(ids: string[]) {
-  const remove = ids.every((id) => selected.value.has(id));
-  if (remove)
-    rows.value = rows.value.filter((r) => !r.reference || !ids.includes(r.reference));
-  else {
-    const next = ids
-      .filter((id) => !selected.value.has(id))
-      .map((id) => suggestions.value.get(id)!);
-    rows.value = [
-      ...rows.value,
-      ...next.map((m) => ({ ...m, actual: m.conflict ? "" : m.actual }))
-    ];
-    if (next.some((m) => m.conflict)) emit("resolve");
+const key = (row: SuggestedPair) =>
+  row.reference ? "ref:" + row.reference : "model:" + row.actual;
+const active = computed(
+  () =>
+    new Map(rows.value.filter((r) => r.actual || r.reference).map((r) => [key(r), r]))
+);
+type Choice = {
+  key: string;
+  row: SuggestedPair;
+  name: string;
+  selected: boolean;
+  detail: string;
+};
+type Group = {
+  id: string;
+  name: string;
+  models: Choice[];
+  selected: number;
+  excluded: number;
+};
+const groups = computed(() => {
+  const map = new Map<string, Group>(),
+    seen = new Set<string>();
+  function add(source: SuggestedPair) {
+    const id = key(source);
+    const row = active.value.get(id) ?? removed.get(id) ?? source;
+    const model = row.actual;
+    if (model && seen.has(model)) return;
+    const known = props.directory.actualModels[model];
+    const maker = known?.modelProvider ?? row.maker;
+    const selected = active.value.has(id);
+    if (!selected && !maker) return;
+    if (model) seen.add(model);
+    const group = map.get(maker) ?? {
+      id: maker,
+      name:
+        props.directory.modelProviders[maker]?.displayName ||
+        row.makerName ||
+        maker ||
+        "未指定厂商",
+      models: [] as Choice[],
+      selected: 0,
+      excluded: 0
+    };
+    map.set(maker, group);
+    const local = published.value.get(model);
+    if (!selected && props.preset?.coding && local && !local.codingOnly) {
+      group.excluded++;
+      return;
+    }
+    const name =
+      known?.displayName || row.displayName || model || row.reference || "待核对";
+    const detail = [
+      model || "待核对",
+      row.upstream !== model ? "→ " + row.upstream : "",
+      !known ? "待登记" : "",
+      !local ? "未上架" : local.codingOnly ? "仅编码" : "通用"
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    group.models.push({ key: id, row, name, selected, detail });
+    if (selected) group.selected++;
+  }
+  // Exact upstream names from the preset and manual overrides win over identity mappings.
+  const options = new Map(active.value);
+  for (const row of references.value)
+    if (!options.has(key(row))) options.set(key(row), row);
+  for (const [id, row] of removed) if (!options.has(id)) options.set(id, row);
+  for (const row of options.values()) add(row);
+  for (const [id, model] of Object.entries(props.directory.actualModels)) {
+    if (!model.modelProvider || seen.has(id)) continue;
+    add({ actual: id, upstream: id, maker: model.modelProvider, makerName: "" });
+  }
+  const order = new Set([
+    ...references.value.map((r) => r.maker),
+    ...Object.keys(props.directory.modelProviders),
+    ...map.keys()
+  ]);
+  return [...order].flatMap((id) => (map.has(id) ? [map.get(id)!] : []));
+});
+const selectedGroups = computed(() => groups.value.filter((g) => g.selected));
+const matches = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return q
+    ? groups.value.filter((g) =>
+        [
+          g.name,
+          g.id,
+          ...g.models.flatMap((m) => [m.name, m.row.actual, m.row.upstream])
+        ].some((v) => v.toLowerCase().includes(q))
+      )
+    : groups.value;
+});
+function update(items: Choice[], include: boolean) {
+  const ids = new Set(items.map((m) => m.key));
+  const next = rows.value.filter(
+    (r) => r.actual || r.reference || r.upstream || r.maker
+  );
+  if (include) {
+    const additions = items.filter((m) => !m.selected);
+    for (const item of additions) removed.delete(item.key);
+    rows.value = [...next, ...additions.map((m) => ({ ...m.row }))];
+  } else {
+    for (const item of items) if (item.selected) removed.set(item.key, { ...item.row });
+    rows.value = next.filter((row) => !ids.has(key(row)));
   }
   emit("changed");
 }
-const matches = computed(() =>
-  groups.value.flatMap(([, items]) => items.map((m) => m.id))
-);
 </script>
 <template>
   <section class="pick-models" aria-label="渠道支持的模型">
-    <div class="connect-row">
-      <h3>渠道支持的模型</h3>
-      <span aria-live="polite">已选 {{ rows.length }} 个模型</span>
+    <div class="headline">
+      <strong>按厂商添加模型</strong><span>可多选</span>
+      <button type="button" class="llm-text" @click="emit('manual')">
+        ＋ 手动添加
+      </button>
     </div>
-    <label class="finder"
-      ><Search /><input
-        v-model="search"
-        type="search"
-        placeholder="搜索厂商或模型"
-        aria-label="搜索厂商或模型"
-        @keydown.enter.prevent
-    /></label>
-    <button
-      v-if="search && matches.length"
-      type="button"
-      class="llm-text"
-      @click="toggle(matches)"
-    >
-      {{ matches.every((k) => selected.has(k)) ? "取消选择" : "选择" }}搜索结果（{{
-        matches.length
-      }}）
-    </button>
-    <p v-if="!matches.length">未找到候选。可清空搜索或手动添加模型。</p>
-    <div v-for="[maker, items] in groups" :key="maker" class="family">
-      <div class="connect-row">
-        <strong>{{ maker }}</strong>
-        <button type="button" class="llm-text" @click="toggle(items.map((m) => m.id))">
-          {{ items.every((m) => selected.has(m.id)) ? "取消全选" : "全选" }} ·
-          {{ items.filter((m) => selected.has(m.id)).length }} / {{ items.length }}
-        </button>
-      </div>
-      <label
-        v-for="item in items"
-        :key="item.id"
-        class="choice option"
-        :class="{ chosen: selected.has(item.id) }"
+    <input
+      v-if="groups.length > 8"
+      v-model="search"
+      type="search"
+      aria-label="搜索厂商或型号"
+      placeholder="搜索厂商或型号"
+      @keydown.enter.prevent
+    />
+    <div v-if="matches.length" class="makers" role="group" aria-label="按厂商选择模型">
+      <button
+        v-for="g in matches"
+        :key="g.id"
+        type="button"
+        :value="g.id"
+        :disabled="!g.models.length"
+        :title="
+          g.models.length
+            ? g.selected
+              ? '移除该厂商的模型'
+              : '加入该厂商全部可选模型'
+            : '没有符合编码用途的模型'
+        "
+        :aria-pressed="!!g.selected"
+        @click="update(g.models, !g.selected)"
       >
-        <input
-          type="checkbox"
-          :aria-label="item.name"
-          :checked="selected.has(item.id)"
-          @change="toggle([item.id])"
-        />
-        <span
-          ><b
-            >{{ item.name
-            }}{{
-              selected.has(item.id) && !selected.get(item.id)?.actual ? " · 待核对" : ""
-            }}</b
-          >
-          <code
-            >{{ selected.get(item.id)?.actual ?? suggestions.get(item.id)?.actual
-            }}<template
-              v-if="
-                (selected.get(item.id)?.actual ?? suggestions.get(item.id)?.actual) !==
-                (selected.get(item.id)?.upstream ?? item.upstream)
-              "
-            >
-              → {{ selected.get(item.id)?.upstream ?? item.upstream }}</template
-            ></code
-          >
-          <small
-            v-if="suggestions.get(item.id)?.conflict && !selected.get(item.id)?.actual"
-            >{{ suggestions.get(item.id)?.conflict }}</small
-          >
-        </span>
+        <span class="tick" aria-hidden="true">{{ g.selected ? "✓" : "" }}</span>
+        <b>{{ g.name }}</b>
         <small>{{
-          status(
-            selected.get(item.id)?.actual ?? suggestions.get(item.id)?.actual ?? ""
-          )
+          g.models.length
+            ? g.selected
+              ? g.selected + " / " + g.models.length
+              : g.models.length + " 款"
+            : "仅通用"
         }}</small>
-      </label>
+      </button>
     </div>
-    <small
-      >资料核对日期
-      {{ preset.reviewedAt }}，请确认账号实际支持范围。未上架模型可提前接入。</small
+    <small v-else>{{
+      search ? "没有匹配的厂商。" : "模型库暂无已归属厂商的型号，可手动添加。"
+    }}</small>
+    <div class="range-heading">
+      <strong>渠道模型</strong>
+      <span aria-live="polite" :class="{ over: active.size > 100 }"
+        >{{ selectedGroups.length }} 个厂商 · {{ active.size }} / 100 个模型</span
+      >
+    </div>
+    <div v-if="selectedGroups.length" class="picked">
+      <section v-for="g in selectedGroups" :key="g.id">
+        <div class="family">
+          <b>{{ g.name }}</b>
+          <small v-if="g.excluded">已排除 {{ g.excluded }} 个通用型号</small>
+          <button
+            v-if="g.selected < g.models.length"
+            type="button"
+            class="llm-text"
+            @click="update(g.models, true)"
+          >
+            补全 {{ g.models.length - g.selected }} 款
+          </button>
+        </div>
+        <div class="tokens">
+          <button
+            v-for="m in g.models"
+            :key="m.key"
+            type="button"
+            :class="{ omitted: !m.selected, unresolved: !m.row.actual }"
+            :aria-label="(m.selected ? '移除 ' : '恢复 ') + m.name"
+            :title="m.detail"
+            @click="update([m], !m.selected)"
+          >
+            <span>{{ m.name }}<small v-if="!m.row.actual"> · 待核对</small></span>
+            <span aria-hidden="true">{{ m.selected ? "×" : "＋" }}</span>
+          </button>
+        </div>
+      </section>
+    </div>
+    <div v-else class="empty">选择厂商后自动加入其可选模型，点击 × 可移除单款。</div>
+    <small v-if="active.size > 100" class="over" role="alert"
+      >超过渠道上限，请至少移除 {{ active.size - 100 }} 个模型。</small
+    >
+    <small v-else-if="preset?.coding" class="condition"
+      >仅限编码代理，需保留会话。请核对订阅范围、超额设置和未上架型号用途。</small
+    >
+    <small v-else-if="active.size"
+      >仅保存选中的模型。厂商后续新增型号不会自动加入。</small
     >
   </section>
 </template>
 <style scoped>
-.pick-models,
-.family {
-  display: grid;
-  gap: 10px;
+.pick-models {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  gap: 11px;
+  line-height: 1.5;
+  color: var(--rv-text);
 }
-.family {
-  gap: 8px;
-}
-.option {
+.headline,
+.range-heading,
+.family,
+.tokens {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 13px 15px;
-  cursor: pointer;
-  border-radius: 11px;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+.headline span,
+.range-heading span,
+.pick-models small,
+.family b {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.headline button,
+.range-heading span,
+.family button {
+  margin-left: auto;
+}
+.pick-models .llm-text {
+  font-size: 13px;
+}
+.makers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 199px;
+  overflow: auto;
+  padding: 2px;
+  margin: -2px;
+}
+.makers button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  border-radius: 9px;
   border: 1px solid var(--rv-border);
-}
-.option.chosen,
-.option:hover {
-  border-color: var(--rv-primary);
-  background: var(--rv-primary-soft);
-}
-.option input {
-  accent-color: var(--rv-primary);
-  width: 16px;
-  height: 16px;
-}
-.option span {
-  flex: 1;
+  background: var(--rv-surface);
+  padding: 9px 11px;
+  cursor: pointer;
+  color: var(--rv-text);
+  font: inherit;
   min-width: 0;
 }
-.option code,
-.option span small {
-  display: block;
-  color: var(--rv-text-secondary);
+.makers b {
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.makers small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--rv-border-strong);
   font-size: 12px;
 }
-.finder {
-  position: relative;
+.makers [aria-pressed="true"] .tick {
+  background: var(--rv-primary);
+  border-color: transparent;
+  color: white;
 }
-.finder svg {
-  position: absolute;
-  left: 12px;
-  width: 16px;
-  top: 11px;
+.makers button[aria-pressed="true"] {
+  background: var(--rv-primary-soft);
+  border-color: var(--rv-primary);
+  color: var(--rv-primary);
+}
+.makers button:enabled:hover,
+.tokens button:hover {
+  border-color: var(--rv-primary);
+  color: var(--rv-primary);
+}
+.makers button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.range-heading {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rv-border);
+}
+.picked {
+  display: grid;
+  gap: 13px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 1px;
+}
+.family {
+  margin-bottom: 6px;
+}
+.tokens {
+  gap: 6px;
+}
+.tokens button {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  color: var(--rv-text);
+  background: var(--rv-bg);
+  border-radius: 7px;
+  border: 1px solid var(--rv-border);
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 13px;
+}
+.tokens button span:last-child {
+  font-size: 16px;
+  color: var(--rv-text-secondary);
+  line-height: 1;
+}
+.tokens button.omitted {
+  border-style: dashed;
+  background: transparent;
   color: var(--rv-text-secondary);
 }
-.finder input[type="search"] {
-  padding-left: 36px;
+.tokens button.unresolved,
+.pick-models .over,
+.tokens button.unresolved small {
+  color: var(--rv-warning);
 }
-@media (max-width: 520px) {
-  .option {
+.empty {
+  background: var(--rv-bg);
+  padding: 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+.condition {
+  line-height: 1.65;
+}
+@media (min-width: 940px) {
+  .makers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .makers button {
+    padding: 9px 7px;
+    gap: 6px;
+  }
+  .makers small {
+    font-size: 11px;
+  }
+  .picked > section {
+    display: grid;
+    grid-template-columns: minmax(80px, 22%) 1fr;
+    gap: 10px;
+  }
+  .family {
+    margin: 0;
+    align-content: center;
+  }
+  .family button {
+    margin-left: 0;
+  }
+}
+@media (max-width: 550px) {
+  .makers button {
+    padding: 8px;
+    gap: 5px;
     flex-wrap: wrap;
   }
-  .option > small {
-    width: 100%;
-    margin-left: 28px;
+  .makers small {
+    font-size: 11px;
+  }
+  .makers {
+    max-height: 230px;
   }
 }
 </style>

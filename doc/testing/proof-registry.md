@@ -354,9 +354,13 @@ physical effects. State and permission edge cases remain Android Host tests.
   cross-Host search, paging and instance-only results for 200 simulated remote
   accounts. Provider reads skip connection and scheduling queries. Definition
   lists skip Worker samples and managed Host reads. Coverage includes
-  registering a maker with a model, full channel templates, independent
+  registering a maker with multiple models, mixed suggestions and pasted IDs,
+  duplicate and ownership checks, readback after a lost response, full channel templates,
+  preconfigured channels without implicit grants or accounts, multi-maker
+  selection, removal and restoration of edited outbound names, independent
   account subsets and checking the adopted target before credential submission.
-  The suite also covers
+  The suite also checks preview group selection, custom maker overrides,
+  unchanged key payloads and rejection after a channel grant is withdrawn,
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
@@ -366,7 +370,8 @@ physical effects. State and permission edge cases remain Android Host tests.
   speed and token-weighted cache reads with incomplete reports.
   [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
   safe return links, channel isolation, bounded samples, publication independent
-  of supply, preview-only edits and immutable personal call evidence.
+  of supply, default activation in the simulated catalog, explicit disable and
+  re-enable with preserved coding restrictions, and immutable personal call evidence.
   [Provider onboarding](../../xa-llm/web/tests/provider-onboarding.test.ts)
   checks preset targets, staged model identities, independent accounts,
   explicit grants and the channel-wide key scope. The separate

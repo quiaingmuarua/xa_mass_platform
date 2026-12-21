@@ -1,4 +1,5 @@
-import { catalogOf, hosts, workerId, type Declarations } from "./preview/data";
+import { catalogOf, workerId, type Declarations } from "./preview/data";
+import { hosts } from "./preview/edit";
 import type { observationSource } from "./shared/observations";
 import { TaskApiError } from "@/task-caller";
 import {

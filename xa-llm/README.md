@@ -89,8 +89,11 @@ establish a trusted channel restriction.
 
 Use one stable ID for the catalog entry, Worker capability, model grant,
 session preference and Usage grouping. Register the maker explicitly. In
-**模型库**, keep a namespace such as `organization/model` when it identifies
-the model itself. In **API 渠道**, filter registered models by maker and check
+**模型库**, select a maker once to register multiple models, including
+namespaced IDs such as `organization/model` when they identify the model
+itself. Each registration has its own revision and result. The workspace
+stops on an uncertain response and requires readback before continuing.
+In **API 渠道**, filter registered models by maker and check
 the purpose next to each mapping. For example, Anthropic's
 `claude-haiku-4.5` might use `copilot/claude-haiku-4.5` on one channel and
 `vendor/haiku-45` on another. A client alias resolves on entry. The upstream
@@ -110,11 +113,12 @@ of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover)
 
 ### Personal API keys
 
-In **个人 API Key → 创建 Key**, select makers first. Each maker with
-multiple eligible channels requires an explicit choice. For a channel
-covering several makers, expand **按渠道快速选择厂商** and remove any makers
-you do not want. Review the destinations and currently eligible models
-before issuing. The assignment applies to a global channel, including
+In **个人 API Key → 创建 Key**, choose one channel per desired maker.
+Leave a maker at **不分配** to omit it. The [local preview](../frontend/README.md#xa-llm-workspace)
+also offers model groups that prefill these choices. Open **模型及渠道**
+to check the destinations and currently eligible models before issuing.
+The key stores concrete maker-to-channel assignments. The assignment
+applies to a global channel, including
 other qualified instances and future eligible models. Editing an assignment
 changes where subsequent prompts can go. Replace or remove unavailable
 assignments explicitly.
@@ -505,8 +509,9 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 
 Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
 definitions. Select an existing fixed API channel. If it is missing,
-choose **添加 API 渠道** and use a [setup preset](deployment/README.md#provider-setup-presets)
-or a custom Messages endpoint. Confirm actual models, their makers and
+choose **添加 API 渠道** and enter the full request URL. The optional
+[quick fills](deployment/README.md#provider-setup-presets) populate the same form.
+Check the displayed protocol, actual models, their makers and
 upstream names. **保存渠道** registers the channel independently and selects
 it in the account form. Cancelling the account leaves that channel available.
 **保存账号** applies any required Host association and checks the returned

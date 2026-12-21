@@ -1,0 +1,283 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import ProtocolField from "./ProtocolField.vue";
+import { presets, type Preset } from "./references";
+import { validId } from "./summary";
+import type { Directory } from "./definitions";
+
+const props = defineProps<{
+  directory: Directory;
+  creating: boolean;
+  preset?: Preset;
+  onlineOnly?: boolean;
+  busy?: boolean;
+}>();
+const emit = defineEmits<{ fill: [service?: Preset] }>();
+const name = defineModel<string>("name", { required: true });
+const address = defineModel<string>("address", { required: true });
+const auth = defineModel<string>("auth", { required: true });
+const id = defineModel<string>("channelId", { required: true });
+const mode = defineModel<string>("mode", { default: "fixed" });
+const suggestions = computed(() =>
+  presets.filter(
+    (p) =>
+      props.preset?.id === p.id || !Object.hasOwn(props.directory.apiProviders, p.id)
+  )
+);
+const collision = computed(
+  () => props.creating && Object.hasOwn(props.directory.apiProviders, id.value)
+);
+const existing = computed(() =>
+  props.creating && address.value && mode.value === "fixed"
+    ? Object.values(props.directory.apiProviders)
+        .filter(
+          (c) =>
+            c.addressMode === "fixed" &&
+            c.endpoint === address.value &&
+            c.authentication === auth.value
+        )
+        .map((c) => c.displayName)
+    : []
+);
+</script>
+<template>
+  <section class="channel-fields" :class="{ composing: creating }">
+    <nav
+      v-if="creating && suggestions.length"
+      class="quick-fill"
+      aria-label="渠道配置方式"
+    >
+      <button
+        type="button"
+        :aria-pressed="!preset"
+        :disabled="busy"
+        @click="emit('fill')"
+      >
+        {{ preset ? "返回手动填写" : "手动填写" }}
+      </button>
+      <button
+        v-for="service in suggestions"
+        :key="service.id"
+        type="button"
+        :title="service.description"
+        :disabled="busy"
+        :aria-pressed="preset?.id === service.id"
+        @click="emit('fill', service)"
+      >
+        {{ service.name }}
+      </button>
+    </nav>
+    <div class="connection">
+      <div class="settings">
+        <label
+          >渠道名称<input
+            v-model.trim="name"
+            aria-label="渠道名称"
+            required
+            maxlength="128"
+            placeholder="例如 My Gateway"
+            autocomplete="off"
+        /></label>
+        <label
+          >认证方式<select v-model="auth" :disabled="!creating || !!preset">
+            <option value="bearer">Bearer</option>
+            <option value="x-api-key">x-api-key</option>
+            <option v-if="mode === 'host'" value="none">免认证 · 仅本机回环</option>
+          </select></label
+        >
+      </div>
+      <div>
+        <div class="address-heading">
+          <label for="channel-address">API 地址</label>
+          <label v-if="!onlineOnly && !preset && creating" class="choice">
+            <input
+              v-model="mode"
+              aria-label="由 Host 提供"
+              type="checkbox"
+              true-value="host"
+              false-value="fixed"
+              @change="
+                auth = 'bearer';
+                address = '';
+              "
+            />由 Host 提供
+          </label>
+          <a v-if="preset" :href="preset.docs" target="_blank" rel="noreferrer"
+            >官方说明 ↗</a
+          >
+        </div>
+        <template v-if="mode === 'fixed'">
+          <input
+            id="channel-address"
+            v-model.trim="address"
+            type="url"
+            required
+            :readonly="!creating || !!preset"
+            autocomplete="off"
+            placeholder="https://gateway.example.com/v1/messages"
+          />
+          <small v-if="!preset">包含完整接口路径。保存后地址与认证方式固定。</small>
+          <small v-else>地址与认证方式固定 · 资料核对于 {{ preset.reviewedAt }}</small>
+        </template>
+        <small v-else>在 Host 部署文件中配置本地地址。此渠道仅支持文件部署。</small>
+        <p v-if="existing.length" class="llm-warning">
+          已有相同地址和认证方式的渠道「{{
+            existing.join("、")
+          }}」。可取消并复用已有渠道。
+        </p>
+      </div>
+      <ProtocolField />
+      <details :open="collision || !validId(id)">
+        <summary>高级设置 · 渠道 ID</summary>
+        <label
+          >全局渠道 ID<input
+            v-model.trim="id"
+            aria-label="全局渠道 ID"
+            :disabled="!creating"
+            required
+            maxlength="64"
+            autocomplete="off"
+            :aria-invalid="collision || !validId(id)"
+        /></label>
+        <small v-if="collision" role="alert">ID 已被使用，请修改或复用已有渠道。</small>
+        <small v-else-if="!validId(id)" role="alert"
+          >请使用 1–64 位字母、数字、短横线或下划线。</small
+        >
+        <small v-else-if="creating">已自动填写，保存后不可更改。</small>
+      </details>
+    </div>
+    <slot />
+  </section>
+</template>
+<style scoped>
+.channel-fields,
+.connection {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--rv-text);
+  font-size: 14px;
+  line-height: 1.5;
+  align-content: start;
+}
+.channel-fields.composing {
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.14fr);
+  gap: 18px 24px;
+}
+.composing .connection {
+  border-right: 1px solid var(--rv-border);
+  padding-right: 24px;
+}
+.channel-fields label {
+  min-width: 0;
+}
+.settings {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(116px, 35%);
+}
+.address-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.address-heading .choice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.quick-fill {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  border-radius: 11px;
+  background: var(--rv-bg);
+  padding: 5px;
+}
+.quick-fill button {
+  display: block;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rv-text-secondary);
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 36px;
+  cursor: pointer;
+  padding: 7px 10px;
+}
+.quick-fill button:hover {
+  color: var(--rv-primary);
+}
+.quick-fill [aria-pressed="true"] {
+  background: var(--rv-surface-raised);
+  color: var(--rv-primary);
+  box-shadow: 0 1px 4px #00173e1a;
+}
+.connection :deep(.protocol .options) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.connection :deep(.protocol .options span) {
+  grid-column: 1/-1;
+}
+.connection :deep(.protocol .options button) {
+  font-size: 12px;
+  padding: 6px 3px;
+  gap: 2px 6px;
+}
+.connection :deep(.protocol .options small) {
+  font-size: 11px;
+}
+.channel-fields small,
+.channel-fields a,
+summary {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  font-weight: 400;
+  line-height: 1.6;
+}
+input + small,
+details label {
+  display: block;
+  margin-top: 6px;
+}
+.channel-fields a,
+summary {
+  color: var(--rv-primary);
+  cursor: pointer;
+}
+.channel-fields small[role="alert"] {
+  color: var(--rv-warning);
+}
+@media (max-width: 850px) {
+  .channel-fields.composing {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .composing .connection {
+    border-right: none;
+    padding: 0 0 16px;
+    border-bottom: 1px solid var(--rv-border);
+  }
+}
+@media (max-width: 590px) {
+  .quick-fill {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quick-fill button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .settings {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 38%);
+  }
+}
+</style>

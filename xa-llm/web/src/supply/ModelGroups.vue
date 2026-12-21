@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import type { Listing } from "../preview/data";
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
@@ -11,8 +12,15 @@ const props = defineProps<{
   search: string;
   filter: string;
   status: string;
+  previewModels?: ReadonlyMap<string, Listing>;
+  defaultId?: string;
 }>();
-defineEmits<{ add: [maker: string] }>();
+defineEmits<{ add: [maker: string]; enable: [model: string, enabled: boolean] }>();
+function enabled(id: string) {
+  return props.previewModels
+    ? !!props.previewModels.get(id)?.listed
+    : !!props.inventory.models.get(id)?.catalog;
+}
 const folded = ref(new Set<string>());
 watch(
   () => [props.search, props.filter, props.status],
@@ -36,8 +44,7 @@ const groups = computed(() => {
     const models = all.filter((key) => {
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
         return false;
-      const info = props.inventory.models.get(key);
-      return !props.status || !!info?.catalog === (props.status === "yes");
+      return !props.status || enabled(key) === (props.status === "yes");
     });
     if (!models.length && (all.length || !groupMatch || props.status)) return [];
     return [{ id, title, models, total: all.length }];
@@ -88,34 +95,44 @@ const groups = computed(() => {
       </header>
       <template v-if="!folded.has(group.id)">
         <p v-if="!group.total" class="none">尚未登记模型</p>
-        <router-link
-          v-for="key in group.models"
-          :key="key"
-          class="model"
-          :to="resourceLink('actual-models', undefined, key)"
-        >
-          <div>
-            <b>{{ directory.actualModels[key].displayName || key }}</b>
-            <code
-              v-if="
-                directory.actualModels[key].displayName &&
-                directory.actualModels[key].displayName !== key
-              "
-              >{{ key }}</code
-            >
-          </div>
-          <span :class="{ listed: inventory.models.get(key)?.catalog }">{{
-            inventory.models.get(key)?.catalog ? "已上架" : "未上架"
-          }}</span>
-          <span>{{
-            inventory.models.get(key)?.catalog
-              ? inventory.models.get(key)?.catalog?.codingOnly
-                ? "仅编码"
-                : "通用 Messages"
-              : "—"
-          }}</span>
-          <ArrowRight />
-        </router-link>
+        <div v-for="key in group.models" :key="key" class="model-row">
+          <router-link
+            class="model"
+            :to="resourceLink('actual-models', undefined, key)"
+          >
+            <div>
+              <b>{{ directory.actualModels[key].displayName || key }}</b>
+              <code
+                v-if="
+                  directory.actualModels[key].displayName &&
+                  directory.actualModels[key].displayName !== key
+                "
+                >{{ key }}</code
+              >
+            </div>
+            <span v-if="!previewModels">{{ enabled(key) ? "已上架" : "未上架" }}</span>
+            <span v-else-if="!enabled(key)">已禁用</span>
+            <span v-else-if="key === defaultId">默认模型</span>
+            <ArrowRight />
+          </router-link>
+          <button
+            v-if="previewModels"
+            type="button"
+            class="model-switch"
+            role="switch"
+            :aria-checked="enabled(key)"
+            :disabled="key === defaultId"
+            :aria-label="'启用 ' + key"
+            :title="
+              key === defaultId
+                ? '请先在其他模型的供给详情中更换默认模型'
+                : enabled(key)
+                  ? '禁用模型'
+                  : '启用模型'
+            "
+            @click="$emit('enable', key, !enabled(key))"
+          ></button>
+        </div>
       </template>
     </section>
   </div>
@@ -127,7 +144,7 @@ const groups = computed(() => {
   min-width: 0;
 }
 .maker-section + .maker-section,
-.model {
+.model-row {
   border-top: 1px solid var(--rv-border);
 }
 header,
@@ -173,9 +190,51 @@ svg {
 .toggle span {
   white-space: nowrap;
 }
+.model-row {
+  display: flex;
+  align-items: center;
+  padding-right: 18px;
+}
+.model-switch {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.model-switch::before,
+.model-switch::after {
+  content: "";
+  position: absolute;
+  border-radius: 12px;
+}
+.model-switch::before {
+  inset: 8px 2px;
+  background: var(--rv-text-secondary);
+}
+.model-switch::after {
+  inset: 11px auto 11px 5px;
+  width: 14px;
+  background: white;
+}
+.model-switch[aria-checked="true"]::before {
+  background: var(--rv-primary);
+}
+.model-switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+.model-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .model {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px minmax(120px, 18%) 16px;
+  min-width: 0;
+  flex: 1;
+  display: flex;
   gap: 12px;
   align-items: center;
   min-height: 48px;
@@ -196,21 +255,22 @@ code {
   font-size: 12px;
 }
 .model > div {
+  flex: 1;
   min-width: 0;
+}
+.model span {
+  white-space: nowrap;
 }
 .model b {
   font-weight: 500;
 }
-.model:hover,
-.model:focus-visible {
+.model-row:hover,
+.model-row:focus-within {
   background: var(--rv-primary-soft);
 }
 .model:hover b,
 .toggle:hover b {
   color: var(--rv-primary);
-}
-.listed {
-  color: var(--rv-text);
 }
 .none {
   padding: 12px 43px;
@@ -232,20 +292,12 @@ code {
   .toggle span {
     margin-left: auto;
   }
+  .model-row {
+    padding-right: 12px;
+  }
   .model {
-    grid-template-columns: minmax(0, 1fr) auto 14px;
-    padding: 12px 14px;
-    gap: 5px 10px;
-  }
-  .model > div {
-    grid-column: 1/3;
-  }
-  .model svg {
-    grid-column: 3;
-    grid-row: 1/3;
-  }
-  .model span:last-of-type {
-    grid-column: 2;
+    padding: 10px 12px;
+    gap: 6px;
   }
 }
 </style>

@@ -266,7 +266,10 @@ Changing the reference list never updates a deployment.
 
 Presets supply initial form values. They do not fetch vendor catalogs, test
 keys, check balances, approve usage or update installed channels. Maintain
-the short list with the workspace tests. Use **自定义服务** for another target.
+the short list with the workspace tests. Use **手动填写** for another target.
+Selecting makers in the form adds explicit mappings from the current
+library. It never subscribes a channel to future models. Check the channel's
+actual support before saving, especially for coding subscriptions.
 Confirm the upstream name for each actual ID and check the resource's
 permitted users, data handling and use. Prefer an existing definition and
 Host reference when appropriate. A matching display name alone proves nothing.
@@ -310,8 +313,8 @@ Keep access to the Runtime listener local to the trusted gateway.
 1. Sign in over HTTPS as a platform administrator with Project `chat`,
    `chat.use` and `runtime.view`. Open **Provider 管理 → 内置供给**. Check the managed Host key.
 2. Choose **添加账号** and select an existing fixed API channel. If needed,
-   use **添加 API 渠道** to create a channel first. Choose a preset or a
-   custom service. For a custom service, enter a public HTTPS DNS name on port 443 and a
+   use **添加 API 渠道** to open the channel form. Select a preset or
+   **手动填写**. For a custom service, enter a public HTTPS DNS name on port 443 and a
    complete path ending in `/v1/messages`. Choose Bearer or x-api-key and
    give each actual model its exact upstream name. Include identity mappings.
    The server checks the address at creation and checks all resolved addresses
