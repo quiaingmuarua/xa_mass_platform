@@ -58,6 +58,7 @@ export type ServiceDraft = {
 };
 const emit = defineEmits<{
   close: [];
+  magpie: [];
   back: [ServiceDraft, string?];
   changed: [Directory];
   saved: [Management, string, string];
@@ -187,6 +188,10 @@ function addRow() {
   dirty.value = true;
   expand();
 }
+const pasting = ref(false);
+const service = computed(() =>
+  presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
+);
 const dirty = ref(false),
   completed = ref<string[]>([]);
 const pending = computed(() =>
@@ -194,7 +199,7 @@ const pending = computed(() =>
     pairs.value,
     directory.value,
     props.catalog,
-    !!preset.value?.coding,
+    !!service.value?.coding,
     props.personal
   )
 );
@@ -312,9 +317,6 @@ const failure = ref("");
 const planned = computed(() =>
   Object.fromEntries(pairs.value.map((row) => [row.actual, row]))
 );
-const service = computed(() =>
-  presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
-);
 // Only a manually entered model with no known owner needs a separate registration choice.
 const needOwner = computed(() =>
   pairs.value.filter(
@@ -322,6 +324,7 @@ const needOwner = computed(() =>
       row.actual &&
       !row.reference &&
       !row.standard &&
+      !row.displayName &&
       !makerOf(row.actual) &&
       !byId.get(row.actual)?.modelProvider
   )
@@ -358,6 +361,7 @@ function close(back = false, selection?: string) {
   else if (allowExit()) emit("close");
 }
 function next() {
+  if (pasting.value) return;
   if (conflicts.value.length) return expand();
   if (!initial) {
     void saveChannel();
@@ -432,7 +436,7 @@ async function registerDefinitions() {
         },
         directory.value.revision,
         !m.update,
-        preset.value?.coding
+        service.value?.coding
       ),
       "模型 " + m.id
     );
@@ -576,6 +580,14 @@ async function prepare() {
       @input="dirty = true"
       @change="dirty = true"
     >
+      <button
+        v-if="!initial && !props.preset && !pasting"
+        type="button"
+        class="llm-text"
+        @click="allowExit() && emit('magpie')"
+      >
+        接入 Magpie · 发现可用渠道
+      </button>
       <ChannelFields
         v-if="!initial"
         v-model:name="title"
@@ -585,7 +597,15 @@ async function prepare() {
         creating
         online-only
         :preset="preset"
+        :catalog="catalog"
+        :has-models="pairs.some((r) => r.actual || r.upstream)"
         :directory="directory"
+        @paste="pasting = $event"
+        @imported="
+          pairs = $event;
+          dirty = true;
+          advanced = pairs.some((r) => r.actual !== r.upstream);
+        "
         @fill="fill"
       >
         <ChannelCatalog
@@ -596,19 +616,8 @@ async function prepare() {
           :directory="directory"
           :catalog="catalog"
           @changed="dirty = true"
+          @manual="addRow"
         />
-        <details v-if="preset" class="technical">
-          <summary>已选范围与其他本地型号 · 需核对订阅</summary>
-          <ServiceModels
-            :key="preset.id"
-            v-model="pairs"
-            :preset="preset"
-            :directory="directory"
-            :catalog="catalog"
-            @changed="dirty = true"
-            @manual="addRow"
-          />
-        </details>
         <ServiceModels
           v-else
           key="manual"
@@ -624,252 +633,272 @@ async function prepare() {
         >{{ initial.hostKey }} · 核对渠道与模型映射</small
       >
 
-      <div
-        v-for="row in pairs.filter((r) => r.reference && !r.actual)"
-        :key="row.reference"
-        class="connect-block"
-      >
-        <b>{{ row.displayName }} · 待核对</b>
-        <span>{{
-          alternatives(row)
-            .map((option) =>
-              [option.id, option.description, option.reason].filter(Boolean).join(" · ")
-            )
-            .join(" / ") || "请在映射中确认模型 ID"
-        }}</span>
-        <button type="button" class="llm-button" @click="expand()">
-          核对实际模型 ID
-        </button>
-        <button
-          type="button"
-          class="llm-text"
-          @click="
-            pairs = pairs.filter((p) => p !== row);
-            dirty = true;
-          "
+      <template v-if="!pasting">
+        <div
+          v-for="row in pairs.filter((r) => r.reference && !r.actual)"
+          :key="row.reference"
+          class="connect-block"
         >
-          本次不登记 {{ row.displayName }}
-        </button>
-      </div>
-
-      <details
-        ref="extra"
-        :class="{ technical: !initial }"
-        :open="!!initial || advanced"
-        @toggle="advanced = ($event.target as HTMLDetailsElement).open"
-      >
-        <summary v-if="!initial">上游模型名称与自定义型号</summary>
-        <summary v-else>支持模型</summary>
-        <template v-if="initial">
-          <div class="fields">
-            <label
-              >渠道名称<input
-                v-model.trim="title"
-                :readonly="!!existing"
-                required
-                maxlength="128"
-            /></label>
-            <label
-              >全局渠道 ID<input
-                v-model.trim="id"
-                :readonly="!!existing"
-                required
-                maxlength="64"
-            /></label>
-          </div>
-          <label
-            >API 地址<input
-              v-model.trim="endpoint"
-              :readonly="!!locked"
-              type="url"
-              required
-              autocomplete="off"
-          /></label>
-          <label
-            >认证方式<select v-model="auth" :disabled="!!locked">
-              <option value="bearer">Bearer</option>
-              <option value="x-api-key">x-api-key</option>
-            </select></label
+          <b>{{ row.displayName }} · 待核对</b>
+          <span>{{
+            alternatives(row)
+              .map((option) =>
+                [option.id, option.description, option.reason]
+                  .filter(Boolean)
+                  .join(" · ")
+              )
+              .join(" / ") || "请在映射中确认模型 ID"
+          }}</span>
+          <button type="button" class="llm-button" @click="expand()">
+            核对实际模型 ID
+          </button>
+          <button
+            type="button"
+            class="llm-text"
+            @click="
+              pairs = pairs.filter((p) => p !== row);
+              dirty = true;
+            "
           >
-        </template>
-        <h3 v-if="initial">模型映射</h3>
-        <small
-          >上游名称默认与实际模型 ID 相同，可按渠道修改。账号供给范围单独选择。</small
+            本次不登记 {{ row.displayName }}
+          </button>
+        </div>
+
+        <details
+          ref="extra"
+          :class="{ technical: !initial }"
+          :open="!!initial || advanced"
+          @toggle="advanced = ($event.target as HTMLDetailsElement).open"
         >
-        <datalist id="connect-models">
-          <option v-for="key in known" :key="key" :value="key" />
-        </datalist>
-        <datalist id="connect-makers">
-          <option v-for="(maker, k) in directory.modelProviders" :key="k" :value="k">
-            {{ maker.displayName }}
-          </option>
-        </datalist>
-        <section v-for="(row, i) in pairs" :key="i" class="connect-block">
-          <template v-if="row.reference && alternatives(row).length">
-            <strong>请为 {{ row.reference }} 确认实际模型，也可填写新 ID</strong>
-            <button
-              v-for="choice in alternatives(row)"
-              :key="choice.id"
-              class="llm-button"
-              type="button"
-              :disabled="!!choice.reason"
-              :aria-pressed="choice.id === row.actual"
-              @click="
-                actualChanged(i, choice.id);
-                dirty = true;
-              "
+          <summary v-if="!initial">上游模型名称与自定义型号</summary>
+          <summary v-else>支持模型</summary>
+          <template v-if="initial">
+            <div class="fields">
+              <label
+                >渠道名称<input
+                  v-model.trim="title"
+                  :readonly="!!existing"
+                  required
+                  maxlength="128"
+              /></label>
+              <label
+                >全局渠道 ID<input
+                  v-model.trim="id"
+                  :readonly="!!existing"
+                  required
+                  maxlength="64"
+              /></label>
+            </div>
+            <label
+              >API 地址<input
+                v-model.trim="endpoint"
+                :readonly="!!locked"
+                type="url"
+                required
+                autocomplete="off"
+            /></label>
+            <label
+              >认证方式<select v-model="auth" :disabled="!!locked">
+                <option value="bearer">Bearer</option>
+                <option value="x-api-key">x-api-key</option>
+              </select></label
             >
-              {{ choice.id }} · {{ choice.description }} {{ choice.reason }}
-            </button>
           </template>
-          <div class="fields">
-            <label
-              >实际模型 ID<input
-                :value="row.actual"
-                list="connect-models"
-                :readonly="!!locked"
-                required
-                placeholder="选择或填写新 ID"
-                @input="
-                  actualChanged(i, ($event.target as HTMLInputElement).value.trim())
-                "
-            /></label>
-            <label
-              >上游请求模型<input
-                v-model.trim="row.upstream"
-                :readonly="!!locked"
-                required
-                placeholder="供应商的模型名称"
-            /></label>
-          </div>
-          <div class="connect-row">
-            <small v-if="row.actual"
-              >{{
-                !byId.has(row.actual)
-                  ? "未上架 · 可提前供给"
-                  : byId.get(row.actual)?.codingOnly
-                    ? "已上架 · 仅编码"
-                    : "已上架 · 通用"
-              }}
-              {{ makerOf(row.actual) ? " · 厂商 " + makerOf(row.actual) : "" }}</small
-            >
-            <template v-if="!locked"
-              ><button
-                class="llm-text"
-                type="button"
-                @click="
-                  row.upstream = row.actual;
-                  dirty = true;
-                "
-              >
-                填入同名
-              </button>
+          <h3 v-if="initial">模型映射</h3>
+          <small
+            >上游名称默认与实际模型 ID 相同，可按渠道修改。账号供给范围单独选择。</small
+          >
+          <datalist id="connect-models">
+            <option v-for="key in known" :key="key" :value="key" />
+          </datalist>
+          <datalist id="connect-makers">
+            <option v-for="(maker, k) in directory.modelProviders" :key="k" :value="k">
+              {{ maker.displayName }}
+            </option>
+          </datalist>
+          <section v-for="(row, i) in pairs" :key="i" class="connect-block">
+            <template v-if="row.reference && alternatives(row).length">
+              <strong>请为 {{ row.reference }} 确认实际模型，也可填写新 ID</strong>
               <button
-                class="llm-text"
+                v-for="choice in alternatives(row)"
+                :key="choice.id"
+                class="llm-button"
                 type="button"
-                aria-label="移除模型"
+                :disabled="!!choice.reason"
+                :aria-pressed="choice.id === row.actual"
                 @click="
-                  pairs.splice(i, 1);
+                  actualChanged(i, choice.id);
                   dirty = true;
                 "
               >
-                <Close /></button
-            ></template>
+                {{ choice.id }} · {{ choice.description }} {{ choice.reason }}
+              </button>
+            </template>
+            <div class="fields">
+              <label
+                >实际模型 ID<input
+                  :value="row.actual"
+                  list="connect-models"
+                  :readonly="!!locked"
+                  required
+                  placeholder="选择或填写新 ID"
+                  @input="
+                    actualChanged(i, ($event.target as HTMLInputElement).value.trim())
+                  "
+              /></label>
+              <label
+                >上游请求模型<input
+                  v-model.trim="row.upstream"
+                  :readonly="!!locked"
+                  required
+                  placeholder="供应商的模型名称"
+              /></label>
+            </div>
+            <div class="connect-row">
+              <small v-if="row.actual"
+                >{{
+                  !byId.has(row.actual)
+                    ? "未上架 · 可提前供给"
+                    : byId.get(row.actual)?.codingOnly
+                      ? "已上架 · 仅编码"
+                      : "已上架 · 通用"
+                }}
+                {{ makerOf(row.actual) ? " · 厂商 " + makerOf(row.actual) : "" }}</small
+              >
+              <template v-if="!locked"
+                ><button
+                  class="llm-text"
+                  type="button"
+                  @click="
+                    row.upstream = row.actual;
+                    dirty = true;
+                  "
+                >
+                  填入同名
+                </button>
+                <button
+                  class="llm-text"
+                  type="button"
+                  aria-label="移除模型"
+                  @click="
+                    pairs.splice(i, 1);
+                    dirty = true;
+                  "
+                >
+                  <Close /></button
+              ></template>
+            </div>
+          </section>
+          <button
+            v-if="!locked"
+            type="button"
+            class="llm-button"
+            :disabled="pairs.length >= 100"
+            @click="
+              pairs.push(pair());
+              dirty = true;
+            "
+          >
+            <Plus />添加模型
+          </button>
+        </details>
+        <section v-if="needOwner.length" class="connect-block">
+          <strong>补齐模型库信息</strong>
+          <small>以下型号尚无厂商归属，登记后可供其他渠道复用。</small>
+          <div v-for="row in needOwner" :key="row.actual" class="fields">
+            <label
+              >{{ row.actual }} · 所属厂商<input
+                v-model.trim="row.maker"
+                list="connect-makers"
+                maxlength="64"
+                :required="
+                  personal || !Object.hasOwn(directory.actualModels, row.actual)
+                "
+                placeholder="选择厂商或填写新厂商 ID"
+            /></label>
+            <label
+              v-if="row.maker && !Object.hasOwn(directory.modelProviders, row.maker)"
+            >
+              厂商显示名（可选）<input
+                v-model.trim="row.makerName"
+                :placeholder="row.maker"
+                maxlength="128"
+              />
+            </label>
           </div>
         </section>
-        <button
-          v-if="!locked"
-          type="button"
-          class="llm-button"
-          :disabled="pairs.length >= 100"
-          @click="
-            pairs.push(pair());
-            dirty = true;
+        <small v-if="!initial && !pairs.length">请为渠道保留至少一个模型。</small>
+        <div
+          v-else-if="
+            conflicts.length &&
+            (initial || preset || (title && endpoint && pairs.some((p) => p.actual)))
           "
+          role="alert"
+          class="llm-warning"
         >
-          <Plus />添加模型
-        </button>
-      </details>
-      <section v-if="needOwner.length" class="connect-block">
-        <strong>补齐模型库信息</strong>
-        <small>以下型号尚无厂商归属，登记后可供其他渠道复用。</small>
-        <div v-for="row in needOwner" :key="row.actual" class="fields">
-          <label
-            >{{ row.actual }} · 所属厂商<input
-              v-model.trim="row.maker"
-              list="connect-makers"
-              maxlength="64"
-              :required="personal || !Object.hasOwn(directory.actualModels, row.actual)"
-              placeholder="选择厂商或填写新厂商 ID"
-          /></label>
-          <label
-            v-if="row.maker && !Object.hasOwn(directory.modelProviders, row.maker)"
-          >
-            厂商显示名（可选）<input
-              v-model.trim="row.makerName"
-              :placeholder="row.maker"
-              maxlength="128"
-            />
-          </label>
+          {{ conflicts[0] }}
         </div>
-      </section>
-      <small v-if="!initial && !pairs.length">请为渠道保留至少一个模型。</small>
-      <div
-        v-else-if="
-          conflicts.length &&
-          (initial || preset || (title && endpoint && pairs.some((p) => p.actual)))
-        "
-        role="alert"
-        class="llm-warning"
-      >
-        {{ conflicts[0] }}
-      </div>
+      </template>
     </form>
     <template #footer>
-      <p v-if="failure" role="alert">{{ completed.join(" · ") }} {{ failure }}</p>
-      <p
-        v-if="!initial && !failure && (pending.makers.size || pending.models.size)"
-        class="registration-note"
-      >
-        <template v-if="pending.makers.size"
-          >将登记厂商 {{ [...pending.makers.values()].join("、") }}，</template
+      <template v-if="!pasting">
+        <p v-if="failure" role="alert">{{ completed.join(" · ") }} {{ failure }}</p>
+        <p
+          v-if="!initial && !failure && (pending.makers.size || pending.models.size)"
+          class="registration-note"
         >
-        补齐 {{ pending.models.size }} 款模型的归属。<template v-if="impact"
-          >归属将锁定，已有个人 Key 的适用范围可能扩大。</template
-        >{{ demo ? "模拟目录默认启用新模型。" : "不会自动上架。" }}
-      </p>
-      <div class="detail-actions">
-        <span v-if="!initial" class="draft-total" role="status"
-          >已选
-          {{ pairs.filter((row) => row.actual || row.reference).length }} 个模型</span
-        >
-        <button class="llm-text" @click="close()">取消</button>
-        <button v-if="failure" class="llm-button" @click="emit('refresh')">
-          刷新核对</button
-        ><button
-          v-else-if="initial"
-          class="llm-button"
-          :disabled="saving"
-          @click="close(true)"
-        >
-          返回渠道选择
-        </button>
-        <button
-          class="solid-action"
-          form="register-service"
-          :disabled="saving || !!failure || !!conflicts.length"
-        >
-          {{
-            saving
-              ? "保存中…"
-              : !initial
-                ? "保存渠道"
-                : account
-                  ? "返回账号"
-                  : "继续添加账号"
-          }}
-        </button>
-      </div>
+          <template v-if="pending.makers.size"
+            >将登记厂商 {{ [...pending.makers.values()].join("、") }}，</template
+          >
+          补齐 {{ pending.models.size }} 款模型的归属。<template v-if="impact"
+            >归属将锁定，已有个人 Key 的适用范围可能扩大。</template
+          >{{ demo ? "模拟目录默认启用新模型。" : "不会自动上架。" }}
+        </p>
+        <div class="detail-actions">
+          <span v-if="!initial" class="draft-total" role="status"
+            >已选
+            {{ pairs.filter((row) => row.actual || row.reference).length }}
+            个模型<template v-if="!initial && !preset && conflicts.length">
+              ·
+              {{
+                !title
+                  ? "请填写渠道名称"
+                  : !endpoint
+                    ? "请填写有效地址"
+                    : !pairs.some((p) => p.actual)
+                      ? "请选择型号"
+                      : ""
+              }}</template
+            ></span
+          >
+          <button class="llm-text" @click="close()">取消</button>
+          <button v-if="failure" class="llm-button" @click="emit('refresh')">
+            刷新核对</button
+          ><button
+            v-else-if="initial"
+            class="llm-button"
+            :disabled="saving"
+            @click="close(true)"
+          >
+            返回渠道选择
+          </button>
+          <button
+            class="solid-action"
+            form="register-service"
+            :disabled="saving || !!failure || !!conflicts.length"
+          >
+            {{
+              saving
+                ? "保存中…"
+                : !initial
+                  ? "保存渠道"
+                  : account
+                    ? "返回账号"
+                    : "继续添加账号"
+            }}
+          </button>
+        </div>
+      </template>
     </template>
   </component>
 </template>

@@ -1910,8 +1910,8 @@ it("groups definitions once, retains empty makers and unassigned models and hono
   group().querySelector<HTMLButtonElement>(".add")!.click();
   await vi.waitFor(() =>
     expect(
-      host.querySelector<HTMLButtonElement>(
-        '.model-batch .makers button[aria-pressed="true"]'
+      host.querySelector<HTMLSelectElement>(
+        '.model-batch select[aria-label="模型厂商"]'
       )?.value
     ).toBe("alpha")
   );
@@ -2291,8 +2291,8 @@ describe("Template ranges and account onboarding", () => {
     expect(host.querySelector("#register-service")).toBeNull();
     expect(form.querySelectorAll(".available-models input")).toHaveLength(2);
     expect(
-      form.querySelector(".type-options button[aria-pressed=true]")?.textContent
-    ).toContain("订阅");
+      form.querySelector<HTMLSelectElement>('select[aria-label="账号使用类型"]')?.value
+    ).toBe("subscription");
     expect(demo.managed().providers).toEqual({});
     checkField(form, 'input[value="glm-5.3-coding"]');
     checkField(form, ".choice input[required]");
@@ -2381,6 +2381,7 @@ describe("Template ranges and account onboarding", () => {
     expect(host.querySelector("#supply-edit")).toBeNull();
     expect(demo.data.value.directory.apiProviders["deepseek-direct"]).toBeUndefined();
     const service = host.querySelector("#register-service")!;
+    await click(service, "已选择 2");
     const toggleGoogle = service.querySelector<HTMLButtonElement>(
       '.makers button[value="Google"]'
     )!;
@@ -2426,7 +2427,11 @@ describe("Template ranges and account onboarding", () => {
     expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
     form.querySelectorAll<HTMLButtonElement>(".quick-count button")[2].click();
     await click(form, "凭据 C");
-    await click(form, "订阅");
+    const usage = form.querySelector<HTMLSelectElement>(
+      'select[aria-label="账号使用类型"]'
+    )!;
+    usage.value = "subscription";
+    usage.dispatchEvent(new Event("change"));
     await nextTick();
     expect(host.querySelector(".account-summary")?.textContent).toContain(
       "2 个模型共享 4 并发"
@@ -2573,6 +2578,7 @@ describe("Template ranges and account onboarding", () => {
     );
     const preset = host.querySelector("#register-service")!;
     expect(preset.textContent).not.toMatch(/模型厂商 ID|新厂商显示名|补齐模型库信息/);
+    await click(preset, "已选择 2");
     expect(preset.querySelectorAll(".makers button[aria-pressed=true]")).toHaveLength(
       2
     );
@@ -2666,8 +2672,9 @@ describe("Template ranges and account onboarding", () => {
     );
     expect(host.textContent).not.toContain("新增厂商");
     await click(host, "添加模型");
-    await click(host, "Zhipu");
-    await click(host, "GLM 5.3");
+    await chooseMaker(host, "Zhipu");
+    checkField(host, '.model-batch input[aria-label="选择 glm-5.3-coding"]');
+    await nextTick();
     expect(host.querySelector(".model-batch .review")?.textContent).toContain(
       "glm-5.3-coding"
     );
@@ -2683,13 +2690,113 @@ describe("Template ranges and account onboarding", () => {
     expect(after.playgroundModels).not.toContain("glm-5.3-coding");
     expect(api.preview).not.toHaveBeenCalled();
   });
+  async function chooseMaker(root: Element, id: string) {
+    const find = () =>
+      root.querySelector<HTMLSelectElement>(
+        '.model-batch select[aria-label="模型厂商"]'
+      );
+    await vi.waitFor(() => expect(find()).not.toBeNull());
+    const select = find()!;
+    select.value = id;
+    select.dispatchEvent(new Event("change"));
+    await nextTick();
+  }
   async function pasteBatch(root: Element, ids: string) {
+    if (!root.querySelector("textarea")) await click(root, "粘贴 JSON");
     const input = root.querySelector("textarea")!;
     input.value = ids;
     input.dispatchEvent(new Event("input"));
     await nextTick();
     await click(root, "加入清单");
   }
+  it("previews a pasted library batch without writes and keeps selections outside the search result", async () => {
+    const demo = createDemo({ prepared: false });
+    const prior = demo.data.value.directory;
+    const { host } = await mount(
+      "/providers?tab=actual-models",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    expect(host.querySelector('[aria-label="搜索标准模型"]')).toBeNull();
+    await click(host, "粘贴 JSON");
+    await vi.waitFor(() =>
+      expect(host.querySelector(".model-batch textarea")).not.toBeNull()
+    );
+    const dialog = host.querySelector(".model-batch")!;
+    await pasteBatch(
+      dialog,
+      '{"modelProvider":"Anthropic","models":["claude-sonnet-5-5","claude-opus-5-5"]}'
+    );
+    expect(
+      dialog.querySelector<HTMLSelectElement>('select[aria-label="模型厂商"]')?.value
+    ).toBe("Anthropic");
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = "haiku";
+    search.dispatchEvent(new Event("input"));
+    await nextTick();
+    expect(dialog.querySelectorAll(".review .model-item")).toHaveLength(2);
+    expect(demo.data.value.directory).toBe(prior);
+    await click(dialog, "确认登记");
+    await vi.waitFor(() => expect(dialog.textContent).toContain("已完成"));
+    expect(demo.data.value.directory.revision).toBe(prior.revision + 2);
+    expect(demo.data.value.directory.apiProviders).toEqual(prior.apiProviders);
+  });
+  it("accepts JSON into the same channel draft and passes the saved subset to a disabled new account", async () => {
+    const demo = createDemo({ prepared: false });
+    const { host } = await mount(
+      "/providers?tab=api-providers",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const prior = demo.data.value.directory;
+    const previous = demo.managed().revision;
+    await click(host, "添加 API 渠道");
+    await click(host, "粘贴 JSON");
+    const dialog = host.querySelector(".channel-dialog")!;
+    const input = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
+    function fill(value: string) {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    }
+    fill('{"apiKey":"not-a-key","models":["x"]}');
+    await click(dialog, "填入表单");
+    expect(input.value).toBe("");
+    expect(dialog.textContent).toContain("移除凭据");
+    fill(
+      JSON.stringify({
+        name: "Lab",
+        baseUrl: "https://relay.example.org",
+        modelProvider: "Fiction",
+        modelMapping: { a: "remote/a", b: "remote/b" }
+      })
+    );
+    await click(dialog, "填入表单");
+    expect(dialog.querySelector<HTMLInputElement>("#channel-address")?.value).toBe(
+      "https://relay.example.org/v1/messages"
+    );
+    expect(demo.data.value.directory).toBe(prior);
+    await click(dialog, "保存渠道");
+    await click(host, "为此渠道添加账号");
+    await vi.waitFor(() =>
+      expect(host.querySelectorAll(".available-models input:checked")).toHaveLength(2)
+    );
+    expect(demo.managed().revision).toBe(previous);
+    expect(demo.data.value.directory.actualModels.a.modelProvider).toBe("Fiction");
+    expect(
+      Object.values(demo.data.value.directory.apiProviders).find(
+        (v) => v.displayName === "Lab"
+      )?.modelMapping
+    ).toEqual({ a: "remote/a", b: "remote/b" });
+    expect(host.querySelector(".choice input[required]:checked")).toBeNull();
+  });
   it("registers several models per existing maker, skips conflicts and never touches channels", async () => {
     const demo = createDemo({ prepared: false });
     const { host } = await mount(
@@ -2703,9 +2810,9 @@ describe("Template ranges and account onboarding", () => {
     );
     const initial = demo.data.value.directory;
     await click(host, "添加模型");
+    await chooseMaker(host, "Anthropic");
     const dialog = host.querySelector(".model-batch")!;
-    await click(dialog, "Anthropic");
-    await click(dialog, "全选可添加型号");
+    await click(dialog, "全选当前 2");
     expect(dialog.querySelectorAll(".model-item")).toHaveLength(2);
     await pasteBatch(dialog, "org/extra，org/extra\nclaude-haiku-4.5,deepseek-flash");
     expect(dialog.textContent).toContain("忽略 1 个重复");
@@ -2755,6 +2862,7 @@ describe("Template ranges and account onboarding", () => {
       return result;
     });
     await click(host, "添加模型");
+    await vi.waitFor(() => expect(host.querySelector(".model-batch")).not.toBeNull());
     const dialog = host.querySelector(".model-batch")!;
     await click(dialog, "其他厂商");
     const input = dialog.querySelector<HTMLInputElement>(".custom-maker input")!;

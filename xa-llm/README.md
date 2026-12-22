@@ -521,12 +521,32 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 
 ### Standard model reference
 
-**模型库 → 标准模型** browses a bundled subset of [models.dev](https://models.dev/).
-Browse or select a maker's models before registering them. Confirm ownership
+**模型库** lists the deployment's registrations. An empty library is valid.
+**添加模型** and the custom API channel form share a picker backed by a
+bundled subset of [models.dev](https://models.dev/). Select a maker and
+search all candidates or start with the short list. Confirm ownership
 for published IDs that lack a registered maker. A channel's full upstream
 name and the deployment's actual ID remain separate. Review missing links,
 variants, coding restrictions and ambiguous local IDs explicitly. The
 reference never authorizes consumption or changes installed routes.
+To fill the model form quickly, use **粘贴 JSON** with a single maker and
+model IDs, for example `{"modelProvider":"Anthropic","models":["claude-haiku-5-5"]}`.
+The channel form can prepare a different upstream name and a public HTTPS
+target in one draft, even before the model has been registered.
+
+```json
+{
+  "name": "My relay",
+  "baseUrl": "https://gateway.example.com",
+  "modelProvider": "Anthropic",
+  "modelMapping": { "claude-haiku-5-5": "copilot/claude-haiku-5.5" }
+}
+```
+
+For a mixed channel, supply a `models` array with `id`, `modelProvider`,
+optional `name` and optional `upstreamModel` per entry. Review the final
+destination, authentication and mapping before saving. Leave keys out
+of JSON. Enter them only in the subsequent account form.
 Administrators without a group can start membership review from the personal
 key form. Confirm the member's effective count before issuing a separate key.
 

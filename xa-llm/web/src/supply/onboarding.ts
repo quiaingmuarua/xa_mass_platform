@@ -2,7 +2,12 @@ import { validId, validMapping } from "./summary";
 import type { Directory } from "./definitions";
 import type { Model } from "../shared/observations";
 
-export type Start = { channel?: string; definition?: string; model?: string };
+export type Start = {
+  channel?: string;
+  definition?: string;
+  model?: string;
+  models?: string[];
+};
 export function suggestId(channel: string, providers: Record<string, unknown>) {
   const used = new Set(Object.keys(providers).map((k) => k.toLowerCase()));
   for (let i = 1; ; i++) {

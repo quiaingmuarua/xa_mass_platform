@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { demoKey } from "../preview/key";
@@ -7,7 +7,10 @@ import type { Model } from "../shared/observations";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
 import { supplyRequest, SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
-import { makers, presets, resolveReference } from "./references";
+import { makers, presets, type SuggestedPair } from "./references";
+import ModelPicker from "../reference/ModelPicker.vue";
+import { useReference } from "../reference/catalog";
+import { quickFill } from "./quickFill";
 
 const props = defineProps<{
   base: string;
@@ -15,7 +18,7 @@ const props = defineProps<{
   catalog: Model[];
   aliases: string[];
   personal: boolean;
-  initial: { maker: string; model?: string; items?: [string, string][] };
+  initial: { maker: string; model?: string; paste?: boolean };
 }>();
 const emit = defineEmits<{ changed: [Directory]; close: []; done: [maker: string] }>();
 const demo = inject(demoKey, null);
@@ -26,43 +29,16 @@ const directory = shallowRef(props.directory);
 const known = computed(() => directory.value.modelProviders);
 const catalog = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const aliases = computed(() => new Set(props.aliases));
-const options = computed(() => {
-  const choices = new Map(
-    Object.entries(known.value).map(([id, m]) => [
-      id,
-      { name: m.displayName, terms: [id, m.displayName] }
-    ])
-  );
-  if (
-    props.initial.maker &&
-    !choices.has(props.initial.maker) &&
-    !Object.hasOwn(makers, props.initial.maker)
-  )
-    choices.set(props.initial.maker, {
-      name: props.initial.maker,
-      terms: [props.initial.maker]
-    });
-  for (const [id, item] of Object.entries(makers)) {
-    const option = choices.get(id) ?? { name: item.name, terms: [id, item.name] };
-    option.terms.push(...item.aliases);
-    choices.set(id, option);
-  }
-  for (const model of props.catalog) {
-    const maker = model.modelProvider;
-    if (maker && !choices.has(maker))
-      choices.set(maker, { name: maker, terms: [maker] });
-  }
-  return choices;
-});
-const search = ref("");
-const visible = computed(() =>
-  [...options.value].filter(
-    ([id, o]) =>
-      id === selection.value ||
-      o.terms.some((t) => t.toLowerCase().includes(search.value.trim().toLowerCase()))
-  )
-);
+const paste = ref(!!props.initial.paste);
+const pasteError = ref("");
+const selected = ref(new Map<string, string>());
+const selectedIds = computed(() => new Set(selected.value.keys()));
 const selection = ref(props.initial.maker);
+const { snapshot } = useReference();
+function suggestedNameFor(id: string) {
+  const item = snapshot.value?.hints.get(id);
+  return item && item.maker === maker.value ? item.name : "";
+}
 const customName = ref(""),
   customId = ref("");
 const maker = computed(() =>
@@ -71,7 +47,9 @@ const maker = computed(() =>
 const title = computed(() =>
   selection.value === "@new"
     ? customName.value.trim()
-    : (options.value.get(selection.value)?.name ?? selection.value)
+    : (known.value[maker.value]?.displayName ??
+      makers[maker.value as keyof typeof makers]?.name ??
+      maker.value)
 );
 const registered = computed(() => Object.hasOwn(known.value, maker.value));
 const makerError = computed(() => {
@@ -84,43 +62,27 @@ const makerError = computed(() => {
     return "厂商名称已变化，请关闭后重新核对";
   return "";
 });
-type Candidate = { id: string; name: string; reason?: string; coding: boolean };
-const suggestions = computed(() => {
-  const result = new Map<string, Candidate>();
-  for (const service of presets) {
-    for (const item of service.models) {
-      if (item.maker !== maker.value) continue;
-      const row = resolveReference(
-        item,
-        directory.value.actualModels,
-        props.catalog,
-        service.coding
-      );
-      result.set(row.actual, {
-        id: row.actual,
-        name: item.name,
-        coding: service.coding,
-        reason: row.conflict
-      });
-    }
-  }
-  for (const m of props.catalog) {
-    if (!maker.value || m.modelProvider !== maker.value || result.has(m.modelId))
-      continue;
-    result.set(m.modelId, {
-      id: m.modelId,
-      name: directory.value.actualModels[m.modelId]?.displayName || m.modelId,
-      coding: m.codingOnly
-    });
-  }
-  return result;
-});
-const selected = ref(new Map<string, string>(props.initial.items));
-if (props.initial.model) selected.value.set(props.initial.model, "");
+const started = ref(false);
+const codingIds = new Set(
+  presets.filter((s) => s.coding).flatMap((s) => s.models.map((m) => m.id + "-coding"))
+);
+if (props.initial.model) {
+  const id = props.initial.model;
+  selected.value.set(id, "");
+  watch(
+    snapshot,
+    (db) => {
+      const hint = db?.hints.get(id);
+      if (!hint || !selected.value.has(id) || started.value) return;
+      if (!selection.value) selection.value = hint.maker;
+      if (!selected.value.get(id)) selected.value.set(id, suggestedNameFor(id));
+    },
+    { immediate: true }
+  );
+}
 const raw = ref("");
 const duplicates = ref(0);
-const started = ref(false),
-  saving = ref(false),
+const saving = ref(false),
   checking = ref(false),
   complete = ref(false),
   failure = ref("");
@@ -132,21 +94,21 @@ function choose(id: string) {
   if (started.value || id === selection.value) return;
   if (
     selection.value &&
-    (selected.value.size || raw.value.trim()) &&
+    selected.value.size &&
     !window.confirm("切换厂商会清空当前待登记清单，继续？")
   )
     return;
   if (selection.value) {
     selected.value.clear();
-    raw.value = "";
     duplicates.value = 0;
   }
   selection.value = id;
-  search.value = "";
+  pasteError.value = "";
 }
-function toggle(item: Candidate) {
-  if (selected.value.has(item.id)) selected.value.delete(item.id);
-  else selected.value.set(item.id, item.name === item.id ? "" : item.name);
+function pick(rows: SuggestedPair[], add: boolean) {
+  for (const row of rows)
+    if (add) selected.value.set(row.actual, row.displayName ?? "");
+    else selected.value.delete(row.actual);
 }
 const suggestedName = ref("");
 function fillMaker() {
@@ -157,23 +119,68 @@ function fillMaker() {
   }
 }
 function include() {
-  const items = raw.value
-    .trim()
-    .split(/[\s,，;；]+/u)
-    .filter(Boolean);
-  duplicates.value = 0;
-  for (const id of items) {
-    if (selected.value.has(id)) {
-      duplicates.value++;
-      continue;
+  pasteError.value = "";
+  if (!raw.value.trim()) return;
+  const rows = new Map<string, string>();
+  let repeated = 0;
+  if (/^\s*[[{]/.test(raw.value)) {
+    try {
+      const fill = quickFill(
+        raw.value,
+        false,
+        directory.value,
+        props.catalog,
+        maker.value
+      );
+      const owner = fill.rows[0].maker;
+      if (owner && maker.value && owner !== maker.value) {
+        pasteError.value = "厂商不同，请核对当前厂商后再填入。";
+        return;
+      }
+      if (owner && !maker.value) selection.value = owner;
+      for (const row of fill.rows)
+        rows.set(
+          row.actual,
+          row.displayName === row.actual ? "" : (row.displayName ?? "")
+        );
+    } catch (e) {
+      pasteError.value = e instanceof Error ? e.message : "无法读取 JSON。";
+      if (pasteError.value.includes("凭据")) raw.value = "";
+      return;
     }
-    const item = suggestions.value.get(id);
-    selected.value.set(id, item && !item.reason && item.name !== id ? item.name : "");
+  } else {
+    if (/(?:^|[\s,])(?:sk-|xak_|Bearer\s)|["{}[\]:]/i.test(raw.value)) {
+      pasteError.value = "请只填入模型 ID 或有效 JSON，不要包含凭据。";
+      raw.value = "";
+      return;
+    }
+    for (const id of raw.value
+      .trim()
+      .split(/[\s,，;；]+/u)
+      .filter(Boolean)) {
+      if (rows.has(id)) repeated++;
+      rows.set(id, "");
+    }
   }
+  if (!selection.value) {
+    pasteError.value = "请先选择厂商，或在 JSON 中填写 modelProvider。";
+    return;
+  }
+  if (new Set([...selected.value.keys(), ...rows.keys()]).size > 100) {
+    pasteError.value = "一次最多核对 100 个型号，请分批登记。";
+    return;
+  }
+  for (const [id, name] of rows) {
+    if (selected.value.has(id)) repeated++;
+    else selected.value.set(id, name || suggestedNameFor(id));
+  }
+  duplicates.value = repeated;
   raw.value = "";
+  paste.value = false;
 }
 function status(id: string) {
-  if (!validModel(id)) return { error: "ID 格式不正确" };
+  if (!validModel(id) || Object.hasOwn(Object.prototype, id))
+    return { error: "ID 格式不正确" };
   if (aliases.value.has(id)) return { error: "已用作客户端别名" };
   const existing = directory.value.actualModels;
   if (Object.hasOwn(existing, id)) {
@@ -184,21 +191,6 @@ function status(id: string) {
   const owner = catalog.value.get(id)?.modelProvider;
   if (owner && owner !== maker.value) return { error: "目录厂商为 " + owner };
   return {};
-}
-const candidates = computed(() =>
-  [...suggestions.value.values()].map((item) => {
-    const checked = status(item.id);
-    return { ...item, reason: checked.skip ? "已登记" : checked.error || item.reason };
-  })
-);
-const available = computed(() => candidates.value.filter((c) => !c.reason));
-const all = computed(
-  () =>
-    available.value.length > 0 && available.value.every((c) => selected.value.has(c.id))
-);
-function toggleAll() {
-  const remove = all.value;
-  for (const c of available.value) if (selected.value.has(c.id) === remove) toggle(c);
 }
 const rows = computed(() =>
   [...selected.value].map(([id, name]) => ({ id, name, ...status(id) }))
@@ -280,7 +272,7 @@ async function save() {
         },
         directory.value.revision,
         !Object.hasOwn(directory.value.actualModels, row.id),
-        suggestions.value.get(row.id)?.coding
+        codingIds.has(row.id)
       );
       if (signal.aborted) return;
       if (next.actualModels[row.id]?.modelProvider !== maker.value)
@@ -337,7 +329,7 @@ async function recheck() {
   <ElDialog
     title="添加模型"
     class="xa-detail xa-form-dialog model-batch"
-    width="min(840px, 96vw)"
+    width="min(680px,96vw)"
     top="min(5vh,44px)"
     :model-value="true"
     :close-on-click-modal="false"
@@ -346,40 +338,15 @@ async function recheck() {
   >
     <div class="llm editor batch-body">
       <section v-if="!started">
-        <div class="line">
-          <strong>模型厂商</strong>
-          <input
-            v-if="options.size > 6"
-            v-model="search"
-            class="search"
-            type="search"
-            aria-label="搜索厂商"
-            placeholder="搜索厂商"
-          />
-        </div>
-        <div class="makers" role="group" aria-label="选择模型厂商">
-          <button
-            v-for="[id, option] in visible"
-            :key="id"
-            type="button"
-            :value="id"
-            :aria-pressed="selection === id"
-            @click="choose(id)"
-          >
-            <b>{{ option.name }}</b>
-            <small>{{
-              Object.hasOwn(known, id) ? (option.name === id ? "已登记" : id) : "待登记"
-            }}</small>
-          </button>
-          <button
-            type="button"
-            class="custom"
-            :aria-pressed="selection === '@new'"
-            @click="choose('@new')"
-          >
-            ＋ 其他厂商
-          </button>
-        </div>
+        <ModelPicker
+          :compact="paste"
+          :maker="selection"
+          :directory="directory"
+          :catalog="props.catalog"
+          :selected="selectedIds"
+          @choose="choose"
+          @pick="pick"
+        />
         <div v-if="selection === '@new'" class="custom-maker">
           <label
             >厂商名称<input
@@ -414,45 +381,48 @@ async function recheck() {
               : "厂商待核对"
         }}</span>
       </section>
-      <template v-if="selection && !started">
-        <section v-if="candidates.length && !initial.items">
+      <section v-if="!started">
+        <button v-if="!paste" type="button" class="llm-text" @click="paste = true">
+          ＋ 粘贴 JSON 或模型 ID
+        </button>
+        <template v-else>
           <div class="line">
-            <strong>常用型号</strong>
+            <small
+              >可粘贴 ID 列表或 JSON。粘贴 /v1/models 返回的 data
+              清单前，请先选厂商并核对 ID。</small
+            >
             <button
-              v-if="available.length"
               type="button"
               class="llm-text"
-              @click="toggleAll"
+              :disabled="!!raw.trim()"
+              @click="
+                raw = JSON.stringify(
+                  {
+                    modelProvider: maker || 'Anthropic',
+                    models:
+                      maker && maker !== 'Anthropic'
+                        ? ['model-a', 'model-b']
+                        : ['claude-haiku-5-5', 'claude-sonnet-5-5']
+                  },
+                  null,
+                  2
+                );
+                pasteError = '';
+              "
             >
-              {{ all ? "取消全选" : "全选可添加型号" }}
+              填入示例
             </button>
-          </div>
-          <div class="models" role="group" aria-label="常用型号">
-            <button
-              v-for="item in candidates"
-              :key="item.id"
-              type="button"
-              :disabled="!!item.reason"
-              :aria-pressed="selected.has(item.id)"
-              @click="toggle(item)"
-            >
-              <b>{{ item.name }}</b>
-              <small>{{
-                item.reason || (item.coding ? "仅编码参考 · " : "") + item.id
-              }}</small>
-            </button>
-          </div>
-        </section>
-        <section>
-          <div class="line">
-            <strong>自定义模型 ID</strong><small>可批量粘贴，换行或逗号分隔</small>
           </div>
           <div class="paste">
             <textarea
               v-model="raw"
-              aria-label="批量粘贴模型 ID"
-              rows="2"
-              placeholder="model-a, model-b, organization/model-c"
+              aria-label="批量粘贴模型 ID 或 JSON"
+              rows="5"
+              spellcheck="false"
+              autocomplete="off"
+              maxlength="65536"
+              placeholder='{"modelProvider":"Anthropic","models":["claude-haiku-5-5", "claude-sonnet-5-5"]}'
+              @input="pasteError = ''"
               @keydown.ctrl.enter.prevent="include"
             />
             <button
@@ -464,14 +434,23 @@ async function recheck() {
               加入清单
             </button>
           </div>
-          <small v-if="duplicates" role="status"
-            >本次已忽略 {{ duplicates }} 个重复 ID。</small
+          <button
+            type="button"
+            class="llm-text"
+            @click="
+              raw = '';
+              pasteError = '';
+              paste = false;
+            "
           >
-          <small v-if="raw.includes('/') || rows.some((r) => r.id.includes('/'))"
-            >命名空间可以保留。渠道专用名称请填入渠道的上游映射。</small
-          >
-        </section>
-      </template>
+            取消粘贴
+          </button>
+          <small v-if="pasteError" role="alert" class="issue">{{ pasteError }}</small>
+        </template>
+        <small v-if="duplicates" role="status"
+          >已忽略 {{ duplicates }} 个重复 ID。</small
+        >
+      </section>
       <section v-if="rows.length" class="review">
         <div class="line">
           <strong>{{ started ? "登记结果" : "登记清单" }} · {{ rows.length }}</strong>
@@ -518,13 +497,10 @@ async function recheck() {
         </div>
       </section>
       <p v-if="selection && !complete" class="notice">
-        <template v-if="!registered">先登记厂商，再逐个登记所选模型。</template>
-        已登记的模型会跳过。{{
-          demo
-            ? "模拟目录默认启用新模型，供给和渠道授权需另行配置。"
-            : "此操作不会上架模型、增加供给或更改授权。"
-        }}<template v-if="personal"
-          >厂商归属将锁定，请核对已有个人 Key 的适用范围。</template
+        <template v-if="!registered && title">将同时登记厂商 {{ title }}。</template>
+        {{ demo ? "模拟目录默认启用新模型。" : "登记不会自动上架或接入账号。" }}
+        <template v-if="personal"
+          >确认后厂商归属将锁定，请核对已有 Key 的适用范围。</template
         >
       </p>
     </div>
@@ -545,7 +521,8 @@ async function recheck() {
           >
           <template v-else-if="!selection">选择一个厂商，可同时添加多个型号</template>
           <template v-else-if="makerError">{{ makerError }}</template>
-          <template v-else-if="raw.trim()">请先将输入的 ID 加入清单</template>
+          <template v-else-if="raw.trim()">请先将内容加入清单</template>
+          <template v-else-if="!rows.length">请选择型号或粘贴清单</template>
           <template v-else-if="rows.length && !pending.length && !conflicts.length"
             >清单中的模型均已登记</template
           >
@@ -600,7 +577,7 @@ section {
 }
 .batch-body {
   gap: 20px;
-  line-height: 1.45;
+  gap: 14px;
   overflow-wrap: anywhere;
 }
 .line,
@@ -616,76 +593,10 @@ section {
 .paste button {
   font-size: 13px;
 }
-.xa-detail .editor .line .search {
-  width: min(200px, 100%);
-  font-size: 13px;
-  padding-block: 6px;
-  min-height: 32px;
-}
-.makers,
-.models,
 .custom-maker {
   display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
-}
-.makers,
-.models {
-  max-height: 215px;
-  overflow: auto;
-  padding: 2px;
-  margin: -2px;
-}
-.makers button,
-.models button {
-  display: grid;
-  text-align: left;
-  position: relative;
-  color: var(--rv-text);
-  gap: 3px;
-  padding: 11px 14px;
-  border: 1px solid var(--rv-border);
-  background: var(--rv-surface);
-  border-radius: 10px;
-  cursor: pointer;
-  font: inherit;
-  align-content: center;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.models {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
-}
-.makers .custom {
-  color: var(--rv-primary);
-  border-style: dashed;
-  text-align: center;
-}
-.makers b,
-.models b {
-  font-weight: 550;
-  padding-right: 13px;
-}
-.makers button:hover,
-.models button:enabled:hover {
-  border-color: var(--rv-primary);
-}
-.models button:disabled {
-  background: var(--rv-bg);
-  cursor: not-allowed;
-  color: var(--rv-text-secondary);
-}
-button[aria-pressed="true"] {
-  color: var(--rv-primary);
-  background: var(--rv-primary-soft);
-  border-color: var(--rv-primary);
-}
-button[aria-pressed="true"]::after {
-  content: "✓";
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  font-weight: 600;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 small,
 .notice,
@@ -752,14 +663,6 @@ button:disabled {
   opacity: 0.65;
 }
 @media (max-width: 600px) {
-  .makers,
-  .models {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .makers button,
-  .models button {
-    padding: 9px;
-  }
   .model-item {
     grid-template-columns: minmax(0, 1fr) auto;
   }

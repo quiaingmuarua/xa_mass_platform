@@ -457,10 +457,10 @@ frontend build, source revision and data source. XA LLM also reports the
 consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use **模型库** (`tab=actual-models`) to browse the bundled
-[standard reference](../xa-llm/README.md#standard-model-reference), review
-unassigned IDs and maintain deployed models by maker. Select one maker's
-search results to review a batch. Only confirmed registrations write data.
+Administrators use **模型库** (`tab=actual-models`) to maintain deployed
+models by maker. Published but unregistered IDs appear in a collapsed list.
+Use the [model picker or JSON examples](../xa-llm/README.md#standard-model-reference)
+to prepare a batch. Only confirmed registrations write data.
 Choose **添加模型** to select one existing or new maker. Combine suggested
 models with pasted IDs separated by commas or newlines, then review the
 list and choose **确认登记**. Duplicate IDs count once. Existing definitions
@@ -471,9 +471,10 @@ using the revision returned by each save. If a response is uncertain, choose
 pending writes. On a live Gateway, registration leaves publication, supply and
 access under their existing controls.
 
-**添加账号** shows saved fixed API channels as selectable cards.
-Choose a channel to reveal the destination, credentials, usage type and
-eligible models. The footer summarizes shared concurrency as the selection
+**添加账号** opens channel setup directly when no fixed service exists.
+Otherwise select a saved channel, or use **为此渠道添加账号** on a fixed
+channel's detail page. Check the target, key, model subset and shared
+capacity. Usage type is in **高级设置**. The footer summarizes shared concurrency as the selection
 changes. The channel form and local account preview show disabled Chat Completions and Responses
 placeholders. They have no request or configuration behavior. Changing channels clears
 the temporary credential and destination confirmation. To use a new

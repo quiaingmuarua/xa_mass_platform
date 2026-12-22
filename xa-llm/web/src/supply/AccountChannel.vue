@@ -31,6 +31,9 @@ const channels = computed(() => {
   }));
 });
 const search = ref("");
+const expanded = ref(false);
+const active = computed(() => channels.value.find((c) => c.id === props.selected));
+const choosing = computed(() => !active.value || expanded.value);
 const visible = computed(() => {
   const term = search.value.trim().toLowerCase();
   return term
@@ -43,56 +46,74 @@ const visible = computed(() => {
 });
 function choose(id: string) {
   search.value = "";
+  expanded.value = false;
   if (id !== props.selected) emit("select", id);
 }
 </script>
 <template>
   <section class="account-channel" aria-label="API 渠道">
     <div class="channel-label">
-      <strong>API 渠道</strong>
+      <strong>API 渠道{{ active ? " · " + active.name : "" }}</strong>
+      <button
+        v-if="active"
+        type="button"
+        class="llm-text"
+        :aria-expanded="choosing"
+        @click="
+          expanded = !expanded;
+          search = '';
+        "
+      >
+        {{ choosing ? "收起" : "切换" }}
+      </button>
       <small v-if="model">为 {{ model }} 添加供给</small>
       <button type="button" class="llm-text" @click="emit('create')">
         <Plus />添加 API 渠道
       </button>
     </div>
-    <input
-      v-if="channels.length > 6"
-      v-model="search"
-      aria-label="搜索 API 渠道或模型"
-      type="search"
-      placeholder="搜索渠道、域名或模型"
-    />
-    <div
-      v-if="visible.length"
-      id="account-api-channel"
-      class="channel-grid"
-      role="group"
-      aria-label="选择 API 渠道"
-    >
-      <button
-        v-for="c in visible"
-        :key="c.id"
-        type="button"
-        :value="c.id"
-        :title="[c.name, c.domain, ...c.models].join(' · ')"
-        :aria-pressed="selected === c.id"
-        :disabled="!c.supported && selected !== c.id"
-        @click="choose(c.id)"
+    <div v-show="choosing" class="channel-options">
+      <input
+        v-if="channels.length > 6"
+        v-model="search"
+        aria-label="搜索 API 渠道或模型"
+        type="search"
+        placeholder="搜索渠道、域名或模型"
+      />
+      <div
+        v-if="visible.length"
+        id="account-api-channel"
+        class="channel-grid"
+        role="group"
+        aria-label="选择 API 渠道"
       >
-        <b>{{ c.name }}</b>
-        <small>{{ c.domain }}</small>
-        <span>{{ c.supported ? c.models.length + " 个模型" : "不支持 " + model }}</span>
-      </button>
+        <button
+          v-for="c in visible"
+          :key="c.id"
+          type="button"
+          :value="c.id"
+          :title="[c.name, c.domain, ...c.models].join(' · ')"
+          :aria-pressed="selected === c.id"
+          :disabled="!c.supported && selected !== c.id"
+          @click="choose(c.id)"
+        >
+          <b>{{ c.name }}</b>
+          <small>{{ c.domain }}</small>
+          <span>{{
+            c.supported ? c.models.length + " 个模型" : "不支持 " + model
+          }}</span>
+        </button>
+      </div>
+      <small v-else-if="channels.length"
+        >没有匹配的渠道。<button type="button" class="llm-text" @click="search = ''">
+          清空搜索
+        </button></small
+      >
+      <small v-else>请先添加固定公网渠道。由 Host 指定地址的服务请使用文件部署。</small>
     </div>
-    <small v-else-if="channels.length"
-      >没有匹配的渠道。<button type="button" class="llm-text" @click="search = ''">
-        清空搜索
-      </button></small
-    >
-    <small v-else>请先添加固定公网渠道。由 Host 指定地址的服务请使用文件部署。</small>
   </section>
 </template>
 <style scoped>
+.channel-options,
 .account-channel {
   display: grid;
   gap: 10px;

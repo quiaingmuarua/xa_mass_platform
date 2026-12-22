@@ -1,3 +1,4 @@
+import { quickFill } from "@/llm/supply/quickFill";
 import { describe, expect, it } from "vitest";
 import { messagesAddress } from "@/llm/supply/draft";
 import { indexSnapshot, localIndex, magpieResolver } from "@/llm/reference/catalog";
@@ -169,5 +170,92 @@ describe("bundled models.dev directory", () => {
       "https://x.test/v1/chat/completions"
     ])
       expect(messagesAddress(s)).toBe("");
+  });
+});
+
+describe("local form fill", () => {
+  it("keeps the chosen maker and literal names when pasting a model list", () => {
+    const list =
+      '{"object":"list","data":[{"id":"lab/alpha","object":"model","owned_by":"reseller","created":1}]}';
+    expect(quickFill(list, false, empty, [], "Lab").rows).toMatchObject([
+      { actual: "lab/alpha", maker: "Lab" }
+    ]);
+    expect(quickFill(list, false, empty, []).rows[0].maker).toBe("");
+    expect(() => quickFill(list, true, empty, [])).toThrow();
+  });
+  it("expands only the provided models, with exact owners and upstream names", () => {
+    const draft = quickFill(
+      JSON.stringify({
+        name: "My relay",
+        baseUrl: "https://magpie.example.com",
+        models: [
+          { id: "claude-haiku-5-5", upstreamModel: "copilot/claude-haiku-5.5" },
+          { id: "m", name: "Private", modelProvider: "Lab" }
+        ]
+      }),
+      true,
+      deployed,
+      published
+    );
+    expect(draft.endpoint).toBe(endpoint);
+    expect(draft.rows).toMatchObject([
+      {
+        actual: "claude-haiku-5-5",
+        maker: "Anthropic",
+        upstream: "copilot/claude-haiku-5.5"
+      },
+      { actual: "m", maker: "Lab", displayName: "Private", upstream: "m" }
+    ]);
+    expect(
+      quickFill('["a","a","b"]', false, empty, [], "Lab").rows.map((r) => r.actual)
+    ).toEqual(["a", "b"]);
+    expect(
+      quickFill(
+        '{"modelProvider":"Lab","modelMapping":{"a":"remote/a"}}',
+        true,
+        empty,
+        []
+      ).rows[0].upstream
+    ).toBe("remote/a");
+  });
+  it("rejects unsupported fields, credentials, ambiguous origins, mixed ownership and mapping chains", () => {
+    for (const obj of [
+      { models: ["a"], apiKey: "synthetic" },
+      { models: ["a"], token: "synthetic" },
+      { models: ["a"], baseUrl: "http://private.local" },
+      { models: ["a"], endpoint: "https://name:password@x.test/v1/messages" },
+      { models: ["a"], authentication: "none" },
+      { models: ["a"], enabled: true },
+      { models: ["a"], name: "sk-not-a-real-key" },
+      { models: ["a"], modelMapping: { a: "b" } },
+      { modelMapping: { a: "b", b: "c" } },
+      {
+        models: [
+          { id: "a", upstreamModel: "remote" },
+          { id: "a", upstreamModel: "other" }
+        ]
+      },
+      { models: ["constructor"] },
+      { models: Array.from({ length: 101 }, (_, i) => "model" + i) },
+      { models: ["claude-haiku-5-5"] }
+    ])
+      expect(() =>
+        quickFill(JSON.stringify({ modelProvider: "Lab", ...obj }), true, deployed, [])
+      ).toThrow();
+    expect(() =>
+      quickFill(
+        '{"models":[{"id":"a","modelProvider":"A"},{"id":"b","modelProvider":"B"}]}',
+        false,
+        empty,
+        []
+      )
+    ).toThrow();
+    expect(() =>
+      quickFill('{"models":["a"],"baseUrl":"https://x.test"}', false, empty, [])
+    ).toThrow();
+    expect(() => quickFill('{"models":["a"]}', true, empty, [])).toThrow(
+      /modelProvider/
+    );
+    expect(() => quickFill("{break", false, empty, [])).toThrow(/JSON/);
   });
 });

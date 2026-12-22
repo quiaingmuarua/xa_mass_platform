@@ -151,12 +151,6 @@ function suggestedCredential() {
 }
 const credential = ref(suggestedCredential());
 const confirmed = ref(false);
-const usageOptions = [
-  { value: "subscription", name: "订阅", hint: "使用套餐" },
-  { value: "pay-as-you-go", name: "按量付费", hint: "按实际用量" },
-  { value: "self-hosted", name: "自托管", hint: "自有服务" },
-  { value: "", name: "暂不指定", hint: "稍后填写" }
-];
 const maxCount = computed(
   () =>
     15000 -
@@ -586,7 +580,7 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
-          <ProtocolField v-if="adding" :show-options="!!demo" />
+          <ProtocolField v-if="adding && demo" show-options />
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>
@@ -599,7 +593,7 @@ async function submit(stop = false) {
               只可选两版共同支持的模型。升级请前往 Host 渠道。</span
             >
             <small
-              >{{ adding?.description || "上游请求地址" }} ·
+              >{{ adding?.description || "上游请求地址" }} · Messages ·
               {{ route?.authentication === "bearer" ? "Bearer" : "x-api-key" }}
               认证</small
             >
@@ -610,24 +604,6 @@ async function submit(stop = false) {
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
           <template v-if="editing">
-            <section v-if="adding && !needsSelection" class="account-types">
-              <strong>账号使用类型</strong>
-              <div role="group" aria-label="账号使用类型" class="type-options">
-                <button
-                  v-for="option in usageOptions"
-                  :key="option.value"
-                  type="button"
-                  :aria-pressed="usage === option.value"
-                  @click="
-                    usage = option.value;
-                    dirty = true;
-                  "
-                >
-                  <b>{{ option.name }}</b
-                  ><small>{{ option.hint }}</small>
-                </button>
-              </div>
-            </section>
             <div v-if="needsKey && demo && !needsSelection" class="demo-field">
               <strong>演示凭据</strong>
               <div role="group" aria-label="演示凭据" class="credential-options">
@@ -711,9 +687,6 @@ async function submit(stop = false) {
                 <small>以下标识由系统管理，无需填写</small>
                 <code>本地渠道 ID · {{ channel }}</code>
                 <code>账号 ID · {{ id }}</code>
-                <router-link v-if="definitionLink" :to="definitionLink"
-                  >编辑渠道映射</router-link
-                >
               </template>
             </InstanceFields>
             <div v-if="definitionLink && adding" class="connect-row">
@@ -1013,18 +986,15 @@ async function submit(stop = false) {
   text-overflow: ellipsis;
   max-width: min(240px, 100%);
 }
-.account-types,
 .demo-field {
   display: grid;
   gap: 9px;
 }
-.type-options,
 .credential-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.type-options button,
 .credential-options button {
   display: flex;
   align-items: center;
@@ -1042,24 +1012,9 @@ async function submit(stop = false) {
     background-color 0.12s,
     border-color 0.12s;
 }
-.type-options button {
-  align-items: flex-start;
-  flex-direction: column;
-}
-.type-options button b {
-  font-weight: 550;
-}
-.type-options button[aria-pressed="true"]::after {
-  content: "✓";
-  position: absolute;
-  top: 8px;
-  right: 12px;
-}
-.type-options button:hover,
 .credential-options button:hover {
   border-color: var(--rv-primary);
 }
-.type-options button[aria-pressed="true"],
 .credential-options button[aria-pressed="true"] {
   color: var(--rv-primary);
   background: var(--rv-primary-soft);
@@ -1068,18 +1023,12 @@ async function submit(stop = false) {
 .credential-options button {
   font-size: 13px;
 }
-.account-types small {
-  font-size: 12px;
-}
 .xa-form-dialog .online-editor .target {
   padding: 10px 14px;
   background: var(--rv-bg);
   font-size: 13px;
 }
 @media (max-width: 600px) {
-  .type-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .credential-options button {
     padding-inline: 3px;
   }

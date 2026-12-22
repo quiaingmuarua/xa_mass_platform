@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { inject, ref, shallowRef, onBeforeUnmount, onMounted } from "vue";
+import { computed, inject, ref, shallowRef, onBeforeUnmount, onMounted } from "vue";
 import { demoKey } from "../preview/key";
 import type { ChatCatalog } from "../chat/source";
 import type { KeySeed } from "./keys";
-import type { GroupStart } from "./groups";
+import { makerRoutes, type GroupStart } from "./groups";
+import { resourceLink } from "../pages";
 import { loadPolicy, policyError, type LivePolicy } from "./policy";
 import GroupPanel from "./GroupPanel.vue";
 import GroupMembers from "./GroupMembers.vue";
@@ -24,6 +25,10 @@ const live = shallowRef<LivePolicy>(),
   busy = ref(false),
   error = ref(""),
   notice = ref("");
+const needsChannel = computed(
+  () =>
+    live.value && !live.value.groups.length && !makerRoutes(live.value.directory).size
+);
 let abort = new AbortController();
 async function reload() {
   if (demo || busy.value) return;
@@ -33,6 +38,7 @@ async function reload() {
   error.value = "";
   try {
     live.value = await loadPolicy(props.base, abort.signal);
+    if (needsChannel.value) emit("consumed");
   } catch (e) {
     error.value = policyError(e);
   } finally {
@@ -67,6 +73,12 @@ onBeforeUnmount(() => abort.abort());
     </button>
   </div>
   <p v-if="error" class="llm-warning" role="alert">{{ error }}</p>
+  <section v-else-if="!busy && needsChannel" class="llm-panel llm-empty">
+    <p>当前还没有可加入分组的型号。请先配置 API 渠道并确认模型归属。</p>
+    <router-link class="llm-button" :to="resourceLink('api-providers')"
+      >配置 API 渠道</router-link
+    >
+  </section>
   <template v-else-if="!busy && (demo || live)">
     <GroupMembers
       v-if="members"

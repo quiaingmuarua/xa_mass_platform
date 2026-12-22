@@ -42,6 +42,9 @@ const router = useRouter();
 const demo = inject(demoKey, null);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
+const firstChannel = !Object.values(props.directory.apiProviders).some(
+  (c) => c.addressMode === "fixed"
+);
 const target = shallowRef<{ local?: string; definition?: string }>({});
 const selected = ref("");
 const installed = computed(() =>
@@ -204,6 +207,7 @@ function selectChannel(id?: string) {
   stage.value = "create";
 }
 function cancelCreation() {
+  if (firstChannel && !resume.value) return emit("close");
   const previous = resume.value;
   resume.value = undefined;
   if (previous?.channel) local(previous.channel);
@@ -215,6 +219,9 @@ async function created(id: string, subset: string[]) {
   await nextTick();
   resume.value = undefined;
   global(id);
+  inherit(subset);
+}
+function inherit(subset: string[]) {
   if (channel.value)
     accounts.set(channel.value, {
       id: crypto.randomUUID(),
@@ -224,7 +231,10 @@ async function created(id: string, subset: string[]) {
     });
 }
 if (props.start.channel) local(props.start.channel);
-else if (props.start.definition) global(props.start.definition);
+else if (props.start.definition) {
+  global(props.start.definition);
+  if (props.start.models && pending.value) inherit(props.start.models);
+} else if (firstChannel) stage.value = "create";
 function saved(v: Management, key: string) {
   emit("updated", v);
   pending.value = undefined;
@@ -293,6 +303,7 @@ function details(tab: "instances" | "channels") {
     @changed="emit('changed', $event)"
     @created="created"
     @close="cancelCreation"
+    @magpie="emit('magpie')"
     @refresh="emit('refresh')"
   />
   <RegisterService

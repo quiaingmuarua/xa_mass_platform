@@ -137,13 +137,14 @@ function connect(seed: Start = {}, magpie = false) {
       channel: seed.channel
     };
 }
-// The definitions page never fetches a Host until the administrator requests discovery.
+// The definitions page never fetches a Host until the administrator opens the gateway or account dialog.
 const openingGateway = ref(false);
 const gatewayNotice = ref("");
-async function openGateway() {
+async function openManaged(start?: Start) {
   if (openingGateway.value || !snapshots || !props.data.config || !directory.value)
     return;
   const configuration = props.data.config;
+  const openingPath = route.fullPath;
   const current = (request = new AbortController());
   openingGateway.value = true;
   gatewayNotice.value = "";
@@ -152,17 +153,18 @@ async function openGateway() {
     if (
       current.signal.aborted ||
       configuration !== props.data.config ||
+      openingPath !== route.fullPath ||
       !isDefinitionTab(tab.value)
     )
       return;
     if (!value || !("providers" in value) || !value.available) {
       gatewayNotice.value =
-        "接入 Magpie 需要可用的受管内置 Host。可手工登记渠道并通过 Host 文件部署。";
+        "在线添加账号需要可用的受管内置 Host。也可以生成 Host 文件部署。";
       return;
     }
     connecting.value = {
-      start: {},
-      magpie: true,
+      start: start ?? {},
+      magpie: !start,
       catalog: configuration.models,
       onDemandHost: value
     };
@@ -182,7 +184,9 @@ function finish() {
 }
 function updateHost(next: Management) {
   request?.abort();
-  actual.value = next;
+  if (connecting.value?.onDemandHost)
+    connecting.value = { ...connecting.value, onDemandHost: next };
+  else actual.value = next;
 }
 const manage = shallowRef<EditSupply>();
 const canConnect = computed(
@@ -427,6 +431,7 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    gatewayNotice.value = "";
     connecting.value = undefined;
     reference.value = undefined;
     manage.value = undefined;
@@ -545,14 +550,14 @@ const issues = computed(() => {
     @changed="changed"
   />
   <ConnectProvider
-    v-else-if="connecting && directory && managed?.available"
+    v-else-if="connecting && directory && gatewayHost?.available"
     :start="connecting.start"
-    :view="managed"
+    :view="gatewayHost"
     :directory="directory"
     :base="base"
     :personal="personal"
     :catalog="connecting.catalog"
-    @magpie="connect({}, true)"
+    @magpie="connecting = { ...connecting, magpie: true }"
     @issue="
       emit('changed');
       emit('issue', $event);
@@ -585,13 +590,15 @@ const issues = computed(() => {
       :directory="directory"
       :inventory="inv"
       :personal="personal"
+      :host-notice="openingGateway ? '正在读取受管 Host…' : gatewayNotice"
       :published-models="data.config?.models.map((m) => m.modelId)"
       :catalog="data.config?.models ?? []"
       :legacy="legacy"
       :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
       @changed="changed"
       @refresh="emit('refresh')"
-      @magpie="openGateway"
+      @magpie="openManaged()"
+      @account="openManaged"
       @configure="start(undefined, undefined, $event)"
     />
     <div

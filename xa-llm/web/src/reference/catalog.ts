@@ -1,6 +1,12 @@
 import { shallowRef } from "vue";
 import type { Directory } from "../supply/definitions";
-import { makers, type Preset, type SuggestedPair } from "../supply/references";
+import {
+  makers,
+  presets,
+  resolveReference,
+  type Preset,
+  type SuggestedPair
+} from "../supply/references";
 import { validId, validModel } from "../supply/summary";
 import type { Model } from "../shared/observations";
 
@@ -95,7 +101,20 @@ export function indexSnapshot(data: Snapshot) {
         (b.released ?? "").localeCompare(a.released ?? "") ||
         a.name.localeCompare(b.name)
     );
-  return { models, byMaker, providers, order, date: data.date };
+  // Only exact canonical names, reviewed local IDs and unique standard IDs can seed a form.
+  const hints = new Map<string, { maker: string; name: string } | null>();
+  function hint(id: string, maker: string, name: string) {
+    if (!hints.has(id)) hints.set(id, { maker, name });
+    else if (hints.get(id)?.maker !== maker) hints.set(id, null);
+  }
+  for (const item of models.values()) {
+    hint(item.id, item.maker, item.name);
+    hint(item.canonical, item.maker, item.name);
+  }
+  for (const preset of presets)
+    for (const m of preset.models)
+      hint(m.id + (preset.coding ? "-coding" : ""), m.maker, m.name);
+  return { models, byMaker, providers, order, hints, date: data.date };
 }
 export type Reference = ReturnType<typeof indexSnapshot>;
 const snapshot = shallowRef<Reference>();
@@ -227,4 +246,81 @@ export function magpieResolver(
       displayName
     };
   };
+}
+
+// Use the same exact-ID suggestions for the library and a custom API channel.
+// A reviewed channel alias can have a different local ID or a coding-only twin.
+export function modelChoices(
+  db: Reference | undefined,
+  directory: Directory,
+  catalog: Model[],
+  owner: string
+) {
+  const index = localIndex(directory, catalog);
+  type Option = {
+    id: string;
+    name: string;
+    coding: boolean;
+    standard?: Standard;
+    reason?: string;
+    featured: boolean;
+  };
+  const result = new Map<string, Option>();
+  function add(o: Option) {
+    if (result.has(o.id)) return;
+    const published = index.published.get(o.id);
+    const registered = directory.actualModels[o.id]?.modelProvider;
+    const declared = registered || published?.modelProvider;
+    const reason =
+      !validModel(o.id) || Object.hasOwn(Object.prototype, o.id)
+        ? "请指定合法 ID"
+        : index.aliases.has(o.id)
+          ? "与入口别名冲突"
+          : declared && declared !== owner
+            ? "厂商冲突"
+            : registered
+              ? "已登记"
+              : o.reason;
+    result.set(o.id, { ...o, reason, coding: published?.codingOnly ?? o.coding });
+  }
+  for (const preset of presets)
+    for (const m of preset.models) {
+      if (m.maker !== owner) continue;
+      const hint = resolveReference(m, directory.actualModels, catalog, preset.coding);
+      const standard = db?.providers.get(providerFor(preset))?.get(m.upstream)?.model;
+      add({
+        id: hint.actual,
+        name: m.name,
+        coding: preset.coding,
+        featured: true,
+        reason: hint.conflict,
+        standard
+      });
+    }
+  for (const m of db?.byMaker.get(owner) ?? []) {
+    const ids = index.identities(m);
+    if (ids.length) {
+      for (const id of ids)
+        add({
+          id,
+          name: m.name,
+          coding: index.published.get(id)?.codingOnly ?? false,
+          standard: m,
+          featured: false
+        });
+    } else add({ id: m.id, name: m.name, coding: false, standard: m, featured: false });
+  }
+  for (const m of catalog)
+    if (m.modelProvider === owner)
+      add({
+        id: m.modelId,
+        name: directory.actualModels[m.modelId]?.displayName || m.modelId,
+        coding: m.codingOnly,
+        featured: false
+      });
+  const rank = (row: Option) =>
+    (row.reason ? 8 : 0) +
+    (index.published.has(row.id) ? 0 : 2) +
+    (row.featured ? 0 : 1);
+  return [...result.values()].sort((a, b) => rank(a) - rank(b));
 }

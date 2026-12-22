@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
+const ModelPicker = defineAsyncComponent(() => import("../reference/ModelPicker.vue"));
 import type { Model } from "../shared/observations";
 import type { Directory } from "./definitions";
 import { templatePairs, type Preset, type SuggestedPair } from "./references";
@@ -12,6 +13,28 @@ const props = defineProps<{
 const rows = defineModel<SuggestedPair[]>({ required: true });
 const emit = defineEmits<{ changed: []; manual: [] }>();
 const search = ref("");
+const maker = ref("");
+const hasLocal = computed(() =>
+  Object.values(props.directory.actualModels).some((m) => m.modelProvider)
+);
+const choosing = ref(!props.preset && !hasLocal.value);
+const ids = computed(() => new Set(rows.value.map((r) => r.actual)));
+function pick(items: SuggestedPair[], add: boolean) {
+  const chosen = new Set(items.map((m) => m.actual));
+  const current = rows.value.filter((r) => r.actual || r.reference || r.upstream);
+  if (add)
+    rows.value = [
+      ...current,
+      ...items
+        .filter((m) => !ids.value.has(m.actual))
+        .map((m) => removed.get(key(m)) ?? m)
+    ];
+  else {
+    for (const r of current) if (chosen.has(r.actual)) removed.set(key(r), r);
+    rows.value = current.filter((r) => !chosen.has(r.actual));
+  }
+  emit("changed");
+}
 // A selection expands once into this draft. No maker wildcard is saved.
 const removed = new Map<string, SuggestedPair>();
 const published = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
@@ -130,51 +153,76 @@ function update(items: Choice[], include: boolean) {
 <template>
   <section class="pick-models" aria-label="渠道支持的模型">
     <div class="headline">
-      <strong>按厂商添加模型</strong><span>可多选</span>
+      <strong>{{ choosing ? "按厂商选型号" : "按厂商添加模型" }}</strong>
+      <button
+        v-if="!preset && hasLocal"
+        class="llm-text"
+        type="button"
+        @click="choosing = !choosing"
+      >
+        {{ choosing ? "使用已登记模型" : "从标准目录选" }}
+      </button>
       <button type="button" class="llm-text" @click="emit('manual')">
         ＋ 手动添加
       </button>
     </div>
-    <input
-      v-if="groups.length > 8"
-      v-model="search"
-      type="search"
-      aria-label="搜索厂商或型号"
-      placeholder="搜索厂商或型号"
-      @keydown.enter.prevent
+    <ModelPicker
+      v-if="choosing"
+      :maker="maker"
+      :directory="directory"
+      :catalog="catalog"
+      channel
+      :selected="ids"
+      @choose="maker = $event"
+      @pick="pick"
     />
-    <div v-if="matches.length" class="makers" role="group" aria-label="按厂商选择模型">
-      <button
-        v-for="g in matches"
-        :key="g.id"
-        type="button"
-        :value="g.id"
-        :disabled="!g.models.length"
-        :title="
-          g.models.length
-            ? g.selected
-              ? '移除该厂商的模型'
-              : '加入该厂商全部可选模型'
-            : '没有符合编码用途的模型'
-        "
-        :aria-pressed="!!g.selected"
-        @click="update(g.models, !g.selected)"
+    <template v-else>
+      <input
+        v-if="groups.length > 8"
+        v-model="search"
+        type="search"
+        aria-label="搜索厂商或型号"
+        placeholder="搜索厂商或型号"
+        @keydown.enter.prevent
+      />
+      <div
+        v-if="matches.length"
+        class="makers"
+        role="group"
+        aria-label="按厂商选择模型"
       >
-        <span class="tick" aria-hidden="true">{{ g.selected ? "✓" : "" }}</span>
-        <b>{{ g.name }}</b>
-        <small>{{
-          g.models.length
-            ? g.selected
-              ? g.selected + " / " + g.models.length
-              : g.models.length + " 款"
-            : "仅通用"
-        }}</small>
-      </button>
-    </div>
-    <small v-else>{{
-      search ? "没有匹配的厂商。" : "模型库暂无已归属厂商的型号，可手动添加。"
-    }}</small>
-    <div class="range-heading">
+        <button
+          v-for="g in matches"
+          :key="g.id"
+          type="button"
+          :value="g.id"
+          :disabled="!g.models.length"
+          :title="
+            g.models.length
+              ? g.selected
+                ? '移除该厂商的模型'
+                : '加入该厂商全部可选模型'
+              : '没有符合编码用途的模型'
+          "
+          :aria-pressed="!!g.selected"
+          @click="update(g.models, !g.selected)"
+        >
+          <span class="tick" aria-hidden="true">{{ g.selected ? "✓" : "" }}</span>
+          <b>{{ g.name }}</b>
+          <small>{{
+            g.models.length
+              ? g.selected
+                ? g.selected + " / " + g.models.length
+                : g.models.length + " 款"
+              : "仅通用"
+          }}</small>
+        </button>
+      </div>
+      <small v-else>{{
+        search ? "没有匹配的厂商。" : "模型库暂无已归属厂商的型号，可手动添加。"
+      }}</small>
+    </template>
+    <div v-if="!choosing || active.size" class="range-heading">
       <strong>渠道模型</strong>
       <span aria-live="polite" :class="{ over: active.size > 100 }"
         >{{ selectedGroups.length }} 个厂商 · {{ active.size }} / 100 个模型</span
@@ -210,12 +258,14 @@ function update(items: Choice[], include: boolean) {
         </div>
       </section>
     </div>
-    <div v-else class="empty">选择厂商后自动加入其可选模型，点击 × 可移除单款。</div>
+    <div v-else-if="!choosing" class="empty">
+      点击厂商可加入该厂商的型号，再移除不需要的型号。
+    </div>
     <small v-if="active.size > 100" class="over" role="alert"
       >超过渠道上限，请至少移除 {{ active.size - 100 }} 个模型。</small
     >
     <small v-else-if="preset?.coding" class="condition"
-      >仅限编码代理，需保留会话。请核对订阅范围、超额设置和未上架型号用途。</small
+      >仅限编码代理，请核对订阅范围和用途。</small
     >
     <small v-else-if="active.size"
       >仅保存选中的模型。厂商后续新增型号不会自动加入。</small

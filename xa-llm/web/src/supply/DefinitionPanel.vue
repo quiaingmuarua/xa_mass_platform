@@ -38,11 +38,11 @@ import { validId, validMapping, validModel } from "./summary";
 import { validEndpoint } from "./draft";
 import type { Model } from "../shared/observations";
 import ChannelCatalog from "../reference/ChannelCatalog.vue";
-import { inspect } from "./onboarding";
+import { inspect, type Start } from "./onboarding";
 import { presets, type Preset, type SuggestedPair } from "./references";
 import ServiceModels from "./ServiceModels.vue";
 import Publication from "../reference/Publication.vue";
-import ModelBatch from "./ModelBatch.vue";
+const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
 import ChannelFields from "./ChannelFields.vue";
 import RegisterService from "./RegisterService.vue";
 import ModelGroups from "./ModelGroups.vue";
@@ -55,6 +55,7 @@ const props = defineProps<{
   base: string;
   inventory: Inventory;
   personal: boolean;
+  hostNotice?: string;
   publishedModels?: string[];
   catalog: Model[];
   aliases: string[];
@@ -65,6 +66,7 @@ const emit = defineEmits<{
   refresh: [];
   configure: [string];
   magpie: [];
+  account: [start: Start];
 }>();
 const demo = inject(demoKey, null);
 const journey = useJourney();
@@ -81,7 +83,21 @@ function setEnabled(id: string, enabled: boolean) {
 const route = useRoute(),
   router = useRouter();
 const picked = shallowRef<Preset>();
+const createdChannel = ref("");
+const pasting = ref(false);
+function importRows(rows: SuggestedPair[]) {
+  scopeRows.value = rows;
+  edits.value.clear();
+  activate.value.clear();
+  registerMaker.value.clear();
+  error.value = "";
+  if (rows.some((r) => r.actual !== r.upstream))
+    void nextTick(() => {
+      if (mappingEditor.value) mappingEditor.value.open = true;
+    });
+}
 function created(key: string) {
+  createdChannel.value = key;
   editing.value = false;
   picked.value = undefined;
   void router.replace(resourceLink("api-providers", undefined, key));
@@ -136,22 +152,17 @@ function manualMapping() {
 const revision = ref(0),
   newMaker = ref("");
 const makerName = ref("");
-const ModelLibrary = defineAsyncComponent(
-  () => import("../reference/ModelLibrary.vue")
+const emptyLibrary = computed(
+  () =>
+    !Object.keys(props.directory.actualModels).length &&
+    !Object.keys(props.directory.modelProviders).length
 );
-const library = ref<"standard" | "local" | "pending">(
-  Object.keys(props.directory.actualModels).length ||
-    props.tab === "model-providers" ||
-    route.query.definition
-    ? "local"
-    : "standard"
-);
-const batch = ref<{ maker: string; model?: string; items?: [string, string][] }>();
+const emptyChannels = computed(() => !Object.keys(props.directory.apiProviders).length);
+const batch = ref<{ maker: string; model?: string; paste?: boolean }>();
 function finishBatch(owner: string) {
-  library.value = "local";
   batch.value = undefined;
   search.value = published.value = "";
-  filter.value = owner;
+  if (filter.value !== owner) filter.value = "";
   if (target.value || props.tab !== "actual-models")
     void router.replace(resourceLink("actual-models"));
 }
@@ -335,6 +346,7 @@ const problem = computed(() => {
 function open(key?: string) {
   focusModel.value = "";
   edits.value.clear();
+  pasting.value = false;
   registerMaker.value.clear();
   extensions.value.clear();
   activate.value.clear();
@@ -582,6 +594,7 @@ async function save(extra?: "actual-models", extraId?: string) {
       );
       if (signal.signal.aborted) return;
       if (channelEdit) {
+        if (creating.value) createdChannel.value = key;
         confirmedSteps.value.push("渠道已保存");
         creating.value = false;
         initialChannel.value = result.apiProviders[key];
@@ -598,9 +611,10 @@ async function save(extra?: "actual-models", extraId?: string) {
       editing.value = false;
       void router.replace(resourceLink(tab, undefined, key));
     }
-    ElMessage.success(
-      changes.length ? "已保存渠道与客户端映射" : "已保存" + definitionTabs[tab]
-    );
+    if (!channelEdit || changes.length)
+      ElMessage.success(
+        changes.length ? "已保存渠道与客户端映射" : "已保存" + definitionTabs[tab]
+      );
   } catch (e) {
     if (signal.signal.aborted) return;
     if (result !== before) {
@@ -622,19 +636,19 @@ async function save(extra?: "actual-models", extraId?: string) {
         <h2 v-if="channels">
           {{ Object.keys(directory.apiProviders).length }} 个 API 渠道
         </h2>
-        <h2 v-else-if="library === 'standard'">从标准目录选择型号</h2>
+        <h2 v-else-if="emptyLibrary">模型库为空</h2>
         <h2 v-else>
           {{ Object.keys(directory.modelProviders).length }} 个厂商 <span> · </span>
           {{ Object.keys(directory.actualModels).length }} 个实际模型
         </h2>
         <span>{{
           channels
-            ? "配置服务地址与模型映射。账号、凭据和并发在执行资源中管理。"
-            : library === "standard"
-              ? "按厂商批量登记需要的型号。私有型号可通过「添加模型」手动录入。"
+            ? "选择服务或填写网关地址。每个账号单独配置密钥和并发。"
+            : emptyLibrary
+              ? "选择厂商和型号，或粘贴已有清单。也可以直接接入 API 渠道，保存时补齐模型。"
               : demo
                 ? "新模型默认启用。禁用后停止接受新请求，保留渠道和账号配置。"
-                : "按厂商管理模型身份。上架和使用权限由 Gateway 管理。"
+                : "这里仅显示已登记的模型。上架和使用权限由 Gateway 管理。"
         }}</span>
       </div>
       <div v-if="channels" class="detail-actions">
@@ -646,6 +660,13 @@ async function save(extra?: "actual-models", extraId?: string) {
       </div>
       <div v-else class="detail-actions">
         <button
+          class="llm-button"
+          type="button"
+          @click="batch = { maker: '', paste: true }"
+        >
+          粘贴 JSON
+        </button>
+        <button
           class="solid-action"
           @click="batch = { maker: filter === '@none' ? '' : filter }"
         >
@@ -653,37 +674,7 @@ async function save(extra?: "actual-models", extraId?: string) {
         </button>
       </div>
     </div>
-    <nav v-if="!channels" class="library-tabs" aria-label="模型库视图">
-      <button
-        type="button"
-        :aria-pressed="library === 'standard'"
-        @click="library = 'standard'"
-      >
-        标准模型
-      </button>
-      <button
-        type="button"
-        :aria-pressed="library === 'local'"
-        @click="library = 'local'"
-      >
-        已登记 · {{ Object.keys(directory.actualModels).length }}
-      </button>
-      <button
-        type="button"
-        :aria-pressed="library === 'pending'"
-        @click="library = 'pending'"
-      >
-        待处理
-      </button>
-    </nav>
-    <ModelLibrary
-      v-if="!channels && library !== 'local'"
-      :directory="directory"
-      :catalog="catalog"
-      :pending="library === 'pending'"
-      @batch="(owner, items) => (batch = { maker: owner, items })"
-    />
-    <div v-if="channels || library === 'local'" class="def-tools">
+    <div v-if="channels ? !emptyChannels : !emptyLibrary" class="def-tools">
       <label
         ><Search /><input
           v-model.trim="search"
@@ -718,7 +709,7 @@ async function save(extra?: "actual-models", extraId?: string) {
       </select>
     </div>
     <ModelGroups
-      v-if="!channels && library === 'local'"
+      v-if="!channels && !emptyLibrary"
       :directory="directory"
       :inventory="inventory"
       :by-maker="byMaker"
@@ -730,7 +721,7 @@ async function save(extra?: "actual-models", extraId?: string) {
       @enable="setEnabled"
       @add="batch = { maker: $event }"
     />
-    <div v-else-if="channels" class="llm-panel def-list">
+    <div v-else-if="channels && !emptyChannels" class="llm-panel def-list">
       <div class="def-row def-label">
         <span>API 渠道</span><span>服务目标</span><span>模型范围</span>
       </div>
@@ -752,20 +743,18 @@ async function save(extra?: "actual-models", extraId?: string) {
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
     </div>
-    <section
-      v-if="!channels && library !== 'standard' && unregistered.length"
-      class="llm-panel def-extra"
-    >
-      <h3>目录中尚未登记的模型</h3>
+    <details v-if="!channels && unregistered.length" class="llm-panel def-extra">
+      <summary>已上架未登记 · {{ unregistered.length }} 个</summary>
       <button
         v-for="m in unregistered"
         :key="m.id"
         class="llm-text"
         @click="batch = { maker: m.catalog?.modelProvider || '', model: m.id }"
       >
-        登记 {{ m.id }} · {{ m.catalog?.modelProvider || "厂商未知" }}
+        登记 {{ m.id
+        }}{{ m.catalog?.modelProvider ? " · " + m.catalog.modelProvider : "" }}
       </button>
-    </section>
+    </details>
     <ModelBatch
       v-if="batch"
       :initial="batch"
@@ -908,6 +897,7 @@ async function save(extra?: "actual-models", extraId?: string) {
           >
             接入 Magpie · 从网关发现模型 →
           </button>
+          <p v-if="creating && hostNotice" role="status">{{ hostNotice }}</p>
           <ChannelFields
             v-model:name="name"
             v-model:channel-id="id"
@@ -915,8 +905,12 @@ async function save(extra?: "actual-models", extraId?: string) {
             v-model:mode="mode"
             v-model:auth="auth"
             :creating="creating"
+            :catalog="catalog"
+            :has-models="pairs.some(([model, up]) => !!model || !!up)"
             :directory="directory"
             :busy="checkRequired"
+            @paste="pasting = $event"
+            @imported="importRows"
             @fill="picked = $event"
           >
             <ServiceModels
@@ -935,152 +929,167 @@ async function save(extra?: "actual-models", extraId?: string) {
               :preset="service"
               editing
             />
-            <p v-if="registrations.models.size" class="llm-warning">
-              保存时将按顺序登记 {{ registrations.makers.size }} 个厂商、{{
-                registrations.models.size
-              }}
-              个型号，再更新渠道。厂商归属将锁定，已保存项会保留。
-            </p>
             <small
               >更新后，已安装的账号仍使用原版本。请在 Host
               渠道核对差异并显式采用。</small
             >
-            <div v-for="m in registrations.models.values()" :key="m.id">
-              <small
-                >{{ m.maker }} · {{ m.id }} → {{ registrations.mapping[m.id] }}</small
-              >
-            </div>
           </template>
-          <details
-            ref="mappingEditor"
-            class="advanced-mappings"
-            :open="!creating || !!missing.length || !!draftPlan.issue"
-          >
-            <summary v-if="creating">模型映射、自定义型号与客户端请求名</summary>
-            <div class="mapping-editor">
-              <MappingFields
-                v-model="pairs"
-                :catalog="Object.keys(directory.actualModels)"
-                :directory="directory"
-                :supply="inventory.models"
-                :desktop-names="desktopNames"
-                :desktop-edits="edits"
-                :activating="activate"
-                :focus-model="focusModel"
-                :creating-channel="creating"
-                definitions
-                @desktop="(key, value) => edits.set(key, value)"
-              />
-            </div>
-            <label
-              v-for="owner in draftPlan.inactive"
-              :key="owner"
-              class="choice enable-entry"
-            >
-              <input v-model="activate" type="checkbox" :value="owner" />
-              启用 {{ directory.modelProviders[owner].displayName }} 共享入口
-              <small>影响该厂商所有已配置名称</small>
-            </label>
-          </details>
-          <div v-for="key in missing" :key="key" class="detail-actions registration">
-            <b>{{ key }}</b>
-            <small v-if="aliases.includes(key)"
-              >该名称已用作入口别名，请换用实际模型 ID。</small
-            >
-            <template v-else>
-              <select
-                :aria-label="'为 ' + key + ' 选择厂商'"
-                :value="registerMaker.get(key) ?? ''"
-                @change="
-                  registerMaker.set(key, ($event.target as HTMLSelectElement).value)
-                "
+          <template v-if="!pasting">
+            <p v-if="registrations.models.size" class="llm-warning">
+              保存时同时登记<template v-if="registrations.makers.size">
+                {{ registrations.makers.size }} 个厂商、</template
               >
-                <option value="">暂不指定厂商 · 仅配置上游</option>
-                <option
-                  v-for="(info, owner) in directory.modelProviders"
-                  :key="owner"
-                  :value="owner"
+              {{ registrations.models.size }} 个型号。请核对厂商归属，保存后将锁定。
+            </p>
+            <details
+              ref="mappingEditor"
+              class="advanced-mappings"
+              :open="!creating || !!missing.length || !!draftPlan.issue"
+            >
+              <summary v-if="creating">模型映射、自定义型号与客户端请求名</summary>
+              <div class="mapping-editor">
+                <MappingFields
+                  v-model="pairs"
+                  :catalog="Object.keys(directory.actualModels)"
+                  :directory="directory"
+                  :supply="inventory.models"
+                  :desktop-names="desktopNames"
+                  :desktop-edits="edits"
+                  :activating="activate"
+                  :focus-model="focusModel"
+                  :creating-channel="creating"
+                  definitions
+                  @desktop="(key, value) => edits.set(key, value)"
+                />
+              </div>
+              <label
+                v-for="owner in draftPlan.inactive"
+                :key="owner"
+                class="choice enable-entry"
+              >
+                <input v-model="activate" type="checkbox" :value="owner" />
+                启用 {{ directory.modelProviders[owner].displayName }} 共享入口
+                <small>影响该厂商所有已配置名称</small>
+              </label>
+            </details>
+            <div v-for="key in missing" :key="key" class="detail-actions registration">
+              <b>{{ key }}</b>
+              <small v-if="aliases.includes(key)"
+                >该名称已用作入口别名，请换用实际模型 ID。</small
+              >
+              <template v-else>
+                <select
+                  :aria-label="'为 ' + key + ' 选择厂商'"
+                  :value="registerMaker.get(key) ?? ''"
+                  @change="
+                    registerMaker.set(key, ($event.target as HTMLSelectElement).value)
+                  "
                 >
-                  {{ info.displayName
-                  }}{{ info.displayName === owner ? "" : " · " + owner }}
-                </option>
-              </select>
-              <button
-                class="llm-button"
-                :disabled="saving || checkRequired"
-                @click="save('actual-models', key)"
-              >
-                登记实际模型
-              </button>
-            </template>
-          </div>
+                  <option value="">暂不指定厂商 · 仅配置上游</option>
+                  <option
+                    v-for="(info, owner) in directory.modelProviders"
+                    :key="owner"
+                    :value="owner"
+                  >
+                    {{ info.displayName
+                    }}{{ info.displayName === owner ? "" : " · " + owner }}
+                  </option>
+                </select>
+                <button
+                  class="llm-button"
+                  :disabled="saving || checkRequired"
+                  @click="save('actual-models', key)"
+                >
+                  登记实际模型
+                </button>
+              </template>
+            </div>
 
-          <div v-if="draftPlan.changes.length" class="mapping-impact" role="status">
-            <b>客户端名称由同厂商的渠道共用</b>
-            <div v-for="change in draftPlan.changes" :key="change.maker">
-              <strong v-if="!change.enabled">{{ change.maker }} · 保存后仍停用</strong>
-              <p v-for="line in change.delta" :key="line">{{ line }}</p>
-              <small v-if="change.others.length"
-                >其他相关渠道 · {{ change.others.join("、") }}</small
+            <div v-if="draftPlan.changes.length" class="mapping-impact" role="status">
+              <b>客户端名称由同厂商的渠道共用</b>
+              <div v-for="change in draftPlan.changes" :key="change.maker">
+                <strong v-if="!change.enabled"
+                  >{{ change.maker }} · 保存后仍停用</strong
+                >
+                <p v-for="line in change.delta" :key="line">{{ line }}</p>
+                <small v-if="change.others.length"
+                  >其他相关渠道 · {{ change.others.join("、") }}</small
+                >
+              </div>
+              <small v-if="!personal"
+                >当前为平台登录模式。启用个人 API Key 模式后才能使用兼容入口。</small
               >
             </div>
-            <small v-if="!personal"
-              >当前为平台登录模式。启用个人 API Key 模式后才能使用兼容入口。</small
-            >
-          </div>
-          <p v-if="confirmedSteps.length" role="status">
-            {{ confirmedSteps.join(" · ") }}
-          </p>
+            <p v-if="confirmedSteps.length" role="status">
+              {{ confirmedSteps.join(" · ") }}
+            </p>
+          </template>
         </template>
         <p v-if="!channels && confirmedSteps.length" role="status">
           {{ confirmedSteps.join(" · ") }}，已完成项会保留。
         </p>
-        <p
-          v-if="
-            error ||
-            (problem &&
-              ((!channels && !!id) ||
-                (id && name && pairs.some(([key]) => key) && !missing.length)))
-          "
-          :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
-          :role="error || draftPlan.issue ? 'alert' : 'status'"
-        >
-          {{ error || problem }}
-        </p>
-        <div class="detail-actions form-actions">
-          <span v-if="channels && creating" class="draft-total" role="status"
-            >已选 {{ pairs.filter(([model]) => model).length }} 个模型</span
-          >
-          <button class="llm-button" :disabled="saving" @click="close">取消</button>
-          <button
-            v-if="checkRequired"
-            class="solid-action"
-            :disabled="saving"
-            @click="recheck"
-          >
-            重新核对已保存内容
-          </button>
-          <button
-            v-else
-            class="solid-action"
-            :disabled="
-              !!problem ||
-              saving ||
-              (channels && !writeChannel && !draftPlan.changes.length)
+        <template v-if="!pasting">
+          <p
+            v-if="
+              error ||
+              (problem &&
+                ((!channels && !!id) ||
+                  (id && name && pairs.some(([key]) => key) && !missing.length)))
             "
-            @click="save()"
+            :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
+            :role="error || draftPlan.issue ? 'alert' : 'status'"
           >
-            {{
-              saving
-                ? "保存中…"
-                : channels
-                  ? channelAction
-                  : makers
-                    ? "保存厂商"
-                    : "保存模型"
-            }}
-          </button>
-        </div>
+            {{ error || problem }}
+          </p>
+          <div class="detail-actions form-actions">
+            <span v-if="channels && creating" class="draft-total" role="status"
+              >已选 {{ pairs.filter(([model]) => model).length }} 个模型
+              <template
+                v-if="problem && (!name || !endpoint || !pairs.some(([m]) => m))"
+              >
+                ·
+                {{
+                  !name
+                    ? "请填写渠道名称"
+                    : mode === "fixed" && !endpoint
+                      ? "请填写有效地址"
+                      : !pairs.some(([m]) => m)
+                        ? "请选择型号"
+                        : ""
+                }}</template
+              ></span
+            >
+            <button class="llm-button" :disabled="saving" @click="close">取消</button>
+            <button
+              v-if="checkRequired"
+              class="solid-action"
+              :disabled="saving"
+              @click="recheck"
+            >
+              重新核对已保存内容
+            </button>
+            <button
+              v-else
+              class="solid-action"
+              :disabled="
+                !!problem ||
+                saving ||
+                (channels && !writeChannel && !draftPlan.changes.length)
+              "
+              @click="save()"
+            >
+              {{
+                saving
+                  ? "保存中…"
+                  : channels
+                    ? channelAction
+                    : makers
+                      ? "保存厂商"
+                      : "保存模型"
+              }}
+            </button>
+          </div>
+        </template>
       </div>
       <div v-else-if="selected" class="llm editor definition-form">
         <div>
@@ -1108,6 +1117,23 @@ async function save(extra?: "actual-models", extraId?: string) {
           ></template
         >
         <template v-else-if="channels">
+          <button
+            v-if="current.addressMode === 'fixed'"
+            type="button"
+            class="solid-action"
+            @click="
+              emit('account', {
+                definition: selected,
+                models:
+                  createdChannel === selected
+                    ? Object.keys(current.modelMapping)
+                    : undefined
+              })
+            "
+          >
+            为此渠道添加账号
+          </button>
+          <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
           <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
           <span
             >{{ current.endpoint || "由 Host 选择并确认本地目标" }} ·
@@ -1171,8 +1197,8 @@ async function save(extra?: "actual-models", extraId?: string) {
             </div>
           </div>
           <small
-            >兼容入口按路径区分同名请求。个人 Key 决定渠道，渠道决定上游请求名。原生
-            原生 API 别名独立配置。</small
+            >兼容入口按路径区分同名请求。当前分组决定个人 Key
+            的渠道，渠道决定上游请求名。 原生 API 别名独立配置。</small
           >
           <router-link :to="resourceLink('instances')"
             >前往执行资源管理账号与生效配置 →</router-link
@@ -1250,25 +1276,6 @@ async function save(extra?: "actual-models", extraId?: string) {
   </section>
 </template>
 <style scoped>
-.library-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.library-tabs button {
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  padding: 9px 14px;
-  cursor: pointer;
-  font: inherit;
-  color: var(--rv-text-secondary);
-}
-.library-tabs [aria-pressed="true"] {
-  color: var(--rv-primary);
-  background: color-mix(in srgb, var(--rv-primary) 10%, transparent);
-  font-weight: 600;
-}
 .new-maker {
   display: grid;
   gap: 12px;
@@ -1368,10 +1375,16 @@ async function save(extra?: "actual-models", extraId?: string) {
   justify-self: start;
 }
 .def-extra {
-  display: grid;
-  gap: 12px;
-  padding: 18px;
-  justify-items: start;
+  padding: 14px 18px;
+}
+.def-extra summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--rv-text-secondary);
+}
+.def-extra button {
+  display: block;
+  margin-top: 10px;
 }
 .definition-form a {
   color: var(--rv-primary);

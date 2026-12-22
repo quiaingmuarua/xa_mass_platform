@@ -4,6 +4,7 @@ import type { Directory } from "../supply/definitions";
 import type { Model } from "../shared/observations";
 import type { Preset, SuggestedPair } from "../supply/references";
 import { validModel } from "../supply/summary";
+import ServiceModels from "../supply/ServiceModels.vue";
 import { localIndex, providerFor, useReference } from "./catalog";
 const props = defineProps<{
   preset: Preset;
@@ -12,7 +13,7 @@ const props = defineProps<{
   editing?: boolean;
 }>();
 const rows = defineModel<SuggestedPair[]>({ required: true });
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; manual: [] }>();
 const { snapshot, failed } = useReference();
 const mode = ref<"featured" | "all" | "selected">(
   props.editing ? "selected" : "featured"
@@ -209,9 +210,11 @@ function toggle(items: typeof options.value, remove: boolean) {
             mode = 'selected';
           "
         >
-          已选择 {{ rows.filter((r) => r.actual || r.upstream).length }}
+          已选择 {{ rows.filter((r) => r.actual || r.upstream).length
+          }}{{ editing ? "" : " · 模型库" }}
         </button>
         <input
+          v-if="mode !== 'selected' || editing"
           v-model="query"
           type="search"
           aria-label="搜索渠道候选"
@@ -219,7 +222,16 @@ function toggle(items: typeof options.value, remove: boolean) {
           @keydown.enter.prevent
         />
       </div>
-      <div class="options">
+      <ServiceModels
+        v-if="mode === 'selected' && !editing"
+        v-model="rows"
+        :preset="preset"
+        :directory="directory"
+        :catalog="catalog"
+        @changed="emit('changed')"
+        @manual="emit('manual')"
+      />
+      <div v-else class="options">
         <section v-for="[maker, items] in groups" :key="maker">
           <header>
             <b>{{ maker }}</b>
