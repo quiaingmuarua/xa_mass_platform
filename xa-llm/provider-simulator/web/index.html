@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Provider Simulator · XA LLM</title>
+        <link rel="icon" href="data:," />
+        <link rel="stylesheet" href="/style.css" />
+        <script src="/app.js" defer></script>
+    </head>
+    <body>
+        <header>
+            <div class="wrap top">
+                <div class="brand">
+                    <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                        <rect width="36" height="36" rx="10" fill="#4f54d6" />
+                        <path
+                            d="M6 19h5l4-10 6 18 4-10h5"
+                            fill="none"
+                            stroke="white"
+                            stroke-width="2.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        /></svg
+                    >XA LLM<span>/</span>Provider Simulator
+                </div>
+                <span id="health" class="badge">连接中</span>
+                <div class="tools">
+                    <button id="address" title="复制 API Base URL"></button>
+                    <button id="guide">接入示例</button>
+                    <button
+                        id="theme"
+                        aria-label="切换主题"
+                        title="切换明暗主题"
+                    ></button>
+                </div>
+            </div>
+        </header>
+        <main class="wrap">
+            <div class="headline">
+                <div>
+                    <h1>供给实验台</h1>
+                    <p>仅本机 · 账号、额度和 Token 均为模拟数据</p>
+                </div>
+                <button id="reset">重置实验</button>
+            </div>
+            <div class="panel metrics" id="metrics"></div>
+            <div class="panel time">
+                <div><small>现实时间 · UTC</small><b id="real">—</b></div>
+                <div>
+                    <small>模拟业务时间 <strong id="offset"></strong></small
+                    ><b id="virtual">—</b>
+                </div>
+                <div class="advance">
+                    <span>全部账号</span>
+                    <button data-hours="5">+5 小时</button>
+                    <button data-hours="24">+1 天</button>
+                    <button data-hours="168">+7 天</button>
+                    <button id="custom">自定义</button>
+                </div>
+            </div>
+            <div class="grid">
+                <section class="panel roster">
+                    <div class="section-heading">
+                        <h2>模拟账号 <span id="count"></span></h2>
+                        <small>选择账号以调整供给</small>
+                    </div>
+                    <div class="account labels">
+                        <span>账号</span><span>5 小时 / 当日</span><span>每周</span
+                        ><span>余额</span><span>在途</span><span>状态</span>
+                    </div>
+                    <div id="accounts"></div>
+                </section>
+                <section class="panel inspector">
+                    <div class="section-heading">
+                        <h2 id="account"></h2>
+                        <button id="defaults">恢复默认设置</button>
+                    </div>
+                    <div class="key">
+                        <code id="key"></code><button id="copy">复制 Key</button>
+                    </div>
+                    <div id="models"></div>
+                    <div class="tabs">
+                        <button data-tab="quota" class="chosen">额度</button>
+                        <button data-tab="behavior">响应与故障</button>
+                        <button data-tab="try">调用测试</button>
+                    </div>
+                    <div id="quota"></div>
+                    <form id="behavior" hidden>
+                        <div class="inputs">
+                            <label
+                                >首段延迟 (ms)<input
+                                    type="number"
+                                    min="0"
+                                    max="120000"
+                                    name="firstMs"
+                                    placeholder="模型默认"
+                            /></label>
+                            <label
+                                >增量间隔 (ms)<input
+                                    type="number"
+                                    min="0"
+                                    max="120000"
+                                    name="intervalMs"
+                                    placeholder="模型默认"
+                            /></label>
+                            <label
+                                >增量数<input
+                                    type="number"
+                                    min="1"
+                                    max="256"
+                                    name="chunks"
+                                    placeholder="模型默认"
+                            /></label>
+                        </div>
+                        <label
+                            >故障注入<select name="fault">
+                                <option value="normal">正常</option>
+                                <option value="unauthorized">401 · 凭据无效</option>
+                                <option value="rate_limit">429 · 临时限流</option>
+                                <option value="before_error">503 · 扣减前</option>
+                                <option value="after_error">503 · 扣减后</option>
+                                <option value="disconnect">扣减后首段前断开</option>
+                                <option value="timeout">首段前等待至执行截止</option>
+                                <option value="stream_error">SSE 中途错误</option>
+                                <option value="stream_drop">SSE 中途断开</option>
+                            </select></label
+                        >
+                        <div class="options">
+                            <label
+                                ><input
+                                    type="radio"
+                                    name="frequency"
+                                    value="once"
+                                />仅下一次</label
+                            >
+                            <label
+                                ><input
+                                    type="radio"
+                                    name="frequency"
+                                    value="always"
+                                />持续生效</label
+                            >
+                            <label
+                                ><input
+                                    type="checkbox"
+                                    name="tool"
+                                />模拟工具回合</label
+                            >
+                        </div>
+                        <p>
+                            留空沿用模型默认值。工具回合需要声明
+                            fake_lookup。设置仅影响后续请求。
+                        </p>
+                        <button class="primary">应用设置</button>
+                    </form>
+                    <form id="try" hidden>
+                        <label>测试模型<select id="choose"></select></label>
+                        <p id="cost"></p>
+                        <div class="options">
+                            <label
+                                ><input
+                                    type="checkbox"
+                                    id="stream"
+                                    checked
+                                />流式响应</label
+                            >
+                            <button class="primary" id="send">发送模拟请求</button>
+                            <button type="button" id="cancel" hidden>停止接收</button>
+                        </div>
+                        <output id="reply"
+                            >使用固定测试消息，按模型扣减模拟额度。</output
+                        >
+                    </form>
+                    <small id="change" class="meta"></small>
+                </section>
+            </div>
+            <section class="panel history">
+                <div class="section-heading">
+                    <h2>最近请求 <span id="retained"></span></h2>
+                    <div class="filters">
+                        <select id="byAccount" aria-label="按账号筛选">
+                            <option value="">全部账号</option>
+                        </select>
+                        <select id="byResult" aria-label="按结果筛选">
+                            <option value="">全部结果</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>结束时间 · UTC</th>
+                                <th>账号</th>
+                                <th>模型</th>
+                                <th>方式</th>
+                                <th>输入 / 输出</th>
+                                <th>首段</th>
+                                <th>耗时</th>
+                                <th>扣减</th>
+                                <th>结果</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recent"></tbody>
+                    </table>
+                </div>
+                <div class="bar">
+                    <span>保留最近 500 条 · 点击行查看详情</span>
+                    <button id="prev">上一页</button><span id="page"></span
+                    ><button id="next">下一页</button>
+                </div>
+            </section>
+        </main>
+        <dialog id="modal">
+            <div class="section-heading">
+                <h2 id="title"></h2>
+                <button id="close">关闭</button>
+            </div>
+            <div id="content"></div>
+        </dialog>
+        <div id="toast" role="status" hidden></div>
+    </body>
+</html>

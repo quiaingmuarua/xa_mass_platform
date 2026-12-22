@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/provider-simulator/simulator/accounts.py",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise the independent provider, its clocks and the real two-Host supply path."
+    },
+    {
+      "path": "xa-llm/acceptance/export_simulator_quota.py",
+      "lanes": ["chat_provider"],
+      "reason": "Keep the simulator observation and local supply snapshot contracts aligned."
+    },
+    {
       "path": "xa-llm/acceptance/repair_task.py",
       "lanes": ["chat_provider"],
       "reason": "The independent two-Host repair needs the Runtime and SDK without a Preview."

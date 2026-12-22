@@ -617,6 +617,16 @@ same Worker across reconnects and credential changes. Clearing it leaves
 manual pause, instance configuration and other qualification rules intact.
 See [configuration and limits](deployment/README.md#instance-scheduling-cooldown).
 
+### Local provider experiments
+
+Start the [Provider Simulator](provider-simulator/README.md) with
+`python xa-llm/provider-simulator/run.py`. Open its loopback console to
+send synthetic Messages, adjust independent account limits or compare
+two identical HTTP errors with different upstream debits. Use the
+[quota exporter](provider-simulator/README.md#local-xa-llm-supply) to
+exercise existing supply protection without contacting a supplier.
+The simulator clock changes account windows only.
+
 ### Quota-driven supply
 
 The optional [supply policy](deployment/README.md#quota-driven-supply)
