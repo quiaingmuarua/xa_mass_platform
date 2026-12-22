@@ -105,6 +105,21 @@ final class MessagesProvider {
     List<String> models() { return models; }
     String authenticationMode() { return key == null ? "none" : channel.authentication; }
 
+    // Only internal quota readers can compare installed credentials or address these two fixed routes.
+    boolean sharesGateway(MessagesProvider other) {
+        // Both readers have already passed exact HTTPS origin and path admission.
+        return channel.endpoint.getHost().equalsIgnoreCase(other.channel.endpoint.getHost()) && key.equals(other.key);
+    }
+
+    Request magpieDirectory(boolean accounts) {
+        if (key == null || !"bearer".equals(channel.authentication)
+                || !"/v1/messages".equals(channel.endpoint.getRawPath())) throw new IllegalStateException();
+        String path = accounts ? "/v1/magpie/accounts?models=1" : "/v1/magpie/quotas?kept=1&holds=0";
+        return new Request.Builder().url(channel.endpoint.resolve(path).toString())
+                .tag(java.util.concurrent.atomic.AtomicBoolean.class, new java.util.concurrent.atomic.AtomicBoolean())
+                .header("Authorization", "Bearer " + key).header("Accept", "application/json").get().build();
+    }
+
     Request quotaRequest() {
         String preset = QuotaSettings.preset(channel);
         if (preset == null || key == null) throw new IllegalStateException("Unsupported quota target");

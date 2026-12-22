@@ -5,6 +5,7 @@ import static com.xa.mass.worker.javase.ProviderConfig.*;
 import com.google.gson.Gson;
 import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerHost;
 import com.xa.mass.shortsse.ChatResources;
+import com.xa.mass.shortsse.InstanceCooldownController;
 import java.io.IOException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -125,13 +126,18 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         int total = 0;
         for (var e : specs.entrySet()) {
             var p = e.getValue();
-            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled", "quota");
+            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled", "quota", "quotaBinding");
             if (!p.containsKey("apiProvider") || !(p.get("enabled") instanceof Boolean)) throw invalid("instance");
             var prior = saved == null ? null : saved.providers.get(e.getKey());
             var config = prior != null && saved.specs.get(e.getKey()).equals(p)
                     && prior.upstream().channel == channels.get(p.get("apiProvider"))
                     ? prior : configured(host, e.getKey(), p, channels, total, text(p.get("apiKey")));
             if (total + config.count() > MAX_REPLICAS) throw invalid("maxParallel");
+            if (config.quota().magpie() && MagpieAllowance.provider(config.upstream()) == null)
+                throw invalid("quota.modelMapping");
+            if (config.quota().magpie() && config.quota().mode().equals("protect")) {
+                if (!text(p.get("quotaBinding")).matches("[0-9a-f]{64}")) throw invalid("quotaBinding");
+            } else if (p.containsKey("quotaBinding")) throw invalid("quotaBinding");
             quotas.validate(host, e.getKey(), config.quota());
             total += config.count();
             providers.put(e.getKey(), config);
@@ -162,7 +168,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private void publishQuotas() {
         if (available && routes != null) {
             var current = saved;
-            quotas.install(host, current.providers, id -> current.enabled(id) && observe(id).accepting() > 0);
+            quotas.install(host, current.providers, id -> current.enabled(id) && observe(id).accepting() > 0,
+                    id -> (String) current.specs.get(id).get("quotaBinding"));
         } else quotas.install(host, Map.of(), id -> false);
     }
 
@@ -220,8 +227,13 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
                     true, enabled, running.accepting(), running.active(), state, verifying.contains(id), p.quota()));
         });
+        var presets = new TreeMap<>(QuotaSettings.TARGETS);
+        for (var channel : current.channels.values()) {
+            if (quotas.magpieAllowed(channel)) presets.put("https://" + channel.endpoint.getHost().toLowerCase(java.util.Locale.ROOT)
+                    + "/v1/messages", "magpie");
+        }
         return new View(host, current.revision, true, current.capturedAt, channels(current.channels), instances,
-                quotas.allowed(), QuotaSettings.TARGETS, quotas.thresholds());
+                quotas.officialEnabled(), presets, quotas.thresholds());
     }
 
     public Optional<SupplySummary> effective() {
@@ -364,6 +376,17 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 });
             }
         }
+        if (op == Operation.ADOPT) specs.replaceAll((provider, spec) -> {
+            if (!id.equals(spec.get("apiProvider")) || !saved.providers.get(provider).quota().magpie()) return spec;
+            var copy = new LinkedHashMap<>(spec);
+            copy.remove("quotaBinding");
+            copy.put("quota", Map.of("mode", "observe", "source", "magpie"));
+            if (models(spec.get("models")).stream().anyMatch(model -> {
+                String mapped = target.modelMapping.get(model);
+                return mapped == null || !mapped.split("/", 2)[0].equals(MagpieAllowance.provider(saved.providers.get(provider).upstream()));
+            })) copy.remove("quota");
+            return Map.copyOf(copy);
+        });
         var channels = new LinkedHashMap<>(saved.channels);
         channels.put(id, target);
         save(snapshot(saved.revision + 1, channels, specs), null);
@@ -377,12 +400,31 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     fields(input, "revision", "id", "models", "usageType", "apiProvider", "apiKey", "maxParallel", "quota");
                     p.put("enabled", false);
                 } else {
-                    fields(input, "revision", "models", "usageType", "apiKey", "maxParallel", "quota");
+                    fields(input, "revision", "models", "usageType", "apiKey", "maxParallel", "quota", "confirmation");
                     p.putAll(prior);
                 }
                 p.putAll(input);
                 p.remove("revision");
                 p.remove("id");
+                p.remove("confirmation");
+                if (input.containsKey("quota")) {
+                    p.remove("quotaBinding");
+                    var channel = saved.channels.get(text(p.get("apiProvider")));
+                    if (channel == null) throw invalid("apiProvider");
+                    var settings = QuotaSettings.read(p, channel);
+                    if (settings.magpie() && settings.mode().equals("protect")) {
+                        if (!input.keySet().equals(Set.of("revision", "quota", "confirmation")))
+                            throw invalid("quota.confirmation");
+                        var reader = quotas.readers().get(new InstanceCooldownController.Instance(host, id, true));
+                        if (reader == null || !reader.settings().magpie()) throw new Failure(409, "magpie_confirmation");
+                        p.put("quotaBinding", reader.confirm(settings.accountWindows(), input.get("confirmation")));
+                    } else if (input.containsKey("confirmation")) throw invalid("confirmation");
+                } else if (input.containsKey("confirmation")) throw invalid("confirmation");
+                else if (prior != null && saved.providers.get(id).quota().magpie()
+                        && (input.containsKey("apiKey") || !models(p.get("models")).equals(models(prior.get("models"))))) {
+                    p.remove("quotaBinding");
+                    p.put("quota", Map.of("mode", "observe", "source", "magpie"));
+                }
                 if ("".equals(p.get("usageType"))) p.remove("usageType");
                 if (p.containsValue(null)) throw invalid("instance");
             }
@@ -400,9 +442,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         var specs = new LinkedHashMap<>(saved.specs);
         specs.put(id, Map.copyOf(p));
         var next = snapshot(saved.revision + 1, saved.channels, specs);
-        if (input.containsKey("quota") && !quotas.allowed()
-                && !next.providers.get(id).quota().mode().equals("off")) throw new Failure(409, "official_disabled");
-        if (op == Operation.CONFIGURE && input.keySet().equals(Set.of("revision", "quota"))) {
+        var config = next.providers.get(id);
+        if (input.containsKey("quota") && !quotas.enabled(config) && !config.quota().mode().equals("off"))
+            throw new Failure(409, config.quota().magpie() ? "magpie_disabled" : "official_disabled");
+        if (op == Operation.CONFIGURE && input.containsKey("quota")
+                && Set.of("revision", "quota", "confirmation").containsAll(input.keySet())) {
             save(next, null);
             return;
         }

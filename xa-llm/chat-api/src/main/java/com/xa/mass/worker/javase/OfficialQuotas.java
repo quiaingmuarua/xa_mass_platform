@@ -3,6 +3,7 @@ package com.xa.mass.worker.javase;
 import com.xa.mass.shortsse.InstanceCooldownController.Instance;
 import com.xa.mass.shortsse.ProviderQuotaSource;
 import com.xa.mass.shortsse.SupplyPolicy;
+import com.xa.mass.shortsse.ProviderQuotaSource.Unavailable;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.math.BigDecimal;
@@ -25,7 +26,7 @@ public final class OfficialQuotas implements AutoCloseable {
     private volatile Runnable changed = () -> {};
 
     public OfficialQuotas(SupplyPolicy policy) {
-        this(policy, Clock.systemUTC(), policy != null && policy.enabled() && policy.officialEnabled()
+        this(policy, Clock.systemUTC(), policy != null && policy.enabled() && policy.httpEnabled()
                 ? ManagedOrigin.client() : null);
     }
 
@@ -38,6 +39,14 @@ public final class OfficialQuotas implements AutoCloseable {
     public List<SupplyPolicy.Threshold> thresholds() { return policy == null ? List.of() : policy.thresholds(); }
 
     public boolean allowed() { return client != null; }
+    boolean officialEnabled() { return allowed() && policy.officialEnabled(); }
+    boolean magpieAllowed(ApiProviderConfig channel) {
+        return allowed() && "bearer".equals(channel.authentication) && channel.endpoint.getRawPath().equals("/v1/messages")
+                && policy.magpieOrigins().contains("https://" + channel.endpoint.getHost().toLowerCase(Locale.ROOT));
+    }
+    boolean enabled(ProviderConfig config) {
+        return config.quota().magpie() ? magpieAllowed(config.upstream().channel) : officialEnabled();
+    }
     public Map<Instance, Reader> readers() { return readers; }
     public void onChange(Runnable signal) { changed = signal; }
 
@@ -55,12 +64,17 @@ public final class OfficialQuotas implements AutoCloseable {
 
     // Called after durable save, never under an HTTP call. Reuse unchanged readers across unrelated edits.
     void install(String host, Map<String, ProviderConfig> providers, java.util.function.Predicate<String> enabled) {
+        install(host, providers, enabled, ignored -> null);
+    }
+
+    void install(String host, Map<String, ProviderConfig> providers, java.util.function.Predicate<String> enabled,
+                 java.util.function.Function<String, String> binding) {
         var next = new LinkedHashMap<Instance, Reader>();
         providers.forEach((id, config) -> {
             var key = new Instance(host, id, true);
-            if (!config.quota().mode().equals("off") && enabled.test(id)) {
+            if (!config.quota().mode().equals("off") && enabled(config) && enabled.test(id)) {
                 var prior = readers.get(key);
-                next.put(key, prior != null && prior.config == config ? prior : new Reader(config));
+                next.put(key, prior != null && prior.config == config ? prior : new Reader(config, binding.apply(id)));
             }
         });
         readers.forEach((id, reader) -> { if (next.get(id) != reader) reader.retire(); });
@@ -82,8 +96,87 @@ public final class OfficialQuotas implements AutoCloseable {
         private final ProviderConfig config;
         private volatile boolean current = true;
         private Call call;
-        Reader(ProviderConfig config) { this.config = config; }
-        public String preset() { return QuotaSettings.preset(config.upstream().channel); }
+        private final String binding;
+        private volatile MagpieAllowance.Sample sample;
+        private Instant newest;
+        private boolean changedAccount;
+        Reader(ProviderConfig config, String binding) { this.config = config; this.binding = binding; }
+        public String preset() { return settings().magpie() ? "magpie" : QuotaSettings.preset(config.upstream().channel); }
+        public boolean together(Reader other) {
+            return settings().magpie() && other.settings().magpie() && config.upstream().sharesGateway(other.config.upstream());
+        }
+        public MagpieAllowance.Details details() {
+            var latest = sample;
+            return latest == null ? null : latest.details();
+        }
+
+        synchronized String confirm(List<String> selected, Object confirmation) {
+            var latest = sample;
+            var now = clock.instant();
+            if (!current || latest == null || !latest.details().confirmation().equals(confirmation)
+                    || latest.details().readAt() == null || latest.details().readAt().isAfter(now)
+                    || !latest.details().readAt().isAfter(now.minus(policy.checkInterval().multipliedBy(2)))
+                    || !latest.details().candidates().stream().filter(w -> w.resetAt().isAfter(now))
+                    .map(Window::id).toList().containsAll(selected))
+                throw new ManagedBuiltInChatHost.Failure(409, "magpie_confirmation");
+            return latest.binding();
+        }
+
+        // The scheduler confines one batch to a single HTTP job. No raw directories survive that job.
+        public final class Batch {
+            private MagpieAllowance.Directory directory;
+            private String failure;
+            private final Set<Reader> members;
+            public Batch(List<Reader> group) {
+                members = Set.copyOf(group);
+                if (members.stream().anyMatch(r -> !together(r))) throw new IllegalArgumentException("Different Gateway");
+            }
+            private JsonNode fetch(boolean accounts) throws Unavailable {
+                // A key may be replaced while the first GET is in flight. Only this round's peers can keep it live.
+                if (members.stream().noneMatch(Reader::current)) throw new Unavailable("disabled");
+                var request = config.upstream().magpieDirectory(accounts);
+                return Decoder.JSON.readTree(get(client.newCall(request), 4 * 1024 * 1024));
+            }
+            private void load() throws Unavailable {
+                if (directory != null) return;
+                if (failure != null) throw new Unavailable(failure);
+                try {
+                    directory = new MagpieAllowance.Directory(fetch(true), fetch(false));
+                } catch (Unavailable e) {
+                    failure = e.getMessage();
+                    throw e;
+                } catch (RuntimeException e) {
+                    failure = "invalid_response";
+                    throw new Unavailable(failure);
+                }
+            }
+        }
+
+        public Quota read(Batch batch) throws IOException {
+            if (!settings().magpie()) return read();
+            try {
+                if (!current || !batch.members.contains(this)) throw new Unavailable("disabled");
+                batch.load();
+                synchronized (this) {
+                    if (!current) throw new Unavailable("disabled");
+                    var next = batch.directory.match(config, changedAccount ? "" : binding, clock.instant(), sample);
+                    if ("account_changed".equals(next.issue())) changedAccount = true;
+                    var at = next.details().readAt();
+                    if (at != null && (at.isAfter(clock.instant()) || newest != null && at.isBefore(newest)))
+                        throw new Unavailable("stale");
+                    if (at != null) newest = at;
+                    sample = next;
+                }
+            } catch (Unavailable failure) {
+                sample = null;
+                throw failure;
+            } catch (RuntimeException malformed) {
+                sample = null;
+                throw new Unavailable("invalid_response");
+            }
+            if (sample.issue() != null) throw new Unavailable(sample.issue());
+            return sample.quota();
+        }
         public QuotaSettings settings() { return config.quota(); }
         public boolean current() { return current; }
 
@@ -93,30 +186,14 @@ public final class OfficialQuotas implements AutoCloseable {
         }
 
         @Override public Quota read() throws IOException {
+            if (settings().magpie()) return read(new Batch(List.of(this)));
             Call request;
             synchronized (this) {
                 if (!current || !allowed() || call != null) throw new Unavailable("disabled");
                 request = call = client.newCall(config.upstream().quotaRequest());
             }
-            try (var response = request.execute()) {
-                if (response.code() != 200) throw new Unavailable(switch (response.code()) {
-                    case 401 -> "authentication";
-                    case 403 -> "access";
-                    case 429 -> "rate_limit";
-                    default -> "upstream";
-                });
-                var body = response.body();
-                if (body == null || body.contentType() == null || !body.contentType().subtype().endsWith("json"))
-                    throw new Unavailable("invalid_response");
-                var bytes = body.byteStream().readNBytes(65537);
-                if (bytes.length > 65536) throw new Unavailable("oversize");
-                return parse(preset(), settings(), bytes, clock.instant());
-            } catch (Unavailable e) {
-                throw e;
-            } catch (InterruptedIOException e) {
-                throw new Unavailable("timeout");
-            } catch (IOException e) {
-                throw new Unavailable("network");
+            try {
+                return parse(preset(), settings(), get(request, 65536), clock.instant());
             } catch (RuntimeException malformed) {
                 throw new Unavailable("invalid_response");
             } finally {
@@ -125,9 +202,34 @@ public final class OfficialQuotas implements AutoCloseable {
         }
     }
 
+    private static byte[] get(Call request, int limit) throws ProviderQuotaSource.Unavailable {
+        try (var response = request.execute()) {
+            if (response.code() != 200) throw new Unavailable(switch (response.code()) {
+                case 401 -> "authentication";
+                case 403 -> "access";
+                case 429 -> "rate_limit";
+                default -> "upstream";
+            });
+            var body = response.body();
+            if (body == null || body.contentType() == null || !body.contentType().subtype().endsWith("json"))
+                throw new Unavailable("invalid_response");
+            var bytes = body.byteStream().readNBytes(limit + 1);
+            if (bytes.length > limit) throw new Unavailable("oversize");
+            return bytes;
+        } catch (Unavailable e) {
+            throw e;
+        } catch (InterruptedIOException e) {
+            throw new Unavailable("timeout");
+        } catch (IOException e) {
+            throw new Unavailable("network");
+        } catch (RuntimeException malformed) {
+            throw new Unavailable("invalid_response");
+        }
+    }
+
     private static final class Decoder {
         static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     }
 
     static ProviderQuotaSource.Quota parse(String preset, QuotaSettings settings, byte[] bytes, Instant now)

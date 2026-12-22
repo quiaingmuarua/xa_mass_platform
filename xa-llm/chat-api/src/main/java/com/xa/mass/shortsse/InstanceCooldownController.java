@@ -52,7 +52,9 @@ public final class InstanceCooldownController {
     public record Protection(String status, Long checkedAt, ProviderQuotaSource.Quota quota, String reason,
                              Integer capacityPercent, Integer targetCapacity, int unconfirmed,
                              String source, String mode, List<SupplyPolicy.Threshold> thresholds,
-                             String queryStatus, String currency, java.math.BigDecimal referenceBalance) {}
+                             String queryStatus, String currency, java.math.BigDecimal referenceBalance,
+                             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                             com.xa.mass.worker.javase.MagpieAllowance.Details magpie) {}
     @Schema(name = "LlmCooldownReceipt")
     public record Receipt(int matched, int applied, int unchanged, int failed, int unconfirmed, boolean complete) {}
 

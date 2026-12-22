@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /** XA LLM supply protection. Percentages limit eligible replicas, never reserve requests. */
 public record SupplyPolicy(boolean enabled, boolean officialEnabled, @DefaultValue("60s") Duration checkInterval,
-                           List<Threshold> thresholds, List<Binding> instances) {
+                           List<Threshold> thresholds, List<Binding> instances, List<String> magpieOrigins) {
+    public boolean httpEnabled() { return officialEnabled || !magpieOrigins.isEmpty(); }
     @io.swagger.v3.oas.annotations.media.Schema(name = "LlmQuotaThreshold")
     public record Threshold(int remainingPercent, int capacityPercent) {}
     public record Binding(String hostKey, String providerId, boolean builtIn, String providerUserId, Path quotaFile) {
@@ -42,9 +43,11 @@ public record SupplyPolicy(boolean enabled, boolean officialEnabled, @DefaultVal
             capacity = t.capacityPercent;
         }
         instances = instances == null ? List.of() : List.copyOf(instances);
-        if (officialEnabled && checkInterval.compareTo(Duration.ofMinutes(1)) < 0)
-            throw new IllegalArgumentException("Official quota checks require check-interval >= 60s");
-        if (enabled && !officialEnabled && instances.isEmpty() ||
+        magpieOrigins = magpieOrigins == null ? List.of() : magpieOrigins.stream()
+                .map(com.xa.mass.worker.javase.MagpieCatalog::origin).distinct().toList();
+        if ((officialEnabled || !magpieOrigins.isEmpty()) && checkInterval.compareTo(Duration.ofMinutes(1)) < 0)
+            throw new IllegalArgumentException("HTTP quota checks require check-interval >= 60s");
+        if (enabled && !officialEnabled && magpieOrigins.isEmpty() && instances.isEmpty() ||
                 instances.stream().map(Binding::identity).distinct().count() != instances.size() ||
                 instances.stream().map(Binding::quotaFile).distinct().count() != instances.size())
             throw new IllegalArgumentException("Supply policy requires distinct instances and quota files");

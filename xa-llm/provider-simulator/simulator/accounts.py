@@ -163,6 +163,7 @@ class Simulation:
     def _reset(self):
         self.start, self.epoch, self.hours = self.clock(), self.utc(), 0
         self.accounts = presets()
+        self.usage_reads = 0
         self.stats = Counter()
         self.per_model = {m: Counter() for m in MODELS}
         self.recent = deque(maxlen=MAX_RECENT)
@@ -173,6 +174,7 @@ class Simulation:
 
     def usage(self, name):
         with self.lock:
+            self.usage_reads += 1
             return self.accounts[name].usage(*self._now())
 
     def state(self):
@@ -200,6 +202,7 @@ class Simulation:
                 accounts=accounts,
                 stats=dict(self.stats),
                 models={m: dict(vars(defaults), stats=dict(self.per_model[m])) for m, defaults in MODELS.items()},
+                usageReads=self.usage_reads,
                 recent=list(self.recent),
                 capacity=MAX_ACTIVE,
                 retention=MAX_RECENT,

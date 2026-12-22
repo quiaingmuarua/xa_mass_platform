@@ -354,7 +354,7 @@ contains the fixed Messages endpoint, grouped provider and model IDs,
 display names and the excluded row count. The request has a ten-second
 client timeout and a 4 MiB or 10,000 row directory limit. One discovery
 can run at a time on this Host, independently of the configuration writer.
-It never fetches account lists or quotas. Authentication, access, size and
+Discovery never fetches account lists or quotas. Enable [instance observation](#magpie-subscription-observations) separately. Authentication, access, size and
 format errors do not expose supplier bodies. The key stays transient until
 the reviewed per-instance save. No background synchronization occurs.
 
@@ -385,9 +385,11 @@ can make them effective again.
 
 Optional in the standard Runtime. Keep [TARGET cooldown](#instance-scheduling-cooldown)
 enabled. Merge the following into the existing LLM configuration. Enabling
-the policy requires that Pool property and either local bindings or
-explicit permission to read official quotas.
-Disabled by default, with no quota reader activity or polling thread.
+the policy requires that Pool property and at least one source. Configure
+a local file binding, an approved [Magpie origin](#magpie-subscription-observations)
+or [official reads](#official-quota-reads-for-built-in-supply). Each instance
+uses a single source. The policy defaults to off and starts no polling thread
+while disabled.
 
 ```yaml
 xa:
@@ -490,6 +492,87 @@ For the independent Host choose `built-in: false` and include its actual
 must share loopback. The publisher needs write access to the snapshot on
 the Runtime machine. Use the short interval only for local file experiments.
 Official polling limits and managed HTTPS admission are unchanged.
+
+### Magpie subscription observations
+
+Use a [managed built-in Host](#managed-supply) with a fixed HTTPS Messages
+endpoint, Bearer authentication and an explicit provider prefix on each
+upstream model. The account and every installed model must belong to the
+same Magpie provider. Keep cross-provider fallback off. Configure this
+under `xa.mass.scenarios.llm` with the existing TARGET cooldown property.
+
+```yaml
+supply-policy:
+  enabled: true
+  check-interval: 60s
+  magpie-origins:
+    - https://magpie.example.com
+```
+
+By default the list is empty. Each entry is an exact HTTPS origin with a
+public DNS name and the default port. The Runtime accepts only that
+origin's `/v1/messages` channel for this source. The separate
+`official-enabled` switch still controls the fixed official readers.
+HTTP checks require at least 60 seconds. Startup-file and independent
+Hosts use the existing file binding for Magpie. Do not bind both sources
+to one instance.
+
+1. Restrict the Gateway Key to the intended supply. In Magpie give that
+   key permission to see the corresponding quotas. Enable Magpie's own
+   refresh at a cadence that produces a reading within two XA LLM check
+   intervals. A key can serve Messages while refusing quota access.
+2. Enable the instance. Save **额度设置 → 仅观察**. The existing configure
+   operation takes `revision` and `quota` with `mode=observe` and
+   `source=magpie`. No model is called and existing Workers stay installed.
+3. Under **调度冷却** inspect the original sampling time, last check,
+   five-hour, daily or weekly windows and suggested capacity. Refresh
+   reads local observations only. If one enabled account covers all
+   installed models, the admin view can return a scoped confirmation
+   and candidate windows. Verify the actual account and plan in Magpie.
+4. For **自动保护** explicitly confirm that all selected windows apply to
+   all models on this instance. The configure body contains the current
+   `revision`, the ephemeral `confirmation` from `protection.magpie`, and
+   `quota` with `source=magpie`, `mode=protect` and nonempty
+   `accountWindows` (a subset of `5h`, `daily`, `weekly`). The Host saves
+   a one-way account and mapping binding in its existing protected store.
+   The confirmation is scoped to this installed reader. Reload after an
+   account change and confirm again. Credential or model replacement
+   clears the prior confirmation. The most restrictive selected window
+   sets the soft capacity target.
+5. To stop, save `{"mode":"off"}` as the quota. Existing holds expire
+   under their original deadlines. Removing an allowed origin stops
+   further reads on restart. Disable the policy if removing its last
+   source. Before downgrading, clear all Magpie settings with the new
+   Runtime, remove the new YAML property and keep the original private
+   backup. Keep TARGET cooldown enabled while holds drain.
+
+Only two fixed GETs use the installed credential. One batch shares
+`/v1/magpie/accounts?models=1` and
+`/v1/magpie/quotas?kept=1&holds=0` across due instances on the same
+origin with the same key. Each response is bounded to 4 MiB and 10,000
+rows. No retries, redirects, upstream refresh, new account database or
+inference-path lookups. A new or changed instance can join the next
+scheduled batch. Include that delay when checking first observations.
+
+Match one active visible account and one cached card by provider and
+`pin`. A name, label, model maker, previous route or key budget cannot
+establish identity. Use `readAt` as the observation time. A repeated
+read of old data leaves its timestamp unchanged. Reject future,
+regressing, expired or incomplete readings. A window marked
+`notReadSince` awaits a real sample even if Magpie reports 100% left.
+A subscription can be attached to a key's balance card. Window
+percentages drive protection only after verification. Balances,
+model-specific limits, shared pools, display text and additional credits
+cannot independently trigger a hold. An unrecognized or missing selected
+window stops calculation for the entire instance. Newly observed
+accounts must be reviewed before they can inherit any restriction.
+
+Missing permission, uncertain identity, sampling failures and stale
+observations leave the model route unchanged and stop automatic renewals.
+A cached observation does not prove that the supplier will accept an
+inference. Account data, Gateway credentials and raw failure text are
+never returned by the quota reader. Only supply administrators see the
+sanitized summary. This feature cannot enforce a spending ceiling.
 
 ### Official quota reads for built-in supply
 

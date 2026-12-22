@@ -22,7 +22,7 @@ class OfficialQuotaTest {
     static final String DEEP = "https://api.deepseek.com/anthropic/v1/messages";
     static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
     static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
-    static final SupplyPolicy ENABLED = new SupplyPolicy(true, true, Duration.ofMinutes(1), null, List.of());
+    static final SupplyPolicy ENABLED = new SupplyPolicy(true, true, Duration.ofMinutes(1), null, List.of(), List.of());
     static final String MONEY = """
         {"is_available":true,"balance_infos":[
           {"currency":"USD","total_balance":"0.0420","topped_up_balance":"0.04","granted_balance":"0.0020"},

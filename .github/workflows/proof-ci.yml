@@ -869,7 +869,17 @@ jobs:
           python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
           docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
           sudo apt-get update -qq
-          sudo apt-get install -y nginx openssl
+          sudo apt-get install -y nginx openssl redis-server iproute2
+      - name: Verify cached Magpie quotas and managed channels in an isolated network
+        run: >-
+          sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME"
+          python -B xa-llm/acceptance/magpie_proof.py
+          --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
+          --candidate build/standard-runtime/candidate.json
+          --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+          --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
+          --gateway-fixture distribution/server
       - name: Verify Preview Host provenance
         if: needs.changes.outputs.candidate_preview == 'true'
         run: |

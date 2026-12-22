@@ -1988,6 +1988,57 @@ describe("Template ranges and account onboarding", () => {
     expect(demo.data.value.instances).toHaveLength(old + 2);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("confirms a whole Magpie window and preserves the installed replicas", async () => {
+    const demo = createDemo({ official: true });
+    const sample = await previewObservations(demo.data.value).preview(
+      group,
+      new AbortController().signal
+    );
+    const { host } = await mount(
+      "/providers?tab=instances&host=runtime-main&instance=magpie-demo",
+      true,
+      source(sample.workers),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await click(host, "查看冷却");
+    expect(host.textContent).toContain("已确认唯一账号");
+    await click(host, "消耗5 小时");
+    expect(host.textContent).toContain("建议容量 4 / 8");
+    await click(host, "额度设置");
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="额度管理"]'
+    )!;
+    expect(select.value).toBe("observe");
+    select.value = "protect";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    const form = host.querySelector("#supply-edit")!;
+    const checks = form.querySelectorAll<HTMLInputElement>("input[type=checkbox]");
+    expect(checks.length).toBe(3);
+    checks[0].checked = true;
+    checks[0].dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await nextTick();
+    expect(demo.managed().providers["magpie-demo"].quota?.mode).toBe("observe");
+    checks[2].checked = true;
+    checks[2].dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() =>
+      expect(demo.managed().providers["magpie-demo"].quota).toEqual({
+        mode: "protect",
+        source: "magpie",
+        accountWindows: ["5h"]
+      })
+    );
+    expect(demo.managed().providers["magpie-demo"].installedWorkers).toBe(8);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("shows official windows, balance and non-disruptive settings in the local preview", async () => {
     const demo = createDemo({ official: true });
     const sample = await previewObservations(demo.data.value).preview(

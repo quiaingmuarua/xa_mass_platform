@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/magpie_quota_proof.py",
+      "lanes": ["chat_provider"],
+      "reason": "Build the candidate for the offline Magpie experiment without downloading Magpie in CI."
+    },
+    {
       "path": "xa-llm/provider-simulator/simulator/accounts.py",
       "lanes": ["chat_provider"],
       "reason": "Exercise the independent provider, its clocks and the real two-Host supply path."

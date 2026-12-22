@@ -617,6 +617,24 @@ same Worker across reconnects and credential changes. Clearing it leaves
 manual pause, instance configuration and other qualification rules intact.
 See [configuration and limits](deployment/README.md#instance-scheduling-cooldown).
 
+### Observe Magpie subscriptions
+
+A managed built-in instance can use a deployer-approved Magpie Gateway as
+its [quota source](deployment/README.md#magpie-subscription-observations).
+Under **Provider 管理** open an enabled instance, choose **额度设置 → 仅观察**,
+then use **查看冷却**. Check which account scope and windows are available.
+For **自动保护**, select the windows covering every installed model and
+confirm that scope. A valid subscription window can shrink concurrency
+for this instance. The requested model and its permitted channel stay fixed.
+
+The Gateway Key grants access to cached account readings independently
+of inference. An unreadable, uncertain or stale result cannot start or
+renew protection. Balance and model-specific information remain read-only.
+Use the [four-channel lab](acceptance/README.md#magpie-subscription-lab)
+to test recovery on synthetic subscriptions. In the local web preview,
+open `/llm/providers?preview=admin&quotaDemo=1&tab=instances&host=runtime-main&instance=magpie-demo`
+and expand **模拟额度变化** after viewing cooldowns.
+
 ### Local provider experiments
 
 Start the [Provider Simulator](provider-simulator/README.md) with

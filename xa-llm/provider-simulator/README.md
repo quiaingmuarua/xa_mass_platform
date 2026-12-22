@@ -207,15 +207,18 @@ Advance five hours and let existing cooldowns expire in real time.
 See the [two-Host proof](../acceptance/README.md#provider-simulator) for
 an automated run with two separate registrations.
 
-## Magpie preparation
+## Magpie integration
 
 For a same-machine custom Anthropic provider try the printed origin,
 `sk-fake-pro-a` and balance URL `http://127.0.0.1:18090/v1/usage`.
 Use a second entry with the B key if needed. Window names and fields
 follow the [Sub2API reader](https://github.com/yetone/magpie/blob/main/internal/provider/sub2api_usage.go).
 Units are fictional even if displayed as USD. A container with its own
-network namespace cannot reach this origin. Real Magpie authentication,
-refresh and gateway quota forwarding remain unverified.
+network namespace cannot reach this origin. The [isolated Magpie lab](../acceptance/README.md#magpie-subscription-lab)
+uses a real CLI with restricted test credentials and local refresh. It
+configures Pro A and B and Free with the usage URL, plus a wallet with
+the same URL and `balance.path=balance`. The latter is display-only.
+It does not verify real supplier accounts or a public deployment.
 
 Run the standalone regression suite with
 `python -B -m unittest discover -s xa-llm/provider-simulator/tests`.

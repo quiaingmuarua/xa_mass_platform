@@ -450,6 +450,14 @@ model, managed capacity, no cross-channel fallback and restart with
 the original identities. Permanent JVM, ingress and frontend tests cover
 the admin endpoint, fixed GET, mapping review and partial saves.
 
+The [Magpie subscription lab](../../xa-llm/acceptance/README.md#magpie-subscription-lab)
+is a local check with a pinned CLI, four synthetic accounts and 16 real
+replicas. Verify a shared gateway's cache against account identity, window
+freshness, distinct channel occupancy and Usage. The normal Chat Provider
+lane consumes the standard candidate in the isolated HTTPS gateway test. JVM contracts
+exercise identity, window admission, stale and failed reads, and shared
+requests. No real Magpie installation is required in PR CI.
+
 The [Provider Simulator proof](../../xa-llm/acceptance/README.md#provider-simulator)
 runs loopback HTTP and clock tests, SDK tool turns and a separate simulator
 and snapshot exporter with the candidate Runtime and two Hosts. Match

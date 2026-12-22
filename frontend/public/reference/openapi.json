@@ -482,6 +482,10 @@
             "type" : "string",
             "writeOnly" : true
           },
+          "confirmation" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
           "maxParallel" : {
             "format" : "int32",
             "type" : "integer"
@@ -1422,6 +1426,9 @@
           "currency" : {
             "type" : "string"
           },
+          "magpie" : {
+            "$ref" : "#/components/schemas/LlmMagpieDetails"
+          },
           "mode" : {
             "type" : "string"
           },
@@ -1518,6 +1525,47 @@
           },
           "selection" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmMagpieDetails" : {
+        "properties" : {
+          "balance" : {
+            "type" : "number"
+          },
+          "candidates" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LlmQuotaWindow"
+            },
+            "type" : "array"
+          },
+          "confirmation" : {
+            "type" : "string"
+          },
+          "other" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LlmMagpieObservation"
+            },
+            "type" : "array"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "readAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmMagpieObservation" : {
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          },
+          "remaining" : {
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -2199,6 +2247,12 @@
       },
       "QuotaSettings" : {
         "properties" : {
+          "accountWindows" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -2207,6 +2261,9 @@
           },
           "referenceBalance" : {
             "type" : "number"
+          },
+          "source" : {
+            "type" : "string"
           }
         },
         "type" : "object"

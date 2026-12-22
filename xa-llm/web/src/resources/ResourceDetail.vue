@@ -6,7 +6,7 @@ import {
   states,
   modeLabel,
   presetLabel,
-  officialPreset,
+  quotaPreset,
   type Management,
   type EditSupply
 } from "../supply/managed";
@@ -87,7 +87,7 @@ const supply = computed(() =>
 );
 const channelPreset = computed(() =>
   props.tab === "channels" && group.value && local.value
-    ? officialPreset(local.value, local.value.apiProviders[group.value.id])
+    ? quotaPreset(local.value, local.value.apiProviders[group.value.id])
     : undefined
 );
 const model = computed(() => supply.value?.catalog);
@@ -160,7 +160,11 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       </button>
       <p v-if="channelPreset">
         {{ presetLabel[channelPreset] }} ·
-        {{ local?.officialEnabled ? "可在实例中设置" : "部署未授权" }}
+        {{
+          channelPreset === "magpie" || local?.officialEnabled
+            ? "可在实例中设置"
+            : "部署未授权"
+        }}
       </p>
       <div v-if="directory && group" class="detail-actions">
         <template v-if="tab === 'channels' && group.declaration">
@@ -253,13 +257,14 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             </div>
           </dd>
         </dl>
-        <p v-if="officialPreset(local, local.apiProviders[live.apiProvider])">
-          {{
-            presetLabel[officialPreset(local, local.apiProviders[live.apiProvider])!]
-          }}
+        <p v-if="quotaPreset(local, local.apiProviders[live.apiProvider])">
+          {{ presetLabel[quotaPreset(local, local.apiProviders[live.apiProvider])!] }}
           ·
           {{
-            local.officialEnabled ? modeLabel[live.quota?.mode ?? "off"] : "部署未授权"
+            quotaPreset(local, local.apiProviders[live.apiProvider]) === "magpie" ||
+            local.officialEnabled
+              ? modeLabel[live.quota?.mode ?? "off"]
+              : "部署未授权"
           }}
         </p>
         <p v-if="live.state === 'failed'" class="llm-warning">
@@ -276,8 +281,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         >
           <button
             v-if="
-              local.officialEnabled &&
-              officialPreset(local, local.apiProviders[live.apiProvider])
+              (local.officialEnabled &&
+                quotaPreset(local, local.apiProviders[live.apiProvider])) ||
+              quotaPreset(local, local.apiProviders[live.apiProvider]) === 'magpie' ||
+              live.quota?.source === 'magpie'
             "
             class="llm-button"
             @click="$emit('manage', { action: 'configure', id: p.id, quotaOnly: true })"

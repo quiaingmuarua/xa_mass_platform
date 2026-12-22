@@ -39,6 +39,7 @@ final class InstanceCooldowns implements SmartLifecycle {
     private ScheduledFuture<?> wake;
     private final PriorityQueue<Account> pending = new PriorityQueue<>(Comparator.comparingLong(a -> a.due));
     private final Set<Instance> inFlight = new HashSet<>();
+    private int activeJobs;
     private ScheduledExecutorService timer;
 
     // Retain only confirmed automatic deadlines. Manual writes invalidate any earlier observation.
@@ -177,7 +178,8 @@ final class InstanceCooldowns implements SmartLifecycle {
                 decision == null ? null : decision.percent(), keep, decision == null ? 0 : last.unconfirmed,
                 reader == null ? "file" : reader.preset(), account.mode(), policy.thresholds(), queryStatus,
                 reader == null ? null : reader.settings().currency(),
-                reader == null ? null : reader.settings().referenceBalance());
+                reader == null ? null : reader.settings().referenceBalance(),
+                !matched || reader == null ? null : reader.details());
     }
 
     private long interval() { return policy.checkInterval().toMillis(); }
@@ -185,27 +187,27 @@ final class InstanceCooldowns implements SmartLifecycle {
     void check() {
         for (var account : accounts.values()) {
             if (Thread.currentThread().isInterrupted()) return;
-            if (account.reader == null) attempt(account);
+            if (account.reader == null) attempt(account, null);
         }
     }
 
-    private void attempt(Account a) {
+    private void attempt(Account a, OfficialQuotas.Reader.Batch batch) {
         if (stopped || !a.current()) return;
         try {
-            check(a);
+            check(a, batch);
         } catch (Exception failure) {
             // Keep the last reading for display only. Never propagate supplier text or retry a GET.
             String reason = failure instanceof ProviderQuotaSource.Unavailable safe ? safe.getMessage() : "unknown";
             var previous = a.last;
-            a.last = new Check(clock.millis(), previous == null ? null : previous.quota, null, reason, 0);
+            a.last = new Check(clock.millis(), previous == null || batch != null ? null : previous.quota, null, reason, 0);
         }
     }
 
-    private void check(Account a) throws java.io.IOException {
+    private void check(Account a, OfficialQuotas.Reader.Batch batch) throws java.io.IOException {
         long revision = a.revision;
         long started = clock.millis();
         synchronized (a.guard()) { a.owned.values().removeIf(until -> until <= started); }
-        var quota = a.source.read();
+        var quota = batch == null ? a.source.read() : a.reader.read(batch);
         if (stopped || !a.current()) return;
         long now = clock.millis();
         if (a.newest != null && quota.observedAt().isBefore(a.newest)) {
@@ -267,6 +269,15 @@ final class InstanceCooldowns implements SmartLifecycle {
         live.forEach((id, reader) -> {
             if (!accounts.containsKey(id)) {
                 var a = new Account(id, null, reader);
+                // Staggered installs converge on one deadline per installed Gateway credential.
+                if (reader.settings().magpie()) {
+                    for (var peer : accounts.values()) {
+                        if (peer.reader != null && reader.together(peer.reader)) {
+                            a.due = peer.due;
+                            break;
+                        }
+                    }
+                }
                 accounts.put(id, a);
                 if (!inFlight.contains(id)) pending.add(a);
             }
@@ -278,7 +289,7 @@ final class InstanceCooldowns implements SmartLifecycle {
         if (timer == null || stopped) return;
         if (wake != null) wake.cancel(false);
         wake = null;
-        while (inFlight.size() < 4 && !pending.isEmpty()) {
+        while (activeJobs < 4 && !pending.isEmpty()) {
             var a = pending.peek();
             long now = clock.millis();
             if (a.due > now) {
@@ -287,19 +298,35 @@ final class InstanceCooldowns implements SmartLifecycle {
             }
             pending.remove();
             if (!a.current()) continue;
-            inFlight.add(a.id);
-            a.due = now + interval();
+            var group = new ArrayList<Account>();
+            group.add(a);
+            boolean magpie = a.reader.settings().magpie();
+            if (magpie) pending.removeIf(peer -> {
+                if (peer.due > now || !a.reader.together(peer.reader)) return false;
+                group.add(peer);
+                return true;
+            });
+            for (var item : group) {
+                inFlight.add(item.id);
+                item.due = now + interval();
+            }
+            activeJobs++;
             requests.execute(() -> {
-                try { attempt(a); }
-                finally { finished(a); }
+                try {
+                    var batch = magpie ? a.reader.new Batch(group.stream().map(item -> item.reader).toList()) : null;
+                    for (var item : group) attempt(item, batch);
+                } finally { finished(group); }
             });
         }
     }
 
-    private synchronized void finished(Account a) {
-        inFlight.remove(a.id);
-        var next = accounts.get(a.id);
-        if (!stopped && next != null && next.current()) pending.add(next);
+    private synchronized void finished(List<Account> group) {
+        activeJobs--;
+        for (var a : group) {
+            inFlight.remove(a.id);
+            var next = accounts.get(a.id);
+            if (!stopped && next != null && next.current()) pending.add(next);
+        }
         dispatch();
     }
 

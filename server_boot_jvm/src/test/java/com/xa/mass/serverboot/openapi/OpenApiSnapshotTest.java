@@ -27,7 +27,10 @@ class OpenApiSnapshotTest {
         assertThat(reference.at("/components/schemas/LlmCooldownProtection/properties").propertyNames())
                 .contains("mode", "source", "queryStatus", "thresholds");
         assertThat(reference.at("/components/schemas/QuotaSettings/properties").propertyNames())
-                .containsExactlyInAnyOrder("mode", "referenceBalance", "currency");
+                .containsExactlyInAnyOrder("mode", "referenceBalance", "currency", "source", "accountWindows");
+        assertThat(reference.at("/components/schemas/LlmCooldownProtection/properties").has("magpie")).isTrue();
+        assertThat(reference.at("/components/schemas/LlmMagpieDetails/properties").propertyNames())
+                .contains("candidates", "readAt", "other").doesNotContain("pin", "user", "apiKey");
         var magpieDiscovery = paths.path("/api/v1/llm/supply/magpie/discover");
         assertThat(magpieDiscovery.has("post")).isTrue();
         assertThat(magpieDiscovery.has("get")).isFalse();

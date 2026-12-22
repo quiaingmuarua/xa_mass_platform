@@ -672,10 +672,56 @@ channels. Compare the SDK's JSON, streaming and tool responses against
 the upstream model, Worker identity, private Usage, verified receipts and
 Redis privacy witness. Occupy two Copilot seats across two models and the
 Gemini seat together. Disabling Copilot must never send a request to
-Gemini for the affected group. Wait for scheduling eligibility after
-reenabling and restarting before checking stored credentials and original
-Worker identities. This local proof does not contact Magpie, establish
-OAuth account identity or validate a live vendor subscription.
+Gemini for the affected group. Check the [unbound request verdict](#model-identity)
+against the submitted Message ID in both Magpie experiments. Wait for
+scheduling eligibility after reenabling and restarting before checking
+stored credentials and original Worker identities. On restart both
+instances must share a single directory pair. An ambiguous Gemini account
+must leave the Copilot observation intact. This controlled fixture runs
+without Magpie, OAuth or a live vendor subscription.
+
+### Magpie subscription lab
+
+Use the same Linux namespace and standard Runtime ZIP prerequisites as
+[Magpie onboarding](#magpie-onboarding), with a verified Linux amd64
+[Magpie CLI v0.1.7042](https://github.com/yetone/magpie/releases/tag/v0.1.7042).
+The [experiment](magpie_quota_proof.py) checks the binary's SHA-256,
+starts a clean temporary home and brings up only loopback in the new
+namespace. Use a disposable environment with permission to create
+network namespaces, installed SDK requirements, nginx, Redis and Java.
+From the repository root with the CLI executable on disk, run
+
+```sh
+unshare -n -- python3 -B xa-llm/acceptance/magpie_quota_proof.py \
+  --magpie /absolute/path/to/magpie-cli-linux-amd64 \
+  --runtime-zip "$RUNTIME_ZIP" --output build/magpie-quota.json
+```
+
+Allow several real minutes for scheduled reads and expiration. The local
+archive check records the supplied ZIP and JAR digests. Use the independent
+CI producer receipt for release provenance. The experiment launches the
+[Provider Simulator](../provider-simulator/README.md), Magpie and an
+isolated Runtime with a private TLS entrypoint. Four custom providers
+use the same endpoint with four different synthetic keys. One restricted
+Gateway Key and one personal key cover four makers and five models.
+Only the lab driver refreshes the four synthetic accounts. It verifies
+the permission boundary, unique account pins, cache-only reads, windows
+and balance separately from execution.
+
+Observe actual occupied replica sets at A capacities 8/4/2/0/8 while the
+other channels retain 4/2/2. Hold a stream across exhaustion and forbid
+cross-channel fallback. Check daily and weekly limits independently of
+the simulated short window. Keep the cache fresh during real cooldown
+expiry. Correlate successful calls with the selected Worker, channel,
+upstream model, account debits, personal Usage and terminal receipts.
+Check the Redis privacy witness. Do not extrapolate to commercial
+subscriptions, third-party refresh cadences or multi-account routing.
+
+The regular Chat Provider job runs the controlled HTTPS gateway proof in
+an isolated Linux network alongside its existing offline proofs. It
+does not install Magpie. Use the controlled gateway and JVM contract
+tests for stale, malformed, ambiguous, unauthorized and concurrent
+conditions. The isolated real run is an explicit local acceptance step.
 
 ### Quota-driven supply
 

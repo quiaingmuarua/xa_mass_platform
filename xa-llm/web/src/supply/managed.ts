@@ -9,7 +9,30 @@ import {
   type Declaration
 } from "./summary";
 const id = z.string().refine(validId);
+export const magpieReading = z.object({
+  provider: z.string(),
+  readAt: z.string().nullish(),
+  confirmation: z.string(),
+  candidates: z.array(
+    z.object({
+      id: z.string(),
+      remaining: z.number(),
+      limit: z.number(),
+      resetAt: z.string()
+    })
+  ),
+  other: z.array(z.object({ reason: z.string(), remaining: z.number().nullish() })),
+  balance: z.number().nullish()
+});
+export type MagpieReading = z.infer<typeof magpieReading>;
+export const magpiePolicy = z.object({
+  protection: z
+    .object({ magpie: magpieReading.nullish(), queryStatus: z.string() })
+    .nullish()
+});
 export const quotaSettings = z.strictObject({
+  source: z.literal("magpie").nullish(),
+  accountWindows: z.array(z.string()).optional(),
   mode: z.enum(["off", "observe", "protect"]),
   currency: z.enum(["CNY", "USD"]).nullish(),
   referenceBalance: z.number().positive().nullish()
@@ -17,10 +40,11 @@ export const quotaSettings = z.strictObject({
 export type QuotaSettings = z.infer<typeof quotaSettings>;
 export const modeLabel = { off: "关闭", observe: "仅观察", protect: "自动保护" };
 export const presetLabel = {
+  magpie: "Magpie 订阅额度",
   deepseek: "DeepSeek 官方余额",
   "opencode-go": "OpenCode Go 订阅额度"
 };
-export function officialPreset(
+export function quotaPreset(
   view: Management,
   channel?: { endpoint: string; authentication: string }
 ) {
@@ -49,7 +73,9 @@ export const managementSchema = z
     hostKey: z.string().min(1).max(128),
     available: z.boolean(),
     officialEnabled: z.boolean().optional(),
-    quotaPresets: z.record(z.string(), z.enum(["deepseek", "opencode-go"])).optional(),
+    quotaPresets: z
+      .record(z.string(), z.enum(["deepseek", "opencode-go", "magpie"]))
+      .optional(),
     thresholds: z
       .array(z.object({ remainingPercent: z.number(), capacityPercent: z.number() }))
       .optional(),
@@ -140,6 +166,8 @@ export function declared(v: Management): Declaration {
   };
 }
 const errors: Record<string, string> = {
+  magpie_disabled: "部署未允许此网关读取额度。",
+  magpie_confirmation: "额度或账号归属已变化，请刷新实例后重新确认窗口。",
   magpie_authentication: "Gateway Key 验证失败，请检查密钥。",
   magpie_denied: "此 Key 无权读取模型目录。",
   magpie_rate_limit: "网关限流，请稍后手动发现。",
