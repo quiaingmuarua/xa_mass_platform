@@ -445,6 +445,11 @@ llm_capacity_checks:
   - '.github/workflows/xa-llm-streaming-performance.yml'
   - '!**/*.md'
 chat_provider:
+  - '.github/workflows/xa-llm-operator-nightly.yml'
+  - 'xa-llm/acceptance/operator_journey/**'
+  - 'xa-llm/acceptance/run_operator_journey.py'
+  - 'xa-llm/acceptance/test_operator_journey.py'
+  - 'xa-llm/acceptance/requirements.txt'
   - 'xa-llm/provider-simulator/**'
   - 'xa-llm/acceptance/export_simulator_quota.py'
   - 'xa-llm/acceptance/simulator_proof.py'

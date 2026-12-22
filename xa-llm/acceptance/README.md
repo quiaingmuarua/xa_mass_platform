@@ -11,6 +11,7 @@ successful coding task require different evidence.
 | --- | --- |
 | Can a standard client call without a session? | [Native Messages](#native-messages) and the [stateless SDK control](#session-routing-and-pi) with the pinned Anthropic SDK. Check actual JSON, SSE, history and tool results. |
 | Does Provider affinity work under contention? | [Controlled Hosts](#session-routing-and-pi) with independently held slots, exact origin calls and Runtime receipts. A live chat alone cannot show a borrowing decision was necessary. |
+| Can an operator establish and maintain service? | [Operator Journey](#operator-journey) and the [operator walkthrough](../deployment/README.md#first-day-and-continuing-operations). |
 | Does the workspace work? | [Local preview](../../frontend/README.md#xa-llm-workspace) for navigation, permissions and layout. [Browser checks](#browser-checks) for deployed data and turns. |
 | Does a coding client complete real work? | Use the relevant client and independently test its change. [Claude Code working on Pi](#session-routing-and-pi) tests Claude Code. The Pi client configuration in the guide is a separate integration example. |
 | Does Desktop accept the route? | [Native Desktop](#desktop-gateway) for discovery, picker labels, credentials, direct TLS and application behavior. SDK and CLI success cannot establish these. |
@@ -37,6 +38,81 @@ role, denial of further delegation and denial of global Usage. The member then
 creates the personal keys used for the task. The Server owns the wider
 [role and directory tests](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java).
 The [earlier observations](observations/2026-12-17-members/summary.md) describe the deployment tested then.
+
+## Operator Journey
+
+[XA LLM Operator Journey](../../.github/workflows/xa-llm-operator-nightly.yml)
+runs on main at 05:30 Asia/Shanghai and by manual dispatch. Its single
+Linux job builds the standard Runtime ZIP from the checked-out SHA.
+It installs the packaged Console and XA LLM UI with one private bootstrap
+administrator and explicit published model IDs. No model definitions,
+business users, accounts, groups or personal keys are seeded.
+Use [the walkthrough](../deployment/README.md#first-day-and-continuing-operations)
+to repeat the operating steps.
+
+### Reproduce on Linux
+
+Use a disposable Ubuntu runner with Java 21, the repository Node and
+pnpm toolchain, Python 3.13 and permission to create network namespaces.
+Run from the repository root. Browser and build dependencies are
+downloaded before isolation. Use a fresh output directory for every run.
+
+```sh
+sudo apt-get install -y nginx openssl redis-server iproute2 fonts-noto-cjk
+python -m pip install -r xa-llm/acceptance/requirements.txt
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/build/journey-chromium"
+python -m playwright install --with-deps --only-shell chromium
+version=$(python -c 'import yaml; print(yaml.safe_load(open(".github/workflows/proof-ci.yml"))["env"]["XA_MASS_DISTRIBUTION_VERSION"])')
+./gradlew :distribution:server:distZip "-PxaMassVersion=$version"
+export RUNTIME_ZIP="$PWD/distribution/server/build/distributions/xa-mass-server-runtime-$version.zip"
+sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
+  PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+  python -B -u xa-llm/acceptance/run_operator_journey.py \
+  --runtime-zip "$RUNTIME_ZIP" --expected-commit "$(git rev-parse HEAD)" \
+  --expected-version "$version" --output build/operator-journey
+```
+
+To test an existing trusted ZIP, supply its expected version and commit.
+Local SHA-256 measurements identify the inputs. They do not establish
+release provenance. Run the fast contracts separately with
+`(cd xa-llm/acceptance && python -B -m unittest test_operator_journey)`.
+
+### Read the evidence
+
+- The [runner](run_operator_journey.py) uses one private network,
+  one real Redis and a loopback-only simulator. A temporary TLS origin
+  serves Messages. Pro A uses a two-second local file policy and a
+  one-second atomic publisher. Advancing simulator time only affects
+  the synthetic subscription. No official quota or Magpie access is enabled.
+- The browser switches applications and uses separate admin, manager
+  and member contexts. Browser-only onboarding is required. Chromium
+  passively observes the Playground response to associate its native
+  message ID with the Runtime ID. The first upstream verification is
+  charged separately from consumer traffic.
+- The internal [management client](operator_journey/client.py) uses explicit
+  identities for later API work. Two channels offer Flash. Only the current
+  group may select its channel. Verify personal-key isolation, rotation,
+  stopped supply, operator holds, soft protection and no cross-channel
+  replay. The five controlled faults cover invalid credentials, rate
+  limiting, HTTP 503 on either side of charging and truncated SSE.
+- During protection hold concurrent SDK streams open and compare the
+  installed in-flight count and supplier calls. Pro A changes through
+  8, 4, 2, 0 and 8 while Pro B retains 4. The in-flight calls finish.
+  Compare records by ID, including each charge. Fail if a denied request
+  reaches the supplier or a failed response appears as delivered.
+- Stop and restart the same Runtime with the original data. Check stored
+  definitions, accounts, group assignments, user roles and effective
+  keys, then exercise old keys again. Compare Usage within each process
+  lifetime. Confirm revocation, suspension and continued access separately.
+
+Read `summary.md` first. `summary.json` includes artifact identities,
+stage failures and observed counts. `stages.json` separates failures from
+blocked and unrun steps. `reconciliation.json` contains synthetic route
+names and hashed request, key and Worker identifiers. Only selected UI
+regions are saved. Do not publish logs, browser traces, credentials or
+deployment directories. The workflow retains the report for 14 days.
+Keep the original failure when rerunning. UI blockers require an explicit
+product decision before changing production behavior.
 
 ## Personal consumption
 

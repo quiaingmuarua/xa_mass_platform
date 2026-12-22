@@ -1,0 +1,559 @@
+"""One operator, delegated enrollment and real member-owned keys."""
+
+from collections import Counter
+from contextlib import ExitStack
+import time
+
+from archives import require
+from .client import BASE, DEFS, GROUPS, SUPPLY, ManagementClient, SupplyChanges
+from .consumer import Consumer, native_id
+from .environment import ENDPOINT, FLASH, PRO, REASON, HOST
+from .evidence import fingerprint, reconcile, require_browser, verify_recovery
+
+
+class Journey:
+    def __init__(self, stack, report, ui, api, run, witness, gate, sim, markers):
+        self.stack, self.report, self.ui = stack, report, ui
+        self.run, self.gate, self.sim, self.witness = run, gate, sim, witness
+        self.prompt = markers["prompt"]
+        self.admin = ManagementClient(gate, api.key)
+        self.changes = SupplyChanges(self.admin.request)
+        self.root = api.key
+        self.denials = 0
+        self.effort = report.data["effort"] = {}
+        self.operations = report.data["operator"] = {}
+        self.capacity = self.operations["subscriptionCapacity"] = []
+
+    def as_user(self, user, secret):
+        self.witness.add_credentials({user: secret})
+        login = ManagementClient(self.gate, secret)
+        require(login.request("/api/v1/me")["userId"] == user, "Mixed login")
+        return login
+
+    def issue(self, user, login, name):
+        response = login.request(BASE + "/keys", dict(name=name))
+        self.witness.add_credentials({name: response["token"]})
+        return Consumer(self, user, login, response["token"], response["key"]["keyId"])
+
+    def roster(self):
+        workers = self.run.workers("chat-workers", limit=100)
+        pairs = {w["workerId"]: w["workerProperties"]["llm.providerId"] for w in workers}
+        require(len(workers) == len(pairs), "Repeated worker")
+        return pairs
+
+    def ready(self, expected):
+        active = {}
+
+        def ok():
+            providers = self.admin.request(SUPPLY)["providers"]
+            if set(providers) != set(expected) or any(
+                p["installedWorkers"] != expected[k]
+                or p["enabled"] != bool(expected[k])
+                or p["activeExecutions"]
+                for k, p in providers.items()
+            ):
+                return False
+            roster = self.roster()
+            if not roster:
+                return False
+            states = self.run.observe("/worker-groups/chat-workers/workers:scheduling-observe", list(roster))
+            active.clear()
+            active.update({w: c for w, c in roster.items() if states.get(w) == "hot-score-overdue"})
+            return Counter(active.values()) == Counter(expected)
+
+        self.run.wait_for(ok, 90, "Installed and due")
+        print("Ready", len(active), flush=True)
+        return active
+
+    def empty(self):
+        a = self.admin.request
+        require(
+            len(a("/api/v1/users")) == 1 and not a(GROUPS)["groups"] and not a(BASE + "/keys"), "Seeded users"
+        )
+        defs = a(DEFS)
+        require(
+            not any(defs[k] for k in ("modelProviders", "actualModels", "apiProviders")), "Seeded definitions"
+        )
+        supply = a(SUPPLY)
+        require(not supply["providers"] and not supply["apiProviders"] and not self.roster(), "Seeded supply")
+        require(not a("/api/v1/projects/chat/tasks")["tasks"] and not self.sim.control()["recent"], "Prewarmed")
+        require(self.gate.request("localhost", "GET", "/api/v1/me")[0] == 401, "Anonymous access")
+        self.page = self.ui.login(self.root, True)
+        require(
+            not a("/api/v1/projects/chat/tasks")["tasks"] and not self.sim.control()["recent"],
+            "Login submitted work",
+        )
+
+    def first_supply(self):
+        self.ui.supply(self.page, self.sim)
+        supply = self.admin.request(SUPPLY)
+        (self.b,) = supply["providers"]
+        self.local = supply["providers"][self.b]["apiProvider"]
+        self.subscription = supply["apiProviders"][self.local]["definitionId"]
+        self.primary = {self.b: "pro-b"}
+        self.ready({self.b: 4})
+        self.page.locator(".providers .host-section").screenshot(
+            path=self.report.out / "screenshots" / "managed-supply.png",
+            mask=[self.page.locator("input[type=password],.delivery")],
+            mask_color="#dce1ec",
+        )
+        (verification,) = self.sim.control()["recent"]
+        require(
+            verification["account"] == "pro-b"
+            and verification["charged"] == 1
+            and verification["model"] == "fake-flash"
+            and verification["result"] == "completed",
+            "Verification",
+        )
+        self.report.calls.append(
+            dict(upstream=fingerprint(verification["id"]), account="pro-b", charged=1, result="verify")
+        )
+
+    def authorize(self):
+        self.buyer, manager, alice, token = self.ui.authorize(self.page)
+        self.manager = self.as_user("manager", manager)
+        self.alice_key = alice
+        owner = self.as_user("alice", alice)
+        self.witness.add_credentials({"firstPersonal": token})
+        (key,) = owner.request(BASE + "/keys")
+        ManagementClient(self.gate, token).request(BASE + "/keys", expected=401)
+        self.alice = Consumer(self, "alice", owner, token, key["keyId"])
+        role = owner.request("/api/v1/me")
+        require(
+            role["role"]["id"] == "llm-member"
+            and role["projectIds"] == ["chat"]
+            and not role["workerProvider"],
+            "Unexpected enrollment",
+        )
+        (group,) = self.admin.request(GROUPS)["groups"]
+        self.developer = group["id"]
+        require(group["name"] == "Developer" and set(group["routes"]) == {"fiction"}, "Initial grants")
+        self.alice.models(FLASH, PRO)
+        self.effort["membershipAndGroupSaves"] = self.ui.writes.count(GROUPS)
+        require_browser(
+            self.admin.writes + self.manager.writes + owner.writes, self.effort["membershipAndGroupSaves"]
+        )
+        require(len(self.sim.control()["recent"]) == 1, "Unexpected submission")
+
+    def order(self, user):
+        mid, stream = self.ui.order(user, self.prompt)
+        self.alice.success(mid, native_id(stream), FLASH, self.subscription, self.primary)
+        if not hasattr(self, "first"):
+            self.effort["firstOrderBrowserWrites"] = len(self.ui.writes)
+            self.effort["bootstrap"] = (
+                "Seed admin, published models, TLS, private stores, TARGET and quota file"
+            )
+            self.first = mid
+            user.locator(".usage-detail").screenshot(
+                path=self.report.out / "screenshots" / "personal-usage.png",
+                mask=[user.locator(".usage-detail .identifier dd").first],
+                mask_color="#dce1ec",
+            )
+
+    def change(self, **values):
+        draft, impact = self.changes.review(**values)
+        require("changes" in impact and "users" in impact, "Missing change preview")
+        self.changes.apply(draft, impact)
+
+    def assign(self, user, group):
+        self.change(userId=user, groupId=group)
+        members = self.admin.request(GROUPS)["members"]
+        current = next(m for m in members if m["id"] == user)
+        require((current["groupId"] or "") == group, "Membership mismatch")
+
+    def group(self, name, title, routes, enabled=True):
+        prev = next((g for g in self.admin.request(GROUPS)["groups"] if g["id"] == name), {})
+        self.change(
+            group=dict(
+                id=name,
+                name=title,
+                revision=prev.get("revision", 0),
+                recommended=False,
+                description="",
+                enabled=enabled,
+                routes=routes,
+            )
+        )
+
+    def consumers(self):
+        a = self.admin.request
+        owner = self.alice.login
+        self.other = self.issue("alice", owner, "Alice second")
+        self.retired = self.issue("alice", owner, "Before restart")
+        owner.request(BASE + "/keys/" + self.retired.key + "/revoke", dict(revision=1), expected=204)
+        self.retired.deny(status=401)
+        owner.request(BASE + "/keys/" + self.other.key + "/configure", dict(revision=1, name="Alice alt"))
+        self.other.models(FLASH, PRO)
+        before = self.sim.control()["stats"]
+        owner.request(BASE + "/members", dict(userId="denied", displayName="Denied"), expected=403)
+        self.manager.request(GROUPS + "/review", dict(userId="alice", groupId=""), expected=403)
+        for login in (owner, self.manager):
+            for path in (SUPPLY, BASE + "/usage?scope=global", "/api/v1/users", "/api/v1/roles"):
+                login.request(path, expected=403)
+        owner.request(BASE + "/v1/models", expected=403)
+        self.alice.deny(REASON)
+        self.guest = self.as_user("guest", self.manager.member("guest"))
+        self.guest.request(BASE + "/keys", dict(name="denied"), expected=403)
+        require(not self.guest.request(BASE + "/consumption")["channels"], "Unassigned consumer")
+        self.guest.request(BASE + "/usage")
+        self.manager.request(BASE + "/usage")
+        self.bob_login = self.as_user("bob1", self.manager.member("bob1"))
+        require(not self.bob_login.usage(self.first), "Another user's call exposed")
+        a(
+            "/api/v1/roles",
+            dict(id="observer", label="Observer", permissions=["chat.use", "runtime.view"], home="/llm/"),
+            expected=201,
+        )
+        a(
+            "/api/v1/users",
+            dict(
+                userId="viewer",
+                displayName="Viewer",
+                role="observer",
+                projectIds=["chat"],
+                workerProvider=False,
+            ),
+        )
+        self.viewer = self.as_user("viewer", a("/api/v1/users/viewer/access-key", method="POST")["accessKey"])
+        self.viewer.request(SUPPLY, expected=403)
+        self.viewer.request(SUPPLY + "/instances", {}, expected=403)
+        self.manager.request(SUPPLY + "/instances", {}, expected=403)
+        owner.request(
+            SUPPLY + "/cooldowns/observe", dict(hostKey=HOST, providerId=self.b, builtIn=True), expected=403
+        )
+        a(
+            "/api/v1/users/viewer",
+            dict(displayName="Runtime observer", role="observer", projectIds=["chat"], workerProvider=False),
+            method="PUT",
+        )
+        self.viewer.request(BASE + "/usage?scope=global", expected=403)
+        require("protection" not in self.viewer.cooldown(HOST, self.b), "Private quota exposed")
+        require(self.sim.control()["stats"] == before, "Denied operation reached supplier")
+        key = self.subscription
+        session = "journey-first"
+        reply, initial = self.alice.send(FLASH, key, self.primary, session=session)
+        history = [
+            dict(role="user", content=self.prompt),
+            dict(role="assistant", content=reply.content),
+            dict(role="user", content="follow-up"),
+        ]
+        _, repeat = self.alice.send(FLASH, key, self.primary, session=session, messages=history)
+        require(initial["selection"] == "initial" and repeat["selection"] == "reused", "Session lost")
+        with self.other.stream(PRO, key, self.primary):
+            pass
+        self.sim.control("behavior", account="pro-b", tool=True)
+        tool = [dict(name="fake_lookup", input_schema={"type": "object"})]
+        start, _ = self.alice.send(FLASH, key, self.primary, tools=tool)
+        block = start.content[0]
+        require(start.stop_reason == "tool_use" and block.input == {"query": "example"}, "Tool not requested")
+        end, _ = self.alice.send(
+            FLASH,
+            key,
+            self.primary,
+            tools=tool,
+            messages=[
+                dict(role="user", content=self.prompt),
+                dict(role="assistant", content=start.content),
+                dict(role="user", content=[dict(type="tool_result", tool_use_id=block.id, content="done")]),
+            ],
+        )
+        require(end.stop_reason == "end_turn", "Tool did not finish")
+        self.sim.control("behavior", account="pro-b", tool=False)
+
+    def manage(self, provider, action, **data):
+        self.changes.edit(f"/instances/{provider}/{action}", draining=action == "disable", **data)
+
+    def install(self, name, channel, models, capacity, key):
+        self.changes.edit(
+            "/instances",
+            id=name,
+            apiProvider=channel,
+            models=models,
+            maxParallel=capacity,
+            apiKey="sk-fake-" + key,
+        )
+        self.manage(name, "enable")
+
+    def channel(self, name, model, account):
+        info = self.changes.define(
+            "channels",
+            name,
+            displayName=name.title(),
+            addressMode="fixed",
+            authentication="bearer",
+            endpoint=ENDPOINT,
+            modelMapping={model: model.replace("lab-", "fake-")},
+        )
+        self.changes.edit(
+            "/channels/reference",
+            id=name,
+            definitionId=name,
+            definitionRevision=info["apiProviders"][name]["definitionRevision"],
+        )
+        self.install(account, name, [model], 2, account)
+
+    def expand(self):
+        before = self.admin.writes
+        self.install("pro-a", self.local, [FLASH, PRO], 8, "pro-a")
+        self.effort["secondAccountWrites"] = self.admin.writes - before
+        require(self.effort["secondAccountWrites"] == 2, "Unexpected second account operations")
+        self.primary["pro-a"] = "pro-a"
+        self.channel("economy", FLASH, "free")
+        self.changes.define("model-providers", "reason", displayName="Reason Labs")
+        self.changes.define("models", REASON, modelProvider="reason")
+        self.channel("wallet", REASON, "balance")
+        self.fleet = {self.b: 4, "pro-a": 8, "free": 2, "balance": 2}
+        self.ready(self.fleet)
+        definitions = self.admin.request(DEFS)
+        self.operations.update(
+            workers=sum(self.fleet.values()),
+            channels=len(definitions["apiProviders"]),
+            instances=len(self.fleet),
+            users=len(self.admin.request("/api/v1/users")),
+            makers=len(definitions["modelProviders"]),
+            models=len(definitions["actualModels"]),
+        )
+        require(
+            [self.operations[k] for k in ("workers", "channels", "instances", "users", "makers", "models")]
+            == [16, 3, 4, 6, 2, 3],
+            "Directory drift",
+        )
+        sub = dict(channel=self.subscription, models=[FLASH, PRO])
+        self.basic = dict(fiction=dict(channel="economy", models=[FLASH]))
+        self.group("basic", "Basic", self.basic)
+        self.group("flash", "Flash Only", dict(fiction=dict(channel=self.subscription, models=[FLASH])))
+        self.group(
+            self.developer, "Developer", dict(fiction=sub, reason=dict(channel="wallet", models=[REASON]))
+        )
+        self.assign("bob1", "basic")
+        require(len(self.admin.request(GROUPS)["groups"]) == 3, "Missing groups")
+        self.bob = self.issue("bob1", self.bob_login, "Bob")
+        self.bob.models(FLASH)
+        self.bob.deny(PRO)
+        for group, models, channel, accounts in [
+            ("flash", (FLASH,), self.subscription, self.primary),
+            ("basic", (FLASH,), "economy", {"free": "free"}),
+            (self.developer, (FLASH, PRO, REASON), self.subscription, self.primary),
+        ]:
+            self.assign("alice", group)
+            for user in (self.alice, self.other):
+                user.models(*models)
+                if PRO not in models:
+                    user.deny(PRO)
+                user.send(FLASH, channel, accounts)
+            self.bob.send(FLASH, "economy", {"free": "free"})
+        self.alice.send(REASON, "wallet", {"balance": "balance"})
+        self.manage("balance", "disable")
+        self.ready({**self.fleet, "balance": 0})
+        self.manage("balance", "configure", apiKey="sk-fake-max", maxParallel=3)
+        self.manage("balance", "enable")
+        self.ready({**self.fleet, "balance": 3})
+        self.alice.send(REASON, "wallet", {"balance": "max"})
+        self.manage("balance", "disable")
+        self.ready({**self.fleet, "balance": 0})
+        self.manage("balance", "configure", apiKey="sk-fake-balance", maxParallel=2)
+        self.manage("balance", "enable")
+        self.identities = self.ready(self.fleet)
+        self.alice.send(REASON, "wallet", {"balance": "balance"})
+
+    def quotas(self):
+        sim = self.sim
+        for name in ("pro-a", "pro-b"):
+            sim.control("behavior", account=name, firstMs=15, intervalMs=225, chunks=32)
+        require("protection" not in self.viewer.cooldown(HOST, "pro-a"), "Observer saw budget")
+
+        remaining = {8: 100, 4: 20, 2: 5, 0: 0}
+
+        def wait(keep):
+            def applied():
+                row = self.admin.cooldown(HOST, "pro-a")
+                policy = row.get("protection") or {}
+                return (
+                    row["matched"] == 8
+                    and row["complete"]
+                    and row["cooling"] == 8 - keep
+                    and policy.get("queryStatus") == "ok"
+                    and policy["targetCapacity"] == keep
+                    and (keep == 8 or policy["reason"] == "5h")
+                    and any(
+                        w["id"] == "5h" and w["remaining"] == remaining[keep]
+                        for w in policy["quota"]["windows"]
+                    )
+                )
+
+            self.run.wait_for(applied, 28, "Quota and actual cooldown")
+
+        def occupy(n):
+            wait(n)
+            with ExitStack() as held:
+                for _ in range(n + 4):
+                    held.enter_context(self.alice.stream(FLASH, self.subscription, self.primary))
+                counts = self.admin.request(SUPPLY)["providers"]
+                require(
+                    counts["pro-a"]["activeExecutions"] == n
+                    and counts[self.b]["activeExecutions"] == 4
+                    and sim.control()["stats"]["active"] == n + 4,
+                    "Incomplete concurrent occupation",
+                )
+                self.capacity.append(n + 4)
+                before = len(self.report.calls)
+                if n == 2:
+                    sim.window("5h", 0)
+                    wait(0)
+                    require(
+                        self.admin.request(SUPPLY)["providers"]["pro-a"]["activeExecutions"] == 2,
+                        "Interrupted in-flight request",
+                    )
+            cohort = self.report.calls[before:]
+            require(
+                len({c["worker"] for c in cohort}) == n + 4
+                and Counter(c["account"] for c in cohort) == Counter({"pro-a": n, "pro-b": 4}),
+                "Wrong capacity",
+            )
+            print("Occupied", n, 4, flush=True)
+
+        # Earlier shared calls may have consumed either account.
+        sim.window("5h", 100)
+        occupy(8)
+        sim.window("5h", 20)
+        occupy(4)
+        sim.window("5h", 5)
+        occupy(2)
+        occupy(0)
+        self.bob.send(FLASH, "economy", {"free": "free"})
+        self.alice.send(REASON, "wallet", {"balance": "balance"})
+        sim.control("advance", hours=5)
+        occupy(8)
+        # Block all Subscription capacity while Economy could serve the identical model.
+        until = int(time.time() * 1000) + 90000
+        self.admin.hold(HOST, "pro-a", until)
+        sim.window("5h", 0)
+        wait(0)
+        self.admin.hold(HOST, self.b, until)
+        self.alice.unbound()
+        self.admin.hold(HOST, self.b, None)
+        sim.window("5h", 100)
+
+        def manual():
+            view = self.admin.cooldown(HOST, "pro-a")
+            return view["protection"]["targetCapacity"] == 8 and view["earliest"] == view["latest"] == until
+
+        self.run.wait_for(manual, 16, "Manual priority")
+        self.admin.hold(HOST, "pro-a", None)
+        wait(8)
+        require(self.ready(self.fleet) == self.identities, "Worker replacement during protection")
+        for name in ("pro-a", "pro-b"):
+            sim.control("behavior", account=name, firstMs=35, intervalMs=20, chunks=10)
+
+    def disable(self, provider):
+        self.manage(provider, "disable")
+        self.ready({**self.fleet, provider: 0})
+
+    def faults(self):
+        incident = self.admin.writes
+        self.disable("pro-a")
+        self.manage(self.b, "configure", apiKey="sk-fake-invalid")
+        self.ready({**self.fleet, "pro-a": 0})
+        self.alice.fault("unauthorized", 401, 0, self.subscription, self.b)
+        self.manage(self.b, "configure", apiKey="sk-fake-pro-b")
+        self.ready({**self.fleet, "pro-a": 0})
+        for fault, status, debit in [
+            ("rate_limit", 429, 0),
+            ("before_error", 503, 0),
+            ("after_error", 503, 1),
+            ("stream_drop", 200, 1),
+        ]:
+            self.alice.fault(fault, status, debit, self.subscription, self.b)
+        self.alice.send(FLASH, self.subscription, {self.b: "pro-b"})
+        self.manage("pro-a", "enable")
+        self.ready(self.fleet)
+        self.effort["faultIsolationAndRepairWrites"] = self.admin.writes - incident
+
+    def persisted(self):
+        a = self.admin.request
+        supply = a(SUPPLY)
+        return dict(
+            users=a("/api/v1/users"),
+            roles=a("/api/v1/roles"),
+            groups=a(GROUPS),
+            definitions=a(DEFS),
+            channels=supply["apiProviders"],
+            revision=supply["revision"],
+            installed={
+                name: {
+                    k: item[k]
+                    for k in ("credentialConfigured", "enabled", "models", "maxParallel", "apiProvider")
+                }
+                for name, item in supply["providers"].items()
+            },
+            keys=self.alice.login.request(BASE + "/keys"),
+            bobKeys=self.bob_login.request(BASE + "/keys"),
+        )
+
+    def restart(self):
+        # Keep the alternate channel stopped deliberately. No bootstrap, credential or membership writes.
+        self.disable("free")
+        stable = {**self.fleet, "free": 0}
+        identities = self.ready(stable)
+        before = self.persisted()
+        writes = self.admin.writes
+        for context in list(self.ui.browser.contexts):
+            context.close()
+        old = self.run.process
+        self.run.restart()
+        require(old.poll() is not None and old.pid != self.run.process.pid, "Restart skipped")
+        require(self.ready(stable) == identities, "Restart changed active identities")
+        verify_recovery(before, self.persisted(), self.admin.writes - writes)
+        require(not self.alice.login.usage(self.first), "Unexpected retained instance history")
+        self.viewer.request(SUPPLY, expected=403)
+        require("protection" not in self.viewer.cooldown(HOST, "pro-a"), "Restored role leak")
+        self.retired.deny(status=401)
+        self.buyer = self.ui.login(self.alice_key)
+        self.alice.models(FLASH, PRO, REASON)
+        self.alice.send(REASON, "wallet", {"balance": "balance"})
+        self.order(self.buyer)
+        self.manage("free", "enable")
+        require(self.ready(self.fleet) == self.identities, "Recovered identity mismatch")
+        self.bob.send(FLASH, "economy", {"free": "free"})
+        self.operations["restartPreserved"] = True
+        self.effort["runtimeRestarts"] = 1
+
+    def retire(self):
+        self.alice.login.request(BASE + "/keys/" + self.other.key + "/revoke", dict(revision=2), expected=204)
+        self.other.deny(status=401)
+        self.alice.send(FLASH, self.subscription, self.primary)
+        self.assign("bob1", "")
+        self.bob.deny()
+        self.assign("bob1", "basic")
+        self.bob.send(FLASH, "economy", {"free": "free"})
+        self.group("basic", "Basic", self.basic, False)
+        self.bob.deny()
+        self.group("basic", "Basic", self.basic)
+        self.bob.send(FLASH, "economy", {"free": "free"})
+        self.admin.request("/api/v1/users/bob1/access-key", method="DELETE")
+        self.bob_login.request("/api/v1/me", expected=401)
+        self.bob.deny(status=401)
+        restored = self.admin.request("/api/v1/users/bob1/access-key", method="POST")["accessKey"]
+        self.bob_login = self.as_user("bob1", restored)
+        self.bob.login = self.bob_login
+        self.bob.send(FLASH, "economy", {"free": "free"})
+        self.admin.request("/api/v1/users/bob1/access-key", method="DELETE")
+        self.bob.deny(status=401)
+        self.disable("free")
+        self.alice.send(FLASH, self.subscription, self.primary)
+        self.manage("free", "enable")
+        self.ready(self.fleet)
+        self.alice.send(PRO, self.subscription, self.primary)
+
+    def reconcile(self):
+        calls = self.report.calls
+        self.report.data["supplier"] = reconcile(calls, self.sim.control())
+        require(self.capacity == [12, 8, 6, 4, 12], "Missing occupancy")
+        self.report.data["consumer"] = dict(
+            completed=sum(c["result"] == "completed" for c in calls),
+            faults=sum(c["result"] not in {"completed", "verify"} for c in calls),
+            deniedMessages=self.denials,
+            missingReceipts=0,
+            crossChannel=0,
+        )
+        require(self.report.data["consumer"]["faults"] == 5, "Missing failures")

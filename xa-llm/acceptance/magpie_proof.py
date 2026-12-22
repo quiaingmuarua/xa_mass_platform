@@ -14,7 +14,8 @@ import anthropic
 from archives import runtime_inputs, verified_runtime
 from isolated_gateway import IP, isolated_network, serve
 from messages_proof import check
-from sdk_evidence import client
+from operator_journey.client import SupplyChanges
+from sdk_evidence import client, verify_unbound
 from standard_runtime import standard_runtime
 
 BASE = "/api/v1/llm"
@@ -23,27 +24,6 @@ HOST = "magpie.example.com"
 URL = "https://" + HOST
 MODEL = "gemini-example"
 CHANNELS = ("copilot", "gemini")
-
-
-def verify_unbound(run, http, key, failure):
-    # Same verdict as RepairTask.unbound: the item TTL and binding deadline race.
-    status = failure.status_code
-    mid = failure.response.headers.get("x-xa-message-id")
-    check(mid and status in (502, 504) and not failure.response.headers.get("x-xa-worker-id"), "Missing admission")
-
-    def usage():
-        return http(BASE + "/usage?messageId=" + mid, key=key)["recent"]
-
-    run.wait_for(usage, 5, "Unbound Usage")
-    (row,) = usage()
-    expected = ("timeout", "binding") if status == 504 else ("execution_error", "execution")
-    check(
-        row["messageId"] == mid and row["gatewayStatus"] == status and row["submitted"]
-        and row["durationMs"] >= 5000 and row["workerId"] is None and row["upstreamStatus"] is None
-        and not row["receiptVerified"] and not row["terminalWritten"] and not row["writeFailed"]
-        and (row["outcome"], row["reason"]) == expected,
-        "Wrong no-supply outcome",
-    )
 
 
 def exercise(args, root, runtime):
@@ -227,26 +207,11 @@ def exercise(args, root, runtime):
             "Discovery persisted state",
         )
 
-        def define(kind, name, **body):
-            return http(
-                definitions + "/" + kind,
-                dict(revision=http(definitions)["revision"], operation="create", id=name, **body),
-                expected=201,
-            )
-
-        def edit(suffix, **data):
-            return http(
-                SUPPLY + suffix,
-                dict(revision=http(SUPPLY)["revision"], **data),
-                expected=201 if suffix in ("/channels/reference", "/instances") else 200,
-            )
+        changes = SupplyChanges(http)
+        define, edit = changes.define, changes.edit
 
         def save(**data):
-            path = BASE + "/consumption/groups"
-            policy = http(path)
-            body = dict(revision=policy["revision"], definitionRevision=policy["definitionRevision"], **data)
-            review = http(path + "/review", body)
-            http(path, dict(body, confirmation=review["confirmation"]))
+            changes.apply(*changes.review(**data))
 
         define("model-providers", "google", displayName="Google")
         for m in (MODEL, "second"):
@@ -370,7 +335,7 @@ def exercise(args, root, runtime):
             plain("copilot")
             raise RuntimeError("Request unexpectedly succeeded")
         except anthropic.APIStatusError as failure:
-            verify_unbound(run, http, users["copilot"], failure)
+            verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=users["copilot"])["recent"], failure)
         check(len(calls) == 5, "Unexpected retry or fallback")
         plain("gemini")
         edit("/instances/copilot/enable")

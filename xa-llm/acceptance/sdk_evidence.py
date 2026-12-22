@@ -3,9 +3,32 @@ import hashlib
 import time
 import anthropic
 
+from archives import require
+
 
 def client(base, key):
     return anthropic.Anthropic(base_url=base + "/api/v1/llm", auth_token=key, max_retries=0, timeout=75)
+
+
+def verify_unbound(run, recent, failure):
+    # Same verdict as RepairTask.unbound: the item TTL and binding deadline race.
+    status = failure.status_code
+    mid = failure.response.headers.get("x-xa-message-id")
+    require(mid and status in (502, 504) and not failure.response.headers.get("x-xa-worker-id"), "Missing admission")
+
+    def usage():
+        return recent(mid)
+
+    run.wait_for(usage, 5, "Unbound Usage")
+    (row,) = usage()
+    expected = ("timeout", "binding") if status == 504 else ("execution_error", "execution")
+    require(
+        row["messageId"] == mid and row["gatewayStatus"] == status and row["submitted"]
+        and row["durationMs"] >= 5000 and row["workerId"] is None and row["upstreamStatus"] is None
+        and not row["receiptVerified"] and not row["terminalWritten"] and not row["writeFailed"]
+        and (row["outcome"], row["reason"]) == expected,
+        "Wrong no-supply outcome",
+    )
 
 
 def measure(sdk, model, messages, workers, *, failures=(), first_data=None, stop=None,

@@ -89,6 +89,7 @@ Host 配置声明说明部署者提供哪些资源，Worker 与调度观察说�
 
 | 要回答的问题 | 最短验证路径 |
 | --- | --- |
+| 首次部署能否完成首单并持续运营 | [Operator Journey](acceptance/README.md#operator-journey) 从空业务目录出发，浏览器完成首单后再交给管理客户端。按供应商、运营者、消费者独立核对。界面卡点保留失败，禁止改用脚本预置业务资源或代替页面写入。 |
 | 调度或权限是否正确 | 查实际模型、硬查询、Worker 声明和上游调用，用 [SDK 对照](acceptance/README.md#session-routing-and-pi)验证无标识调用、复用及借用。通用查询表达或执行有缺口时，带具体反例交给对应 Owner。 |
 | 执行是否闭合 | 关联 Worker ID、Runtime 绑定与回执、上游计数及[消费终态](README.md#turn-evidence)。Stop 只说明停止接收，另查绑定路由、Handler 取消、上游结束和后续接单。排查接入依次核对认证、Group、Prepare、WSS 和属性。 |
 | 哪种客户端需要实测 | 标准协议用固定 SDK，编码任务按[客户端与证据](acceptance/README.md#client-evidence)选 CLI 或实际 Harness。Desktop 验证其特有行为。区分验收方使用 Pi 客户端和让 Claude Code 修改 Pi 源码。 |

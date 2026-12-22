@@ -430,6 +430,21 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Required evidence:** checker plus [checker unit tests](../../.github/scripts/test_check_docs.py), VitePress production build and documentation output checks. Current Owner Markdown supplies the site; build identity, internal references and excluded historical/tool content are checked. Semantic agreement still needs Owner/caller and assertion review.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
+## XA LLM Operator Journey
+
+The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)
+tests one checkout and one [continuous installation](../../xa-llm/acceptance/README.md#operator-journey).
+Real Chromium must provision the first supply and customer through the
+packaged UI. The official SDK, member Usage, administrative receipts,
+installed Worker observations and independent simulator ledger must agree
+before and after a process restart. Check denial without forwarding,
+per-account debits across faults and 12/8/6/4/12 occupied subscription
+slots. A blocked stage cannot establish success. Credentials, prompts,
+response bodies and raw browser traces are excluded. This lane covers
+managed supply. Keep independent Hosts, real Magpie and performance
+evidence separate. [Chat Provider](#chat_provider) runs the fast identity
+and verdict tests on PRs.
+
 ## chat_provider
 
 **PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
