@@ -10,6 +10,7 @@ import zipfile
 
 import consume_release
 import gateway_process
+import repair_task
 from run_provider_proof import ProofFailure, provider_idle_gaps
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
@@ -17,6 +18,20 @@ from local_providers import compose_environment
 
 
 class GatewayProcessTest(unittest.TestCase):
+    def test_repair_failure_captures_live_observation_before_the_java_verdict(self):
+        run = Mock()
+        run.observe.return_value = {"worker-a": "held-hot", "worker-b": "hot-score-overdue"}
+        run.network_connected.return_value = True
+        result = {"stage": "consumer"}  # result.json is read on outer teardown
+        repair_task.capture_failure(run, {"a1": "worker-a", "b1": "worker-b"}, result)
+        self.assertEqual(result["scheduling"], {"a1": "held-hot", "b1": "hot-score-overdue"})
+        self.assertTrue(result["connected"])
+        self.assertNotIn("worker-a", json.dumps(result))
+        run.observe.side_effect = RuntimeError("sensitive supplier response")
+        failed = {"failure": "route_hold"}
+        repair_task.capture_failure(run, {"a1": "worker-a"}, failed)
+        self.assertEqual(failed, {"failure": "route_hold", "observationIncomplete": True})
+
     def test_java_exit_and_fresh_receipt_are_both_required(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
