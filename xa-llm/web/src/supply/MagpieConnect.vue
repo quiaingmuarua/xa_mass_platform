@@ -468,7 +468,9 @@ async function save() {
         <h3>{{ busy ? "正在保存…" : problem ? "接入已停止" : "接入完成" }}</h3>
         <div v-for="r in outcomes" :key="r.id" class="result">
           <b>{{ titleOf(r.provider) }}</b
-          ><span>{{ r.existing ? "已有账号 · 已跳过" : "已创建 · 停用" }}</span>
+          ><span>{{
+            r.existing ? "已有账号 · 已跳过" : "已创建 · 停用 · 额度保护未开启"
+          }}</span>
           <router-link
             v-if="!busy"
             :to="resourceLink('instances', host.hostKey, r.id)"

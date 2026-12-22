@@ -59,7 +59,8 @@ public final class SupplyController {
         @Override public String toString() { return "CreateInstance[redacted]"; }
     }
     public record ConfigureInstance(long revision, String usageType, List<String> models, Integer maxParallel,
-                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota) {
+                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota,
+                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String confirmation) {
         @Override public String toString() { return "ConfigureInstance[redacted]"; }
     }
     public record VerifyInstance(long revision, String model) {}

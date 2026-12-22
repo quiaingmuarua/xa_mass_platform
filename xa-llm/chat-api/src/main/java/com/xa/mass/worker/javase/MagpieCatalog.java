@@ -36,6 +36,10 @@ public record MagpieCatalog(String endpoint, List<MagpieProvider> providers, int
         }
     }
 
+    public static String origin(String address) {
+        return "https://" + endpoint(address).getHost();
+    }
+
     static URI endpoint(String address) {
         URI origin = URI.create(address);
         if (!"https".equals(origin.getScheme()) || origin.getHost() == null || origin.getRawUserInfo() != null

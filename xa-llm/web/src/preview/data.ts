@@ -99,6 +99,7 @@ function prepareDirectory(directory: Directory, models: Listing[]) {
   }
 }
 const officialTargets = {
+  "https://magpie.example.com/v1/messages": "magpie",
   "https://api.deepseek.com/anthropic/v1/messages": "deepseek",
   "https://opencode.ai/inference/go/anthropic/v1/messages": "opencode-go"
 } as const;
@@ -200,18 +201,34 @@ function initial(fleet = false, prepared = true, official = false) {
   if (official) {
     for (const [url, preset] of Object.entries(officialTargets)) {
       const isGo = preset === "opencode-go";
-      const id = isGo ? "go-demo" : "balance-demo";
+      const isMagpie = preset === "magpie";
+      const id = isMagpie ? "magpie-demo" : isGo ? "go-demo" : "balance-demo";
       channels.push({
         host: local,
         id,
         auth: "bearer",
-        mapping: { [a]: isGo ? "deepseek-v4-flash" : "deepseek-flash" },
+        mapping: {
+          [a]: isMagpie
+            ? "sim-a/fake-flash"
+            : isGo
+              ? "deepseek-v4-flash"
+              : "deepseek-flash"
+        },
         endpoint: url
       });
-      supply(local, id, id, [a], 8, isGo ? "subscription" : "pay-as-you-go");
-      instances[instances.length - 1].settings = isGo
-        ? { mode: "protect" }
-        : { mode: "observe", currency: "CNY", referenceBalance: 100 };
+      supply(
+        local,
+        id,
+        id,
+        [a],
+        8,
+        isGo || isMagpie ? "subscription" : "pay-as-you-go"
+      );
+      instances[instances.length - 1].settings = isMagpie
+        ? { mode: "observe", source: "magpie" }
+        : isGo
+          ? { mode: "protect" }
+          : { mode: "observe", currency: "CNY", referenceBalance: 100 };
       if (isGo) supply(local, "go-peer", id, [a], 4, "subscription");
     }
   }
@@ -988,8 +1005,10 @@ export function createDemo({ prepared = true, official = false } = {}) {
     const mode = row.settings?.mode ?? (source ? "off" : "protect");
     if (mode === "off") return;
     const deep = source === "deepseek";
-    const labels =
-      source === "opencode-go"
+    const magpie = source === "magpie";
+    const labels = magpie
+      ? ["5h", "weekly"]
+      : source === "opencode-go"
         ? ["5h", "weekly", "monthly"]
         : ["5h", "weekly", "balance"];
     if (action) state.failed = action === "failure";
@@ -1016,7 +1035,15 @@ export function createDemo({ prepared = true, official = false } = {}) {
         : reference && row.settings?.currency === "CNY"
           ? (amount * 100) / reference
           : 100
-      : Math.min(...state.remaining);
+      : Math.min(
+          ...state.remaining.filter(
+            (_, i) =>
+              !magpie ||
+              (i < 2 &&
+                (mode === "observe" ||
+                  row.settings?.accountWindows?.includes(labels[i])))
+          )
+        );
     const percent = least === 0 ? 0 : least <= 5 ? 25 : least <= 20 ? 50 : 100;
     const keep = Math.ceil((row.count * percent) / 100);
     if (
@@ -1059,6 +1086,21 @@ export function createDemo({ prepared = true, official = false } = {}) {
       queryStatus: state.failed ? "authentication" : state.expired ? "stale" : "ok",
       mode,
       source,
+      magpie:
+        magpie && !state.failed
+          ? {
+              provider: "sim-a",
+              readAt: new Date(state.now - (state.expired ? 180000 : 0)).toISOString(),
+              confirmation: "preview",
+              other: [],
+              candidates: labels.map((id, i) => ({
+                id,
+                remaining: state.remaining[i],
+                limit: 100,
+                resetAt: new Date(state.now + (i ? 168 : 5) * 3600000).toISOString()
+              }))
+            }
+          : undefined,
       currency: row.settings?.currency,
       referenceBalance: reference,
       checkedAt: state.now,
@@ -1076,14 +1118,22 @@ export function createDemo({ prepared = true, official = false } = {}) {
         observedAt: new Date(state.now - (state.expired ? 180000 : 0)).toISOString(),
         windows: deep
           ? []
-          : labels.slice(0, source ? 3 : 2).map((key, i) => ({
-              id: key,
-              remaining: state.remaining[i],
-              limit: 100,
-              resetAt: source
-                ? new Date(state.now + [3, 48, 360][i] * 3600000).toISOString()
-                : null
-            })),
+          : labels
+              .slice(0, source ? 3 : 2)
+              .map((key, i) => ({
+                id: key,
+                remaining: state.remaining[i],
+                limit: 100,
+                resetAt: source
+                  ? new Date(state.now + [3, 48, 360][i] * 3600000).toISOString()
+                  : null
+              }))
+              .filter(
+                (w) =>
+                  !magpie ||
+                  mode === "observe" ||
+                  row.settings?.accountWindows?.includes(w.id)
+              ),
         available: amount > 0,
         limited: deep ? [] : labels.filter((_, i) => !state.remaining[i]),
         balances: deep

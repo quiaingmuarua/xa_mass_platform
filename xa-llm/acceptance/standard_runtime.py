@@ -310,6 +310,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if official:
                 settings.extend(["--xa.mass.scenarios.llm.supply-policy.enabled=true",
                                  "--xa.mass.scenarios.llm.supply-policy.official-enabled=true"])
+            if getattr(args, "magpie_origin", None):
+                settings.extend(["--xa.mass.scenarios.llm.supply-policy.enabled=true",
+                                 "--xa.mass.scenarios.llm.supply-policy.magpie-origins[0]=" + args.magpie_origin])
             if official or magpie:
                 flags = [*flags, f"-Djdk.net.hosts.file={work / 'hosts'}"]
                 if not built_in:

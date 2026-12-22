@@ -40,7 +40,9 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaS
             }
             token = Files.readString(path).replaceFirst("\\r?\\n\\z", "");
         }
-        return configured(host, id, p, channels, allocated, token);
+        var result = configured(host, id, p, channels, allocated, token);
+        if (result.quota.magpie()) throw invalid("quota.source");
+        return result;
     }
 
     static ProviderConfig configured(String host, String id, Map<?, ?> p,

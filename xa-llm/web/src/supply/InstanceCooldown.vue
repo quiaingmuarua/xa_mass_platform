@@ -2,7 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { z } from "zod";
 import { demoKey } from "../preview/key";
-import { supplyRequest, SupplyFailure } from "../supply/managed";
+import { magpieReading, supplyRequest, SupplyFailure } from "../supply/managed";
 
 const props = defineProps<{
   base: string;
@@ -17,6 +17,7 @@ const identity = { hostKey: props.host, providerId: props.id, builtIn: props.bui
 const count = z.number().int().nonnegative();
 const protection = z.object({
   source: z.string().optional(),
+  magpie: magpieReading.nullish(),
   mode: z.enum(["observe", "protect"]).optional(),
   queryStatus: z.string().optional(),
   currency: z.string().nullish(),
@@ -74,7 +75,13 @@ const queryText: Record<string, string> = {
   authentication: "凭据验证失败",
   access: "无查询权限或订阅不可用",
   rate_limit: "查询受限",
-  upstream: "官方服务异常",
+  upstream: "上游读取失败",
+  account_ambiguous: "账号归属不明确，无法确认唯一额度",
+  account_changed: "账号已变化，请重新确认保护范围",
+  model_scope: "账号未覆盖全部模型",
+  display_only: "仅展示，无可用整账号窗口",
+  missing_time: "无可靠采样时间",
+  incomplete_windows: "保护窗口不完整，等待实际刷新",
   timeout: "查询超时",
   network: "连接失败",
   invalid_response: "额度响应异常",
@@ -85,6 +92,7 @@ const queryText: Record<string, string> = {
 };
 function label(id: string) {
   if (id === "unavailable") return "官方余额不可用";
+  if (id === "daily") return "每日";
   if (id === "monthly") return "每月";
 
   return id === "5h"
@@ -274,10 +282,36 @@ onBeforeUnmount(() => {
         }}</span>
       </header>
       <p v-if="policy.source && policy.source !== 'file'">
-        {{ policy.source === "deepseek" ? "DeepSeek 官方余额" : "OpenCode Go 订阅" }}
+        {{
+          policy.source === "magpie"
+            ? "Magpie 订阅"
+            : policy.source === "deepseek"
+              ? "DeepSeek 官方余额"
+              : "OpenCode Go 订阅"
+        }}
         · {{ policy.mode === "observe" ? "仅观察" : "自动保护" }} ·
         {{ queryText[policy.queryStatus ?? "unknown"] }}
       </p>
+      <template v-if="policy.magpie">
+        <p>{{ policy.magpie.provider }} · 已确认唯一账号</p>
+        <p v-if="policy.magpie.balance != null">
+          余额 {{ policy.magpie.balance }} · 仅供观察
+        </p>
+        <p v-for="(extra, i) in policy.magpie.other" :key="i">
+          {{
+            extra.reason === "pending"
+              ? "等待窗口实际刷新"
+              : extra.reason === "unlimited"
+                ? "无限制"
+                : "非整账号额度"
+          }}
+          {{ extra.remaining == null ? "" : " · 剩余 " + extra.remaining + "%" }} ·
+          不参与保护
+        </p>
+        <small v-if="!policy.quota && policy.magpie.readAt"
+          >采集于 {{ stamp(Date.parse(policy.magpie.readAt)) }}</small
+        >
+      </template>
       <p
         v-if="policy.queryStatus && policy.queryStatus !== 'ok' && policy.quota"
         class="warn"
@@ -306,7 +340,11 @@ onBeforeUnmount(() => {
       <p v-if="policy.unconfirmed" role="alert">
         上轮有 {{ policy.unconfirmed }} 个副本写入或候选失效未确认，请刷新核对。
       </p>
-      <div v-for="w in policy.quota?.windows" :key="w.id" class="window">
+      <div
+        v-for="w in policy.magpie?.candidates ?? policy.quota?.windows"
+        :key="w.id"
+        class="window"
+      >
         <span>{{ label(w.id) }}</span>
         <progress
           :value="w.remaining"
@@ -316,6 +354,14 @@ onBeforeUnmount(() => {
         <span v-if="policy.source === 'opencode-go'"
           >已用 {{ 100 - w.remaining }}%{{
             policy.quota?.limited?.includes(w.id) ? " · 已耗尽" : ""
+          }}</span
+        >
+        <span v-else-if="policy.magpie"
+          >剩余 {{ w.remaining }}%{{
+            policy.mode === "protect" &&
+            !policy.quota?.windows.some((item) => item.id === w.id)
+              ? " · 未保护"
+              : ""
           }}</span
         >
         <span v-else>余 {{ w.remaining }} / {{ w.limit }}</span>
@@ -358,11 +404,13 @@ onBeforeUnmount(() => {
         <summary>模拟额度变化</summary>
         <div class="actions">
           <button
-            v-for="k in policy.source === 'opencode-go'
-              ? ['5h', 'weekly', 'monthly']
-              : policy.source === 'deepseek'
-                ? ['balance']
-                : ['5h', 'weekly', 'balance']"
+            v-for="k in policy.source === 'magpie'
+              ? ['5h', 'weekly']
+              : policy.source === 'opencode-go'
+                ? ['5h', 'weekly', 'monthly']
+                : policy.source === 'deepseek'
+                  ? ['balance']
+                  : ['5h', 'weekly', 'balance']"
             :key="k"
             class="llm-button"
             type="button"

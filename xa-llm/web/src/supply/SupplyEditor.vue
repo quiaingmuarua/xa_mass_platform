@@ -16,7 +16,10 @@ import {
   online,
   SupplyFailure,
   modeLabel,
-  officialPreset,
+  quotaPreset,
+  magpiePolicy,
+  type MagpieReading,
+  supplyRequest,
   presetLabel,
   type QuotaSettings,
   type Management,
@@ -243,7 +246,38 @@ async function checkSaved() {
 const verification = ref<Verification>();
 const quotaOnly = !!props.edit.quotaOnly;
 const editing = action === "create" || (action === "configure" && !quotaOnly);
-const preset = computed(() => officialPreset(initial, route.value));
+const preset = computed(() => quotaPreset(initial, route.value) ?? old?.quota?.source);
+const magpieAllowed = computed(() => quotaPreset(initial, route.value) === "magpie");
+const selected = ref<string[]>([...(old?.quota?.accountWindows ?? [])]);
+const scopeConfirmed = ref(false);
+const reading = ref<MagpieReading>();
+const quotaNotice = ref("");
+if (quotaOnly && magpieAllowed.value && old?.enabled && old.quota?.mode !== "off")
+  void loadReading();
+async function loadReading() {
+  try {
+    const summary = demo
+      ? { protection: demo.quotaDemo(initial.hostKey, id) }
+      : await supplyRequest(props.base, controller.signal, "/cooldowns/observe", {
+          hostKey: initial.hostKey,
+          providerId: id,
+          builtIn: true
+        });
+    const { protection } = magpiePolicy.parse(summary);
+    if (
+      protection?.magpie &&
+      ["ok", "account_changed", "incomplete_windows"].includes(protection.queryStatus)
+    ) {
+      const sample = protection.magpie;
+      reading.value = sample;
+      selected.value = selected.value.filter((k) =>
+        sample.candidates.some((w) => w.id === k)
+      );
+    } else quotaNotice.value = "暂时没有可保护的窗口。请在调度冷却中查看最近查询状态。";
+  } catch {
+    quotaNotice.value = "暂时无法取得订阅窗口，请核对实例和权限。";
+  }
+}
 const mode = ref<QuotaSettings["mode"]>(old?.quota?.mode ?? "off");
 const withReference = ref(old?.quota?.referenceBalance != null);
 const currency = ref(old?.quota?.currency ?? "CNY");
@@ -255,6 +289,13 @@ watch(channel, () => {
 });
 function quotaInput(): QuotaSettings {
   if (mode.value === "off") return { mode: "off" };
+  if (preset.value === "magpie") {
+    if (!magpieAllowed.value) throw new InputError("部署未授权读取此网关");
+    if (mode.value === "observe") return { mode: "observe", source: "magpie" };
+    if (!scopeConfirmed.value || !selected.value.length || !reading.value)
+      throw new InputError("请选择窗口并确认覆盖全部模型");
+    return { mode: "protect", source: "magpie", accountWindows: selected.value };
+  }
   if (!initial.officialEnabled || !preset.value)
     throw new InputError("当前渠道未启用官方额度查询");
   if (preset.value === "deepseek" && withReference.value) {
@@ -314,7 +355,12 @@ onBeforeUnmount(() => {
 function input(edit: EditSupply) {
   const data: Record<string, unknown> = { revision: initial.revision };
   if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
-  if (edit.quotaOnly) return { revision: initial.revision, quota: quotaInput() };
+  if (edit.quotaOnly) {
+    data.quota = quotaInput();
+    if (preset.value === "magpie" && mode.value === "protect")
+      data.confirmation = reading.value?.confirmation;
+    return data;
+  }
   if (edit.action === "create" && mode.value !== "off") data.quota = quotaInput();
   if (edit.action === "channel") {
     const mapping = Object.fromEntries(pairs.value);
@@ -686,7 +732,9 @@ async function submit(stop = false) {
             class="quota-settings"
           >
             <strong>{{ presetLabel[preset] }}</strong>
-            <small v-if="!initial.officialEnabled">当前部署未允许官方额度查询。</small>
+            <small v-if="preset !== 'magpie' && !initial.officialEnabled"
+              >当前部署未允许官方额度查询。</small
+            >
             <template v-else>
               <label
                 >额度管理
@@ -694,6 +742,12 @@ async function submit(stop = false) {
                   <option
                     v-for="(text, value) in modeLabel"
                     :key="value"
+                    :disabled="
+                      preset === 'magpie' &&
+                      value !== 'off' &&
+                      (!magpieAllowed ||
+                        (value === 'protect' && !reading?.candidates.length))
+                    "
                     :value="value"
                   >
                     {{ text }}
@@ -708,7 +762,9 @@ async function submit(stop = false) {
                   >{{
                     demo
                       ? "本地模拟，不访问供应商。"
-                      : "启用实例后将用它的 Key 定期读取官方额度，不提交推理。"
+                      : preset === "magpie"
+                        ? "只读取 Magpie 已有额度。请在 Magpie 开启额度读取权限并保持采样更新。"
+                        : "启用实例后将用它的 Key 定期读取官方额度，不提交推理。"
                   }}{{
                     mode === "observe"
                       ? "仅显示建议容量，不改变调度。"
@@ -741,11 +797,51 @@ async function submit(stop = false) {
                   </div>
                   <small v-else>仅在官方明确余额不可用时建议停供。</small>
                 </template>
+                <template v-else-if="preset === 'magpie'">
+                  <small v-if="!magpieAllowed"
+                    >当前部署已撤销授权，可以关闭采集。</small
+                  >
+                  <small v-else-if="!reading?.candidates.length">{{
+                    quotaNotice ||
+                    "先保存「仅观察」并启用实例，取得有效窗口后再配置自动保护。"
+                  }}</small>
+                  <template v-else>
+                    <strong>可用窗口 · {{ reading.provider }}</strong>
+                    <label v-for="w in reading.candidates" :key="w.id">
+                      <input
+                        v-if="mode === 'protect'"
+                        v-model="selected"
+                        type="checkbox"
+                        :value="w.id"
+                        @change="
+                          scopeConfirmed = false;
+                          dirty = true;
+                        "
+                      />
+                      {{
+                        w.id === "daily"
+                          ? "每日"
+                          : w.id === "weekly"
+                            ? "每周"
+                            : "5 小时"
+                      }}
+                      · 剩余 {{ w.remaining }}%
+                    </label>
+                    <label v-if="mode === 'protect'"
+                      ><input
+                        v-model="scopeConfirmed"
+                        type="checkbox"
+                        @change="dirty = true"
+                      />我确认所选窗口覆盖此实例的全部模型</label
+                    >
+                  </template>
+                  <small>保护仅限制新调度。在途请求和采集间隔内仍可能消耗额度。</small>
+                </template>
                 <small v-else class="llm-warning"
                   >订阅额度耗尽时仍可能产生按量费用。请核对官方 Use balance
                   设置。</small
                 >
-                <small v-if="preset === 'opencode-go' || withReference">
+                <small v-if="preset !== 'deepseek' || withReference">
                   <span v-for="step in initial.thresholds" :key="step.remainingPercent"
                     >剩余 ≤ {{ step.remainingPercent }}% 保留
                     {{ step.capacityPercent }}%&ensp;</span

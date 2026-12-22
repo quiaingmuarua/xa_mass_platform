@@ -47,7 +47,7 @@ class SupplyPolicyTest {
 
     void setup(int n) throws Exception {
         binding = new SupplyPolicy.Binding("lab", "seat", false, owner, temp.resolve("quota.json"));
-        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(binding));
+        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(binding), List.of());
         for (int i = 0; i < n; i++) ids.put("w" + i, 0L);
         when(targets.targetPoolForFunction("chat-workers", "worker.chat.model")).thenReturn(Optional.of(
                 new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(), "llm.cooldownUntil")));
@@ -92,10 +92,10 @@ class SupplyPolicyTest {
         assertThat(single.keep(1)).isOne();
         assertThat(single.keep(10)).isEqualTo(3);
         assertThat(policy.decide(new Quota(clock.instant(), null, new Balance(BigDecimal.ONE, null))).percent()).isEqualTo(100);
-        var custom = new SupplyPolicy(true, false, Duration.ofSeconds(1), List.of(new SupplyPolicy.Threshold(40, 80)), List.of(binding));
+        var custom = new SupplyPolicy(true, false, Duration.ofSeconds(1), List.of(new SupplyPolicy.Threshold(40, 80)), List.of(binding), List.of());
         quota(30, 50, 90);
         assertThat(custom.decide(source.apply(binding).read()).keep(10)).isEqualTo(8);
-        assertThatThrownBy(() -> new SupplyPolicy(true, false, Duration.ofMinutes(1), null, List.of(binding, binding)))
+        assertThatThrownBy(() -> new SupplyPolicy(true, false, Duration.ofMinutes(1), null, List.of(binding, binding), List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -226,7 +226,7 @@ class SupplyPolicyTest {
         setup(8);
         quota(5, 20, 100);
         var absent = new SupplyPolicy.Binding("other", "seat", false, owner, temp.resolve("no.json"));
-        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(absent, binding));
+        policy = new SupplyPolicy(true, false, Duration.ofSeconds(1), null, List.of(absent, binding), List.of());
         controls = new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null));
         controls.check();
         assertThat(controls.protection(absent.identity(), current(), time.get(), 0).status()).isEqualTo("unknown");
@@ -277,7 +277,7 @@ class SupplyPolicyTest {
         }
         when(official.readers()).thenReturn(readers);
         var file = new CountDownLatch(1);
-        var mixed = new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of(binding));
+        var mixed = new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of(binding), List.of());
         controls = new InstanceCooldowns(targets,query,commands,clock,mixed, input -> () -> {
             file.countDown();
             return source.apply(input).read();
@@ -311,7 +311,7 @@ class SupplyPolicyTest {
         when(official.allowed()).thenReturn(true);
         when(official.readers()).thenReturn(Map.of(new InstanceCooldownController.Instance("host","p",true),reader));
         controls = new InstanceCooldowns(targets,query,commands,clock,
-                new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of()),source,official);
+                new SupplyPolicy(true,true,Duration.ofMinutes(1),null,List.of(), List.of()),source,official);
         controls.start();
         try { assertThat(done.await(3,TimeUnit.SECONDS)).isTrue(); }
         finally { controls.stop(); }

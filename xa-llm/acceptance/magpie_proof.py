@@ -4,6 +4,7 @@ from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import secrets
 import tempfile
@@ -32,6 +33,12 @@ def exercise(args, root, runtime):
     keys = {k: secrets.token_hex(24) for k in ("gateway", "input", "session")}
     calls, directories, invalid = [], [], []
     release = threading.Event()
+    quota_gets = []
+    roster_path = "/v1/magpie/accounts?models=1"
+    quota_path = "/v1/magpie/quotas?kept=1&holds=0"
+
+    def sample():
+        return datetime.now(timezone.utc).isoformat()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -57,6 +64,33 @@ def exercise(args, root, runtime):
             self.wfile.write(json.dumps(data).encode())
 
         def do_GET(self):
+            if self.path in (roster_path, quota_path):
+                if not self.valid(self.path):
+                    return
+                quota_gets.append(self.path)
+                if self.path == roster_path:
+                    accounts = [
+                        dict(provider=p, id="one", on=True, pin=p + "/one", models=[MODEL, "second"])
+                        for p in CHANNELS
+                    ]
+                    accounts.append(dict(accounts[1], id="two", pin="gemini/two"))
+                    self.send_json(dict(data=accounts))
+                else:
+                    reset = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
+                    self.send_json(
+                        dict(
+                            data=[
+                                dict(
+                                    provider=p,
+                                    pin=p + "/one",
+                                    readAt=sample(),
+                                    windows=[dict(name="5 hours", used=85, remaining=15, resetsAt=reset)],
+                                )
+                                for p in CHANNELS
+                            ]
+                        )
+                    )
+                return
             if not self.valid("/v1/models"):
                 return
             directories.append(True)
@@ -114,7 +148,11 @@ def exercise(args, root, runtime):
             if text.endswith("-hold") and not release.wait(18):
                 invalid.append(True)
             event("content_block_stop", index=0)
-            event("message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None), usage=dict(output_tokens=1))
+            event(
+                "message_delta",
+                delta=dict(stop_reason="end_turn", stop_sequence=None),
+                usage=dict(output_tokens=1),
+            )
             event("message_stop")
 
     catalog = {
@@ -125,7 +163,13 @@ def exercise(args, root, runtime):
         "models": [dict(id=MODEL), dict(id="second")],
         "candidate-count": 3,
     }
-    settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=None, magpie=True, provider_affinity=True)
+    settings = Namespace(
+        gateway_fixture=args.gateway_fixture,
+        redis_image=None,
+        magpie=True,
+        magpie_origin=URL,
+        provider_affinity=True,
+    )
     with ExitStack() as stack:
         api, run, witness, gate, _ = stack.enter_context(
             standard_runtime(settings, work, keys, proof, runtime, catalog=catalog)
@@ -152,7 +196,8 @@ def exercise(args, root, runtime):
         check(found["endpoint"] == URL + "/v1/messages" and found["excluded"] == 5, "Unexpected directory")
         mappings = {p["id"]: {m["id"].split("/", 1)[1]: m["id"] for m in p["models"]} for p in found["providers"]}
         check(
-            set(mappings) == set(CHANNELS) and len(directories) == 1 and not calls and not invalid, "Discovery effects"
+            set(mappings) == set(CHANNELS) and len(directories) == 1 and not calls and not invalid,
+            "Discovery effects",
         )
         check(
             http(SUPPLY) == snapshot
@@ -285,7 +330,8 @@ def exercise(args, root, runtime):
             "gemini", hold=True
         ):
             check(
-                calls == ["copilot/" + MODEL, "copilot/" + MODEL, "copilot/second", "gemini/" + MODEL], "Wrong routing"
+                calls == ["copilot/" + MODEL, "copilot/" + MODEL, "copilot/second", "gemini/" + MODEL],
+                "Wrong routing",
             )
             release.set()
         plain("gemini")
@@ -301,14 +347,32 @@ def exercise(args, root, runtime):
 
         # Restored identities can still be under the previous recovery hold.
         def due():
-            states = http("/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe", list(before))[
-                "statesByWorkerId"
-            ]
+            states = http(
+                "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe", list(before)
+            )["statesByWorkerId"]
             return roster() == before and all(states.get(w) == "hot-score-overdue" for w in before)
 
         run.wait_for(due, 90, "re-enabled scheduling")
+        check(not quota_gets, "Off mode requested a quota")
+        for c in CHANNELS:
+            edit("/instances/" + c + "/configure", quota=dict(mode="observe", source="magpie"))
+        run.wait_for(lambda: any(path == quota_path for path in quota_gets), 10, "First quota observation")
         run.restart()
         run.wait_for(due, 90, "restored scheduling")
+
+        def reading(channel):
+            return http(
+                SUPPLY + "/cooldowns/observe", dict(hostKey="quota-local", providerId=channel, builtIn=True)
+            )
+
+        run.wait_for(lambda: reading("copilot").get("protection", {}).get("queryStatus") == "ok", 75, "quota read")
+        healthy = reading("copilot")
+        check(healthy["cooling"] == 0 and healthy["protection"]["targetCapacity"] == 1, "Observe changed capacity")
+        other = reading("gemini")
+        check(
+            other["protection"]["queryStatus"] == "account_ambiguous" and other["cooling"] == 0, "Ambiguous seat"
+        )
+        check(quota_gets[-2:] == [roster_path, quota_path], "Gateway poll")
         plain("copilot")
         plain("gemini")
         tool = clients["copilot"].messages.with_raw_response.create(

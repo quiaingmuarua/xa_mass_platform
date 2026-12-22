@@ -55,6 +55,17 @@ class DeploymentConfigurationTest {
         runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy().enabled()).isFalse());
         var enabled = runner.withPropertyValues(prefix + "enabled=true");
         enabled.run(ctx -> assertThat(ctx).hasFailed());
+        String origin = prefix + "magpie-origins[0]=";
+        enabled.withPropertyValues(origin + "https://MAGPIE.example.com:443/").run(ctx -> {
+            var policy = ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy();
+            assertThat(policy.magpieOrigins()).containsExactly("https://magpie.example.com");
+            assertThat(policy.officialEnabled()).isFalse();
+        });
+        for (String bad : java.util.List.of("http://example.com", "https://127.0.0.1", "https://example.com/path",
+                "https://example.com:444", "https://example.com?k=x", "https://user@example.com"))
+            enabled.withPropertyValues(origin + bad).run(ctx -> assertThat(ctx).hasFailed());
+        enabled.withPropertyValues(origin + "https://magpie.example.com", prefix + "check-interval=59s")
+                .run(ctx -> assertThat(ctx).hasFailed());
         enabled.withPropertyValues(prefix + "official-enabled=true")
                 .run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy().officialEnabled()).isTrue());
         enabled.withPropertyValues(prefix + "official-enabled=true", prefix + "check-interval=59s")
