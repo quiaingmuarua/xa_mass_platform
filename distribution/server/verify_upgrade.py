@@ -88,7 +88,8 @@ def verify_llm(base, admin_key, requester, failures):
     initial = len(failures)
     scripts = {}
     pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
-             "/llm/providers?tab=overview", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration")
+             "/llm/providers?tab=overview", "/llm/providers?tab=instances", "/llm/providers?tab=hosts",
+             "/llm/scheduling", "/llm/scheduling?tab=traces", "/llm/configuration")
     for route in pages:
         code, html = requester(base + route)
         title = "XA Mass · Worker Runtime" if route == "/" else "XA LLM"
@@ -132,6 +133,7 @@ def verify_llm(base, admin_key, requester, failures):
         "/llm/v1/models": lambda obj: isinstance(obj.get("data"), list),
         "/llm/usage": lambda obj: obj.get("scope") == "me" and obj.get("enabled") is True,
         "/llm/configuration?include=supply": configuration,
+        "/llm/supply/hosts": lambda obj: obj.get("enabled") is False and obj.get("managers") == [],
     }
     for route, valid in checks.items():
         url = base + "/api/v1" + route
@@ -145,7 +147,8 @@ def verify_llm(base, admin_key, requester, failures):
             obj = None
         if status != 200 or not isinstance(obj, dict) or not valid(obj):
             failures.append(f"Invalid authenticated response at {route}")
-        if route in ("/llm/usage", "/llm/configuration?include=supply") and "no-store" not in metadata.get("cache-control", "").lower():
+        if (route in ("/llm/usage", "/llm/configuration?include=supply", "/llm/supply/hosts")
+                and "no-store" not in metadata.get("cache-control", "").lower()):
             failures.append(f"Expected no-store at {route}")
     return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks), **limits}
 
