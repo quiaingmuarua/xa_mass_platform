@@ -1,0 +1,10 @@
+{
+  "worker_connections": 8192,
+  "worker_rlimit_nofile": 8192,
+  "worker_connection_limit": 128,
+  "worker_total_connection_limit": 640,
+  "worker_requests_per_second": 200,
+  "worker_request_burst": 640,
+  "admin_requests_per_second": 500,
+  "admin_request_burst": 1000
+}

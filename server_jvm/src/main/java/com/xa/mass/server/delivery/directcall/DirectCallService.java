@@ -60,8 +60,14 @@ public final class DirectCallService {
         this.maxWaitTimeoutMillis = properties.maxWaitTimeoutMillis();
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private List<com.xa.mass.server.project.ProjectDirectory.ServiceGroup> reserved = List.of();
+
     public DeferredResult<ResponseEntity<DirectCallResponse>> call(String adapterId, DirectCallRequest request) {
         requireDirectRequest(request);
+        for (var group : reserved)
+            if (group.group().equals(request.workerGroupId()) || group.event().equals(request.messageType()))
+                throw invalid("Reserved service operation");
         requireDirectAdapter(adapterId);
         long timeoutMillis = resolveTimeout(request.waitTimeoutMillis());
         long deadline = System.currentTimeMillis() + timeoutMillis;

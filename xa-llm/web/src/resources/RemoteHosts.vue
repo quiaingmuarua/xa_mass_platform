@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, defineAsyncComponent } from "vue";
 import { ArrowDown, ArrowRight, Search } from "@element-plus/icons-vue";
 import { resourceLink } from "../pages";
 import { useJourney } from "../shared/journey";
@@ -8,7 +8,10 @@ import type { Inventory } from "./inventory";
 import type { Directory } from "../supply/definitions";
 import { filterHosts, remoteDirectory } from "./hostDirectory";
 
+const RemoteManagement = defineAsyncComponent(() => import("./RemoteManagement.vue"));
+const live = ref(false);
 const props = defineProps<{
+  onlineBase?: string;
   data: Observation;
   inventory: Inventory;
   directory?: Directory;
@@ -77,18 +80,20 @@ function turn(page: number) {
     :class="{ readonly: !configure }"
     aria-label="远程 Host"
   >
+    <RemoteManagement v-if="onlineBase" :base="onlineBase" @available="live = $event" />
+    <details v-if="live" class="evidence">
+      <summary>Worker 样本与文件部署 · {{ hosts.length }} 台观测主机</summary>
+      <small>以下为注册样本和手工导入的摘要，与实时管理回执分开核对。</small>
+    </details>
     <header class="remote-top">
       <div>
         <strong
           >{{ limited ? "匹配 " : "" }}{{ filtered.length }} 台 Host ·
           {{ matchCount }} 个实例</strong
         >
-        <small v-if="configure">远程主机通过文件部署，导入摘要仅供本页核对。</small>
+        <small v-if="configure">文件部署与注册样本 · 导入摘要仅供本页核对。</small>
       </div>
       <div v-if="configure" class="detail-actions">
-        <button class="llm-button" disabled title="暂不支持在线分配远程资源">
-          在线接入 · 暂未开放
-        </button>
         <button class="llm-button" :disabled="data.loading" @click="$emit('import')">
           导入校验摘要
         </button>
@@ -299,6 +304,15 @@ function turn(page: number) {
   </section>
 </template>
 <style scoped>
+.remote-hosts > .evidence:not([open]) ~ * {
+  display: none;
+}
+.evidence summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 12px 0;
+}
+
 .remote-hosts {
   scroll-margin-top: 80px;
   display: grid;

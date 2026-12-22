@@ -1,6 +1,9 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.HostManagement;
+import com.xa.mass.server.project.ProjectDirectory;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
@@ -63,21 +66,32 @@ public class ChatScenarioConfiguration {
         usage = resources.usageEnabled() ? new InMemoryCallObserver() : null;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${xa.mass.scenarios.llm.remote-management-enabled:false}")
+    private boolean remoteManagement;
+
+    @Bean static ProjectDirectory.ServiceGroup llmManagerGroup() {
+        return new ProjectDirectory.ServiceGroup(ChatChannel.PROJECT, HostManagement.GROUP, HostManagement.EVENT);
+    }
+
     @Bean ProjectDefinition chatProject() {
         return new ProjectDefinition(ChatChannel.PROJECT,
                 List.of(ProjectDefinition.PoolBinding.forGroups(resources.poolName(), List.of(ChatChannel.GROUP))),
-                List.of(), ChatChannel.PROJECT);
+                remoteManagement ? List.of(new ProjectDefinition.TargetedBinding(
+                        List.of(HostManagement.GROUP), List.of("workerId"))) : List.of(), ChatChannel.PROJECT);
     }
 
     @Bean ProjectWorkerRequirements chatWorkerRequirements() {
-        return new ProjectWorkerRequirements(ChatChannel.PROJECT, Map.of(ChatChannel.GROUP,
-                new ProjectWorkerRequirements.Resources(Set.of(ChatChannel.EVENT), Set.of(resources.poolName()),
-                        Set.of(ChatResources.QUERY_FUNCTION))));
+        var groups = new java.util.HashMap<String, ProjectWorkerRequirements.Resources>();
+        groups.put(ChatChannel.GROUP, new ProjectWorkerRequirements.Resources(Set.of(ChatChannel.EVENT),
+                Set.of(resources.poolName()), Set.of(ChatResources.QUERY_FUNCTION)));
+        if (remoteManagement) groups.put(HostManagement.GROUP, new ProjectWorkerRequirements.Resources(
+                Set.of(HostManagement.EVENT), Set.of(), Set.of("workerId")));
+        return new ProjectWorkerRequirements(ChatChannel.PROJECT, groups);
     }
 
     @Bean TaskRpcStreamService.Definition inferenceStream() {
         return new TaskRpcStreamService.Definition(ChatChannel.EVENT, ChatChannel.GROUP, true,
-                resources.maxActiveSessions(), Duration.ofSeconds(5), null, consumption);
+                resources.maxActiveSessions(), Duration.ofSeconds(5), null, consumption, resources.maxQueuedOutputBytes());
     }
 
     /** The capacity study reads this opt-in log. Production owns no sampling thread. */
@@ -127,7 +141,14 @@ public class ChatScenarioConfiguration {
         var request = new TaskRpcPrepareRequest(ChatChannel.PROJECT, group, null, Map.of(), resources.refill());
         var tasks = rotations.bind(TaskCaller.forProjectService(project), resources.channelId(), request,
                 rotation.enabled(), rotation.interval());
-        return new ChatChannel(tasks, project, resources, affinity, consumption);
+        var channel = new ChatChannel(tasks, project, resources, affinity, consumption);
+        if (remoteManagement) {
+            var control = new TaskRpcPrepareRequest(ChatChannel.PROJECT, HostManagement.GROUP, null,
+                    Map.of(), List.of());
+            channel.management = rotations.bindGroup(channel.service, "project-rpc-llm-host-management", control,
+                    true, Duration.ofHours(6));
+        }
+        return channel;
     }
 
     private static void requireDimension(String context, List<Dimension> dimensions, String name,
@@ -168,6 +189,14 @@ public class ChatScenarioConfiguration {
             java.util.Optional<SupplyPolicy> policy, OfficialQuotas official) {
         return new InstanceCooldowns(targets, query, resources, java.time.Clock.systemUTC(),
                 policy.orElse(null), ProviderQuotaSource.Local::new, official);
+    }
+
+    @Bean HostController llmHosts(ChatChannel channel, WorkerProviderAdmission admission,
+            com.xa.mass.server.worker.resource.ServiceWorkers workers,
+            com.xa.mass.server.task.call.TaskRpcCallService calls, ObjectMapper mapper) {
+        if (remoteManagement && (!admission.accepts(HostManagement.GROUP) || !admission.accepts(ChatChannel.GROUP)))
+            throw new IllegalArgumentException("Remote Host management requires Provider authentication on both groups");
+        return new HostController(channel, workers, calls, mapper);
     }
 
     @Bean InstanceCooldownController instanceCooldownController(InstanceCooldowns controls) {

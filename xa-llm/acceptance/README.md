@@ -242,6 +242,65 @@ The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/Bu
 cover supply declarations and channel mapping. The [mixed Nightly](capacity/README.md#mixed-delivery-nightly)
 exercises sustained delivery on both local and remote slots.
 
+## Remote instance management
+
+Use the Linux [Operator Journey prerequisites](#reproduce-on-linux) and the
+matching standalone JAR from `:scenarios:chat-jvm:worker-host:jar`. Run
+the [two-Host check](remote_hosts.py) locally from the repository root.
+
+```sh
+python -B -u xa-llm/acceptance/remote_hosts.py --browser \
+  --runtime-zip "$RUNTIME_ZIP" \
+  --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
+```
+
+Add `--hundred` to exercise the packaged [capacity overlay](../deployment/README.md#high-concurrency)
+and ingress fragment. Host A starts with 96 + 4 inference Workers and its
+Manager under one supply identity. Host B adds four and a second Manager.
+The check requires the configured 2,048 session limit, an unchanged candidate
+declaration and a successful read over the Manager while all 100 slots
+are connected. This connection check alone does not measure throughput.
+
+By default the isolated Runtime uses two supply users, two Manager Workers, three
+instances, sixteen inference slots and a local simulator. The test checks
+target and process identity, allowed fields, disabled-only editing, repeated
+operations, independent capacity and restart. After reconnect it waits
+separately for scheduling eligibility. The browser option opens two contexts.
+One removes Pro and saves. The other receives a conflict, rereads the Host
+and changes only capacity. Inspect the actual file for Flash alone and a
+still-disabled account. Management operations must cause no inference.
+Repeating a completed operation checks idempotency only. It does not prove
+that a transport failure was retried.
+
+For a separate interactive exercise, replace `--browser` with `--keep` and
+a new private directory. It contains temporary credentials. Stop the lab
+by creating an empty `finish` file there, wait for cleanup and remove the
+private directory. During two active Pro streams, stop the serving instance,
+check idle slots withdraw first and verify both terminal receipts. Stop the
+remaining instance and read the Host through its Manager. Keep the other
+Host serving. Re-enable the accounts explicitly and verify a Playground
+turn by Message ID.
+
+Check concurrent output separately. Use 1,000 Built-in slots in a fresh
+scope. Ramp distinct HTTPS clients over six seconds with a controlled
+loopback origin emitting 40 text deltas at 250 ms intervals. Hold the
+sixth delta until 7.6 s after the start of the ramp, then send an additional
+2,048 text bytes in that delta on every stream. Pause reading after first
+text for six seconds on every fiftieth client. Compare the default aggregate
+queue with the high-concurrency overlay at equal session limits. Record
+peak queued and per-stream bytes, overflows, missing deltas, terminal events,
+verified receipts and repeated upstream requests. A short pause can be
+absorbed by socket buffers. It does not establish sustained slow-client
+capacity.
+
+For cost review hold inference slot count, JAR and JVM settings constant.
+Compare management off and on for a single instance and for several small
+instances. Record the sampling window, resident memory, descriptors and
+platform threads. Each enabled instance owns an SDK scheduler. Its streaming Manager runs
+starts on virtual threads with at most four running concurrently. The additional Manager
+Worker owns separate resources. Do not extrapolate an idle sample or the
+replica validation limit into a supported instance count.
+
 ## Model identity
 
 In the repair fixture both approved channels offer the same actual model.

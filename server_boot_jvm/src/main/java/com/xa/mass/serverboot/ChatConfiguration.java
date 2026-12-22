@@ -32,11 +32,12 @@ public class ChatConfiguration {
                     @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions,
                     @DefaultValue("" + ChatResources.DEFAULT_REQUEST_BYTES) int maxRequestBytes,
                     @DefaultValue("" + ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES) int maxInflightInputBytes,
+                    @DefaultValue("" + ChatResources.DEFAULT_QUEUED_OUTPUT_BYTES) int maxQueuedOutputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
                     Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
-                    @DefaultValue SupplyPolicy supplyPolicy) {
+                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled) {
         Settings {
             if (consumption != null && consumption.enabled()) {
                 if (definitions == null || !definitions.enabled() || consumption.directory() == null
@@ -102,7 +103,8 @@ public class ChatConfiguration {
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));
         return ChatResources.declare(settings.defaultModel(), settings.models(), settings.candidateCount(),
-                settings.maxActiveSessions(), settings.maxRequestBytes(), settings.maxInflightInputBytes(), lease.toMillis(),
+                settings.maxActiveSessions(), settings.maxRequestBytes(), settings.maxInflightInputBytes(),
+                settings.maxQueuedOutputBytes(), lease.toMillis(),
                 settings.channelId(), settings.usageEnabled());
     }
 }

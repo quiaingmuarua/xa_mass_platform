@@ -12,7 +12,7 @@ import java.util.*;
 
 /** Capture one Runtime identity before expanding replicas. Model credentials stay upstream-local. */
 record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode,
-                      WorkerGatewayCredential credential, List<Replica> replicas, SupplySummary supply) {
+                      WorkerGatewayCredential credential, List<Replica> replicas, SupplySummary supply, boolean managed) {
     record Replica(String provider, int ordinal, String clientKey, URI health, MessagesProvider upstream) {
         @Override public String toString() { return "Replica[provider=" + provider + ", ordinal=" + ordinal + "]"; }
     }
@@ -25,9 +25,13 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
 
     static ChatHostConfig read(Path file, boolean expand) throws IOException {
         file = file.toAbsolutePath().normalize();
-        var config = object(Files.readString(file));
+        return parse(file, object(Files.readString(file)), expand);
+    }
+
+    static ChatHostConfig parse(Path file, Map<String, Object> config, boolean expand) throws IOException {
+        boolean managed = config.containsKey("management") && RemoteFile.enabled(config.get("management"));
         fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile",
-                "providerAccessKeyFile", "apiProviders", "providers");
+                "providerAccessKeyFile", "apiProviders", "providers", "management");
         String host = text(config.get("hostKey"));
         if (host.contains("/")) throw invalid("hostKey");
         URI runtime;
@@ -39,6 +43,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         Path runtimeSecret = null;
         boolean basic = config.containsKey("gatewayCredentialFile");
         boolean provider = config.containsKey("providerAccessKeyFile");
+        if (managed && (!provider || host.length() > 128)) throw invalid("management requires Provider Access Key and valid hostKey");
         if (basic && provider) throw invalid("conflicting Runtime credentials");
         if (basic || provider) {
             var path = text(config.get(basic ? "gatewayCredentialFile" : "providerAccessKeyFile"));
@@ -48,7 +53,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             credential = basic ? ChatWorker.readGatewayCredential(file, path) : providerCredential(source);
         }
         validateRuntime(runtime, credential);
-        if (!(config.get("providers") instanceof Map<?, ?> providers) || providers.isEmpty()) throw invalid("providers");
+        if (!(config.get("providers") instanceof Map<?, ?> providers) || (!managed && providers.isEmpty())) throw invalid("providers");
         var channels = ApiProviderConfig.read(config);
         var replicas = new ArrayList<Replica>();
         var instances = new LinkedHashMap<String, SupplySummary.SupplyInstance>();
@@ -60,7 +65,10 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             if (p.containsKey("model")) throw invalid("replace model with a nonempty models array");
             if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
             fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
-                    "apiKeys", "apiKeyFile", "authentication");
+                    "apiKeys", "apiKeyFile", "authentication", "enabled");
+            if (p.containsKey("enabled") && (!config.containsKey("management") || !(p.get("enabled") instanceof Boolean)))
+                throw invalid("enabled");
+            if (!managed && Boolean.FALSE.equals(p.get("enabled"))) throw invalid("disabled instance requires management");
             var settings = ProviderConfig.read(file, host, id, p, channels, total, status, runtimeSecret);
             int count = settings.count();
             total += count;
@@ -81,7 +89,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
-                credential, List.copyOf(replicas), SupplySummary.capture(host, "remote", channels, instances));
+                credential, List.copyOf(replicas), SupplySummary.capture(host, "remote", channels, instances), managed);
     }
 
     // Use an explicit allowlist. Replica configuration contains private files and upstream secrets.

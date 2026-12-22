@@ -12,6 +12,8 @@ interface WorkerIdentityRegistry {
 
     CompletableFuture<Map<String, String>> providerOwners(String group, List<String> workerIds);
 
+    default boolean matches(String group, String user, String coordinate, String worker) { return false; }
+
     /** Removes the persisted identity mapping HASH for a deleted WorkerGroup. */
     default void deleteGroup(String workerGroupId) {}
 }

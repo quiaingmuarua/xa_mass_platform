@@ -32,7 +32,6 @@ import java.util.function.Supplier;
 final class StreamSessions implements StreamIngress, AutoCloseable {
     static final int MAX_EVENT_BYTES = 32 * 1024;
     static final int MAX_STREAM_BYTES = 64 * 1024;
-    static final int MAX_TOTAL_BYTES = 256 * 1024;
     final Definition definition;
     private final int maxActiveSessions;
     private boolean closed;
@@ -278,7 +277,7 @@ final class StreamSessions implements StreamIngress, AutoCloseable {
                 else if (sealedDigest != null || seq != sequence + 1 || (receipt != null && seq > receipt.lastSeq())) {
                     cleanup = finishLocked("sequence");
                 } else if (size > MAX_EVENT_BYTES || cost > MAX_STREAM_BYTES - charge
-                        || cost > MAX_TOTAL_BYTES - queued) {
+                        || cost > definition.maxQueuedBytes() - queued) {
                     overflows++;
                     cleanup = finishLocked("buffer_limit");
                 } else {

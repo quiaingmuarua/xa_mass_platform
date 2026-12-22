@@ -15,6 +15,7 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
     static final String GROUP = "chat-workers";
     static final String EVENT = "extension.worker.chat.turn";
     private final ServiceTaskRotation.Channel tasks;
+    ServiceTaskRotation.Channel management;
     final ChatResources resources;
     final boolean providerAffinity;
     final TaskCaller service;
@@ -56,7 +57,9 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
                 Thread.ofPlatform().daemon().name("llm-task-rotation").factory());
         maintenance = timer;
         timer.scheduleWithFixedDelay(() -> {
-            if (!tasks.maintain()) timer.shutdown();
+            boolean inference = tasks.maintain();
+            boolean control = management != null && management.maintain();
+            if (!inference && !control) timer.shutdown();
         }, 0, 60, TimeUnit.SECONDS);
     }
 

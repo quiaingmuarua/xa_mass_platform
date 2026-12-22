@@ -85,7 +85,7 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 
 [部署输入](deployment/README.md)由应用维护，Distribution 原样装入 Runtime ZIP。平台机管理用户、授权与网关，资源机保管注册和上游凭据并主动连接。每组只用一种接入方式。固定供给用户与受信 Basic 身份分开，轮换同一用户密钥不更换 Worker 身份。跨用户或认证模式不承接旧 ID，不改写 Redis 身份映射或在失败后切换认证方式。
 
-[独立 Host](README.md#standalone-worker-host) 使用 Java 21 和同一份已核验 JAR。根示例只引用凭据文件，`--check` 仅作离线检查。双 Qwen 参考安装在包内 `reference/`。复用一个 JavaWorkerManager、分批 Prepare 和合并状态快照。SDK 管连接、保活、重连、取消投递、截止时间及回执，Host 管启动、冷却后重启及就绪等待。保留独立单副本入口，不另建 WebSocket 或重连循环。
+[独立 Host](README.md#standalone-worker-host) 使用 Java 21 和同一份已核验 JAR。根示例只引用凭据文件，`--check` 仅作离线检查。双 Qwen 参考安装在包内 `reference/`。默认整机复用一个 JavaWorkerManager，显式启用[远程管理](deployment/README.md#remote-instance-management)后按启用实例共享 SDK 资源、分批 Prepare，整机合并状态快照。管理 Worker 独立于推理副本，按供给身份和 Worker ID 定向。冲突或结果未知时重新读取主机配置，新修订不得沿用旧编辑内容。SDK 管连接、保活、重连、取消投递、截止时间及回执，Host 管启动、冷却后重启及就绪等待。保留独立单副本入口，不另建 WebSocket 或重连循环。
 
 ## 验证和故障定位
 

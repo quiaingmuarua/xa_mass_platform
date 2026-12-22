@@ -151,6 +151,14 @@ later observations do not enter that pending execution Result.
 
 ## Streaming execution
 
+A Host can attach a shared one-way `WorkerStreamDefinition.Drain` to
+separate replica definitions. Withdrawal closes admission to this cohort.
+An admitted execution holds its reference from enqueue through the terminal
+send attempt, even after seal detaches the active slot. Cancel and DATA stay
+on their original connection. An idle withdrawn replica may disconnect
+independently. A new installation uses a fresh drain. Local completion gives
+no guarantee of remote receipt.
+
 [WorkerStreams](src/main/java/com/xa/mass/worker/runtime/WorkerStreams.java) shares one
 execution implementation across the text transport and [local delivery](../../server_jvm/README.md#built-in-adapter).
 An output checks the original binding and accepts a typed Report. The text

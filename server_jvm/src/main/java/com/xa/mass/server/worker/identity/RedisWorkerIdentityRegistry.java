@@ -80,6 +80,11 @@ final class RedisWorkerIdentityRegistry
     }
 
     @Override
+    public boolean matches(String group, String user, String coordinate, String worker) {
+        return worker.equals(commands().hget(workerIdsKey(group), "provider:" + user + ":" + coordinate));
+    }
+
+    @Override
     public void deleteGroup(String workerGroupId) {
         commands().unlink(workerIdsKey(workerGroupId));
     }

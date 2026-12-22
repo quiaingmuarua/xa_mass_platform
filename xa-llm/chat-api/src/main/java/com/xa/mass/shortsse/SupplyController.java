@@ -77,7 +77,10 @@ public final class SupplyController {
         response.setHeader("Cache-Control", "no-store");
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
-        if (request.getQueryString() != null) throw new Failure(400, "invalid_request");
+        if (request.getQueryString() != null && !("GET".equals(request.getMethod())
+                && "/api/v1/llm/supply/hosts".equals(request.getRequestURI())
+                && request.getQueryString().matches("workerId=[a-f0-9-]{36}")))
+            throw new Failure(400, "invalid_request");
         boolean proxy = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1").contains(request.getRemoteAddr())
                 && "https".equals(request.getHeader("X-Forwarded-Proto"));
         if (!request.isSecure() && !proxy || "cross-site".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site")))

@@ -56,6 +56,14 @@ public final class ChatWorkerHost {
             catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
         }, "chat-host-stop");
         Runtime.getRuntime().addShutdownHook(shutdown);
+        if (config.managed()) {
+            try (var host = new RemoteHost(Path.of(args[1]))) {
+                host.run();
+            } finally {
+                stopped.countDown();
+            }
+            return;
+        }
         try (var host = new ManagedChatHost(config)) {
             host.run();
         } finally {

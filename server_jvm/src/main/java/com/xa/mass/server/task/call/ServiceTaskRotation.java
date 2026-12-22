@@ -43,7 +43,8 @@ public final class ServiceTaskRotation {
     private final TaskRetentionService retention;
     private final OperationGuard operations;
     private final long grace;
-    private final ConcurrentHashMap<String, Channel> services = new ConcurrentHashMap<>();
+    private record Binding(String project, String group) {}
+    private final ConcurrentHashMap<Binding, Channel> services = new ConcurrentHashMap<>();
 
     public ServiceTaskRotation(TaskRpcPreparationService preparation, TaskRpcChannelRegistry registry,
             TaskDirectory directory, TaskResourceCatalog catalog, TaskScoreBandCore scores, TaskItemScoreBandCore items,
@@ -62,15 +63,27 @@ public final class ServiceTaskRotation {
         grace = properties.grace().toMillis();
     }
 
+    /** The original service keeps its durable key. Additional groups have independent registrations. */
     public Channel bind(TaskCaller caller, String logical, TaskRpcPrepareRequest request, boolean enabled, Duration period) {
+        return bind(caller, logical, request, enabled, period, false);
+    }
+
+    public Channel bindGroup(TaskCaller caller, String logical, TaskRpcPrepareRequest request, boolean enabled, Duration period) {
+        return bind(caller, logical, request, enabled, period, true);
+    }
+
+    private synchronized Channel bind(TaskCaller caller, String logical, TaskRpcPrepareRequest request,
+                                      boolean enabled, Duration period, boolean grouped) {
         if (!caller.isService()) throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED,
                 "taskRpc.bind", "Project service required", null);
         caller.requireProject(request.projectId());
         if (period.toMillis() < 60_000 || enabled && period.toMillis() <= grace)
             throw new IllegalArgumentException("Task rotation interval must be at least 1m and exceed retention grace");
         Math.addExact(System.currentTimeMillis(), period.toMillis());
-        var channel = new Channel(caller, logical, request, enabled, period.toMillis(), System::currentTimeMillis);
-        if (services.putIfAbsent(request.projectId(), channel) != null)
+        var channel = new Channel(caller, logical, request, enabled, period.toMillis(), System::currentTimeMillis, grouped);
+        if (services.values().stream().anyMatch(existing -> existing.project.equals(channel.project)
+                && (!grouped && !existing.grouped || existing.logical.equals(logical)))
+                || services.putIfAbsent(new Binding(request.projectId(), request.workerGroupId()), channel) != null)
             throw new IllegalStateException("Project service already bound");
         return channel;
     }
@@ -106,6 +119,7 @@ public final class ServiceTaskRotation {
         private final LongSupplier clock;
         // maintenance serializes cold provisioning and rotation. admission never spans I/O.
         private final Object maintenance = new Object(), admission = new Object();
+        private final boolean grouped;
         private ServicePlan plan;
         private ServiceSlot slot;
         private Seat current, other;
@@ -117,6 +131,12 @@ public final class ServiceTaskRotation {
 
         Channel(TaskCaller caller, String logical, TaskRpcPrepareRequest request, boolean enabled, long interval,
                 LongSupplier clock) {
+            this(caller, logical, request, enabled, interval, clock, false);
+        }
+
+        Channel(TaskCaller caller, String logical, TaskRpcPrepareRequest request, boolean enabled, long interval,
+                LongSupplier clock, boolean grouped) {
+            this.grouped = grouped;
             this.caller = caller;
             this.logical = logical;
             this.request = request;
@@ -194,7 +214,7 @@ public final class ServiceTaskRotation {
         }
 
         private ServiceSlot read() {
-            var saved = registry.readService(project, project);
+            var saved = registry.readService(project, plan.registration());
             if (saved != null && (!saved.fingerprint().equals(plan.fingerprint())
                     || !valid(saved.current()) || !valid(saved.other()))) {
                 synchronized (admission) { uncertain = true; }
@@ -209,7 +229,7 @@ public final class ServiceTaskRotation {
 
         private void publish(ServiceSlot next) {
             try {
-                registry.publishService(project, project, slot, next);
+                registry.publishService(project, plan.registration(), slot, next);
                 slot = next;
             } catch (RuntimeException failure) {
                 // Reconcile lost replies by exact comparison. Never mint a replacement on uncertainty.
@@ -256,7 +276,7 @@ public final class ServiceTaskRotation {
         }
 
         private void recover(boolean demand) {
-            if (plan == null) plan = preparation.servicePlan(caller, logical, request);
+            if (plan == null) plan = preparation.servicePlan(caller, logical, request, grouped);
             var saved = read();
             if (saved == null && slot != null) throw blocked();
             slot = saved;
@@ -277,7 +297,7 @@ public final class ServiceTaskRotation {
                     }
                     reserve("");
                 } else {
-                    preparation.prepareServiceChannel(caller, project, logical, request);
+                    preparation.prepareServiceChannel(caller, project, logical, plan.request());
                     var legacy = serving(logical);
                     if (enabled) publish(new ServiceSlot(plan.fingerprint(), 1, logical, "", Phase.SINGLE));
                     install(legacy, null);

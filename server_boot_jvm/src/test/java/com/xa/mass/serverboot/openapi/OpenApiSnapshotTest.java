@@ -53,6 +53,9 @@ class OpenApiSnapshotTest {
         assertThat(paths.path("/api/v1/llm/consumption/groups").propertyNames()).contains("get", "post");
         assertThat(paths.path("/api/v1/llm/consumption/groups/review").has("post")).isTrue();
         assertThat(paths.has("/api/v1/llm/consumption/grants/{userId}")).isFalse();
+        assertThat(paths.path("/api/v1/llm/supply/hosts").has("get")).isTrue();
+        assertThat(paths.path("/api/v1/llm/supply/hosts/observe").has("post")).isTrue();
+        assertThat(paths.path("/api/v1/llm/supply/hosts/instances").has("post")).isTrue();
         assertThat(paths.path("/api/v1/llm/keys").propertyNames()).contains("get", "post");
         assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/0/name").asText())
                 .isEqualTo("X-XA-Consumption-Key-Id");

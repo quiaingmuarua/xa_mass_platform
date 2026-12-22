@@ -33,6 +33,10 @@ public class ChatApiExportConfiguration {
         return new InstanceCooldownController(null);
     }
 
+    @Bean HostController hostDocumentation(ObjectMapper mapper) {
+        return new HostController(mock(ChatChannel.class), null, null, mapper);
+    }
+
     @Bean SupplyController supplyDocumentation() {
         return new SupplyController(java.util.Optional.empty(), mock(ChatResources.class));
     }

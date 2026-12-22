@@ -28,7 +28,8 @@ HOST_CONFIGURATIONS = {"application.yaml",
                        "application-consumer.yaml", "application-preview.yaml"}
 BATCH_CHECK_EXAMPLES = {"README.md", "batch-checks-runtime.yaml", "worker-groups.json", "batch-checks-configuration.json"}
 MESSAGES_EXAMPLES = {"README.md", "messages-runtime.yaml", "worker-groups.json"}
-LLM_EXAMPLES = {"README.md", "runtime.yaml", "worker-groups.json"}
+LLM_EXAMPLES = {"README.md", "runtime.yaml", "worker-groups.json",
+                "high-concurrency.yaml", "high-concurrency.ingress.json"}
 CONSUMER_BUSINESS_EXAMPLES = {"README.md", "runtime.yaml", "worker-groups.json", "batch-checks-configuration.json"}
 STAGING_INGRESS_EXAMPLES = {"README.md", "deployment.example.json",
                           "staging_ingress/__init__.py", "staging_ingress/__main__.py",

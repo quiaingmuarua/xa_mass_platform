@@ -1651,11 +1651,10 @@ it.each(["operator", "llm-admin", "admin"])(
     );
     expect(remote?.textContent ?? "").not.toContain("添加账号");
     expect(remote?.querySelector("[aria-label^='编辑账号']")).toBeFalsy();
-    if (role === "admin")
-      expect(
-        remote?.querySelector<HTMLButtonElement>(".remote-top button[disabled]")
-          ?.disabled
-      ).toBe(true);
+    expect(remote?.textContent ?? "").not.toContain("停用并编辑");
+    expect(remote?.textContent?.includes("生成远程配置") ?? false).toBe(
+      role === "admin"
+    );
   }
 );
 it("locates differences on the observed Worker while preserving the shared configured capacity", async () => {

@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -37,6 +38,7 @@ final class JavaWorkerPlatform implements AutoCloseable {
     private final OkHttpClient httpClient;
     private final SocketFactory webSocketSocketFactory;
     private final ExecutorService controlExecutor;
+    private final Executor starts;
     private final ScheduledExecutorService networkScheduler;
     private final ExecutorService socketExecutor;
     private final TaskRunner.RealBackend httpTaskBackend;
@@ -53,7 +55,8 @@ final class JavaWorkerPlatform implements AutoCloseable {
             ScheduledExecutorService networkScheduler,
             ExecutorService socketExecutor,
             TaskRunner.RealBackend httpTaskBackend,
-            int streamingReplicas
+            int streamingReplicas,
+            int virtualStartLimit
     ) {
         this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
         this.webSocketSocketFactory = new WebSocketSocketFactory(httpClient.socketFactory());
@@ -61,6 +64,7 @@ final class JavaWorkerPlatform implements AutoCloseable {
                 controlExecutor,
                 "controlExecutor"
         );
+        this.starts = virtualStartLimit == 0 ? controlExecutor : boundedStarts(controlExecutor, virtualStartLimit);
         this.networkScheduler = Objects.requireNonNull(
                 networkScheduler,
                 "networkScheduler"
@@ -117,6 +121,7 @@ final class JavaWorkerPlatform implements AutoCloseable {
                 "threadNamePrefix"
         ).trim();
         int controlThreads = Math.min(workerCapacity, 4);
+        boolean streamingOnly = streamingReplicas == workerCapacity;
 
         ExecutorService control = null;
         ScheduledExecutorService network = null;
@@ -126,13 +131,9 @@ final class JavaWorkerPlatform implements AutoCloseable {
         TaskRunner.RealBackend httpTasks = null;
         OkHttpClient http = null;
         try {
-            control = Executors.newFixedThreadPool(
-                    controlThreads,
-                    namedThreadFactory(
-                            prefix + "-control",
-                            daemonThreads
-                    )
-            );
+            control = streamingOnly
+                    ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(prefix + "-control-", 1).factory())
+                    : Executors.newFixedThreadPool(controlThreads, namedThreadFactory(prefix + "-control", daemonThreads));
             var scheduler = new ScheduledThreadPoolExecutor(1, namedThreadFactory(prefix + "-network", daemonThreads));
             // A completed stream must not retain its cancelled deadline until the original due time.
             scheduler.setRemoveOnCancelPolicy(true);
@@ -171,7 +172,8 @@ final class JavaWorkerPlatform implements AutoCloseable {
                     network,
                     sockets,
                     httpTasks,
-                    streamingReplicas
+                    streamingReplicas,
+                    streamingOnly ? controlThreads : 0
             );
         } catch (RuntimeException | Error failure) {
             closeHttp(http);
@@ -188,7 +190,26 @@ final class JavaWorkerPlatform implements AutoCloseable {
 
     Executor controlExecutor() {
         requireOpen();
-        return controlExecutor;
+        return starts;
+    }
+
+    // Only the per-replica start waits here. Batch Prepare and the caller never wait for a permit.
+    private static Executor boundedStarts(ExecutorService executor, int limit) {
+        var permits = new Semaphore(limit);
+        return start -> executor.execute(() -> {
+            try {
+                permits.acquire();
+            } catch (InterruptedException closed) {
+                // The Manager closes every replica before interrupting pending starts.
+                Thread.currentThread().interrupt();
+                return;
+            }
+            try {
+                if (!executor.isShutdown()) start.run();
+            } finally {
+                permits.release();
+            }
+        });
     }
 
     WorkerControlClient controlClient(

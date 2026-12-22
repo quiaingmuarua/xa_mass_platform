@@ -153,6 +153,10 @@ The same strict declaration binds [input byte budgets](../xa-llm/README.md#messa
 and the [Provider affinity contract](../xa-llm/README.md#session-provider-affinity).
 Enable affinity by declaring both required Worker scalars on the inference
 TargetPool. Boot rejects partial and mismatched declarations.
+For XA LLM, `max-queued-output-bytes` controls the aggregate [Server stream queue](../server_jvm/README.md#local-streaming-rpc)
+budget (262144–8388608 bytes, default 262144). It is independent of input
+admission. The [dedicated Runtime example](../xa-llm/deployment/README.md#high-concurrency)
+opts into virtual HTTP threads and a larger output queue.
 The synchronous writer also occupies an HTTP thread. Raising the application
 limit alone leaves the connector and buffer settings unchanged.
 Messages and Batch Checks create finite business Tasks, and

@@ -26,6 +26,29 @@ model eligibility and execution receipts. Host and Provider labels in the Consol
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
 
+## Optional remote management
+
+Only opt in with a matching Runtime and ingress configured for both
+`chat-workers` and `llm-host-managers` under Provider authentication. Back up
+the private configuration, stop the Host and set
+`"management": {"enabled": true, "revision": 1}` at the top level on first
+activation. Keep the file and directory writable by the service user and
+use a filesystem that supports atomic replacement. Check the file offline.
+
+The supplied example uses an inline Provider and remains read-only. For
+editable accounts put the destination, authentication and model mapping
+in `apiProviders`. Each account references its channel by `apiProvider`
+and uses the default replica identities with `apiKeyFile` or an explicitly
+unauthenticated local channel. Inline `apiKeys` make the entire file read-only.
+
+The extra Manager Worker remains available with all inference instances
+stopped. Administrators can disable, drain and edit eligible existing
+instances, then explicitly enable them. Changes to the model subset and
+shared capacity replace the local file. Only the Host operator can add an
+account, change its destination or replace credentials. Stop the Host
+before manual changes. Preserve its latest revision and disabled accounts.
+Restore the previous compatible file and JAR together to roll back.
+
 ## Offline declarations
 
 ```sh

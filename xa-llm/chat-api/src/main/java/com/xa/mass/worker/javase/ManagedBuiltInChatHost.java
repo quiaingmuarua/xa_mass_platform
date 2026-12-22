@@ -259,8 +259,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         current.providers.forEach((id, p) -> {
             var running = observe(id);
             boolean enabled = current.enabled(id);
-            String state = running.draining() ? "draining" : !enabled ? "disabled"
-                    : running.accepting() == p.count() ? "enabled" : writing.get() ? "enabling" : "failed";
+            String state = InstanceChange.state(enabled, running.accepting(), p.count(), running.draining(), writing.get());
             var instance = p.upstream().declaration(p.count());
             var c = p.upstream().channel;
             String restriction = origin.restriction(c.endpoint, c.hostAddress);
@@ -437,11 +436,13 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 if (op == Operation.CREATE) {
                     fields(input, "revision", "id", "models", "usageType", "apiProvider", "apiKey", "maxParallel", "quota");
                     p.put("enabled", false);
+                    p.putAll(input);
                 } else {
                     fields(input, "revision", "models", "usageType", "apiKey", "maxParallel", "quota", "confirmation");
-                    p.putAll(prior);
+                    p.putAll(InstanceChange.apply(prior, op.name(), input));
+                    for (String key : List.of("usageType", "apiKey", "quota"))
+                        if (input.containsKey(key)) p.put(key, input.get(key));
                 }
-                p.putAll(input);
                 p.remove("revision");
                 p.remove("id");
                 p.remove("confirmation");
@@ -472,8 +473,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     if (op == Operation.ENABLE && route.accepting() == 0) install(id);
                     return;
                 }
-                p.putAll(prior);
-                p.put("enabled", op == Operation.ENABLE);
+                p.putAll(InstanceChange.apply(prior, op.name(), input));
             }
             default -> throw invalid("action");
         }
