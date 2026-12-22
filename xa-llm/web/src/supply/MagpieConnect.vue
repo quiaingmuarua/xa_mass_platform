@@ -603,6 +603,13 @@ async function save() {
                   ? "复用渠道"
                   : "新建渠道"
             }}</small>
+            <router-link
+              v-if="entry.existing && !issue"
+              :to="resourceLink('instances', host.hostKey, entry.existing)"
+              :aria-label="'查看已有账号 · ' + titleOf(entry.choice.provider)"
+              @click="close"
+              >查看已有账号 <ArrowRight
+            /></router-link>
             <label v-if="!entry.existing"
               >并发副本
               <input
@@ -689,8 +696,8 @@ async function save() {
           </section>
         </section>
         <p v-if="alreadyConnected" class="note">
-          所选型号已有供给账号，本次无需保存。添加另一份凭据请在 Provider
-          管理中选中渠道后添加账号。
+          所选型号已有供给账号，本次无需保存。要使用另一把 Gateway
+          Key，请在对应渠道下选择「添加账号」。
         </p>
         <p v-else-if="!unresolved.length" class="note">
           新增 {{ plan.makers.size }} 个厂商、{{ plan.registrations.size }} 个型号、{{

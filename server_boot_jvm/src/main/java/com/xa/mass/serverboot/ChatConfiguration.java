@@ -82,7 +82,7 @@ public class ChatConfiguration {
     }
 
     record ManagedSupply(boolean enabled, String hostKey, String directory,
-                         ManagedBuiltInChatHost.UpstreamAccess upstreamAccess) {}
+                         @DefaultValue("public-only") ManagedBuiltInChatHost.UpstreamAccess upstreamAccess) {}
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.managed-supply", name = "enabled", havingValue = "true")

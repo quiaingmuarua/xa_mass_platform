@@ -55,10 +55,10 @@ const reasons: Record<string, string> = {
   input_limit: "超过输入上限",
   input_budget: "输入预算不足",
   session_limit: "会话额度不足",
-  execution: "执行",
+  execution: "执行未完成，未能取得正常结果",
   binding: "等待绑定截止，本次未取得执行资源",
   interrupted: "传输中断，已收到的内容可能不完整",
-  delivery: "消费者写出",
+  delivery: "向客户端写出响应失败",
   protocol: "响应协议",
   metadata: "未取得有效的上游响应元数据",
   sse_parse: "流式事件数据无法解析",
@@ -71,7 +71,15 @@ const reasons: Record<string, string> = {
   upstream_event: "上游返回流式错误事件",
   result: "终态未确认",
   submission: "提交未确认",
-  receipt: "执行回执",
+  receipt: "执行回执与已收响应不符",
+  "invalid-worker-receipt": "Worker 返回的执行回执无效",
+  "worker-disconnected": "执行期间 Worker 连接中断",
+  "invalid-stream-frame": "执行流分块无效",
+  "command-not-delivered": "执行指令未送达",
+  upstream_failed: "Worker 未能完成上游请求，请核对执行账号及目标服务",
+  result_unconfirmed: "执行结果尚未确认",
+  sequence: "执行流分块顺序异常",
+  shutdown: "服务关闭，执行中断",
   upstream_http: "上游 HTTP 请求未成功，请核对上游响应状态",
   cancelled: "已取消，客户端停止接收",
   buffer_limit: "写出缓冲上限"
@@ -87,7 +95,11 @@ const reasons: Record<string, string> = {
     <div class="usage-detail" :class="{ trace }">
       <header>
         <strong>{{ preview ? "模拟 · " : "" }}{{ results[call.outcome] }}</strong
-        ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
+        ><span v-if="call.reason">{{
+          call.reason === "execution" && call.outcome === "timeout"
+            ? "执行超时"
+            : (reasons[call.reason] ?? "失败原因未确认")
+        }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
       <dl class="identifier">
@@ -292,6 +304,9 @@ const reasons: Record<string, string> = {
         </section>
         <section>
           <h3>回执与响应交付</h3>
+          <p v-if="call.upstreamStatus === 200 && !call.terminalWritten" class="note">
+            已收到上游响应，交付未确认。本次可能已产生用量，系统没有自动重试。
+          </p>
           <dl>
             <template v-if="call.streaming && call.upstreamStatus === 200">
               <dt>原生结束事件</dt>

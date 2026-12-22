@@ -97,6 +97,37 @@ class ChatTurnContractTest {
         }
         stream(THROUGH_DELTA + STOP + ": keepalive\n", "valid", true);
         stream(THROUGH_DELTA.replace("你好", "你好🌍") + STOP, "valid", true);
+        stream("\ufeff" + THROUGH_DELTA.replace("event: message_start\n", "event: message_start\r\n")
+                + "event: message_stop\rdata: {\"type\":\r\ndata: \"message_stop\"}\n\r: done", "split", true);
+    }
+
+    @Test void disabledAffinityStillObservesTheWorkerPairWithoutAdvertisingAnyPreference() throws Exception {
+        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", null, false, null)),
+                32, 64, 60000).models().getFirst();
+        var selection = new ProviderAffinity(false, System::nanoTime)
+                .select(model, "caller", new org.springframework.mock.web.MockHttpServletRequest());
+        for (String status : List.of("200", "200.1", "\"200\"", "302", "200,\"status\":200")) {
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            var writer = new MessagesResponse(response, new tools.jackson.databind.ObjectMapper());
+            var seen = new java.util.ArrayList<CallObserver.Finished>();
+            writer.observation = new MessageObservation(new CallObserver() {
+                @Override public void onFinished(Finished call) { seen.add(call); }
+            }, "caller");
+            writer.write(new Turn("valid", "{\"status\":" + status + ",\"hostKey\":\"local\",\"providerId\":\"p\"}",
+                    THROUGH_DELTA + STOP), true, selection, false);
+            writer.observation.finish(response.getStatus());
+            var call = seen.getFirst();
+            assertThat(response.getHeader("X-XA-Provider")).isNull();
+            if ("200".equals(status)) {
+                assertThat(call.provider()).isEqualTo(new ProviderAffinity.Provider("local", "p"));
+                assertThat(call.selection()).isEqualTo("independent");
+                assertThat(call.outcome()).isEqualTo(CallObserver.Outcome.completed);
+            } else {
+                assertThat(call.reason()).as(status).isEqualTo("metadata");
+                assertThat(call.terminalWritten()).isFalse();
+                assertThat(call.upstreamStatus()).isNull();
+            }
+        }
     }
 
     @Test void endTurnCannotHideIncompleteMessagesInvalidTailOrBadReceipts() throws Exception {
@@ -113,6 +144,10 @@ class ChatTurnContractTest {
             assertThat(failed.nativeStop()).isTrue();
         }
         assertThat(stream(THROUGH_DELTA + "data: }\n\n", "valid", false).reason()).isEqualTo("sse_parse");
+        assertThat(stream(THROUGH_DELTA + "data: {\"type\":\"error\"}\n\n", "valid", false).reason())
+                .isEqualTo("upstream_event");
+        assertThat(stream(THROUGH_DELTA + "data: {\"type\":\"error\",\"type\":\"message_stop\"}\n\n", "valid", false)
+                .reason()).isEqualTo("sse_parse");
         assertThat(stream(THROUGH_DELTA + "data: {\"type\":\"message_stop\"} {}\n\n", "valid", false).reason())
                 .isEqualTo("sse_parse");
         assertThat(stream(THROUGH_DELTA + "event: ping\ndata: {\"type\":\"message_stop\"}\n\n", "valid", false)

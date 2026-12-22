@@ -1460,6 +1460,20 @@ it("keeps usage free of technical links and isolates trace by runtime permission
       taskId: "trace-task",
       workerId: "bound-" + i,
       provider: i === 14 ? "west/direct" : i === 1 ? undefined : "east/direct",
+      ...(i === 14
+        ? {
+            outcome: "execution_error" as const,
+            reason: "invalid-worker-receipt",
+            streaming: true,
+            upstreamStatus: 200,
+            nativeStop: true,
+            receiptVerified: false,
+            terminalWritten: false,
+            requestedApiProviderName: "历史渠道",
+            requestedApiProvider: "channel-a",
+            actualApiProvider: "channel-a"
+          }
+        : {}),
       preferredProvider: "different/account",
       apiProvider: "local-route",
       upstreamRequestModel: "mapped/name",
@@ -1515,6 +1529,10 @@ it("keeps usage free of technical links and isolates trace by runtime permission
     "bound-14",
     "mapped/name",
     "served-name",
+    "历史渠道",
+    "Worker 返回的执行回执无效",
+    "已收到 message_stop",
+    "本次可能已产生用量",
     "Runtime 回执"
   ])
     expect(evidence.textContent).toContain(expected);
@@ -2025,6 +2043,14 @@ describe("Channel model selection and account onboarding", () => {
     expect(host.textContent).toContain("新增 0 个副本");
     expect(host.textContent).toContain("本次无需保存");
     expect(host.textContent).not.toContain("确认添加供给");
+    const targets = [
+      ...host.querySelectorAll<HTMLAnchorElement>(
+        '.review a[aria-label^="查看已有账号"]'
+      )
+    ].map((a) => new URL(a.href).searchParams);
+    expect(targets.map((q) => [q.get("host"), q.get("instance")])).toEqual(
+      created.map((p) => [p.host, p.id])
+    );
     await click(host, "完成");
     expect(demo.data.value.instances).toHaveLength(old + 2);
     expect(fetch).not.toHaveBeenCalled();

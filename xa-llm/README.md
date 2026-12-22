@@ -953,6 +953,9 @@ replace the preference.
 `X-XA-Selection` describes the decision before the terminal receipt.
 With affinity enabled, callers with `runtime.view` also receive `X-XA-Provider` and, when applicable,
 `X-XA-Preferred-Provider` in `percent-encoded-hostKey/providerId` form.
+The protected call trace can identify the executing Host and account from
+valid Worker metadata even when affinity is disabled. Independent calls
+still carry no preference. An absent identity remains unattributed.
 The Host supplies the same pair used for registration in the receipt-covered
 metadata. These fields describe trusted declarations on a verified Worker
 connection. They confer no access and prove no upstream cache savings.

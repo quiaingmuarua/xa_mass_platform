@@ -137,7 +137,9 @@ public final class SupplyController {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
     public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,
-            @Schema(description = "Required only for a Host-addressed channel. Cannot override a fixed target.") String endpoint) {}
+            @Schema(description = "Required only for a Host-addressed channel. Cannot override a fixed target.") String endpoint) {
+        @Override public String toString() { return "ChannelReference[redacted]"; }
+    }
     public record ChannelLink(long revision, String definitionId, long definitionRevision) {}
     public record ChannelAdoption(long revision, String definitionId, long currentDefinitionRevision,
                                   long definitionRevision, Map<String, List<String>> modelsByProvider) {}
@@ -189,7 +191,9 @@ public final class SupplyController {
     }
 
     public record MagpieDiscovery(String gatewayUrl, @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey,
-                                  @Schema(allowableValues = {"fixed","host"}, defaultValue = "fixed") String addressMode) {}
+                                  @Schema(allowableValues = {"fixed","host"}, defaultValue = "fixed") String addressMode) {
+        @Override public String toString() { return "MagpieDiscovery[redacted]"; }
+    }
 
     @Capability("runtime.view")
     @PostMapping(value = "/magpie/discover", consumes = "application/json")

@@ -71,6 +71,29 @@ class ChatStreamingHandlerTest {
         assertEquals(PREFIX + DONE, String.join("", execution.data.subList(1, execution.data.size())));
     }
 
+    @Test void fragmentBoundaryCannotSplitAnEmojiOrSilentlyReplaceInvalidUtf8() throws Exception {
+        // The Worker emits at most 8191 UTF-16 units plus a possible trailing low surrogate.
+        String payload = "x".repeat(8190) + "🌍你好" + DONE;
+        server.createContext("/v1/messages", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                var body = exchange.getResponseBody();
+                body.write(payload.getBytes(StandardCharsets.UTF_8));
+                if (requests.incrementAndGet() > 1) body.write(0xe5);
+            }
+        });
+        var execution = new Execution();
+        handler.execute(INPUT, execution);
+        var fragments = execution.data.subList(1, execution.data.size());
+        assertTrue(fragments.size() > 1);
+        assertEquals(payload, String.join("", fragments));
+        for (String fragment : fragments) assertTrue(StandardCharsets.UTF_8.newEncoder().canEncode(fragment));
+        fails("upstream_io");
+        assertEquals(2, requests.get());
+    }
+
     @Test void noHttpReplayOrErrorBodyInDiagnostics() throws Exception {
         respond(503, "private error");
         var execution = new Execution();

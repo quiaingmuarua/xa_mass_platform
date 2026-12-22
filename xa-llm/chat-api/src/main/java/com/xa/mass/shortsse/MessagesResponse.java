@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.task.call.TaskRpcStreamService;
+import com.xa.mass.worker.javase.ApiProviderConfig;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,13 +20,14 @@ final class MessagesResponse {
     private int status;
     private ProviderAffinity.Provider provider;
     private boolean started, delta, stopped, failed, afterCr;
-    private boolean nativeStart, reason;
+    private boolean nativeStart, reason, firstCharacter = true;
     private String lastEvent;
 
     MessagesResponse(HttpServletResponse response, ObjectMapper mapper) {
         this.response = response;
         this.mapper = mapper;
-        json = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        json = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Accel-Buffering", "no");
     }
@@ -38,15 +40,21 @@ final class MessagesResponse {
                 if (seq == 1) {
                     worker(execution);
                     var meta = json.readTree(data);
-                    if (selection.enabled()) {
+                    var code = meta.path("status");
+                    if (!code.isIntegralNumber() || !code.canConvertToInt()) throw new InvalidResponse();
+                    int httpStatus = code.asInt();
+                    if (httpStatus != 200 && (httpStatus < 400 || httpStatus > 599)) throw new InvalidResponse();
+                    // Independent selections can still identify the executing account.
+                    if (selection.enabled() || meta.has("hostKey") || meta.has("providerId")) {
                         if (!meta.path("hostKey").isString() || !meta.path("providerId").isString())
                             throw new InvalidResponse();
                         String host = meta.path("hostKey").asString();
                         String id = meta.path("providerId").asString();
-                        if (host.isBlank() || host.contains("/") || host.chars().anyMatch(Character::isISOControl)
-                                || !id.matches("[a-zA-Z0-9_-]{1,64}")) throw new InvalidResponse();
+                        if (host.isBlank() || host.length() > 128 || host.contains("/")
+                                || host.chars().anyMatch(Character::isISOControl)
+                                || !ApiProviderConfig.validId(id)) throw new InvalidResponse();
                         provider = new ProviderAffinity.Provider(host, id);
-                        if (runtimeView) {
+                        if (selection.enabled() && runtimeView) {
                             response.setHeader("X-XA-Provider", provider.header());
                             if (selection.preferred() != null)
                                 response.setHeader("X-XA-Preferred-Provider", selection.preferred().header());
@@ -54,8 +62,7 @@ final class MessagesResponse {
                     }
                     String choice = selection.classification(provider);
                     response.setHeader("X-XA-Selection", choice);
-                    status = meta.path("status").asInt();
-                    if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
+                    status = httpStatus;
                     if (observation != null) {
                         observation.metadata(status, choice, provider, selection.preferred());
                         observation.upstream(meta);
@@ -135,6 +142,10 @@ final class MessagesResponse {
     private void consume(String fragment) throws IOException {
         for (int i = 0; i < fragment.length(); i++) {
             char c = fragment.charAt(i);
+            if (firstCharacter) {
+                firstCharacter = false;
+                if (c == '\ufeff') continue;
+            }
             if (afterCr && c == '\n') { afterCr = false; continue; }
             afterCr = c == '\r';
             if (afterCr) c = '\n';
@@ -151,15 +162,24 @@ final class MessagesResponse {
     }
 
     private void event(String raw) throws IOException {
-        if (commentsOnly(raw)) return;
-        if (stopped) throw invalid("sse_after_stop");
-        String name = null;
-        var data = new StringBuilder();
-        for (String line : raw.split("\n")) {
-            if (line.startsWith("event:")) name = line.substring(line.startsWith("event: ") ? 7 : 6);
-            if (line.startsWith("data:")) data.append(line, line.startsWith("data: ") ? 6 : 5, line.length()).append('\n');
+        if (stopped) {
+            if (commentsOnly(raw)) return;
+            throw invalid("sse_after_stop");
         }
-        if (data.isEmpty()) return;
+        String name = null;
+        StringBuilder data = null;
+        // Every complete record ends in LF. Avoid allocating one String per line.
+        for (int from = 0, end; from < raw.length(); from = end + 1) {
+            end = raw.indexOf('\n', from);
+            if (raw.startsWith("event:", from)) {
+                name = raw.substring(from + (raw.startsWith("event: ", from) ? 7 : 6), end);
+            } else if (raw.startsWith("data:", from)) {
+                if (data == null) data = new StringBuilder(end - from);
+                else data.append('\n');
+                data.append(raw, from + (raw.startsWith("data: ", from) ? 6 : 5), end);
+            }
+        }
+        if (data == null) return;
         var payload = json.readTree(data.toString());
         String type = payload.path("type").asString("");
         if (!payload.path("type").isString() || type.isBlank()) throw invalid("sse_parse");

@@ -61,6 +61,31 @@ class SupplyControllerTest {
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
     }
 
+    @Test void networkPolicyIsNotAnOnlineSetting(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
+        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(resources, root.resolve("global"));
+             var managed = new ManagedBuiltInChatHost(resources, "local", root.resolve("managed").toString())) {
+            var api = new SupplyController(Optional.of(managed), resources, Optional.of(defs));
+            String target = "http://127.0.0.1:20128";
+            String key = "synthetic-gateway-key";
+            var dto = new SupplyController.MagpieDiscovery(target, key, "host");
+            assertThat(dto.toString()).doesNotContain(target, key);
+            var discovery = """
+                    {"gatewayUrl":"%s","apiKey":"%s","addressMode":"host"%s}
+                    """;
+            for (String field : List.of("upstreamAccess", "upstream-access")) {
+                var input = request(discovery.formatted(target, key, ",\"" + field + "\":\"private-http\""));
+                assertThatThrownBy(() -> api.discover(admin, input, response))
+                        .isInstanceOf(Failure.class).hasMessageContaining("invalid_supply");
+            }
+            assertThatThrownBy(() -> api.discover(admin, request(discovery.formatted(target, key, "")), response))
+                    .isInstanceOf(Failure.class).hasMessageContaining("private_disabled");
+            var view = api.supply(admin, request(""), response);
+            assertThat(view.upstreamAccess()).isEqualTo("public-only");
+            assertThat(view.revision()).isZero();
+            assertThat(view.providers()).isEmpty();
+        }
+    }
+
     @Test void cooldownIsBoundToTheCurrentSetAndSeparatesPatchFromInvalidation() {
         var targets = mock(com.xa.mass.server.project.TargetPoolAdmissionService.class);
         var query = mock(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);
