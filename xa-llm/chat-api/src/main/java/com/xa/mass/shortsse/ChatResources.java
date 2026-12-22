@@ -13,8 +13,9 @@ import java.util.Set;
 /** The application declaration is readable before the lazy RPC channel exists. */
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
                             String defaultModel, String poolName, int candidateCount,
-                            int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                            int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes, int maxQueuedOutputBytes,
                             long executionLeaseMillis, List<Model> models, String channelId, boolean usageEnabled) {
+    public static final int DEFAULT_QUEUED_OUTPUT_BYTES = TaskRpcStreamService.Definition.DEFAULT_QUEUED_BYTES;
     public static final int DEFAULT_REQUEST_BYTES = 4 * 1024 * 1024;
     public static final int DEFAULT_INFLIGHT_INPUT_BYTES = 32 * 1024 * 1024;
     static final String QUERY_FUNCTION = "worker.chat.model";
@@ -64,9 +65,18 @@ public record ChatResources(String projectId, String workerGroupId, String event
     public static ChatResources declare(String defaultModel, List<Declaration> declarations, int candidateCount,
                                         int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
                                         long executionLeaseMillis, String channelId, boolean usageEnabled) {
+        return declare(defaultModel, declarations, candidateCount, maxActiveSessions, maxRequestBytes,
+                maxInflightInputBytes, DEFAULT_QUEUED_OUTPUT_BYTES, executionLeaseMillis, channelId, usageEnabled);
+    }
+
+    public static ChatResources declare(String defaultModel, List<Declaration> declarations, int candidateCount,
+                                        int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                                        int maxQueuedOutputBytes, long executionLeaseMillis, String channelId,
+                                        boolean usageEnabled) {
         if (channelId == null || !channelId.matches("project-rpc-llm-[a-z0-9][a-z0-9-]{0,47}"))
             throw new IllegalArgumentException("Invalid XA LLM channel-id");
         TaskRpcStreamService.Definition.validateCapacity(maxActiveSessions);
+        TaskRpcStreamService.Definition.validateQueueBudget(maxQueuedOutputBytes);
         MessageInputs.validate(maxRequestBytes, maxInflightInputBytes);
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
@@ -90,7 +100,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
             throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
                 defaultModel, "chat-model-target", candidateCount, maxActiveSessions, maxRequestBytes, maxInflightInputBytes,
-                executionLeaseMillis, models, channelId, usageEnabled);
+                maxQueuedOutputBytes, executionLeaseMillis, models, channelId, usageEnabled);
         resources.refill(); // Apply the same count and target validation before serving the first request.
         return resources;
     }

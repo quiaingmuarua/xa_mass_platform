@@ -332,10 +332,13 @@ from starting that replica. On a batch-configured Manager, `start` and
 Batch preparation holds no Manager lock or cross-replica gate. Concurrent
 requests may repeat the idempotent Prepare call for the same stopped replica;
 the replica Controller still installs at most one run. Properties loading and
-the control HTTP call remain ordinary bounded startup work. Virtual threads in
-this module are confined to OkHttp WebSocket execution: Dispatcher readers and
-TaskRunner writer/close work. They do not replace Control, reconnect scheduling
-or line-Socket resources.
+the batch control HTTP call stay on the caller's path. In a Manager with
+only streaming replicas each replica start uses a virtual thread. The
+Platform admits at most four starts at once, or the replica count if smaller.
+The permit covers the Controller's start operation, not the lifetime of the
+connection or stream. Closing the Manager revokes its replicas before
+interrupting waiting starts. Standalone, mixed and unary control executors
+retain their platform threads. Reconnect timers and line sockets are unchanged.
 
 Topology is immutable after build. Repeated `extendEventDefinitions` calls
 append in order, and zero business

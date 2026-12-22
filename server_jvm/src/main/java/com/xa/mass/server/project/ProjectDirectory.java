@@ -54,6 +54,25 @@ public final class ProjectDirectory {
                     + "|targetedBindings(?:\\[\\d+\\]\\.(?:worker-group-ids(?:\\[\\d+\\])?|workerGroupIds(?:\\[\\d+\\])?|functions(?:\\[\\d+\\])?))?"
                     + "))?$");
 
+    /** Reserved application groups have a single input owner, including after directory edits. */
+    public record ServiceGroup(String projectId, String group, String event) {}
+    private List<ServiceGroup> dedicated = List.of();
+
+    @Autowired(required = false)
+    void reserveGroups(List<ServiceGroup> declarations) {
+        dedicated = List.copyOf(declarations);
+        snapshot.projects.values().forEach(this::checkGroups);
+    }
+
+    private ProjectView checkGroups(ProjectView view) {
+        for (var binding : dedicated) {
+            if (view.allowsWorkerGroup(binding.group()) && (!binding.projectId().equals(view.projectId())
+                    || !binding.projectId().equals(snapshot.inputOwners.get(view.projectId()))))
+                throw new IllegalArgumentException("Reserved service WorkerGroup");
+        }
+        return view;
+    }
+
     private volatile Snapshot snapshot;
     private final @Nullable WorkerMatchingCatalog matching;
     private final ProjectDirectoryStore store;
@@ -481,7 +500,7 @@ public final class ProjectDirectory {
 
     private ProjectView resolveForMutation(ProjectDefinition definition, String operation) {
         try {
-            return resolve(definition, matching);
+            return checkGroups(resolve(definition, matching));
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             throw invalidProject(operation, invalid.getMessage(), invalid);
         }

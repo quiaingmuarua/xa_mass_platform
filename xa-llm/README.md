@@ -58,7 +58,8 @@ flowchart TB
         R --> I["Provider instance / Worker declaration"]
         I -. optional binding .-> V["Instance quota observation"]
         V --> L["XA LLM supply policy"]
-        L --> U["Worker cooldown deadline"]
+        L --> CD["Worker cooldown deadline"]
+        H -. opt-in remote control .-> Manager["Manager Worker"]
     end
     C -->|authorized model| M
     M -->|selected actual IDs| F
@@ -70,7 +71,8 @@ flowchart TB
     F -->|required global channel| Q
     A["Session affinity"] -->|preferred instance| Q
     Q --> X["XA Mass · Matching, Pacer and Kernel"]
-    U -->|TARGET eligibility| X
+    CD -->|TARGET eligibility| X
+    Admin["Supply administrator"] -->|Targeted management RPC| Manager
     X -->|exact claim| T["Adapter"]
     T -->|dispatch| W["Selected Worker"]
     I -->|shared capacity| W
@@ -345,7 +347,9 @@ and retains the original text for delivery. Budget UTF-8 entity bytes separately
 from heap, HTTP buffering and the escaped Command. Nested JSON quoting can substantially amplify temporary allocations.
 
 The writer buffers at most 1,048,576 UTF-16 code units per pending SSE
-record or JSON response, separately from transport queue limits. The application
+record or JSON response. The [aggregate queue budget](deployment/README.md#high-concurrency)
+applies separately to in-progress and pending delivery frames across streams.
+The application
 waits up to five seconds for binding, then follows the Command deadline.
 Use [turn evidence](#turn-evidence) to distinguish pre-binding failures
 from an observed execution.
@@ -870,6 +874,8 @@ releases it. At capacity the application rejects new calls with HTTP 429.
 Check `maxActiveSessions` on the read-only Configuration page or through
 `GET /api/v1/llm/configuration`. The setting leaves Worker count, per-Provider
 parallelism, stream buffers and the RPC supply declaration unchanged.
+The optional [high-concurrency overlay](deployment/README.md#high-concurrency)
+also changes HTTP thread execution for a dedicated Runtime.
 The separate `candidate-count` (default 32, range 1–1,000) belongs to the shared
 Channel declaration. Use a fresh test scope for changes to that declaration.
 
@@ -1035,6 +1041,25 @@ The built-in Adapter registers one-based ordinals under
 retained registrations, scheduling eligibility and in-flight calls can all differ.
 A sample can include older registrations. See the [controlled proof](acceptance/README.md#built-in-supply).
 
+## Remote Host management
+
+With [online management](deployment/README.md#remote-instance-management) enabled,
+open **Provider 管理 → 远程 Host**. Expand the intended Host under its supplier
+and Manager Worker ID. Registration and the latest scheduling observation
+are separate from a successful RPC receipt. A newly reconnected Manager may
+still be waiting for its previous scheduling hold to expire.
+
+Choose **停用并编辑** on one account. Wait for active streams and terminal
+sends to drain. Select a nonempty subset of the installed mapping and set
+one shared concurrency budget. **保存修改** leaves the account disabled.
+Choose **启用实例**, check the connection count, then use a permitted
+Playground turn and Message ID to verify real execution. Closing the panel
+does not reverse a stop. After a conflict or lost reply, **重新读取** replaces
+both the model selection and capacity with the Host's current revision. Check
+the result before editing again. **更新状态** keeps an unsaved draft only
+within the same process and revision.
+File declarations and sampled Workers remain available separately.
+
 ## Standalone Worker Host
 
 Download only the versioned Host ZIP and checksum for a Java 21 machine with
@@ -1069,13 +1094,15 @@ grants and issues an access key. This supply role does not grant model use.
 
 In a dedicated Chat deployment set Runtime `xa.mass.worker-provider.group-id`
 and ingress `provider_group` to `chat-workers`. Exclude that Group from the Basic
-`worker_groups` list. This deployment supports a single Provider Group. Keep
+`worker_groups` list. For [remote management](deployment/README.md#remote-instance-management)
+use the two explicit Provider groups in the Runtime and ingress instead. Keep
 other deployments' existing Group and credentials intact. See the
 [Server admission contract](../server_jvm/README.md#external-worker-providers) and
 [Worker ingress](../distribution/server/src/main/dist/examples/staging-ingress/README.md).
 Both remote modes authenticate HTTPS Prepare and each same-origin WSS connection.
-The Host reads the credential once at startup. Replace the file and restart after
-rotating the key. Revocation applies to new requests and physical connections.
+The Host reads credentials at startup. Remote edits validate the local files
+again. Stop the Host before rotating its credentials and restart it afterwards.
+Revocation applies to new requests and physical connections.
 
 Each replica admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
@@ -1086,8 +1113,10 @@ Uncredentialed HTTP is restricted to that loopback path. Remote models require
 `apiKeyFile` and explicit `bearer` or `x-api-key` authentication.
 Set `awaitHealth: true` to wait for a local Provider's initial health check.
 The default is false. A later outage affects requests on that
-Provider. One [Java Worker Manager](../transport/java-worker/README.md#replica-definitions)
-per Host shares SDK resources. The Host prepares ready Providers independently in waves
+Provider. By default one [Java Worker Manager](../transport/java-worker/README.md#replica-definitions)
+per Host shares SDK resources. Online management uses one per enabled instance
+to withdraw or rebuild its replicas independently, plus a separate management
+Worker. The Host prepares ready Providers independently in waves
 of up to 100 stopped replicas. Allow both `workers:prepare-batch` and WSS at the Worker
 gateway. Size its connection limits for actual replicas. Each replica has one physical
 connection and an independent streaming slot.

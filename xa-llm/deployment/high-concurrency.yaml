@@ -1,0 +1,14 @@
+# Optional overlay for a dedicated Runtime, after runtime.yaml.
+# HTTP virtual threads apply to every application in this process.
+# Keep the existing Task's candidate-count. Size new Task declarations separately.
+spring:
+  threads:
+    virtual:
+      enabled: true
+xa:
+  mass:
+    scenarios:
+      llm:
+        max-active-sessions: 2048
+        # Aggregate charges on pending and currently written frames, without preallocation.
+        max-queued-output-bytes: 4194304

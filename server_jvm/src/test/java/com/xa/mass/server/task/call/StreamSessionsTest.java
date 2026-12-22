@@ -128,6 +128,30 @@ class StreamSessionsTest {
         assertThat(sessions.snapshot()).containsEntry("queuedBytes", 0L).containsEntry("bindingsRejected", 2L);
     }
 
+    @Test void largerSharedBudgetStillBoundsEachStreamAndCountsWritesInProgress() throws Exception {
+        var definition = new TaskRpcStreamService.Definition("extension.worker.sse.proxy", "short-sse-workers",
+                false, 64, java.time.Duration.ofSeconds(10), null, null, 512 * 1024);
+        try (var larger = new StreamSessions(definition)) {
+            String half = "x".repeat(32 * 1024 - 64);
+            var first = bound(larger, mock(StreamIngress.Control.class));
+            first.data(1, half);
+            var writing = (StreamSessions.Data) first.next();
+            for (int i = 0; i < 15; i++) bound(larger, mock(StreamIngress.Control.class)).data(1, half);
+            assertThat(larger.snapshot()).containsEntry("queuedBytes", 512L * 1024).containsEntry("overflows", 0L);
+            bound(larger, mock(StreamIngress.Control.class)).data(1, "");
+            assertThat(larger.snapshot()).containsEntry("overflows", 1L);
+            first.wrote(writing, true);
+            first.data(2, half);
+            assertThat(larger.snapshot()).containsEntry("queuedBytes", 512L * 1024).containsEntry("overflows", 1L);
+        }
+        try (var larger = new StreamSessions(definition)) {
+            var one = bound(larger, mock(StreamIngress.Control.class));
+            for (int seq = 1; seq <= 3; seq++) one.data(seq, "x".repeat(32 * 1024 - 64));
+            assertThat(larger.snapshot()).containsEntry("peakStreamBytes", 64L * 1024)
+                    .containsEntry("overflows", 1L).containsEntry("queuedBytes", 0L);
+        }
+    }
+
     @Test void globalByteCapIncludesAllActiveStreams() {
         String data = "x".repeat(16000);
         for (int i = 0; i < 6; i++) {
@@ -135,7 +159,7 @@ class StreamSessionsTest {
             for (long seq = 1; seq <= 4; seq++) session.data(seq, data);
         }
         assertThat(sessions.snapshot().get("overflows")).isPositive();
-        assertThat(sessions.snapshot().get("peakQueuedBytes")).isLessThanOrEqualTo((long) StreamSessions.MAX_TOTAL_BYTES);
+        assertThat(sessions.snapshot().get("peakQueuedBytes")).isLessThanOrEqualTo((long) TaskRpcStreamService.Definition.DEFAULT_QUEUED_BYTES);
         assertThat(sessions.snapshot().get("peakStreamBytes")).isLessThanOrEqualTo((long) StreamSessions.MAX_STREAM_BYTES);
     }
 
@@ -184,6 +208,10 @@ class StreamSessionsTest {
     }
 
     private StreamSessions.Session bound(StreamIngress.Control control) {
+        return bound(sessions, control);
+    }
+
+    private StreamSessions.Session bound(StreamSessions sessions, StreamIngress.Control control) {
         var session = sessions.prepare(UUID.randomUUID(), "owner", "task", UUID.randomUUID().toString());
         sessions.register(session, null, null);
         assertThat(sessions.bind(session.token, "w", forward("task", session.messageId, "w"),

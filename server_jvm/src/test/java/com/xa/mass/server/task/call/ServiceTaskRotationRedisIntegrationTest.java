@@ -55,7 +55,7 @@ class ServiceTaskRotationRedisIntegrationTest {
     private final RedisTaskRuntime runtime = new RedisTaskRuntime(client, scores, items, scope.keyspace(), 600000, clock::get);
     private final RedisTaskResourceCatalog catalog = new RedisTaskResourceCatalog(client, scope.keyspace());
     private final TaskRpcChannelRegistry registry = spy(new TaskRpcChannelRegistry(client, scope.keyspace()));
-    private final ProjectDefinition project = ProjectDefinition.targeted("example", List.of("g"), "example");
+    private final ProjectDefinition project = ProjectDefinition.targeted("example", List.of("g","control"), "example");
     private final TaskCaller caller = TaskCaller.forProjectService(project);
     private final TaskRpcPrepareRequest request = new TaskRpcPrepareRequest("example", "g", null, Map.of(), List.of());
     private final TaskCallSubmissionService submissions = mock(TaskCallSubmissionService.class);
@@ -70,6 +70,8 @@ class ServiceTaskRotationRedisIntegrationTest {
         var groups = mock(WorkerResourceCatalog.class);
         when(groups.getWorkerGroupDescriptors(List.of("g"))).thenReturn(Map.of("g",
                 new WorkerGroupDescriptor("g", Map.of(), Set.of("event"))));
+        when(groups.getWorkerGroupDescriptors(List.of("control"))).thenReturn(Map.of("control",
+                new WorkerGroupDescriptor("control", Map.of(), Set.of("event"))));
         var matching = mock(WorkerMatchingCatalog.class);
         when(matching.normalizeRefill(anyString(), anyList())).thenReturn(List.of());
         directory = new TaskDirectory(client, scope.keyspace(), projects, catalog, scores, groups, guard, runtime);
@@ -134,6 +136,41 @@ class ServiceTaskRotationRedisIntegrationTest {
                 TaskRedisKeys.itemScores(space,id), TaskRedisKeys.descriptor(space,id))).isZero();
         assertThat(scores.getScoreStates(List.of(id)).get(id)).isNull();
         assertThat(directory.contains("example", id)).isFalse();
+    }
+
+    @Test void separateGroupsRetainTheirOwnReservationsAndRefuseDuplicateBinding() {
+        var control = new TaskRpcPrepareRequest("example", "control", null, Map.of(), List.of());
+        var inference = service.bind(caller, logical, request, true, Duration.ofMinutes(1));
+        service.bindGroup(caller, "project-rpc-control", control, true, Duration.ofMinutes(1));
+        // Use the same adjustable clock as the Redis test owners to advance through rotation and grace.
+        var management = service.new Channel(caller, "project-rpc-control", control, true, 60000,
+                clock::get, true);
+        assertThatThrownBy(() -> service.bindGroup(caller, "project-rpc-other", request, true, Duration.ofMinutes(1)))
+                .isInstanceOf(IllegalStateException.class);
+        try (var first = inference.acquire(); var second = management.acquire()) {
+            assertThat(second.taskId()).isNotEqualTo(first.taskId());
+            assertThat(registry.readService("example", "example").current()).isEqualTo(first.taskId());
+            assertThat(registry.readService("example", "example/control").current()).isEqualTo(second.taskId());
+            finish(second.taskId(), 1);
+            clock.addAndGet(65000);
+            management.maintain();
+            assertThat(management.observe().otherTaskId()).isEqualTo(second.taskId());
+            var afterRestart = service.new Channel(caller, "project-rpc-control", control, true, 60000,
+                    clock::get, true);
+            try (var resumed = afterRestart.acquire()) {
+                assertThat(resumed.taskId()).isEqualTo(management.observe().currentTaskId());
+            }
+            second.close();
+            management.maintain();
+            clock.addAndGet(2000);
+            management.maintain();
+            management.maintain();
+            absent(second.taskId());
+            assertThat(registry.readService("example", "example/control").other()).isEmpty();
+            try (var again = restart(true).acquire()) {
+                assertThat(again.taskId()).isEqualTo(first.taskId());
+            }
+        }
     }
 
     @Test void threeGenerationsKeepOneIntakeAndAtMostOneDrainingTask() {

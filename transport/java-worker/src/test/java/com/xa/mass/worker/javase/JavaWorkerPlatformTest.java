@@ -21,6 +21,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import okhttp3.OkHttpClient;
@@ -30,6 +31,65 @@ import okhttp3.internal.concurrent.TaskRunner;
 import org.junit.jupiter.api.Test;
 
 class JavaWorkerPlatformTest {
+
+    @Test void streamingStartsUseVirtualThreadsAndRetainTheControlBound() throws Exception {
+        for (int slots : new int[]{1, 12}) {
+            int limit = Math.min(slots, 4);
+            var entered = new CountDownLatch(limit);
+            var release = new CountDownLatch(1);
+            var finished = new CountDownLatch(32);
+            var peak = new AtomicInteger();
+            var active = new AtomicInteger();
+            var virtual = new AtomicInteger();
+            try (var platform = JavaWorkerPlatform.managed("stream", slots, slots)) {
+                var starts = platform.controlExecutor();
+                for (int i = 0; i < 32; i++) {
+                    starts.execute(() -> {
+                        if (Thread.currentThread().isVirtual()) virtual.incrementAndGet();
+                        peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                        entered.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException closed) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            active.decrementAndGet();
+                            finished.countDown();
+                        }
+                    });
+                }
+                assertTrue(entered.await(3, TimeUnit.SECONDS));
+                assertEquals(limit, active.get());
+                release.countDown();
+                assertTrue(finished.await(3, TimeUnit.SECONDS));
+                assertEquals(32, virtual.get());
+                assertEquals(limit, peak.get());
+            }
+        }
+    }
+
+    @Test void closingStreamingManagerInterruptsRunningAndQueuedStarts() throws Exception {
+        var platform = JavaWorkerPlatform.managed("stream", 1, 1);
+        var starts = platform.controlExecutor();
+        var first = new CountDownLatch(1);
+        var ran = new AtomicInteger();
+        var executor = executor(platform, "controlExecutor");
+        try (platform) {
+            starts.execute(() -> {
+                first.countDown();
+                try {
+                    new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException closed) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(first.await(3, TimeUnit.SECONDS));
+            starts.execute(ran::incrementAndGet);
+        }
+        assertTrue(executor.awaitTermination(3, TimeUnit.SECONDS));
+        assertEquals(0, ran.get());
+        assertThrows(RejectedExecutionException.class, () -> starts.execute(ran::incrementAndGet));
+    }
 
     @Test void largeStreamingManagersPartitionWriterQueuesOnTheSameBackend() throws Exception {
         var platform = JavaWorkerPlatform.managed("group", 2500, 2500);

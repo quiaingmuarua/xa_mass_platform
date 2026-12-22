@@ -43,11 +43,13 @@ def merge_groups(*paths):
     return groups
 
 
-def configure(root, work, admin_key):
+def configure(root, work, admin_key, remote_management=False, high_concurrency=False):
     base = root / "examples/consumer-business"
     llm = root / "examples/xa-llm"
     groups = merge_groups(base / "worker-groups.json", llm / "worker-groups.json")
     require(set(groups) == {"example-workers", "chat-workers"}, "Missing shared business Group")
+    if remote_management:
+        groups["llm-host-managers"] = {"attributes": {}, "eventCodes": ["extension.worker.llm.host.manage"]}
     inputs = work / "inputs"
     inputs.mkdir()
     (work / "data/batch-checks").mkdir(parents=True)
@@ -70,7 +72,10 @@ def configure(root, work, admin_key):
     users = work / "users.json"
     users.write_text(json.dumps(dict(roles=roles, users=[admin])), encoding="utf-8")
     users.chmod(0o600)
-    return [f"--spring.config.additional-location={runtime.as_uri()},{overlay.as_uri()}",
+    locations = [runtime, overlay]
+    if high_concurrency:
+        locations.append(llm / "high-concurrency.yaml")
+    return ["--spring.config.additional-location=" + ",".join(p.as_uri() for p in locations),
             "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups),
             "--xa.mass.task-retention.database-path=" + str(work / "data/task-history.sqlite")]
 
@@ -205,7 +210,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
-    settings = configure(root, work, admin_key)
+    remote_management = getattr(args, "remote_management", False)
+    high_concurrency = getattr(args, "high_concurrency", False)
+    settings = configure(root, work, admin_key, remote_management, high_concurrency)
     if getattr(args, "quota_file", None):
         prefix = "--xa.mass.scenarios.llm.supply-policy."
         settings.extend([prefix + "enabled=true", prefix + "check-interval=1s",
@@ -221,7 +228,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     aliases = getattr(args, "model_aliases", {})
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
-    if affinity or catalog is not None:
+    if affinity or catalog is not None or remote_management:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
@@ -240,6 +247,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
                 pools["chat-model-target"]["dimensions"].append(
                     {"name": name, "source": "worker", "property-key": key, "required": True})
+        if remote_management:
+            mass = overlay["xa"]["mass"]
+            mass["worker-provider"] = {"group-ids": ["chat-workers", "llm-host-managers"]}
+            mass["scenarios"]["llm"]["remote-management-enabled"] = True
         path.write_text(yaml.safe_dump(overlay))
     # The historical coding control uses a 2 MiB request budget.
     input_limit = getattr(args, "input_limit", 2097152 if extended else None)
@@ -268,6 +279,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))
+    if high_concurrency:
+        limits = json.loads((root / "examples/xa-llm/high-concurrency.ingress.json").read_text())
+        gate.config = replace(gate.config, **limits)
     experiment = getattr(args, "capacity_experiment", None)
     scale = getattr(experiment, "scale", None)
     if scale:
@@ -277,6 +291,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                          f"--xa.mass.kernel-pacer.assignment-batch-limit={scale['batch']}"])
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)
+    if remote_management:
+        gate.config = replace(gate.config, provider_group=None,
+                              provider_groups=("chat-workers", "llm-host-managers"))
     render_ingress(gate, root, env)
     candidates = getattr(experiment, "candidates", None)
     if candidates is not None:
@@ -349,7 +366,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     run.candidate_count = candidates if candidates is not None else 32
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
-                    run.session_limit = scale["sessions"] if scale else None if legacy else 64
+                    run.session_limit = scale["sessions"] if scale else (2048 if high_concurrency else None if legacy else 64)
                     run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
                     run.input_limit, run.input_total = input_limit or 4194304, 33554432
                     run.models = models

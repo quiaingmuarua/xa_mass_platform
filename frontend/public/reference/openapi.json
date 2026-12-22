@@ -1723,6 +1723,47 @@
         },
         "type" : "object"
       },
+      "Manager" : {
+        "properties" : {
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "type" : "string"
+          },
+          "workerId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Managers" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "managers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Manager"
+            },
+            "type" : "array"
+          },
+          "scheduling" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          },
+          "unreadable" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "MatchingPoolOption" : {
         "properties" : {
           "poolName" : {
@@ -2438,6 +2479,165 @@
           }
         },
         "required" : [ "count", "poolName", "target" ],
+        "type" : "object"
+      },
+      "RemoteChange" : {
+        "properties" : {
+          "bootId" : {
+            "type" : "string"
+          },
+          "expectedRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "maxParallel" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "operation" : {
+            "type" : "string"
+          },
+          "operationId" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "type" : "string"
+          },
+          "workerId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RemoteInstance" : {
+        "properties" : {
+          "active" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "apiProvider" : {
+            "type" : "string"
+          },
+          "authentication" : {
+            "type" : "string"
+          },
+          "connected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "credentialConfigured" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "maxParallel" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "readOnly" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "usageType" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RemoteObservation" : {
+        "properties" : {
+          "bootId" : {
+            "type" : "string"
+          },
+          "expectedRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "offset" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "operation" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "type" : "string"
+          },
+          "workerId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Reply" : {
+        "properties" : {
+          "apiProviders" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/SupplyChannel"
+            },
+            "type" : "object"
+          },
+          "bootId" : {
+            "type" : "string"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "lastOperationId" : {
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "observedAt" : {
+            "type" : "string"
+          },
+          "providers" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/RemoteInstance"
+            },
+            "type" : "object"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "schemaVersion" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "Result" : {
@@ -6435,7 +6635,7 @@
     },
     "/api/v1/llm/supply/cooldowns" : {
       "post" : {
-        "operationId" : "change",
+        "operationId" : "change_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6518,7 +6718,7 @@
     "/api/v1/llm/supply/cooldowns/observe" : {
       "post" : {
         "description" : "Only admins receive supply protection and quota details when configured. Target capacity is a soft limit.",
-        "operationId" : "observe_1",
+        "operationId" : "observe_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7078,6 +7278,160 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Create or edit actual model",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/hosts" : {
+      "get" : {
+        "operationId" : "list_3",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "workerId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Managers"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Discover registered remote Host managers. Registration does not prove reachability.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/hosts/instances" : {
+      "post" : {
+        "operationId" : "change",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemoteChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Reply"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "DISABLE, CONFIGURE a drained instance or ENABLE. Read back uncertain results.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/hosts/observe" : {
+      "post" : {
+        "operationId" : "observe_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemoteObservation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Reply"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read one live DESCRIBE page or OBSERVE one instance via targeted Task RPC",
         "tags" : [ "Tasks" ]
       }
     },

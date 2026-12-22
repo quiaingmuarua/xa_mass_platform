@@ -22,6 +22,34 @@ def configuration(**changes):
 
 
 class StagingIngressTest(unittest.TestCase):
+    def test_management_provider_groups_are_explicit_and_disjoint(self):
+        groups = ("chat-workers", "llm-host-managers")
+        text = render(configuration(provider_groups=groups))
+        for group in groups:
+            for op in ("prepare", "prepare-batch"):
+                self.assertIn(f"location = /api/v1/worker-groups/{group}/workers:{op} ", text)
+        self.assertEqual(1, text.count("location = /_xa_provider_session "))
+        with self.assertRaises(ValueError):
+            configuration(provider_groups=("group-a",))
+        with self.assertRaises(ValueError):
+            configuration(provider_group="chat-workers", provider_groups=groups)
+
+    def test_llm_capacity_fragment_allows_five_users_with_100_slots_and_one_manager_each(self):
+        fragment = ROOT / "xa-llm/deployment/high-concurrency.ingress.json"
+        settings = json.loads(fragment.read_text(encoding="utf-8"))
+        self.assertEqual(set(settings), {"worker_connections", "worker_rlimit_nofile", "worker_connection_limit",
+                                         "worker_total_connection_limit", "worker_requests_per_second",
+                                         "worker_request_burst", "admin_requests_per_second", "admin_request_burst"})
+        config = configuration(provider_groups=("chat-workers", "llm-host-managers"), **settings)
+        self.assertGreater(config.worker_connection_limit, 101)
+        self.assertGreater(config.worker_total_connection_limit, 5 * 101)
+        self.assertGreaterEqual(config.worker_request_burst, 5 * (101 + 6))
+        text = render(config)
+        self.assertIn("limit_conn_zone $xa_provider_user zone=provider_credential:1m;", text)
+        self.assertIn(f"limit_conn provider_credential {config.worker_connection_limit};", text)
+        self.assertIn(f"limit_conn worker_total {config.worker_total_connection_limit};", text)
+        self.assertEqual(100, configuration().worker_connection_limit)
+
     def test_magpie_discovery_is_one_admin_post(self):
         def allows(method, path):
             return any(re.fullmatch(operation_pattern(m, p), method + ":/api/v1/llm/supply/" + path)

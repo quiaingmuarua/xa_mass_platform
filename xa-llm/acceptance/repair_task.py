@@ -17,7 +17,7 @@ from standard_runtime import create_user, standard_runtime
 
 MODEL = "pagination-model"
 API = "/api/v1/llm"
-SEATS = {"a": {"p1": "x"}, "b": {"p1": "x", "p2": "y"}}
+SEATS = {"a": {"p1": "x", "p2": "y"}, "b": {"p1": "x", "p2": "y"}}
 
 
 def provision(api, run, witness):
@@ -70,12 +70,12 @@ def capture_failure(run, workers, result):
 def run_repair(args, work, result, runtime):
     work.mkdir(mode=0o700)
     project(work / "project")
-    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "b1", "b2")}
+    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "a2", "b1", "b2")}
     markers["source"] = "page_count(total: int, page_size: int)"
-    # Match the refill target to this fixture's three seats. A permanent shortage exercises
-    # aged candidate recycling even when both X providers are idle.
+    # One Y request stays in flight across both idle X checks. The other three
+    # seats must fill the shared watermark without a permanent shortage.
     catalog = {"enabled": True, "channel-id": "project-rpc-llm-repair",
-               "member-creation-enabled": True, "candidate-count": sum(len(instances) for instances in SEATS.values()),
+               "member-creation-enabled": True, "candidate-count": 3,
                "default-model": MODEL, "models": [{"id": MODEL}]}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image, provider_affinity=True)
     with (ExitStack() as checks,

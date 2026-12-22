@@ -242,6 +242,65 @@ The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/Bu
 cover supply declarations and channel mapping. The [mixed Nightly](capacity/README.md#mixed-delivery-nightly)
 exercises sustained delivery on both local and remote slots.
 
+## Remote instance management
+
+Use the Linux [Operator Journey prerequisites](#reproduce-on-linux) and the
+matching standalone JAR from `:scenarios:chat-jvm:worker-host:jar`. Run
+the [two-Host check](remote_hosts.py) locally from the repository root.
+
+```sh
+python -B -u xa-llm/acceptance/remote_hosts.py --browser \
+  --runtime-zip "$RUNTIME_ZIP" \
+  --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
+```
+
+Add `--hundred` to exercise the packaged [capacity overlay](../deployment/README.md#high-concurrency)
+and ingress fragment. Host A starts with 96 + 4 inference Workers and its
+Manager under one supply identity. Host B adds four and a second Manager.
+The check requires the configured 2,048 session limit, an unchanged candidate
+declaration and a successful read over the Manager while all 100 slots
+are connected. This connection check alone does not measure throughput.
+
+By default the isolated Runtime uses two supply users, two Manager Workers, three
+instances, sixteen inference slots and a local simulator. The test checks
+target and process identity, allowed fields, disabled-only editing, repeated
+operations, independent capacity and restart. After reconnect it waits
+separately for scheduling eligibility. The browser option opens two contexts.
+One removes Pro and saves. The other receives a conflict, rereads the Host
+and changes only capacity. Inspect the actual file for Flash alone and a
+still-disabled account. Management operations must cause no inference.
+Repeating a completed operation checks idempotency only. It does not prove
+that a transport failure was retried.
+
+For a separate interactive exercise, replace `--browser` with `--keep` and
+a new private directory. It contains temporary credentials. Stop the lab
+by creating an empty `finish` file there, wait for cleanup and remove the
+private directory. During two active Pro streams, stop the serving instance,
+check idle slots withdraw first and verify both terminal receipts. Stop the
+remaining instance and read the Host through its Manager. Keep the other
+Host serving. Re-enable the accounts explicitly and verify a Playground
+turn by Message ID.
+
+Check concurrent output separately. Use 1,000 Built-in slots in a fresh
+scope. Ramp distinct HTTPS clients over six seconds with a controlled
+loopback origin emitting 40 text deltas at 250 ms intervals. Hold the
+sixth delta until 7.6 s after the start of the ramp, then send an additional
+2,048 text bytes in that delta on every stream. Pause reading after first
+text for six seconds on every fiftieth client. Compare the default aggregate
+queue with the high-concurrency overlay at equal session limits. Record
+peak queued and per-stream bytes, overflows, missing deltas, terminal events,
+verified receipts and repeated upstream requests. A short pause can be
+absorbed by socket buffers. It does not establish sustained slow-client
+capacity.
+
+For cost review hold inference slot count, JAR and JVM settings constant.
+Compare management off and on for a single instance and for several small
+instances. Record the sampling window, resident memory, descriptors and
+platform threads. Each enabled instance owns an SDK scheduler. Its streaming Manager runs
+starts on virtual threads with at most four running concurrently. The additional Manager
+Worker owns separate resources. Do not extrapolate an idle sample or the
+replica validation limit into a supported instance count.
+
 ## Model identity
 
 In the repair fixture both approved channels offer the same actual model.
@@ -911,18 +970,23 @@ control. This run makes no claims about real Magpie or paid accounts.
 [Provisioning](repair_task.py) starts one candidate Runtime, private Redis
 and two independent copies of the same SDK-built Host. The fixture enables
 personal consumption and affinity with a 60-second execution lease. Binding
-still has a five-second deadline. A/p1 and B/p1 each offer one seat on X.
-B/p2 offers the same actual model on Y. The shared refill target equals the
-three seats in this fixture. An oversized target would also exercise
-[short-age recycling](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md)
-while idle. Both channels share this watermark. Before the parallel hold
-and the final return, require A/p1, B/p1 and B/p2 ready together in one
-pool observation. Waiting for X alone can race a group-wide recycle while
-Y is refilling. During an intentional hold, wait only for the seat needed
-by the next operation. No observation reserves a seat. Actual selection,
-upstream authentication and verified Usage must agree. One ordinary user owns two personal
-keys. Move the member from group X to Y for truncation and JSON, then back to X.
-The original key must reach Y for JSON and return to X for the next phase.
+still has a five-second deadline. Each Host offers one seat on X (p1) and one on Y (p2) for the same actual
+model. One member with two personal keys moves from X to Y for truncation
+and JSON, then back to X. After the origin verifies the original key's
+JSON request reached Y, hold that response through the final X turn.
+Only already delivered work continues on Y. Check its completion and Usage
+before accepting the verdict.
+
+A [parked Task](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
+creates no refill demand. Waiting for all seats after the last request exits
+can therefore stall indefinitely. The in-flight JSON call keeps the Task
+active. The shared watermark is three, matching the two X seats and the
+other Y seat when X is idle. Before both the parallel hold and final return,
+require exactly those identities ready together in one observation. A
+permanent shortage could recycle an idle X candidate before selection.
+During deliberate contention, check the seat needed next. No observation
+reserves a seat. Actual selection, upstream authentication and verified
+Usage must agree.
 Only the separate observer can see
 Provider identities. The [Java consumer](java/src/main/java/com/xa/mass/llm/check/RepairTask.java)
 uses the official SDK without retries. A [scripted HTTPS origin](java/src/main/java/com/xa/mass/llm/check/RepairOrigin.java)
@@ -933,9 +997,9 @@ identifies each seat by its own credential.
 | Reproduce and read | The [isolated project](coding_project.py) fails public and hidden tests. An X stream delivers the read tool. The first successful Provider becomes H. |
 | Truncate and confirm Y | A synthetic Y edit stream ends after complete arguments without a terminal. The same edit function used on X must reject it and leave the file unchanged. A JSON request on Y must still select `initial`. Both use synthetic input and the same session header without X history. |
 | Occupy H and borrow J | A parallel X stream on H shows early text. The other Host receives the original read result, source digest and public failure. Hold the edit terminal after split arguments reach the client. |
-| Probe isolation | With both X seats held and Y ready, submit a separate X tool result. Require the [unbound outcome](#model-identity) and zero origin calls. |
+| Probe isolation | With both X seats held and the other Y seat ready, submit a separate X tool result. Require the [unbound outcome](#model-identity) and zero origin calls. |
 | Cancel and apply | Close the parallel stream, observe upstream disconnect and H available again. Only after the edit terminal may the client change one occurrence in pagination.py. Tests and the task description must be unchanged. |
-| Return | With both X seats ready, H must receive the actual edit result. Validate final text, the completed SSE event, Usage and both test verdicts. |
+| Return | With both X seats and the spare Y seat ready, H must receive the actual edit result. Verify the final SSE and text, release JSON, then verify all Usage and both test verdicts. |
 
 Require seven unique submitted Messages, six upstream calls, no replays,
 and `initial → borrowed → reused` on the main three turns. Match the

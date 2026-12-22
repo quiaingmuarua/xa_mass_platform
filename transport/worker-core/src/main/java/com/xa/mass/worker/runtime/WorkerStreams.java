@@ -84,7 +84,8 @@ public final class WorkerStreams<C> {
             if (active != null && active.binding == binding
                     && active.command.forward().equals(command.forward())) return true;
             String id = streamId(command);
-            if (active == null && remaining > RESULT_RESERVE_MILLIS && id != null && !command.forward().isEmpty()) {
+            if (active == null && remaining > RESULT_RESERVE_MILLIS && id != null && !command.forward().isEmpty()
+                    && definition.enterExecution()) {
                 Execution execution = new Execution(binding, workerId, command, id);
                 active = execution;
                 try {
@@ -96,6 +97,7 @@ public final class WorkerStreams<C> {
                     if (execution.timeout != null) execution.timeout.cancel(false);
                     execution.cancel();
                     active = null;
+                    definition.exitExecution();
                 }
             }
         }
@@ -288,7 +290,8 @@ public final class WorkerStreams<C> {
                 LOG.log(Level.FINE, "errorCode={0} operation=stream.execute failureType={1}",
                         new Object[]{WorkerErrorCode.EVENT_EXECUTION_FAILED.code(), failure.getClass().getName()});
             } finally {
-                finish(success);
+                try { finish(success); }
+                finally { definition.exitExecution(); }
             }
         }
 

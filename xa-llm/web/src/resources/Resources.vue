@@ -785,6 +785,7 @@ const issues = computed(() => {
           :inventory="inv"
           :directory="directory"
           :managed-host="managed?.hostKey"
+          :online-base="snapshots && !demo ? base : undefined"
           :configure="!!snapshots"
           @import="file?.click()"
           @configure="(host, channel) => start(host, channel, undefined, 'remote')"

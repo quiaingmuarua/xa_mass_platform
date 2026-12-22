@@ -204,7 +204,7 @@ public final class TaskRpcPreparationService {
         return owner;
     }
 
-    record ServicePlan(TaskCaller caller, String owner, String logical, TaskRpcPrepareRequest request,
+    record ServicePlan(TaskCaller caller, String owner, String registration, String logical, TaskRpcPrepareRequest request,
                        List<RefillTarget> refill, String fingerprint) {
         TaskDescriptor expected(String id, TaskDescriptor task) {
             return descriptor(caller, owner, id, null, request, refill, task);
@@ -219,6 +219,10 @@ public final class TaskRpcPreparationService {
     }
 
     ServicePlan servicePlan(TaskCaller caller, String logical, TaskRpcPrepareRequest request) {
+        return servicePlan(caller, logical, request, false);
+    }
+
+    ServicePlan servicePlan(TaskCaller caller, String logical, TaskRpcPrepareRequest request, boolean grouped) {
         String project = request.projectId();
         if (!caller.isService() || logical.isBlank() || request.ownerUserId() != null || !request.metadata().isEmpty())
             throw failure(ServerErrorCode.TASK_ACCESS_DENIED, REGISTER_OPERATION, "Expected project service", null);
@@ -230,14 +234,17 @@ public final class TaskRpcPreparationService {
         requireProjectChannelAuthorization(project, request.workerGroupId(), resolveSinglePoolKey(targets), targets);
         String fingerprint = digest("service/v1", project, logical,
                 channelFingerprint(request.workerGroupId(), request.name(), request.metadata(), targets));
-        return new ServicePlan(caller, project, logical, request, targets, fingerprint);
+        if (grouped) request = new TaskRpcPrepareRequest(project, request.workerGroupId(), null,
+                request.name(), Map.of("serviceGroup", request.workerGroupId()), targets);
+        String registration = grouped ? project + "/" + request.workerGroupId() : project;
+        return new ServicePlan(caller, project, registration, logical, request, targets, fingerprint);
     }
 
     // Only the durably reserved preparation identity may resume a Score-only PRE_REVIEW.
     void prepareReserved(ServicePlan plan, TaskRpcChannelRegistry.ServiceSlot slot) {
         operations.taskMutation(slot.other(), () -> {
             if (slot.phase() != TaskRpcChannelRegistry.Phase.PREPARING || !slot.fingerprint().equals(plan.fingerprint())
-                    || !slot.equals(channels.readService(plan.owner(), plan.owner())))
+                    || !slot.equals(channels.readService(plan.owner(), plan.registration())))
                 throw unavailable(REGISTER_OPERATION, "Unconfirmed service reservation", null);
             var existing = loadDescriptor(slot.other(), REGISTER_OPERATION);
             if (existing != null) plan.verify(slot.other(), existing);

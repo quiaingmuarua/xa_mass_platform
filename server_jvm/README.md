@@ -239,13 +239,20 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 ### Rotating service Tasks
 
 [ServiceTaskRotation](src/main/java/com/xa/mass/server/task/call/ServiceTaskRotation.java)
-binds a single in-process Project service per Project on one active Runtime.
+binds at most one in-process service per Project and Worker Group on one active Runtime.
+The original bind retains its Project-wide storage coordinate. Additional
+groups use bindGroup with independent registrations. Each service has a
+distinct logical name. A reserved service Group rejects other Project bindings
+and public Direct Calls. Its service-owned Task input and results are private
+to the application.
 It verifies the service caller, Project and input owner, Group, normalized
 refill and channel declaration. The Project service has no user attribution.
 The ordinary raw RPC slot and public approval/close rules remain unchanged.
 
 The Server owns one HASH under `xa_mass:<scope>:server:rpc-service:<digest>`
-per participating Project and input owner. A fingerprint binds the logical
+per registration. The original service uses Project and input owner as before.
+Additional registrations qualify the owner coordinate with the Worker Group.
+The stored Task attribution remains the original Project. A fingerprint binds the logical
 channel, Project and fixed Task declaration. The record holds a revision,
 current Task ID, other Task ID and phase. A conditional write compares all
 previous fields. Reserve a fresh physical ID in PREPARING before creation.
@@ -476,7 +483,12 @@ Command lifetime capped by any overall limit measured from the same start.
 Neither limit changes Item TTL or the execution lease. A single 25 ms scan checks
 active deadlines. Disconnect checks the bounded active routes. The per-fragment
 limit is 32 KiB, with 64 bytes of additional queue charge, 64 KiB per call and
-256 KiB across calls, including in-progress callbacks. Overflow ends that call.
+a default of 256 KiB across calls, including in-progress callbacks. A streaming
+Definition may set its aggregate queue budget from 256 KiB to 8 MiB. The
+budget limits the sum of charged UTF-8 frame bytes and entry charges, with
+no preallocated per-session buffers. It changes neither the per-call bound
+nor Worker delivery. Overflow ends the affected call and returns its charges
+as the writer unwinds.
 Applications must also bound their own storage. The consumer acknowledgment is local.
 
 The [Short SSE consumer](../scenarios/short-sse-jvm/README.md) uses durable,
@@ -545,7 +557,10 @@ concurrent re-registration is outside this maintenance contract.
 ### External Worker Providers
 
 An administrator grants `workerProvider` on a User, independently of Project grants.
-The deployment names one supply Group with `xa.mass.worker-provider.group-id`. Its
+The deployment explicitly names supply Groups with
+`xa.mass.worker-provider.group-ids`. A single legacy `group-id` is accepted.
+Conflicting declarations fail startup. A Provider is entitled to prepare
+Workers in each of these Groups. Each Group’s
 single and batch Prepare endpoints accept Provider Bearer, `CLIENT_KEY` and
 `WEBSOCKET`. The supplied credential resolves the user for the whole request.
 For each client registration key the Server writes a namespaced mapping and

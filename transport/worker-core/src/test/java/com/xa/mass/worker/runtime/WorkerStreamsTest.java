@@ -158,9 +158,27 @@ class WorkerStreamsTest {
         }
     }
 
+    @Test void withdrawingLeavesQueuedWorkIntactAndRejectsFreshWork() {
+        var drain = new WorkerStreamDefinition.Drain();
+        var entered = new AtomicInteger();
+        var definition = WorkerStreamDefinition.extension("stream.sample", value -> value,
+                (value, execution) -> entered.incrementAndGet()).withDrain(drain);
+        streams = new WorkerStreams<>(definition, pending::add, timer, TextMessageWorkerTransport.STREAM_OUTPUT);
+        assertTrue(streams.accept(connection, "worker", command("first", "a")));
+        drain.withdraw();
+        assertFalse(definition.withdrawnAndIdle());
+        pending.remove().run();
+        assertTrue(definition.withdrawnAndIdle());
+        assertTrue(streams.accept(connection, "worker", command("second", "b")));
+        assertEquals(1, entered.get());
+        assertTrue(pending.isEmpty());
+        assertEquals(WORKER_COMMAND_FAILED, frames.get(1).messageType());
+    }
+
     @Test void terminalOutputHoldsNeitherOutputLockNorSlotMonitor() {
         for (boolean success : List.of(true, false)) {
             frames.clear();
+            var drain = new WorkerStreamDefinition.Drain();
             var running = new AtomicReference<WorkerStreamExecution>();
             var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, (value, execution) -> {
                 running.set(execution);
@@ -174,6 +192,7 @@ class WorkerStreamsTest {
                         assertFalse(Thread.holdsLock(streams));
                         // A different thread must be able to enter both the output and slot locks.
                         assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+                            assertEquals(1, drain.active());
                             assertFalse(running.get().tryTrace(Map.of("stage", "late")));
                             assertFalse(streams.hasActiveExecution());
                         });
@@ -182,9 +201,12 @@ class WorkerStreamsTest {
                     return true;
                 }
             };
-            streams = new WorkerStreams<>(definition, pending::add, timer, output);
+            streams = new WorkerStreams<>(definition.withDrain(drain), pending::add, timer, output);
             assertTrue(streams.accept(connection, "worker", command("a", "ctx")));
+            assertEquals(1, drain.active());
+            drain.withdraw();
             pending.remove().run();
+            assertEquals(0, drain.active());
             assertEquals(1, frames.size());
             assertEquals(success ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED, frames.get(0).messageType());
         }

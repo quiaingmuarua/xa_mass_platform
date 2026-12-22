@@ -204,7 +204,7 @@ tasks.register('stageRuntime', Sync) {
         exclude '**/__pycache__/**', '**/*.pyc'
     }
     from(rootProject.file('xa-llm/deployment')) {
-        include 'README.md', 'runtime.yaml', 'worker-groups.json'
+        include 'README.md', 'runtime.yaml', 'worker-groups.json', 'high-concurrency.yaml', 'high-concurrency.ingress.json'
         into 'examples/xa-llm'
     }
     from('staging_ingress') {

@@ -79,6 +79,9 @@ public final class TaskCaller {
         }
         if (attribution == null) { requireAdmin(); return; }
         requireProject(attribution.projectId());
+        // Results of private group services are consumed only by the application.
+        if (!isService() && attribution.userId() == null && task.workerGroupId().equals(task.metadata().get("serviceGroup")))
+            throw forbidden();
         if (!isService()) requireOwner(attribution.userId());
     }
     public @Nullable String selectUser(@Nullable String requested) {

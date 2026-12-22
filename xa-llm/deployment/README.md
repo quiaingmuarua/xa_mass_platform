@@ -14,6 +14,57 @@ Runtime itself. Both modes can serve the same model pool.
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
 
+## High concurrency
+
+For a dedicated XA LLM Runtime the optional `high-concurrency.yaml` overlay
+enables virtual HTTP threads and raises the shared application admission
+limit to 2,048 sessions with a 4 MiB aggregate output queue. Append its absolute file URI **after** the normal
+Runtime and LLM configuration in `spring.config.additional-location`. Keep
+the overlay separate so removing it and restarting restores the previous
+settings. Do not enable it globally on a shared installation without
+checking the other applications. The HTTP executor changes for the entire
+process. Review the effective `maxActiveSessions` on **配置观测**.
+
+An admitted JSON or SSE request holds a session through response delivery.
+Admission capacity does not provide Worker slots, candidate coverage or
+memory. Keep the input and stream budgets independent. The overlay leaves
+the Task's `candidate-count` and the platform's dispatch policy unchanged.
+Use a fresh scope for a different candidate declaration. Test cold starts,
+slow readers, insufficient supply and overlapping long requests before
+sizing a deployment. Watch binding deadlines, stream overflows, successful
+receipts, client completion, first text latency, open descriptors and memory.
+
+Set `xa.mass.scenarios.llm.max-queued-output-bytes` to an integer from
+262144 (the default) through 8388608. This [Server stream queue](../../server_jvm/README.md#local-streaming-rpc)
+charges each pending or currently written frame its UTF-8 size plus 64
+bytes. The limit applies to all streams together. The 32 KiB frame and
+64 KiB per-stream limits stay in force. The example's 4194304 bytes
+allow overlapping bursts such as 1,000 concurrent 2 KiB frames. There is
+no upfront allocation. Object overhead and application buffers cost
+additional memory. An overflow can interrupt a response after the upstream
+has started. Do not automatically replay it.
+
+For an example with five independent supply users, each running one
+100-slot Remote Host with management enabled, merge the reviewed fields
+of `high-concurrency.ingress.json` into the private **deployment JSON**
+before rendering Nginx. This fragment changes only numeric limits. Keep
+the site's own addresses, groups, TLS files and authentication. Review
+the increased request rates for both origins, especially for shared NAT.
+Use lower values where the traffic and restart burst permit.
+
+| Budget | Example | How to size it |
+| --- | ---: | --- |
+| WSS per verified user | 128 | Sum enabled inference slots and one Manager per managed Host for this user, plus reconnect headroom |
+| WSS across the Worker origin | 640 | Five times 101 connections, plus headroom and any other Worker groups |
+| Nginx connections per process | 8,192 | Include both sides of proxied WSS and HTTP connections |
+| Open files per Nginx worker | 8,192 | Also check the service and OS limits for the gateway, Runtime and Hosts |
+
+More keys for one supply user do not split the per-user limit. A Manager
+continues to need a connection with every inference instance stopped.
+Re-render and validate the gateway when changing these settings. Retain
+the original private configuration to reverse the change. These inputs
+are starting points for measurement, not a throughput guarantee.
+
 ## Long Messages
 
 The default [Messages input budget](../README.md#messages-input-admission) is
@@ -1180,6 +1231,61 @@ New Workers with qualifying properties participate without a Provider list.
 Omit both entries as in the supplied overlay for weighted model-only dispatch.
 Session headers are optional for ordinary Messages calls in either deployment.
 Pin Runtime and Host versions independently and verify the actual combination.
+
+## Remote instance management
+
+This opt-in path needs a matching Runtime, Worker SDK and standalone JAR.
+Keep the original software, group settings and a private backup of each
+Host file. Use one active Runtime. Retain the same Redis scope, existing
+inference channel ID, Provider account and Worker registration coordinates.
+
+1. Keep the existing `chat-workers` group and add a group named
+   `llm-host-managers` to the deployment's Worker Group JSON with
+   `{"attributes":{},"eventCodes":["extension.worker.llm.host.manage"]}`.
+   No Pool or refill is needed for management. Set
+   `xa.mass.scenarios.llm.remote-management-enabled=true`. Replace
+   `xa.mass.worker-provider.group-id` with
+   `xa.mass.worker-provider.group-ids: [chat-workers, llm-host-managers]`.
+   Match these in the rendered ingress using `provider_groups` instead of
+   `provider_group`. Keep both groups out of the Basic list. Restart the Runtime.
+2. Use one Provider Access Key file on the Host. Add
+   `"management":{"enabled":true,"revision":1}` to the existing worker.json.
+   Each provider can specify `"enabled":false` to start stopped. Omission
+   keeps the original enabled intent. Even an empty providers object is
+   valid in this mode. Keep the file and parent directory private, writable
+   and on a filesystem supporting atomic replacement. Use one writer per
+   configuration and a separate path for status. Run the existing offline
+   check before starting the Host.
+3. Check the [connection budgets](#high-concurrency) including the
+   independent Manager. Sign in as a platform administrator with chat access, chat.use and
+   runtime.view, over the trusted HTTPS entry. Follow the [workspace
+   steps](../README.md#remote-host-management). The Manager and inference
+   Workers have independent lifetimes. A stopped provider releases its
+   resources after draining. Each enabled provider in this mode owns one
+   fixed JavaWorkerManager. Management-off Hosts retain their existing
+   shared manager. Existing file snapshots remain the remote quota source.
+4. The three admin endpoints under `/api/v1/llm/supply/hosts` discover
+   registrations (GET, bounded to 1,000 identities, optional exact workerId),
+   read one configuration page or one account (POST /observe) and submit
+   an existing account change (POST /instances). Each operation addresses
+   the authenticated owner, hostKey and one Manager ID. Later pages and
+   changes also require the same process ID and revision. An unknown result
+   requires readback. A successful save can precede successful installation.
+
+Use file-backed credentials or explicit no-auth channels and default
+replica IDs for editable instances. Inline providers and custom replica IDs
+are read-only. Legacy inline keys make the entire document read-only.
+Remote writes are limited to enabled, models and maxParallel. The endpoint,
+authentication, credentials and mapping stay local. A sibling lock excludes
+competing managers. Stop the Host before manual edits. Detected file drift
+blocks further writes. Never overwrite an externally changed file to recover.
+
+To roll back, stop management writes and inspect outstanding operations.
+Stop the independent process, retain its latest file privately, then restore
+the original compatible configuration and JAR. Reconcile enabled intent
+first to avoid reactivating a stopped subscription. Keep inference identity,
+routes and approval settings. Finish outstanding retirement before disabling
+the management entry. Do not delete Redis keys or hand-edit service records.
 
 ## Resource machine
 

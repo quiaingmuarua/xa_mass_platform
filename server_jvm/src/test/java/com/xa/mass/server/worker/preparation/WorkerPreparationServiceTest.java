@@ -17,6 +17,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class WorkerPreparationServiceTest {
+    @Test void providerGroupsKeepOldIdentityAndExactPaths() {
+        var groups = new WorkerProviderAdmission("", List.of("chat-workers", "llm-host-managers"));
+        for (String group : List.of("chat-workers", "llm-host-managers")) {
+            assertThat(groups.accepts(group)).isTrue();
+            String prefix = "/api/v1/worker-groups/" + group + "/workers:";
+            assertThat(groups.requiresKey(prefix + "prepare")).isTrue();
+            assertThat(groups.requiresKey(prefix + "prepare-batch")).isTrue();
+            assertThat(groups.requiresKey(prefix + "prepare/other")).isFalse();
+        }
+        assertThat(groups.accepts("other")).isFalse();
+        assertThatThrownBy(() -> new WorkerProviderAdmission("old", List.of("new")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WorkerProviderAdmission("", List.of("a","a")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private final WorkerIdentityService identities = mock(WorkerIdentityService.class);
     private final WorkerResourceCatalog catalog = mock(WorkerResourceCatalog.class);
     private final WorkerEndpointDirectory endpoints = mock(WorkerEndpointDirectory.class);

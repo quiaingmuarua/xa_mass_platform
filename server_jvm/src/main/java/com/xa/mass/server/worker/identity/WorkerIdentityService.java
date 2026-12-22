@@ -51,6 +51,11 @@ public final class WorkerIdentityService {
         return registry.providerOwners(group, workerIds);
     }
 
+    /** Read-only identity check. Never allocate a missing coordinate during discovery. */
+    public boolean matchesProviderClient(String group, String user, String clientKey, String worker) {
+        return registry.matches(group, user, clientKeyRegistrationKey(clientKey), worker);
+    }
+
     public void deleteGroup(String workerGroupId) {
         String operation = "workerIdentity.deleteGroup";
         requireNonBlank(workerGroupId, "workerGroupId", operation);

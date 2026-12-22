@@ -34,12 +34,12 @@ export const referenceFields = {
   definitionId: id.nullish(),
   definitionRevision: z.number().int().positive().nullish()
 };
-const channel = z.strictObject({
+export const channel = z.strictObject({
   ...referenceFields,
   authentication: auth,
   modelMapping: z.record(model, model).refine(validMapping)
 });
-const provider = z.strictObject({
+export const provider = z.strictObject({
   apiProvider: id.nullish(),
   authentication: auth.nullish(),
   usageType: z.enum(["subscription", "pay-as-you-go", "self-hosted"]).nullish(),

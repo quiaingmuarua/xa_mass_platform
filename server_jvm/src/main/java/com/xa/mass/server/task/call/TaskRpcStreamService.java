@@ -17,7 +17,14 @@ import java.util.function.Supplier;
 public final class TaskRpcStreamService {
     /** Private delivery requires a dedicated verified group. A null overall limit follows the bound Command. */
     public record Definition(String event, String group, boolean privateDelivery, int maxActive,
-                             Duration bindingWait, Duration overallLimit, RoutePolicy policy) {
+                             Duration bindingWait, Duration overallLimit, RoutePolicy policy, int maxQueuedBytes) {
+        public static final int DEFAULT_QUEUED_BYTES = 256 * 1024;
+
+        public Definition(String event, String group, boolean privateDelivery, int maxActive,
+                          Duration bindingWait, Duration overallLimit, RoutePolicy policy) {
+            this(event, group, privateDelivery, maxActive, bindingWait, overallLimit, policy, DEFAULT_QUEUED_BYTES);
+        }
+
         public Definition(String event, String group, boolean privateDelivery, int maxActive,
                           Duration bindingWait, Duration overallLimit) {
             this(event, group, privateDelivery, maxActive, bindingWait, overallLimit, null);
@@ -28,9 +35,15 @@ public final class TaskRpcStreamService {
             if (event == null || !event.startsWith("extension.worker.") || group == null || group.isBlank())
                 throw new IllegalArgumentException("Streaming requires a Worker extension event and group");
             validateCapacity(maxActive);
+            validateQueueBudget(maxQueuedBytes);
             if (bindingWait == null || bindingWait.toNanos() <= 0
                     || overallLimit != null && overallLimit.toNanos() < bindingWait.toNanos())
                 throw new IllegalArgumentException("Invalid streaming wait limits");
+        }
+
+        public static void validateQueueBudget(int bytes) {
+            if (bytes < DEFAULT_QUEUED_BYTES || bytes > 8 * 1024 * 1024)
+                throw new IllegalArgumentException("max-queued-output-bytes requires 262144..8388608");
         }
 
         public static void validateCapacity(int limit) {

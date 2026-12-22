@@ -156,6 +156,7 @@ class DeploymentConfigurationTest {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-staging");
             assertThat(config.candidateCount()).isEqualTo(256);
+            assertThat(config.maxQueuedOutputBytes()).isEqualTo(262144);
             assertThat(config.maxActiveSessions()).isEqualTo(64);
         });
         for (String id : List.of("other-task", "project-rpc-llm-", "project-rpc-llm-x/y",
@@ -169,7 +170,12 @@ class DeploymentConfigurationTest {
         });
         runner.withPropertyValues(prefix + "max-request-bytes=33554432").run(ctx ->
                 assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxRequestBytes()).isEqualTo(33_554_432));
-        for (var bad : java.util.List.of("max-request-bytes=0", "max-request-bytes=33554433",
+        for (String size : List.of("4194304", "8388608"))
+            runner.withPropertyValues(prefix + "max-queued-output-bytes=" + size).run(ctx ->
+                    assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxQueuedOutputBytes())
+                            .isEqualTo(Integer.parseInt(size)));
+        for (var bad : java.util.List.of("max-queued-output-bytes=262143", "max-queued-output-bytes=8388609",
+                "max-request-bytes=0", "max-request-bytes=33554433",
                 "max-inflight-input-bytes=4194303",
                 "max-inflight-input-bytes=10", "max-inflight-input-bytes=268435457", "max-request-byte=2048"))
             runner.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());

@@ -127,7 +127,10 @@ must be completed separately before starting the final TLS configuration.
 
 ### Provider admission
 
-Set the optional `provider_group` in the deployment JSON to the same Group as
+For multiple Provider groups, use `provider_groups` in the deployment JSON
+with the same exact list as `xa.mass.worker-provider.group-ids`. Render again after
+a change. Provider and trusted Basic groups must be disjoint.
+For a single group, set the optional `provider_group` to the same Group as
 the Server's `xa.mass.worker-provider.group-id`. Keep this Group distinct from
 the Basic Host `worker_groups`. Leaving the field absent disables this branch.
 The external Java Host uses its Provider user's access key for HTTPS Prepare
@@ -151,7 +154,7 @@ boolean, string, fraction or null).
 | `worker_processes` | 1 | Nginx worker processes, not XA Mass Worker instances |
 | `worker_connections` | 2048 | Connections per Nginx process, including both client and upstream sockets |
 | `worker_rlimit_nofile` | omitted | Optional per-worker open-file limit (`>= worker_connections`); avoids `nginx -t` / non-systemd RLIMIT_NOFILE warnings when `worker_connections` exceeds the shell default |
-| `worker_connection_limit` | 100 | WSS connections per verified Worker Basic username |
+| `worker_connection_limit` | 100 | WSS connections per verified Basic username or Provider user ID, across its groups |
 | `worker_total_connection_limit` | 200 | WSS connections across the Worker hostname |
 | `worker_requests_per_second` | 10 | Prepare/handshake requests per source IP per second |
 | `worker_request_burst` | 30 | Excess Worker requests admitted immediately by the rate limiter |
@@ -159,6 +162,13 @@ boolean, string, fraction or null).
 | `admin_request_burst` | 60 | Excess administrator requests admitted immediately by the rate limiter |
 | `http2_max_concurrent_streams` | 128 | Concurrent HTTP/2 request streams per client connection, shared by the TLS virtual hosts |
 | `admin_keepalive_requests` | 1000 | Requests before retiring an administrator TLS connection; requires Nginx 1.19.7+ for HTTP/2 |
+
+A managed XA LLM Host with 100 inference replicas needs 101 WSS connections.
+The default per-user limit of 100 cannot accommodate that Host. Count all Hosts
+sharing the same supply user and add one management connection per managed
+process. Review the optional `examples/xa-llm/high-concurrency.ingress.json`
+sizing inputs before rendering. Allow room for overlapping connections during
+recovery. Prepare and WebSocket handshakes share the same source IP rate limit.
 
 `worker_connection_limit` must not exceed `worker_total_connection_limit`. Connection
 and rate-limit zones remain shared across Nginx processes; starting more processes

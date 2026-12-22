@@ -5,9 +5,11 @@ import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.error.WorkerException;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import okhttp3.OkHttpClient;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -16,24 +18,40 @@ final class ManagedChatHost implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(ManagedChatHost.class.getName());
     private static final TextMessageReconnectPolicy POLICY = TextMessageReconnectPolicy.defaults();
     private static final int BATCH = 100;
-    private final ChatHostConfig config;
+    private final Path status;
+    private final String hostKey;
+    private final String authentication;
     private final Map<String, Provider> providers = new LinkedHashMap<>();
     private final ExecutorService health = Executors.newVirtualThreadPerTaskExecutor();
     private final JavaWorkerManager manager;
     private long nextWrite;
     private boolean dirty = true;
 
-    ManagedChatHost(ChatHostConfig config) {
-        this.config = config;
+    private final String instance;
+    private final WorkerStreamDefinition.Drain drain;
+    private volatile int connected;
+
+    ManagedChatHost(ChatHostConfig config) { this(config, null, null); }
+
+    ManagedChatHost(ChatHostConfig config, String instance, WorkerStreamDefinition.Drain drain) {
+        this.status = config.status();
+        this.hostKey = config.hostKey();
+        this.authentication = config.authenticationMode();
+        this.instance = instance;
+        this.drain = drain;
         var builder = JavaWorkerManager.builder(config.runtime(), "chat-workers", WorkerTransportType.WEBSOCKET)
                 .batchWorkerKind("CLIENT_KEY").options(ChatWorker.options(config.credential()));
         try {
             for (var replica : config.replicas()) {
+                if (instance != null && !replica.provider().equals(instance)) continue;
                 var provider = providers.computeIfAbsent(replica.provider(), ignored -> new Provider());
-                provider.slots.add(new Slot(replica));
+                var slot = new Slot(replica);
+                provider.slots.add(slot);
+                var stream = new ChatStreamingHandler(replica.upstream(), provider.http, provider.calls).definition();
+                slot.stream = drain == null ? stream : stream.withDrain(drain);
                 builder.streamingReplica(replica.clientKey(),
                         () -> replica.upstream().properties(replica.clientKey(), replica.ordinal()),
-                        new ChatStreamingHandler(replica.upstream(), provider.http, provider.calls).definition());
+                        slot.stream);
             }
             manager = builder.build();
         } catch (RuntimeException failure) {
@@ -77,6 +95,15 @@ final class ManagedChatHost implements AutoCloseable {
         boolean live = false;
         var batch = new ArrayList<Slot>(BATCH);
         for (var slot : provider.slots) {
+            if (drain != null && drain.withdrawn()) {
+                if (slot.terminal) continue;
+                if (slot.stream.withdrawnAndIdle()) {
+                    manager.stop(slot.key());
+                    slot.end("stopped");
+                    dirty = true;
+                } else live = true;
+                continue;
+            }
             if (slot.running) {
                 dirty |= slot.observe(manager.snapshot(slot.key()), now);
                 if (slot.state.equals("prepared")) opening++;
@@ -106,7 +133,16 @@ final class ManagedChatHost implements AutoCloseable {
         return live;
     }
 
+    int connected() { return connected; }
+
     private void publish(boolean force) throws IOException {
+        if (instance != null) {
+            if (force || dirty) {
+                connected = (int) providers.get(instance).slots.stream().filter(s -> s.state.equals("socket_open")).count();
+                dirty = false;
+            }
+            return;
+        }
         long now = System.nanoTime();
         if (!force && now - nextWrite < 0) return;
         nextWrite = now + TimeUnit.SECONDS.toNanos(1);
@@ -123,8 +159,8 @@ final class ManagedChatHost implements AutoCloseable {
         }
         if (!force && !dirty) return;
         var rows = providers.values().stream().flatMap(p -> p.slots.stream()).map(Slot::row).toList();
-        ChatWorkerHost.atomicJson(config.status(), Map.of("hostKey", config.hostKey(),
-                "authenticationMode", config.authenticationMode(), "providers", summaries, "replicas", rows));
+        ChatWorkerHost.atomicJson(status, Map.of("hostKey", hostKey,
+                "authenticationMode", authentication, "providers", summaries, "replicas", rows));
         dirty = false;
     }
 
@@ -155,6 +191,7 @@ final class ManagedChatHost implements AutoCloseable {
 
     static final class Slot {
         final ChatHostConfig.Replica replica;
+        WorkerStreamDefinition<?> stream;
         String state, id;
         boolean running, terminal;
         long retryAt;
