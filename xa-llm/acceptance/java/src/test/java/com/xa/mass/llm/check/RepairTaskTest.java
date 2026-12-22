@@ -12,15 +12,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RepairTaskTest {
     @Test void reuseNeedsOneFullSnapshotWhileBorrowingNeedsOnlyThePeer() throws Exception {
-        var identities = Map.of("a1", "workerA", "b1", "workerB", "b2", "workerY");
+        var identities = Map.of("a1", "workerA", "b1", "workerB", "a2", "occupied", "b2", "workerY");
         var expiredY = stock("workerA", "workerB", "workerY");
         expiredY.getAsJsonArray("samples").get(2).getAsJsonObject().addProperty("expiredPending", true);
         var deferredB = stock("workerA", "workerB", "workerY");
         deferredB.getAsJsonArray("samples").get(1).getAsJsonObject().addProperty("ready", false);
         var samples = new ArrayDeque<>(List.of(
                 stock("workerA"), stock("workerA", "workerB"), stock("workerY"),
-                expiredY, deferredB, stock("workerA", "workerB", "workerY")));
-        RepairTask.awaitReady(samples::remove, identities, new JsonObject());
+                expiredY, deferredB, stock("workerA", "workerB", "occupied"), stock("workerA", "workerB", "workerY")));
+        assertEquals("a2", RepairTask.spare("b2"));
+        assertThrows(Main.Failure.class, () -> RepairTask.spare("b1"));
+        RepairTask.awaitReady(samples::remove, identities, new JsonObject(), "a1", "b1", RepairTask.spare("a2"));
         assertTrue(samples.isEmpty());
         RepairTask.awaitReady(() -> stock("workerB"), identities, new JsonObject(), "b1");
     }

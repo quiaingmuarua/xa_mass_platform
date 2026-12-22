@@ -166,7 +166,8 @@ final class Evidence {
         var expected = new HashSet<>(Set.of("input", "administrator", "trusted", "consumer"));
         String deployment = string(input, "deployment");
         if (deployment.equals("repair")) {
-            expected.addAll(Set.of("a1", "b1", "b2", "session", "tool", "answer", "source",
+            expected.addAll(RepairTask.SEATS);
+            expected.addAll(Set.of("session", "tool", "answer", "source",
                     "suppliera", "supplierb", "x", "y"));
         } else {
             expected.addAll(Set.of("messagesCredential", "denied", "provider"));

@@ -191,7 +191,7 @@ final class GatewayProof {
         require(saved.get("complete").getAsBoolean() && saved.get("applied").getAsInt() == 1, "cooldown_write");
         require(observe(path, patch.toString()).get("unchanged").getAsInt() == 1, "cooldown_duplicate");
         var rows = workers();
-        require(rows.size() == 3, "cooldown_roster");
+        require(rows.size() == seats.size(), "cooldown_roster");
         for (var item : rows) {
             var row = item.getAsJsonObject();
             var value = row.getAsJsonObject("platformProperties").get("llm.cooldownUntil");

@@ -455,8 +455,10 @@ client must finish a real read, edit and test cycle while the preferred Host
 is occupied. Verify tool history at the borrowing origin, a denied cross-channel
 fallback, upstream cancellation and return to the preferred Provider.
 The same editor must reject truncated input and apply a complete edit once.
-Require all three seats ready in a single observation before testing idle
-reuse. During deliberate contention, wait only for the required seat. Keep
+Hold the already delivered Y JSON response to maintain refill demand.
+Before each idle reuse check require both X seats and the unoccupied Y
+seat ready in a single observation. During deliberate contention, check the
+specific required seat, including that spare Y seat before the isolation probe. Keep
 the seven submitted Messages, six origin requests, independent public and
 hidden test verdicts and sealed Redis privacy evidence. The scripted
 origin cannot establish the reasoning quality of an external model.

@@ -30,6 +30,7 @@ final class RepairOrigin implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final String model;
     final Map<String, String> received = new ConcurrentHashMap<>();
+    final CountDownLatch jsonReceived = new CountDownLatch(1), finishJson = new CountDownLatch(1);
     final CountDownLatch finishEdit = new CountDownLatch(1), disconnected = new CountDownLatch(1);
     volatile String readResult, editResult, failure;
 
@@ -73,12 +74,12 @@ final class RepairOrigin implements AutoCloseable {
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             var headers = exchange.getRequestHeaders();
-            String seat = Set.of("a1", "b1", "b2").stream().filter(s ->
+            String seat = RepairTask.SEATS.stream().filter(s ->
                     ("Bearer " + marker(s)).equals(headers.getFirst("Authorization"))).findFirst()
                     .orElseThrow(() -> new Main.Failure("origin_auth"));
             var body = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject();
             require(exchange.getRequestMethod().equals("POST") && !headers.containsKey("x-xa-session-id")
-                    && !headers.containsKey("x-api-key") && ((seat.equals("b2") ? "y/" : "x/") + model).equals(body.get("model").getAsString()), "origin_request");
+                    && !headers.containsKey("x-api-key") && ((RepairTask.Y.contains(seat) ? "y/" : "x/") + model).equals(body.get("model").getAsString()), "origin_request");
             var turns = body.getAsJsonArray("messages");
             String prompt = turns.get(0).getAsJsonObject().get("content").getAsString();
             String phase = switch (prompt) {
@@ -96,7 +97,7 @@ final class RepairOrigin implements AutoCloseable {
                 }
             };
             boolean alternate = phase.equals("truncate") || phase.equals("json");
-            require(alternate == seat.equals("b2") && received.putIfAbsent(phase, seat) == null, "origin_channel_or_replay");
+            require(alternate == RepairTask.Y.contains(seat) && received.putIfAbsent(phase, seat) == null, "origin_channel_or_replay");
             if (phase.equals("edit") || phase.equals("final")) history(body, 1, "read", readResult);
             if (phase.equals("final")) history(body, 3, "edit", editResult);
             if (alternate) require(turns.size() == 1 && !body.toString().contains(marker("input"))
@@ -112,6 +113,9 @@ final class RepairOrigin implements AutoCloseable {
             message.addProperty("model", model);
             var out = exchange.getResponseBody();
             if (json) {
+                // The input has reached its authorized origin. Hold only the response.
+                jsonReceived.countDown();
+                require(finishJson.await(55, TimeUnit.SECONDS), "json_barrier_timeout");
                 message.addProperty("stop_reason", "end_turn");
                 message.getAsJsonArray("content").add(JSON.toJsonTree(Map.of("type", "text", "text", "OK")));
                 out.write(message.toString().getBytes(UTF_8));
@@ -165,6 +169,7 @@ final class RepairOrigin implements AutoCloseable {
     }
 
     @Override public void close() {
+        finishJson.countDown();
         finishEdit.countDown();
         server.stop(0);
         threads.shutdownNow();

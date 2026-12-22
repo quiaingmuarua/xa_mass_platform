@@ -19,6 +19,8 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** A single user, two keys following the user's current model group, and a real edit between three Messages calls. */
 final class RepairTask {
+    static final Set<String> SEATS = Set.of("a1", "a2", "b1", "b2");
+    static final Set<String> Y = Set.of("a2", "b2");
     interface Pool { JsonObject read() throws Exception; }
 
     private final Path work, file;
@@ -29,7 +31,7 @@ final class RepairTask {
     private final Map<String, String> messageIds = new ConcurrentHashMap<>();
     private final String model, prompt;
     private int blockedStatus;
-    private String home, peer;
+    private String home, peer, spareY;
 
     RepairTask(Path work, JsonObject input, JsonObject evidence, RepairOrigin origin, JsonObject seats,
                Consumer<String> stage) {
@@ -41,14 +43,15 @@ final class RepairTask {
         this.stage = stage;
         model = input.get("model").getAsString();
         prompt = "Fix pagination.py " + origin.marker("input");
-        for (var s : List.of("a1", "b1", "b2")) workers.put(s, seats.get(s).getAsString());
-        require(new HashSet<>(workers.values()).size() == 3, "duplicate_worker");
+        require(seats.keySet().equals(SEATS), "seat_identity");
+        for (var s : SEATS) workers.put(s, seats.get(s).getAsString());
+        require(new HashSet<>(workers.values()).size() == SEATS.size(), "duplicate_worker");
     }
 
     private static String provider(String seat) { return "repair-" + seat.charAt(0) + "/p" + seat.charAt(1); }
 
     void verifyWorkers(JsonArray rows) {
-        require(rows.size() == 3, "roster_size");
+        require(rows.size() == SEATS.size(), "roster_size");
         var seen = new HashSet<String>();
         for (var element : rows) {
             var row = element.getAsJsonObject();
@@ -65,9 +68,15 @@ final class RepairTask {
         awaitReady(pool, workers, evidence, seats);
     }
 
-    // With no call held open, require every registered seat in a single observation.
+    // Never count the in-flight Y origin as the free alternative.
+    static String spare(String occupied) {
+        require(Y.contains(occupied), "json_seat");
+        return occupied.equals("a2") ? "b2" : "a2";
+    }
+
     static void awaitReady(Pool pool, Map<String, String> workers, JsonObject evidence, String... seats) throws Exception {
-        Collection<String> required = seats.length == 0 ? workers.keySet() : List.of(seats);
+        require(seats.length > 0, "empty_ready_set");
+        Collection<String> required = List.of(seats);
         long end = System.nanoTime() + SECONDS.toNanos(10);
         List<String> missing;
         do {
@@ -181,7 +190,7 @@ final class RepairTask {
         return reply;
     }
 
-    private void alternate(String source) throws Exception {
+    private void truncate(String source) throws Exception {
         var prefix = new CountDownLatch(1);
         try (var client = client("truncate")) {
             try {
@@ -193,9 +202,6 @@ final class RepairTask {
                 if (!"missing_message_stop".equals(e.getMessage())) throw e;
             }
             require(prefix.getCount() == 0, "truncation_without_tool");
-        }
-        try (var client = client("json")) {
-            Messages.answered(client.json(request(client, "standalone").build()));
         }
     }
 
@@ -270,7 +276,7 @@ final class RepairTask {
                 untilBlock(argsReceived, edit);
                 require(peer.equals(origin.received.get("edit")) && !edit.isDone(), "borrowed_seat");
                 stage.accept("channel-isolation");
-                ready(pool, "b2");
+                ready(pool, spareY);
                 probe();
                 require(!edit.isDone() && !holder.isDone() && origin.disconnected.getCount() == 1
                         && source.equals(Files.readString(file)), "early_write_or_release");
@@ -307,13 +313,35 @@ final class RepairTask {
         evidence.addProperty("home", provider(home));
         stage.accept("alternate");
         membership.change("y");
-        alternate(source);
-        membership.change("x");
+        truncate(source);
         require(source.equals(Files.readString(file)), "truncated_write");
-        // Y also consumes shared stock. A deficit can recycle an idle X seat between
-        // sampling and the next take. Refill the whole fixture before testing reuse.
+        // PARK_WHEN_IDLE stops refill. Keep this existing call active until final
+        // selection, with a separate idle Y seat to challenge channel isolation.
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            var json = threads.submit(() -> {
+                try (var client = client("json")) {
+                    Messages.answered(client.json(request(client, "standalone").build()));
+                }
+            });
+            try {
+                stage.accept("json-delivery");
+                untilBlock(origin.jsonReceived, json);
+                spareY = spare(origin.received.get("json"));
+                evidence.addProperty("spareY", provider(spareY));
+                membership.change("x");
+                repair(pool, first, source, before);
+                require(!json.isDone(), "json_released_early");
+            } finally {
+                origin.finishJson.countDown();
+            }
+            json.get(8, SECONDS);
+        }
+        origin.verify();
+    }
+
+    private void repair(Pool pool, Message first, String source, JsonObject before) throws Exception {
         stage.accept("hold-ready");
-        ready(pool);
+        ready(pool, home, peer, spareY);
         stage.accept("hold");
         var edit = borrowed(pool, first, source);
         stage.accept("verify-repair");
@@ -323,7 +351,7 @@ final class RepairTask {
         evidence.addProperty("hiddenTests", true);
         origin.editResult = "applied " + after.get("hash") + " public tests passed";
         stage.accept("return");
-        ready(pool);
+        ready(pool, home, peer, spareY);
         try (var client = client("final")) {
             var answer = client.stream(tools(client, prompt).addMessage(first)
                     .addUserMessageOfContentBlockParams(List.of(result("tool_read", origin.readResult)))
@@ -333,7 +361,6 @@ final class RepairTask {
             require(answer.content().getFirst().asText().text().equals("Fixed " + origin.marker("answer")), "final_text");
         }
         require(home.equals(origin.received.get("final")), "preference_overwritten");
-        origin.verify();
     }
 
     void account(JsonArray rows) {
@@ -352,7 +379,7 @@ final class RepairTask {
                 continue;
             }
             var seat = origin.received.get(phase);
-            String channel = seat.equals("b2") ? "y" : "x";
+            String channel = Y.contains(seat) ? "y" : "x";
             boolean ok = !phase.equals("hold") && !phase.equals("truncate");
             require(row.get("consumptionKeyName").getAsString().equals(phase.equals("truncate") ? "y" : "x")
                     && row.get("workerId").getAsString().equals(workers.get(seat))
