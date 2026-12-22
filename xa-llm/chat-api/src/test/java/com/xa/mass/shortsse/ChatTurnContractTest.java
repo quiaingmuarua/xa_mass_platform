@@ -60,8 +60,13 @@ class ChatTurnContractTest {
 
             """;
     private static final String STOP = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    private static final String DONE = "data: [DONE]\n\n";
 
     private CallObserver.Finished stream(String events, String mode, boolean success) throws Exception {
+        return stream(events, mode, success, "你好", 2);
+    }
+
+    private CallObserver.Finished stream(String events, String mode, boolean success, String text, int tokens) throws Exception {
         var cache = new ProviderAffinity(true, System::nanoTime);
         var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", null, false, null)),
                 32, 64, 60000).models().getFirst();
@@ -79,16 +84,51 @@ class ChatTurnContractTest {
         var call = seen.getFirst();
         String output = response.getContentAsString(StandardCharsets.UTF_8);
         assertThat(call.stopReason()).isEqualTo("end_turn");
-        assertThat(call.tokens().output()).isEqualTo(2);
+        assertThat(call.tokens().output()).isEqualTo(tokens);
         assertThat(call.terminalWritten()).as("failure %s", call.reason()).isEqualTo(success);
         assertThat(call.outcome() == CallObserver.Outcome.completed).isEqualTo(success);
         assertThat(cache.select(model, "caller", request).preferred() != null).isEqualTo(success);
         assertThat(execution.closed).isTrue();
         if (success) {
             assertThat(call.receiptVerified()).isTrue();
-            assertThat(output).containsOnlyOnce("event: message_stop").contains("你好").doesNotContain("api_error");
+            assertThat(output).containsOnlyOnce("event: message_stop").contains(text).doesNotContain("api_error", "[DONE]");
         } else assertThat(output).containsOnlyOnce("event: error").doesNotContain("event: message_stop");
         return call;
+    }
+
+    // Sanitized Magpie sample. Preserve record order, LF delimiters and byte offsets.
+    // Replace identifiers, text and extra metadata with synthetic values and JSON whitespace.
+    private static String record(String type, String fields, int size) {
+        String row = "event: " + type + "\ndata: {\"type\":\"" + type + "\"" + fields + "}";
+        return row + " ".repeat(size - row.length()) + "\n\n";
+    }
+
+    @Test void magpieCanSendOneStandaloneDoneAfterTheVerifiedNativeMessage() throws Exception {
+        String sample = record("message_start", ",\"message\":{\"type\":\"message\",\"content\":[],"
+                + "\"role\":\"assistant\",\"usage\":{\"input_tokens\":16}}", 508)
+                + record("content_block_start", ",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}", 115)
+                + record("ping", "", 33)
+                + record("content_block_delta", ",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"xy\"}", 115)
+                + record("content_block_stop", ",\"index\":0", 71)
+                + record("message_delta", ",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}", 832)
+                + STOP + DONE;
+        assertThat(sample.getBytes(StandardCharsets.UTF_8)).hasSize(1751);
+        for (String split : List.of("valid", "split")) {
+            var turn = stream(sample, split, true, "xy", 4);
+            assertThat(turn.nativeStop()).isTrue();
+            assertThat(turn.tokens().input()).isEqualTo(16);
+        }
+        assertThat(stream(sample, "badReceipt", false, "xy", 4).reason()).isEqualTo("receipt");
+    }
+
+    @Test void doneCannotReplaceANativeStopOrHideATail() throws Exception {
+        assertThat(stream(THROUGH_DELTA + DONE, "valid", false).reason()).isEqualTo("sse_parse");
+        for (String tail : List.of(DONE + DONE, DONE + STOP, "event: error\n" + DONE,
+                "data: [DONE]extra\n\n", DONE + "data: {\"type\":\"error\"}\n\n")) {
+            assertThat(stream(THROUGH_DELTA + STOP + tail, "split", false).reason()).isEqualTo("sse_after_stop");
+        }
+        assertThat(stream(THROUGH_DELTA + STOP + "data: [DONE]\n", "valid", false).reason())
+                .isEqualTo("sse_incomplete");
     }
 
     @Test void trailingSseCommentsDoNotInvalidateAnOtherwiseCompleteTurn() throws Exception {

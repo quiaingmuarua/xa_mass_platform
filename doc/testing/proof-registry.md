@@ -464,7 +464,8 @@ The [Magpie onboarding proof](../../xa-llm/acceptance/README.md#magpie-onboardin
 runs separately on a candidate ZIP in a private network namespace.
 It checks directory filtering, two group-specific routes for the same
 model, managed capacity, no cross-channel fallback and restart with
-the original identities. Include valid trailing SSE comments, missing
+the original identities. Include valid trailing SSE comments, a single
+`data: [DONE]` after a complete Messages terminal, missing
 terminal and extra business data. Check the client verdict, receipt, native
 stop, partial token evidence and exact origin counts. Exercise mixed public,
 private TLS and anonymous loopback supply under policy withdrawal and

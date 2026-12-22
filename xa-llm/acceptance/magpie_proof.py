@@ -161,6 +161,8 @@ def exercise(args, root, runtime):
                 event("message_stop")
                 if text.endswith("-extra"):
                     event("content_block_delta", index=0, delta=dict(type="text_delta", text="unexpected"))
+                elif model == "copilot/" + MODEL:
+                    self.wfile.write(b"data: [DONE]\n\n")
                 else:
                     self.wfile.write(b": keepalive\r\n\r\n")
 

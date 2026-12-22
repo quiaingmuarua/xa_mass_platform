@@ -773,8 +773,11 @@ instances must share a single directory pair. An ambiguous Gemini account
 must leave the Copilot observation intact. This controlled fixture runs
 without Magpie, OAuth or a live vendor subscription.
 
-The same proof appends a comment after native stop, then separately
-withholds the stop or appends invalid business data. The official client
+The same proof exercises pure comments and a standalone `data: [DONE]`
+record after native stop, then separately withholds the stop or appends
+invalid business data. The application contract replays the sanitized
+eight-record shape both together and split at every character. It also
+rejects early, repeated, annotated or truncated markers. The official client
 must see exactly one successful terminal or an explicit failure. Both
 failed turns retain observed tokens and neither triggers a second call.
 The private phase introduces an HTTPS service and an anonymous loopback

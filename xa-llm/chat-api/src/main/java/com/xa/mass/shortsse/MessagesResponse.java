@@ -20,7 +20,7 @@ final class MessagesResponse {
     private int status;
     private ProviderAffinity.Provider provider;
     private boolean started, delta, stopped, failed, afterCr;
-    private boolean nativeStart, reason, firstCharacter = true;
+    private boolean nativeStart, reason, doneMarker, firstCharacter = true;
     private String lastEvent;
 
     MessagesResponse(HttpServletResponse response, ObjectMapper mapper) {
@@ -164,6 +164,12 @@ final class MessagesResponse {
     private void event(String raw) throws IOException {
         if (stopped) {
             if (commentsOnly(raw)) return;
+            // Some gateways append this standalone transport marker to a
+            // complete Messages stream. It neither ends a message nor verifies it.
+            if (lastEvent != null && nativeStart && reason && !doneMarker && "data: [DONE]\n".equals(raw)) {
+                doneMarker = true;
+                return;
+            }
             throw invalid("sse_after_stop");
         }
         String name = null;

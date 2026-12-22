@@ -783,7 +783,10 @@ completion nor client receipt. See [turn evidence](#turn-evidence).
 For streamed responses, `nativeStop` records whether a parsed
 `message_stop` was observed. A stop reason in `message_delta` alone
 cannot establish completion. Pure SSE comments may follow a complete
-message. Incomplete records, extra business data, mismatched event types
+message. A single standalone `data: [DONE]` record after a complete native
+stop is consumed without forwarding. It cannot replace the native stop,
+override an error or relax receipt verification. Repeated or unfinished
+markers fail. Incomplete records, extra business data, mismatched event types
 and malformed JSON have distinct failure reasons. The writer holds the
 native terminal event until the ordered receipt is verified. It never
 replays a request. A failed turn retains its observed tokens separately
