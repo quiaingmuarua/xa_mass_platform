@@ -56,6 +56,17 @@ def provision(api, run, witness):
     return tokens
 
 
+def capture_failure(run, workers, result):
+    ids = list(workers.values())
+    try:
+        states = run.observe("/worker-groups/chat-workers/workers:scheduling-observe", ids)
+        result["scheduling"] = {seat: states.get(worker) for seat, worker in workers.items()}
+        result["connected"] = run.network_connected(ids)
+    except Exception:
+        # A failed observation must not replace the original failure or expose its body.
+        result["observationIncomplete"] = True
+
+
 def run_repair(args, work, result, runtime):
     work.mkdir(mode=0o700)
     project(work / "project")
@@ -113,11 +124,10 @@ def run_repair(args, work, result, runtime):
         result["stage"] = "consumer"
         try:
             execute(workers=workers)
-        except RuntimeError:
-            if result.get("failure") == "ready_timeout":
-                states = run.observe("/worker-groups/chat-workers/workers:scheduling-observe", list(workers.values()))
-                result["scheduling"] = {s: states.get(w) for s, w in workers.items()}
-                result["connected"] = run.network_connected(list(workers.values()))
+        except (RuntimeError, TimeoutError):
+            # native_origin reads the verdict during outer teardown, after both Hosts
+            # have stopped. Capture a separate failure-time snapshot while they live.
+            capture_failure(run, workers, result)
             raise
         run.check_businesses()
         if not all(host.processes[0].poll() is None for host in installed.values()):

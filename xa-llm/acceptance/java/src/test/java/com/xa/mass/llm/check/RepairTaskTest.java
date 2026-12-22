@@ -1,13 +1,42 @@
 package com.xa.mass.llm.check;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RepairTaskTest {
+    @Test void reuseNeedsOneFullSnapshotWhileBorrowingNeedsOnlyThePeer() throws Exception {
+        var identities = Map.of("a1", "workerA", "b1", "workerB", "b2", "workerY");
+        var expiredY = stock("workerA", "workerB", "workerY");
+        expiredY.getAsJsonArray("samples").get(2).getAsJsonObject().addProperty("expiredPending", true);
+        var deferredB = stock("workerA", "workerB", "workerY");
+        deferredB.getAsJsonArray("samples").get(1).getAsJsonObject().addProperty("ready", false);
+        var samples = new ArrayDeque<>(List.of(
+                stock("workerA"), stock("workerA", "workerB"), stock("workerY"),
+                expiredY, deferredB, stock("workerA", "workerB", "workerY")));
+        RepairTask.awaitReady(samples::remove, identities, new JsonObject());
+        assertTrue(samples.isEmpty());
+        RepairTask.awaitReady(() -> stock("workerB"), identities, new JsonObject(), "b1");
+    }
+
+    private static JsonObject stock(String... ids) {
+        var result = JsonParser.parseString("{\"samples\":[]}").getAsJsonObject();
+        for (var id : ids) {
+            var sample = new JsonObject();
+            sample.addProperty("workerId", id);
+            sample.addProperty("ready", true);
+            sample.addProperty("expiredPending", false);
+            result.getAsJsonArray("samples").add(sample);
+        }
+        return result;
+    }
+
     @Test void editIsConfinedToOneUniqueOccurrenceInTheOnlyWritableSource() {
         var args = Map.of("path", "pagination.py", "old", "broken", "replacement", "fixed");
         var changed = RepairTask.apply("return broken", args);

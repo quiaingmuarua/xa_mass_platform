@@ -880,8 +880,12 @@ still has a five-second deadline. A/p1 and B/p1 each offer one seat on X.
 B/p2 offers the same actual model on Y. The shared refill target equals the
 three seats in this fixture. An oversized target would also exercise
 [short-age recycling](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md)
-while idle. Ready observations are snapshots. Actual selection, upstream
-authentication and verified Usage must agree. One ordinary user owns two personal
+while idle. Both channels share this watermark. Before the parallel hold
+and the final return, require A/p1, B/p1 and B/p2 ready together in one
+pool observation. Waiting for X alone can race a group-wide recycle while
+Y is refilling. During an intentional hold, wait only for the seat needed
+by the next operation. No observation reserves a seat. Actual selection,
+upstream authentication and verified Usage must agree. One ordinary user owns two personal
 keys. Move the member from group X to Y for truncation and JSON, then back to X.
 The original key must reach Y for JSON and return to X for the next phase.
 Only the separate observer can see
@@ -902,8 +906,10 @@ Require seven unique submitted Messages, six upstream calls, no replays,
 and `initial → borrowed → reused` on the main three turns. Match the
 SDK headers, Worker roster, origin credentials and global Usage by request.
 The Redis witness covers source, input, tool result, response, session and
-credentials through shutdown. Report safe phase, placement and counts only.
-The controlled model tests delivery and client-visible side effects.
+credentials through shutdown. On a failed handoff, sample connection and
+scheduling status before stopping the Hosts. These later observations
+cannot establish the exact state at claim time. Report only fixture labels,
+phases, placement, counts and status codes. The controlled model tests delivery and client-visible side effects.
 It cannot measure a model's independent problem-solving ability.
 
 ### Protocol and deployment receipts

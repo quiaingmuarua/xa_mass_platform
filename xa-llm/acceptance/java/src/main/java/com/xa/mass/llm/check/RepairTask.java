@@ -62,21 +62,31 @@ final class RepairTask {
     }
 
     private void ready(Pool pool, String... seats) throws Exception {
+        awaitReady(pool, workers, evidence, seats);
+    }
+
+    // With no call held open, require every registered seat in a single observation.
+    static void awaitReady(Pool pool, Map<String, String> workers, JsonObject evidence, String... seats) throws Exception {
+        Collection<String> required = seats.length == 0 ? workers.keySet() : List.of(seats);
         long end = System.nanoTime() + SECONDS.toNanos(10);
-        var ready = new HashSet<String>();
+        List<String> missing;
         do {
-            ready.clear();
-            for (var item : pool.read().getAsJsonArray("samples")) {
-                var row = item.getAsJsonObject();
-                if (row.get("ready").getAsBoolean() && !row.get("expiredPending").getAsBoolean())
-                    ready.add(row.get("workerId").getAsString());
-            }
-            if (Arrays.stream(seats).allMatch(s -> ready.contains(workers.get(s)))) return;
+            missing = missingSeats(pool.read(), workers, required);
+            if (missing.isEmpty()) return;
             Thread.sleep(80);
         } while (System.nanoTime() < end);
-        evidence.addProperty("missingSeats", String.join(",", Arrays.stream(seats)
-                .filter(s -> !ready.contains(workers.get(s))).toList()));
+        evidence.addProperty("missingSeats", String.join(",", missing));
         throw new Main.Unavailable("ready_timeout");
+    }
+
+    private static List<String> missingSeats(JsonObject observation, Map<String, String> workers, Collection<String> seats) {
+        var ready = new HashSet<String>();
+        for (var item : observation.getAsJsonArray("samples")) {
+            var row = item.getAsJsonObject();
+            if (row.get("ready").getAsBoolean() && !row.get("expiredPending").getAsBoolean())
+                ready.add(row.get("workerId").getAsString());
+        }
+        return seats.stream().filter(s -> !ready.contains(workers.get(s))).sorted().toList();
     }
 
     private void headers(String phase, Headers headers) {
@@ -300,8 +310,10 @@ final class RepairTask {
         alternate(source);
         membership.change("x");
         require(source.equals(Files.readString(file)), "truncated_write");
-        // The other X seat is needed at borrowing, after the parallel branch has occupied H.
-        ready(pool, home);
+        // Y also consumes shared stock. A deficit can recycle an idle X seat between
+        // sampling and the next take. Refill the whole fixture before testing reuse.
+        stage.accept("hold-ready");
+        ready(pool);
         stage.accept("hold");
         var edit = borrowed(pool, first, source);
         stage.accept("verify-repair");
@@ -311,7 +323,7 @@ final class RepairTask {
         evidence.addProperty("hiddenTests", true);
         origin.editResult = "applied " + after.get("hash") + " public tests passed";
         stage.accept("return");
-        ready(pool, home, peer);
+        ready(pool);
         try (var client = client("final")) {
             var answer = client.stream(tools(client, prompt).addMessage(first)
                     .addUserMessageOfContentBlockParams(List.of(result("tool_read", origin.readResult)))
