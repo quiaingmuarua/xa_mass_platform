@@ -245,6 +245,13 @@ const plan = computed(() =>
   )
 );
 const issue = computed(() => plan.value.issues[0]);
+const alreadyConnected = computed(
+  () =>
+    !issue.value &&
+    !plan.value.registrations.size &&
+    plan.value.entries.length > 0 &&
+    plan.value.entries.every((e) => !!e.existing)
+);
 const allPairs = computed(() => selected.value.flatMap((s) => s.pairs));
 const aliases = new Set(props.catalog.flatMap((m) => m.aliases ?? []));
 const duplicateIds = computed(() => {
@@ -503,7 +510,8 @@ async function save() {
         </div>
         <template v-if="current">
           <h3>
-            {{ titleOf(current.id) }} <small>{{ current.id }}</small>
+            {{ titleOf(current.id) }}
+            <small v-if="titleOf(current.id) !== current.id">{{ current.id }}</small>
           </h3>
           <button type="button" class="llm-text" @click="selectPage">
             选择本页未选型号
@@ -680,7 +688,11 @@ async function save() {
             </div>
           </section>
         </section>
-        <p class="note">
+        <p v-if="alreadyConnected" class="note">
+          所选型号已有供给账号，本次无需保存。添加另一份凭据请在 Provider
+          管理中选中渠道后添加账号。
+        </p>
+        <p v-else-if="!unresolved.length" class="note">
           新增 {{ plan.makers.size }} 个厂商、{{ plan.registrations.size }} 个型号、{{
             plan.entries.filter((e) => !e.registered).length
           }}
@@ -695,7 +707,7 @@ async function save() {
         <p v-for="msg in plan.issues" :key="msg" class="llm-warning" role="alert">
           {{ msg }}
         </p>
-        <label class="confirm"
+        <label v-if="!alreadyConnected" class="confirm"
           ><input
             v-model="confirmed"
             type="checkbox"
@@ -767,7 +779,11 @@ async function save() {
         </template>
         <template v-if="stage === 2">
           <button class="llm-button" @click="stage = 1">上一步</button>
+          <button v-if="alreadyConnected" class="solid-action" @click="close">
+            完成
+          </button>
           <button
+            v-else
             class="solid-action"
             :disabled="!!issue || !confirmed || !!unresolved.length"
             @click="save"

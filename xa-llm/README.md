@@ -789,6 +789,11 @@ native terminal event until the ordered receipt is verified. It never
 replays a request. A failed turn retains its observed tokens separately
 and contributes no successful latency sample or affinity preference.
 
+Personal calls retain `requestedApiProviderName` from the authorized group
+snapshot at admission. The workspace shows that name on a delivered
+channel only when its ID matches. Trace details keep the technical IDs.
+The current account link is a lookup, independent of the historical label.
+
 Each retained call distinguishes the client's `requestedModel`, the authorized
 `model`, the Host's `upstreamRequestModel` and the native response's
 `upstreamModel`. The Host reports the chosen upstream spelling with HTTP

@@ -1998,6 +1998,7 @@ describe("Channel model selection and account onboarding", () => {
           await nextTick();
         }
       }
+      if (host.textContent?.includes("本次无需保存")) return;
       expect(
         host.querySelector<HTMLButtonElement>(".mp-actions .solid-action")!.disabled
       ).toBe(true);
@@ -2022,8 +2023,9 @@ describe("Channel model selection and account onboarding", () => {
     await click(host, "完成");
     await choose();
     expect(host.textContent).toContain("新增 0 个副本");
-    await click(host, "确认添加供给");
-    await vi.waitFor(() => expect(host.textContent).toContain("已有账号 · 已跳过"));
+    expect(host.textContent).toContain("本次无需保存");
+    expect(host.textContent).not.toContain("确认添加供给");
+    await click(host, "完成");
     expect(demo.data.value.instances).toHaveLength(old + 2);
     expect(fetch).not.toHaveBeenCalled();
   });

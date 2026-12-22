@@ -2358,6 +2358,9 @@
           "requestedApiProvider" : {
             "type" : "string"
           },
+          "requestedApiProviderName" : {
+            "type" : "string"
+          },
           "requestedModel" : {
             "type" : "string"
           },

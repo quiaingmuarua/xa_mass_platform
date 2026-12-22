@@ -153,7 +153,7 @@ final class MessagesProvider {
             if (channel.authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
             else request.header("x-api-key", key);
         }
-        if (endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
+        if (!channel.hostAddress && endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
         return request.header("Accept", token.streaming ? "text/event-stream" : "application/json")
                 .post(once(token.replace(body, upstream))).build();
     }

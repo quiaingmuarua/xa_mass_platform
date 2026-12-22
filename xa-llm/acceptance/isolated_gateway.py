@@ -23,7 +23,7 @@ def isolated_network():
 
 
 @contextmanager
-def serve(gate, handler, hold, *hosts):
+def serve(gate, handler, hold, *hosts, bind=IP):
     san = ",".join("DNS:" + host for host in hosts)
     cert, ext = gate.directory / "official.crt", gate.directory / "official.ext"
     ext.write_text(f"subjectAltName={san}\nextendedKeyUsage=serverAuth\n")
@@ -44,7 +44,7 @@ def serve(gate, handler, hold, *hosts):
         "-out",
         str(cert),
     )
-    with ThreadingHTTPServer((IP, 443), handler) as server:
+    with ThreadingHTTPServer((bind, 443), handler) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, gate.directory / "server.key")
         server.socket = tls.wrap_socket(server.socket, server_side=True)

@@ -115,9 +115,18 @@ export function review(
   for (const choice of selected) {
     const { provider, pairs, maxParallel } = choice;
     const label = titleOf(provider);
-    const changes = inspect(pairs, directory, models, false, personal);
-    changes.problems.forEach((msg) => issues.add(label + " · " + msg));
+    const identified = pairs.filter((pair) => pair.actual && pair.maker);
+    const changes = inspect(identified, directory, models, false, personal);
+    if (identified.length !== pairs.length)
+      issues.add(
+        label +
+          " · 请先核对剩余 " +
+          (pairs.length - identified.length) +
+          " 个型号的本地身份和厂商"
+      );
+    else changes.problems.forEach((msg) => issues.add(label + " · " + msg));
     for (const p of pairs) {
+      if (!p.actual || !p.maker) continue;
       if (
         !p.upstream.startsWith(provider + "/") ||
         !validId(p.maker) ||
@@ -153,7 +162,7 @@ export function review(
       ([, c]) =>
         c.authentication === "bearer" &&
         Object.values(c.modelMapping).every((v) => v.startsWith(prefix)) &&
-        pairs.every((p) => c.modelMapping[p.actual] === p.upstream)
+        pairs.every((p) => !p.actual || c.modelMapping[p.actual] === p.upstream)
     );
     if (related.length > 1 || (related.length && matches.length !== 1))
       issues.add(
@@ -188,7 +197,7 @@ export function review(
     if (
       existing &&
       (accounts.length !== 1 ||
-        !pairs.every((p) => accounts[0][1].models.includes(p.actual)))
+        !pairs.every((p) => !p.actual || accounts[0][1].models.includes(p.actual)))
     )
       issues.add(label + " · 已有账号，请在实例详情中调整模型范围");
     if (!existing) {

@@ -7,7 +7,7 @@ import java.net.Proxy;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.List;
-import java.util.Locale;
+import java.util.regex.Pattern;
 import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -22,9 +22,13 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
     }
 
     private static final ManagedOrigin PUBLIC = new ManagedOrigin(UpstreamAccess.PUBLIC_ONLY, Dns.SYSTEM);
+    private static final Pattern NUMERIC = Pattern.compile("(?i)(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+))*");
+    private static final Pattern IPV4 = Pattern.compile("(?:0|[1-9][0-9]{0,2})(?:\\.(?:0|[1-9][0-9]{0,2})){3}");
+    private static final byte[] MAPPED_PREFIX = {0,0,0,0,0,0,0,0,0,0,-1,-1};
 
     static String origin(URI url) {
-        return HttpUrl.get(url.toASCIIString()).resolve("/").toString().replaceFirst("/$", "");
+        String root = HttpUrl.get(url).resolve("/").toString();
+        return root.substring(0, root.length() - 1);
     }
 
     static void validate(URI uri) {
@@ -53,14 +57,22 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
 
     // OkHttp can connect to IP literals without ever invoking Dns.lookup.
     private static InetAddress literal(String host) {
-        if (!host.contains(":")) {
-            if (!host.matches("(?i)(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+))*")) return null;
-            if (!host.matches("(?:0|[1-9][0-9]{0,2})(?:\\.(?:0|[1-9][0-9]{0,2})){3}"))
-                throw ProviderConfig.invalid("endpoint");
-        }
         try {
+            if (!host.contains(":")) {
+                if (!NUMERIC.matcher(host).matches()) return null;
+                if (!IPV4.matcher(host).matches()) throw ProviderConfig.invalid("endpoint");
+                var bytes = new byte[4];
+                var parts = host.split("\\.");
+                for (int i = 0; i < 4; i++) {
+                    int value = Integer.parseInt(parts[i]);
+                    if (value > 255) throw ProviderConfig.invalid("endpoint");
+                    bytes[i] = (byte) value;
+                }
+                return InetAddress.getByAddress(bytes);
+            }
+            // IPv6 is already parsed and canonicalized by HttpUrl above.
             var result = InetAddress.getByName(host);
-            if (host.contains(":") && result.getAddress().length != 16) throw ProviderConfig.invalid("endpoint");
+            if (result.getAddress().length != 16) throw ProviderConfig.invalid("endpoint");
             return result;
         } catch (UnknownHostException invalid) {
             throw ProviderConfig.invalid("endpoint");
@@ -69,8 +81,7 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
 
     private static Range range(InetAddress a) {
         byte[] b = a.getAddress();
-        if (b.length == 16 && java.util.Arrays.equals(b, 0, 12,
-                new byte[]{0,0,0,0,0,0,0,0,0,0,-1,-1}, 0, 12)) {
+        if (b.length == 16 && java.util.Arrays.equals(b, 0, 12, MAPPED_PREFIX, 0, 12)) {
             try { return range(InetAddress.getByAddress(java.util.Arrays.copyOfRange(b, 12, 16))); }
             catch (UnknownHostException invalid) { return Range.RESERVED; }
         }
@@ -78,10 +89,10 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
         if (b.length == 4) {
             if ((b[0] & 255) == 198 && (b[1] & 254) == 18) return Range.PROXY;
             if (a.isSiteLocalAddress()) return Range.PRIVATE;
-            if ("168.63.129.16".equals(a.getHostAddress())) return Range.RESERVED;
+            if ((b[0] & 255) == 168 && b[1] == 63 && (b[2] & 255) == 129 && b[3] == 16) return Range.RESERVED;
         } else if ((b[0] & 254) == 252) {
             // The EC2 instance and container metadata endpoints also have ULA addresses.
-            if (a.getHostAddress().toLowerCase(Locale.ROOT).startsWith("fd00:ec2:")) return Range.RESERVED;
+            if ((b[0] & 255) == 253 && b[1] == 0 && b[2] == 14 && (b[3] & 255) == 194) return Range.RESERVED;
             return Range.PRIVATE;
         }
         return publicAddress(a) ? Range.PUBLIC : Range.RESERVED;
@@ -124,8 +135,8 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
         var addresses = ip == null ? List.copyOf(dns.lookup(host)) : List.of(ip);
         if (addresses.isEmpty()) throw new Denied("dns_unresolved");
         Range first = range(addresses.getFirst());
-        for (var address : addresses)
-            if (range(address) != first) throw new Denied("address_mixed");
+        for (int i = 1; i < addresses.size(); i++)
+            if (range(addresses.get(i)) != first) throw new Denied("address_mixed");
         if (first == Range.PROXY) throw new Denied("dns_proxy");
         if (first != wanted) throw new Denied(wanted == Range.PUBLIC && first != Range.RESERVED
                 ? "address_private" : "address_restricted");

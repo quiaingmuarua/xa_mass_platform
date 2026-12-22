@@ -189,8 +189,25 @@ const existing = computed(() =>
             placeholder="例如 My Gateway"
             autocomplete="off"
         /></label>
+        <label v-if="!preset && creating">
+          访问方式<select
+            v-model="mode"
+            aria-label="访问方式"
+            @change="
+              if (auth === 'none') auth = 'bearer';
+              address = '';
+            "
+          >
+            <option value="fixed">固定公网地址</option>
+            <option value="host">由 Host 指定地址</option>
+          </select>
+        </label>
         <label
-          >认证方式<select v-model="auth" :disabled="!creating || !!preset">
+          >认证方式<select
+            v-model="auth"
+            aria-label="认证方式"
+            :disabled="!creating || !!preset"
+          >
             <option value="bearer">Bearer</option>
             <option value="x-api-key">x-api-key</option>
             <option v-if="mode === 'host'" value="none">免认证</option>
@@ -199,7 +216,7 @@ const existing = computed(() =>
       </div>
       <div>
         <div class="address-heading">
-          <label for="channel-address">{{
+          <label v-if="mode === 'fixed'" for="channel-address">{{
             manual && !full ? "Base URL" : "API 地址"
           }}</label>
           <button
@@ -213,19 +230,6 @@ const existing = computed(() =>
           >
             {{ full ? "改填 Base URL" : "填写完整请求地址" }}
           </button>
-          <label v-if="!preset && creating" class="choice">
-            访问方式<select
-              v-model="mode"
-              aria-label="访问方式"
-              @change="
-                auth = 'bearer';
-                address = '';
-              "
-            >
-              <option value="fixed">固定公网地址</option>
-              <option value="host">由 Host 指定地址</option>
-            </select>
-          </label>
           <a v-if="preset" :href="preset.docs" target="_blank" rel="noreferrer"
             >官方说明 ↗</a
           >
@@ -343,7 +347,10 @@ const existing = computed(() =>
 .settings {
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1fr) minmax(116px, 35%);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings:has(select[aria-label="访问方式"]) > label:first-child {
+  grid-column: 1 / -1;
 }
 .address-heading {
   display: flex;

@@ -464,8 +464,12 @@ The [Magpie onboarding proof](../../xa-llm/acceptance/README.md#magpie-onboardin
 runs separately on a candidate ZIP in a private network namespace.
 It checks directory filtering, two group-specific routes for the same
 model, managed capacity, no cross-channel fallback and restart with
-the original identities. Permanent JVM, ingress and frontend tests cover
-the admin endpoint, fixed GET, mapping review and partial saves.
+the original identities. Include valid trailing SSE comments, missing
+terminal and extra business data. Check the client verdict, receipt, native
+stop, partial token evidence and exact origin counts. Exercise mixed public,
+private TLS and anonymous loopback supply under policy withdrawal and
+restoration. Permanent JVM, ingress and frontend tests cover the admin
+endpoint, single GET, network ranges, mapping review and partial saves.
 
 The [Magpie subscription lab](../../xa-llm/acceptance/README.md#magpie-subscription-lab)
 is a local check with a pinned CLI, four synthetic accounts and 16 real

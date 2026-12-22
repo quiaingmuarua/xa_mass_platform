@@ -23,6 +23,11 @@ export const entryNames = {
 } as const;
 // Actual identities are always a Host/instance pair.
 export const unassigned = "unassigned";
+export function deliveredChannel(call: Call) {
+  return call.actualApiProvider && call.actualApiProvider === call.requestedApiProvider
+    ? call.requestedApiProviderName || call.actualApiProvider
+    : call.actualApiProvider;
+}
 export function providerIdentity(provider?: string) {
   const pair = provider?.split("/");
   return pair?.length === 2 && pair[0] && pair[1] ? pair : undefined;
@@ -64,6 +69,7 @@ export interface Call {
   consumptionKeyName?: string;
   modelProvider?: string;
   requestedApiProvider?: string;
+  requestedApiProviderName?: string;
   actualApiProvider?: string;
   appliedDefinitionRevision?: number;
   apiProvider?: string;

@@ -54,6 +54,7 @@ public final class UsageController {
             @JsonInclude(JsonInclude.Include.NON_NULL) String consumptionKeyName,
             @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String requestedApiProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String requestedApiProviderName,
             @JsonInclude(JsonInclude.Include.NON_NULL) String actualApiProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) Long appliedDefinitionRevision,
             @JsonInclude(JsonInclude.Include.NON_NULL) String entrypoint,
@@ -81,7 +82,8 @@ public final class UsageController {
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
                 c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
-                c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(), c.actualApiProvider(), c.appliedDefinitionRevision(),
+                c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(),
+                c.requestedApiProviderName(), c.actualApiProvider(), c.appliedDefinitionRevision(),
                 c.entrypoint(), c.desktopModelProvider());
     }
 

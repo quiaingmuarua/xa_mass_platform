@@ -136,6 +136,7 @@ final class MessageObservation {
                     new CallObserver.Tokens(input, output, read, creation),
                     assignment == null ? null : assignment.key.keyId(), assignment == null ? null : assignment.key.name(),
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
+                    assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),
                     assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider));
         } catch (RuntimeException ignored) {

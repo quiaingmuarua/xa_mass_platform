@@ -42,7 +42,9 @@ public final class ApiProviderConfig {
         this.definitionRevision = definitionRevision;
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
                 && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
-        if ((!local && !(hostAddress && "http".equals(endpoint.getScheme())) && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
+        boolean validTransport = "https".equals(endpoint.getScheme()) || local ||
+                hostAddress && "http".equals(endpoint.getScheme());
+        if (!validTransport || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages")) throw invalid("endpoint must use /v1/messages");

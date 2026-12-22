@@ -16,6 +16,7 @@ import {
   type Call,
   choices,
   providerIdentity,
+  deliveredChannel,
   entryNames,
   results,
   stamp,
@@ -157,10 +158,28 @@ const reasons: Record<string, string> = {
             "
           >
             <dt>指定全局渠道</dt>
-            <dd>{{ call.requestedApiProvider ?? "—" }}</dd>
+            <dd>
+              {{ call.requestedApiProviderName || call.requestedApiProvider || "—" }}
+              <small
+                v-if="
+                  trace &&
+                  call.requestedApiProviderName &&
+                  call.requestedApiProviderName !== call.requestedApiProvider
+                "
+                >{{ call.requestedApiProvider }}</small
+              >
+            </dd>
             <dt>实际交付渠道</dt>
             <dd>
-              {{ call.actualApiProvider ?? "未确认" }}
+              {{ deliveredChannel(call) ?? "未确认" }}
+              <small
+                v-if="
+                  trace &&
+                  call.actualApiProvider &&
+                  deliveredChannel(call) !== call.actualApiProvider
+                "
+                >{{ call.actualApiProvider }}</small
+              >
               <small v-if="trace && call.appliedDefinitionRevision"
                 >版本 {{ call.appliedDefinitionRevision }}</small
               >
