@@ -385,9 +385,11 @@ can make them effective again.
 
 Optional in the standard Runtime. Keep [TARGET cooldown](#instance-scheduling-cooldown)
 enabled. Merge the following into the existing LLM configuration. Enabling
-the policy requires that Pool property and either local bindings or
-explicit permission to read official quotas.
-Disabled by default, with no quota reader activity or polling thread.
+the policy requires that Pool property and at least one source. Configure
+a local file binding, an approved [Magpie origin](#magpie-subscription-observations)
+or [official reads](#official-quota-reads-for-built-in-supply). Each instance
+uses a single source. The policy defaults to off and starts no polling thread
+while disabled.
 
 ```yaml
 xa:

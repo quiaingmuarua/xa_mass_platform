@@ -672,10 +672,13 @@ channels. Compare the SDK's JSON, streaming and tool responses against
 the upstream model, Worker identity, private Usage, verified receipts and
 Redis privacy witness. Occupy two Copilot seats across two models and the
 Gemini seat together. Disabling Copilot must never send a request to
-Gemini for the affected group. Wait for scheduling eligibility after
-reenabling and restarting before checking stored credentials and original
-Worker identities. This local proof does not contact Magpie, establish
-OAuth account identity or validate a live vendor subscription.
+Gemini for the affected group. Check the [unbound request verdict](#model-identity)
+against the submitted Message ID in both Magpie experiments. Wait for
+scheduling eligibility after reenabling and restarting before checking
+stored credentials and original Worker identities. On restart both
+instances must share a single directory pair. An ambiguous Gemini account
+must leave the Copilot observation intact. This controlled fixture runs
+without Magpie, OAuth or a live vendor subscription.
 
 ### Magpie subscription lab
 
