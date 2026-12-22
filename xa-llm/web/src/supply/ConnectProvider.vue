@@ -15,11 +15,25 @@ import {
   type KeySeed
 } from "../consumption/keys";
 import { presets } from "./references";
-import { label, type Start } from "./onboarding";
-import { prepareAccountChannel, sameMapping, type Directory } from "./definitions";
-import { states, SupplyFailure, type Management, type EditSupply } from "./managed";
+import { inspect, label, type Start, type Pair } from "./onboarding";
+import {
+  compare,
+  definitionWriter,
+  registerModels,
+  prepareAccountChannel,
+  sameMapping,
+  type Directory
+} from "./definitions";
+import {
+  declared,
+  states,
+  SupplyFailure,
+  type Management,
+  type EditSupply
+} from "./managed";
 import type { Model } from "../shared/observations";
-import RegisterService, { type ServiceDraft } from "./RegisterService.vue";
+import ChannelEditor from "./ChannelEditor.vue";
+import Publication from "../reference/Publication.vue";
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
 const props = defineProps<{
   directory: Directory;
@@ -31,6 +45,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
+  magpie: [];
   refresh: [];
   changed: [Directory];
   updated: [Management];
@@ -40,7 +55,9 @@ const router = useRouter();
 const demo = inject(demoKey, null);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
-const target = shallowRef<{ local?: string; definition?: string }>({});
+const firstChannel = !Object.values(props.directory.apiProviders).some(
+  (c) => c.addressMode === "fixed"
+);
 const selected = ref("");
 const installed = computed(() =>
   Object.entries(props.view.apiProviders).filter(
@@ -48,11 +65,7 @@ const installed = computed(() =>
   )
 );
 const resume = shallowRef<{ channel?: string; definition?: string }>();
-const drafts = new Map<string, ServiceDraft>();
 const accounts = new Map<string, AccountDraft>();
-const draftId = computed(() =>
-  JSON.stringify([target.value.local, target.value.definition])
-);
 const action = shallowRef<EditSupply>();
 const channel = ref("");
 const id = ref("");
@@ -60,12 +73,19 @@ const id = ref("");
 const localIds = new Map<string, string>();
 const pending = shallowRef<{
   target: Management["apiProviders"][string];
-  prepare: (signal: AbortSignal) => Promise<Management>;
+  revision: number;
+  hostRevision: number;
 }>();
 const route = computed(
   () => pending.value?.target ?? props.view.apiProviders[channel.value]
 );
-const defId = computed(() => route.value?.definitionId);
+const binding = ref<{
+  definition: string;
+  revision: number;
+  hostRevision: number;
+  rows: Pair[];
+}>();
+const defId = computed(() => binding.value?.definition ?? route.value?.definitionId);
 const def = computed(() =>
   defId.value ? props.directory.apiProviders[defId.value] : undefined
 );
@@ -87,7 +107,7 @@ const missing = computed(() =>
     : []
 );
 const offered = computed(() =>
-  !props.personal
+  !props.personal || binding.value
     ? candidates.value
     : candidates.value.filter((m) => !!props.directory.actualModels[m]?.modelProvider)
 );
@@ -129,16 +149,132 @@ function pick() {
   pending.value = undefined;
   action.value = undefined;
   channel.value = "";
-  target.value = {};
+  binding.value = undefined;
   selected.value = "";
   id.value = "";
 }
-function register(opts: typeof target.value) {
-  target.value = opts;
+// Only missing maker assignments or an explicit link need this review.
+function register(definition: string) {
+  selected.value = definition;
+  const def = props.directory.apiProviders[definition];
+  const rows = Object.entries(route.value.modelMapping)
+    .filter(([actual]) => Object.hasOwn(def.modelMapping, actual))
+    .map(([actual, upstream]) => ({
+      actual,
+      upstream,
+      maker:
+        props.directory.actualModels[actual]?.modelProvider ||
+        models.value.get(actual)?.modelProvider ||
+        "",
+      makerName: ""
+    }));
+  binding.value = {
+    definition,
+    revision: props.directory.revision,
+    hostRevision: props.view.revision,
+    rows
+  };
   stage.value = "register";
 }
+const registration = computed(
+  () =>
+    binding.value &&
+    inspect(
+      binding.value.rows,
+      props.directory,
+      props.catalog,
+      !!service.value?.coding,
+      props.personal
+    )
+);
+const bindingProblem = computed(() => {
+  const b = binding.value;
+  if (!b) return "";
+  if (
+    !def.value ||
+    b.revision !== props.directory.revision ||
+    b.hostRevision !== props.view.revision
+  )
+    return "配置已更新，请刷新后重新选择。";
+  const prior = props.view.apiProviders[channel.value];
+  if (prior && !prior.definitionId) {
+    const { issues, instances } = compare(
+      declared(props.view),
+      channel.value,
+      b.definition,
+      def.value,
+      props.view
+    );
+    if (issues.length) return issues[0];
+    if (
+      instances.some(([id]) => {
+        const p = props.view.providers[id];
+        return (
+          p.state !== "disabled" ||
+          p.enabled ||
+          p.verifying ||
+          p.activeExecutions ||
+          p.installedWorkers
+        );
+      })
+    )
+      return "请先停用相关实例，等待排空和验证结束。";
+  }
+  return registration.value?.problems[0] ?? "";
+});
+const completed = ref<string[]>([]);
+const setup = computed(() => {
+  const task = binding.value ?? pending.value;
+  if (!task) return;
+  const host = props.view,
+    localId = channel.value,
+    key = defId.value!,
+    definition = def.value;
+  const prior = host.apiProviders[localId],
+    plan = registration.value;
+  return {
+    target: route.value,
+    configure: !!binding.value,
+    dirty: !!binding.value,
+    async prepare(signal: AbortSignal) {
+      if (
+        !definition ||
+        task.revision !== props.directory.revision ||
+        task.hostRevision !== props.view.revision ||
+        bindingProblem.value ||
+        (pending.value && prior)
+      )
+        throw new SupplyFailure("revision_conflict");
+      if (plan)
+        await registerModels(
+          definitionWriter(props.base, signal, demo),
+          props.directory,
+          plan,
+          !!service.value?.coding,
+          signal,
+          (d, label) => {
+            completed.value.push(label);
+            emit("changed", d);
+          }
+        );
+      if (signal.aborted) throw new SupplyFailure("expired");
+      if (prior?.definitionId) return host;
+      return prepareAccountChannel(
+        props.base,
+        signal,
+        demo,
+        host,
+        localId,
+        key,
+        definition,
+        prior
+      );
+    }
+  };
+});
 function local(key: string) {
   pending.value = undefined;
+  binding.value = undefined;
   channel.value = key;
   const c = route.value;
   selected.value = c.definitionId ?? "";
@@ -162,8 +298,6 @@ function global(id: string) {
     return;
   const localId = localIds.get(id) ?? crypto.randomUUID();
   localIds.set(id, localId);
-  const host = props.view;
-  const revision = props.directory.revision;
   channel.value = localId;
   pending.value = {
     target: {
@@ -173,52 +307,55 @@ function global(id: string) {
       authentication: definition.authentication,
       modelMapping: definition.modelMapping
     },
-    prepare(signal) {
-      if (
-        host.revision !== props.view.revision ||
-        revision !== props.directory.revision ||
-        Object.hasOwn(host.apiProviders, localId)
-      )
-        throw new SupplyFailure("revision_conflict");
-      return prepareAccountChannel(
-        props.base,
-        signal,
-        demo,
-        host,
-        localId,
-        id,
-        definition
-      );
-    }
+    revision: props.directory.revision,
+    hostRevision: props.view.revision
   };
 }
+const extendId = ref("");
 function selectChannel(id?: string) {
   if (id === undefined) return pick();
   if (id) return global(id);
   resume.value = {
     channel: pending.value ? undefined : channel.value,
-    definition: target.value.definition || selected.value
+    definition: selected.value
   };
   stage.value = "create";
 }
 function cancelCreation() {
+  extendId.value = "";
+  if (firstChannel && !resume.value) return emit("close");
   const previous = resume.value;
   resume.value = undefined;
   if (previous?.channel) local(previous.channel);
   else if (previous?.definition) global(previous.definition);
   else pick();
 }
-async function created(id: string) {
+async function created(id: string, subset: string[]) {
   // Use the acknowledged directory snapshot, including any new makers.
   await nextTick();
+  if (extendId.value) return cancelCreation();
   resume.value = undefined;
   global(id);
+  inherit(subset);
+}
+function inherit(subset: string[]) {
+  if (channel.value)
+    accounts.set(channel.value, {
+      id: crypto.randomUUID(),
+      count: 1,
+      usage: service.value?.usage ?? "",
+      models: subset.filter((m) => offered.value.includes(m))
+    });
 }
 if (props.start.channel) local(props.start.channel);
-else if (props.start.definition) global(props.start.definition);
+else if (props.start.definition) {
+  global(props.start.definition);
+  if (props.start.models && pending.value) inherit(props.start.models);
+} else if (firstChannel) stage.value = "create";
 function saved(v: Management, key: string) {
   emit("updated", v);
   pending.value = undefined;
+  binding.value = undefined;
   id.value = key;
   action.value = undefined;
   stage.value = "status";
@@ -244,6 +381,7 @@ function prepareGroup(create: boolean) {
     create,
     group: create ? undefined : group,
     user: llmIdentity.requireCurrent().userId,
+    returnKey: true,
     service: seed.value
   });
   emit("close");
@@ -272,46 +410,19 @@ function details(tab: "instances" | "channels") {
 }
 </script>
 <template>
-  <RegisterService
+  <ChannelEditor
     v-if="stage === 'create'"
-    key="new-channel"
+    :definition="extendId || undefined"
+    online-only
     :base="base"
     :directory="directory"
     :model="start.model"
     :catalog="catalog"
     :personal="personal"
     @changed="emit('changed', $event)"
-    @created="created"
+    @saved="created"
     @close="cancelCreation"
-    @refresh="emit('refresh')"
-  />
-  <RegisterService
-    v-else-if="stage === 'register'"
-    :key="draftId"
-    v-bind="target"
-    :draft="drafts.get(draftId)"
-    :base="base"
-    :view="view"
-    :directory="directory"
-    :model="start.model"
-    :catalog="catalog"
-    :personal="personal"
-    @changed="emit('changed', $event)"
-    @saved="
-      (v, key, local) => {
-        channel = local;
-        drafts.delete(draftId);
-        saved(v, key);
-      }
-    "
-    @back="
-      (draft, selection) => {
-        drafts.set(draftId, draft);
-        selectChannel(selection);
-      }
-    "
-    @close="emit('close')"
-    @refresh="emit('refresh')"
+    @magpie="emit('magpie')"
   />
   <SupplyEditor
     v-else-if="action || stage === 'account'"
@@ -332,20 +443,28 @@ function details(tab: "instances" | "channels") {
             candidates: offered,
             description: service?.description,
             usage: service?.usage,
-            setup: pending
+            setup,
+            planned: binding
+              ? Object.fromEntries(binding.rows.map((m) => [m.actual, m]))
+              : undefined
           }
     "
     :back="!action"
     guided
     :version-diff="versionDiff"
-    :definition-link="
-      defId ? resourceLink('api-providers', undefined, defId) : undefined
+    @extend="
+      (draft) => {
+        accounts.set(channel, draft);
+        extendId = selected;
+        selectChannel('');
+      }
     "
     @saved="saved"
     @previous="
       (draft, selection) => {
         accounts.set(channel, draft);
-        selectChannel(selection);
+        if (binding && selection === undefined) stage = 'register';
+        else selectChannel(selection);
       }
     "
     @verified="verified = $event"
@@ -353,6 +472,9 @@ function details(tab: "instances" | "channels") {
     @refresh="emit('refresh')"
   >
     <template v-if="!action" #selection>
+      <button v-if="!channel" class="llm-text" type="button" @click="emit('magpie')">
+        接入 Magpie · 发现可用渠道
+      </button>
       <label v-if="selected && !channel && installed.length > 1">
         此 Host 有多份配置
         <select
@@ -367,15 +489,9 @@ function details(tab: "instances" | "channels") {
           </option>
         </select>
       </label>
-      <div v-if="missing.length" class="connect-block">
+      <div v-if="!binding && missing.length" class="connect-block">
         <small>{{ missing.join("、") }} 尚未登记厂商，暂不可选。</small>
-        <button
-          class="llm-text"
-          type="button"
-          @click="
-            register({ local: pending ? undefined : channel, definition: selected })
-          "
-        >
+        <button class="llm-text" type="button" @click="register(selected)">
           补齐模型厂商
         </button>
       </div>
@@ -385,6 +501,15 @@ function details(tab: "instances" | "channels") {
     </template>
     <template v-if="!action" #setup>
       <small v-if="pending">保存账号时将在 {{ view.hostKey }} 采用此渠道。</small>
+      <small v-else-if="binding && !route.definitionId"
+        >保存账号时将关联 {{ name }}。</small
+      >
+      <small v-if="registration?.models.size" class="llm-warning"
+        >保存账号时将补齐
+        {{ registration.models.size }} 个模型的厂商归属。归属会锁定，已有个人 Key
+        的适用范围可能变化。</small
+      >
+      <small v-for="step in completed" :key="step">已完成 · {{ step }}</small>
       <small v-if="service?.coding" class="llm-warning"
         >仅用于编码代理，请保留客户端会话并核对订阅范围。</small
       >
@@ -419,12 +544,58 @@ function details(tab: "instances" | "channels") {
           v-for="[k, d] in linkOptions"
           :key="k"
           class="llm-button"
-          @click="register({ local: channel, definition: k })"
+          @click="register(k)"
         >
           核对并关联 {{ label(d.displayName, k) }}
         </button>
         <button class="llm-button" @click="selectChannel('')">添加 API 渠道</button>
         <button class="llm-text" @click="pick">返回渠道选择</button>
+      </template>
+      <template v-else-if="stage === 'register' && binding">
+        <b>{{ name }}</b
+        ><code>{{ route.endpoint }}</code>
+        <p>核对渠道映射。保存账号时才会写入以下配置，已采用的版本保持不变。</p>
+        <datalist id="bind-makers">
+          <option
+            v-for="(info, maker) in directory.modelProviders"
+            :key="maker"
+            :value="maker"
+          >
+            {{ info.displayName }}
+          </option>
+        </datalist>
+        <div v-for="row in binding.rows" :key="row.actual" class="connect-block">
+          <span>{{ row.actual }} → {{ row.upstream }}</span>
+          <small v-if="directory.actualModels[row.actual]?.modelProvider">{{
+            row.maker
+          }}</small>
+          <template v-else>
+            <label
+              >所属厂商<input
+                v-model.trim="row.maker"
+                list="bind-makers"
+                maxlength="64"
+                required
+            /></label>
+            <label v-if="row.maker && !directory.modelProviders[row.maker]"
+              >厂商显示名（可选）<input
+                v-model.trim="row.makerName"
+                :placeholder="row.maker"
+                maxlength="128"
+            /></label>
+          </template>
+        </div>
+        <p v-if="bindingProblem" role="alert">{{ bindingProblem }}</p>
+        <div class="detail-actions">
+          <button class="llm-text" @click="pick">返回渠道选择</button>
+          <button
+            class="solid-action"
+            :disabled="!!bindingProblem"
+            @click="stage = 'account'"
+          >
+            继续添加账号
+          </button>
+        </div>
       </template>
       <template v-else-if="stage === 'status' && instance">
         <section class="connect-block">
@@ -478,6 +649,11 @@ function details(tab: "instances" | "channels") {
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
           本人暂无这些模型的使用资格，请联系管理员。
         </p>
+        <Publication
+          v-if="!demo"
+          :ids="instance.models.filter((m) => !models.has(m))"
+          :coding="service?.coding || undefined"
+        />
         <details :open="instance.state !== 'enabled'">
           <summary>模型服务与上架条件</summary>
           <div v-for="m in instance.models" :key="m" class="connect-row">

@@ -1,32 +1,50 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
+const ModelPicker = defineAsyncComponent(() => import("../reference/ModelPicker.vue"));
 import type { Model } from "../shared/observations";
 import type { Directory } from "./definitions";
-import { templatePairs, type Preset, type SuggestedPair } from "./references";
+import type { Preset } from "./references";
+import type { Pair } from "./onboarding";
 
 const props = defineProps<{
   directory: Directory;
   catalog: Model[];
   preset?: Preset;
 }>();
-const rows = defineModel<SuggestedPair[]>({ required: true });
+const rows = defineModel<Pair[]>({ required: true });
 const emit = defineEmits<{ changed: []; manual: [] }>();
 const search = ref("");
-// A selection expands once into this draft. No maker wildcard is saved.
-const removed = new Map<string, SuggestedPair>();
-const published = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
-const references = computed(() =>
-  props.preset ? templatePairs(props.preset, props.directory, props.catalog) : []
+const maker = ref("");
+const hasLocal = computed(() =>
+  Object.values(props.directory.actualModels).some((m) => m.modelProvider)
 );
-const key = (row: SuggestedPair) =>
-  row.reference ? "ref:" + row.reference : "model:" + row.actual;
+const choosing = ref(!props.preset && !hasLocal.value);
+const ids = computed(() => new Set(rows.value.map((r) => r.actual)));
+function pick(items: Pair[], add: boolean) {
+  const chosen = new Set(items.map((m) => m.actual));
+  const current = rows.value.filter((r) => r.actual || r.upstream);
+  if (add)
+    rows.value = [
+      ...current,
+      ...items
+        .filter((m) => !ids.value.has(m.actual))
+        .map((m) => removed.get(m.actual) ?? m)
+    ];
+  else {
+    for (const r of current) if (chosen.has(r.actual)) removed.set(r.actual, r);
+    rows.value = current.filter((r) => !chosen.has(r.actual));
+  }
+  emit("changed");
+}
+// A selection expands once into this draft. No maker wildcard is saved.
+const removed = new Map<string, Pair>();
+const published = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const active = computed(
-  () =>
-    new Map(rows.value.filter((r) => r.actual || r.reference).map((r) => [key(r), r]))
+  () => new Map(rows.value.filter((r) => r.actual).map((r) => [r.actual, r]))
 );
 type Choice = {
   key: string;
-  row: SuggestedPair;
+  row: Pair;
   name: string;
   selected: boolean;
   detail: string;
@@ -41,8 +59,8 @@ type Group = {
 const groups = computed(() => {
   const map = new Map<string, Group>(),
     seen = new Set<string>();
-  function add(source: SuggestedPair) {
-    const id = key(source);
+  function add(source: Pair) {
+    const id = source.actual;
     const row = active.value.get(id) ?? removed.get(id) ?? source;
     const model = row.actual;
     if (model && seen.has(model)) return;
@@ -68,10 +86,9 @@ const groups = computed(() => {
       group.excluded++;
       return;
     }
-    const name =
-      known?.displayName || row.displayName || model || row.reference || "待核对";
+    const name = known?.displayName || row.displayName || model;
     const detail = [
-      model || "待核对",
+      model,
       row.upstream !== model ? "→ " + row.upstream : "",
       !known ? "待登记" : "",
       !local ? "未上架" : local.codingOnly ? "仅编码" : "通用"
@@ -81,18 +98,14 @@ const groups = computed(() => {
     group.models.push({ key: id, row, name, selected, detail });
     if (selected) group.selected++;
   }
-  // Exact upstream names from the preset and manual overrides win over identity mappings.
-  const options = new Map(active.value);
-  for (const row of references.value)
-    if (!options.has(key(row))) options.set(key(row), row);
-  for (const [id, row] of removed) if (!options.has(id)) options.set(id, row);
-  for (const row of options.values()) add(row);
+  // Keep manual overrides when deselecting and restoring a model in the draft.
+  for (const row of active.value.values()) add(row);
+  for (const row of removed.values()) add(row);
   for (const [id, model] of Object.entries(props.directory.actualModels)) {
     if (!model.modelProvider || seen.has(id)) continue;
     add({ actual: id, upstream: id, maker: model.modelProvider, makerName: "" });
   }
   const order = new Set([
-    ...references.value.map((r) => r.maker),
     ...Object.keys(props.directory.modelProviders),
     ...map.keys()
   ]);
@@ -113,16 +126,14 @@ const matches = computed(() => {
 });
 function update(items: Choice[], include: boolean) {
   const ids = new Set(items.map((m) => m.key));
-  const next = rows.value.filter(
-    (r) => r.actual || r.reference || r.upstream || r.maker
-  );
+  const next = rows.value.filter((r) => r.actual || r.upstream || r.maker);
   if (include) {
     const additions = items.filter((m) => !m.selected);
     for (const item of additions) removed.delete(item.key);
     rows.value = [...next, ...additions.map((m) => ({ ...m.row }))];
   } else {
     for (const item of items) if (item.selected) removed.set(item.key, { ...item.row });
-    rows.value = next.filter((row) => !ids.has(key(row)));
+    rows.value = next.filter((row) => !ids.has(row.actual));
   }
   emit("changed");
 }
@@ -130,51 +141,76 @@ function update(items: Choice[], include: boolean) {
 <template>
   <section class="pick-models" aria-label="渠道支持的模型">
     <div class="headline">
-      <strong>按厂商添加模型</strong><span>可多选</span>
+      <strong>{{ choosing ? "按厂商选型号" : "按厂商添加模型" }}</strong>
+      <button
+        v-if="!preset && hasLocal"
+        class="llm-text"
+        type="button"
+        @click="choosing = !choosing"
+      >
+        {{ choosing ? "使用已登记模型" : "从标准目录选" }}
+      </button>
       <button type="button" class="llm-text" @click="emit('manual')">
         ＋ 手动添加
       </button>
     </div>
-    <input
-      v-if="groups.length > 8"
-      v-model="search"
-      type="search"
-      aria-label="搜索厂商或型号"
-      placeholder="搜索厂商或型号"
-      @keydown.enter.prevent
+    <ModelPicker
+      v-if="choosing"
+      :maker="maker"
+      :directory="directory"
+      :catalog="catalog"
+      channel
+      :selected="ids"
+      @choose="maker = $event"
+      @pick="pick"
     />
-    <div v-if="matches.length" class="makers" role="group" aria-label="按厂商选择模型">
-      <button
-        v-for="g in matches"
-        :key="g.id"
-        type="button"
-        :value="g.id"
-        :disabled="!g.models.length"
-        :title="
-          g.models.length
-            ? g.selected
-              ? '移除该厂商的模型'
-              : '加入该厂商全部可选模型'
-            : '没有符合编码用途的模型'
-        "
-        :aria-pressed="!!g.selected"
-        @click="update(g.models, !g.selected)"
+    <template v-else>
+      <input
+        v-if="groups.length > 8"
+        v-model="search"
+        type="search"
+        aria-label="搜索厂商或型号"
+        placeholder="搜索厂商或型号"
+        @keydown.enter.prevent
+      />
+      <div
+        v-if="matches.length"
+        class="makers"
+        role="group"
+        aria-label="按厂商选择模型"
       >
-        <span class="tick" aria-hidden="true">{{ g.selected ? "✓" : "" }}</span>
-        <b>{{ g.name }}</b>
-        <small>{{
-          g.models.length
-            ? g.selected
-              ? g.selected + " / " + g.models.length
-              : g.models.length + " 款"
-            : "仅通用"
-        }}</small>
-      </button>
-    </div>
-    <small v-else>{{
-      search ? "没有匹配的厂商。" : "模型库暂无已归属厂商的型号，可手动添加。"
-    }}</small>
-    <div class="range-heading">
+        <button
+          v-for="g in matches"
+          :key="g.id"
+          type="button"
+          :value="g.id"
+          :disabled="!g.models.length"
+          :title="
+            g.models.length
+              ? g.selected
+                ? '移除该厂商的模型'
+                : '加入该厂商全部可选模型'
+              : '没有符合编码用途的模型'
+          "
+          :aria-pressed="!!g.selected"
+          @click="update(g.models, !g.selected)"
+        >
+          <span class="tick" aria-hidden="true">{{ g.selected ? "✓" : "" }}</span>
+          <b>{{ g.name }}</b>
+          <small>{{
+            g.models.length
+              ? g.selected
+                ? g.selected + " / " + g.models.length
+                : g.models.length + " 款"
+              : "仅通用"
+          }}</small>
+        </button>
+      </div>
+      <small v-else>{{
+        search ? "没有匹配的厂商。" : "模型库暂无已归属厂商的型号，可手动添加。"
+      }}</small>
+    </template>
+    <div v-if="!choosing || active.size" class="range-heading">
       <strong>渠道模型</strong>
       <span aria-live="polite" :class="{ over: active.size > 100 }"
         >{{ selectedGroups.length }} 个厂商 · {{ active.size }} / 100 个模型</span
@@ -199,23 +235,25 @@ function update(items: Choice[], include: boolean) {
             v-for="m in g.models"
             :key="m.key"
             type="button"
-            :class="{ omitted: !m.selected, unresolved: !m.row.actual }"
+            :class="{ omitted: !m.selected }"
             :aria-label="(m.selected ? '移除 ' : '恢复 ') + m.name"
             :title="m.detail"
             @click="update([m], !m.selected)"
           >
-            <span>{{ m.name }}<small v-if="!m.row.actual"> · 待核对</small></span>
+            <span>{{ m.name }}</span>
             <span aria-hidden="true">{{ m.selected ? "×" : "＋" }}</span>
           </button>
         </div>
       </section>
     </div>
-    <div v-else class="empty">选择厂商后自动加入其可选模型，点击 × 可移除单款。</div>
+    <div v-else-if="!choosing" class="empty">
+      点击厂商可加入该厂商的型号，再移除不需要的型号。
+    </div>
     <small v-if="active.size > 100" class="over" role="alert"
       >超过渠道上限，请至少移除 {{ active.size - 100 }} 个模型。</small
     >
     <small v-else-if="preset?.coding" class="condition"
-      >仅限编码代理，需保留会话。请核对订阅范围、超额设置和未上架型号用途。</small
+      >仅限编码代理，请核对订阅范围和用途。</small
     >
     <small v-else-if="active.size"
       >仅保存选中的模型。厂商后续新增型号不会自动加入。</small
@@ -359,9 +397,7 @@ function update(items: Choice[], include: boolean) {
   background: transparent;
   color: var(--rv-text-secondary);
 }
-.tokens button.unresolved,
-.pick-models .over,
-.tokens button.unresolved small {
+.pick-models .over {
   color: var(--rv-warning);
 }
 .empty {

@@ -1,23 +1,86 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { messagesAddress } from "./draft";
 import ProtocolField from "./ProtocolField.vue";
 import { presets, type Preset } from "./references";
+import type { Pair } from "./onboarding";
+import type { Model } from "../shared/observations";
+import { quickFill } from "./quickFill";
 import { validId } from "./summary";
 import type { Directory } from "./definitions";
 
 const props = defineProps<{
   directory: Directory;
   creating: boolean;
+  catalog: Model[];
+  hasModels: boolean;
   preset?: Preset;
   onlineOnly?: boolean;
   busy?: boolean;
 }>();
-const emit = defineEmits<{ fill: [service?: Preset] }>();
+const emit = defineEmits<{
+  fill: [service?: Preset];
+  imported: [rows: Pair[]];
+  paste: [open: boolean];
+}>();
+const input = ref(""),
+  pasteError = ref(""),
+  pasting = ref(false);
+const sample = JSON.stringify(
+  {
+    name: "My relay",
+    baseUrl: "https://gateway.example.com",
+    modelProvider: "Lab",
+    modelMapping: { "model-a": "vendor/model-a" }
+  },
+  null,
+  2
+);
+function togglePaste(open: boolean) {
+  pasting.value = open;
+  input.value = pasteError.value = "";
+  emit("paste", open);
+}
+function applyPaste() {
+  try {
+    const draft = quickFill(input.value, true, props.directory, props.catalog);
+    if (
+      (props.hasModels ||
+        (draft.endpoint && address.value && draft.endpoint !== address.value) ||
+        (draft.name && name.value && name.value !== draft.name)) &&
+      !window.confirm("填入会替换当前草稿的模型清单和 JSON 指定的字段，继续？")
+    )
+      return;
+    if (draft.name) name.value = draft.name;
+    if (draft.endpoint) {
+      full.value = true;
+      typed.value = address.value = draft.endpoint;
+    }
+    if (draft.authentication) auth.value = draft.authentication;
+    emit("imported", draft.rows);
+    togglePaste(false);
+  } catch (e) {
+    pasteError.value = e instanceof Error ? e.message : "无法读取 JSON。";
+    if (pasteError.value.includes("凭据")) input.value = "";
+  }
+}
 const name = defineModel<string>("name", { required: true });
 const address = defineModel<string>("address", { required: true });
 const auth = defineModel<string>("auth", { required: true });
 const id = defineModel<string>("channelId", { required: true });
 const mode = defineModel<string>("mode", { default: "fixed" });
+const full = ref(false);
+const typed = ref(address.value);
+const manual = computed(
+  () => props.creating && !props.preset && mode.value === "fixed"
+);
+const finalAddress = computed(() => messagesAddress(typed.value, full.value));
+function update() {
+  if (manual.value) address.value = finalAddress.value;
+}
+watch([address, manual], ([value]) => {
+  if (!manual.value || value !== finalAddress.value) typed.value = value;
+});
 const suggestions = computed(() =>
   presets.filter(
     (p) =>
@@ -43,31 +106,80 @@ const existing = computed(() =>
 <template>
   <section class="channel-fields" :class="{ composing: creating }">
     <nav
-      v-if="creating && suggestions.length"
+      v-if="creating && (suggestions.length || manual)"
       class="quick-fill"
       aria-label="渠道配置方式"
     >
       <button
         type="button"
-        :aria-pressed="!preset"
+        :aria-pressed="!preset && !pasting"
         :disabled="busy"
-        @click="emit('fill')"
+        @click="pasting ? togglePaste(false) : emit('fill')"
       >
-        {{ preset ? "返回手动填写" : "手动填写" }}
+        {{ preset || pasting ? "返回手动填写" : "自定义" }}
+      </button>
+      <button
+        v-if="manual"
+        type="button"
+        :disabled="busy"
+        :aria-pressed="pasting"
+        @click="togglePaste(!pasting)"
+      >
+        粘贴 JSON
       </button>
       <button
         v-for="service in suggestions"
         :key="service.id"
         type="button"
         :title="service.description"
-        :disabled="busy"
+        :disabled="busy || pasting"
         :aria-pressed="preset?.id === service.id"
         @click="emit('fill', service)"
       >
         {{ service.name }}
       </button>
     </nav>
-    <div class="connection">
+    <div v-if="pasting" class="paste">
+      <strong>填入渠道配置</strong>
+      <span>可粘贴模型清单或完整渠道配置。请移除 API Key，账号凭据单独填写。</span>
+      <textarea
+        v-model="input"
+        aria-label="渠道 JSON"
+        rows="8"
+        spellcheck="false"
+        autocomplete="off"
+        maxlength="65536"
+        :placeholder="sample"
+        @input="pasteError = ''"
+        @keydown.ctrl.enter.prevent="applyPaste"
+      />
+      <small v-if="pasteError" role="alert">{{ pasteError }}</small>
+      <div class="detail-actions">
+        <button
+          type="button"
+          class="llm-text"
+          :disabled="!!input.trim()"
+          @click="
+            input = sample;
+            pasteError = '';
+          "
+        >
+          填入示例
+        </button>
+        <button type="button" class="llm-button" @click="togglePaste(false)">
+          返回表单
+        </button>
+        <button
+          type="button"
+          class="solid-action"
+          :disabled="!input.trim()"
+          @click="applyPaste"
+        >
+          填入表单
+        </button>
+      </div>
+    </div>
+    <div v-show="!pasting" class="connection">
       <div class="settings">
         <label
           >渠道名称<input
@@ -88,7 +200,20 @@ const existing = computed(() =>
       </div>
       <div>
         <div class="address-heading">
-          <label for="channel-address">API 地址</label>
+          <label for="channel-address">{{
+            manual && !full ? "Base URL" : "API 地址"
+          }}</label>
+          <button
+            v-if="manual"
+            type="button"
+            class="llm-text"
+            @click="
+              full = !full;
+              update();
+            "
+          >
+            {{ full ? "改填 Base URL" : "填写完整请求地址" }}
+          </button>
           <label v-if="!onlineOnly && !preset && creating" class="choice">
             <input
               v-model="mode"
@@ -109,14 +234,32 @@ const existing = computed(() =>
         <template v-if="mode === 'fixed'">
           <input
             id="channel-address"
-            v-model.trim="address"
+            :value="manual ? typed : address"
             type="url"
             required
             :readonly="!creating || !!preset"
             autocomplete="off"
             placeholder="https://gateway.example.com/v1/messages"
+            @input="
+              typed = ($event.target as HTMLInputElement).value.trim();
+              update();
+            "
           />
-          <small v-if="!preset">包含完整接口路径。保存后地址与认证方式固定。</small>
+          <template v-if="manual">
+            <small v-if="finalAddress" class="target"
+              >实际请求地址 · {{ finalAddress }}</small
+            >
+            <small v-else-if="typed" class="llm-warning" role="alert"
+              >请填写公网 HTTPS 地址{{ full ? "，以 /v1/messages 结尾" : "" }}。仅支持
+              443 端口，不包含凭据、查询参数或其他协议的接口路径。</small
+            >
+            <small
+              >保存后目标和认证方式固定。{{
+                full ? "" : "将自动补齐 /v1/messages。"
+              }}</small
+            >
+          </template>
+          <small v-else-if="!preset">渠道已保存，地址与认证方式固定。</small>
           <small v-else>地址与认证方式固定 · 资料核对于 {{ preset.reviewedAt }}</small>
         </template>
         <small v-else>在 Host 部署文件中配置本地地址。此渠道仅支持文件部署。</small>
@@ -126,7 +269,7 @@ const existing = computed(() =>
           }}」。可取消并复用已有渠道。
         </p>
       </div>
-      <ProtocolField />
+      <ProtocolField show-options />
       <details :open="collision || !validId(id)">
         <summary>高级设置 · 渠道 ID</summary>
         <label
@@ -146,10 +289,34 @@ const existing = computed(() =>
         <small v-else-if="creating">已自动填写，保存后不可更改。</small>
       </details>
     </div>
-    <slot />
+    <slot v-if="!pasting" />
   </section>
 </template>
 <style scoped>
+.paste {
+  display: grid;
+  gap: 12px;
+  grid-column: 1/-1;
+}
+.paste textarea {
+  width: 100%;
+  resize: vertical;
+  font: 13px/1.6 monospace;
+  background: var(--rv-surface);
+  color: var(--rv-text);
+  border: 1px solid var(--rv-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.paste small[role="alert"] {
+  color: var(--rv-warning);
+}
+.target {
+  display: block;
+  color: var(--rv-primary);
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
 .channel-fields,
 .connection {
   display: grid;
@@ -195,7 +362,7 @@ const existing = computed(() =>
 .quick-fill {
   grid-column: 1/-1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   gap: 5px;
   border-radius: 11px;
   background: var(--rv-bg);

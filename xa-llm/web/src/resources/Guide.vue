@@ -29,7 +29,7 @@ const route = useRoute(),
   router = useRouter();
 const demo = inject(demoKey, null);
 const personal = computed(() => !!demo || !!props.catalog.consumptionEnabled);
-const { keys, choices, error, busy, load, run } = useKeys(props.base);
+const { keys, choices, error, busy, load, run, groupGap } = useKeys(props.base);
 const session = inject(chatSessionKey)!;
 const loaded = ref(!personal.value);
 function refresh(includeCatalog = false) {
@@ -140,6 +140,12 @@ const full = computed(() => {
 });
 const included = computed(() => full.value.filter(forClient));
 const problem = computed(() => {
+  if (personal.value) {
+    if (error.value) return "读取个人 Key 或分组失败，请刷新后核对。";
+    if (!loaded.value || busy.value) return "正在读取个人 Key 和分组…";
+    if (groupGap.value)
+      return groupGap.value + (journey.joinFor ? "" : "请联系管理员核对分组。");
+  }
   if (missing.value)
     return "原目标 " + target.value + " 已不在本人目录中，请返回模型页核对资格。";
   if (!props.catalog.models.length)
@@ -269,7 +275,7 @@ function navigate(change: Record<string, string | undefined>) {
   if (change.client && change.client !== "desktop") delete q.native;
   void router.push({ path: "/llm/guide", query: q });
 }
-function createKey() {
+function createKey(join = false) {
   const goal: GuideIntent = {
     destination: "guide",
     client: client.value,
@@ -279,7 +285,8 @@ function createKey() {
     selectedModels: pi.value ? subset.value?.slice() : undefined,
     native: desktop.value && !mapped.value
   };
-  journey.createFor(goal);
+  if (join) journey.joinFor?.(goal);
+  else journey.createFor(goal);
 }
 function tryModel(id: string) {
   const m = output.value.find((item) => item.id === id);
@@ -414,10 +421,17 @@ function tryModel(id: string) {
           {{ problem }} <router-link v-if="missing" to="/llm/">返回模型页</router-link>
         </p>
         <button
+          v-if="personal && loaded && !busy && !error && groupGap && journey.joinFor"
+          class="solid-action"
+          @click="createKey(true)"
+        >
+          选择分组并继续配置
+        </button>
+        <button
           v-if="canCreate"
           :class="problem && !available.length ? 'solid-action' : 'llm-text new-key'"
           :disabled="busy || keys.length >= 32"
-          @click="createKey"
+          @click="createKey()"
         >
           <Plus />{{
             keys.length >= 32

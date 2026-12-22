@@ -457,8 +457,10 @@ frontend build, source revision and data source. XA LLM also reports the
 consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use **模型库** (`tab=actual-models`) to browse and create
-models grouped by maker, including empty makers and unassigned models.
+Administrators use **模型库** (`tab=actual-models`) to maintain deployed
+models by maker. Published but unregistered IDs appear in a collapsed list.
+Use the [model picker or JSON examples](../xa-llm/README.md#standard-model-reference)
+to prepare a batch. Only confirmed registrations write data.
 Choose **添加模型** to select one existing or new maker. Combine suggested
 models with pasted IDs separated by commas or newlines, then review the
 list and choose **确认登记**. Duplicate IDs count once. Existing definitions
@@ -469,20 +471,27 @@ using the revision returned by each save. If a response is uncertain, choose
 pending writes. On a live Gateway, registration leaves publication, supply and
 access under their existing controls.
 
-**添加账号** shows saved fixed API channels as selectable cards.
-Choose a channel to reveal the destination, credentials, usage type and
-eligible models. The footer summarizes shared concurrency as the selection
-changes. The local preview alone shows disabled Chat Completions and Responses
+**添加账号** opens channel setup directly when no fixed service exists.
+Otherwise select a saved channel, or use **为此渠道添加账号** on a fixed
+channel's detail page. Check the target, key, model subset and shared
+capacity. Usage type is in **高级设置**. The footer summarizes shared concurrency as the selection
+changes. The channel form and local account preview show disabled Chat Completions and Responses
 placeholders. They have no request or configuration behavior. Changing channels clears
 the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
 The channel form opens directly. Fill it manually or choose a named preset
-when a common channel has not yet been registered.
+when a common channel has not yet been registered. Verify the full Messages
+address derived from the Base URL. Both entry points use one channel editor.
+Switching services retains each unsaved draft. A new service selects no
+models. Search **全部候选**, choose the exact exits and review **已选择**.
+Bulk selection skips ambiguous variants. **核对并扩展渠道模型** returns
+to the account with its non-secret choices. Check the target again and
+enter the credential again. Installed versions require separate Host adoption.
 Under **按厂商添加模型**, select multiple makers to bring their eligible
 library models into the draft. Remove or restore individual models and
 review the outbound names. Only the resulting model mappings are saved.
-Later additions to a maker do not change the channel. Presets supply the
-maker for suggested models. New manually entered IDs may need registration.
+Later additions to a maker do not change the channel. Only exact catalog
+associations can supply model details. Manually entered IDs may need registration.
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. The current API

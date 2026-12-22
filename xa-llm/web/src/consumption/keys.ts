@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { inject, onBeforeUnmount, ref, provide, type InjectionKey } from "vue";
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  ref,
+  provide,
+  type InjectionKey
+} from "vue";
 import { demoKey } from "../preview/key";
 import { workspaceRequest, SupplyFailure } from "../supply/managed";
 import { llmIdentity } from "../identity";
@@ -175,7 +182,16 @@ export function useKeys(base: string) {
       busy.value = false;
     }
   }
+  const grouped = !demo || demo.groups.managed(owner);
+  const groupGap = computed(() => {
+    if (!grouped || Object.keys(choices.value).length) return "";
+    const g = demo ? demo.groups.groupFor(owner) : data.membership.value;
+    if (!g) return "你尚未加入模型分组。";
+    if (!g.enabled) return "分组「" + g.name + "」已停用。";
+    return "分组「" + g.name + "」暂时没有可用型号，请核对上架、渠道映射和本人权限。";
+  });
   return {
+    groupGap,
     keys,
     choices,
     error,
@@ -184,6 +200,6 @@ export function useKeys(base: string) {
     load,
     request,
     membership: data.membership,
-    grouped: !demo || demo.groups.managed(owner)
+    grouped
   };
 }

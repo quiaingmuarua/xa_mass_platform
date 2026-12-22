@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
-import { type resourceLink } from "../pages";
 import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
 import type { Pair } from "./onboarding";
@@ -63,12 +62,12 @@ const props = defineProps<{
   };
   back?: boolean;
   guided?: boolean;
-  definitionLink?: ReturnType<typeof resourceLink>;
   versionDiff?: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   previous: [AccountDraft, string?];
+  extend: [AccountDraft];
   verified: [boolean];
   refresh: [];
   saved: [Management, string, string];
@@ -123,15 +122,14 @@ function modelName(id: string) {
     id
   );
 }
-function previous(selection?: string) {
+function leaveAccount() {
   key.value = "";
   visible.value = false;
   confirmed.value = false;
-  emit(
-    "previous",
-    { id, count: count.value, usage: usage.value, models: [...models.value] },
-    selection
-  );
+  return { id, count: count.value, usage: usage.value, models: [...models.value] };
+}
+function previous(selection?: string) {
+  emit("previous", leaveAccount(), selection);
 }
 const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
@@ -151,12 +149,6 @@ function suggestedCredential() {
 }
 const credential = ref(suggestedCredential());
 const confirmed = ref(false);
-const usageOptions = [
-  { value: "subscription", name: "订阅", hint: "使用套餐" },
-  { value: "pay-as-you-go", name: "按量付费", hint: "按实际用量" },
-  { value: "self-hosted", name: "自托管", hint: "自有服务" },
-  { value: "", name: "暂不指定", hint: "稍后填写" }
-];
 const maxCount = computed(
   () =>
     15000 -
@@ -174,11 +166,19 @@ const hint = computed(() => {
   if (awaitingTarget.value)
     return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
   if (!models.value.length) return "请先选择供给模型";
+  if (!demo && !key.value) return "请填写上游 API Key";
+
   if (!countValid.value)
     return maxCount.value > 0
       ? "可分配并发为 1 至 " + maxCount.value
       : "Host 并发预算已用完";
-  return models.value.length + " 个模型共享 " + count.value + " 并发";
+  return (
+    models.value.length +
+    " 个模型共享 " +
+    count.value +
+    " 并发" +
+    (confirmed.value ? "" : " · 请核对上游地址及资源使用条件")
+  );
 });
 const saving = ref(false),
   dirty = ref(props.adding?.setup?.dirty ?? false),
@@ -210,9 +210,10 @@ watch(
   }
 );
 const recovery = ref("");
+const setupFailed = ref(false);
 async function checkSaved() {
   if (saving.value) return;
-  if (action !== "create") {
+  if (action !== "create" || setupFailed.value) {
     emit("refresh");
     return;
   }
@@ -423,7 +424,7 @@ async function submit(stop = false) {
   error.value = "";
   busy.value = false;
   verification.value = undefined;
-  let preparedSetup = false;
+  let preparing = false;
   try {
     const body = input(edit);
     key.value = "";
@@ -431,9 +432,10 @@ async function submit(stop = false) {
     if (props.adding?.setup) {
       // Keep the secret out of all service/definition writes. Use the
       // confirmed Host revision to reject concurrent target changes.
-      preparedSetup = true;
+      preparing = true;
       const prepared = await props.adding.setup.prepare(controller.signal);
       if (controller.signal.aborted) return;
+      preparing = false;
       body.revision = prepared.revision;
     }
     const result = demo
@@ -465,8 +467,10 @@ async function submit(stop = false) {
       e.code === "busy" &&
       action === "configure" &&
       !!old?.enabled;
+    setupFailed.value = preparing;
     stale.value =
-      preparedSetup ||
+      preparing ||
+      (!!props.adding?.setup && !(e instanceof InputError)) ||
       !(e instanceof SupplyFailure || e instanceof InputError) ||
       (e instanceof SupplyFailure &&
         [
@@ -480,13 +484,16 @@ async function submit(stop = false) {
       e instanceof SupplyFailure || e instanceof InputError
         ? e.message
         : "请求结果未确认，请关闭后刷新，不要重复提交。";
-    if (preparedSetup) {
-      error.value += " 已保存的配置会保留。请刷新核对服务与账号，再继续添加。";
-    }
-    if (stale.value && action === "create") {
-      confirmed.value = false;
+    if (preparing) {
+      if (e instanceof SupplyFailure && e.code === "address")
+        error.value =
+          "Host 无法解析渠道地址或解析结果不符合公网限制。请核对该 Host 的 DNS 与公网访问条件。";
+      error.value += " 账号未提交，上游 API Key 已清空。请重新读取渠道配置。";
+    } else if (stale.value && action === "create") {
+      if (props.adding?.setup) error.value += " 已保存的配置会保留。";
       error.value += " 核对账号 ID · " + id;
     }
+    if (stale.value) confirmed.value = false;
   } finally {
     key.value = "";
     saving.value = false;
@@ -578,7 +585,7 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
-          <ProtocolField v-if="adding" />
+          <ProtocolField v-if="adding && demo" show-options />
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>
@@ -591,7 +598,7 @@ async function submit(stop = false) {
               只可选两版共同支持的模型。升级请前往 Host 渠道。</span
             >
             <small
-              >{{ adding?.description || "上游请求地址" }} ·
+              >{{ adding?.description || "上游请求地址" }} · Messages ·
               {{ route?.authentication === "bearer" ? "Bearer" : "x-api-key" }}
               认证</small
             >
@@ -602,24 +609,6 @@ async function submit(stop = false) {
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
           <template v-if="editing">
-            <section v-if="adding && !needsSelection" class="account-types">
-              <strong>账号使用类型</strong>
-              <div role="group" aria-label="账号使用类型" class="type-options">
-                <button
-                  v-for="option in usageOptions"
-                  :key="option.value"
-                  type="button"
-                  :aria-pressed="usage === option.value"
-                  @click="
-                    usage = option.value;
-                    dirty = true;
-                  "
-                >
-                  <b>{{ option.name }}</b
-                  ><small>{{ option.hint }}</small>
-                </button>
-              </div>
-            </section>
             <div v-if="needsKey && demo && !needsSelection" class="demo-field">
               <strong>演示凭据</strong>
               <div role="group" aria-label="演示凭据" class="credential-options">
@@ -703,11 +692,29 @@ async function submit(stop = false) {
                 <small>以下标识由系统管理，无需填写</small>
                 <code>本地渠道 ID · {{ channel }}</code>
                 <code>账号 ID · {{ id }}</code>
-                <router-link v-if="definitionLink" :to="definitionLink"
-                  >编辑渠道映射</router-link
-                >
               </template>
             </InstanceFields>
+            <div
+              v-if="adding?.definition && !adding.setup?.configure"
+              class="connect-row"
+            >
+              <small
+                v-if="
+                  adding.candidates.length &&
+                  adding.candidates.every((m) => !modelInfo.has(m))
+                "
+                class="llm-warning"
+                >当前型号均未上架。仍可保存供给，消费前请先核对部署目录。</small
+              >
+              <button
+                type="button"
+                class="llm-text"
+                @click="emit('extend', leaveAccount())"
+              >
+                核对并扩展渠道模型 →
+              </button>
+              <small v-if="key">切换到渠道配置会清空本次 API Key。</small>
+            </div>
             <slot name="setup" />
             <button
               v-if="adding?.setup?.configure"
@@ -727,13 +734,16 @@ async function submit(stop = false) {
               >新账号默认停用。保存后可先验证，再单独启用。</small
             >
           </template>
-          <section
+          <details
             v-if="(quotaOnly || action === 'create') && preset && !needsSelection"
+            :open="quotaOnly"
             class="quota-settings"
           >
-            <strong>{{ presetLabel[preset] }}</strong>
+            <summary style="cursor: pointer">
+              {{ presetLabel[preset] }} · 额度设置
+            </summary>
             <small v-if="preset !== 'magpie' && !initial.officialEnabled"
-              >当前部署未允许官方额度查询。</small
+              >当前部署未允许官方额度查询，不影响账号保存。</small
             >
             <template v-else>
               <label
@@ -850,7 +860,7 @@ async function submit(stop = false) {
               </template>
               <small v-if="quotaOnly">仅保存额度设置，现有连接和在途请求保持。</small>
             </template>
-          </section>
+          </details>
           <template v-if="action === 'verify'">
             <label
               >验证模型<select v-model="model" required>
@@ -932,7 +942,7 @@ async function submit(stop = false) {
           {{ verification ? "完成" : "取消" }}
         </button>
         <button v-if="stale" class="llm-button" :disabled="saving" @click="checkSaved">
-          刷新核对
+          {{ setupFailed ? "重新读取配置" : "刷新核对" }}
         </button>
 
         <button v-if="busy" class="llm-button" :disabled="saving" @click="submit(true)">
@@ -994,18 +1004,15 @@ async function submit(stop = false) {
   text-overflow: ellipsis;
   max-width: min(240px, 100%);
 }
-.account-types,
 .demo-field {
   display: grid;
   gap: 9px;
 }
-.type-options,
 .credential-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.type-options button,
 .credential-options button {
   display: flex;
   align-items: center;
@@ -1023,24 +1030,9 @@ async function submit(stop = false) {
     background-color 0.12s,
     border-color 0.12s;
 }
-.type-options button {
-  align-items: flex-start;
-  flex-direction: column;
-}
-.type-options button b {
-  font-weight: 550;
-}
-.type-options button[aria-pressed="true"]::after {
-  content: "✓";
-  position: absolute;
-  top: 8px;
-  right: 12px;
-}
-.type-options button:hover,
 .credential-options button:hover {
   border-color: var(--rv-primary);
 }
-.type-options button[aria-pressed="true"],
 .credential-options button[aria-pressed="true"] {
   color: var(--rv-primary);
   background: var(--rv-primary-soft);
@@ -1049,18 +1041,12 @@ async function submit(stop = false) {
 .credential-options button {
   font-size: 13px;
 }
-.account-types small {
-  font-size: 12px;
-}
 .xa-form-dialog .online-editor .target {
   padding: 10px 14px;
   background: var(--rv-bg);
   font-size: 13px;
 }
 @media (max-width: 600px) {
-  .type-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .credential-options button {
     padding-inline: 3px;
   }

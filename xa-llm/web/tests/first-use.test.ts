@@ -10,8 +10,9 @@ import {
 import { destination } from "@/llm/router";
 import { createChatSession } from "@/llm/chat/session";
 import { createDemo } from "@/llm/preview/data";
-import { makers, presets, resolveReference } from "@/llm/supply/references";
-import { validMapping } from "@/llm/supply/summary";
+import { presets } from "@/llm/supply/references";
+import { indexSnapshot, localIndex } from "@/llm/reference/catalog";
+import raw from "@/llm/reference/models.catalog?raw";
 import { validEndpoint } from "@/llm/supply/draft";
 const catalog = {
   models: ["flash", "pro", "coder"],
@@ -225,39 +226,31 @@ describe("service reference data", () => {
     demo.resetConsumer();
     expect(demo.consumer("first", "/keys")).toHaveLength(0);
   });
-  it("offers unique, explicitly reviewed and valid mappings", () => {
+  it("keeps reviewed endpoint settings independent of the snapshot contents", () => {
+    const db = indexSnapshot(JSON.parse(raw));
     expect(new Set(presets.map((p) => p.id)).size).toEqual(presets.length);
     for (const p of presets) {
-      for (const m of p.models) expect(makers[m.maker]).toBeDefined();
+      expect(p).not.toHaveProperty("models");
+      expect(db.providers.get(p.catalog)?.size).toBeGreaterThan(0);
       expect(p.docs).toMatch(/^https:\/\//);
       expect(validEndpoint(p.endpoint)).toBe(true);
-      expect(new Set(p.models.map((m) => m.id)).size).toBe(p.models.length);
-      expect(
-        validMapping(Object.fromEntries(p.models.map((m) => [m.id, m.upstream])))
-      ).toBe(true);
+      expect(["bearer", "x-api-key"]).toContain(p.auth);
       expect(p.reviewedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
   it("requires explicit selection on conflict or multiple local identities", () => {
-    const data = createDemo().data.value;
-    const model = presets.find((p) => p.id === "deepseek-direct")!.models[0];
-    const actual = data.directory.actualModels;
-    expect(resolveReference(model, actual, [], false).actual).toBe("deepseek-flash");
+    const directory = createDemo().data.value.directory;
+    const model = indexSnapshot(JSON.parse(raw)).models.get(
+      "anthropic/claude-haiku-5-5"
+    )!;
+    const prepare = (actualModels: typeof directory.actualModels) =>
+      localIndex({ ...directory, actualModels }, []).prepare(model, model.id, false);
+    const actual = { [model.id]: { modelProvider: model.maker } };
+    expect(prepare(actual).row.actual).toBe(model.id);
     expect(
-      resolveReference(
-        model,
-        { ...actual, "deepseek-flash-coding": { modelProvider: "DeepSeek" } },
-        [],
-        false
-      ).conflict
-    ).toBeTruthy();
-    expect(
-      resolveReference(
-        model,
-        { ...actual, "deepseek-flash": { modelProvider: "Qwen" } },
-        [],
-        false
-      ).conflict
-    ).toBeTruthy();
+      prepare({ ...actual, [model.id + "-coding"]: { modelProvider: model.maker } })
+        .issue
+    ).toContain("核对");
+    expect(prepare({ [model.id]: { modelProvider: "Qwen" } }).issue).toContain("厂商");
   });
 });

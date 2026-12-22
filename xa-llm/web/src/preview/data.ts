@@ -67,26 +67,31 @@ function listing(id: string, maker = "", coding = false): Listing {
   return { id, maker, aliases: [], coding, listed: true };
 }
 const [local, lab, edge] = hosts;
-// The preview lists new definitions immediately. Host accounts and personal
-// grants remain separate, and a preset's coding restriction stays explicit.
+// An existing demo deployment with saved mappings, independent of the catalog picker.
+const savedRoutes = {
+  "opencode-go": [
+    ["glm-5.3-coding", "Zhipu", "GLM 5.3", "glm-5.3"],
+    ["kimi-k3.1-pro-coding", "Moonshot", "Kimi K3.1 Pro", "kimi-k3.1-pro"]
+  ],
+  "deepseek-direct": [
+    ["deepseek-flash", "DeepSeek", "DeepSeek Flash", "deepseek-flash"],
+    ["deepseek-pro", "DeepSeek", "DeepSeek Pro", "deepseek-v4-pro"]
+  ],
+  "anthropic-direct": [
+    ["claude-sonnet-5-5", "Anthropic", "Claude Sonnet 5.5", "claude-sonnet-5-5"],
+    ["claude-haiku-5-5-general", "Anthropic", "Claude Haiku 5.5", "claude-haiku-5-5"],
+    ["claude-opus-5-5", "Anthropic", "Claude Opus 5.5", "claude-opus-5-5"]
+  ]
+} as const;
 function prepareDirectory(directory: Directory, models: Listing[]) {
   for (const service of presets) {
     const modelMapping: Record<string, string> = {};
-    for (const item of service.models) {
-      // This fixture already exposes the unsuffixed Haiku 5.5 ID as coding only.
-      const id = service.coding
-        ? item.id + "-coding"
-        : item.id === "claude-haiku-5-5"
-          ? "claude-haiku-5-5-general"
-          : item.id;
-      directory.modelProviders[item.maker] ??= { displayName: makers[item.maker].name };
+    for (const [id, maker, name, upstream] of savedRoutes[service.id]) {
+      directory.modelProviders[maker] ??= { displayName: makers[maker].name };
       if (!Object.hasOwn(directory.actualModels, id))
-        models.push(listing(id, item.maker, service.coding));
-      directory.actualModels[id] ??= {
-        displayName: item.name,
-        modelProvider: item.maker
-      };
-      modelMapping[id] = item.upstream;
+        models.push(listing(id, maker, service.coding));
+      directory.actualModels[id] ??= { displayName: name, modelProvider: maker };
+      modelMapping[id] = upstream;
     }
     directory.apiProviders[service.id] = {
       displayName: service.name,
@@ -1166,7 +1171,6 @@ export function createDemo({ prepared = true, official = false } = {}) {
     },
     groupUsers,
     choicesFor,
-    protocolPlaceholders: ["Chat Completions", "Responses"] as const,
     desktop,
     consumer,
     define,

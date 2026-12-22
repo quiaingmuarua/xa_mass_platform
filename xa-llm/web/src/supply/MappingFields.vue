@@ -2,13 +2,13 @@
 import { Close, Plus } from "@element-plus/icons-vue";
 import { computed, ref, onMounted } from "vue";
 import type { Directory } from "./definitions";
-import type { Supply } from "../resources/inventory";
+import type { Model } from "../shared/observations";
 const props = defineProps<{
   catalog?: string[];
   definitions?: boolean;
   creatingChannel?: boolean;
   directory?: Directory;
-  supply?: Map<string, Supply>;
+  published?: ReadonlyMap<string, Model>;
   desktopNames?: Map<string, string[]>;
   desktopEdits?: Map<string, string>;
   activating?: Set<string>;
@@ -42,7 +42,7 @@ const options = computed(() =>
 );
 function describe(id: string) {
   const model = props.directory?.actualModels[id];
-  const entry = props.supply?.get(id)?.catalog;
+  const entry = props.published?.get(id);
   const owner = model?.modelProvider;
   return [
     model?.displayName,

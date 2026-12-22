@@ -519,6 +519,47 @@ Adoption adds `currentDefinitionRevision` and optional `modelsByProvider`.
 Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
 for the individual bodies. A conflict requires a fresh read and confirmation.
 
+### Standard model reference
+
+**模型库** lists the deployment's registrations. An empty library is valid.
+**添加模型** and the custom API channel form share a picker backed by a
+bundled subset of [models.dev](https://models.dev/). Select a maker and
+search the full list. The form starts without a model selection. Confirm ownership
+for published IDs that lack a registered maker. A channel's full upstream
+name and the deployment's actual ID remain separate. Review missing links,
+variants, coding restrictions and ambiguous local IDs explicitly. The
+reference never authorizes consumption or changes installed routes.
+To fill the model form quickly, use **粘贴 JSON** with a single maker and
+model IDs, for example `{"modelProvider":"Anthropic","models":["claude-haiku-5-5"]}`.
+The channel form can prepare a different upstream name and a public HTTPS
+target in one draft, even before the model has been registered.
+
+```json
+{
+  "name": "My relay",
+  "baseUrl": "https://gateway.example.com",
+  "modelProvider": "Anthropic",
+  "modelMapping": { "claude-haiku-5-5": "copilot/claude-haiku-5.5" }
+}
+```
+
+For a mixed channel, supply a `models` array with `id`, `modelProvider`,
+optional `name` and optional `upstreamModel` per entry. Review the final
+destination, authentication and mapping before saving. Leave keys out
+of JSON. Enter them only in the subsequent account form.
+Administrators without a group can start membership review from the personal
+key form. Confirm the member's effective count before issuing a separate key.
+
+From the repository root, run `python xa-llm/web/tools/catalog.py update`
+only during maintenance, or pass `--input catalog.json --date YYYY-MM-DD`
+for a saved source. Review removed models and changed associations in the
+report and diff. Run `python xa-llm/web/tools/catalog.py check` offline
+(optionally supply the same input to reproduce the snapshot), then
+`python -B -m unittest discover -s xa-llm/web/tools`. Commit only the
+filtered snapshot with its source digest and [license](web/src/reference/LICENSE.models.dev).
+To roll back, rebuild with the last reviewed snapshot and matching generator.
+Ordinary builds, sign-in and inference never fetch the public catalog.
+
 ### Connect Magpie
 
 Open **Provider 管理 → 内置供给 → 接入 Magpie**. With both managed
@@ -542,8 +583,11 @@ establish which OAuth login Magpie used internally.
 
 Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
 definitions. Select an existing fixed API channel. If it is missing,
-choose **添加 API 渠道** and enter the full request URL. The optional
+choose **添加 API 渠道** and enter a base URL or full request URL. The optional
 [quick fills](deployment/README.md#provider-setup-presets) populate the same form.
+Use **核对并扩展渠道模型** to review a channel with a limited mapping.
+Account model choices reflect the current Host and channel configuration.
+The public reference cannot confirm a particular subscription's scope.
 Check the displayed protocol, actual models, their makers and
 upstream names. **保存渠道** registers the channel independently and selects
 it in the account form. Cancelling the account leaves that channel available.

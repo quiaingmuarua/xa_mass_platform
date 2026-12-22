@@ -121,6 +121,7 @@ function changed(value: Directory) {
 const connecting = shallowRef<{
   start: Start;
   magpie?: boolean;
+  onDemandHost?: Management;
   catalog: NonNullable<Observation["config"]>["models"];
 }>();
 function connect(seed: Start = {}, magpie = false) {
@@ -136,6 +137,45 @@ function connect(seed: Start = {}, magpie = false) {
       channel: seed.channel
     };
 }
+// The definitions page never fetches a Host until the administrator opens the gateway or account dialog.
+const openingGateway = ref(false);
+const gatewayNotice = ref("");
+async function openManaged(start?: Start) {
+  if (openingGateway.value || !snapshots || !props.data.config || !directory.value)
+    return;
+  const configuration = props.data.config;
+  const openingPath = route.fullPath;
+  const current = (request = new AbortController());
+  openingGateway.value = true;
+  gatewayNotice.value = "";
+  try {
+    const value = demo?.managed() ?? (await online(props.base, current.signal)());
+    if (
+      current.signal.aborted ||
+      configuration !== props.data.config ||
+      openingPath !== route.fullPath ||
+      !isDefinitionTab(tab.value)
+    )
+      return;
+    if (!value || !("providers" in value) || !value.available) {
+      gatewayNotice.value =
+        "在线添加账号需要可用的受管内置 Host。也可以生成 Host 文件部署。";
+      return;
+    }
+    connecting.value = {
+      start: start ?? {},
+      magpie: !start,
+      catalog: configuration.models,
+      onDemandHost: value
+    };
+  } catch {
+    if (!current.signal.aborted)
+      gatewayNotice.value = "未能读取受管 Host，请重新接入或使用文件部署。";
+  } finally {
+    openingGateway.value = false;
+  }
+}
+const gatewayHost = computed(() => connecting.value?.onDemandHost ?? managed.value);
 function finish() {
   connecting.value = undefined;
   manage.value = undefined;
@@ -144,7 +184,9 @@ function finish() {
 }
 function updateHost(next: Management) {
   request?.abort();
-  actual.value = next;
+  if (connecting.value?.onDemandHost)
+    connecting.value = { ...connecting.value, onDemandHost: next };
+  else actual.value = next;
 }
 const manage = shallowRef<EditSupply>();
 const canConnect = computed(
@@ -389,6 +431,7 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    gatewayNotice.value = "";
     connecting.value = undefined;
     reference.value = undefined;
     manage.value = undefined;
@@ -496,8 +539,8 @@ const issues = computed(() => {
 </script>
 <template>
   <MagpieConnect
-    v-if="connecting?.magpie && directory && managed?.available"
-    :view="managed"
+    v-if="connecting?.magpie && directory && gatewayHost?.available"
+    :view="gatewayHost"
     :directory="directory"
     :base="base"
     :personal="personal"
@@ -507,13 +550,14 @@ const issues = computed(() => {
     @changed="changed"
   />
   <ConnectProvider
-    v-else-if="connecting && directory && managed?.available"
+    v-else-if="connecting && directory && gatewayHost?.available"
     :start="connecting.start"
-    :view="managed"
+    :view="gatewayHost"
     :directory="directory"
     :base="base"
     :personal="personal"
     :catalog="connecting.catalog"
+    @magpie="connecting = { ...connecting, magpie: true }"
     @issue="
       emit('changed');
       emit('issue', $event);
@@ -535,6 +579,9 @@ const issues = computed(() => {
   />
   <p v-if="definitionFailure" class="llm-warning">{{ definitionFailure }}</p>
   <template v-if="isDefinitionTab(tab)">
+    <p v-if="openingGateway || gatewayNotice" role="status">
+      {{ openingGateway ? "正在读取受管 Host…" : gatewayNotice }}
+    </p>
     <DefinitionPanel
       v-if="directory && !reference && !connecting"
       :key="tab === 'model-providers' ? 'actual-models' : tab"
@@ -543,12 +590,15 @@ const issues = computed(() => {
       :directory="directory"
       :inventory="inv"
       :personal="personal"
+      :host-notice="openingGateway ? '正在读取受管 Host…' : gatewayNotice"
       :published-models="data.config?.models.map((m) => m.modelId)"
       :catalog="data.config?.models ?? []"
       :legacy="legacy"
       :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
       @changed="changed"
       @refresh="emit('refresh')"
+      @magpie="openManaged()"
+      @account="openManaged"
       @configure="start(undefined, undefined, $event)"
     />
     <div

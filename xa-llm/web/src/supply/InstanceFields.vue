@@ -46,9 +46,15 @@ function toggleAll() {
     <div class="model-head">
       <strong>供给模型</strong>
       <small aria-live="polite"
-        >可选 {{ candidates.length }} 个 · 本账号已选 {{ models.length }} 个</small
+        >当前渠道可选 {{ candidates.length }} 个 · 本账号已选
+        {{ models.length }} 个</small
       >
-      <button v-if="filtered.length" type="button" class="llm-text" @click="toggleAll">
+      <button
+        v-if="filtered.length && candidates.length > 1"
+        type="button"
+        class="llm-text"
+        @click="toggleAll"
+      >
         {{ allSelected ? "取消全选" : "全选" }}{{ search ? "搜索结果" : "" }}
       </button>
     </div>
@@ -128,11 +134,10 @@ function toggleAll() {
     ><small v-if="!candidates.length">请先为该 Host 创建渠道和模型映射。</small>
   </fieldset>
   <details v-if="!awaitingTarget" :open="!advanced" :class="{ advanced }">
-    <summary v-if="advanced">查看模型映射与技术信息</summary>
+    <summary v-if="advanced">高级设置 · 使用类型、模型映射与技术信息</summary>
     <summary v-else>使用类型</summary>
-    <slot name="identity" />
-    <label v-if="!advanced"
-      >使用类型<select v-model="usage">
+    <label
+      >使用类型<select v-model="usage" aria-label="账号使用类型">
         <option value="">未声明</option>
         <option
           v-for="u in ['subscription', 'pay-as-you-go', 'self-hosted']"
@@ -143,6 +148,7 @@ function toggleAll() {
         </option>
       </select></label
     >
+    <slot name="identity" />
   </details>
 </template>
 <style scoped>

@@ -1,3 +1,4 @@
+import type { ConnectionIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
 
@@ -12,6 +13,8 @@ export type ModelGroup = {
 };
 export type GroupDraft = ModelGroup & { recommended: boolean };
 export type GroupStart = {
+  returnKey?: boolean;
+  goal?: ConnectionIntent;
   user?: string;
   group?: string;
   service?: KeySeed;

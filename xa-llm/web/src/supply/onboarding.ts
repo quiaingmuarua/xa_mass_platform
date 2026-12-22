@@ -2,7 +2,12 @@ import { validId, validMapping } from "./summary";
 import type { Directory } from "./definitions";
 import type { Model } from "../shared/observations";
 
-export type Start = { channel?: string; definition?: string; model?: string };
+export type Start = {
+  channel?: string;
+  definition?: string;
+  model?: string;
+  models?: string[];
+};
 export function suggestId(channel: string, providers: Record<string, unknown>) {
   const used = new Set(Object.keys(providers).map((k) => k.toLowerCase()));
   for (let i = 1; ; i++) {
@@ -64,6 +69,13 @@ export function inspect(
       ? directory.actualModels[id]
       : undefined;
     const maker = registered?.modelProvider || p.maker;
+    if (
+      !registered?.modelProvider &&
+      model?.modelProvider &&
+      maker &&
+      maker !== model.modelProvider
+    )
+      problems.add(id + " 的目录厂商为 " + model.modelProvider + "，请核对实际模型 ID");
     if (!maker && !personal && registered) continue;
     if (!validId(maker)) {
       problems.add("请为 " + id + " 确认模型厂商 ID");

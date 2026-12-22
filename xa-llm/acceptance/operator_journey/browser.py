@@ -102,29 +102,30 @@ class Workspace:
         click(p, re.compile("其他厂商"))
         p.get_by_placeholder("例如 OpenAI").fill("Fiction Labs")
         p.get_by_placeholder("字母、数字、短横线或下划线").fill("fiction")
-        p.get_by_label("批量粘贴模型 ID").fill(FLASH + "\n" + PRO)
+        click(p, re.compile("粘贴 JSON 或模型 ID"))
+        p.get_by_label("批量粘贴模型 ID 或 JSON").fill(FLASH + "\n" + PRO)
         click(p, "加入清单")
         click(p, "确认登记")
         click(p, "完成")
         p.get_by_text("Provider 管理", exact=True).first.click()
         click(p, "添加账号")
-        click(p, "添加 API 渠道")
+        # With no saved channel the account action opens channel setup immediately.
         p.get_by_label("渠道名称", exact=True).fill("Subscription")
         p.get_by_placeholder("https://gateway.example.com/v1/messages").fill(ENDPOINT)
         click(p.get_by_role("group", name="按厂商选择模型"), re.compile("Fiction Labs"))
-        p.get_by_text("上游模型名称与自定义型号", exact=True).click()
+        p.get_by_text("模型映射、自定义型号与客户端请求名", exact=True).click()
         for model in (FLASH, PRO):
-            block = p.locator(".connect-block").filter(has=p.locator("input[list=connect-models]"))
+            block = p.locator(".channel-edit .map-pair").filter(has=p.get_by_label("实际模型", exact=True))
             row = next(
                 block.nth(i)
                 for i in range(block.count())
-                if block.nth(i).locator("input[list=connect-models]").input_value() == model
+                if block.nth(i).get_by_label("实际模型", exact=True).input_value() == model
             )
-            row.get_by_placeholder("供应商的模型名称").fill(model.replace("lab-", "fake-"))
+            row.get_by_label("上游请求模型", exact=True).fill(model.replace("lab-", "fake-"))
         click(p, "保存渠道")
         p.locator("#upstream-key").fill("sk-fake-pro-b")
         for model in (FLASH, PRO):
-            p.locator(f'#supply-edit input[value="{model}"]').check()
+            expect(p.locator(f'#supply-edit input[value="{model}"]')).to_be_checked()
         p.get_by_label("并发容量").fill("4")
         p.locator("#supply-edit .choice input[required]").check()
         click(p, "保存账号")

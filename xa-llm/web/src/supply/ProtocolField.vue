@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { inject } from "vue";
-import { demoKey } from "../preview/key";
-const demo = inject(demoKey, null);
+defineProps<{ showOptions?: boolean }>();
 </script>
 <template>
   <div class="protocol" role="group" aria-label="API 协议">
@@ -9,7 +7,7 @@ const demo = inject(demoKey, null);
     <div class="options">
       <span>Anthropic Messages</span>
       <button
-        v-for="label in demo?.protocolPlaceholders"
+        v-for="label in showOptions ? ['Chat Completions', 'Responses'] : []"
         :key="label"
         type="button"
         disabled

@@ -9,6 +9,7 @@ import {
 } from "./managed";
 import type { Demo } from "../preview/data";
 import type { DefinitionTab } from "../pages";
+import type { Registration } from "./onboarding";
 
 const id = z.string().refine(validId),
   model = z.string().refine(validModel);
@@ -206,6 +207,48 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
       })
     );
   };
+}
+
+// Acknowledged results advance the directory revision, even if a later operation fails.
+export async function registerModels(
+  write: ReturnType<typeof definitionWriter>,
+  catalog: Directory,
+  plan: {
+    makers: ReadonlyMap<string, string>;
+    models: ReadonlyMap<string, Registration>;
+  },
+  coding: boolean,
+  signal: AbortSignal,
+  saved: (directory: Directory, label: string) => void
+) {
+  let revision = catalog.revision;
+  function record(next: Directory, label: string) {
+    if (signal.aborted) throw new SupplyFailure("expired");
+    revision = next.revision;
+    saved(next, label);
+  }
+  for (const [maker, displayName] of plan.makers) {
+    record(
+      await write("model-providers", maker, { displayName }, revision, true),
+      "登记厂商 " + displayName
+    );
+  }
+  for (const m of plan.models.values()) {
+    record(
+      await write(
+        "actual-models",
+        m.id,
+        {
+          modelProvider: m.maker,
+          ...(m.displayName ? { displayName: m.displayName } : {})
+        },
+        revision,
+        !m.update,
+        coding
+      ),
+      "登记型号 " + m.id
+    );
+  }
 }
 
 // Check the Host response before a subsequent account write may carry a secret.

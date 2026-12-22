@@ -24,6 +24,9 @@ import {
   type Selection
 } from "./magpie";
 import type { Pair } from "./onboarding";
+import { validId, validModel } from "./summary";
+import { useReference, magpieResolver } from "../reference/catalog";
+import { makers } from "./references";
 
 const props = defineProps<{
   view: Management;
@@ -43,7 +46,24 @@ const stage = ref(0),
 const url = ref(demo ? "https://magpie.example.com" : ""),
   key = ref(demo ? "demo-only" : "");
 const simulation = ref("normal");
-const origin = computed(() => gatewayOrigin(url.value));
+const { snapshot, failed: referenceError } = useReference();
+const origin = computed(() =>
+  gatewayOrigin(url.value.replace(/\/v1\/messages\/?$/, ""))
+);
+const suggest = computed(() =>
+  magpieResolver(
+    snapshot.value,
+    directory,
+    props.catalog,
+    discovered.value?.endpoint ?? ""
+  )
+);
+const confirmed = ref(false);
+const batchMaker = ref("");
+const batch = ref(new Set<string>());
+const changed = () => {
+  confirmed.value = false;
+};
 const discovered = shallowRef<Catalog>();
 const query = ref(""),
   focus = ref(""),
@@ -66,14 +86,20 @@ function close() {
 }
 function reset() {
   discovered.value = undefined;
+  if (!demo) key.value = "";
+  batch.value.clear();
+  confirmed.value = false;
   selected.value = [];
   query.value = "";
   focus.value = "";
   stage.value = 0;
   problem.value = "";
 }
-watch([url, key], () => {
-  if (stage.value === 0) reset();
+watch(url, () => {
+  if (stage.value === 0 && !demo && key.value) {
+    key.value = "";
+    visible.value = false;
+  }
 });
 async function load() {
   if (!origin.value || !/^[!-~]{1,4096}$/.test(key.value)) {
@@ -152,19 +178,30 @@ function pick(id: string) {
 }
 const count = computed(() => selected.value.reduce((n, c) => n + c.pairs.length, 0));
 function toggle(provider: string, upstream: string, displayName: string) {
+  changed();
   const channel = pick(provider);
   const chosen = channel?.pairs.find((x) => x.upstream === upstream);
   if (channel && chosen) {
+    batch.value.delete(upstream);
     channel.pairs = channel.pairs.filter((p) => p !== chosen);
     if (!channel.pairs.length)
       selected.value = selected.value.filter((c) => c.provider !== provider);
     return;
   }
-  const actual = upstream.slice(provider.length + 1);
-  const maker = directory.actualModels[actual]?.modelProvider ?? "";
-  const pair = { upstream, actual, maker, makerName: maker, displayName };
+  const pair = suggest.value(provider, upstream, displayName);
   if (channel) channel.pairs.push(pair);
   else selected.value.push({ provider, pairs: [pair], maxParallel: 1 });
+}
+function selectPage() {
+  const provider = current.value?.id;
+  if (!provider) return;
+  for (const m of choices.value) {
+    const choice = pick(provider);
+    if ((!choice && selected.value.length >= 10) || (choice?.pairs.length ?? 0) >= 100)
+      break;
+    if (!choice?.pairs.some((p) => p.upstream === m.id))
+      toggle(provider, m.id, m.displayName);
+  }
 }
 const known = new Set(props.catalog.map((m) => m.modelId));
 function setActual(p: Pair, actual: string) {
@@ -183,8 +220,87 @@ const plan = computed(() =>
   )
 );
 const issue = computed(() => plan.value.issues[0]);
+const allPairs = computed(() => selected.value.flatMap((s) => s.pairs));
+const aliases = new Set(props.catalog.flatMap((m) => m.aliases ?? []));
+const duplicateIds = computed(() => {
+  const result = new Set<string>();
+  for (const group of selected.value) {
+    const ids = new Set<string>();
+    for (const p of group.pairs) {
+      if (p.actual && ids.has(p.actual)) result.add(p.actual);
+      ids.add(p.actual);
+    }
+  }
+  return result;
+});
+function reason(p: Pair) {
+  if (!p.actual) return "请选择本地身份";
+  if (!validModel(p.actual) || aliases.has(p.actual)) return "需要合法实际 ID";
+  if (duplicateIds.value.has(p.actual)) return "同一渠道有重复出口";
+  if (!validId(p.maker)) return "待确认厂商";
+  return "";
+}
+const unresolved = computed(() => allPairs.value.filter((p) => reason(p)));
+const reuse = computed(
+  () =>
+    new Set(
+      allPairs.value
+        .map((p) => p.actual)
+        .filter((k) => directory.actualModels[k]?.modelProvider)
+    ).size
+);
+const listed = computed(
+  () => new Set(allPairs.value.map((p) => p.actual).filter((k) => known.has(k))).size
+);
+function assignBatch() {
+  if (!validId(batchMaker.value)) return;
+  for (const p of allPairs.value) {
+    if (
+      batch.value.has(p.upstream) &&
+      !directory.actualModels[p.actual]?.modelProvider
+    ) {
+      p.maker = batchMaker.value;
+      p.makerName = directory.modelProviders[p.maker]?.displayName ?? p.maker;
+    }
+  }
+  batch.value.clear();
+  changed();
+}
+const families = new Map<string, string>();
+function prepareReview() {
+  families.clear();
+  for (const p of allPairs.value)
+    families.set(
+      p.upstream,
+      reason(p) ? "待核对" : directory.modelProviders[p.maker]?.displayName || p.maker
+    );
+  stage.value = 2;
+  confirmed.value = false;
+}
+function grouped(rows: Pair[]) {
+  const map = new Map<string, Pair[]>();
+  for (const p of rows) {
+    const group = families.get(p.upstream) ?? "待核对";
+    const list = map.get(group) ?? [];
+    list.push(p);
+    map.set(group, list);
+  }
+  return [...map].sort(([a], [b]) => Number(b === "待核对") - Number(a === "待核对"));
+}
+function remove(provider: string, p: Pair) {
+  toggle(provider, p.upstream, p.displayName ?? p.actual);
+  if (!count.value) stage.value = 1;
+}
+watch(selected, changed, { deep: true });
 async function save() {
-  if (!discovered.value || busy.value || issue.value) return;
+  if (
+    !discovered.value ||
+    busy.value ||
+    issue.value ||
+    unresolved.value.length ||
+    !confirmed.value
+  )
+    return;
   const checked = plan.value;
   const secret = key.value;
   stage.value = 3;
@@ -235,6 +351,9 @@ async function save() {
     :show-close="!busy || stage === 0"
   >
     <div class="llm mp">
+      <p v-if="referenceError" role="status">
+        未加载标准目录，请手动核对厂商和实际 ID。
+      </p>
       <div class="steps">
         <span
           v-for="(label, i) in ['连接', '选择', '确认', '完成']"
@@ -264,6 +383,10 @@ async function save() {
             placeholder="https://magpie.example.com"
             autocomplete="off"
         /></label>
+        <small v-if="origin"
+          >发现地址 · {{ origin }}/v1/models ｜ 请求地址 ·
+          {{ origin }}/v1/messages</small
+        >
         <label
           >Gateway Key
           <span class="secret">
@@ -344,6 +467,9 @@ async function save() {
           <h3>
             {{ titleOf(current.id) }} <small>{{ current.id }}</small>
           </h3>
+          <button type="button" class="llm-text" @click="selectPage">
+            选择本页未选型号
+          </button>
           <label v-for="m in choices" :key="m.id" class="model">
             <input
               type="checkbox"
@@ -360,8 +486,7 @@ async function save() {
               >{{ m.displayName }}<small>{{ m.id }}</small></span
             >
             <small>{{
-              directory.actualModels[m.id.slice(current.id.length + 1)]
-                ?.modelProvider || "待确认厂商"
+              suggest(current.id, m.id, m.displayName).maker || "待确认厂商"
             }}</small>
           </label>
           <div v-if="current.models.length > 16" class="pager">
@@ -387,7 +512,30 @@ async function save() {
           请确认每种渠道只有一个参与执行的账号，且已关闭 Magpie
           跨渠道回退。多个实例可能共享订阅或密钥限额。
         </p>
+        <div class="summary">
+          复用 {{ reuse }} 个 · 新登记或补齐 {{ plan.registrations.size }} 个 · 已上架
+          {{ listed }} 个
+        </div>
+        <div v-if="unresolved.length" class="resolve" role="status">
+          <b>{{ unresolved.length }} 个型号需要核对</b>
+          <span>勾选同厂商的待确认项后统一指定。也可单独核对或移除。</span>
+          <input
+            v-model.trim="batchMaker"
+            aria-label="批量指定厂商"
+            list="magpie-makers"
+            placeholder="选择或填写厂商 ID"
+          />
+          <button
+            type="button"
+            class="llm-button"
+            :disabled="!validId(batchMaker) || !batch.size"
+            @click="assignBatch"
+          >
+            应用到 {{ batch.size }} 项
+          </button>
+        </div>
         <datalist id="magpie-makers">
+          <option v-for="(_, id) in makers" :key="'ref' + id" :value="id" />
           <option v-for="(m, id) in directory.modelProviders" :key="id" :value="id">
             {{ m.displayName }}
           </option>
@@ -419,36 +567,80 @@ async function save() {
                 max="15000"
             /></label>
           </header>
-          <div v-for="p in entry.choice.pairs" :key="p.upstream" class="identity">
-            <span
-              >{{ p.upstream
-              }}<small
-                >{{
-                  Object.hasOwn(directory.actualModels, p.actual) ? "已登记" : "将登记"
-                }}
-                · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
-              ></span
-            >
-            <label
-              >实际模型 ID<input
-                :value="p.actual"
-                :aria-label="p.upstream + ' 实际模型 ID'"
-                list="magpie-models"
-                @input="setActual(p, ($event.target as HTMLInputElement).value.trim())"
-            /></label>
-            <label
-              >模型厂商 ID<input
-                v-model.trim="p.maker"
-                :aria-label="p.upstream + ' 模型厂商 ID'"
-                :disabled="!!directory.actualModels[p.actual]?.modelProvider"
-                list="magpie-makers"
-                placeholder="选择或填写厂商"
-                @input="p.makerName = ''"
-            /></label>
-            <label v-if="!directory.actualModels[p.actual]"
-              >型号显示名<input v-model.trim="p.displayName" maxlength="128"
-            /></label>
-          </div>
+          <section
+            v-for="[family, items] in grouped(entry.choice.pairs)"
+            :key="family"
+            class="family"
+          >
+            <b>{{ family }} · {{ items.length }}</b>
+            <div v-for="p in items" :key="p.upstream" class="mapped">
+              <div class="line">
+                <input
+                  v-if="reason(p) && !directory.actualModels[p.actual]?.modelProvider"
+                  v-model="batch"
+                  type="checkbox"
+                  :value="p.upstream"
+                  :aria-label="'批量处理 ' + p.upstream"
+                />
+                <strong>{{
+                  directory.actualModels[p.actual]?.displayName ||
+                  p.displayName ||
+                  p.actual
+                }}</strong>
+                <small
+                  >{{
+                    reason(p) || (directory.actualModels[p.actual] ? "复用" : "新型号")
+                  }}
+                  · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
+                >
+                <button
+                  type="button"
+                  class="llm-text"
+                  :aria-label="'移除 ' + p.upstream"
+                  @click="remove(entry.choice.provider, p)"
+                >
+                  移除
+                </button>
+              </div>
+              <details :open="!!reason(p)">
+                <summary>{{ p.actual || "选择实际型号" }} → {{ p.upstream }}</summary>
+                <div class="identity">
+                  <span
+                    >{{ p.upstream
+                    }}<small
+                      >{{
+                        Object.hasOwn(directory.actualModels, p.actual)
+                          ? "已登记"
+                          : "将登记"
+                      }}
+                      · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
+                    ></span
+                  >
+                  <label
+                    >实际模型 ID<input
+                      :value="p.actual"
+                      :aria-label="p.upstream + ' 实际模型 ID'"
+                      list="magpie-models"
+                      @input="
+                        setActual(p, ($event.target as HTMLInputElement).value.trim())
+                      "
+                  /></label>
+                  <label
+                    >模型厂商 ID<input
+                      v-model.trim="p.maker"
+                      :aria-label="p.upstream + ' 模型厂商 ID'"
+                      :disabled="!!directory.actualModels[p.actual]?.modelProvider"
+                      list="magpie-makers"
+                      placeholder="选择或填写厂商"
+                      @input="p.makerName = ''"
+                  /></label>
+                  <label v-if="!directory.actualModels[p.actual]"
+                    >型号显示名<input v-model.trim="p.displayName" maxlength="128"
+                  /></label>
+                </div>
+              </details>
+            </div>
+          </section>
         </section>
         <p class="note">
           新增 {{ plan.makers.size }} 个厂商、{{ plan.registrations.size }} 个型号、{{
@@ -462,7 +654,17 @@ async function save() {
           新登记的厂商归属会锁定，请确认型号用途和数据权限。现有分组及 Key
           不会由向导修改。
         </p>
-        <p v-if="issue" class="llm-warning">{{ issue }}</p>
+        <p v-for="msg in plan.issues" :key="msg" class="llm-warning" role="alert">
+          {{ msg }}
+        </p>
+        <label class="confirm"
+          ><input
+            v-model="confirmed"
+            type="checkbox"
+            aria-label="已核对网关与资源使用条件"
+          />
+          已核对网关、型号、账号范围及资源使用条件</label
+        >
       </template>
       <template v-else>
         <h3>{{ busy ? "正在保存…" : problem ? "接入已停止" : "接入完成" }}</h3>
@@ -521,13 +723,17 @@ async function save() {
         </button>
         <template v-if="stage === 1">
           <button class="llm-button" @click="reset">更换网关</button>
-          <button class="solid-action" :disabled="!count" @click="stage = 2">
+          <button class="solid-action" :disabled="!count" @click="prepareReview">
             下一步
           </button>
         </template>
         <template v-if="stage === 2">
           <button class="llm-button" @click="stage = 1">上一步</button>
-          <button class="solid-action" :disabled="!!issue" @click="save">
+          <button
+            class="solid-action"
+            :disabled="!!issue || !confirmed || !!unresolved.length"
+            @click="save"
+          >
             确认添加供给
           </button>
         </template>
@@ -537,6 +743,49 @@ async function save() {
 </template>
 
 <style scoped>
+.summary,
+.resolve,
+.family > b {
+  display: block;
+  background: var(--rv-bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.family {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.resolve,
+.line,
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.resolve input {
+  max-width: 200px;
+}
+.line strong {
+  flex: 1;
+  min-width: 130px;
+  overflow-wrap: anywhere;
+}
+.mapped {
+  padding: 8px;
+  border-bottom: 1px solid var(--rv-border);
+}
+.mapped summary {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.confirm {
+  font-weight: 600;
+}
+
 .mp {
   display: grid;
   gap: 14px;
