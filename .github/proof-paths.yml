@@ -445,6 +445,10 @@ llm_capacity_checks:
   - '.github/workflows/xa-llm-streaming-performance.yml'
   - '!**/*.md'
 chat_provider:
+  - 'xa-llm/provider-simulator/**'
+  - 'xa-llm/acceptance/export_simulator_quota.py'
+  - 'xa-llm/acceptance/simulator_proof.py'
+  - 'xa-llm/acceptance/quota_proof.py'
   - '.github/scripts/explain_proof_selection.py'
   - '.github/actions/build-chat-host/**'
   - 'xa-llm/acceptance/repair_task.py'

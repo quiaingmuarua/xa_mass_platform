@@ -863,6 +863,7 @@ jobs:
           path: build/standard-runtime
       - name: Verify Messages SDK evidence and Host packaging
         run: |
+          python -B -m unittest discover -s xa-llm/provider-simulator/tests
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
           (cd xa-llm/acceptance && python -B -m unittest test_provider_proof test_consumer_build test_coding_task test_evaluation test_public_baseline)
           python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
@@ -908,6 +909,18 @@ jobs:
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/quota.json
+      - name: Verify the standalone simulator, quota export and scheduling
+        run: >-
+          python -B xa-llm/acceptance/simulator_proof.py
+          --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
+          --candidate build/standard-runtime/candidate.json
+          --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+          --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
+          --candidate-host build/chat-host-candidate
+          --gateway-fixture build/ci-preview-input/gateway
+          --redis-image redis:7.4.10
+          --output xa-llm/build/ci-provider/simulator.json
       - name: Cache the pinned Chat Provider image
         if: github.event_name == 'workflow_dispatch'
         uses: actions/cache@v6.1.0
@@ -993,6 +1006,7 @@ jobs:
             xa-llm/build/ci-provider/archive.json
             xa-llm/build/ci-provider/summary.json
             xa-llm/build/ci-provider/quota.json
+            xa-llm/build/ci-provider/simulator.json
           if-no-files-found: ignore
           retention-days: 7
 

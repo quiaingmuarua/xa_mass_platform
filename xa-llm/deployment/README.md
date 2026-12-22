@@ -468,6 +468,29 @@ are respected without being adopted. To roll back, disable the policy and
 leave TARGET cooldown configured. Allow the remaining automatic deadlines
 to expire. Manual holds keep their deadlines.
 
+### Local quota experiments
+
+Use the [loopback simulator and exporter](../provider-simulator/README.md#local-xa-llm-supply)
+in an isolated deployment. Put this under `xa.mass.scenarios.llm` and
+replace the path with the absolute path of the exporter's file.
+
+```yaml
+supply-policy:
+  enabled: true
+  check-interval: 1s
+  instances:
+    - host-key: simulator-host
+      provider-id: pro-a
+      built-in: true
+      quota-file: /absolute/path/to/build/simulator/pro-a.json
+```
+
+For the independent Host choose `built-in: false` and include its actual
+`provider-user-id` when using Provider authentication. Simulator and Host
+must share loopback. The publisher needs write access to the snapshot on
+the Runtime machine. Use the short interval only for local file experiments.
+Official polling limits and managed HTTPS admission are unchanged.
+
 ### Official quota reads for built-in supply
 
 Enable the following under `xa.mass.scenarios.llm` only if the Runtime

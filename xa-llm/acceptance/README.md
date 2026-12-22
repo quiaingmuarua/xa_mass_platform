@@ -720,6 +720,35 @@ verified receipts. Validate all twelve original connections and the Redis
 privacy witness. This proves soft supply control under the fixture timing,
 without establishing a hard cap on spend or a live supplier contract.
 
+### Provider Simulator
+
+The [standalone console](../provider-simulator/README.md) also works as
+a loopback test origin. The existing Chat Provider job runs its standard
+library tests and [simulator_proof.py](simulator_proof.py). From the
+repository root use the same Python environment, Linux prerequisites
+and candidate inputs as the quota proof above.
+
+```sh
+python -B -m unittest discover -s xa-llm/provider-simulator/tests
+python -B xa-llm/acceptance/simulator_proof.py --sdk-only
+python -B xa-llm/acceptance/simulator_proof.py \
+  --candidate "$CANDIDATE" --runtime-zip "$RUNTIME_ZIP" \
+  --candidate-host "$HOST_DIR" --gateway-fixture "$GATEWAY" \
+  --output build/simulator.json
+```
+
+The SDK probe checks discovery, JSON and SSE tool turns, and identical
+503 responses with different debits. The full run starts a separate
+[quota publisher](export_simulator_quota.py), isolated Redis, candidate
+Runtime and two independent Java Hosts. Only A offers Flash. Both offer
+Pro. Verify occupied IDs at 8, 4, 2, 0 and 8, a retained in-flight turn,
+session borrowing and reuse, stale publication and the weekly limit
+surviving a 5h advance. Correlate every native message ID with a simulator
+execution, debit, Worker, Usage, verified receipt and successful terminal.
+Check all twelve connections and Redis privacy. The Chat Provider artifact
+retains `simulator.json`. Keep the HTTPS quota fixture above as a separate
+control. This run makes no claims about real Magpie or paid accounts.
+
 ### Consumer repair
 
 [Provisioning](repair_task.py) starts one candidate Runtime, private Redis

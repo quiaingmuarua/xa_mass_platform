@@ -450,6 +450,13 @@ model, managed capacity, no cross-channel fallback and restart with
 the original identities. Permanent JVM, ingress and frontend tests cover
 the admin endpoint, fixed GET, mapping review and partial saves.
 
+The [Provider Simulator proof](../../xa-llm/acceptance/README.md#provider-simulator)
+runs loopback HTTP and clock tests, SDK tool turns and a separate simulator
+and snapshot exporter with the candidate Runtime and two Hosts. Match
+upstream debits to verified calls, real 8/4/2/0/8 occupancy, continued
+in-flight work, stale recovery, overlapping limits and affinity in
+`simulator.json`. This checks a synthetic account source only.
+
 The [quota proof](../../xa-llm/acceptance/README.md#quota-driven-supply)
 checks the packaged Runtime and two candidate Hosts through the SDK.
 It requires 8/4/2/0/8 actual capacity, twelve connected identities, stale

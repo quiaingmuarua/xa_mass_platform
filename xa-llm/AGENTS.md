@@ -92,4 +92,6 @@ Host 配置声明说明部署者提供哪些资源，Worker 与调度观察说�
 | 哪种客户端需要实测 | 标准协议用固定 SDK，编码任务按[客户端与证据](acceptance/README.md#client-evidence)选 CLI 或实际 Harness。Desktop 验证其特有行为。区分验收方使用 Pi 客户端和让 Claude Code 修改 Pi 源码。 |
 | 交付、效率和业务价值 | 发布用标准 ZIP 与独立 Host，保留 Preview 开发回归，分开核对 Server 和 Host 的制品来源。[性能工作负载](acceptance/capacity/README.md)看执行效率，保留失败、无效和冷启动结果。[业务评估](acceptance/README.md#quality-and-cost)按独立判题、用量和单位成功成本解释。 |
 
+[Provider Simulator](provider-simulator/README.md) 是独立的开发上游，负责模拟账号、扣减、虚拟窗口与执行记录。快照导出在验收端完成，保留真实观测时刻。用[双 Host 实验](acceptance/README.md#provider-simulator)分别核对上游执行、平台回执与消费者交付。模拟时间不得进入生产时钟、冷却或调度逻辑。
+
 Proof CI 只用受控或本地上游。公网 Hourly 仅用 `llmci` 自然调度，遵守[模型和时段预算](acceptance/README.md#operating-hourly)。真实调用、部署和资源干预须有对应授权。直接供给与 Magpie 分开验收，跨 Worker 工具交付与代码测试分别判定。外部调用提交前登记，未知结果占预算，换目录不能重置。仅在授权的隔离对照中暂停临时 Worker。发布脱敏证据。
