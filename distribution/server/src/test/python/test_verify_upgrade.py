@@ -87,12 +87,14 @@ class VerifyUpgradeTest(unittest.TestCase):
         llm = '<title>XA LLM</title><script type="module" src="/static/js/llm-b.js"></script>'
         configuration = "/llm/configuration?include=supply"
         replies = {"/me": {"userId": "private-user"}, "/llm/catalog": {"enabled": True, "models": []},
+                   "/llm/supply/hosts": {"enabled": False, "managers": []},
                    "/llm/v1/models": {"data": []}, "/llm/usage": {"enabled": True, "scope": "me"}}
         def get(url, *, headers=None, response_headers=None):
             if url.startswith("/api/v1"):
                 if not headers:
                     return 401, ""
-                if fault != "cache" and not (fault == "supply-cache" and url.endswith(configuration)):
+                if (fault != "cache" and not (fault == "supply-cache" and url.endswith(configuration))
+                        and not (fault == "management-cache" and url.endswith("/supply/hosts"))):
                     response_headers["cache-control"] = "no-store"
                 if url.endswith("usage") and fault == "usage":
                     return 404, ""
@@ -104,6 +106,7 @@ class VerifyUpgradeTest(unittest.TestCase):
             return 200, console if url == "/" or fault == "shared" else llm
 
         for fault in ("shared", "/llm/usage", "/llm/keys", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration",
+                      "/llm/providers?tab=hosts", "/llm/scheduling?tab=traces", "management-cache",
                       "asset", "usage", "cache", "supply-cache", "missing", "oversize", "too-small", "remote", None):
             with self.subTest(fault=fault):
                 config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
@@ -123,6 +126,13 @@ class VerifyUpgradeTest(unittest.TestCase):
                 self.assertEqual(report["passed"], fault is None)
                 self.assertNotIn("private-", json.dumps([report, failures]))
         self.assertTrue(report["builtInSupplyPresent"])
+        for invalid in ({"enabled": True, "managers": []}, {"enabled": False, "managers": ["private-host"]}, {}):
+            replies["/llm/supply/hosts"] = invalid
+            failures = []
+            rejected = mod.verify_llm("", "private-key", get, failures)
+            self.assertFalse(rejected["passed"])
+            self.assertNotIn("private-", json.dumps([rejected, failures]))
+        replies["/llm/supply/hosts"] = {"enabled": False, "managers": []}
         config["builtInSupply"] = None
         report = mod.verify_llm("", "private-key", get, [])
         self.assertTrue(report["passed"])

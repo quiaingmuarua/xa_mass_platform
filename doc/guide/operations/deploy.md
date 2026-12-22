@@ -58,6 +58,9 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 `upgrade_host.py preflight`，将当前安装、启动目标、文件指纹、未结束操作和恢复点与现场记录对齐。
 缺失的历史指纹用对应版本的制品证据核对。若有未结束操作，先联系原操作者。
 外置 Host 部署处于 `pending` 时接续原验收或回退；已通过且恢复点仍在时，先核对归档再清理。
+已有 4.28 外置 Basic 环境按 [4.29 升级约定](../../../distribution/server/RELEASE-4.29.md#upgrade-from-428)
+保留登录用户、两台 Host 身份、模型目录及在用供给。先核对旧恢复点的验收归档，再运行清理和升级。
+模型分组切换、远程管理和高并发覆盖配置独立启用。
 已有 4.27 外置 Basic 环境按 [4.28 升级约定](../../../distribution/server/RELEASE-4.28.md#upgrade-from-427)保留原有平台认证和供给。核对新版网关、工作台和真实调用。
 [个人消费模式](../../../xa-llm/deployment/README.md#personal-consumption)需要单独安排凭据、渠道资格和 TARGET 迁移。
 已清理的 4.26 环境按[4.27 升级约定](../../../distribution/server/RELEASE-4.27.md#upgrade-from-426)推进。

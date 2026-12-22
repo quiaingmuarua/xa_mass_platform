@@ -1425,6 +1425,12 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
+For the [4.28 to 4.29 Runtime upgrade](../../distribution/server/RELEASE-4.29.md#upgrade-from-428),
+retain platform login, both Basic Host identities and the installed Task
+declaration. Back up the protected definitions and managed supply directories
+with their keys. Keep [remote management](#remote-instance-management) and
+[personal consumption](#personal-consumption) separate from this cutover.
+
 For the [4.27 to 4.28 Runtime upgrade](../../distribution/server/RELEASE-4.28.md#upgrade-from-427),
 keep the current platform credentials, TARGET schema and external Basic
 Hosts. Re-render the ingress and verify discovery and Messages with the

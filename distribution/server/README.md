@@ -4,6 +4,9 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
+The [4.29 release contract](RELEASE-4.29.md) covers the retained 4.28
+deployment, model groups, quota controls, remote management and optional
+high-concurrency settings.
 The [4.28 release contract](RELEASE-4.28.md) separates the retained Basic Host
 upgrade from the optional personal key and qualified channel cutover.
 The [4.27 release contract](RELEASE-4.27.md) covers online Provider onboarding,
@@ -441,8 +444,9 @@ For pending acceptance resume verification or run
 and reconcile pins and Workers. Rollback restores switch files, not business data.
 
 The optional site smoke for retained Basic Hosts reads both entry scripts,
-workspace deep links including `/llm/keys`, identity, catalog, discovery,
-personal usage and the administrator supply view. It requires platform
+workspace deep links including `/llm/keys`, remote Hosts and tracing, identity,
+catalog, discovery, personal usage, the administrator supply view and a
+closed remote management entry. It requires platform
 authentication to remain active for inference. It records
 the effective Messages byte budgets and presence of built-in supply without
 copying the supply declaration. Independently check the two Host inventories,
