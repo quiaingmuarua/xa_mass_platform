@@ -19,7 +19,11 @@ const props = defineProps<{
   routes: MakerRoutes;
   confirmOnly: boolean;
 }>();
-const emit = defineEmits<{ saved: [group: ModelGroup]; close: [] }>();
+const joinSelf = ref(false);
+const emit = defineEmits<{
+  saved: [group: ModelGroup, joinSelf: boolean];
+  close: [];
+}>();
 const demo = inject(demoKey)!;
 const draft = ref({
   ...props.initial,
@@ -156,7 +160,7 @@ async function check() {
   try {
     const result = demo.groups.reviewGroup(draft.value);
     if (!prior && (!draft.value.recommended || !defaultGroup)) {
-      emit("saved", result.commit());
+      emit("saved", result.commit(), joinSelf.value);
     } else review.value = result;
   } catch (e) {
     error.value = e instanceof Error ? e.message : "请核对后重试。";
@@ -166,7 +170,7 @@ async function commit() {
   if (!review.value || busy.value) return;
   busy.value = true;
   try {
-    emit("saved", await review.value.commit());
+    emit("saved", await review.value.commit(), joinSelf.value);
   } catch (e) {
     review.value = undefined;
     error.value = policyError(e);
@@ -337,6 +341,10 @@ if (props.confirmOnly) check();
             </div>
           </section>
         </div>
+        <label v-if="!prior && draft.enabled" class="default"
+          ><input v-model="joinSelf" type="checkbox" />保存后继续将本人加入该分组</label
+        >
+        <small v-if="joinSelf">下一步单独确认成员分组，确认前保留原权限。</small>
         <label v-if="draft.enabled" class="default"
           ><input v-model="draft.recommended" type="checkbox" />设为默认推荐分组</label
         >

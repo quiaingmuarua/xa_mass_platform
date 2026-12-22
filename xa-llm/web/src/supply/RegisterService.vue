@@ -14,6 +14,7 @@ import { Plus, Close } from "@element-plus/icons-vue";
 import { demoKey } from "../preview/key";
 import { inspect } from "./onboarding";
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
+import ChannelCatalog from "../reference/ChannelCatalog.vue";
 import ChannelFields from "./ChannelFields.vue";
 import ServiceModels from "./ServiceModels.vue";
 import {
@@ -60,7 +61,7 @@ const emit = defineEmits<{
   back: [ServiceDraft, string?];
   changed: [Directory];
   saved: [Management, string, string];
-  created: [string];
+  created: [string, string[]];
   refresh: [];
 }>();
 const demo = inject(demoKey, null);
@@ -199,6 +200,11 @@ const pending = computed(() =>
 );
 const conflicts = computed(() => {
   const errors = [...pending.value.problems];
+  for (const p of pairs.value) {
+    const owner = makerOf(p.actual) ?? byId.get(p.actual)?.modelProvider;
+    if (owner && p.maker && p.maker !== owner)
+      errors.push(p.actual + " 的厂商归属冲突");
+  }
   if (pairs.value.some((p) => p.reference && !p.actual))
     errors.unshift("有型号需要核对，请选择独立的模型 ID 或明确排除。");
   for (const row of pairs.value) {
@@ -315,6 +321,7 @@ const needOwner = computed(() =>
     (row) =>
       row.actual &&
       !row.reference &&
+      !row.standard &&
       !makerOf(row.actual) &&
       !byId.get(row.actual)?.modelProvider
   )
@@ -372,7 +379,8 @@ async function saveChannel() {
   try {
     await registerDefinitions();
     dirty.value = false;
-    if (!abort.signal.aborted) emit("created", id.value);
+    if (!abort.signal.aborted)
+      emit("created", id.value, Object.keys(pending.value.mapping));
   } catch (e) {
     if (!abort.signal.aborted)
       failure.value =
@@ -580,8 +588,30 @@ async function prepare() {
         :directory="directory"
         @fill="fill"
       >
+        <ChannelCatalog
+          v-if="preset"
+          :key="preset.id"
+          v-model="pairs"
+          :preset="preset"
+          :directory="directory"
+          :catalog="catalog"
+          @changed="dirty = true"
+        />
+        <details v-if="preset" class="technical">
+          <summary>已选范围与其他本地型号 · 需核对订阅</summary>
+          <ServiceModels
+            :key="preset.id"
+            v-model="pairs"
+            :preset="preset"
+            :directory="directory"
+            :catalog="catalog"
+            @changed="dirty = true"
+            @manual="addRow"
+          />
+        </details>
         <ServiceModels
-          :key="preset?.id ?? 'manual'"
+          v-else
+          key="manual"
           v-model="pairs"
           :preset="preset"
           :directory="directory"

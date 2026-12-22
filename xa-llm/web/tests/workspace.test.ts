@@ -1964,6 +1964,21 @@ describe("Template ranges and account onboarding", () => {
       }
       await click(host, "下一步");
       await nextTick();
+      for (const prefix of ["copilot", "gemini"]) {
+        const field = host.querySelector<HTMLInputElement>(
+          'input[aria-label="' + prefix + '/gemini-3.1-flash-lite 实际模型 ID"]'
+        )!;
+        if (!field.value) {
+          field.value = "gemini-3.1-flash-lite";
+          field.dispatchEvent(new Event("input"));
+          await nextTick();
+        }
+      }
+      expect(
+        host.querySelector<HTMLButtonElement>(".mp-actions .solid-action")!.disabled
+      ).toBe(true);
+      checkField(host, 'input[aria-label="已核对网关与资源使用条件"]');
+      await nextTick();
     };
     await choose();
     expect(host.textContent).toContain("1 个实际模型");
@@ -2404,6 +2419,9 @@ describe("Template ranges and account onboarding", () => {
     }
     expect(host.querySelector("#supply-edit")?.textContent).toContain("可选 2 个");
     const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+    // First account inherits both models from channel creation, later accounts start empty.
+    expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
+    await click(form, "取消全选");
     await click(form, "全选");
     expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
     form.querySelectorAll<HTMLButtonElement>(".quick-count button")[2].click();
@@ -3195,6 +3213,84 @@ describe("Claude Desktop in API channels", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+it("takes an unassigned administrator back to the first Key without provisioning one on their behalf", async () => {
+  const demo = createDemo();
+  const directory = demo.data.value.directory;
+  const member = { id: "alice", name: "Alice", groupId: "", keys: 0 };
+  const policy = {
+    definitionRevision: directory.revision,
+    revision: 1,
+    recommended: "",
+    groups: demo.keyGroups,
+    members: [member]
+  };
+  const change = {
+    confirmation: "reviewed",
+    changes: [{ model: "deepseek-flash", from: "", to: "direct" }],
+    keys: 0,
+    bound: 1,
+    users: ["alice"],
+    recommended: "",
+    available: 1
+  };
+  const writes: string[] = [];
+  vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+    userId: "alice"
+  } as ReturnType<typeof llmIdentity.requireCurrent>);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    const path = String(url);
+    if (options?.body) {
+      writes.push(path.split("/").pop()!);
+      if (path.endsWith("/groups")) member.groupId = "default";
+      return Response.json(change);
+    }
+    if (path.endsWith("/definitions")) return Response.json(directory);
+    if (path.endsWith("/keys")) return Response.json([]);
+    if (path.endsWith("/consumption"))
+      return Response.json({
+        groupName: member.groupId,
+        enabled: !!member.groupId,
+        channels: member.groupId
+          ? {
+              direct: {
+                displayName: "Direct",
+                models: { "deepseek-flash": "DeepSeek" }
+              }
+            }
+          : {}
+      });
+    return Response.json(policy);
+  });
+  const { host } = await mount(
+    "/keys",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  const press = async (label: string) => {
+    const find = () =>
+      [...host.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === label && !b.disabled
+      );
+    await vi.waitFor(() => expect(find(), label).toBeDefined());
+    find()!.click();
+    await nextTick();
+  };
+  await press("选择分组并继续创建 Key");
+  await vi.waitFor(() =>
+    expect(host.querySelector('input[value="default"]')).not.toBeNull()
+  );
+  checkField(host, 'input[value="default"]');
+  await press("核对变更");
+  await vi.waitFor(() => expect(host.textContent).toContain("当前有效模型 1 个"));
+  expect(writes).toEqual(["review"]);
+  await press("确认保存");
+  await vi.waitFor(() => expect(host.querySelector("#key-assignment")).not.toBeNull());
+  expect(writes).toEqual(["review", "groups"]);
+});
+
 it("reviews and commits a live single membership against the same definition snapshot", async () => {
   const demo = createDemo();
   const directory = demo.data.value.directory;

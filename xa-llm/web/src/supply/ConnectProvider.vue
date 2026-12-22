@@ -20,6 +20,7 @@ import { prepareAccountChannel, sameMapping, type Directory } from "./definition
 import { states, SupplyFailure, type Management, type EditSupply } from "./managed";
 import type { Model } from "../shared/observations";
 import RegisterService, { type ServiceDraft } from "./RegisterService.vue";
+import Publication from "../reference/Publication.vue";
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
 const props = defineProps<{
   directory: Directory;
@@ -31,6 +32,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
+  magpie: [];
   refresh: [];
   changed: [Directory];
   updated: [Management];
@@ -208,11 +210,18 @@ function cancelCreation() {
   else if (previous?.definition) global(previous.definition);
   else pick();
 }
-async function created(id: string) {
+async function created(id: string, subset: string[]) {
   // Use the acknowledged directory snapshot, including any new makers.
   await nextTick();
   resume.value = undefined;
   global(id);
+  if (channel.value)
+    accounts.set(channel.value, {
+      id: crypto.randomUUID(),
+      count: 1,
+      usage: service.value?.usage ?? "",
+      models: subset.filter((m) => offered.value.includes(m))
+    });
 }
 if (props.start.channel) local(props.start.channel);
 else if (props.start.definition) global(props.start.definition);
@@ -244,6 +253,7 @@ function prepareGroup(create: boolean) {
     create,
     group: create ? undefined : group,
     user: llmIdentity.requireCurrent().userId,
+    returnKey: true,
     service: seed.value
   });
   emit("close");
@@ -353,6 +363,9 @@ function details(tab: "instances" | "channels") {
     @refresh="emit('refresh')"
   >
     <template v-if="!action" #selection>
+      <button v-if="!channel" class="llm-text" type="button" @click="emit('magpie')">
+        接入 Magpie · 发现可用渠道
+      </button>
       <label v-if="selected && !channel && installed.length > 1">
         此 Host 有多份配置
         <select
@@ -478,6 +491,11 @@ function details(tab: "instances" | "channels") {
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
           本人暂无这些模型的使用资格，请联系管理员。
         </p>
+        <Publication
+          v-if="!demo"
+          :ids="instance.models.filter((m) => !models.has(m))"
+          :coding="service?.coding || undefined"
+        />
         <details :open="instance.state !== 'enabled'">
           <summary>模型服务与上架条件</summary>
           <div v-for="m in instance.models" :key="m" class="connect-row">

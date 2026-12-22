@@ -154,6 +154,33 @@ const guideSelection = shallowRef<string[]>();
 const pending = shallowRef<Destination>();
 const seed = shallowRef<KeySeed>();
 const groupStart = shallowRef<GroupStart>();
+const resumeIssue = ref(false);
+function joinFor(goal?: ConnectionIntent, create = false) {
+  openGroups({ user: identity.userId, goal, returnKey: true, create });
+}
+async function groupsSaved(member?: string, start?: GroupStart) {
+  consumption.clear();
+  if (!member || member !== identity.userId) return;
+  await session.load(true, true);
+  if (
+    !start?.returnKey ||
+    !start.user ||
+    start.user !== member ||
+    !groupsEnabled.value ||
+    tab.value !== "consumer-grants" ||
+    view.value !== "providers"
+  )
+    return;
+  intent.value = start.goal;
+  seed.value = start.service;
+  resumeIssue.value = true;
+  const failure = await router.push(pagePaths.keys);
+  if (failure) {
+    resumeIssue.value = false;
+    intent.value = undefined;
+    seed.value = undefined;
+  }
+}
 function openGroups(start: GroupStart) {
   if (!groupsEnabled.value) return;
   groupStart.value = start;
@@ -190,6 +217,9 @@ function chooseDraft(copy: boolean) {
 provide(journeyKey, {
   play,
   filters,
+  get joinFor() {
+    return groupsEnabled.value ? joinFor : undefined;
+  },
   get openGroups() {
     return groupsEnabled.value ? openGroups : undefined;
   },
@@ -224,6 +254,7 @@ function resetDemo(empty = false) {
 
 function resetFilters() {
   groupStart.value = undefined;
+  resumeIssue.value = false;
   guideSelection.value = undefined;
   consumption.clear();
   intent.value = undefined;
@@ -307,6 +338,7 @@ watch(listPage, (next, prev) => {
 watch(view, (next) => {
   pending.value = undefined;
   if (next !== "keys") {
+    resumeIssue.value = false;
     guideSelection.value =
       next === "guide" && intent.value?.destination === "guide"
         ? intent.value.selectedModels
@@ -646,7 +678,11 @@ void session.load();
           :intent="intent"
           :base="base"
           mode="keys"
-          @consumed="seed = undefined"
+          :resume-issue="resumeIssue"
+          @consumed="
+            seed = undefined;
+            resumeIssue = false;
+          "
         />
         <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
           <GroupManagement
@@ -657,7 +693,7 @@ void session.load();
             :catalog="catalog"
             :start="groupStart"
             @consumed="groupStart = undefined"
-            @saved="consumption.clear()"
+            @saved="groupsSaved"
             @issue="issue"
           />
           <p v-else class="llm-panel llm-empty">当前账号未开放分组管理。</p>

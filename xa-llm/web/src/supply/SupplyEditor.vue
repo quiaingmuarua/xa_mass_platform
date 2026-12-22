@@ -174,11 +174,19 @@ const hint = computed(() => {
   if (awaitingTarget.value)
     return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
   if (!models.value.length) return "请先选择供给模型";
+  if (!demo && !key.value) return "请填写上游 API Key";
+
   if (!countValid.value)
     return maxCount.value > 0
       ? "可分配并发为 1 至 " + maxCount.value
       : "Host 并发预算已用完";
-  return models.value.length + " 个模型共享 " + count.value + " 并发";
+  return (
+    models.value.length +
+    " 个模型共享 " +
+    count.value +
+    " 并发" +
+    (confirmed.value ? "" : " · 请核对上游地址及资源使用条件")
+  );
 });
 const saving = ref(false),
   dirty = ref(props.adding?.setup?.dirty ?? false),
@@ -708,6 +716,14 @@ async function submit(stop = false) {
                 >
               </template>
             </InstanceFields>
+            <div v-if="definitionLink && adding" class="connect-row">
+              <small
+                v-if="adding.candidates.every((m) => !modelInfo.has(m))"
+                class="llm-warning"
+                >当前型号均未上架。仍可保存供给，消费前请先核对部署目录。</small
+              >
+              <router-link :to="definitionLink">核对并扩展渠道模型 →</router-link>
+            </div>
             <slot name="setup" />
             <button
               v-if="adding?.setup?.configure"
@@ -727,13 +743,16 @@ async function submit(stop = false) {
               >新账号默认停用。保存后可先验证，再单独启用。</small
             >
           </template>
-          <section
+          <details
             v-if="(quotaOnly || action === 'create') && preset && !needsSelection"
+            :open="quotaOnly"
             class="quota-settings"
           >
-            <strong>{{ presetLabel[preset] }}</strong>
+            <summary style="cursor: pointer">
+              {{ presetLabel[preset] }} · 额度设置
+            </summary>
             <small v-if="preset !== 'magpie' && !initial.officialEnabled"
-              >当前部署未允许官方额度查询。</small
+              >当前部署未允许官方额度查询，不影响账号保存。</small
             >
             <template v-else>
               <label
@@ -850,7 +869,7 @@ async function submit(stop = false) {
               </template>
               <small v-if="quotaOnly">仅保存额度设置，现有连接和在途请求保持。</small>
             </template>
-          </section>
+          </details>
           <template v-if="action === 'verify'">
             <label
               >验证模型<select v-model="model" required>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  defineAsyncComponent,
   nextTick,
   shallowRef,
   computed,
@@ -36,8 +37,11 @@ import {
 import { validId, validMapping, validModel } from "./summary";
 import { validEndpoint } from "./draft";
 import type { Model } from "../shared/observations";
-import type { Preset, SuggestedPair } from "./references";
+import ChannelCatalog from "../reference/ChannelCatalog.vue";
+import { inspect } from "./onboarding";
+import { presets, type Preset, type SuggestedPair } from "./references";
 import ServiceModels from "./ServiceModels.vue";
+import Publication from "../reference/Publication.vue";
 import ModelBatch from "./ModelBatch.vue";
 import ChannelFields from "./ChannelFields.vue";
 import RegisterService from "./RegisterService.vue";
@@ -60,6 +64,7 @@ const emit = defineEmits<{
   changed: [Directory];
   refresh: [];
   configure: [string];
+  magpie: [];
 }>();
 const demo = inject(demoKey, null);
 const journey = useJourney();
@@ -97,15 +102,25 @@ const id = ref(""),
   pairs = ref<string[][]>([]);
 const generatedId = ref("");
 const mappingEditor = ref<HTMLDetailsElement>();
+const extensions = ref(new Map<string, SuggestedPair>());
+const service = computed(() =>
+  presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
+);
 const scopeRows = computed<SuggestedPair[]>({
   get: () =>
     pairs.value.map(([actual, upstream]) => ({
       actual,
       upstream,
       maker: props.directory.actualModels[actual]?.modelProvider ?? "",
-      makerName: ""
+      makerName: "",
+      ...(extensions.value.has(actual)
+        ? { ...extensions.value.get(actual), actual, upstream }
+        : {})
     })),
   set: (rows) => {
+    extensions.value = new Map(
+      rows.filter((r) => r.displayName && r.maker).map((r) => [r.actual, r])
+    );
     pairs.value = rows.map((r) => [r.actual, r.upstream]);
   }
 });
@@ -121,8 +136,19 @@ function manualMapping() {
 const revision = ref(0),
   newMaker = ref("");
 const makerName = ref("");
-const batch = ref<{ maker: string; model?: string }>();
+const ModelLibrary = defineAsyncComponent(
+  () => import("../reference/ModelLibrary.vue")
+);
+const library = ref<"standard" | "local" | "pending">(
+  Object.keys(props.directory.actualModels).length ||
+    props.tab === "model-providers" ||
+    route.query.definition
+    ? "local"
+    : "standard"
+);
+const batch = ref<{ maker: string; model?: string; items?: [string, string][] }>();
 function finishBatch(owner: string) {
+  library.value = "local";
   batch.value = undefined;
   search.value = published.value = "";
   filter.value = owner;
@@ -231,11 +257,28 @@ const rows = computed(() =>
         ].some((x) => x.toLowerCase().includes(search.value.toLowerCase())))
   )
 );
+const extraRows = computed(() =>
+  scopeRows.value.filter((r) => extensions.value.has(r.actual))
+);
+const registrations = computed(() =>
+  inspect(
+    extraRows.value,
+    props.directory,
+    props.catalog,
+    !!service.value?.coding,
+    props.personal
+  )
+);
 const missing = computed(() => [
   ...new Set(
     pairs.value
       .map((p) => p[0])
-      .filter((k) => validModel(k) && !Object.hasOwn(props.directory.actualModels, k))
+      .filter(
+        (k) =>
+          validModel(k) &&
+          !Object.hasOwn(props.directory.actualModels, k) &&
+          !extensions.value.has(k)
+      )
   )
 ]);
 const problem = computed(() => {
@@ -260,6 +303,17 @@ const problem = computed(() => {
         new URL(endpoint.value).port)
     )
       return "请填写完整的公网 HTTPS 请求地址，使用 443 端口";
+    if (extraRows.value.length) {
+      if (registrations.value.problems.length) return registrations.value.problems[0];
+      if (
+        extraRows.value.some(
+          (r) =>
+            props.directory.actualModels[r.actual]?.modelProvider &&
+            props.directory.actualModels[r.actual].modelProvider !== r.maker
+        )
+      )
+        return "已登记的厂商归属已变化，请重新核对";
+    }
     if (draftPlan.value.issue) return draftPlan.value.issue;
     if (missing.value.length) return "请先登记映射中的实际模型";
     if (!pairs.value.length) return "请添加实际模型";
@@ -282,6 +336,7 @@ function open(key?: string) {
   focusModel.value = "";
   edits.value.clear();
   registerMaker.value.clear();
+  extensions.value.clear();
   activate.value.clear();
   confirmedSteps.value = [];
   checkRequired.value = false;
@@ -492,6 +547,31 @@ async function save(extra?: "actual-models", extraId?: string) {
       maker.value = newMaker.value;
       confirmedSteps.value.push("已登记厂商 " + makerName.value);
     }
+    if (channelEdit && extraRows.value.length) {
+      const todo = registrations.value,
+        write = definitionWriter(props.base, signal.signal, demo);
+      for (const [owner, displayName] of todo.makers) {
+        result = await write(
+          "model-providers",
+          owner,
+          { displayName },
+          result.revision,
+          true
+        );
+        confirmedSteps.value.push("登记厂商 " + displayName);
+      }
+      for (const m of todo.models.values()) {
+        result = await write(
+          "actual-models",
+          m.id,
+          { modelProvider: m.maker, displayName: m.displayName },
+          result.revision,
+          !m.update,
+          service.value?.coding
+        );
+        confirmedSteps.value.push("登记型号 " + m.id);
+      }
+    }
     if (!channelEdit || writeChannel.value) {
       result = await definitionWriter(props.base, signal.signal, demo)(
         tab,
@@ -555,6 +635,9 @@ async function save(extra?: "actual-models", extraId?: string) {
         }}</span>
       </div>
       <div v-if="channels" class="detail-actions">
+        <button type="button" class="llm-button" @click="emit('magpie')">
+          接入 Magpie
+        </button>
         <router-link class="llm-button" :to="desktopLink()">兼容入口设置</router-link>
         <button class="solid-action" @click="open()"><Plus />添加 API 渠道</button>
       </div>
@@ -567,7 +650,37 @@ async function save(extra?: "actual-models", extraId?: string) {
         </button>
       </div>
     </div>
-    <div class="def-tools">
+    <nav v-if="!channels" class="library-tabs" aria-label="模型库视图">
+      <button
+        type="button"
+        :aria-pressed="library === 'standard'"
+        @click="library = 'standard'"
+      >
+        标准模型
+      </button>
+      <button
+        type="button"
+        :aria-pressed="library === 'local'"
+        @click="library = 'local'"
+      >
+        已登记 · {{ Object.keys(directory.actualModels).length }}
+      </button>
+      <button
+        type="button"
+        :aria-pressed="library === 'pending'"
+        @click="library = 'pending'"
+      >
+        待处理
+      </button>
+    </nav>
+    <ModelLibrary
+      v-if="!channels && library !== 'local'"
+      :directory="directory"
+      :catalog="catalog"
+      :pending="library === 'pending'"
+      @batch="(owner, items) => (batch = { maker: owner, items })"
+    />
+    <div v-if="channels || library === 'local'" class="def-tools">
       <label
         ><Search /><input
           v-model.trim="search"
@@ -602,7 +715,7 @@ async function save(extra?: "actual-models", extraId?: string) {
       </select>
     </div>
     <ModelGroups
-      v-if="!channels"
+      v-if="!channels && library === 'local'"
       :directory="directory"
       :inventory="inventory"
       :by-maker="byMaker"
@@ -614,7 +727,7 @@ async function save(extra?: "actual-models", extraId?: string) {
       @enable="setEnabled"
       @add="batch = { maker: $event }"
     />
-    <div v-else class="llm-panel def-list">
+    <div v-else-if="channels" class="llm-panel def-list">
       <div class="def-row def-label">
         <span>API 渠道</span><span>服务目标</span><span>模型范围</span>
       </div>
@@ -636,7 +749,10 @@ async function save(extra?: "actual-models", extraId?: string) {
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
     </div>
-    <section v-if="!channels && unregistered.length" class="llm-panel def-extra">
+    <section
+      v-if="!channels && library !== 'standard' && unregistered.length"
+      class="llm-panel def-extra"
+    >
       <h3>目录中尚未登记的模型</h3>
       <button
         v-for="m in unregistered"
@@ -781,6 +897,14 @@ async function save(extra?: "actual-models", extraId?: string) {
             placeholder="模型厂商名称"
         /></label>
         <template v-if="channels">
+          <button
+            v-if="creating"
+            type="button"
+            class="llm-text"
+            @click="discardChannelDraft() && emit('magpie')"
+          >
+            接入 Magpie · 从网关发现模型 →
+          </button>
           <ChannelFields
             v-model:name="name"
             v-model:channel-id="id"
@@ -800,6 +924,30 @@ async function save(extra?: "actual-models", extraId?: string) {
               @manual="manualMapping"
             />
           </ChannelFields>
+          <template v-if="!creating && service">
+            <ChannelCatalog
+              v-model="scopeRows"
+              :directory="directory"
+              :catalog="catalog"
+              :preset="service"
+              editing
+            />
+            <p v-if="registrations.models.size" class="llm-warning">
+              保存时将按顺序登记 {{ registrations.makers.size }} 个厂商、{{
+                registrations.models.size
+              }}
+              个型号，再更新渠道。厂商归属将锁定，已保存项会保留。
+            </p>
+            <small
+              >更新后，已安装的账号仍使用原版本。请在 Host
+              渠道核对差异并显式采用。</small
+            >
+            <div v-for="m in registrations.models.values()" :key="m.id">
+              <small
+                >{{ m.maker }} · {{ m.id }} → {{ registrations.mapping[m.id] }}</small
+              >
+            </div>
+          </template>
           <details
             ref="mappingEditor"
             class="advanced-mappings"
@@ -1073,6 +1221,11 @@ async function save(extra?: "actual-models", extraId?: string) {
                 : "未上架"
             }}
             · 别名 {{ supply?.catalog?.aliases?.join("、") || "—" }}
+            <Publication
+              v-if="!supply?.catalog"
+              :ids="[selected]"
+              :maker="model.modelProvider ?? undefined"
+            />
           </div>
           <button
             v-if="previewModel && selected !== demo?.data.value.defaultModel"
@@ -1094,6 +1247,25 @@ async function save(extra?: "actual-models", extraId?: string) {
   </section>
 </template>
 <style scoped>
+.library-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.library-tabs button {
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  padding: 9px 14px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--rv-text-secondary);
+}
+.library-tabs [aria-pressed="true"] {
+  color: var(--rv-primary);
+  background: color-mix(in srgb, var(--rv-primary) 10%, transparent);
+  font-weight: 600;
+}
 .new-maker {
   display: grid;
   gap: 12px;

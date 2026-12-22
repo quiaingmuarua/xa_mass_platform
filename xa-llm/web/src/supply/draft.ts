@@ -54,6 +54,25 @@ export function address(value: string) {
   if (url.port === "0" || url.username || url.password || !url.hostname) return;
   return url;
 }
+// Keep the final target visible. Never normalize a path through ".." to a different destination.
+export function messagesAddress(input: string, complete = false) {
+  const value = input.trim();
+  const url = address(value);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.port ||
+    !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname) ||
+    /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(value)
+  )
+    return "";
+  if (complete) return validEndpoint(value) ? value : "";
+  const base = value.replace(/\/+$/, "");
+  if (base.endsWith("/v1/messages")) return base;
+  if (/\/(?:chat\/completions|responses|models|messages|completions)$/i.test(base))
+    return "";
+  return base + (base.endsWith("/v1") ? "/messages" : "/v1/messages");
+}
 export function validEndpoint(value: string) {
   const url = address(value);
   return (

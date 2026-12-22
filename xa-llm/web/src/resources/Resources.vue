@@ -121,6 +121,7 @@ function changed(value: Directory) {
 const connecting = shallowRef<{
   start: Start;
   magpie?: boolean;
+  onDemandHost?: Management;
   catalog: NonNullable<Observation["config"]>["models"];
 }>();
 function connect(seed: Start = {}, magpie = false) {
@@ -136,6 +137,43 @@ function connect(seed: Start = {}, magpie = false) {
       channel: seed.channel
     };
 }
+// The definitions page never fetches a Host until the administrator requests discovery.
+const openingGateway = ref(false);
+const gatewayNotice = ref("");
+async function openGateway() {
+  if (openingGateway.value || !snapshots || !props.data.config || !directory.value)
+    return;
+  const configuration = props.data.config;
+  const current = (request = new AbortController());
+  openingGateway.value = true;
+  gatewayNotice.value = "";
+  try {
+    const value = demo?.managed() ?? (await online(props.base, current.signal)());
+    if (
+      current.signal.aborted ||
+      configuration !== props.data.config ||
+      !isDefinitionTab(tab.value)
+    )
+      return;
+    if (!value || !("providers" in value) || !value.available) {
+      gatewayNotice.value =
+        "接入 Magpie 需要可用的受管内置 Host。可手工登记渠道并通过 Host 文件部署。";
+      return;
+    }
+    connecting.value = {
+      start: {},
+      magpie: true,
+      catalog: configuration.models,
+      onDemandHost: value
+    };
+  } catch {
+    if (!current.signal.aborted)
+      gatewayNotice.value = "未能读取受管 Host，请重新接入或使用文件部署。";
+  } finally {
+    openingGateway.value = false;
+  }
+}
+const gatewayHost = computed(() => connecting.value?.onDemandHost ?? managed.value);
 function finish() {
   connecting.value = undefined;
   manage.value = undefined;
@@ -496,8 +534,8 @@ const issues = computed(() => {
 </script>
 <template>
   <MagpieConnect
-    v-if="connecting?.magpie && directory && managed?.available"
-    :view="managed"
+    v-if="connecting?.magpie && directory && gatewayHost?.available"
+    :view="gatewayHost"
     :directory="directory"
     :base="base"
     :personal="personal"
@@ -514,6 +552,7 @@ const issues = computed(() => {
     :base="base"
     :personal="personal"
     :catalog="connecting.catalog"
+    @magpie="connect({}, true)"
     @issue="
       emit('changed');
       emit('issue', $event);
@@ -535,6 +574,9 @@ const issues = computed(() => {
   />
   <p v-if="definitionFailure" class="llm-warning">{{ definitionFailure }}</p>
   <template v-if="isDefinitionTab(tab)">
+    <p v-if="openingGateway || gatewayNotice" role="status">
+      {{ openingGateway ? "正在读取受管 Host…" : gatewayNotice }}
+    </p>
     <DefinitionPanel
       v-if="directory && !reference && !connecting"
       :key="tab === 'model-providers' ? 'actual-models' : tab"
@@ -549,6 +591,7 @@ const issues = computed(() => {
       :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
       @changed="changed"
       @refresh="emit('refresh')"
+      @magpie="openGateway"
       @configure="start(undefined, undefined, $event)"
     />
     <div

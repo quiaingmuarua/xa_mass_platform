@@ -6,10 +6,17 @@ import type { KeySeed } from "../consumption/keys";
 import { demoKey } from "../preview/key";
 import { routeChanges } from "./groups";
 import { policyError, type LivePolicy } from "./policy";
+import { journeyKey } from "../shared/journey";
+import type { ChatCatalog } from "../chat/source";
 import { llmIdentity } from "../identity";
 
 const demo = inject(demoKey)!;
-const props = defineProps<{ start?: GroupStart; live?: LivePolicy }>();
+const props = defineProps<{
+  start?: GroupStart;
+  live?: LivePolicy;
+  catalog?: ChatCatalog;
+}>();
+const journey = inject(journeyKey, null);
 const groupUsers = props.live?.members ?? demo.groupUsers;
 const byUser = new Map(props.live?.members.map((member) => [member.id, member]));
 const keyGroups = computed(() => props.live?.groups ?? demo.keyGroups);
@@ -29,7 +36,7 @@ const busy = ref(false);
 const reviewed = shallowRef<Awaited<ReturnType<LivePolicy["inspect"]>>>();
 
 const emit = defineEmits<{
-  saved: [id: string];
+  saved: [id: string, usable?: boolean];
   consumed: [];
   issue: [seed: KeySeed];
 }>();
@@ -46,6 +53,25 @@ const selected = computed(() => keyGroups.value.find((g) => g.id === draft.value
 const search = ref(""),
   review = ref(false),
   message = ref("");
+const self = computed(() => user.value.id === llmIdentity.current.value?.userId);
+const catalogSet = computed(() => new Set(props.catalog?.models ?? []));
+const effective = computed(
+  () =>
+    new Set(
+      Object.values(selected.value?.routes ?? {}).flatMap((r) =>
+        r.models.filter(
+          (id) =>
+            catalogSet.value.has(id) &&
+            Object.hasOwn(
+              directory.value.apiProviders[r.channel]?.modelMapping ?? {},
+              id
+            )
+        )
+      )
+    )
+);
+const describe = (id: string) =>
+  !props.live || catalogSet.value.has(id) ? "" : " · 当前目录未见，请核对上架与权限";
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
 let version = demo?.groups.version,
   data = demo?.data.value;
@@ -132,7 +158,7 @@ async function save() {
     busy.value = true;
     try {
       await reviewed.value.commit();
-      emit("saved", user.value.id);
+      emit("saved", user.value.id, reviewed.value.available > 0);
     } catch (e) {
       message.value = policyError(e);
     } finally {
@@ -145,7 +171,7 @@ async function save() {
   try {
     demo.groups.assign(user.value.id, draft.value, version!, data!);
     restore();
-    emit("saved", user.value.id);
+    emit("saved", user.value.id, !!count.value);
     message.value =
       user.value.name + " · " + (original.value?.name ?? "未分配") + "，已保存";
   } catch {
@@ -192,6 +218,21 @@ async function save() {
           placeholder="搜索分组、厂商或型号"
           aria-label="查找分组"
         />
+        <button
+          v-if="self && journey?.openGroups"
+          type="button"
+          class="llm-text"
+          @click="
+            journey.openGroups({
+              ...start,
+              create: true,
+              user: user.id,
+              group: undefined
+            })
+          "
+        >
+          ＋ 创建新的模型分组
+        </button>
         <p v-if="!groups.length">没有匹配的分组</p>
         <label v-for="g in groups" :key="g.id" :class="{ selected: draft === g.id }">
           <input
@@ -223,7 +264,13 @@ async function save() {
       <section class="llm-panel impact">
         <header>
           <h3>{{ user.name }} · {{ selected?.name ?? "未分配" }}</h3>
-          <small>{{ live ? "已选" : "当前可用" }} {{ count }} 个模型</small>
+          <small
+            >{{ live ? "已选" : "当前可用" }} {{ count }} 个模型<span
+              v-if="live && self && selected?.enabled"
+            >
+              · 本人目录与渠道匹配 {{ effective.size }} 个</span
+            ></small
+          >
         </header>
         <p v-if="!count" class="empty">当前没有可消费的型号。已有 Key 将保留。</p>
         <details v-for="(r, maker) in selected?.routes" :key="maker" open>
@@ -234,7 +281,11 @@ async function save() {
             <span v-for="id in r.models" :key="id"
               >{{ title(id)
               }}{{
-                !active || active[r.channel]?.models[id] ? "" : " · 暂不可用"
+                live
+                  ? describe(id)
+                  : !active || active[r.channel]?.models[id]
+                    ? ""
+                    : " · 暂不可用"
               }}</span
             >
           </div>
@@ -286,9 +337,28 @@ async function save() {
         </p>
         <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
         <div class="changes">
-          <p v-for="c in changes" :key="c.model">
-            {{ title(c.model) }} · {{ c.from || "未开放" }} → {{ c.to || "移除" }}
+          <p
+            v-for="c in changes.filter(
+              (c) => !live || !self || effective.has(c.model) || !c.to
+            )"
+            :key="c.model"
+          >
+            {{ title(c.model) }} · {{ channel(c.from) }} →
+            {{ c.to ? channel(c.to) : "移除" }}
           </p>
+          <p v-if="live && self && selected?.enabled && count > effective.size">
+            另有 {{ count - effective.size }} 个配置型号未匹配本人目录或当前渠道。
+          </p>
+          <details v-if="changes.length">
+            <summary>查看全部配置变化及技术 ID</summary>
+            <p v-for="c in changes" :key="c.model">
+              {{ title(c.model) }} · {{ c.model }} · {{ c.from || "—" }} →
+              {{ c.to || "—" }}{{ describe(c.model) }}
+            </p>
+          </details>
+          <small v-if="start?.returnKey && self && reviewed?.available"
+            >确认后返回个人 Key，签发需要另行提交。</small
+          >
         </div>
         <p v-if="changes.some((c) => c.from && c.to)">
           外部客户端可能再次发送历史消息，请提醒成员切换后新建会话。

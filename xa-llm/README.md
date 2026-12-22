@@ -519,6 +519,27 @@ Adoption adds `currentDefinitionRevision` and optional `modelsByProvider`.
 Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
 for the individual bodies. A conflict requires a fresh read and confirmation.
 
+### Standard model reference
+
+**模型库 → 标准模型** browses a bundled subset of [models.dev](https://models.dev/).
+Browse or select a maker's models before registering them. Confirm ownership
+for published IDs that lack a registered maker. A channel's full upstream
+name and the deployment's actual ID remain separate. Review missing links,
+variants, coding restrictions and ambiguous local IDs explicitly. The
+reference never authorizes consumption or changes installed routes.
+Administrators without a group can start membership review from the personal
+key form. Confirm the member's effective count before issuing a separate key.
+
+From the repository root, run `python xa-llm/web/tools/catalog.py update`
+only during maintenance, or pass `--input catalog.json --date YYYY-MM-DD`
+for a saved source. Review removed models and changed associations in the
+report and diff. Run `python xa-llm/web/tools/catalog.py check` offline
+(optionally supply the same input to reproduce the snapshot), then
+`python -B -m unittest discover -s xa-llm/web/tools`. Commit only the
+filtered snapshot with its source digest and [license](web/src/reference/LICENSE.models.dev).
+To roll back, rebuild with the last reviewed snapshot and matching generator.
+Ordinary builds, sign-in and inference never fetch the public catalog.
+
 ### Connect Magpie
 
 Open **Provider 管理 → 内置供给 → 接入 Magpie**. With both managed

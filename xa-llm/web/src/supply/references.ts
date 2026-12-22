@@ -4,6 +4,12 @@ import type { Pair } from "./onboarding";
 
 // Local suggestions only. No catalog enrollment, grants or execution routes.
 export const makers = {
+  Google: { name: "Google", aliases: ["Gemini"] },
+  OpenAI: { name: "OpenAI", aliases: ["GPT"] },
+  Qwen: { name: "Alibaba · Qwen", aliases: ["阿里", "通义千问"] },
+  MiniMax: { name: "MiniMax", aliases: [] },
+  xAI: { name: "xAI", aliases: ["Grok"] },
+  Mistral: { name: "Mistral AI", aliases: [] },
   DeepSeek: { name: "DeepSeek", aliases: ["深度求索"] },
   Anthropic: { name: "Anthropic", aliases: ["Claude"] },
   Zhipu: { name: "Zhipu", aliases: ["智谱", "智谱 AI", "GLM"] },
@@ -92,7 +98,7 @@ export function templatePairs(
 export function keywords(m: ReferenceModel) {
   return [m.id, m.name, m.upstream, m.maker, ...makers[m.maker].aliases];
 }
-export type SuggestedPair = Pair & { reference?: string };
+export type SuggestedPair = Pair & { reference?: string; standard?: string };
 export function resolveReference(
   m: ReferenceModel,
   models: Directory["actualModels"],
@@ -118,7 +124,7 @@ export function resolveReference(
     conflict = "请确认本地身份 · " + related.join(" / ");
   else if (local && local.codingOnly !== coding)
     conflict = "本地模型用途不同，请选择独立 ID";
-  else if (known.has(suggested) && !maker) conflict = "该模型尚无厂商，请确认本地身份";
+  // A published ID with no owner can be claimed in the reviewed registration.
   return {
     related,
     actual: suggested,

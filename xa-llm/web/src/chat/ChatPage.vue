@@ -30,6 +30,7 @@ const {
   run,
   load,
   busy: reading,
+  groupGap,
   grouped
 } = useKeys(props.base ?? "");
 
@@ -73,6 +74,12 @@ onMounted(() => {
 });
 const access = computed(() => {
   const c = current.value;
+  if (requiresKey.value) {
+    if (error.value) return error.value;
+    if (!ready.value || reading.value) return "正在核对个人 Key…";
+    if (groupGap.value)
+      return groupGap.value + (journey.joinFor ? "" : "请联系管理员核对分组。");
+  }
   if (!catalog.value || !options.value.includes(c.model))
     return "此模型已不支持试用，请选择其他模型。";
   if (c.keyRevoked) return "原 Key 已撤销，请选择其他 Key 或创建新 Key。";
@@ -365,6 +372,23 @@ const selectionLabels: Record<string, string> = {
           "
         >
           为 {{ current.model }} 创建 Key
+        </button>
+        <button
+          v-if="requiresKey && groupGap && ready && journey.joinFor"
+          class="llm-button primary-action"
+          @click="
+            journey.joinFor(
+              current.model
+                ? {
+                    model: current.model,
+                    destination: 'playground',
+                    keyId: current.keyId
+                  }
+                : undefined
+            )
+          "
+        >
+          选择分组并继续
         </button>
         <small v-if="current.turns.length">切换 Key 将新建会话</small
         ><router-link to="/llm/keys">管理 Key</router-link>

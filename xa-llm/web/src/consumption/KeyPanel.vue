@@ -25,6 +25,7 @@ const session = inject(chatSessionKey)!;
 const emit = defineEmits<{ consumed: [] }>();
 const props = defineProps<{
   seed?: KeySeed;
+  resumeIssue?: boolean;
   intent?: ConnectionIntent;
   base: string;
   mode: "keys" | "remote-approvals";
@@ -37,6 +38,7 @@ const {
   run,
   request,
   load,
+  groupGap,
   membership: liveGroup
 } = useKeys(props.base);
 const isKeys = props.mode === "keys";
@@ -249,6 +251,9 @@ function refresh() {
   });
 }
 onMounted(() => {
+  const seed = props.seed,
+    returning = props.resumeIssue;
+  if (seed || returning) emit("consumed");
   if (goal) {
     void run(async () => {
       await load();
@@ -268,12 +273,22 @@ onMounted(() => {
     });
     return;
   }
-  const seed = props.seed;
   if (!seed) {
+    if (returning) {
+      void run(async () => {
+        await load();
+        if (
+          !groupGap.value &&
+          keys.value.length < 32 &&
+          Object.keys(choices.value).length
+        )
+          edit();
+      });
+      return;
+    }
     refresh();
     return;
   }
-  emit("consumed");
   void run(async () => {
     await load();
     const proposed = requestedAssignments(seed, choices.value);
@@ -352,7 +367,7 @@ function approve(item?: typeof form.value) {
       </div>
       <button :disabled="busy" aria-label="刷新" @click="refresh"><Refresh /></button>
       <button
-        v-if="isKeys && !goal"
+        v-if="isKeys && !goal && !groupGap"
         class="primary"
         :disabled="
           busy || !!secret || !Object.keys(choices).length || keys.length >= 32
@@ -412,7 +427,25 @@ function approve(item?: typeof form.value) {
           </button>
         </footer>
       </section>
-      <p v-if="!busy && !error && !Object.keys(choices).length" class="notice">
+      <section v-if="!busy && !error && groupGap" class="llm-panel enroll">
+        <h3>{{ groupGap }}</h3>
+        <template v-if="journey.joinFor">
+          <p>选择已有分组或创建新组。核对本人可用的型号和渠道后，返回这里创建 Key。</p>
+          <div class="detail-actions">
+            <button class="solid-action" @click="journey.joinFor(goal)">
+              选择分组并继续创建 Key
+            </button>
+            <button class="llm-button" @click="journey.joinFor(goal, true)">
+              创建新的模型分组
+            </button>
+          </div>
+        </template>
+        <p v-else>请联系平台管理员分配可用的模型分组。获得资格后点击刷新。</p>
+      </section>
+      <p v-else-if="keys.length >= 32" role="status">
+        已达 32 把 Key 上限，请先核对现有 Key。
+      </p>
+      <p v-else-if="!busy && !error && !Object.keys(choices).length" class="notice">
         当前分组没有可用模型。请联系管理员核对分组、渠道和模型上架状态。
       </p>
       <article v-for="key in goal ? [] : keys" :key="key.keyId">
@@ -448,7 +481,9 @@ function approve(item?: typeof form.value) {
           </button>
         </footer>
       </article>
-      <p v-if="!keys.length && !busy">尚未创建个人 Key。可为不同客户端分别创建 Key。</p>
+      <p v-if="!keys.length && !busy && !groupGap">
+        尚未创建个人 Key。可为不同客户端分别创建 Key。
+      </p>
       <aside>
         渠道忙时不会切换到其他渠道。分组变更后，新请求立即跟随最新渠道。渠道改变时请新建客户端会话。每人最多
         32 把有效 Key。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的
@@ -595,6 +630,23 @@ function approve(item?: typeof form.value) {
   </section>
 </template>
 <style scoped>
+.enroll {
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+}
+.enroll p,
+.enroll h3 {
+  margin: 0;
+}
+.enroll p {
+  color: var(--rv-text-secondary);
+}
+.enroll .detail-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .consumer.key-actions {
   display: flex;
   gap: 10px;

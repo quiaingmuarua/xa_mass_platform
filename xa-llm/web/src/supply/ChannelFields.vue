@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { messagesAddress } from "./draft";
 import ProtocolField from "./ProtocolField.vue";
 import { presets, type Preset } from "./references";
 import { validId } from "./summary";
@@ -18,6 +19,18 @@ const address = defineModel<string>("address", { required: true });
 const auth = defineModel<string>("auth", { required: true });
 const id = defineModel<string>("channelId", { required: true });
 const mode = defineModel<string>("mode", { default: "fixed" });
+const full = ref(false);
+const typed = ref(address.value);
+const manual = computed(
+  () => props.creating && !props.preset && mode.value === "fixed"
+);
+const finalAddress = computed(() => messagesAddress(typed.value, full.value));
+function update() {
+  if (manual.value) address.value = finalAddress.value;
+}
+watch([address, manual], ([value]) => {
+  if (!manual.value || value !== finalAddress.value) typed.value = value;
+});
 const suggestions = computed(() =>
   presets.filter(
     (p) =>
@@ -88,7 +101,20 @@ const existing = computed(() =>
       </div>
       <div>
         <div class="address-heading">
-          <label for="channel-address">API 地址</label>
+          <label for="channel-address">{{
+            manual && !full ? "Base URL" : "API 地址"
+          }}</label>
+          <button
+            v-if="manual"
+            type="button"
+            class="llm-text"
+            @click="
+              full = !full;
+              update();
+            "
+          >
+            {{ full ? "改填 Base URL" : "填写完整请求地址" }}
+          </button>
           <label v-if="!onlineOnly && !preset && creating" class="choice">
             <input
               v-model="mode"
@@ -109,14 +135,32 @@ const existing = computed(() =>
         <template v-if="mode === 'fixed'">
           <input
             id="channel-address"
-            v-model.trim="address"
+            :value="manual ? typed : address"
             type="url"
             required
             :readonly="!creating || !!preset"
             autocomplete="off"
             placeholder="https://gateway.example.com/v1/messages"
+            @input="
+              typed = ($event.target as HTMLInputElement).value.trim();
+              update();
+            "
           />
-          <small v-if="!preset">包含完整接口路径。保存后地址与认证方式固定。</small>
+          <template v-if="manual">
+            <small v-if="finalAddress" class="target"
+              >实际请求地址 · {{ finalAddress }}</small
+            >
+            <small v-else-if="typed" class="llm-warning" role="alert"
+              >请填写公网 HTTPS 地址{{ full ? "，以 /v1/messages 结尾" : "" }}。仅支持
+              443 端口，不包含凭据、查询参数或其他协议的接口路径。</small
+            >
+            <small
+              >保存后目标和认证方式固定。{{
+                full ? "" : "将自动补齐 /v1/messages。"
+              }}</small
+            >
+          </template>
+          <small v-else-if="!preset">渠道已保存，地址与认证方式固定。</small>
           <small v-else>地址与认证方式固定 · 资料核对于 {{ preset.reviewedAt }}</small>
         </template>
         <small v-else>在 Host 部署文件中配置本地地址。此渠道仅支持文件部署。</small>
@@ -150,6 +194,12 @@ const existing = computed(() =>
   </section>
 </template>
 <style scoped>
+.target {
+  display: block;
+  color: var(--rv-primary);
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
 .channel-fields,
 .connection {
   display: grid;

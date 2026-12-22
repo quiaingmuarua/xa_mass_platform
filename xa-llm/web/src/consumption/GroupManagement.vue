@@ -13,7 +13,11 @@ const props = defineProps<{
   start?: GroupStart;
   members: boolean;
 }>();
-const emit = defineEmits<{ saved: []; consumed: []; issue: [seed: KeySeed] }>();
+const emit = defineEmits<{
+  saved: [member?: string, start?: GroupStart];
+  consumed: [];
+  issue: [seed: KeySeed];
+}>();
 const demo = inject(demoKey, null);
 const membershipStart = shallowRef(props.start);
 const live = shallowRef<LivePolicy>(),
@@ -35,10 +39,11 @@ async function reload() {
     busy.value = false;
   }
 }
-function saved(member?: string) {
+function saved(member?: string, usable = true) {
+  const origin = membershipStart.value;
   if (member)
     membershipStart.value = { user: member, service: membershipStart.value?.service };
-  emit("saved");
+  emit("saved", member, usable ? origin : undefined);
   if (!demo) {
     notice.value = "保存成功。后续请求使用最新分组。";
     void reload();
@@ -67,6 +72,7 @@ onBeforeUnmount(() => abort.abort());
       v-if="members"
       :live="live"
       :start="membershipStart"
+      :catalog="catalog"
       @consumed="emit('consumed')"
       @saved="saved"
       @issue="emit('issue', $event)"
@@ -75,8 +81,12 @@ onBeforeUnmount(() => abort.abort());
       v-else
       :live="live"
       :catalog="catalog"
-      :start="start"
-      @consumed="emit('consumed')"
+      :start="membershipStart"
+      @consumed="
+        if (membershipStart?.create)
+          membershipStart = { ...membershipStart, create: false };
+        emit('consumed');
+      "
       @saved="saved"
     />
   </template>

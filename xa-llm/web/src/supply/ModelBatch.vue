@@ -15,7 +15,7 @@ const props = defineProps<{
   catalog: Model[];
   aliases: string[];
   personal: boolean;
-  initial: { maker: string; model?: string };
+  initial: { maker: string; model?: string; items?: [string, string][] };
 }>();
 const emit = defineEmits<{ changed: [Directory]; close: []; done: [maker: string] }>();
 const demo = inject(demoKey, null);
@@ -33,6 +33,15 @@ const options = computed(() => {
       { name: m.displayName, terms: [id, m.displayName] }
     ])
   );
+  if (
+    props.initial.maker &&
+    !choices.has(props.initial.maker) &&
+    !Object.hasOwn(makers, props.initial.maker)
+  )
+    choices.set(props.initial.maker, {
+      name: props.initial.maker,
+      terms: [props.initial.maker]
+    });
   for (const [id, item] of Object.entries(makers)) {
     const option = choices.get(id) ?? { name: item.name, terms: [id, item.name] };
     option.terms.push(...item.aliases);
@@ -106,7 +115,7 @@ const suggestions = computed(() => {
   }
   return result;
 });
-const selected = ref(new Map<string, string>());
+const selected = ref(new Map<string, string>(props.initial.items));
 if (props.initial.model) selected.value.set(props.initial.model, "");
 const raw = ref("");
 const duplicates = ref(0);
@@ -168,13 +177,9 @@ function status(id: string) {
   if (aliases.value.has(id)) return { error: "已用作客户端别名" };
   const existing = directory.value.actualModels;
   if (Object.hasOwn(existing, id)) {
-    if (existing[id].modelProvider !== maker.value)
-      return {
-        error: existing[id].modelProvider
-          ? "已归属 " + existing[id].modelProvider
-          : "已登记，请单独补齐厂商"
-      };
-    return { skip: true };
+    const current = existing[id].modelProvider;
+    if (current && current !== maker.value) return { error: "已归属 " + current };
+    if (current) return { skip: true };
   }
   const owner = catalog.value.get(id)?.modelProvider;
   if (owner && owner !== maker.value) return { error: "目录厂商为 " + owner };
@@ -215,7 +220,11 @@ function rowStatus(id: string, skip: boolean) {
     return verified.value.has(id) ? "已核对存在" : "已登记 · 跳过";
   }
   if (current.value === id) return saving.value ? "登记中" : "待核对";
-  return started.value ? "未执行" : "待登记";
+  return started.value
+    ? "未执行"
+    : catalog.value.has(id)
+      ? "已上架 · 确认归属"
+      : "待登记";
 }
 function leave() {
   return (
@@ -262,10 +271,15 @@ async function save() {
         row.id,
         {
           modelProvider: maker.value,
-          ...(row.name.trim() ? { displayName: row.name.trim() } : {})
+          ...(directory.value.actualModels[row.id]?.displayName || row.name.trim()
+            ? {
+                displayName:
+                  directory.value.actualModels[row.id]?.displayName || row.name.trim()
+              }
+            : {})
         },
         directory.value.revision,
-        true,
+        !Object.hasOwn(directory.value.actualModels, row.id),
         suggestions.value.get(row.id)?.coding
       );
       if (signal.aborted) return;
@@ -401,7 +415,7 @@ async function recheck() {
         }}</span>
       </section>
       <template v-if="selection && !started">
-        <section v-if="candidates.length">
+        <section v-if="candidates.length && !initial.items">
           <div class="line">
             <strong>常用型号</strong>
             <button

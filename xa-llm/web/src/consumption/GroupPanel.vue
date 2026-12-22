@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { Plus, Search, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
+import { llmIdentity } from "../identity";
 import { useJourney } from "../shared/journey";
 import { demoKey } from "../preview/key";
 import {
@@ -121,17 +122,27 @@ function open(
     routes: selection
   };
 }
-function applied(next: ModelGroup) {
+function applied(next: ModelGroup, joinSelf: boolean) {
   draft.value = undefined;
   saved.value = next.id;
   expanded.value = next.revision === 1 ? next.id : "";
   query.value = status.value = "";
   emit("saved");
+  if (joinSelf && next.enabled)
+    journey.openGroups?.({
+      ...start,
+      user: llmIdentity.requireCurrent().userId,
+      group: next.id,
+      create: false,
+      returnKey: start?.returnKey ?? false
+    });
 }
 function grant(g: ModelGroup) {
   const service = start?.service;
   journey.openGroups?.({
     user: start?.user,
+    returnKey: start?.returnKey,
+    goal: start?.goal,
     group: g.id,
     service:
       service && Object.values(g.routes).some((r) => r.channel === service.channel)
@@ -218,7 +229,7 @@ onMounted(() => {
             <small>{{ p.maker }} → {{ p.id }}</small>
             <small>{{
               p.models
-                .map((m) => m + (listed.has(m) ? "" : "（已禁用）"))
+                .map((m) => m + (listed.has(m) ? "" : "（当前目录未见）"))
                 .join(" · ") || "没有对应型号"
             }}</small>
           </div>

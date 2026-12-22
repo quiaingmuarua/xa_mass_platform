@@ -26,6 +26,7 @@ export function listState() {
 export const journeyKey: InjectionKey<{
   play: (target: Destination) => void;
   createFor: (intent: ConnectionIntent) => void;
+  joinFor?: (goal?: ConnectionIntent, create?: boolean) => void;
   openGroups?: (start: GroupStart) => void;
   filters: ReturnType<typeof listState>;
 }> = Symbol("workspace journey");
