@@ -23,6 +23,13 @@ export const validMapping = (mapping: Record<string, string>) => {
 const id = z.string().refine(validId);
 const model = z.string().refine(validModel);
 const auth = z.enum(["bearer", "x-api-key", "none"]);
+export function authenticationLabel(value?: string | null) {
+  return value === "none"
+    ? "免认证"
+    : value === "bearer"
+      ? "Bearer"
+      : value || "未确认";
+}
 export const referenceFields = {
   definitionId: id.nullish(),
   definitionRevision: z.number().int().positive().nullish()

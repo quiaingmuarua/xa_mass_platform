@@ -779,8 +779,12 @@ must see exactly one successful terminal or an explicit failure. Both
 failed turns retain observed tokens and neither triggers a second call.
 The private phase introduces an HTTPS service and an anonymous loopback
 service alongside the public control. Check the exact credential at each
-origin. Tighten the policy, verify installed public capacity and blocked
-private intents, then restore it and compare Worker identities. All fixture
+origin. This proof declares a shared candidate target of seven at startup
+for the full topology of three public, two private TLS and two loopback
+Workers. Keep that declaration fixed across restarts. Tighten the policy,
+verify a public stream and require a blocked private request to remain
+unbound without another upstream call. Restore access and compare Worker
+identities before using the local account again. All fixture
 addresses exist only in a fresh route-free network namespace. This exercise
 does not prove a particular production gateway sent a given event sequence.
 

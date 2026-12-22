@@ -79,10 +79,11 @@ const providerNames = new Map(
 );
 export const titleOf = (provider: string) => providerNames.get(provider) ?? provider;
 export type Selection = { provider: string; pairs: Pair[]; maxParallel: number };
+export type SupplyTarget = { tab: "instances" | "channels"; id: string };
 type Entry = {
   definition: string;
   local: string;
-  existing?: string;
+  existing?: SupplyTarget;
   registered: boolean;
   linked: boolean;
   mapping: Record<string, string>;
@@ -193,14 +194,23 @@ export function review(
     const accounts = Object.entries(host.providers).filter(
       ([, p]) => p.apiProvider === local
     );
-    const existing = accounts[0]?.[0];
-    if (
-      existing &&
-      (accounts.length !== 1 ||
-        !pairs.every((p) => !p.actual || accounts[0][1].models.includes(p.actual)))
-    )
-      issues.add(label + " · 已有账号，请在实例详情中调整模型范围");
-    if (!existing) {
+    let existing: SupplyTarget | undefined;
+    if (accounts.length) {
+      // Compare saved subsets only on this exact Host route. Never pick a credential for the user.
+      const uncovered = new Set(pairs.map((p) => p.actual).filter(Boolean));
+      for (const [, account] of accounts) {
+        for (const model of account.models) uncovered.delete(model);
+        if (!uncovered.size) break;
+      }
+      if (uncovered.size)
+        issues.add(
+          label + " · 已有账号未覆盖所选型号，请在该渠道下调整模型范围或添加账号"
+        );
+      existing =
+        accounts.length === 1
+          ? { tab: "instances", id: accounts[0][0] }
+          : { tab: "channels", id: local };
+    } else {
       if (!Number.isInteger(maxParallel) || maxParallel < 1 || maxParallel > 15000)
         issues.add(label + " · 并发副本必须为 1–15,000 的整数");
       seats += maxParallel;
@@ -245,7 +255,7 @@ export async function saveMagpie(
     progress: (label: string) => void;
     changed: (d: Directory) => void;
     updated: (h: Management) => void;
-    complete: (provider: string, id: string, existing: boolean) => void;
+    complete: (provider: string, target: SupplyTarget, existing: boolean) => void;
   }
 ) {
   const { base, signal, demo, progress } = context;
@@ -368,6 +378,6 @@ export async function saveMagpie(
       throw new SupplyFailure("unknown");
     host = next;
     context.updated(host);
-    context.complete(choice.provider, id, false);
+    context.complete(choice.provider, { tab: "instances", id }, false);
   }
 }

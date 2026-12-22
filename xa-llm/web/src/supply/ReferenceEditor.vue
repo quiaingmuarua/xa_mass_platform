@@ -12,7 +12,7 @@ import {
   type Reference
 } from "./definitions";
 import { hostTargetIssue, states, SupplyFailure, type Management } from "./managed";
-import { validId, origin, type Declaration } from "./summary";
+import { authenticationLabel, validId, origin, type Declaration } from "./summary";
 import { messagesAddress, validEndpoint } from "./draft";
 const props = defineProps<{
   target: Reference;
@@ -186,9 +186,8 @@ async function confirm() {
       /></label>
       <template v-if="c">
         <p>
-          {{ c.endpoint || "Host 自选地址" }} · {{ c.authentication }} · v{{
-            c.definitionRevision
-          }}
+          {{ c.endpoint || "Host 自选地址" }} ·
+          {{ authenticationLabel(c.authentication) }} · v{{ c.definitionRevision }}
         </p>
         <label v-if="!previous && c.addressMode === 'host'"
           >{{ live ? "当前 Host 服务地址" : "模拟本机地址"

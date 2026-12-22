@@ -89,6 +89,35 @@ describe("Magpie import", () => {
     ).rejects.toThrow();
     expect(JSON.stringify(demo.data.value)).not.toContain("private-credential");
   });
+  it("matches a channel across multiple saved account subsets without choosing a credential or replacing an account", async () => {
+    const { demo, selection, request } = setup();
+    const [first] = selection;
+    first.pairs.push({
+      ...first.pairs[0],
+      upstream: "copilot/next",
+      actual: "magpie-next",
+      displayName: "Next"
+    });
+    await request().save();
+    const { ctx, plan } = request();
+    const local = plan.entries[0].local;
+    const existing = Object.values(ctx.host.providers).find(
+      (p) => p.apiProvider === local
+    )!;
+    existing.models = ["magpie-future"];
+    ctx.host.providers.second = { ...existing, models: ["magpie-next"] };
+    const matched = () =>
+      review(selection, endpoint, ctx.directory, ctx.host, [], true);
+    const both = matched();
+    expect(both.issues).toEqual([]);
+    expect(both.entries[0].existing).toEqual({ tab: "channels", id: local });
+    expect(both.seats).toBe(0);
+    const writes = vi.spyOn(demo, "modify");
+    await saveMagpie(both, endpoint, "test-key", ctx);
+    expect(writes).not.toHaveBeenCalled();
+    ctx.host.providers.second.models = ["magpie-future"];
+    expect(matched().issues.join(" ")).toContain("未覆盖所选型号");
+  });
   it("keeps only HTTPS root addresses", () => {
     expect(gatewayOrigin("https://MAGPIE.example.com:443/")).toBe(
       "https://magpie.example.com"

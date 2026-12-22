@@ -244,7 +244,12 @@ const problem = computed(() => {
       return "已登记的厂商归属已变化，请重新核对";
   }
   if (draftPlan.value.issue) return draftPlan.value.issue;
-  if (missing.value.length) return "请先登记映射中的实际模型";
+  if (missing.value.length) {
+    const first = missing.value[0];
+    return aliases.value.has(first)
+      ? "「" + first + "」已用作入口别名，请换用实际模型 ID"
+      : "请先点击「登记实际模型」确认 " + first + "，再保存渠道";
+  }
   if (!pairs.value.length) return "请添加实际模型";
   const seen = new Set<string>();
   for (const [modelId, up] of pairs.value) {
@@ -617,10 +622,7 @@ async function save(extraId?: string) {
           {{ confirmedSteps.join(" · ") }}
         </p>
         <p
-          v-if="
-            error ||
-            (problem && id && name && pairs.some(([key]) => key) && !missing.length)
-          "
+          v-if="error || (!creating && problem)"
           :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
           :role="error || draftPlan.issue ? 'alert' : 'status'"
         >
@@ -629,7 +631,7 @@ async function save(extraId?: string) {
         <div class="detail-actions form-actions">
           <span v-if="creating" class="draft-total" role="status"
             >已选 {{ pairs.filter(([model]) => model).length }} 个模型
-            <template v-if="problem && (!name || !endpoint || !pairs.some(([m]) => m))">
+            <template v-if="problem && !error">
               ·
               {{
                 !name
@@ -638,7 +640,7 @@ async function save(extraId?: string) {
                     ? "请填写有效地址"
                     : !pairs.some(([m]) => m)
                       ? "请选择型号"
-                      : ""
+                      : problem
               }}</template
             ></span
           >

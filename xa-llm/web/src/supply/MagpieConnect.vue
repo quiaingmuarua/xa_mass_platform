@@ -21,6 +21,7 @@ import {
   saveMagpie,
   titleOf,
   type Catalog,
+  type SupplyTarget,
   type Selection
 } from "./magpie";
 import type { Pair } from "./onboarding";
@@ -83,7 +84,9 @@ const query = ref(""),
   groupPage = ref(0);
 const selected = ref<Selection[]>([]);
 const saved = ref<string[]>([]);
-const outcomes = ref<{ provider: string; id: string; existing: boolean }[]>([]);
+const outcomes = ref<{ provider: string; target: SupplyTarget; existing: boolean }[]>(
+  []
+);
 const life = new AbortController();
 function exit() {
   life.abort();
@@ -319,6 +322,14 @@ function grouped(rows: Pair[]) {
   }
   return [...map].sort(([a], [b]) => Number(b === "待核对") - Number(a === "待核对"));
 }
+// Keep rows in place during manual edits, including the first valid character of a maker ID.
+function familyTitle(rows: Pair[]) {
+  if (rows.some(reason)) return "待核对";
+  const names = new Set(
+    rows.map((p) => directory.modelProviders[p.maker]?.displayName || p.maker)
+  );
+  return names.size === 1 ? [...names][0] : names.size + " 个厂商";
+}
 function remove(provider: string, p: Pair) {
   toggle(provider, p.upstream, p.displayName ?? p.actual);
   if (!count.value) stage.value = 1;
@@ -356,10 +367,10 @@ async function save() {
       changed: (d) => emit("changed", d),
       updated: (h) => emit("updated", h),
       progress: (s) => saved.value.push(s),
-      complete: (provider, id, existing) => {
+      complete: (provider, target, existing) => {
         if (demo && simulation.value === "lost" && !existing)
           throw new SupplyFailure("unknown");
-        outcomes.value.push({ provider, id, existing });
+        outcomes.value.push({ provider, target, existing });
       }
     });
   } catch (error) {
@@ -605,10 +616,17 @@ async function save() {
             }}</small>
             <router-link
               v-if="entry.existing && !issue"
-              :to="resourceLink('instances', host.hostKey, entry.existing)"
-              :aria-label="'查看已有账号 · ' + titleOf(entry.choice.provider)"
+              :to="resourceLink(entry.existing.tab, host.hostKey, entry.existing.id)"
+              :aria-label="
+                (entry.existing.tab === 'channels' ? '查看渠道账号' : '查看已有账号') +
+                ' · ' +
+                titleOf(entry.choice.provider)
+              "
               @click="close"
-              >查看已有账号 <ArrowRight
+              >{{
+                entry.existing.tab === "channels" ? "查看渠道账号" : "查看已有账号"
+              }}
+              <ArrowRight
             /></router-link>
             <label v-if="!entry.existing"
               >并发副本
@@ -625,7 +643,7 @@ async function save() {
             :key="family"
             class="family"
           >
-            <b>{{ family }} · {{ items.length }}</b>
+            <b>{{ familyTitle(items) }} · {{ items.length }}</b>
             <div v-for="p in items" :key="p.upstream" class="mapped">
               <div class="line">
                 <input
@@ -644,7 +662,9 @@ async function save() {
                   >{{
                     reason(p) || (directory.actualModels[p.actual] ? "复用" : "新型号")
                   }}
-                  · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
+                  <template v-if="p.actual">
+                    · {{ known.has(p.actual) ? "已上架" : "未上架" }}</template
+                  ></small
                 >
                 <button
                   type="button"
@@ -655,12 +675,12 @@ async function save() {
                   移除
                 </button>
               </div>
-              <details :open="!!reason(p)">
+              <details :open="family === '待核对' || !!reason(p)">
                 <summary>{{ p.actual || "选择实际型号" }} → {{ p.upstream }}</summary>
                 <div class="identity">
                   <span
                     >{{ p.upstream
-                    }}<small
+                    }}<small v-if="p.actual"
                       >{{
                         Object.hasOwn(directory.actualModels, p.actual)
                           ? "已登记"
@@ -696,7 +716,7 @@ async function save() {
           </section>
         </section>
         <p v-if="alreadyConnected" class="note">
-          所选型号已有供给账号，本次无需保存。要使用另一把 Gateway
+          所选型号均已配置账号，本次无需保存。要使用另一把 Gateway
           Key，请在对应渠道下选择「添加账号」。
         </p>
         <p v-else-if="!unresolved.length" class="note">
@@ -725,16 +745,17 @@ async function save() {
       </template>
       <template v-else>
         <h3>{{ busy ? "正在保存…" : problem ? "接入已停止" : "接入完成" }}</h3>
-        <div v-for="r in outcomes" :key="r.id" class="result">
+        <div v-for="r in outcomes" :key="r.provider" class="result">
           <b>{{ titleOf(r.provider) }}</b
           ><span>{{
             r.existing ? "已有账号 · 已跳过" : "已创建 · 停用 · 额度保护未开启"
           }}</span>
           <router-link
             v-if="!busy"
-            :to="resourceLink('instances', host.hostKey, r.id)"
+            :to="resourceLink(r.target.tab, host.hostKey, r.target.id)"
             @click="close"
-            >查看实例 <ArrowRight
+            >{{ r.target.tab === "channels" ? "查看渠道账号" : "查看实例" }}
+            <ArrowRight
           /></router-link>
         </div>
         <div v-if="!busy && !problem" class="links">

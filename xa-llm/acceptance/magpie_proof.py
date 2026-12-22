@@ -170,7 +170,8 @@ def exercise(args, root, runtime):
         "member-creation-enabled": True,
         "default-model": MODEL,
         "models": [dict(id=MODEL), dict(id="second")],
-        "candidate-count": 3,
+        # Declare once for this scope, including the two private and two loopback seats added later.
+        "candidate-count": 7,
     }
     settings = Namespace(
         gateway_fixture=args.gateway_fixture,
@@ -322,6 +323,13 @@ def exercise(args, root, runtime):
             check(response.parse().content[0].text == "ok", "Missing JSON result")
             verify(p, response.headers["x-xa-message-id"], MODEL)
 
+        def unbound(p):
+            try:
+                plain(p)
+                raise RuntimeError("Request unexpectedly succeeded")
+            except anthropic.APIStatusError as failure:
+                verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=users[p])["recent"], failure)
+
         with stream("copilot", choice="initial"):
             pass
         with stream("copilot", choice="reused", hold=True), stream("copilot", "second", hold=True), stream(
@@ -343,19 +351,18 @@ def exercise(args, root, runtime):
             return all(states.get(worker) in ("cold", "paused", "recovery", "missing") for worker in disabled)
 
         run.wait_for(withdrawn, 12, "disabled scheduling")
-        try:
-            plain("copilot")
-            raise RuntimeError("Request unexpectedly succeeded")
-        except anthropic.APIStatusError as failure:
-            verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=users["copilot"])["recent"], failure)
+        unbound("copilot")
         check(len(calls) == 5, "Unexpected retry or fallback")
         plain("gemini")
         edit("/instances/copilot/enable")
 
         # Restored identities can still be under the previous recovery hold.
+        def ready(workers):
+            states = http(scheduling, list(workers))["statesByWorkerId"]
+            return all(states.get(w) == "hot-score-overdue" for w in workers)
+
         def due():
-            states = http(scheduling, list(before))["statesByWorkerId"]
-            return roster() == before and all(states.get(w) == "hot-score-overdue" for w in before)
+            return roster() == before and ready(before)
 
         run.wait_for(due, 90, "re-enabled scheduling")
         check(not quota_gets, "Off mode requested a quota")
@@ -504,10 +511,17 @@ def exercise(args, root, runtime):
             check(instance["enabled"] and instance["installedWorkers"] == 0 and
                   instance["restriction"] == "private_disabled", "Failed to preserve blocked intent")
         check(current["providers"]["copilot"]["installedWorkers"] == 2, "Unrelated public route lost")
+        public = [worker for worker, channel in before.items() if channel in CHANNELS]
+        run.wait_for(lambda: ready(public), 90, "public scheduling under network restriction")
+        with stream("copilot"):
+            pass
+        # The private group must not borrow a public seat serving the same model.
+        unbound("internal")
+        check(len(calls) == 15 and len(local_calls) == 3, "Network restriction changed upstream routing")
         policy("private")
         run.wait_for(due, 90, "restored mixed identities")
         plain("local")
-        check(len(calls) == 15 and len(directories) == 2 and len(local_calls) == 4 and not invalid,
+        check(len(calls) == 16 and len(directories) == 2 and len(local_calls) == 4 and not invalid,
               "Unexpected additional calls or lost identity")
     check(
         proof["redis"]["complete"]

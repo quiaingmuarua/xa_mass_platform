@@ -22,7 +22,7 @@ import { supplyRequest, SupplyFailure } from "./managed";
 import { desktopNames as indexNames } from "./desktop";
 import type { Inventory } from "../resources/inventory";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
-import { validId, validModel } from "./summary";
+import { authenticationLabel, validId, validModel } from "./summary";
 import type { Model } from "../shared/observations";
 import type { Start } from "./onboarding";
 import ChannelEditor from "./ChannelEditor.vue";
@@ -304,7 +304,7 @@ async function save() {
         </h2>
         <span>{{
           channels
-            ? "选择服务或填写网关地址。每个账号单独配置密钥和并发。"
+            ? "配置渠道的认证方式和模型范围。服务地址可以由执行 Host 在首次接入时指定。"
             : emptyLibrary
               ? "选择厂商和型号，或粘贴已有清单。也可以直接接入 API 渠道，保存时补齐模型。"
               : demo
@@ -359,9 +359,9 @@ async function save() {
       </select>
       <select v-if="channels" v-model="published" aria-label="认证">
         <option value="">全部认证</option>
-        <option>bearer</option>
+        <option value="bearer">Bearer</option>
         <option>x-api-key</option>
-        <option>none</option>
+        <option value="none">免认证</option>
       </select>
       <select v-else v-model="published" aria-label="服务状态">
         <option value="">全部状态</option>
@@ -397,7 +397,7 @@ async function save() {
         </div>
         <span
           >{{ v.addressMode === "host" ? "由 Host 指定" : v.endpoint?.split("/")[2]
-          }}<small>{{ v.authentication }}</small></span
+          }}<small>{{ authenticationLabel(v.authentication) }}</small></span
         >
         <span>{{ Object.keys(v.modelMapping).length }} 个模型</span>
         <ArrowRight
@@ -593,7 +593,7 @@ async function save() {
           <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
           <span
             >{{ current.endpoint || "由 Host 选择并确认本地目标" }} ·
-            {{ current.authentication }}</span
+            {{ authenticationLabel(current.authentication) }}</span
           >
           <div class="mapping-title">
             <h3>模型名称对照</h3>

@@ -239,7 +239,9 @@ async function checkSaved() {
         p.models.join("、") +
         " · 并发 " +
         p.maxParallel +
-        "。密钥无法回读，请核对账号详情。"
+        (needsKey.value
+          ? "。密钥无法回读，请核对账号详情。"
+          : "。请核对免认证账号详情。")
       : "当前 Host 未查到这份账号。请核对已保存的渠道，确认后再继续。";
   } catch {
     recovery.value = "未能读取当前 Host，请稍后重新核对。";
@@ -353,7 +355,7 @@ const reasons: Record<string, string> = {
   not_found: "地址或模型不可用",
   rate_limit: "供应商限流",
   upstream: "上游服务异常",
-  network: "网络或 TLS 失败",
+  network: "无法完成上游连接，请核对 Host 网络、目标地址和端口",
   address: "地址受限或无法解析",
   timeout: "请求超时，结果未确认",
   invalid_response: "响应格式或大小不符合要求",
@@ -487,6 +489,29 @@ async function submit(stop = false) {
     emit("saved", result, id, edit.action === "channel" ? "channels" : "instances");
   } catch (e) {
     if (controller.signal.aborted) return;
+    // An explicit destination rejection precedes the Host write. A lost reply
+    // or a revision conflict still requires readback before any further action.
+    if (
+      preparing &&
+      props.adding?.setup?.target.addressMode === "host" &&
+      e instanceof SupplyFailure &&
+      [
+        "endpoint_invalid",
+        "dns_unresolved",
+        "dns_proxy",
+        "address_mixed",
+        "address_restricted",
+        "private_http_disabled"
+      ].includes(e.code)
+    ) {
+      confirmed.value = false;
+      error.value =
+        e.message +
+        " 账号未提交。" +
+        (needsKey.value ? "上游 API Key 已清空。" : "") +
+        "可直接更正服务地址，重新核对后保存。";
+      return;
+    }
     busy.value =
       e instanceof SupplyFailure &&
       e.code === "busy" &&

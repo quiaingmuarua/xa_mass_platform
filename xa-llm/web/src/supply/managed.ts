@@ -234,13 +234,13 @@ const errors: Record<string, string> = {
     "当前 Host 的内网连接需要 HTTPS。可信内网使用 HTTP 需由部署者开启 private-http。",
   dns_unresolved: "当前 Host 无法解析域名。请检查 Host 的 DNS、容器网络和服务名。",
   dns_proxy:
-    "域名解析到了 198.18.0.0/15 保留地址。请检查代理 Fake-IP 设置，为 Host 配置真实地址解析。",
+    "目标使用了 198.18.0.0/15 保留地址。请核对服务地址和代理 Fake-IP 设置，为 Host 配置真实地址解析。",
   address_private:
     "固定公网地址解析到了本机或内网。请核对 DNS，内部服务请选择由 Host 指定地址。",
   address_mixed: "域名同时返回了不同网络范围的地址。请检查全部 IPv4 和 IPv6 解析记录。",
   address_restricted:
     "目标超出当前渠道的网络范围，或属于禁止访问的特殊地址。请核对访问方式与解析记录。",
-  tls: "TLS 验证失败。请核对服务证书、主机名和当前 Host 的信任配置。",
+  tls: "TLS 连接失败。请确认目标端口提供 HTTPS，并核对证书、主机名和当前 Host 的信任配置。",
   request_too_large: "本次修改超过 128 KiB，请缩小变更范围。",
   busy: "当前实例正在执行、排空或验证。原配置未变，可稍后再试。",
   revision_conflict: "配置已由其他操作更新，请关闭后刷新并重新确认。",

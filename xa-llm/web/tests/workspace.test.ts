@@ -8,6 +8,7 @@ import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
 import { previewUsage, sampleCalls } from "@/llm/usage/preview";
+import { SupplyFailure } from "@/llm/supply/managed";
 import { previewObservations } from "@/llm/preview";
 import { remoteDirectory, filterHosts } from "@/llm/resources/hostDirectory";
 import { demoKey } from "@/llm/preview/key";
@@ -2445,6 +2446,9 @@ describe("Channel model selection and account onboarding", () => {
     field.dispatchEvent(new Event("input"));
     await nextTick();
     const endpoint = field.value + "/v1/messages";
+    const references = vi.spyOn(demo, "useDefinition").mockImplementationOnce(() => {
+      throw new SupplyFailure("dns_proxy");
+    });
     const writes = vi.spyOn(demo, "modify");
     for (let i = 0; i < 2; i++) {
       const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
@@ -2454,6 +2458,28 @@ describe("Channel model selection and account onboarding", () => {
       checkField(form, ".available-models input");
       checkField(form, ".choice input[required]");
       await nextTick();
+      if (!i) {
+        const count = form.querySelector<HTMLInputElement>(
+          'input[aria-label="并发容量"]'
+        )!;
+        count.value = "3";
+        count.dispatchEvent(new Event("input"));
+        await nextTick();
+        checkField(form, ".choice input[required]");
+        await nextTick();
+        form.dispatchEvent(new Event("submit", { cancelable: true }));
+        await vi.waitFor(() => expect(host.textContent).toContain("账号未提交"));
+        expect(host.textContent).toContain("Fake-IP");
+        expect(host.textContent).not.toContain("核对账号 ID");
+        expect(writes).not.toHaveBeenCalled();
+        expect(references).toHaveBeenCalledTimes(1);
+        expect(form.querySelector(".choice input[required]:checked")).toBeNull();
+        expect(form.querySelector(".available-models input:checked")).not.toBeNull();
+        expect(count.value).toBe("3");
+        expect(field.matches(":disabled")).toBe(false);
+        checkField(form, ".choice input[required]");
+        await nextTick();
+      }
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
       if (!i) {
@@ -2465,6 +2491,7 @@ describe("Channel model selection and account onboarding", () => {
       }
     }
     const current = demo.managed();
+    expect(references).toHaveBeenCalledTimes(2);
     expect(Object.values(current.apiProviders)).toEqual([
       expect.objectContaining({ endpoint, authentication: "none", addressMode: "host" })
     ]);
@@ -3286,6 +3313,12 @@ describe("Claude Desktop in API channels", () => {
     await vi.waitFor(() => expect(host.querySelector(".channel-edit")).not.toBeNull());
     await set(host, "input[aria-label='实际模型']", "gemini-future");
     await set(host, "input[aria-label='上游请求模型']", "copilot/gemini-future");
+    await set(host, 'input[aria-label="渠道名称"]', "Local");
+    await set(host, 'select[aria-label="访问方式"]', "host");
+    await set(host, 'select[aria-label="认证方式"]', "none");
+    expect(host.querySelector(".draft-total")?.textContent).toContain(
+      "「登记实际模型」"
+    );
     button(host, "配置客户端请求名").click();
     await nextTick();
     const name = host.querySelector<HTMLInputElement>(

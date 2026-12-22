@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { capacity, origin } from "../supply/summary";
+import { authenticationLabel, capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
 import {
@@ -504,7 +504,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             >{{ accountChannel }}</router-link
           ><span v-else>{{
             instance
-              ? "内联 · 同名映射 · " + instance.authentication
+              ? "内联 · 同名映射 · " + authenticationLabel(instance.authentication)
               : p.routeConflict
                 ? "声明冲突"
                 : "内联配置或渠道未知"
@@ -588,7 +588,9 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           </dd>
           <template v-if="group.declaration"
             ><dt>认证方式</dt>
-            <dd>{{ group.declaration.authentication }}</dd></template
+            <dd>
+              {{ authenticationLabel(group.declaration.authentication) }}
+            </dd></template
           >
         </template>
         <dt>执行来源</dt>
