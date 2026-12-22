@@ -1020,6 +1020,11 @@ sealed Redis counters. The [independent Release Consumer](#released-host)
 uses a fresh deployment to check no-session JSON, early stream text, signed
 tool history, error handling, cancellation and reuse. Its receipt must still
 contain nine origin requests and ten Usage rows including one local rejection.
+In the isolated single-consumer run, compare the administrator's global
+Usage with the caller's own history. Independently selected Workers still
+identify the executing instance to the administrator. The consumer must
+receive matching outcomes without internal Task, instance, channel or
+usage-type fields, and without Provider identity headers.
 
 ## Desktop gateway
 
