@@ -59,11 +59,19 @@ const reasons: Record<string, string> = {
   interrupted: "传输中断，已收到的内容可能不完整",
   delivery: "消费者写出",
   protocol: "响应协议",
+  metadata: "未取得有效的上游响应元数据",
+  sse_parse: "流式事件数据无法解析",
+  sse_type: "流式事件名称与数据类型不一致",
+  sse_order: "流式事件次序异常",
+  sse_limit: "流式事件超过单条大小限制",
+  sse_incomplete: "响应缺少完整消息或有效的停止原因",
+  sse_missing_stop: "响应结束前未收到原生结束事件",
+  sse_after_stop: "原生结束事件后又收到异常数据",
+  upstream_event: "上游返回流式错误事件",
   result: "终态未确认",
   submission: "提交未确认",
   receipt: "执行回执",
   upstream_http: "上游 HTTP 请求未成功，请核对上游响应状态",
-  upstream_event: "上游错误事件",
   cancelled: "已取消，客户端停止接收",
   buffer_limit: "写出缓冲上限"
 };
@@ -187,7 +195,7 @@ const reasons: Record<string, string> = {
                 <router-link
                   v-if="identity"
                   :to="resourceLink('instances', identity[0], identity[1])"
-                  >{{ call.provider }}</router-link
+                  >定位执行账号 · {{ call.provider }}</router-link
                 ><template v-else>{{ call.provider }}</template>
               </dd>
               <template v-if="identity"
@@ -266,12 +274,20 @@ const reasons: Record<string, string> = {
         <section>
           <h3>回执与响应交付</h3>
           <dl>
+            <template v-if="call.streaming && call.upstreamStatus === 200">
+              <dt>原生结束事件</dt>
+              <dd>{{ call.nativeStop ? "已收到 message_stop" : "未确认" }}</dd>
+            </template>
             <dt>Runtime 回执</dt>
-            <dd>{{ call.receiptVerified ? "已核验" : "—" }}</dd>
+            <dd>{{ call.receiptVerified ? "已核验" : "未确认" }}</dd>
             <dt>服务端终态</dt>
             <dd>
               {{
-                call.writeFailed ? "写出失败" : call.terminalWritten ? "已写出" : "—"
+                call.writeFailed
+                  ? "写出失败"
+                  : call.terminalWritten
+                    ? "已写出"
+                    : "未确认"
               }}
             </dd>
             <dt>停止原因</dt>

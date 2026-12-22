@@ -11,9 +11,9 @@ import {
   type Directory,
   type Reference
 } from "./definitions";
-import { states, SupplyFailure, type Management } from "./managed";
+import { hostTargetIssue, states, SupplyFailure, type Management } from "./managed";
 import { validId, origin, type Declaration } from "./summary";
-import { validEndpoint } from "./draft";
+import { messagesAddress, validEndpoint } from "./draft";
 const props = defineProps<{
   target: Reference;
   directory: Directory;
@@ -91,8 +91,13 @@ const issues = computed(() => {
   if (!validId(name.value)) return ["请填写 Host 内渠道名"];
   if (!previous && Object.hasOwn(props.source.apiProviders, name.value))
     return ["本机名称已使用"];
-  if (live.value && c.value.addressMode !== "fixed")
-    return ["受管 Host 仅支持固定公网地址。请使用文件部署。"];
+  if (live.value && !previous && c.value.addressMode === "host") {
+    const issue = hostTargetIssue(
+      live.value,
+      messagesAddress(endpoint.value, false, true)
+    );
+    if (issue) return [issue];
+  }
   if (
     !previous &&
     !live.value &&
@@ -132,7 +137,9 @@ async function confirm() {
       local,
       definition.value,
       def,
-      endpoint.value,
+      def.addressMode === "host"
+        ? messagesAddress(endpoint.value, false, true)
+        : endpoint.value,
       previous,
       updates.value
     );
@@ -183,11 +190,14 @@ async function confirm() {
             c.definitionRevision
           }}
         </p>
-        <label v-if="!live && !previous && c.addressMode === 'host'"
-          >模拟本机地址<input
+        <label v-if="!previous && c.addressMode === 'host'"
+          >{{ live ? "当前 Host 服务地址" : "模拟本机地址"
+          }}<input
             v-model.trim="endpoint"
             placeholder="http://127.0.0.1:18090/v1/messages"
-        /></label>
+            @input="confirmed = false"
+          /><code v-if="live">{{ messagesAddress(endpoint, false, true) }}</code></label
+        >
         <small v-if="live && previous"
           >当前目标 {{ live.apiProviders[name].endpoint }}</small
         >

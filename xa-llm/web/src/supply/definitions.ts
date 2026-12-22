@@ -112,7 +112,8 @@ export function compare(
   const live = managed?.hostKey === s.hostKey ? managed : undefined;
   if (
     live &&
-    (c.addressMode !== "fixed" || live.apiProviders[local]?.endpoint !== c.endpoint)
+    ((live.apiProviders[local]?.addressMode ?? "fixed") !== c.addressMode ||
+      (c.addressMode === "fixed" && live.apiProviders[local]?.endpoint !== c.endpoint))
   )
     issues.push("受管地址不同或需要由 Host 自行配置");
   if (previous.authentication !== c.authentication) issues.push("认证方式不一致");
@@ -260,10 +261,11 @@ export async function prepareAccountChannel(
   local: string,
   definition: string,
   def: Definition,
-  previous?: Management["apiProviders"][string]
+  previous?: Management["apiProviders"][string],
+  hostEndpoint?: string
 ) {
-  if (def.addressMode !== "fixed" || !def.endpoint)
-    throw new SupplyFailure("revision_conflict");
+  const endpoint = def.addressMode === "host" ? hostEndpoint : def.endpoint;
+  if (!endpoint) throw new SupplyFailure("revision_conflict");
   const result = await applyReference(
     base,
     signal,
@@ -273,7 +275,7 @@ export async function prepareAccountChannel(
     local,
     definition,
     def,
-    def.endpoint,
+    endpoint,
     previous
   );
   if (signal.aborted) throw new SupplyFailure("expired");
@@ -283,7 +285,8 @@ export async function prepareAccountChannel(
     result.hostKey !== host.hostKey ||
     actual?.definitionId !== definition ||
     actual.definitionRevision !== def.definitionRevision ||
-    actual.endpoint !== def.endpoint ||
+    (actual.addressMode ?? "fixed") !== def.addressMode ||
+    actual.endpoint !== endpoint ||
     actual.authentication !== def.authentication ||
     !sameMapping(actual.modelMapping, def.modelMapping)
   )
@@ -313,7 +316,7 @@ export async function applyReference(
     definitionId: definition,
     definitionRevision: def.definitionRevision,
     ...(!previous
-      ? { id: local }
+      ? { id: local, ...(def.addressMode === "host" ? { endpoint } : {}) }
       : adopt
         ? {
             currentDefinitionRevision: previous.definitionRevision,

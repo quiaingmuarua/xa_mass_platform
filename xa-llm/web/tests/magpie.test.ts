@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
 import { gatewayOrigin, review, saveMagpie, type Selection } from "@/llm/supply/magpie";
 import { SupplyFailure } from "@/llm/supply/managed";
+import { hostTargetIssue, quotaPreset } from "@/llm/supply/managed";
+import { messagesAddress } from "@/llm/supply/draft";
 
 const endpoint = "https://magpie.example.com/v1/messages";
 function setup() {
@@ -39,6 +41,54 @@ function setup() {
   return { demo, selection, request };
 }
 describe("Magpie import", () => {
+  it("keeps private origins on the Host and distinguishes ports when reconnecting", async () => {
+    const { selection, demo, request } = setup();
+    const endpoint = "http://magpie:20128/v1/messages";
+    expect(gatewayOrigin("http://magpie:20128/", true)).toBe("http://magpie:20128");
+    expect(gatewayOrigin("http://magpie:20128/other", true)).toBe("");
+    expect(gatewayOrigin("http://127.1:3000", true)).toBe("");
+    expect(messagesAddress("https://model-gateway:8443/api/v1", false, true)).toBe(
+      "https://model-gateway:8443/api/v1/messages"
+    );
+    const { ctx } = request();
+    const secure = { ...ctx.host, upstreamAccess: "private" as const };
+    expect(hostTargetIssue(secure, endpoint)).toContain("private-http");
+    expect(hostTargetIssue(secure, "http://[::1]:8000")).toBe("");
+    expect(
+      hostTargetIssue({ ...secure, upstreamAccess: undefined }, endpoint)
+    ).toContain("仅允许公网");
+    const plan = review(selection, endpoint, ctx.directory, ctx.host, [], true, "host");
+    await saveMagpie(plan, endpoint, "private-credential", ctx);
+    const deployed = demo.data.value.directory;
+    expect(JSON.stringify(deployed)).not.toContain("magpie:20128");
+    const latest = demo.managed();
+    expect(
+      review(selection, endpoint, deployed, latest, [], true, "host").entries.every(
+        (e) => e.existing
+      )
+    ).toBe(true);
+    expect(
+      review(
+        selection,
+        endpoint.replace("20128", "20129"),
+        deployed,
+        latest,
+        [],
+        true,
+        "host"
+      ).entries.some((e) => e.existing)
+    ).toBe(false);
+    expect(
+      quotaPreset(
+        { ...latest, quotaPresets: { [endpoint]: "magpie" } },
+        { endpoint, authentication: "bearer", addressMode: "host" }
+      )
+    ).toBeUndefined();
+    await expect(
+      saveMagpie(plan, endpoint.replace("20128", "20129"), "private-credential", ctx)
+    ).rejects.toThrow();
+    expect(JSON.stringify(demo.data.value)).not.toContain("private-credential");
+  });
   it("keeps only HTTPS root addresses", () => {
     expect(gatewayOrigin("https://MAGPIE.example.com:443/")).toBe(
       "https://magpie.example.com"

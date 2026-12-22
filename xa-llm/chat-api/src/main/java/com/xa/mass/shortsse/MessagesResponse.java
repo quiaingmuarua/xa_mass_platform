@@ -13,6 +13,7 @@ final class MessagesResponse {
     private static final int LIMIT = 1024 * 1024;
     private final HttpServletResponse response;
     private final ObjectMapper mapper;
+    private final tools.jackson.databind.ObjectReader json;
     private final StringBuilder buffer = new StringBuilder();
     MessageObservation observation;
     private int status;
@@ -24,6 +25,7 @@ final class MessagesResponse {
     MessagesResponse(HttpServletResponse response, ObjectMapper mapper) {
         this.response = response;
         this.mapper = mapper;
+        json = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Accel-Buffering", "no");
     }
@@ -35,7 +37,7 @@ final class MessagesResponse {
             var verified = execution.consume((seq, data) -> {
                 if (seq == 1) {
                     worker(execution);
-                    var meta = mapper.readTree(data);
+                    var meta = json.readTree(data);
                     if (selection.enabled()) {
                         if (!meta.path("hostKey").isString() || !meta.path("providerId").isString())
                             throw new InvalidResponse();
@@ -78,17 +80,20 @@ final class MessagesResponse {
                 if (observation != null && status == 0) observation.fail(CallObserver.Outcome.execution_error, "metadata");
                 error(status == 0 ? 502 : status);
             } else if (streaming) {
-                if (buffer.length() != 0 || !stopped) throw new InvalidResponse();
+                // A comment may end at EOF. Data, including a final event without
+                // its dispatching blank line, must never be promoted to a stop.
+                if (!buffer.isEmpty() && !commentsOnly(buffer.toString())) throw invalid("sse_incomplete");
+                if (!stopped) throw invalid("sse_missing_stop");
                 if (failed) error(502);
                 else {
+                    if (!nativeStart || !reason) throw invalid("sse_incomplete");
                     send(lastEvent);
-                    if (observation != null) observation.terminalWritten = nativeStart && reason;
-                    if (nativeStart && reason) selection.delivered(provider);
+                    if (observation != null) observation.terminalWritten = true;
+                    selection.delivered(provider);
                 }
             } else {
                 String json = buffer.toString();
-                JsonNode message = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .readTree(json);
+                JsonNode message = this.json.readTree(json);
                 if (!"message".equals(message.path("type").asString("")) || !message.path("content").isArray())
                     throw new InvalidResponse();
                 response.setContentType("application/json");
@@ -107,7 +112,9 @@ final class MessagesResponse {
             if (observation != null) observation.fail(CallObserver.Outcome.interrupted, "interrupted");
             Thread.currentThread().interrupt();
         } catch (InvalidResponse | tools.jackson.core.JacksonException malformed) {
-            if (observation != null) observation.fail(CallObserver.Outcome.execution_error, "protocol");
+            String code = status == 0 ? "metadata" : !streaming ? "protocol"
+                    : malformed instanceof InvalidResponse invalid ? invalid.getMessage() : "sse_parse";
+            if (observation != null) observation.fail(CallObserver.Outcome.execution_error, code);
             error(502);
         }
     }
@@ -131,7 +138,7 @@ final class MessagesResponse {
             if (afterCr && c == '\n') { afterCr = false; continue; }
             afterCr = c == '\r';
             if (afterCr) c = '\n';
-            if (buffer.length() >= LIMIT) throw new InvalidResponse();
+            if (buffer.length() >= LIMIT) throw invalid("sse_limit");
             if (c == '\n' && (buffer.isEmpty() || buffer.charAt(buffer.length() - 1) == '\n')) {
                 if (!buffer.isEmpty()) event(buffer.toString());
                 buffer.setLength(0);
@@ -139,37 +146,44 @@ final class MessagesResponse {
         }
     }
 
+    private static boolean commentsOnly(String raw) {
+        return raw.startsWith(":") && raw.lines().allMatch(line -> line.startsWith(":"));
+    }
+
     private void event(String raw) throws IOException {
-        if (stopped) throw new InvalidResponse();
+        if (commentsOnly(raw)) return;
+        if (stopped) throw invalid("sse_after_stop");
         String name = null;
         var data = new StringBuilder();
         for (String line : raw.split("\n")) {
-            if (line.startsWith("event:")) name = line.substring(6).strip();
-            if (line.startsWith("data:")) data.append(line.substring(5)).append('\n');
+            if (line.startsWith("event:")) name = line.substring(line.startsWith("event: ") ? 7 : 6);
+            if (line.startsWith("data:")) data.append(line, line.startsWith("data: ") ? 6 : 5, line.length()).append('\n');
         }
-        if (data.isEmpty()) return; // SSE comment
-        var payload = mapper.readTree(data.toString());
+        if (data.isEmpty()) return;
+        var payload = json.readTree(data.toString());
         String type = payload.path("type").asString("");
-        if (type.isBlank() || name != null && !type.equals(name)) throw new InvalidResponse();
+        if (!payload.path("type").isString() || type.isBlank()) throw invalid("sse_parse");
+        if (name != null && !type.equals(name)) throw invalid("sse_type");
         if ("error".equals(type)) {
             if (observation != null) observation.fail(CallObserver.Outcome.upstream_error, "upstream_event");
             stopped = failed = true;
             return;
         }
         if ("message_start".equals(type)) {
-            if (started) throw new InvalidResponse();
+            if (started) throw invalid("sse_order");
             started = true;
             var message = payload.path("message");
             if (observation != null) observation.message(message, false);
             nativeStart = "message".equals(message.path("type").asString("")) && message.path("content").isArray();
-        } else if (!started && !"ping".equals(type)) throw new InvalidResponse();
+        } else if (!started && !"ping".equals(type)) throw invalid("sse_order");
         if ("message_delta".equals(type)) {
             if (observation != null) observation.message(payload, true);
             delta = true;
             reason |= hasStopReason(payload.path("delta"));
         }
         if ("message_stop".equals(type)) {
-            if (!delta) throw new InvalidResponse();
+            if (observation != null) observation.nativeStop = true;
+            if (!delta) throw invalid("sse_order");
             stopped = true;
             lastEvent = raw + "\n";
             return;
@@ -227,5 +241,9 @@ final class MessagesResponse {
         }
     }
 
-    private static final class InvalidResponse extends RuntimeException {}
+    private static InvalidResponse invalid(String code) { return new InvalidResponse(code); }
+    private static final class InvalidResponse extends RuntimeException {
+        InvalidResponse() { this("protocol"); }
+        InvalidResponse(String reason) { super(reason); }
+    }
 }

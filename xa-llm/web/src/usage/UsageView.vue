@@ -441,7 +441,7 @@ onBeforeUnmount(() => active?.abort());
               ><input
                 v-model="search"
                 type="search"
-                placeholder="精确搜索 Message ID"
+                placeholder="输入 Message ID，按回车搜索"
                 aria-label="Message ID"
                 maxlength="128"
                 pattern="[a-zA-Z0-9_.:\-]{1,128}"

@@ -2395,6 +2395,67 @@ describe("Channel model selection and account onboarding", () => {
     expect(demo.managed().apiProviders).toEqual({});
     expect(demo.managed().providers).toEqual({});
   });
+  it("adopts a Host address once and reuses it for two accounts without credentials", async () => {
+    const demo = createDemo({ prepared: false });
+    demo.reset(true);
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    await click(host, "添加账号");
+    const option = '#account-api-channel button[value="local-qwen"]';
+    await vi.waitFor(() => expect(host.querySelector(option)).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(option)!.click();
+    await nextTick();
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="服务地址"]')!;
+    field.value = "http://qwen:11434";
+    field.dispatchEvent(new Event("input"));
+    await nextTick();
+    const endpoint = field.value + "/v1/messages";
+    const writes = vi.spyOn(demo, "modify");
+    for (let i = 0; i < 2; i++) {
+      const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+      expect(form.querySelector("#upstream-key, .credential-options")).toBeNull();
+      expect(form.textContent).toContain(endpoint);
+      expect(form.textContent).toContain("免认证");
+      checkField(form, ".available-models input");
+      checkField(form, ".choice input[required]");
+      await nextTick();
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
+      if (!i) {
+        await click(host, "继续添加账号");
+        await vi.waitFor(() =>
+          expect(host.querySelector("#supply-edit")).not.toBeNull()
+        );
+        expect(host.querySelector('input[aria-label="服务地址"]')).toBeNull();
+      }
+    }
+    const current = demo.managed();
+    expect(Object.values(current.apiProviders)).toEqual([
+      expect.objectContaining({ endpoint, authentication: "none", addressMode: "host" })
+    ]);
+    expect(Object.keys(current.providers)).toHaveLength(2);
+    expect(
+      Object.values(current.providers).every(
+        (p) => !p.credentialConfigured && !p.enabled
+      )
+    ).toBe(true);
+    expect(
+      writes.mock.calls.every(
+        ([, body]) =>
+          !Object.hasOwn(body, "apiKey") && !Object.hasOwn(body, "demoCredential")
+      )
+    ).toBe(true);
+    expect(
+      demo.data.value.directory.apiProviders["local-qwen"].endpoint
+    ).toBeUndefined();
+  });
   it("saves only explicit channel selections and adds an independent subset to each account", async () => {
     const demo = createDemo({ prepared: false });
     demo.reset(true);
@@ -2418,6 +2479,7 @@ describe("Channel model selection and account onboarding", () => {
       "direct",
       "gateway",
       "aggregator",
+      "local-qwen",
       "research"
     ]);
     expect(host.textContent).not.toContain("OpenCode Go");
@@ -2437,7 +2499,9 @@ describe("Channel model selection and account onboarding", () => {
     const editor = host.querySelector(".channel-edit")!;
     expect(editor.querySelector("#channel-address")).not.toBeNull();
     expect(host.querySelector(".xa-picker")).toBeNull();
-    expect(host.querySelector("input[aria-label='由 Host 提供']")).toBeNull();
+    expect(host.querySelector("select[aria-label='访问方式']")?.textContent).toContain(
+      "由 Host 指定地址"
+    );
     const actual = host.querySelector<HTMLInputElement>(
       ".channel-edit input[aria-label='实际模型']"
     )!;
@@ -3265,7 +3329,7 @@ describe("Claude Desktop in API channels", () => {
     );
     await set(host, "input[aria-label='全局渠道 ID']", "magpie");
     await set(host, "input[aria-label='渠道名称']", "Magpie");
-    checkField(host, "input[aria-label='由 Host 提供']");
+    await set(host, "select[aria-label='访问方式']", "host");
     await nextTick();
     expect(host.querySelector("#channel-address")).toBeNull();
     await set(host, "select[aria-label='按厂商筛选候选模型']", "Google");

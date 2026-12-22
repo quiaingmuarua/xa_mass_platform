@@ -55,18 +55,25 @@ export function address(value: string) {
   return url;
 }
 // Keep the final target visible. Never normalize a path through ".." to a different destination.
-export function messagesAddress(input: string, complete = false) {
+export function messagesAddress(input: string, complete = false, local = false) {
   const value = input.trim();
   const url = address(value);
   if (
     !url ||
-    url.protocol !== "https:" ||
-    url.port ||
-    !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname) ||
+    (!local &&
+      (url.protocol !== "https:" ||
+        url.port ||
+        !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname))) ||
     /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(value)
   )
     return "";
-  if (complete) return validEndpoint(value) ? value : "";
+  if (local) {
+    // URL silently normalizes e.g. 127.1 to 127.0.0.1. Never show a different
+    // target from the one typed or submit the normalized form on its behalf.
+    const host = value.split("/")[2].replace(/:\d+$/, "").toLowerCase();
+    if (!host.startsWith("[") && host !== url.hostname) return "";
+    if (complete) return value.endsWith("/v1/messages") ? value : "";
+  } else if (complete) return validEndpoint(value) ? value : "";
   const base = value.replace(/\/+$/, "");
   if (base.endsWith("/v1/messages")) return base;
   if (/\/(?:chat\/completions|responses|models|messages|completions)$/i.test(base))

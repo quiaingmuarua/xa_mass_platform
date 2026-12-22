@@ -36,12 +36,88 @@ class ChatTurnContractTest {
                 throws java.io.IOException, InterruptedException {
             if (meta == null) throw new TaskRpcStreamService.Failure(cause);
             action.accept(1, meta);
-            if (!body.isEmpty()) action.accept(2, body);
+            long seq = 1;
+            if (cause.equals("split")) {
+                for (int i = 0; i < body.length(); i++) action.accept(++seq, body.substring(i, i + 1));
+            } else if (!body.isEmpty()) action.accept(++seq, body);
             if (cause.equals("badReceipt") || cause.equals("receipt"))
                 throw new TaskRpcStreamService.Failure("receipt");
-            return new TaskRpcStreamService.Completion(body.isEmpty() ? 1 : 2,
+            return new TaskRpcStreamService.Completion(seq,
                     (meta + body).getBytes(StandardCharsets.UTF_8).length, "a".repeat(64), boundWorker());
         }
+    }
+
+    private static final String THROUGH_DELTA = """
+            event: message_start
+            data: {"type":"message_start","message":{"type":"message","content":[]}}
+
+            : keepalive
+            event: content_block_delta
+            data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"你好"}}
+
+            event: message_delta
+            data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+
+            """;
+    private static final String STOP = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+
+    private CallObserver.Finished stream(String events, String mode, boolean success) throws Exception {
+        var cache = new ProviderAffinity(true, System::nanoTime);
+        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", null, false, null)),
+                32, 64, 60000).models().getFirst();
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-XA-Session-Id", "session");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var writer = new MessagesResponse(response, new tools.jackson.databind.ObjectMapper());
+        var seen = new java.util.ArrayList<CallObserver.Finished>();
+        writer.observation = new MessageObservation(new CallObserver() {
+            @Override public void onFinished(Finished call) { seen.add(call); }
+        }, "caller");
+        var execution = new Turn(mode, "{\"status\":200,\"hostKey\":\"h\",\"providerId\":\"p\"}", events);
+        writer.write(execution, true, cache.select(model, "caller", request), true);
+        writer.observation.finish(response.getStatus());
+        var call = seen.getFirst();
+        String output = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(call.stopReason()).isEqualTo("end_turn");
+        assertThat(call.tokens().output()).isEqualTo(2);
+        assertThat(call.terminalWritten()).as("failure %s", call.reason()).isEqualTo(success);
+        assertThat(call.outcome() == CallObserver.Outcome.completed).isEqualTo(success);
+        assertThat(cache.select(model, "caller", request).preferred() != null).isEqualTo(success);
+        assertThat(execution.closed).isTrue();
+        if (success) {
+            assertThat(call.receiptVerified()).isTrue();
+            assertThat(output).containsOnlyOnce("event: message_stop").contains("你好").doesNotContain("api_error");
+        } else assertThat(output).containsOnlyOnce("event: error").doesNotContain("event: message_stop");
+        return call;
+    }
+
+    @Test void trailingSseCommentsDoNotInvalidateAnOtherwiseCompleteTurn() throws Exception {
+        for (var ending : List.of("\n", "\r\n", "\r")) {
+            stream((THROUGH_DELTA + STOP + ": keepalive\n\n").replace("\n", ending), "split", true);
+        }
+        stream(THROUGH_DELTA + STOP + ": keepalive\n", "valid", true);
+        stream(THROUGH_DELTA.replace("你好", "你好🌍") + STOP, "valid", true);
+    }
+
+    @Test void endTurnCannotHideIncompleteMessagesInvalidTailOrBadReceipts() throws Exception {
+        var absent = stream(THROUGH_DELTA, "valid", false);
+        assertThat(absent.reason()).isEqualTo("sse_missing_stop");
+        assertThat(absent.receiptVerified()).isTrue();
+        assertThat(absent.nativeStop()).isFalse();
+        assertThat(stream(THROUGH_DELTA + STOP.stripTrailing(), "split", false).reason()).isEqualTo("sse_incomplete");
+        for (var extra : List.of(STOP, "data: {\"type\":\"content_block_delta\"}\n\n",
+                "data: invalid\n\n", ": comment\ndata: {}\n\n")) {
+            var failed = stream(THROUGH_DELTA + STOP + extra, "split", false);
+            assertThat(failed.reason()).isEqualTo("sse_after_stop");
+            assertThat(failed.receiptVerified()).isFalse();
+            assertThat(failed.nativeStop()).isTrue();
+        }
+        assertThat(stream(THROUGH_DELTA + "data: }\n\n", "valid", false).reason()).isEqualTo("sse_parse");
+        assertThat(stream(THROUGH_DELTA + "data: {\"type\":\"message_stop\"} {}\n\n", "valid", false).reason())
+                .isEqualTo("sse_parse");
+        assertThat(stream(THROUGH_DELTA + "event: ping\ndata: {\"type\":\"message_stop\"}\n\n", "valid", false)
+                .reason()).isEqualTo("sse_type");
+        assertThat(stream(THROUGH_DELTA + STOP + ": ok\n\n", "badReceipt", false).reason()).isEqualTo("receipt");
     }
 
     @Test void receiptAloneCannotEstablishProviderAffinity() throws Exception {

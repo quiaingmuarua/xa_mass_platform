@@ -46,9 +46,14 @@ export const presetLabel = {
 };
 export function quotaPreset(
   view: Management,
-  channel?: { endpoint: string; authentication: string }
+  channel?: { endpoint: string; authentication: string; addressMode?: string }
 ) {
-  if (channel?.authentication !== "bearer" || !view.quotaPresets) return;
+  if (
+    channel?.addressMode === "host" ||
+    channel?.authentication !== "bearer" ||
+    !view.quotaPresets
+  )
+    return;
   try {
     return view.quotaPresets[new URL(channel.endpoint).href];
   } catch {
@@ -65,6 +70,7 @@ const instance = z.strictObject({
   installedWorkers: z.number().int().nonnegative(),
   activeExecutions: z.number().int().nonnegative(),
   state: z.enum(["enabled", "disabled", "enabling", "failed", "draining"]),
+  restriction: z.string().optional(),
   verifying: z.boolean(),
   quota: quotaSettings.optional()
 });
@@ -72,6 +78,7 @@ export const managementSchema = z
   .strictObject({
     hostKey: z.string().min(1).max(128),
     available: z.boolean(),
+    upstreamAccess: z.enum(["public-only", "private", "private-http"]).optional(),
     officialEnabled: z.boolean().optional(),
     quotaPresets: z
       .record(z.string(), z.enum(["deepseek", "opencode-go", "magpie"]))
@@ -83,12 +90,19 @@ export const managementSchema = z
     capturedAt: z.string(),
     apiProviders: z.record(
       id,
-      z.strictObject({
-        ...referenceFields,
-        endpoint: z.string().startsWith("https://"),
-        authentication: z.enum(["bearer", "x-api-key"]),
-        modelMapping: z.record(z.string(), z.string()).refine(validMapping)
-      })
+      z
+        .strictObject({
+          ...referenceFields,
+          addressMode: z.literal("host").optional(),
+          endpoint: z.string().regex(/^https?:\/\//),
+          authentication: z.enum(["bearer", "x-api-key", "none"]),
+          modelMapping: z.record(z.string(), z.string()).refine(validMapping)
+        })
+        .refine((c) =>
+          c.addressMode === "host"
+            ? !!c.definitionId && !!c.definitionRevision
+            : c.endpoint.startsWith("https://") && c.authentication !== "none"
+        )
     ),
     providers: z.record(id, instance)
   })
@@ -96,6 +110,8 @@ export const managementSchema = z
     Object.values(v.providers).every(
       (p) =>
         Object.hasOwn(v.apiProviders, p.apiProvider) &&
+        p.credentialConfigured ===
+          (v.apiProviders[p.apiProvider].authentication !== "none") &&
         p.models.every((m) =>
           Object.hasOwn(v.apiProviders[p.apiProvider].modelMapping, m)
         )
@@ -112,6 +128,19 @@ const verification = z.strictObject({
 });
 export type Verification = z.infer<typeof verification>;
 export type Management = z.infer<typeof managementSchema>;
+export function hostTargetIssue(view: Management, endpoint: string) {
+  if (!view.upstreamAccess || view.upstreamAccess === "public-only")
+    return errors.private_disabled;
+  if (!endpoint || !URL.canParse(endpoint))
+    return "请填写当前 Host 可访问的服务地址，可包含端口和路径前缀。";
+  const url = new URL(endpoint);
+  const loopback =
+    ["localhost", "[::1]"].includes(url.hostname) ||
+    /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
+  return url.protocol === "http:" && !loopback && view.upstreamAccess !== "private-http"
+    ? errors.private_http_disabled
+    : "";
+}
 export const states = {
   enabled: "已启用",
   disabled: "已停用",
@@ -172,7 +201,8 @@ const errors: Record<string, string> = {
   magpie_denied: "此 Key 无权读取模型目录。",
   magpie_rate_limit: "网关限流，请稍后手动发现。",
   magpie_upstream: "网关拒绝了目录请求，请确认服务地址与版本。",
-  magpie_unreachable: "无法连接 Magpie，请检查公网地址与 HTTPS 证书。",
+  magpie_unreachable:
+    "当前 Host 无法连接 Magpie，请核对服务是否运行，以及主机名、端口和网络范围。",
   magpie_timeout: "目录请求超时，请检查网关连接。",
   magpie_invalid: "模型目录格式不兼容，请核对 Magpie 版本。",
   magpie_empty: "没有可接入的聊天模型，请核对 Key 范围与渠道设置。",
@@ -196,7 +226,21 @@ const errors: Record<string, string> = {
   fixed_target: "请核对固定地址与认证方式。更换目标需要新建定义。",
   alias_conflict: "该 ID 已用于客户端别名。",
   invalid_definition: "请检查名称、认证方式及模型引用。",
-  host_address: "此渠道由 Host 提供地址，请使用文件部署。",
+  host_address: "请在首次采用渠道时填写当前 Host 的服务地址。",
+  endpoint_invalid: "请核对请求地址、端口和路径。不允许内嵌凭据、查询参数或片段。",
+  private_disabled:
+    "此 Host 仅允许公网服务。请由部署者将 managed-supply.upstream-access 设为 private 或 private-http。",
+  private_http_disabled:
+    "当前 Host 的内网连接需要 HTTPS。可信内网使用 HTTP 需由部署者开启 private-http。",
+  dns_unresolved: "当前 Host 无法解析域名。请检查 Host 的 DNS、容器网络和服务名。",
+  dns_proxy:
+    "域名解析到了 198.18.0.0/15 保留地址。请检查代理 Fake-IP 设置，为 Host 配置真实地址解析。",
+  address_private:
+    "固定公网地址解析到了本机或内网。请核对 DNS，内部服务请选择由 Host 指定地址。",
+  address_mixed: "域名同时返回了不同网络范围的地址。请检查全部 IPv4 和 IPv6 解析记录。",
+  address_restricted:
+    "目标超出当前渠道的网络范围，或属于禁止访问的特殊地址。请核对访问方式与解析记录。",
+  tls: "TLS 验证失败。请核对服务证书、主机名和当前 Host 的信任配置。",
   request_too_large: "本次修改超过 128 KiB，请缩小变更范围。",
   busy: "当前实例正在执行、排空或验证。原配置未变，可稍后再试。",
   revision_conflict: "配置已由其他操作更新，请关闭后刷新并重新确认。",

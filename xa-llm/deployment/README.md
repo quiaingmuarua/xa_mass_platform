@@ -283,17 +283,17 @@ with chat Project access, `chat.use` and `runtime.view`.
 2. Create an API channel with a display name, authentication and 1–100
    explicit actual-to-upstream names. Register missing models first.
    For **固定公网** choose one trusted public HTTPS Messages URL on port 443.
-   For **由 Host 提供** leave the address with the deployment owner.
+   For **由 Host 指定地址** choose the destination at adoption on each Host.
    To change address policy, authentication or the public target use a new
    definition and explicitly provision its credentials.
-3. Reference a fixed channel from the managed Host. Confirm the target and
+3. Reference a channel from the managed Host. Confirm the target and
    add subscriptions under separate instance IDs. For a file deployment
    select **生成供给配置** or **生成远程配置** and choose a definition for each local channel.
    A Host can use the same definition under several names, for example
    `qwen-small` and `qwen-medium` on separate loopback ports. Confirm
-   local access and provider data terms before installation. A Host address
-   stays in the browser draft and exported file. It is never a destination
-   the managed Runtime can select on another machine.
+   local access and provider data terms before installation. The managed
+   Runtime stores only its own destination. Independent Hosts keep theirs
+   in the deployment file. A global definition contains no Host-local URL.
 4. Keep channel and instance IDs stable. To link an existing channel compare
    its full mapping, authentication and each credential flag. Managed targets
    must match exactly. An imported summary omits the address. Check the actual
@@ -375,11 +375,12 @@ cannot verify these two conditions. Use a Gateway Key restricted to the
 intended providers and models. Check data handling, permitted workloads
 and billing terms before connecting.
 
-1. In **Provider 管理**, choose **接入 Magpie**. Confirm the HTTPS origin
-   and enter the Gateway Key. The Runtime sends it as a Bearer credential
-   to that origin. Enter only a public DNS origin on port 443, without a
-   path, query, fragment or user information. For local Magpie continue
-   using a Host-address definition and the Host configuration file.
+1. In **Provider 管理**, choose **接入 Magpie**. Choose the public or
+   Host-addressed mode, confirm the scheme, host and port and enter a
+   Gateway Key. The Runtime uses Bearer authentication. A public service
+   requires HTTPS on port 443. For `http://magpie:20128` on a container
+   network see [managed upstream access](#managed-upstream-access).
+   Supply the root URL without user information, query or fragment.
 2. Select specific models across up to ten channels, at most 100 per
    channel. Check the exact names. `gemini/…` and `google/models/…` are
    different targets. The provider prefix determines the channel, never
@@ -401,9 +402,10 @@ and billing terms before connecting.
    aliases, quotas and other channels are unchanged by discovery.
 
 The admin-only POST `/api/v1/llm/supply/magpie/discover` accepts
-`gatewayUrl` and write-only `apiKey`. It reads `GET /v1/models` once
+`gatewayUrl`, write-only `apiKey` and optional `addressMode` (`fixed` by
+default, `host` for local access). It reads `GET /v1/models` once
 without forwarding client credentials or following redirects. The response
-contains the fixed Messages endpoint, grouped provider and model IDs,
+contains the checked Messages endpoint, grouped provider and model IDs,
 display names and the excluded row count. The request has a ten-second
 client timeout and a 4 MiB or 10,000 row directory limit. One discovery
 can run at a time on this Host, independently of the configuration writer.
@@ -711,22 +713,62 @@ directory and 0600 for files on POSIX). Do not share the directory across
 Runtimes. No access key or initial Provider file is required for this Host.
 Keep access to the Runtime listener local to the trusted gateway.
 
+### Managed upstream access
+
+Set `xa.mass.scenarios.llm.managed-supply.upstream-access` in the Runtime
+overlay. Restart this Host to apply the policy. The management UI can
+read this setting. Only the deployment owner can change it.
+
+| Setting | Fixed public HTTPS on 443 | Loopback HTTP or HTTPS | Private HTTPS | Private HTTP |
+| --- | --- | --- | --- | --- |
+| `public-only` (default) | Yes | No | No | No |
+| `private` | Yes | Yes | Yes | No |
+| `private-http` | Yes | Yes | Yes | Yes |
+
+Use **由 Host 指定地址** for a local service. Examples include
+`http://127.0.0.1:11434/v1/messages`, `http://model-gateway:8080/v1/messages`
+and `https://inference.internal.example:8443/v1/messages`. The service must
+implement Messages. Loopback refers to the executing Host's network
+namespace. In Docker use the service name on a shared network to reach
+another container. Ordinary internal services can explicitly select
+**免认证**. Omit `apiKey` in that case. HTTP sends prompts and any upstream
+credential in clear text. Use it only on a trusted network.
+
+Public names must resolve exclusively to public addresses. Private service
+names must resolve to RFC 1918 or IPv6 unique-local addresses. Use an
+explicit loopback literal or `localhost` for a loopback target. The Host
+checks literals and all DNS answers at adoption and enforces the selected
+range when connecting. Mixed answers, metadata endpoints, link-local,
+multicast and reserved ranges are rejected. Keep network egress controls
+in place and provision trusted TLS certificates. A local reference cannot
+inherit official or public Magpie quota permission, even with the same name.
+
+Diagnose a name in the executing Host's namespace with the same JDK and
+resolver settings as the Runtime. In `jshell` run
+`java.util.Arrays.toString(java.net.InetAddress.getAllByName("model-gateway"))`
+for the intended service. If resolution fails, check container membership
+and DNS search domains. For `198.18.0.0/15` check the proxy's Fake-IP mode
+and use a resolver that returns actual destination addresses. Remove stale
+`-Djdk.net.hosts.file` overrides from the service launch after validating
+normal resolution. Do not publish internal names to external resolvers.
+
 ### Connect an instance
 
 1. Sign in over HTTPS as a platform administrator with Project `chat`,
    `chat.use` and `runtime.view`. Open **Provider 管理 → 内置供给**. Check the managed Host key.
-2. Choose **添加账号** and select an existing fixed API channel. If needed,
+2. Choose **添加账号** and select an existing API channel. If needed,
    use **添加 API 渠道** to open the channel form. Select a preset or
-   **手动填写**. For a custom service, enter a public HTTPS DNS name on port 443 and a
+   **手动填写**. For a fixed service, enter a public HTTPS DNS name on port 443 and a
    complete path ending in `/v1/messages`. Choose Bearer or x-api-key and
    give each actual model its exact upstream name. Include identity mappings.
    The server checks the address at creation and checks all resolved addresses
-   on connection. It rejects private, local and special destinations, IP
-   literals, URL credentials, queries and fragments. Proxy use, redirects and
+   on connection. For an internal service enter the address on first Host
+   adoption. A later account reuses that exact target. URL credentials,
+   queries and fragments are rejected. Proxy use, redirects and
    automatic retries are disabled. Review the destination and the supplier's
    data terms yourself. Public reachability alone does not establish trust.
 3. Add an instance on that channel. Confirm the full destination before
-   entering a fresh upstream key, select its model subset and set one budget
+   entering a fresh upstream key when required, select its model subset and set one budget
    shared across those models. The Host limit of 15,000 counts all configured
    slots, including stopped instances. Save starts the instance disabled.
    The installed mapping stays fixed until explicit adoption. Use
@@ -763,6 +805,17 @@ or disable the intent. Startup restores enabled instances without validation
 calls. No background reconciler modifies the stored configuration.
 
 ### Protect and recover local storage
+
+Before first local adoption take a protected backup of the complete
+directory. The first Host-addressed reference switches the encrypted
+document to schema 2 and preserves the preceding ciphertext as
+`supply.v1.enc`. Retain its matching key. To downgrade, stop the Host,
+preserve the new state separately, restore the matching earlier directory
+and Runtime together and check the original routes before reopening.
+Never hand-edit the ciphertext or overwrite a different recovery point.
+Policy changes leave the saved enable intent intact. On restart only
+eligible instances install. Disable an affected instance explicitly if it
+must stay stopped after the policy is restored.
 
 An empty directory initializes an independent random key in `supply.key`,
 an authenticated AES-256-GCM document in `supply.enc` and a file lock

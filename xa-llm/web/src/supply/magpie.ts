@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validId, validModel } from "./summary";
+import { address, messagesAddress } from "./draft";
 import { inspect, type Registration, type Pair } from "./onboarding";
 import {
   definitionWriter,
@@ -31,7 +32,13 @@ const catalogSchema = z.strictObject({
   excluded: z.number().int().nonnegative()
 });
 export type Catalog = z.infer<typeof catalogSchema>;
-export function gatewayOrigin(input: string) {
+export function gatewayOrigin(input: string, local = false) {
+  if (local) {
+    const url = address(input);
+    return url?.pathname === "/" && messagesAddress(input, false, true)
+      ? url.origin
+      : "";
+  }
   if (!/^https:\/\/[A-Za-z0-9.-]+(?::443)?\/?$/.test(input) || !URL.canParse(input))
     return "";
   const url = new URL(input);
@@ -43,10 +50,15 @@ export async function discover(
   base: string,
   signal: AbortSignal,
   gatewayUrl: string,
-  apiKey: string
+  apiKey: string,
+  local = false
 ) {
   const catalog = catalogSchema.parse(
-    await supplyRequest(base, signal, "/magpie/discover", { gatewayUrl, apiKey })
+    await supplyRequest(base, signal, "/magpie/discover", {
+      gatewayUrl,
+      apiKey,
+      ...(local ? { addressMode: "host" } : {})
+    })
   );
   if (
     catalog.endpoint !== gatewayUrl + "/v1/messages" ||
@@ -82,9 +94,18 @@ export function review(
   directory: Directory,
   host: Management,
   models: Model[],
-  personal: boolean
+  personal: boolean,
+  addressMode: "fixed" | "host" = "fixed"
 ) {
   const issues = new Set<string>();
+  const definitionsAtHost = new Set(
+    Object.values(host.apiProviders)
+      .filter(
+        (route) =>
+          route.addressMode === "host" && new URL(route.endpoint).href === endpoint
+      )
+      .map((route) => route.definitionId)
+  );
   const makers = new Map<string, string>();
   const registrations = new Map<string, Registration>();
   const identities = new Map<string, string>();
@@ -121,14 +142,15 @@ export function review(
     const prefix = provider + "/";
     const mapping = changes.mapping;
     const related = Object.entries(directory.apiProviders).filter(
-      ([, c]) =>
-        c.endpoint &&
-        new URL(c.endpoint).href === endpoint &&
+      ([id, c]) =>
+        c.addressMode === addressMode &&
+        (addressMode === "host"
+          ? definitionsAtHost.has(id)
+          : c.endpoint && new URL(c.endpoint).href === endpoint) &&
         Object.values(c.modelMapping).some((v) => v.startsWith(prefix))
     );
     const matches = related.filter(
       ([, c]) =>
-        c.addressMode === "fixed" &&
         c.authentication === "bearer" &&
         Object.values(c.modelMapping).every((v) => v.startsWith(prefix)) &&
         pairs.every((p) => c.modelMapping[p.actual] === p.upstream)
@@ -152,6 +174,7 @@ export function review(
       (!def ||
         routes.length !== 1 ||
         route.definitionId !== definition ||
+        (route.addressMode ?? "fixed") !== addressMode ||
         route.definitionRevision !== def.definitionRevision ||
         new URL(route.endpoint).href !== endpoint ||
         route.authentication !== "bearer" ||
@@ -189,6 +212,8 @@ export function review(
   )
     issues.add("受管 Host 的副本总数不能超过 15,000");
   return {
+    addressMode,
+    endpoint,
     entries,
     issues: [...issues],
     makers,
@@ -216,7 +241,8 @@ export async function saveMagpie(
 ) {
   const { base, signal, demo, progress } = context;
   let { directory, host } = context;
-  if (plan.issues.length || !secret) throw new SupplyFailure("invalid_supply");
+  if (plan.issues.length || !secret || plan.endpoint !== endpoint)
+    throw new SupplyFailure("invalid_supply");
   const write = definitionWriter(base, signal, demo);
   const create = demo ? null : online(base, signal);
   async function record(
@@ -264,16 +290,17 @@ export async function saveMagpie(
     if (!entry.registered)
       await record("api-providers", definition, {
         displayName: "Magpie · " + name,
-        addressMode: "fixed",
-        endpoint,
+        addressMode: plan.addressMode,
+        ...(plan.addressMode === "fixed" ? { endpoint } : {}),
         authentication: "bearer",
         modelMapping: mapping
       });
     const def = directory.apiProviders[definition];
     if (
       !def ||
-      !def.endpoint ||
-      new URL(def.endpoint).href !== endpoint ||
+      def.addressMode !== plan.addressMode ||
+      (plan.addressMode === "fixed" &&
+        (!def.endpoint || new URL(def.endpoint).href !== endpoint)) ||
       def.authentication !== "bearer" ||
       !choice.pairs.every((p) => def.modelMapping[p.actual] === p.upstream)
     )
@@ -287,7 +314,9 @@ export async function saveMagpie(
         host,
         local,
         definition,
-        def
+        def,
+        undefined,
+        endpoint
       );
       context.updated(host);
       progress(name + " · Host 已引用");
@@ -295,6 +324,7 @@ export async function saveMagpie(
     const target = host.apiProviders[local];
     if (
       !target ||
+      (target.addressMode ?? "fixed") !== plan.addressMode ||
       new URL(target.endpoint).href !== endpoint ||
       target.definitionId !== definition ||
       target.authentication !== "bearer" ||

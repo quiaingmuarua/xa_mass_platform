@@ -143,15 +143,20 @@ public final class SupplyDefinitions implements AutoCloseable {
                 d.actualModels, d.apiProviders, true, d.desktopMappings));
     }
 
-    ApiProviderConfig fixed(String localId, Map<String, Object> input) {
+    ApiProviderConfig reference(String localId, Map<String, Object> input, ApiProviderConfig previous) {
         var id = text(input.get("definitionId"));
         var c = read().apiProviders.get(id);
         if (c == null) throw new Failure(404, "unknown_definition");
         if (!Long.valueOf(c.definitionRevision).equals(input.get("definitionRevision")))
             throw new Failure(409, "revision_conflict");
-        if (!"fixed".equals(c.addressMode)) throw new Failure(400, "host_address");
-        return new ApiProviderConfig(localId, java.net.URI.create(c.endpoint), c.authentication,
-                c.modelMapping, id, c.definitionRevision);
+        boolean local = "host".equals(c.addressMode);
+        if (previous != null && previous.hostAddress != local) throw new Failure(409, "fixed_target");
+        if (input.containsKey("endpoint") != (local && previous == null))
+            throw new Failure(400, local ? "host_address" : "fixed_target");
+        var endpoint = !local ? java.net.URI.create(c.endpoint)
+                : previous != null ? previous.endpoint : ApiProviderConfig.endpoint(input);
+        return new ApiProviderConfig(localId, endpoint, c.authentication,
+                c.modelMapping, id, c.definitionRevision, local);
     }
 
     public synchronized Directory change(Kind kind, Map<String, Object> input) {

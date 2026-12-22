@@ -575,7 +575,6 @@ async function save() {
         >
         <template v-else-if="channels">
           <button
-            v-if="current.addressMode === 'fixed'"
             type="button"
             class="solid-action"
             @click="

@@ -4,6 +4,7 @@ import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
 import {
   states,
+  SupplyFailure,
   modeLabel,
   presetLabel,
   quotaPreset,
@@ -267,7 +268,11 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
               : "部署未授权"
           }}
         </p>
-        <p v-if="live.state === 'failed'" class="llm-warning">
+        <p v-if="live.restriction" class="llm-warning">
+          {{ live.enabled ? "已保存启用设置，当前未接单。" : "已停用。"
+          }}{{ new SupplyFailure(live.restriction).message }}
+        </p>
+        <p v-else-if="live.state === 'failed'" class="llm-warning">
           已保存，安装失败。请核对运行配置后重试或停用。
         </p>
         <p v-if="live.state === 'draining'">
@@ -313,7 +318,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             编辑配置
           </button>
           <button
-            v-if="live.state !== 'failed'"
+            v-if="live.state !== 'failed' && live.credentialConfigured"
             class="llm-button"
             @click="$emit('manage', { action: 'configure', id: p.id, replace: true })"
           >

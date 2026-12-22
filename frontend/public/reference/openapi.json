@@ -325,6 +325,9 @@
       },
       "Channel" : {
         "properties" : {
+          "addressMode" : {
+            "type" : "string"
+          },
           "authentication" : {
             "type" : "string"
           },
@@ -400,6 +403,10 @@
           "definitionRevision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "endpoint" : {
+            "description" : "Required only for a Host-addressed channel. Cannot override a fixed target.",
+            "type" : "string"
           },
           "id" : {
             "type" : "string"
@@ -1251,6 +1258,9 @@
           "quota" : {
             "$ref" : "#/components/schemas/QuotaSettings"
           },
+          "restriction" : {
+            "type" : "string"
+          },
           "state" : {
             "type" : "string"
           },
@@ -1665,6 +1675,11 @@
       },
       "MagpieDiscovery" : {
         "properties" : {
+          "addressMode" : {
+            "default" : "fixed",
+            "enum" : [ "fixed", "host" ],
+            "type" : "string"
+          },
           "apiKey" : {
             "type" : "string",
             "writeOnly" : true
@@ -2320,6 +2335,9 @@
           },
           "modelProvider" : {
             "type" : "string"
+          },
+          "nativeStop" : {
+            "type" : "boolean"
           },
           "outcome" : {
             "enum" : [ "completed", "rejected", "timeout", "upstream_error", "execution_error", "interrupted", "unknown" ],
@@ -3599,6 +3617,9 @@
               "$ref" : "#/components/schemas/LlmQuotaThreshold"
             },
             "type" : "array"
+          },
+          "upstreamAccess" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6203,7 +6224,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Install fixed definition on Host",
+        "summary" : "Install a channel definition on this Host",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7566,7 +7587,7 @@
     },
     "/api/v1/llm/supply/magpie/discover" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Requires global definitions. Reads /v1/models once on the supplied HTTPS origin.",
+        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Requires global definitions. Reads /v1/models once on the confirmed origin under the Host network policy.",
         "operationId" : "discover",
         "requestBody" : {
           "content" : {

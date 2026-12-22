@@ -39,6 +39,7 @@ public record QuotaSettings(String mode, String currency, BigDecimal referenceBa
     }
 
     static String preset(ApiProviderConfig channel) {
+        if (channel.hostAddress) return null;
         URI uri = channel.endpoint;
         if (!"bearer".equals(channel.authentication) || !"https".equals(uri.getScheme())
                 || (uri.getPort() != -1 && uri.getPort() != 443)) return null;

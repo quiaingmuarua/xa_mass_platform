@@ -19,6 +19,8 @@ public final class ApiProviderConfig {
     final Long definitionRevision;
     final URI endpoint;
     final String authentication;
+    // Only an explicitly adopted managed reference can opt into Host-local addressing.
+    final boolean hostAddress;
     final Map<String, String> modelMapping;
 
     public static boolean validId(String value) { return value != null && ID.matcher(value).matches(); }
@@ -26,6 +28,13 @@ public final class ApiProviderConfig {
 
     ApiProviderConfig(String id, URI endpoint, String authentication, Map<String, String> mapping,
                       String definitionId, Long definitionRevision) {
+        this(id, endpoint, authentication, mapping, definitionId, definitionRevision, false);
+    }
+
+    ApiProviderConfig(String id, URI endpoint, String authentication, Map<String, String> mapping,
+                      String definitionId, Long definitionRevision, boolean hostAddress) {
+        this.hostAddress = hostAddress;
+        if (hostAddress && definitionId == null) throw invalid("definition reference");
         if ((definitionId != null || definitionRevision != null)
                 && (!validId(definitionId) || definitionRevision == null || definitionRevision < 1))
             throw invalid("definition reference");
@@ -33,12 +42,12 @@ public final class ApiProviderConfig {
         this.definitionRevision = definitionRevision;
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
                 && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
-        if ((!local && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
+        if ((!local && !(hostAddress && "http".equals(endpoint.getScheme())) && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages")) throw invalid("endpoint must use /v1/messages");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
-                && !(definitionId != null && local && "none".equals(authentication))) throw invalid("authentication");
+                && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
         this.endpoint = endpoint;
         this.authentication = authentication;
@@ -52,6 +61,10 @@ public final class ApiProviderConfig {
     }
 
     static Map<String, ApiProviderConfig> read(Map<String, Object> config) {
+        return read(config, false);
+    }
+
+    static Map<String, ApiProviderConfig> read(Map<String, Object> config, boolean managed) {
         if (!config.containsKey("apiProviders")) return Map.of();
         if (!(config.get("apiProviders") instanceof Map<?, ?> channels)) throw invalid("apiProviders");
         var result = new LinkedHashMap<String, ApiProviderConfig>();
@@ -59,13 +72,17 @@ public final class ApiProviderConfig {
             String id = text(entry.getKey());
             if (!validId(id) || !(entry.getValue() instanceof Map<?, ?> spec)) throw invalid("apiProviders ID or object");
             try {
-                fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
+                boolean hostAddress = managed && spec.containsKey("addressMode");
+                if (hostAddress) {
+                    fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision", "addressMode");
+                    if (!"host".equals(spec.get("addressMode"))) throw invalid("addressMode");
+                } else fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
                 var endpoint = endpoint(spec);
                 boolean linked = spec.containsKey("definitionId") || spec.containsKey("definitionRevision");
                 String definition = linked ? text(spec.get("definitionId")) : null;
                 Long revision = spec.get("definitionRevision") instanceof Long n ? n : null;
                 String auth = linked ? text(spec.get("authentication")) : authentication(spec, endpoint);
-                result.put(id, new ApiProviderConfig(id, endpoint, auth, mapping(spec), definition, revision));
+                result.put(id, new ApiProviderConfig(id, endpoint, auth, mapping(spec), definition, revision, hostAddress));
             } catch (InvalidSetting error) {
                 throw invalid("apiProviders." + id + " " + error.field);
             }

@@ -23,12 +23,17 @@ public record MagpieCatalog(String endpoint, List<MagpieProvider> providers, int
     private static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    static MagpieCatalog discover(Map<String, Object> input) {
-        fields(input, "gatewayUrl", "apiKey");
-        URI origin = endpoint(text(input.get("gatewayUrl")));
+    static MagpieCatalog discover(Map<String, Object> input, ManagedOrigin policy) {
+        fields(input, "gatewayUrl", "apiKey", "addressMode");
+        var mode = input.getOrDefault("addressMode", "fixed");
+        if (!"fixed".equals(mode) && !"host".equals(mode)) throw invalid("addressMode");
+        boolean local = "host".equals(mode);
+        URI origin;
+        try { origin = endpoint(text(input.get("gatewayUrl")), local); }
+        catch (IllegalArgumentException badAddress) { throw new Failure(400, "endpoint_invalid"); }
         String key = text(input.get("apiKey"));
         validateToken(key);
-        var http = ManagedOrigin.singleGet(ManagedOrigin.client(), 10);
+        var http = ManagedOrigin.singleGet(policy.client(origin, local), 10);
         try {
             return fetch(http, origin, key);
         } finally {
@@ -37,20 +42,22 @@ public record MagpieCatalog(String endpoint, List<MagpieProvider> providers, int
     }
 
     public static String origin(String address) {
-        return "https://" + endpoint(address).getHost();
+        return ManagedOrigin.origin(endpoint(address));
     }
 
     static URI endpoint(String address) {
+        return endpoint(address, false);
+    }
+
+    private static URI endpoint(String address, boolean local) {
         URI origin = URI.create(address);
-        if (!"https".equals(origin.getScheme()) || origin.getHost() == null || origin.getRawUserInfo() != null
+        if (origin.getHost() == null || origin.getRawUserInfo() != null
                 || origin.getRawQuery() != null || origin.getRawFragment() != null
-                || !Set.of("", "/").contains(origin.getRawPath())
-                || origin.getPort() != -1 && origin.getPort() != 443
-                || !origin.getRawAuthority().equals(origin.getHost() + (origin.getPort() == 443 ? ":443" : "")))
+                || !Set.of("", "/").contains(origin.getRawPath()))
             throw invalid("gatewayUrl");
-        var endpoint = URI.create("https://" + origin.getHost().toLowerCase(Locale.ROOT) + "/v1/messages");
-        ManagedOrigin.validate(endpoint);
-        return endpoint;
+        var endpoint = origin.resolve("/v1/messages");
+        ManagedOrigin.validate(endpoint, local);
+        return URI.create(ManagedOrigin.origin(endpoint) + "/v1/messages");
     }
 
     static MagpieCatalog fetch(OkHttpClient http, URI endpoint, String key) {
@@ -71,6 +78,10 @@ public record MagpieCatalog(String endpoint, List<MagpieProvider> providers, int
             byte[] bytes = body.byteStream().readNBytes(LIMIT + 1);
             if (bytes.length > LIMIT) throw new Failure(502, "magpie_limit");
             return parse(endpoint.toString(), key, bytes);
+        } catch (java.net.UnknownHostException dns) {
+            throw new Failure(502, ManagedOrigin.reason(dns));
+        } catch (javax.net.ssl.SSLException tls) {
+            throw new Failure(502, "tls");
         } catch (InterruptedIOException timeout) {
             throw new Failure(504, "magpie_timeout");
         } catch (IOException unavailable) {

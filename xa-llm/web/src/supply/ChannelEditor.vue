@@ -39,7 +39,6 @@ const props = defineProps<{
   definition?: string;
   focusModel?: string;
   hostNotice?: string;
-  onlineOnly?: boolean;
   model?: string;
 }>();
 const emit = defineEmits<{
@@ -493,7 +492,6 @@ async function save(extraId?: string) {
         :has-models="pairs.some(([model, up]) => !!model || !!up)"
         :directory="directory"
         :preset="preset"
-        :online-only="onlineOnly"
         :busy="checkRequired"
         @paste="pasting = $event"
         @imported="importRows"

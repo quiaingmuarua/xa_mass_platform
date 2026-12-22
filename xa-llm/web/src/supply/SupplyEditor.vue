@@ -50,7 +50,9 @@ const props = defineProps<{
     model?: string;
     candidates: string[];
     setup?: {
+      issue?: string;
       target: {
+        addressMode?: "host";
         endpoint: string;
         authentication: string;
         modelMapping: Record<string, string>;
@@ -165,8 +167,9 @@ function searchLabel(m: string) {
 const hint = computed(() => {
   if (awaitingTarget.value)
     return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
+  if (targetIssue.value) return targetIssue.value;
   if (!models.value.length) return "请先选择供给模型";
-  if (!demo && !key.value) return "请填写上游 API Key";
+  if (needsKey.value && !demo && !key.value) return "请填写上游 API Key";
 
   if (!countValid.value)
     return maxCount.value > 0
@@ -307,14 +310,35 @@ function quotaInput(): QuotaSettings {
   }
   return { mode: mode.value };
 }
-const needsKey = action === "create" || props.edit.replace;
+const needsKey = computed(
+  () =>
+    (action === "create" || props.edit.replace) &&
+    route.value?.authentication !== "none"
+);
+const targetIssue = computed(
+  () =>
+    props.adding?.setup?.issue ||
+    (action !== "disable" &&
+    old?.restriction &&
+    ["private_disabled", "private_http_disabled"].includes(old.restriction)
+      ? new SupplyFailure(old.restriction).message
+      : "")
+);
+watch(
+  () => route.value?.endpoint,
+  () => {
+    key.value = "";
+    confirmed.value = visible.value = false;
+    error.value = "";
+  }
+);
 const title = {
   channel: "新建本机服务",
   create: "添加账号",
   enable: "启用实例",
   disable: "停用实例",
   verify: "验证上游",
-  configure: quotaOnly ? "额度设置" : needsKey ? "替换 API Key" : "编辑配置"
+  configure: quotaOnly ? "额度设置" : needsKey.value ? "替换 API Key" : "编辑配置"
 }[action];
 const submitTitle = {
   channel: "创建渠道",
@@ -406,7 +430,7 @@ function input(edit: EditSupply) {
     });
     if (edit.action === "create")
       Object.assign(data, { id, apiProvider: channel.value });
-    if (needsKey) {
+    if (needsKey.value) {
       if (demo) data.demoCredential = credential.value;
       else {
         if (!/^[!-~]{1,4096}$/.test(key.value))
@@ -426,6 +450,7 @@ async function submit(stop = false) {
   verification.value = undefined;
   let preparing = false;
   try {
+    if (!stop && targetIssue.value) throw new InputError(targetIssue.value);
     const body = input(edit);
     key.value = "";
     visible.value = false;
@@ -488,7 +513,9 @@ async function submit(stop = false) {
       if (e instanceof SupplyFailure && e.code === "address")
         error.value =
           "Host 无法解析渠道地址或解析结果不符合公网限制。请核对该 Host 的 DNS 与公网访问条件。";
-      error.value += " 账号未提交，上游 API Key 已清空。请重新读取渠道配置。";
+      error.value += needsKey.value
+        ? " 账号未提交，上游 API Key 已清空。请重新读取渠道配置。"
+        : " 账号未提交。请重新读取渠道配置。";
     } else if (stale.value && action === "create") {
       if (props.adding?.setup) error.value += " 已保存的配置会保留。";
       error.value += " 核对账号 ID · " + id;
@@ -599,17 +626,35 @@ async function submit(stop = false) {
             >
             <small
               >{{ adding?.description || "上游请求地址" }} · Messages ·
-              {{ route?.authentication === "bearer" ? "Bearer" : "x-api-key" }}
-              认证</small
+              {{
+                route.authentication === "none"
+                  ? "免认证"
+                  : route.authentication === "bearer"
+                    ? "Bearer 认证"
+                    : "x-api-key 认证"
+              }}</small
             >
-            <code>{{ route?.endpoint }}</code>
-            <small v-if="!adding || !demo"
+            <code v-if="route.endpoint">{{ route.endpoint }}</code>
+            <small v-if="targetIssue" class="llm-warning" role="status">{{
+              targetIssue
+            }}</small>
+            <small v-else-if="route.authentication === 'none'"
+              >此服务不发送上游认证信息。请核对模型输入的去向。</small
+            >
+            <small v-else-if="route.endpoint.startsWith('http://')" class="llm-warning"
+              >此 HTTP 地址将接收未加密的上游 API Key
+              和模型输入，请确认网络可信。</small
+            >
+            <small v-else-if="!adding || !demo"
               >该地址将接收上游 API Key 和模型输入，请核对完整地址。</small
             >
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
           <template v-if="editing">
-            <div v-if="needsKey && demo && !needsSelection" class="demo-field">
+            <div
+              v-if="needsKey && demo && !needsSelection && !targetIssue"
+              class="demo-field"
+            >
               <strong>演示凭据</strong>
               <div role="group" aria-label="演示凭据" class="credential-options">
                 <button
@@ -626,7 +671,10 @@ async function submit(stop = false) {
                 </button>
               </div>
             </div>
-            <div v-else-if="needsKey && !demo && !needsSelection" class="secret-field">
+            <div
+              v-else-if="needsKey && !demo && !needsSelection && !targetIssue"
+              class="secret-field"
+            >
               <label for="upstream-key">上游 API Key</label>
               <input
                 id="upstream-key"
@@ -653,7 +701,7 @@ async function submit(stop = false) {
                 {{ visible ? "隐藏" : "显示" }}
               </button>
             </div>
-            <small v-if="needsKey && !demo && !needsSelection"
+            <small v-if="needsKey && !demo && !needsSelection && !targetIssue"
               >保存后无法回读，由 {{ initial.hostKey }} 保管。<template
                 v-if="edit.replace"
                 >请在供应商侧撤销旧 Key。</template
@@ -880,7 +928,8 @@ async function submit(stop = false) {
               <b>{{
                 verification.passed
                   ? "上游验证成功"
-                  : (reasons[verification.result] ?? "验证未通过")
+                  : (reasons[verification.result] ??
+                    new SupplyFailure(verification.result).message)
               }}</b
               ><span
                 >HTTP {{ verification.status || "—" }} ·
@@ -956,7 +1005,8 @@ async function submit(stop = false) {
           :disabled="
             saving ||
             needsSelection ||
-            (adding && (!countValid || !confirmed || (!demo && !key))) ||
+            !!targetIssue ||
+            (adding && (!countValid || !confirmed || (needsKey && !demo && !key))) ||
             (action === 'verify' && !model) ||
             (editing && !models.length)
           "

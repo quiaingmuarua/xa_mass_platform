@@ -41,8 +41,9 @@ public final class OfficialQuotas implements AutoCloseable {
     public boolean allowed() { return client != null; }
     boolean officialEnabled() { return allowed() && policy.officialEnabled(); }
     boolean magpieAllowed(ApiProviderConfig channel) {
-        return allowed() && "bearer".equals(channel.authentication) && channel.endpoint.getRawPath().equals("/v1/messages")
-                && policy.magpieOrigins().contains("https://" + channel.endpoint.getHost().toLowerCase(Locale.ROOT));
+        return allowed() && !channel.hostAddress && "bearer".equals(channel.authentication)
+                && channel.endpoint.getRawPath().equals("/v1/messages")
+                && policy.magpieOrigins().contains(ManagedOrigin.origin(channel.endpoint));
     }
     boolean enabled(ProviderConfig config) {
         return config.quota().magpie() ? magpieAllowed(config.upstream().channel) : officialEnabled();

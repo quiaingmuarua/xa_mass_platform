@@ -70,6 +70,7 @@ export interface Call {
   usageType?: string;
   stopReason?: string;
   gatewayStatus: number;
+  nativeStop?: boolean;
   receiptVerified: boolean;
   terminalWritten: boolean;
   writeFailed: boolean;
