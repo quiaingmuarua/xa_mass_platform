@@ -100,13 +100,33 @@ final class Evidence {
         return recent;
     }
 
+    // This isolated workload starts with empty histories and has a single admitted caller.
+    static JsonArray consumerRows(JsonArray global, JsonObject personal, JsonObject input) {
+        var rows = window(personal, 0, global.size());
+        require(rows != null, "consumer_usage");
+        privateData(global.toString(), input);
+        for (int i = 0; i < global.size(); i++) {
+            var operator = global.get(i).getAsJsonObject();
+            var expected = operator.deepCopy();
+            if (!string(operator, "workerId").isEmpty()) {
+                require("messages-proof/messages".equals(string(operator, "provider"))
+                        && !operator.has("preferredProvider"), "independent_provider");
+            }
+            for (var field : Set.of("taskId", "provider", "preferredProvider", "apiProvider", "usageType")) {
+                require(!rows.get(i).getAsJsonObject().has(field), "provider_disclosure");
+                expected.remove(field);
+            }
+            require(expected.equals(rows.get(i)), "usage_projection");
+        }
+        return rows;
+    }
+
     static void accounting(JsonArray rows, Map<String, String> delivered, String worker, String model, JsonObject input) {
         require(rows.size() == 10 && delivered.size() == 8, "usage_count");
         int local = 0, rejected = 0, tools = 0, renamed = 0;
         var seen = new HashSet<String>();
         for (var element : rows) {
             var row = element.getAsJsonObject();
-            require(!row.has("provider") && !row.has("preferredProvider"), "provider_disclosure");
             String outcome = string(row, "outcome");
             if (outcome.equals("rejected") && string(row, "model").isEmpty()) {
                 local++;

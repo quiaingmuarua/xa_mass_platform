@@ -52,6 +52,28 @@ class EvidenceTest {
         assertThrows(Main.Failure.class, () -> Evidence.window(page, before));
     }
 
+    @Test void independentProviderIsVisibleOnlyToTheRuntimeObserver() {
+        var global = new JsonArray();
+        var row = object("""
+                {"sequence":1,"messageId":"m","workerId":"one","provider":"messages-proof/messages","taskId":"t"}""");
+        global.add(row);
+        var personal = object("""
+                {"summary":{"active":0,"finished":1},"recent":[{"sequence":1,"messageId":"m","workerId":"one"}]}""");
+        var call = personal.getAsJsonArray("recent").get(0).getAsJsonObject();
+        Runnable verify = () -> Evidence.consumerRows(global, personal, input);
+        verify.run();
+        for (var field : List.of("provider", "preferredProvider", "apiProvider", "usageType", "taskId")) {
+            call.addProperty(field, "internal");
+            assertThrows(Main.Failure.class, verify::run);
+            call.remove(field);
+        }
+        call.addProperty("messageId", "other");
+        assertThrows(Main.Failure.class, verify::run);
+        call.addProperty("messageId", "m");
+        row.addProperty("provider", "wrong/messages");
+        assertThrows(Main.Failure.class, verify::run);
+    }
+
     @Test void missingOrReplayedUsageCannotPassWithCorrectTotals() {
         var delivered = new HashMap<String, String>();
         var rows = new JsonArray();

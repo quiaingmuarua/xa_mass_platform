@@ -48,6 +48,8 @@ final class NativeMessages {
                 && messages.putIfAbsent(ids.getFirst(), phase) == null, "message_id");
         require(headers.values("X-XA-Worker-Id").equals(List.of(worker)), "worker_id");
         require(headers.values("X-XA-Selection").equals(List.of("independent")), "selection");
+        require(headers.values("X-XA-Provider").isEmpty()
+                && headers.values("X-XA-Preferred-Provider").isEmpty(), "provider_header");
     }
 
     void exercise(Origin origin) throws Exception {

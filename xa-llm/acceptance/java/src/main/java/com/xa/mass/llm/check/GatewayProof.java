@@ -90,7 +90,10 @@ final class GatewayProof {
             try {
                 workload.exercise(origin);
                 stage("accounting");
-                workload.account(settled(before, 10));
+                var global = settled(before, 10);
+                var personal = JsonParser.parseString(endpoint("/llm/usage?scope=me",
+                        value("consumer"), null, 200)).getAsJsonObject();
+                workload.account(Evidence.consumerRows(global, personal, input));
                 require(connected(), "lost_worker");
                 require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
                 stage("cleanup");
