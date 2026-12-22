@@ -443,6 +443,26 @@ Nginx to detect silent directional loss.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-23 v4.29.0 cutover](observations/2026-12-23-v4.29.0-staging/summary.json)
+retained 13 platform accounts and project grants, two v4.24 Basic Hosts
+with 206 connected Workers and 200 managed built-in Workers. The authenticated
+Manager view remained disabled. Personal consumption stayed off. The
+[standing fleet canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51158325324)
+verified 300 RPC results and 1,000 raw Batch Checks results.
+
+Five of six self-hosted Qwen submissions produced verified receipts. The
+immediate 1.7B follow-up timed out before binding. A later sample showed
+only DeepSeek in all 256 ready positions. The [last pre-upgrade Hourly](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51149280543)
+also recorded a 1.7B binding timeout. A separate session waited 65 seconds
+between turns and reused its Provider. This leaves immediate follow-up
+reliability unresolved. The 300 KiB SDK request and the browser's Playground
+call both completed. The browser matched the latter to Usage and tracing.
+
+The [release proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51149361062)
+passed all 18 jobs after a consumer-only rerun with original producer assets.
+The record retains the interrupted reference stream and the earlier
+[visibility assertion correction](https://github.com/quiaingmuarua/xa_mass_platform/pull/335).
+
 The [2026-12-19 v4.28.0 cutover](observations/2026-12-19-v4.28.0-staging/summary.json)
 upgraded Runtime, the workspace and ingress. Both v4.24 Basic Hosts retained
 their processes, configurations and 206 verified Worker identities. Existing
@@ -1329,7 +1349,7 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   Report observed counts alongside ratios. Nonzero cache writes need a new price
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
-  and Runtime verified log records. Hourly uses the [deployment baseline](observations/2026-12-19-v4.28.0-staging/summary.json),
+  and Runtime verified log records. Hourly uses the [deployment baseline](observations/2026-12-23-v4.29.0-staging/summary.json),
   the [retained external Workers](observations/2026-12-16-v4.24.0-staging/summary.json)
   and a separate [built-in supply snapshot](hourly-builtin-workers.json).
   The 403 accepted identities cover 200 external and 200 built-in Flash replicas
