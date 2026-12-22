@@ -1,0 +1,146 @@
+{
+  "date": "2026-12-23",
+  "timeZone": "Asia/Shanghai",
+  "status": "passed",
+  "scope": "Release Preview Runtime, ingress and workspace with managed built-in supply and two retained Basic Hosts",
+  "releaseId": 493458370,
+  "proof": {
+    "previewAttempt": 1,
+    "previewSha256": "a2a904bb4b083a76a373ebd92d46dbf10d9ac4d222a0210415382860eb1f3c6d",
+    "producerAttempt": 1,
+    "runId": 51149361062,
+    "attempt": 2,
+    "allJobs": 18,
+    "runtimeProducerAttempt": 1,
+    "chatConsumerAttempt": 2,
+    "promotionRunId": 51156863500,
+    "verifiedAssets": 12
+  },
+  "runtime": {
+    "version": "4.29.0",
+    "commit": "0abf90e3128a1e86c6e2f7a8e705fdeaeac6dc95",
+    "jarSha256": "a3791d1cce524ef7e7911a75dae9becdebb5b496a86022f1bf47720a365f04a9",
+    "archiveSha256": "8dc7a85a76f333ca7406d3cf320830a62a067d41169f207ea641276842edd821"
+  },
+  "workerHost": {
+    "version": "4.24.0",
+    "commit": "49d463cce5c2d86dbdc20f81bdd9aba5a260c561",
+    "jarSha256": "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+    "archiveSha256": "37505baf1bcbd9d30336d276588141f8c7559fad3b2f6908aa7ae24505d37d7f"
+  },
+  "workerBaseline": "2026-12-16-v4.24.0-staging/summary.json",
+  "staging": {
+    "activatedAt": "2026-12-22T20:10:22Z",
+    "acceptedAt": "2026-12-22T20:17:53Z",
+    "nginxConfSha256": "fb4bd9fb0710e6a8633b93e7f98d553125c166fbb98e21bfdaf2f405e59a7073",
+    "verifyReportSha256": "54738a6a1fd43706907df1342cc8c3158cadb3a28a1412803ad8ef00af6de10f",
+    "canary": 51158325324,
+    "rpcItems": 300,
+    "batchRawResultsVerified": 1000,
+    "channels": 206,
+    "connected": 206,
+    "builtInWorkers": 200,
+    "users": 13,
+    "unchanged": [
+      "Both external Host processes, binaries, configurations and Qwen image IDs",
+      "External and built-in Worker identities, models and replica coordinates",
+      "Runtime scope, platform accounts, project assignments, catalog, definitions revision and managed supply revision"
+    ],
+    "candidateCount": 256,
+    "maxActiveSessions": 64,
+    "usageEnabled": true,
+    "personalConsumptionEnabled": false,
+    "managedSupplyEnabled": true,
+    "remoteManagementEnabled": false,
+    "maxRequestBytes": 4194304,
+    "maxInflightInputBytes": 33554432
+  },
+  "qwen": {
+    "anthropicSdk": "2.20.0",
+    "sdkAutomaticRetries": 0,
+    "submitted": 6,
+    "verified": 5,
+    "terminalWritten": 5,
+    "usageMatched": 6,
+    "bindingTimeouts": 1,
+    "distinctWorkers": 2,
+    "inputTokens": 27,
+    "outputTokens": 15,
+    "calls": [
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK JSON",
+        "selection": "independent",
+        "durationMs": 780.591,
+        "inputBytes": 307200
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE initial",
+        "selection": "initial",
+        "durationMs": 960.458,
+        "inputBytes": 108
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE immediate follow-up",
+        "gatewayStatus": 504,
+        "outcome": "timeout",
+        "reason": "binding",
+        "durationMs": 5018.446,
+        "inputBytes": 188,
+        "workerId": null,
+        "upstreamStatus": null,
+        "receiptVerified": false,
+        "terminalWritten": false
+      },
+      {
+        "model": "qwen3-0.6b",
+        "client": "Playground SSE",
+        "selection": "initial",
+        "durationMs": 363.758,
+        "inputBytes": 110
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK spaced SSE 1",
+        "selection": "initial",
+        "durationMs": 493.834,
+        "inputBytes": 108
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK spaced SSE 2",
+        "selection": "reused",
+        "durationMs": 692.638,
+        "inputBytes": 188
+      }
+    ],
+    "evidence": "For each of the five completed Message IDs the Worker and model matched a successful Usage record and one Runtime verification log entry. The JSON body included whitespace padding. The first session timed out on the immediate follow-up. A separate two-turn session waited 65 seconds between requests, longer than the 60-second candidate lifetime.",
+    "coverage": "After the timeout all 256 ready entries observed were DeepSeek. The pool snapshot was taken after the request and does not establish the exact state at dispatch. Pre-upgrade Hourly 51149280543 also recorded HTTP 504 binding_failed for Qwen 1.7B. No capacity or inventory setting changed."
+  },
+  "browser": {
+    "client": "Chromium with Playwright",
+    "passed": [
+      "login",
+      "/llm/providers?tab=overview",
+      "/llm/providers?tab=instances",
+      "/llm/providers?tab=hosts",
+      "/llm/",
+      "/llm/guide",
+      "/llm/scheduling",
+      "/llm/configuration",
+      "/llm/playground",
+      "Playground Qwen and Usage",
+      "/llm/scheduling?tab=traces",
+      "Verified trace"
+    ],
+    "limits": "The public site assets loaded in Chromium. The SDK and browser used an SSH bridge to the public HTTPS gateway. Administrator credentials stayed on GCP. Responses were buffered, so these checks do not measure streaming latency."
+  },
+  "hourly": "Retain 403 authorized identities for Hourly, including 200 built-in Flash slots. Evaluations before the baseline update can still label the Runtime as 4.28.0.",
+  "notes": [
+    "The earlier manual run 51141886726 failed at provider_disclosure on the privileged global view. PR 335 checks operator attribution separately from consumer redaction.",
+    "Run 51149361062 attempt 1 passed standalone TLS and then reported upstream_failed after HTTP 200 during the concurrent 0.6B turns following Provider restart. The precise cause remains unknown. The failed-job rerun used the original producer artifacts.",
+    "Public inference used only self-hosted Qwen. The external Hosts use Basic registration. Remote management and personal consumption remain off."
+  ]
+}

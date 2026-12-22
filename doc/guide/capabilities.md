@@ -46,15 +46,22 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
+2026-12-23 的 [4.29 公网验收](../../xa-llm/acceptance/observations/2026-12-23-v4.29.0-staging/summary.json)
+核对了 13 个平台用户、两台 4.24 Basic Host 的 206 个外置 Worker 和 200 个内置 Worker。
+个人消费模式与远程管理保持关闭。Hourly 继续核对 403 个获准身份。
+自托管 Qwen 的 6 次请求中有 5 次取得完整回执，另一次 1.7B 即时追问在绑定前超时。
+随后观察的 256 个就绪候选全部属于 DeepSeek。另开会话间隔 65 秒后追问成功并复用了原 Provider。
+该结果不能证明即时追问稳定。详见[执行记录与限制](../../xa-llm/acceptance/README.md#public-deployment-evidence)。
+
 2026-12-19 的 [4.28 公网验收](../../xa-llm/acceptance/observations/2026-12-19-v4.28.0-staging/summary.json)
 核对了新版工作台、网关和 206 个外置 Worker。两款自托管 Qwen 共完成 4 次调用，
 包括 300 KiB JSON、同会话追问和 Playground 到 Usage 的调用追溯。
-现网沿用平台认证和外置 Basic 接入，个人消费模式留待单独迁移。Hourly 继续检查原有 203 个身份。
+4.28 切换时沿用平台认证和外置 Basic 接入，个人消费模式留待单独迁移。当时 Hourly 检查原有 203 个身份。
 
 2026-12-19 的 [4.27 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)
 核对了新版工作台、两台 4.24 Host 的 206 个 Worker 和两款自托管 Qwen 的 4 次调用。
 其中一笔 JSON 用空白填充到 300 KiB，超过旧版默认字节上限。工作台通过 Message ID
-定位了 Playground 调用及执行回执。现网保留原有成员开通和模型授权，未启用受管供给。
+定位了 Playground 调用及执行回执。4.27 切换时保留原有成员开通和模型授权，未启用受管供给。
 Hourly 沿用原先获准的 203 个 Worker，覆盖范围小于本次部署核对范围。
 
 2026-12-17 的 [4.26 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)
