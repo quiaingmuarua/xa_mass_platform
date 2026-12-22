@@ -5,7 +5,6 @@ from collections import Counter
 from contextlib import contextmanager, ExitStack
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
-import hashlib
 import anthropic
 import json
 from pathlib import Path
@@ -15,13 +14,13 @@ import tempfile
 import threading
 import time
 import traceback
-import zipfile
 
-from archives import digest, verified_runtime, require
+from archives import digest, local_receipt, verified_runtime, require
 from candidate_host import stop_process
 from isolated_gateway import IP, isolated_network, serve
-from magpie_proof import BASE, SUPPLY, HOST, URL, verify_unbound
-from sdk_evidence import client
+from magpie_proof import BASE, SUPPLY, HOST, URL
+from operator_journey.client import SupplyChanges
+from sdk_evidence import client, verify_unbound
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
 
@@ -165,28 +164,11 @@ class Gateway:
 
 
 def provision(http, token):
-    defs = SUPPLY + "/definitions"
-    groups = BASE + "/consumption/groups"
+    changes = SupplyChanges(http)
+    define, edit = changes.define, changes.edit
 
-    def define(kind, name, **body):
-        return http(
-            defs + "/" + kind,
-            dict(revision=http(defs)["revision"], operation="create", id=name, **body),
-            expected=201,
-        )
-
-    def edit(path, **body):
-        return http(
-            SUPPLY + path,
-            dict(revision=http(SUPPLY)["revision"], **body),
-            expected=201 if path in ("/channels/reference", "/instances") else 200,
-        )
-
-    def save(**body):
-        rev = http(groups)
-        request = dict(revision=rev["revision"], definitionRevision=rev["definitionRevision"], **body)
-        review = http(groups + "/review", request)
-        http(groups, dict(request, confirmation=review["confirmation"]))
+    def save(**data):
+        changes.apply(*changes.review(**data))
 
     found = http(SUPPLY + "/magpie/discover", dict(gatewayUrl=URL, apiKey=token))
     models = {m["id"] for group in found["providers"] for m in group["models"]}
@@ -420,7 +402,7 @@ def exercise(args, root, stack, proof, runtime):
         sdk.messages.create(**params("lab-a-flash"))
         raise AssertionError("Unexpected cross-channel execution")
     except anthropic.APIStatusError as err:
-        verify_unbound(run, http, key, err)
+        verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=key)["recent"], err)
     require(denied == gateway.calls["/v1/messages"], "Implicit fallback")
     sim.control("window", account="free", window="1d", remaining=0)
     sim.window("7d", 0)
@@ -478,23 +460,7 @@ def main():
     proof = {"redis": {}}
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         root = Path(tmp)
-        archive = args.runtime_zip
-        with zipfile.ZipFile(archive) as z:
-            manifest = json.loads(
-                z.read(next(n for n in z.namelist() if n.endswith("/manifest.json") and n.count("/") == 1))
-            )
-            jar = z.read(next(n for n in z.namelist() if n.endswith("/" + manifest["serverJar"])))
-        args.candidate = root / "local.json"
-        args.candidate.write_text(
-            json.dumps(
-                dict(
-                    version=manifest["version"],
-                    gitCommit=manifest["gitCommit"],
-                    archives=dict(runtime=dict(sha256=digest(archive))),
-                    serverJarSha256=hashlib.sha256(jar).hexdigest(),
-                )
-            )
-        )
+        args.candidate = local_receipt(args.runtime_zip, root / "local.json")
         exercise(args, root, stack, proof, verified_runtime(args, root / "runtime"))
     require(
         proof["redis"]["complete"]

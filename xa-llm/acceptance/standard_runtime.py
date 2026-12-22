@@ -300,7 +300,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
             official = getattr(args, "official_quota", False)
             magpie = getattr(args, "magpie", False)
-            if built_in or official or magpie:
+            managed = official or magpie or getattr(args, "managed", False)
+            if built_in or managed:
                 trust = work / "origins.p12"
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
@@ -313,11 +314,11 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if getattr(args, "magpie_origin", None):
                 settings.extend(["--xa.mass.scenarios.llm.supply-policy.enabled=true",
                                  "--xa.mass.scenarios.llm.supply-policy.magpie-origins[0]=" + args.magpie_origin])
-            if official or magpie:
+            if managed:
                 flags = [*flags, f"-Djdk.net.hosts.file={work / 'hosts'}"]
                 if not built_in:
                     settings.extend(["--xa.mass.scenarios.llm.managed-supply.enabled=true",
-                                     "--xa.mass.scenarios.llm.managed-supply.host-key=quota-local",
+                                     "--xa.mass.scenarios.llm.managed-supply.host-key=" + getattr(args, "managed_host_key", "quota-local"),
                                      f"--xa.mass.scenarios.llm.managed-supply.directory={work / 'managed'}"])
             command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
@@ -338,7 +339,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
-                    if magpie:
+                    if managed:
                         def restart():
                             nonlocal process
                             stop_process(process)

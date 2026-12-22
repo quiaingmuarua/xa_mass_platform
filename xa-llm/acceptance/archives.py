@@ -44,6 +44,18 @@ def runtime_inputs(parser, *, required=True):
     parser.add_argument("--runtime-attempt", type=int)
 
 
+def local_receipt(archive, path):
+    """Record a locally built ZIP. Compare its checkout identity separately in Nightly."""
+    with zipfile.ZipFile(archive) as z:
+        manifest = json.loads(z.read(next(n for n in z.namelist() if n.endswith("/manifest.json") and n.count("/") == 1)))
+        prefix = "xa-mass-server-runtime-" + manifest["version"] + "/"
+        with z.open(prefix + manifest["serverJar"]) as jar:
+            server = hashlib.file_digest(jar, "sha256").hexdigest()
+    path.write_text(json.dumps(dict(version=manifest["version"], gitCommit=manifest["gitCommit"],
+                                    archives=dict(runtime=dict(sha256=digest(archive))), serverJarSha256=server)))
+    return path
+
+
 def verified_runtime(args, target):
     candidate = read(args.candidate)
     version, commit = candidate["version"], candidate["gitCommit"]

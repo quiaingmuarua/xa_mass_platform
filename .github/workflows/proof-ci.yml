@@ -865,7 +865,7 @@ jobs:
         run: |
           python -B -m unittest discover -s xa-llm/provider-simulator/tests
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
-          (cd xa-llm/acceptance && python -B -m unittest test_provider_proof test_consumer_build test_coding_task test_evaluation test_public_baseline)
+          (cd xa-llm/acceptance && python -B -m unittest test_provider_proof test_consumer_build test_coding_task test_evaluation test_public_baseline test_operator_journey)
           python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
           docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
           sudo apt-get update -qq

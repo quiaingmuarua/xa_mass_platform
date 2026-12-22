@@ -151,6 +151,13 @@ the observation time.
 
 ## Local XA LLM supply
 
+The [Operator Journey](../acceptance/README.md#operator-journey) starts a
+fresh instance for the packaged workspace. In a private network namespace
+its TLS endpoint forwards only Messages to the local simulator. Use the
+journey's temporary HTTPS address for managed accounts. Keep the control
+API and quota exporter on loopback. Production origin checks still apply.
+Do not point the lab at a running preview, public gateway or real account.
+
 Use a disposable deployment with the three canonical models, the existing
 [resource requirements](../deployment/README.md#quota-driven-supply) and
 a [file-based built-in Host](../deployment/README.md#built-in-host).

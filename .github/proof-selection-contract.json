@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/operator_journey/client.py",
+      "lanes": ["chat_provider"],
+      "reason": "Check explicit management identities and shared supply operations without a nightly browser run."
+    },
+    {
+      "path": ".github/workflows/xa-llm-operator-nightly.yml",
+      "lanes": ["chat_provider"],
+      "reason": "Verify deterministic journey contracts and keep the complete isolated deployment in Nightly."
+    },
+    {
       "path": "xa-llm/acceptance/magpie_quota_proof.py",
       "lanes": ["chat_provider"],
       "reason": "Build the candidate for the offline Magpie experiment without downloading Magpie in CI."

@@ -13,6 +13,7 @@ one eligible Worker. The client keeps its history and runs its tools.
 | Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session) or [Desktop discovery](#desktop-gateway-and-discovery) |
 | Find my models, copy client settings or send a test turn | [XA LLM workspace](#console-workspace) at `/llm` |
 | Supply an existing model | [Built-in Host](#built-in-host) in the Runtime, [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
+| Set up the first account, invite a member and resume service | [Operator walkthrough](deployment/README.md#first-day-and-continuing-operations) and [Operator Journey Nightly](acceptance/README.md#operator-journey) |
 | Deploy the service | [Platform and resource machines](#deploy-on-two-machines) |
 | Understand allocation | [Capacity](#shared-model-capacity), [optional affinity](#session-provider-affinity) and [execution](#data-path-and-execution) |
 | Check an outcome | [Turn evidence](#turn-evidence), [client acceptance](acceptance/README.md#client-evidence) and [dated deployments](acceptance/README.md#public-deployment-evidence) |

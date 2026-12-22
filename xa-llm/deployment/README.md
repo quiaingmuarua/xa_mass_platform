@@ -47,6 +47,58 @@ and any upstream status in Usage. Shorten history, compact tool output or remove
 attachments. A local 429 before submission can indicate concurrent byte pressure
 or occupied sessions. Token context, binding wait and output queues are separate.
 
+## First day and continuing operations
+
+Start with the standard Runtime ZIP and the packaged XA LLM deployment
+example. For a repeatable, synthetic run see [Operator Journey](../acceptance/README.md#operator-journey).
+The experiment builds a private HTTPS entry and a test supplier. The
+example names below describe that isolated installation.
+
+1. **Prepare the installation.** Configure a private administrator seed,
+   an isolated Redis scope, the chat Worker Group and TARGET, a published
+   catalog with a default model, and the two web entries. Enable
+   [global definitions](#global-definitions), [personal consumption](#personal-consumption),
+   [managed supply](#managed-supply), [member creation](#member-creation)
+   and [cooldown](#instance-scheduling-cooldown) with their documented
+   storage and access requirements. Publication, aliases, user allowlists
+   and the default model are deployment choices. Registering a model in
+   the workspace does not publish it. A ready site can have zero Workers.
+2. **Connect the first subscription.** Sign in to Console, switch to
+   XA LLM and open 模型库. Add Fiction Labs and the published IDs
+   `lab-flash` and `lab-pro`. Under Provider 管理 choose 添加账号,
+   then 添加 API 渠道. Register Subscription with the complete verified
+   HTTPS Messages URL, Bearer authentication and the supplier names
+   `fake-flash` and `fake-pro`. Check the address before entering
+   the Pro B test credential. Select both models and four slots. Saving
+   leaves supply disabled. Explicit verification submits one potentially
+   billable request. Enable separately and check installed capacity.
+3. **Invite a member.** In Console grant the trusted manager
+   `llm-admin` and issue a login key. The manager opens 成员开通,
+   creates Alice and privately delivers the one-time login key. In the
+   administrator workspace create Developer under 模型分组, select both
+   models under Subscription, review and confirm. Assign Alice under
+   成员分组 and confirm the scope. The manager cannot grant that scope.
+4. **Try the service as Alice.** Sign in separately at `/llm/`. Create
+   and save a personal key. Use 接入指南 for the SDK base URL, select
+   the key and Flash in Playground, then follow 查看本次调用 into personal
+   Usage. Keep the platform key for login and the personal token for
+   external inference. Check the model and Message ID.
+5. **Operate.** Add another subscription to the existing channel with
+   its own credential and shared capacity. To move a member between
+   channels review the new destination before saving. Existing keys
+   follow that change. Start a fresh conversation. When replacing a
+   supplier key, stop intake, wait for drain, update and enable again.
+   Check the next model call. For unclear writes reread the directory
+   before any new attempt. Use [quota-driven supply](#quota-driven-supply)
+   to inspect capacity and cooldowns. Manual holds require separate review.
+6. **Resume and retire.** Stop the Runtime after active calls finish.
+   Retain the original installation, private keys, directories and Redis
+   scope. Restart once. Check previously stopped accounts stay stopped,
+   enabled accounts resume, and an existing consumer key can still call.
+   Usage and Session preferences start afresh. Remove membership to
+   suspend access or permanently revoke a particular personal key.
+   Verify the denied operation and an unaffected member separately.
+
 ## Personal consumption
 
 Default deployments use platform login for Messages. To cut a single
