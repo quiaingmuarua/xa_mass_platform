@@ -1,12 +1,7 @@
 import { shallowRef } from "vue";
 import type { Directory } from "../supply/definitions";
-import {
-  makers,
-  presets,
-  resolveReference,
-  type Preset,
-  type SuggestedPair
-} from "../supply/references";
+import { makers } from "../supply/references";
+import type { Pair } from "../supply/onboarding";
 import { validId, validModel } from "../supply/summary";
 import type { Model } from "../shared/observations";
 
@@ -101,7 +96,7 @@ export function indexSnapshot(data: Snapshot) {
         (b.released ?? "").localeCompare(a.released ?? "") ||
         a.name.localeCompare(b.name)
     );
-  // Only exact canonical names, reviewed local IDs and unique standard IDs can seed a form.
+  // Retain only unambiguous exact identities from the snapshot.
   const hints = new Map<string, { maker: string; name: string } | null>();
   function hint(id: string, maker: string, name: string) {
     if (!hints.has(id)) hints.set(id, { maker, name });
@@ -110,10 +105,8 @@ export function indexSnapshot(data: Snapshot) {
   for (const item of models.values()) {
     hint(item.id, item.maker, item.name);
     hint(item.canonical, item.maker, item.name);
+    hint(item.id + "-coding", item.maker, item.name);
   }
-  for (const preset of presets)
-    for (const m of preset.models)
-      hint(m.id + (preset.coding ? "-coding" : ""), m.maker, m.name);
   return { models, byMaker, providers, order, hints, date: data.date };
 }
 export type Reference = ReturnType<typeof indexSnapshot>;
@@ -131,14 +124,6 @@ export function useReference() {
       });
   return { snapshot, failed };
 }
-export function providerFor(preset: Preset) {
-  return preset.id === "opencode-go"
-    ? "opencode-go"
-    : preset.id === "anthropic-direct"
-      ? "anthropic"
-      : "deepseek";
-}
-
 export function localIndex(directory: Directory, catalog: Model[]) {
   const published = new Map(catalog.map((m) => [m.modelId, m]));
   const aliases = new Set(catalog.flatMap((m) => m.aliases ?? []));
@@ -148,9 +133,9 @@ export function localIndex(directory: Directory, catalog: Model[]) {
       ...new Set([m.id, m.id + "-coding", m.canonical, m.canonical + "-coding"])
     ].filter((k) => local.has(k));
   }
-  function prepare(m: Standard, upstream: string, coding: boolean, preferred?: string) {
+  function prepare(m: Standard, upstream: string, coding: boolean) {
     const related = identities(m);
-    const actual = preferred ?? m.id + (coding ? "-coding" : "");
+    const actual = m.id + (coding ? "-coding" : "");
     const target = published.get(actual);
     const owner = directory.actualModels[actual]?.modelProvider;
     let issue = "";
@@ -169,7 +154,6 @@ export function localIndex(directory: Directory, catalog: Model[]) {
       issue = "厂商归属不同";
     else if (target && target.codingOnly !== coding) issue = "模型用途不同";
     else if (
-      !preferred &&
       related.some(
         (id) =>
           id !== actual &&
@@ -177,7 +161,7 @@ export function localIndex(directory: Directory, catalog: Model[]) {
       )
     )
       issue = "请核对本地型号";
-    const row: SuggestedPair = {
+    const row: Pair = {
       actual: issue ? "" : actual,
       upstream,
       maker: m.maker,
@@ -211,7 +195,7 @@ export function magpieResolver(
     }
   }
   const local = localIndex(directory, catalog);
-  return (provider: string, upstream: string, displayName: string): SuggestedPair => {
+  return (provider: string, upstream: string, displayName: string): Pair => {
     const existing = byExit.get(upstream);
     const part = upstream.slice(provider.length + 1);
     if (existing?.size === 1) {
@@ -248,8 +232,7 @@ export function magpieResolver(
   };
 }
 
-// Use the same exact-ID suggestions for the library and a custom API channel.
-// A reviewed channel alias can have a different local ID or a coding-only twin.
+// The library presents the complete catalog for the chosen maker, plus local entries.
 export function modelChoices(
   db: Reference | undefined,
   directory: Directory,
@@ -263,7 +246,6 @@ export function modelChoices(
     coding: boolean;
     standard?: Standard;
     reason?: string;
-    featured: boolean;
   };
   const result = new Map<string, Option>();
   function add(o: Option) {
@@ -280,23 +262,9 @@ export function modelChoices(
             ? "厂商冲突"
             : registered
               ? "已登记"
-              : o.reason;
+              : undefined;
     result.set(o.id, { ...o, reason, coding: published?.codingOnly ?? o.coding });
   }
-  for (const preset of presets)
-    for (const m of preset.models) {
-      if (m.maker !== owner) continue;
-      const hint = resolveReference(m, directory.actualModels, catalog, preset.coding);
-      const standard = db?.providers.get(providerFor(preset))?.get(m.upstream)?.model;
-      add({
-        id: hint.actual,
-        name: m.name,
-        coding: preset.coding,
-        featured: true,
-        reason: hint.conflict,
-        standard
-      });
-    }
   for (const m of db?.byMaker.get(owner) ?? []) {
     const ids = index.identities(m);
     if (ids.length) {
@@ -305,22 +273,16 @@ export function modelChoices(
           id,
           name: m.name,
           coding: index.published.get(id)?.codingOnly ?? false,
-          standard: m,
-          featured: false
+          standard: m
         });
-    } else add({ id: m.id, name: m.name, coding: false, standard: m, featured: false });
+    } else add({ id: m.id, name: m.name, coding: false, standard: m });
   }
   for (const m of catalog)
     if (m.modelProvider === owner)
       add({
         id: m.modelId,
         name: directory.actualModels[m.modelId]?.displayName || m.modelId,
-        coding: m.codingOnly,
-        featured: false
+        coding: m.codingOnly
       });
-  const rank = (row: Option) =>
-    (row.reason ? 8 : 0) +
-    (index.published.has(row.id) ? 0 : 2) +
-    (row.featured ? 0 : 1);
-  return [...result.values()].sort((a, b) => rank(a) - rank(b));
+  return [...result.values()];
 }

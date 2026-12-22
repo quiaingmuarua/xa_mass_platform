@@ -524,7 +524,7 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 **模型库** lists the deployment's registrations. An empty library is valid.
 **添加模型** and the custom API channel form share a picker backed by a
 bundled subset of [models.dev](https://models.dev/). Select a maker and
-search all candidates or start with the short list. Confirm ownership
+search the full list. The form starts without a model selection. Confirm ownership
 for published IDs that lack a registered maker. A channel's full upstream
 name and the deployment's actual ID remain separate. Review missing links,
 variants, coding restrictions and ambiguous local IDs explicitly. The
@@ -583,8 +583,11 @@ establish which OAuth login Magpie used internally.
 
 Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
 definitions. Select an existing fixed API channel. If it is missing,
-choose **添加 API 渠道** and enter the full request URL. The optional
+choose **添加 API 渠道** and enter a base URL or full request URL. The optional
 [quick fills](deployment/README.md#provider-setup-presets) populate the same form.
+Use **核对并扩展渠道模型** to review a channel with a limited mapping.
+Account model choices reflect the current Host and channel configuration.
+The public reference cannot confirm a particular subscription's scope.
 Check the displayed protocol, actual models, their makers and
 upstream names. **保存渠道** registers the channel independently and selects
 it in the account form. Cancelling the account leaves that channel available.

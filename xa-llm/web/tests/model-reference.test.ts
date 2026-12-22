@@ -1,10 +1,14 @@
 import { quickFill } from "@/llm/supply/quickFill";
 import { describe, expect, it } from "vitest";
 import { messagesAddress } from "@/llm/supply/draft";
-import { indexSnapshot, localIndex, magpieResolver } from "@/llm/reference/catalog";
+import {
+  indexSnapshot,
+  localIndex,
+  magpieResolver,
+  modelChoices
+} from "@/llm/reference/catalog";
 import raw from "@/llm/reference/models.catalog?raw";
 import type { Directory } from "@/llm/supply/definitions";
-import { presets, templatePairs } from "@/llm/supply/references";
 import { inspect } from "@/llm/supply/onboarding";
 import { review } from "@/llm/supply/magpie";
 import { createDemo } from "@/llm/preview/data";
@@ -37,7 +41,11 @@ const deployed = {
   )
 };
 describe("bundled models.dev directory", () => {
-  it("keeps only non-executable hints, includes all featured labs and closes channel references", () => {
+  it("reads only available data, including configured labs and exact channel references", () => {
+    expect(modelChoices(undefined, empty, [], "Anthropic")).toEqual([]);
+    expect(modelChoices(reference, empty, [], "Anthropic").map((m) => m.id)).toEqual(
+      reference.byMaker.get("Anthropic")!.map((m) => m.id)
+    );
     expect(reference.order.length).toBe(10);
     expect(reference.order.every((k) => reference.byMaker.get(k)?.length)).toBe(true);
     expect(raw).not.toMatch(/"npm"|"env"|"endpoint"|"authentication"|"cost"|"api":/);
@@ -133,7 +141,11 @@ describe("bundled models.dev directory", () => {
       listed("glm-5.3-coding", true),
       listed("kimi-k3.1-pro-coding", true)
     ];
-    const rows = templatePairs(presets[0], empty, catalog);
+    const local = localIndex(empty, catalog);
+    const go = reference.providers.get("opencode-go")!;
+    const rows = ["glm-5.3", "kimi-k3.1-pro"].map(
+      (id) => local.prepare(go.get(id)!.model!, id, true).row
+    );
     const plan = inspect(rows, empty, catalog, true, true);
     expect(plan.problems).toEqual([]);
     expect(plan.mapping).toEqual({
@@ -148,9 +160,10 @@ describe("bundled models.dev directory", () => {
     expect(
       inspect(rows, empty, [listed("glm-5.3-coding")], true, true).problems.length
     ).toBeGreaterThan(0);
-    expect(templatePairs(presets[2], empty, published).map((r) => r.actual)).toContain(
-      "claude-haiku-5-5"
-    );
+    const haiku = reference.models.get("anthropic/claude-haiku-5-5")!;
+    expect(
+      localIndex(empty, published).prepare(haiku, haiku.id, false).row.actual
+    ).toBe(haiku.id);
   });
   it("shows the exact destination, refuses credentials, private literals and unrelated paths", () => {
     for (const path of ["", "/", "/v1", "/v1/messages"])

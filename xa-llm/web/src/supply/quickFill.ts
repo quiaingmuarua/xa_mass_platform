@@ -3,7 +3,7 @@ import type { Model } from "../shared/observations";
 import type { Directory } from "./definitions";
 import { messagesAddress } from "./draft";
 import { validId, validMapping, validModel } from "./summary";
-import type { SuggestedPair } from "./references";
+import type { Pair } from "./onboarding";
 
 const clean = z
   .string()
@@ -38,7 +38,7 @@ export type Fill = {
   name?: string;
   endpoint?: string;
   authentication?: "bearer" | "x-api-key";
-  rows: SuggestedPair[];
+  rows: Pair[];
 };
 
 // A paste is never an API body. Only copy the fields that the same form can edit.
@@ -112,7 +112,7 @@ export function quickFill(
       upstreamModel
     }));
   if (!items.length || items.length > 100) throw new Error("每批需要 1–100 个型号。");
-  const rows = new Map<string, SuggestedPair>();
+  const rows = new Map<string, Pair>();
   const published = new Map(catalog.map((m) => [m.modelId, m.modelProvider]));
   for (const [i, entry] of items.entries()) {
     const m: z.infer<typeof item> = typeof entry === "string" ? { id: entry } : entry;
@@ -124,7 +124,7 @@ export function quickFill(
     const id = owner || existing || "";
     if (channel && !id)
       throw new Error("请为第 " + (i + 1) + " 个型号指定 modelProvider。");
-    const row: SuggestedPair = {
+    const row: Pair = {
       actual: m.id,
       upstream: m.upstreamModel ?? m.id,
       maker: id,

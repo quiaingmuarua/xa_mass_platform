@@ -481,14 +481,17 @@ the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
 The channel form opens directly. Fill it manually or choose a named preset
 when a common channel has not yet been registered. Verify the full Messages
-address derived from the Base URL. Presets select reviewed models first.
-Use **全部候选** to extend the list. Retain or explicitly change existing
-exits and use the separate Host adoption process for installed versions.
+address derived from the Base URL. Both entry points use one channel editor.
+Switching services retains each unsaved draft. A new service selects no
+models. Search **全部候选**, choose the exact exits and review **已选择**.
+Bulk selection skips ambiguous variants. **核对并扩展渠道模型** returns
+to the account with its non-secret choices. Check the target again and
+enter the credential again. Installed versions require separate Host adoption.
 Under **按厂商添加模型**, select multiple makers to bring their eligible
 library models into the draft. Remove or restore individual models and
 review the outbound names. Only the resulting model mappings are saved.
-Later additions to a maker do not change the channel. Presets supply the
-maker for suggested models. New manually entered IDs may need registration.
+Later additions to a maker do not change the channel. Only exact catalog
+associations can supply model details. Manually entered IDs may need registration.
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. The current API

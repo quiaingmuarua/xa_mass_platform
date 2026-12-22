@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
-import { type resourceLink } from "../pages";
 import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
 import type { Pair } from "./onboarding";
@@ -63,12 +62,12 @@ const props = defineProps<{
   };
   back?: boolean;
   guided?: boolean;
-  definitionLink?: ReturnType<typeof resourceLink>;
   versionDiff?: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
   previous: [AccountDraft, string?];
+  extend: [AccountDraft];
   verified: [boolean];
   refresh: [];
   saved: [Management, string, string];
@@ -123,15 +122,14 @@ function modelName(id: string) {
     id
   );
 }
-function previous(selection?: string) {
+function leaveAccount() {
   key.value = "";
   visible.value = false;
   confirmed.value = false;
-  emit(
-    "previous",
-    { id, count: count.value, usage: usage.value, models: [...models.value] },
-    selection
-  );
+  return { id, count: count.value, usage: usage.value, models: [...models.value] };
+}
+function previous(selection?: string) {
+  emit("previous", leaveAccount(), selection);
 }
 const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
@@ -212,9 +210,10 @@ watch(
   }
 );
 const recovery = ref("");
+const setupFailed = ref(false);
 async function checkSaved() {
   if (saving.value) return;
-  if (action !== "create") {
+  if (action !== "create" || setupFailed.value) {
     emit("refresh");
     return;
   }
@@ -425,7 +424,7 @@ async function submit(stop = false) {
   error.value = "";
   busy.value = false;
   verification.value = undefined;
-  let preparedSetup = false;
+  let preparing = false;
   try {
     const body = input(edit);
     key.value = "";
@@ -433,9 +432,10 @@ async function submit(stop = false) {
     if (props.adding?.setup) {
       // Keep the secret out of all service/definition writes. Use the
       // confirmed Host revision to reject concurrent target changes.
-      preparedSetup = true;
+      preparing = true;
       const prepared = await props.adding.setup.prepare(controller.signal);
       if (controller.signal.aborted) return;
+      preparing = false;
       body.revision = prepared.revision;
     }
     const result = demo
@@ -467,8 +467,10 @@ async function submit(stop = false) {
       e.code === "busy" &&
       action === "configure" &&
       !!old?.enabled;
+    setupFailed.value = preparing;
     stale.value =
-      preparedSetup ||
+      preparing ||
+      (!!props.adding?.setup && !(e instanceof InputError)) ||
       !(e instanceof SupplyFailure || e instanceof InputError) ||
       (e instanceof SupplyFailure &&
         [
@@ -482,13 +484,16 @@ async function submit(stop = false) {
       e instanceof SupplyFailure || e instanceof InputError
         ? e.message
         : "请求结果未确认，请关闭后刷新，不要重复提交。";
-    if (preparedSetup) {
-      error.value += " 已保存的配置会保留。请刷新核对服务与账号，再继续添加。";
-    }
-    if (stale.value && action === "create") {
-      confirmed.value = false;
+    if (preparing) {
+      if (e instanceof SupplyFailure && e.code === "address")
+        error.value =
+          "Host 无法解析渠道地址或解析结果不符合公网限制。请核对该 Host 的 DNS 与公网访问条件。";
+      error.value += " 账号未提交，上游 API Key 已清空。请重新读取渠道配置。";
+    } else if (stale.value && action === "create") {
+      if (props.adding?.setup) error.value += " 已保存的配置会保留。";
       error.value += " 核对账号 ID · " + id;
     }
+    if (stale.value) confirmed.value = false;
   } finally {
     key.value = "";
     saving.value = false;
@@ -689,13 +694,26 @@ async function submit(stop = false) {
                 <code>账号 ID · {{ id }}</code>
               </template>
             </InstanceFields>
-            <div v-if="definitionLink && adding" class="connect-row">
+            <div
+              v-if="adding?.definition && !adding.setup?.configure"
+              class="connect-row"
+            >
               <small
-                v-if="adding.candidates.every((m) => !modelInfo.has(m))"
+                v-if="
+                  adding.candidates.length &&
+                  adding.candidates.every((m) => !modelInfo.has(m))
+                "
                 class="llm-warning"
                 >当前型号均未上架。仍可保存供给，消费前请先核对部署目录。</small
               >
-              <router-link :to="definitionLink">核对并扩展渠道模型 →</router-link>
+              <button
+                type="button"
+                class="llm-text"
+                @click="emit('extend', leaveAccount())"
+              >
+                核对并扩展渠道模型 →
+              </button>
+              <small v-if="key">切换到渠道配置会清空本次 API Key。</small>
             </div>
             <slot name="setup" />
             <button
@@ -924,7 +942,7 @@ async function submit(stop = false) {
           {{ verification ? "完成" : "取消" }}
         </button>
         <button v-if="stale" class="llm-button" :disabled="saving" @click="checkSaved">
-          刷新核对
+          {{ setupFailed ? "重新读取配置" : "刷新核对" }}
         </button>
 
         <button v-if="busy" class="llm-button" :disabled="saving" @click="submit(true)">

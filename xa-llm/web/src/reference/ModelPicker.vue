@@ -4,7 +4,8 @@ import { modelChoices, useReference } from "./catalog";
 import license from "./LICENSE.models.dev?raw";
 import type { Directory } from "../supply/definitions";
 import type { Model } from "../shared/observations";
-import { makers, type SuggestedPair } from "../supply/references";
+import { makers } from "../supply/references";
+import type { Pair } from "../supply/onboarding";
 const props = defineProps<{
   directory: Directory;
   catalog: Model[];
@@ -15,11 +16,10 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   choose: [id: string];
-  pick: [rows: SuggestedPair[], add: boolean];
+  pick: [rows: Pair[], add: boolean];
 }>();
 const { snapshot, failed } = useReference();
 const query = ref(""),
-  more = ref(false),
   detail = ref("");
 const options = computed(() => {
   const list = new Map(
@@ -43,7 +43,6 @@ watch(
   () => props.maker,
   () => {
     query.value = detail.value = "";
-    more.value = false;
   }
 );
 const items = computed(() =>
@@ -56,9 +55,7 @@ const shown = computed(() => {
     return items.value.filter((m) =>
       [m.name, m.id, m.standard?.search].join(" ").toLowerCase().includes(s)
     );
-  if (more.value) return items.value;
-  const quick = items.value.filter((m) => m.featured || published.value.has(m.id));
-  return quick.length ? quick : items.value.slice(0, 5);
+  return items.value;
 });
 function blocked(m: Option) {
   return !!m.reason && !(props.channel && m.reason === "已登记");
@@ -74,8 +71,7 @@ function toggle(items: Option[], add: boolean) {
       displayName: m.name,
       upstream: m.id,
       maker: props.maker,
-      makerName: options.value.get(props.maker) ?? props.maker,
-      standard: m.standard?.canonical
+      makerName: options.value.get(props.maker) ?? props.maker
     })),
     add
   );
@@ -171,14 +167,6 @@ const cap = (v?: boolean) => (v == null ? "未知" : v ? "支持" : "不支持")
         <p v-if="!shown.length">未找到型号，可手动填入 ID。</p>
       </div>
       <div class="toolbar">
-        <button
-          v-if="!query && (more || shown.length < items.length)"
-          class="llm-text"
-          type="button"
-          @click="more = !more"
-        >
-          {{ more ? "只看常用" : "查看全部 " + items.length + " 款" }}
-        </button>
         <details v-if="snapshot">
           <summary>models.dev · {{ snapshot.date }}</summary>
           <pre>{{ license }}</pre>

@@ -1,22 +1,15 @@
 <script setup lang="ts">
 import {
   defineAsyncComponent,
-  nextTick,
-  shallowRef,
   computed,
   ref,
   inject,
   onBeforeUnmount,
   watch
 } from "vue";
-import { ElDialog, ElDrawer, ElMessage } from "element-plus";
+import { ElDrawer, ElMessage } from "element-plus";
 import { Plus, Search, ArrowRight } from "@element-plus/icons-vue";
-import {
-  useRoute,
-  useRouter,
-  onBeforeRouteUpdate,
-  onBeforeRouteLeave
-} from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   definitionTabs,
   desktopLink,
@@ -26,27 +19,16 @@ import {
 import { demoKey } from "../preview/key";
 import { useJourney } from "../shared/journey";
 import { supplyRequest, SupplyFailure } from "./managed";
-import { desktopNames as indexNames, channelDesktop, saveDesktop } from "./desktop";
+import { desktopNames as indexNames } from "./desktop";
 import type { Inventory } from "../resources/inventory";
-import {
-  definitionWriter,
-  directorySchema,
-  sameMapping,
-  type Directory
-} from "./definitions";
-import { validId, validMapping, validModel } from "./summary";
-import { validEndpoint } from "./draft";
+import { definitionWriter, directorySchema, type Directory } from "./definitions";
+import { validId, validModel } from "./summary";
 import type { Model } from "../shared/observations";
-import ChannelCatalog from "../reference/ChannelCatalog.vue";
-import { inspect, type Start } from "./onboarding";
-import { presets, type Preset, type SuggestedPair } from "./references";
-import ServiceModels from "./ServiceModels.vue";
+import type { Start } from "./onboarding";
+import ChannelEditor from "./ChannelEditor.vue";
 import Publication from "../reference/Publication.vue";
 const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
-import ChannelFields from "./ChannelFields.vue";
-import RegisterService from "./RegisterService.vue";
 import ModelGroups from "./ModelGroups.vue";
-import MappingFields from "./MappingFields.vue";
 import DesktopPanel from "./DesktopPanel.vue";
 
 const props = defineProps<{
@@ -63,7 +45,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [Directory];
-  refresh: [];
   configure: [string];
   magpie: [];
   account: [start: Start];
@@ -82,73 +63,21 @@ function setEnabled(id: string, enabled: boolean) {
 }
 const route = useRoute(),
   router = useRouter();
-const picked = shallowRef<Preset>();
 const createdChannel = ref("");
-const pasting = ref(false);
-function importRows(rows: SuggestedPair[]) {
-  scopeRows.value = rows;
-  edits.value.clear();
-  activate.value.clear();
-  registerMaker.value.clear();
-  error.value = "";
-  if (rows.some((r) => r.actual !== r.upstream))
-    void nextTick(() => {
-      if (mappingEditor.value) mappingEditor.value.open = true;
-    });
-}
-function created(key: string) {
-  createdChannel.value = key;
+function savedChannel(key: string) {
+  if (!id.value) createdChannel.value = key;
   editing.value = false;
-  picked.value = undefined;
   void router.replace(resourceLink("api-providers", undefined, key));
 }
 const search = ref(""),
   filter = ref(""),
   published = ref(""),
   editing = ref(false),
-  creating = ref(false),
   saving = ref(false),
   error = ref("");
 const id = ref(""),
   name = ref(""),
-  maker = ref(""),
-  mode = ref("fixed"),
-  auth = ref("bearer"),
-  endpoint = ref(""),
-  pairs = ref<string[][]>([]);
-const generatedId = ref("");
-const mappingEditor = ref<HTMLDetailsElement>();
-const extensions = ref(new Map<string, SuggestedPair>());
-const service = computed(() =>
-  presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
-);
-const scopeRows = computed<SuggestedPair[]>({
-  get: () =>
-    pairs.value.map(([actual, upstream]) => ({
-      actual,
-      upstream,
-      maker: props.directory.actualModels[actual]?.modelProvider ?? "",
-      makerName: "",
-      ...(extensions.value.has(actual)
-        ? { ...extensions.value.get(actual), actual, upstream }
-        : {})
-    })),
-  set: (rows) => {
-    extensions.value = new Map(
-      rows.filter((r) => r.displayName && r.maker).map((r) => [r.actual, r])
-    );
-    pairs.value = rows.map((r) => [r.actual, r.upstream]);
-  }
-});
-function manualMapping() {
-  if (!pairs.value.some(([id, up]) => !id && !up)) pairs.value.push(["", ""]);
-  if (mappingEditor.value) mappingEditor.value.open = true;
-  void nextTick(() =>
-    mappingEditor.value
-      ?.querySelector<HTMLInputElement>("input[aria-label='实际模型']:invalid")
-      ?.focus()
-  );
-}
+  maker = ref("");
 const revision = ref(0),
   newMaker = ref("");
 const makerName = ref("");
@@ -172,40 +101,8 @@ const makers = computed(() => props.tab === "model-providers"),
   channels = computed(() => props.tab === "api-providers");
 const desktop = computed(() => channels.value && route.query.action === "desktop");
 const desktopNames = computed(() => indexNames(props.directory));
-const edits = ref(new Map<string, string>());
-const registerMaker = ref(new Map<string, string>());
-const activate = ref(new Set<string>());
 const confirmedSteps = ref<string[]>([]);
 const checkRequired = ref(false);
-const initialChannel = ref<Directory["apiProviders"][string]>();
-const draftPlan = computed(() =>
-  channelDesktop(
-    props.directory,
-    id.value,
-    pairs.value.map(([model]) => model),
-    edits.value,
-    activate.value
-  )
-);
-function matchesChannel(d: Directory) {
-  const current = d.apiProviders[id.value];
-  return (
-    !!current &&
-    current.displayName === name.value &&
-    current.addressMode === mode.value &&
-    current.authentication === auth.value &&
-    (current.endpoint ?? "") === endpoint.value &&
-    sameMapping(current.modelMapping, Object.fromEntries(pairs.value))
-  );
-}
-const writeChannel = computed(() => creating.value || !matchesChannel(props.directory));
-const channelAction = computed(() =>
-  !draftPlan.value.changes.length
-    ? "保存渠道"
-    : writeChannel.value
-      ? "保存渠道和入口"
-      : "保存入口映射"
-);
 const kind = computed(() =>
   makers.value ? "modelProviders" : channels.value ? "apiProviders" : "actualModels"
 );
@@ -268,30 +165,6 @@ const rows = computed(() =>
         ].some((x) => x.toLowerCase().includes(search.value.toLowerCase())))
   )
 );
-const extraRows = computed(() =>
-  scopeRows.value.filter((r) => extensions.value.has(r.actual))
-);
-const registrations = computed(() =>
-  inspect(
-    extraRows.value,
-    props.directory,
-    props.catalog,
-    !!service.value?.coding,
-    props.personal
-  )
-);
-const missing = computed(() => [
-  ...new Set(
-    pairs.value
-      .map((p) => p[0])
-      .filter(
-        (k) =>
-          validModel(k) &&
-          !Object.hasOwn(props.directory.actualModels, k) &&
-          !extensions.value.has(k)
-      )
-  )
-]);
 const problem = computed(() => {
   if (kind.value === "actualModels") {
     if (maker.value === "@new") {
@@ -303,60 +176,16 @@ const problem = computed(() => {
   }
   if (!(kind.value === "actualModels" ? validModel(id.value) : validId(id.value)))
     return "请填写合法的稳定 ID";
-  if (creating.value && Object.hasOwn(entries.value, id.value)) return "ID 已存在";
-
-  if (kind.value !== "actualModels" && !name.value) return "请填写显示名称";
-  if (channels.value) {
-    if (
-      mode.value === "fixed" &&
-      (!endpoint.value.startsWith("https://") ||
-        !validEndpoint(endpoint.value) ||
-        new URL(endpoint.value).port)
-    )
-      return "请填写完整的公网 HTTPS 请求地址，使用 443 端口";
-    if (extraRows.value.length) {
-      if (registrations.value.problems.length) return registrations.value.problems[0];
-      if (
-        extraRows.value.some(
-          (r) =>
-            props.directory.actualModels[r.actual]?.modelProvider &&
-            props.directory.actualModels[r.actual].modelProvider !== r.maker
-        )
-      )
-        return "已登记的厂商归属已变化，请重新核对";
-    }
-    if (draftPlan.value.issue) return draftPlan.value.issue;
-    if (missing.value.length) return "请先登记映射中的实际模型";
-    if (!pairs.value.length) return "请添加实际模型";
-    const seen = new Set<string>();
-    for (const [modelId, up] of pairs.value) {
-      if (!modelId) return "请填写实际模型 ID";
-      if (!validModel(modelId)) return "实际模型 ID 格式不正确";
-      if (seen.has(modelId)) return modelId + " 在本渠道中只能映射一次";
-      seen.add(modelId);
-      if (!up)
-        return "请为 " + modelId + " 填写上游请求模型，名称相同时可点「填入同名」。";
-      if (!validModel(up)) return modelId + " 的上游请求模型名称无效";
-    }
-    if (!validMapping(Object.fromEntries(pairs.value)))
-      return "同一渠道不允许链式映射，最多可添加 100 个实际模型。";
-  }
-  return "";
+  return makers.value && !name.value ? "请填写显示名称" : "";
 });
 function open(key?: string) {
   focusModel.value = "";
-  edits.value.clear();
-  pasting.value = false;
-  registerMaker.value.clear();
-  extensions.value.clear();
-  activate.value.clear();
   confirmedSteps.value = [];
   checkRequired.value = false;
-  generatedId.value = channels.value && !key ? crypto.randomUUID() : "";
-  id.value = key ?? generatedId.value;
-  creating.value = !key;
+  id.value = key ?? "";
   editing.value = true;
   error.value = "";
+  if (channels.value) return;
   revision.value = props.directory.revision;
   name.value = key ? (entries.value[key]?.displayName ?? "") : "";
   maker.value = key ? (props.directory.actualModels[key]?.modelProvider ?? "") : "";
@@ -366,12 +195,6 @@ function open(key?: string) {
       : "";
   makerName.value = newMaker.value;
   if (newMaker.value) maker.value = "@new";
-  const c = channels.value && key ? props.directory.apiProviders[key] : undefined;
-  initialChannel.value = c;
-  mode.value = c?.addressMode ?? "fixed";
-  auth.value = c?.authentication ?? "bearer";
-  endpoint.value = c?.endpoint ?? "";
-  pairs.value = c ? Object.entries(c.modelMapping) : [["", ""]];
 }
 function editMapping(modelId: string) {
   open(selected.value);
@@ -384,26 +207,8 @@ function closeDesktop(next?: Directory) {
   }
   void router.replace(resourceLink("api-providers", undefined, selected.value));
 }
-function discardChannelDraft() {
-  if (!editing.value || !channels.value || picked.value) return true;
-  if (saving.value) return false;
-  const modified = creating.value
-    ? id.value !== generatedId.value ||
-      mode.value !== "fixed" ||
-      auth.value !== "bearer" ||
-      name.value ||
-      endpoint.value ||
-      pairs.value.some(([model, up]) => model || up)
-    : writeChannel.value;
-  return (
-    !(modified || draftPlan.value.changes.length || draftPlan.value.issue) ||
-    window.confirm("放弃未保存的渠道和客户端名称修改？已保存的内容会保留。")
-  );
-}
-onBeforeRouteUpdate(discardChannelDraft);
-onBeforeRouteLeave((to) => to.name === "login" || discardChannelDraft());
 function close() {
-  if (saving.value || !discardChannelDraft()) return;
+  if (saving.value) return;
   const toDetail = editing.value && channels.value && !!selected.value;
   editing.value = false;
   error.value = "";
@@ -417,7 +222,6 @@ watch(
   () => {
     editing.value = false;
     batch.value = undefined;
-    picked.value = undefined;
     error.value = "";
   }
 );
@@ -433,122 +237,23 @@ async function recheck() {
         await supplyRequest(props.base, signal.signal, "/definitions")
       );
     if (signal.signal.aborted) return;
-    if (!channels.value) {
-      emit("changed", next);
-      editing.value = false;
-      ElMessage.info("已重新读取模型库，请核对已保存的厂商和模型。");
-      return;
-    }
-    const prior = next.apiProviders[id.value];
-    if (prior && matchesChannel(next)) creating.value = false;
-    else if (
-      prior &&
-      (creating.value ||
-        prior.definitionRevision !== initialChannel.value?.definitionRevision ||
-        prior.displayName !== initialChannel.value?.displayName)
-    ) {
-      error.value = "此渠道已有其他修改，请关闭草稿并核对最新渠道。";
-      emit("changed", next);
-      return;
-    }
-    revision.value = next.revision;
     emit("changed", next);
-    checkRequired.value = false;
-    error.value = "";
-    confirmedSteps.value = prior && matchesChannel(next) ? ["渠道已核对"] : [];
-    const remaining = channelDesktop(
-      next,
-      id.value,
-      pairs.value.map(([key]) => key),
-      edits.value,
-      activate.value
-    );
-    if (
-      prior &&
-      matchesChannel(next) &&
-      !remaining.changes.length &&
-      !remaining.issue
-    ) {
-      editing.value = false;
-      void router.replace(resourceLink("api-providers", undefined, id.value));
-      ElMessage.success("已核对，当前渠道和入口与草稿一致");
-    }
+    editing.value = false;
+    ElMessage.info("已重新读取模型库，请核对已保存的厂商和模型。");
   } catch {
     error.value = "暂时无法读取最新定义，请稍后再次核对。";
   } finally {
     saving.value = false;
   }
 }
-async function save(extra?: "actual-models", extraId?: string) {
-  if (saving.value || (!extra && problem.value)) return;
-  const key = extraId ?? id.value,
-    tab = extra ?? props.tab;
-  const registration =
-    extra === "actual-models" ? registerMaker.value.get(key) : undefined;
-  if (
-    extra &&
-    !window.confirm(
-      "确认独立登记 " +
-        key +
-        (registration ? "，归属 " + registration : "") +
-        "？关闭当前草稿后，该定义仍然保留。"
-    )
-  )
-    return;
-  const data: Record<string, unknown> = extra
-    ? registration
-      ? { modelProvider: registration }
-      : {}
-    : {
-        ...(name.value ? { displayName: name.value } : {}),
-        ...(channels.value
-          ? {
-              addressMode: mode.value,
-              authentication: auth.value,
-              ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
-              modelMapping: Object.fromEntries(pairs.value)
-            }
-          : !makers.value && maker.value
-            ? { modelProvider: maker.value === "@new" ? newMaker.value : maker.value }
-            : {})
-      };
-  const channelEdit = !extra && tab === "api-providers";
-  if (
-    channelEdit &&
-    (checkRequired.value || revision.value !== props.directory.revision)
-  ) {
-    checkRequired.value = true;
-    error.value = "定义已更新，请重新核对后保存。";
-    return;
-  }
-  const changes = channelEdit ? draftPlan.value.changes : [];
-  if (
-    changes.length &&
-    !window.confirm(
-      [
-        (writeChannel.value ? "先保存渠道，再" : "") + "更新以下厂商共享的兼容入口。",
-        ...changes.flatMap((change) => [
-          change.maker + " · " + (change.enabled ? "启用" : "停用"),
-          ...change.delta,
-          ...(change.others.length
-            ? ["其他相关渠道 · " + change.others.join("、")]
-            : [])
-        ]),
-        ...(changes.some((c) => c.confirmChange)
-          ? ["更改名称或目标会影响已有客户端，请通知使用者核对并新建会话。"]
-          : []),
-        "分项保存，已完成项会保留。确认继续？"
-      ].join("\n")
-    )
-  )
-    return;
+async function save() {
+  if (saving.value || problem.value || checkRequired.value) return;
   saving.value = true;
   error.value = "";
-  const before = props.directory;
-  let result = before;
+  const write = definitionWriter(props.base, signal.signal, demo);
   try {
-    if (tab === "actual-models" && !extra && maker.value === "@new") {
-      result = await definitionWriter(props.base, signal.signal, demo)(
+    if (!makers.value && maker.value === "@new") {
+      const next = await write(
         "model-providers",
         newMaker.value,
         { displayName: makerName.value },
@@ -556,71 +261,27 @@ async function save(extra?: "actual-models", extraId?: string) {
         true
       );
       if (signal.signal.aborted) return;
+      revision.value = next.revision;
       maker.value = newMaker.value;
+      emit("changed", next);
       confirmedSteps.value.push("已登记厂商 " + makerName.value);
     }
-    if (channelEdit && extraRows.value.length) {
-      const todo = registrations.value,
-        write = definitionWriter(props.base, signal.signal, demo);
-      for (const [owner, displayName] of todo.makers) {
-        result = await write(
-          "model-providers",
-          owner,
-          { displayName },
-          result.revision,
-          true
-        );
-        confirmedSteps.value.push("登记厂商 " + displayName);
-      }
-      for (const m of todo.models.values()) {
-        result = await write(
-          "actual-models",
-          m.id,
-          { modelProvider: m.maker, displayName: m.displayName },
-          result.revision,
-          !m.update,
-          service.value?.coding
-        );
-        confirmedSteps.value.push("登记型号 " + m.id);
-      }
-    }
-    if (!channelEdit || writeChannel.value) {
-      result = await definitionWriter(props.base, signal.signal, demo)(
-        tab,
-        key,
-        data,
-        result.revision,
-        creating.value || !!extra
-      );
-      if (signal.signal.aborted) return;
-      if (channelEdit) {
-        if (creating.value) createdChannel.value = key;
-        confirmedSteps.value.push("渠道已保存");
-        creating.value = false;
-        initialChannel.value = result.apiProviders[key];
-      }
-    }
-    for (const change of changes) {
-      result = await saveDesktop(props.base, signal.signal, demo, result, change);
-      if (signal.signal.aborted) return;
-      confirmedSteps.value.push(change.maker + " 入口已保存");
-    }
-    revision.value = result.revision;
+    const result = await write(
+      props.tab,
+      id.value,
+      {
+        ...(name.value ? { displayName: name.value } : {}),
+        ...(!makers.value && maker.value ? { modelProvider: maker.value } : {})
+      },
+      revision.value,
+      false
+    );
+    if (signal.signal.aborted) return;
     emit("changed", result);
-    if (!extra) {
-      editing.value = false;
-      void router.replace(resourceLink(tab, undefined, key));
-    }
-    if (!channelEdit || changes.length)
-      ElMessage.success(
-        changes.length ? "已保存渠道与客户端映射" : "已保存" + definitionTabs[tab]
-      );
+    editing.value = false;
+    ElMessage.success("已保存" + label.value);
   } catch (e) {
     if (signal.signal.aborted) return;
-    if (result !== before) {
-      revision.value = result.revision;
-      emit("changed", result);
-    }
     checkRequired.value = true;
     error.value =
       e instanceof SupplyFailure ? e.message : "保存结果未确认，请刷新并核对定义。";
@@ -767,25 +428,19 @@ async function save(extra?: "actual-models", extraId?: string) {
       @close="batch = undefined"
       @done="finishBatch"
     />
-    <RegisterService
-      v-else-if="picked"
+    <ChannelEditor
+      v-else-if="channels && editing"
       :base="base"
-      :catalog="catalog"
       :directory="directory"
+      :catalog="catalog"
       :personal="personal"
-      :preset="picked"
-      @back="picked = undefined"
-      @close="
-        picked = undefined;
-        close();
-      "
-      @created="created"
+      :definition="id || undefined"
+      :focus-model="focusModel"
+      :host-notice="hostNotice"
+      @magpie="emit('magpie')"
       @changed="emit('changed', $event)"
-      @refresh="
-        picked = undefined;
-        editing = false;
-        emit('refresh');
-      "
+      @saved="savedChannel"
+      @close="close"
     />
     <DesktopPanel
       v-else-if="desktop && (!target || selected)"
@@ -798,36 +453,16 @@ async function save(extra?: "actual-models", extraId?: string) {
       @saved="closeDesktop"
       @close="closeDesktop()"
     />
-    <component
-      :is="channels && editing && creating ? ElDialog : ElDrawer"
+    <ElDrawer
       v-else-if="editing || target"
       :model-value="true"
       class="xa-detail"
-      :class="{
-        'xa-form-dialog': channels && editing && creating,
-        'channel-dialog': channels && editing && creating
-      }"
-      v-bind="
-        channels && editing && creating
-          ? { width: 'min(980px,96vw)', top: 'min(5vh,44px)' }
-          : { size: channels ? 'min(820px,100%)' : 'min(640px,100%)' }
-      "
-      :title="
-        editing && creating && channels
-          ? '添加 API 渠道'
-          : (editing ? (creating ? '新增' : '修改') + (channels ? ' ' : '') : '') +
-            label +
-            (editing ? '' : '详情')
-      "
+      :size="channels ? 'min(820px,100%)' : 'min(640px,100%)'"
+      :title="editing ? '修改' + label : label + '详情'"
       :before-close="close"
       :close-on-click-modal="!editing"
     >
-      <div
-        v-if="editing"
-        class="llm editor definition-form"
-        :class="{ 'channel-edit': channels }"
-        :inert="saving"
-      >
+      <div v-if="editing" class="llm editor definition-form" :inert="saving">
         <template v-if="tab === 'actual-models'">
           <label
             >模型厂商<select
@@ -855,13 +490,13 @@ async function save(extra?: "actual-models", extraId?: string) {
             <label
               >厂商名称<input
                 v-model.trim="makerName"
-                placeholder="例如 OpenAI"
+                placeholder="厂商名称"
                 maxlength="128"
             /></label>
             <label
               >厂商 ID<input
                 v-model.trim="newMaker"
-                placeholder="例如 OpenAI"
+                placeholder="厂商 ID"
                 maxlength="64"
             /></label>
             <small>保存时先登记厂商，再添加模型。已登记的厂商会保留。</small>
@@ -869,18 +504,13 @@ async function save(extra?: "actual-models", extraId?: string) {
           <label
             >模型名称<input
               v-model.trim="name"
-              placeholder="例如 Claude Haiku 4.5"
+              placeholder="模型显示名"
               maxlength="128"
           /></label>
         </template>
-        <label v-if="!channels" class="inline-field"
+        <label class="inline-field"
           >{{ tab === "actual-models" ? "实际模型 ID" : "稳定 ID"
-          }}<input
-            v-model.trim="id"
-            :disabled="!creating"
-            autocomplete="off"
-            placeholder="例如 claude-haiku-4.5"
-            @input="error = ''"
+          }}<input v-model="id" disabled
         /></label>
         <label v-if="makers" class="inline-field"
           >显示名称<input
@@ -888,208 +518,35 @@ async function save(extra?: "actual-models", extraId?: string) {
             maxlength="128"
             placeholder="模型厂商名称"
         /></label>
-        <template v-if="channels">
-          <button
-            v-if="creating"
-            type="button"
-            class="llm-text"
-            @click="discardChannelDraft() && emit('magpie')"
-          >
-            接入 Magpie · 从网关发现模型 →
-          </button>
-          <p v-if="creating && hostNotice" role="status">{{ hostNotice }}</p>
-          <ChannelFields
-            v-model:name="name"
-            v-model:channel-id="id"
-            v-model:address="endpoint"
-            v-model:mode="mode"
-            v-model:auth="auth"
-            :creating="creating"
-            :catalog="catalog"
-            :has-models="pairs.some(([model, up]) => !!model || !!up)"
-            :directory="directory"
-            :busy="checkRequired"
-            @paste="pasting = $event"
-            @imported="importRows"
-            @fill="picked = $event"
-          >
-            <ServiceModels
-              v-if="creating"
-              v-model="scopeRows"
-              :directory="directory"
-              :catalog="catalog"
-              @manual="manualMapping"
-            />
-          </ChannelFields>
-          <template v-if="!creating && service">
-            <ChannelCatalog
-              v-model="scopeRows"
-              :directory="directory"
-              :catalog="catalog"
-              :preset="service"
-              editing
-            />
-            <small
-              >更新后，已安装的账号仍使用原版本。请在 Host
-              渠道核对差异并显式采用。</small
-            >
-          </template>
-          <template v-if="!pasting">
-            <p v-if="registrations.models.size" class="llm-warning">
-              保存时同时登记<template v-if="registrations.makers.size">
-                {{ registrations.makers.size }} 个厂商、</template
-              >
-              {{ registrations.models.size }} 个型号。请核对厂商归属，保存后将锁定。
-            </p>
-            <details
-              ref="mappingEditor"
-              class="advanced-mappings"
-              :open="!creating || !!missing.length || !!draftPlan.issue"
-            >
-              <summary v-if="creating">模型映射、自定义型号与客户端请求名</summary>
-              <div class="mapping-editor">
-                <MappingFields
-                  v-model="pairs"
-                  :catalog="Object.keys(directory.actualModels)"
-                  :directory="directory"
-                  :supply="inventory.models"
-                  :desktop-names="desktopNames"
-                  :desktop-edits="edits"
-                  :activating="activate"
-                  :focus-model="focusModel"
-                  :creating-channel="creating"
-                  definitions
-                  @desktop="(key, value) => edits.set(key, value)"
-                />
-              </div>
-              <label
-                v-for="owner in draftPlan.inactive"
-                :key="owner"
-                class="choice enable-entry"
-              >
-                <input v-model="activate" type="checkbox" :value="owner" />
-                启用 {{ directory.modelProviders[owner].displayName }} 共享入口
-                <small>影响该厂商所有已配置名称</small>
-              </label>
-            </details>
-            <div v-for="key in missing" :key="key" class="detail-actions registration">
-              <b>{{ key }}</b>
-              <small v-if="aliases.includes(key)"
-                >该名称已用作入口别名，请换用实际模型 ID。</small
-              >
-              <template v-else>
-                <select
-                  :aria-label="'为 ' + key + ' 选择厂商'"
-                  :value="registerMaker.get(key) ?? ''"
-                  @change="
-                    registerMaker.set(key, ($event.target as HTMLSelectElement).value)
-                  "
-                >
-                  <option value="">暂不指定厂商 · 仅配置上游</option>
-                  <option
-                    v-for="(info, owner) in directory.modelProviders"
-                    :key="owner"
-                    :value="owner"
-                  >
-                    {{ info.displayName
-                    }}{{ info.displayName === owner ? "" : " · " + owner }}
-                  </option>
-                </select>
-                <button
-                  class="llm-button"
-                  :disabled="saving || checkRequired"
-                  @click="save('actual-models', key)"
-                >
-                  登记实际模型
-                </button>
-              </template>
-            </div>
-
-            <div v-if="draftPlan.changes.length" class="mapping-impact" role="status">
-              <b>客户端名称由同厂商的渠道共用</b>
-              <div v-for="change in draftPlan.changes" :key="change.maker">
-                <strong v-if="!change.enabled"
-                  >{{ change.maker }} · 保存后仍停用</strong
-                >
-                <p v-for="line in change.delta" :key="line">{{ line }}</p>
-                <small v-if="change.others.length"
-                  >其他相关渠道 · {{ change.others.join("、") }}</small
-                >
-              </div>
-              <small v-if="!personal"
-                >当前为平台登录模式。启用个人 API Key 模式后才能使用兼容入口。</small
-              >
-            </div>
-            <p v-if="confirmedSteps.length" role="status">
-              {{ confirmedSteps.join(" · ") }}
-            </p>
-          </template>
-        </template>
-        <p v-if="!channels && confirmedSteps.length" role="status">
+        <p v-if="confirmedSteps.length" role="status">
           {{ confirmedSteps.join(" · ") }}，已完成项会保留。
         </p>
-        <template v-if="!pasting">
-          <p
-            v-if="
-              error ||
-              (problem &&
-                ((!channels && !!id) ||
-                  (id && name && pairs.some(([key]) => key) && !missing.length)))
-            "
-            :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
-            :role="error || draftPlan.issue ? 'alert' : 'status'"
+        <p
+          v-if="error || problem"
+          :class="error ? 'llm-warning' : 'llm-muted'"
+          :role="error ? 'alert' : 'status'"
+        >
+          {{ error || problem }}
+        </p>
+        <div class="detail-actions form-actions">
+          <button class="llm-button" :disabled="saving" @click="close">取消</button>
+          <button
+            v-if="checkRequired"
+            class="solid-action"
+            :disabled="saving"
+            @click="recheck"
           >
-            {{ error || problem }}
-          </p>
-          <div class="detail-actions form-actions">
-            <span v-if="channels && creating" class="draft-total" role="status"
-              >已选 {{ pairs.filter(([model]) => model).length }} 个模型
-              <template
-                v-if="problem && (!name || !endpoint || !pairs.some(([m]) => m))"
-              >
-                ·
-                {{
-                  !name
-                    ? "请填写渠道名称"
-                    : mode === "fixed" && !endpoint
-                      ? "请填写有效地址"
-                      : !pairs.some(([m]) => m)
-                        ? "请选择型号"
-                        : ""
-                }}</template
-              ></span
-            >
-            <button class="llm-button" :disabled="saving" @click="close">取消</button>
-            <button
-              v-if="checkRequired"
-              class="solid-action"
-              :disabled="saving"
-              @click="recheck"
-            >
-              重新核对已保存内容
-            </button>
-            <button
-              v-else
-              class="solid-action"
-              :disabled="
-                !!problem ||
-                saving ||
-                (channels && !writeChannel && !draftPlan.changes.length)
-              "
-              @click="save()"
-            >
-              {{
-                saving
-                  ? "保存中…"
-                  : channels
-                    ? channelAction
-                    : makers
-                      ? "保存厂商"
-                      : "保存模型"
-              }}
-            </button>
-          </div>
-        </template>
+            重新核对已保存内容
+          </button>
+          <button
+            v-else
+            class="solid-action"
+            :disabled="!!problem || saving"
+            @click="save"
+          >
+            {{ saving ? "保存中…" : makers ? "保存厂商" : "保存模型" }}
+          </button>
+        </div>
       </div>
       <div v-else-if="selected" class="llm editor definition-form">
         <div>
@@ -1271,8 +728,8 @@ async function save(extra?: "actual-models", extraId?: string) {
           >
         </template>
       </div>
-      <p v-else>当前目录没有这个定义，请返回列表刷新。</p></component
-    >
+      <p v-else>当前目录没有这个定义，请返回列表刷新。</p>
+    </ElDrawer>
   </section>
 </template>
 <style scoped>
@@ -1389,71 +846,9 @@ async function save(extra?: "actual-models", extraId?: string) {
 .definition-form a {
   color: var(--rv-primary);
 }
-.channel-edit {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
-}
-.channel-edit > :not(.inline-field) {
-  grid-column: 1 / -1;
-}
-.advanced-mappings > summary {
-  font-size: 14px;
-  cursor: pointer;
-  color: var(--rv-primary);
-  font-weight: 500;
-}
-.advanced-mappings[open] > summary {
-  margin-bottom: 14px;
-}
-.channel-edit .mapping-editor {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.channel-edit .form-actions {
-  justify-content: flex-end;
-  position: sticky;
-  bottom: -24px;
-  background: var(--rv-surface);
-  border-top: 1px solid var(--rv-border);
-  padding: 12px 0;
-}
-.channel-dialog .channel-edit .form-actions {
-  bottom: -20px;
-  padding: 14px 0 6px;
-}
-@media (max-width: 600px) {
-  .channel-dialog .channel-edit .form-actions {
-    bottom: -14px;
-  }
-}
-.channel-edit .enable-entry {
-  flex-wrap: wrap;
-}
-.channel-edit .registration select {
-  width: auto;
-  flex: 1;
-}
-@media (max-width: 560px) {
-  .channel-edit {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .definition-form .solid-action:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-.mapping-impact p {
-  margin: 4px 0;
-}
-.mapping-impact {
-  display: grid;
-  gap: 10px;
-  background: var(--rv-bg);
-  padding: 14px;
-  font-size: 13px;
-  border-top: 1px solid var(--rv-border);
-  padding-top: 10px;
 }
 .mapping-title {
   display: flex;

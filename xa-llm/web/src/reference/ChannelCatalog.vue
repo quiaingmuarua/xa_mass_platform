@@ -2,110 +2,78 @@
 import { computed, ref } from "vue";
 import type { Directory } from "../supply/definitions";
 import type { Model } from "../shared/observations";
-import type { Preset, SuggestedPair } from "../supply/references";
-import { validModel } from "../supply/summary";
+import type { Preset } from "../supply/references";
+import type { Pair } from "../supply/onboarding";
 import ServiceModels from "../supply/ServiceModels.vue";
-import { localIndex, providerFor, useReference } from "./catalog";
+import { localIndex, useReference } from "./catalog";
 const props = defineProps<{
   preset: Preset;
   directory: Directory;
   catalog: Model[];
   editing?: boolean;
 }>();
-const rows = defineModel<SuggestedPair[]>({ required: true });
-const emit = defineEmits<{ changed: []; manual: [] }>();
+const rows = defineModel<Pair[]>({ required: true });
+const emit = defineEmits<{ changed: []; manual: [upstream?: string] }>();
 const { snapshot, failed } = useReference();
-const mode = ref<"featured" | "all" | "selected">(
-  props.editing ? "selected" : "featured"
-);
+const mode = ref<"all" | "selected" | "library">(props.editing ? "selected" : "all");
 const query = ref("");
 const local = computed(() => localIndex(props.directory, props.catalog));
-const source = computed(() => snapshot.value?.providers.get(providerFor(props.preset)));
+const source = computed(() => snapshot.value?.providers.get(props.preset.catalog));
 const unconfirmed = computed(() =>
-  !source.value
-    ? []
-    : rows.value.filter(
-        (r) =>
-          r.upstream &&
-          !source.value?.has(r.upstream) &&
-          !props.preset.models.some((item) => item.upstream === r.upstream)
-      )
+  source.value
+    ? rows.value.filter((r) => r.upstream && !source.value?.has(r.upstream))
+    : []
 );
 const options = computed(() => {
   const all = [];
-  const fallback = new Map(props.preset.models.map((item) => [item.upstream, item]));
   for (const item of source.value?.values() ?? []) {
-    const featured = fallback.get(item.upstream);
-    const m = item.model;
-    // A different exit for the same canonical version competes for the same
-    // suggested ID, even if the deployment uses a shorter, reviewed name.
-    const primary =
-      m &&
-      props.preset.models.find(
-        (candidate) => source.value?.get(candidate.upstream)?.model === m
-      );
-    const id = featured?.id ?? primary?.id ?? m?.id ?? item.upstream;
-    const guess = id + (props.preset.coding ? "-coding" : "");
-    const prepared = m
-      ? local.value.prepare(
-          m,
-          item.upstream,
-          props.preset.coding,
-          featured || primary ? guess : undefined
-        )
-      : undefined;
-    const name = featured?.name ?? item.name;
-    const owner = featured?.maker ?? m?.maker ?? "";
-    const rule =
-      prepared?.issue ??
-      (!validModel(guess) || !validModel(item.upstream)
-        ? "名称格式不兼容"
-        : !owner
-          ? "缺少标准关联，请手动核对"
-          : "");
-    const row: SuggestedPair = {
-      actual: guess,
-      maker: owner,
-      makerName: m?.makerName ?? owner,
-      displayName: name,
-      upstream: item.upstream,
-      reference: featured?.id,
-      standard: m?.canonical
-    };
+    const model = item.model;
+    const { row, issue } = model
+      ? local.value.prepare(model, item.upstream, props.preset.coding)
+      : {
+          row: { actual: "", maker: "", makerName: "", upstream: item.upstream },
+          issue: "缺少标准关联"
+        };
     all.push({
       row,
-      issue: rule,
-      standard: m?.canonical,
-      featured: !!featured,
-      name,
-      maker: m?.makerName ?? (owner || "待核对")
+      issue,
+      search: model?.search,
+      name: item.name,
+      maker: model?.makerName ?? "待核对"
     });
   }
   return all;
 });
+const counts = computed(() => {
+  const values = new Map<string, number>();
+  for (const { row } of options.value)
+    if (row.actual) values.set(row.actual, (values.get(row.actual) ?? 0) + 1);
+  return values;
+});
+function batchable(item: (typeof options.value)[number]) {
+  return (
+    !item.issue &&
+    !selected(item.row.upstream) &&
+    counts.value.get(item.row.actual) === 1
+  );
+}
 const groups = computed(() => {
-  const picked = new Set(rows.value.map((r) => r.upstream));
   const existing = new Map(rows.value.map((r) => [r.actual, r]));
   const result = new Map<string, typeof options.value>();
   const q = query.value.trim().toLowerCase();
   for (const item of options.value) {
     const value = item.row.upstream;
-    if (
-      !q &&
-      ((mode.value === "featured" && !item.featured) ||
-        (mode.value === "selected" && !picked.has(value)))
-    )
-      continue;
+    if (mode.value === "selected" && !selected(value)) continue;
     if (
       q &&
-      ![item.name, item.maker, item.standard, item.row.actual, value]
+      ![item.name, item.maker, item.search, actual(item.row), value]
         .join(" ")
         .toLowerCase()
         .includes(q)
     )
       continue;
     const list = result.get(item.maker) ?? [];
-    const other = existing.get(item.row.actual);
+    const other = item.row.actual && existing.get(item.row.actual);
     list.push({
       ...item,
       issue:
@@ -124,31 +92,27 @@ const selection = computed(
 function selected(upstream: string) {
   return selection.value.has(upstream);
 }
-function actual(row: SuggestedPair) {
+function actual(row: Pair) {
   return selection.value.get(row.upstream) ?? row.actual;
 }
 function state(item: (typeof options.value)[number]) {
   const id = actual(item.row);
-  if (!id) return "需核对实际 ID";
   if (!selected(item.row.upstream) && item.issue) return item.issue;
+  if (!id) return "需核对实际 ID";
   const published = local.value.published.get(id);
   if (published) return published.codingOnly ? "已上架 · 仅编码" : "已上架";
   return local.value.local.has(id) ? "已登记 · 未上架" : "待登记";
 }
 function toggle(items: typeof options.value, remove: boolean) {
-  const next = rows.value.filter((r) => r.actual || r.upstream || r.reference);
+  const next = rows.value.filter((r) => r.actual || r.upstream);
   if (remove) {
     const names = new Set(items.map((x) => x.row.upstream));
     rows.value = next.filter((r) => !names.has(r.upstream));
   } else {
     const ids = new Set(next.map((r) => r.actual));
-    const counts = new Map<string, number>();
-    for (const { row } of items)
-      counts.set(row.actual, (counts.get(row.actual) ?? 0) + 1);
-    for (const { row, issue, featured } of items) {
+    for (const { row, issue } of items) {
       if (issue || ids.has(row.actual) || selected(row.upstream) || next.length >= 100)
         continue;
-      if (counts.get(row.actual)! > 1 && !featured) continue;
       ids.add(row.actual);
       next.push({ ...row });
     }
@@ -159,10 +123,10 @@ function toggle(items: typeof options.value, remove: boolean) {
 </script>
 <template>
   <section class="outlets" aria-label="渠道参考型号">
-    <p v-if="failed">参考资料加载失败，可继续手动配置。</p>
+    <p v-if="failed || (snapshot && !source)">参考资料不可用，可继续手动配置。</p>
     <template v-else-if="source">
       <header>
-        <strong>{{ preset.name }} · 型号建议</strong
+        <strong>{{ preset.name }} · 渠道型号</strong
         ><small>models.dev · {{ snapshot?.date }}</small>
       </header>
       <div v-if="unconfirmed.length" class="llm-warning">
@@ -184,17 +148,7 @@ function toggle(items: typeof options.value, remove: boolean) {
       <div class="tabs">
         <button
           type="button"
-          :aria-pressed="!query && mode === 'featured'"
-          @click="
-            query = '';
-            mode = 'featured';
-          "
-        >
-          精选
-        </button>
-        <button
-          type="button"
-          :aria-pressed="!query && mode === 'all'"
+          :aria-pressed="mode === 'all'"
           @click="
             query = '';
             mode = 'all';
@@ -204,17 +158,24 @@ function toggle(items: typeof options.value, remove: boolean) {
         </button>
         <button
           type="button"
-          :aria-pressed="!query && mode === 'selected'"
+          :aria-pressed="mode === 'selected'"
           @click="
             query = '';
             mode = 'selected';
           "
         >
-          已选择 {{ rows.filter((r) => r.actual || r.upstream).length
-          }}{{ editing ? "" : " · 模型库" }}
+          已选择 {{ rows.filter((r) => r.actual || r.upstream).length }}
+        </button>
+        <button
+          v-if="!editing"
+          type="button"
+          :aria-pressed="mode === 'library'"
+          @click="mode = 'library'"
+        >
+          从模型库添加
         </button>
         <input
-          v-if="mode !== 'selected' || editing"
+          v-if="mode !== 'library'"
           v-model="query"
           type="search"
           aria-label="搜索渠道候选"
@@ -223,7 +184,7 @@ function toggle(items: typeof options.value, remove: boolean) {
         />
       </div>
       <ServiceModels
-        v-if="mode === 'selected' && !editing"
+        v-if="mode === 'library'"
         v-model="rows"
         :preset="preset"
         :directory="directory"
@@ -236,42 +197,62 @@ function toggle(items: typeof options.value, remove: boolean) {
           <header>
             <b>{{ maker }}</b>
             <button
-              v-if="items.length > 1"
+              v-if="mode === 'all' && items.length > 1 && items.some(batchable)"
               type="button"
               class="llm-text"
-              @click="toggle(items, false)"
+              :disabled="rows.length >= 100"
+              @click="toggle(items.filter(batchable), false)"
             >
-              补充无冲突型号
+              选择 {{ items.filter(batchable).length }} 个唯一出口
             </button>
           </header>
-          <label
+          <div
             v-for="item in items"
             :key="item.row.upstream"
             class="outlet"
             :class="{ picked: selected(item.row.upstream) }"
           >
-            <input
-              type="checkbox"
-              :aria-label="'出口 ' + item.row.upstream"
-              :checked="selected(item.row.upstream)"
-              :disabled="
-                !selected(item.row.upstream) && (!!item.issue || rows.length >= 100)
-              "
-              @change="toggle([item], selected(item.row.upstream))"
-            />
-            <span
-              >{{ item.name
-              }}<small
-                ><template
-                  v-if="actual(item.row) && actual(item.row) !== item.row.upstream"
-                  >{{ actual(item.row) }} → </template
-                >{{ item.row.upstream }}</small
-              ></span
+            <label
+              ><input
+                type="checkbox"
+                :aria-label="'出口 ' + item.row.upstream"
+                :checked="selected(item.row.upstream)"
+                :disabled="
+                  !selected(item.row.upstream) && (!!item.issue || rows.length >= 100)
+                "
+                @change="toggle([item], selected(item.row.upstream))"
+              />
+              <span
+                >{{ item.name
+                }}<small
+                  ><template
+                    v-if="actual(item.row) && actual(item.row) !== item.row.upstream"
+                    >{{ actual(item.row) }} → </template
+                  >{{ item.row.upstream }}</small
+                ></span
+              >
+              <small>{{ state(item) }}</small></label
             >
-            <small>{{ state(item) }}</small>
-          </label>
+            <button
+              v-if="
+                !selected(item.row.upstream) && !item.row.actual && rows.length < 100
+              "
+              type="button"
+              class="llm-text"
+              :aria-label="'手动映射 ' + item.row.upstream"
+              @click="emit('manual', item.row.upstream)"
+            >
+              手动映射
+            </button>
+          </div>
         </section>
-        <p v-if="!groups.size">没有其他匹配候选。手工映射可在下方核对。</p>
+        <p v-if="!groups.size">
+          {{
+            !query && mode === "selected"
+              ? "当前没有已选候选，请从全部候选中选择或手动填写。"
+              : "没有匹配的型号。"
+          }}
+        </p>
       </div>
       <small v-if="preset.coding"
         >仅限编码客户端，需保留会话标识。请使用独立的仅编码模型 ID。</small
@@ -281,6 +262,7 @@ function toggle(items: typeof options.value, remove: boolean) {
         {{ rows.filter((r) => r.actual || r.upstream).length }} / 100 条。</small
       >
     </template>
+    <p v-else role="status">正在读取渠道型号…</p>
   </section>
 </template>
 <style scoped>
@@ -334,14 +316,19 @@ header {
   background: var(--rv-bg);
   font-size: 13px;
 }
-.outlets .options label.outlet {
+.outlets .options .outlet label {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  cursor: pointer;
+}
+.outlets .options .outlet {
   display: flex;
   flex-direction: row;
   align-items: center;
   font-weight: 500;
   gap: 10px;
   padding: 10px 12px;
-  cursor: pointer;
 }
 .outlet.picked {
   background: var(--rv-primary-soft);

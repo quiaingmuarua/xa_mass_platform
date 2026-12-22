@@ -46,9 +46,15 @@ function toggleAll() {
     <div class="model-head">
       <strong>供给模型</strong>
       <small aria-live="polite"
-        >可选 {{ candidates.length }} 个 · 本账号已选 {{ models.length }} 个</small
+        >当前渠道可选 {{ candidates.length }} 个 · 本账号已选
+        {{ models.length }} 个</small
       >
-      <button v-if="filtered.length" type="button" class="llm-text" @click="toggleAll">
+      <button
+        v-if="filtered.length && candidates.length > 1"
+        type="button"
+        class="llm-text"
+        @click="toggleAll"
+      >
         {{ allSelected ? "取消全选" : "全选" }}{{ search ? "搜索结果" : "" }}
       </button>
     </div>

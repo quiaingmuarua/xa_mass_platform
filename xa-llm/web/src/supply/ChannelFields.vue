@@ -2,7 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { messagesAddress } from "./draft";
 import ProtocolField from "./ProtocolField.vue";
-import { presets, type Preset, type SuggestedPair } from "./references";
+import { presets, type Preset } from "./references";
+import type { Pair } from "./onboarding";
 import type { Model } from "../shared/observations";
 import { quickFill } from "./quickFill";
 import { validId } from "./summary";
@@ -19,7 +20,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   fill: [service?: Preset];
-  imported: [rows: SuggestedPair[]];
+  imported: [rows: Pair[]];
   paste: [open: boolean];
 }>();
 const input = ref(""),
@@ -29,8 +30,8 @@ const sample = JSON.stringify(
   {
     name: "My relay",
     baseUrl: "https://gateway.example.com",
-    modelProvider: "Anthropic",
-    modelMapping: { "claude-haiku-5-5": "copilot/claude-haiku-5.5" }
+    modelProvider: "Lab",
+    modelMapping: { "model-a": "vendor/model-a" }
   },
   null,
   2

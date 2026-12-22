@@ -7,7 +7,8 @@ import type { Model } from "../shared/observations";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
 import { supplyRequest, SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
-import { makers, presets, type SuggestedPair } from "./references";
+import { makers } from "./references";
+import type { Pair } from "./onboarding";
 import ModelPicker from "../reference/ModelPicker.vue";
 import { useReference } from "../reference/catalog";
 import { quickFill } from "./quickFill";
@@ -63,9 +64,6 @@ const makerError = computed(() => {
   return "";
 });
 const started = ref(false);
-const codingIds = new Set(
-  presets.filter((s) => s.coding).flatMap((s) => s.models.map((m) => m.id + "-coding"))
-);
 if (props.initial.model) {
   const id = props.initial.model;
   selected.value.set(id, "");
@@ -105,7 +103,7 @@ function choose(id: string) {
   selection.value = id;
   pasteError.value = "";
 }
-function pick(rows: SuggestedPair[], add: boolean) {
+function pick(rows: Pair[], add: boolean) {
   for (const row of rows)
     if (add) selected.value.set(row.actual, row.displayName ?? "");
     else selected.value.delete(row.actual);
@@ -272,7 +270,7 @@ async function save() {
         },
         directory.value.revision,
         !Object.hasOwn(directory.value.actualModels, row.id),
-        codingIds.has(row.id)
+        catalog.value.get(row.id)?.codingOnly
       );
       if (signal.aborted) return;
       if (next.actualModels[row.id]?.modelProvider !== maker.value)
@@ -398,11 +396,8 @@ async function recheck() {
               @click="
                 raw = JSON.stringify(
                   {
-                    modelProvider: maker || 'Anthropic',
-                    models:
-                      maker && maker !== 'Anthropic'
-                        ? ['model-a', 'model-b']
-                        : ['claude-haiku-5-5', 'claude-sonnet-5-5']
+                    modelProvider: maker || 'Lab',
+                    models: ['model-a', 'model-b']
                   },
                   null,
                   2
@@ -421,7 +416,7 @@ async function recheck() {
               spellcheck="false"
               autocomplete="off"
               maxlength="65536"
-              placeholder='{"modelProvider":"Anthropic","models":["claude-haiku-5-5", "claude-sonnet-5-5"]}'
+              placeholder='{"modelProvider":"Lab","models":["model-a", "model-b"]}'
               @input="pasteError = ''"
               @keydown.ctrl.enter.prevent="include"
             />

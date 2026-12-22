@@ -335,9 +335,10 @@ current instructions before entering any credentials.
 | [DeepSeek](https://api-docs.deepseek.com/guides/anthropic_api) | `https://api.deepseek.com/anthropic/v1/messages` | Bearer |
 | [Anthropic](https://platform.claude.com/docs/en/api/overview) | `https://api.anthropic.com/v1/messages` | x-api-key with a Developer API key |
 
-The [workspace reference list](../web/src/supply/references.ts) supplies
-reviewed model suggestions for new channels. A new template starts with its
-full mapping. Narrow it before choosing **保存渠道**. Resolve ambiguous
+The [service settings](../web/src/supply/references.ts) supply the reviewed
+destination and authentication. Model candidates come from the
+[bundled snapshot](../README.md#standard-model-reference). New channels start
+with no selected models. Choose the intended exits before **保存渠道**. Resolve ambiguous
 identities and purpose conflicts explicitly or exclude the affected entries.
 Review maker registrations and possible changes to eligibility for existing
 personal keys before saving. Every account, including the first, selects
@@ -345,8 +346,8 @@ its own subset. A channel mapping alone does not provision capacity.
 Changing the reference list never updates a deployment.
 
 Presets supply initial form values. They do not fetch vendor catalogs, test
-keys, check balances, approve usage or update installed channels. Maintain
-the short list with the workspace tests. Use **手动填写** for another target.
+keys, check balances, approve usage or update installed channels. Use
+**自定义** for another target or **粘贴 JSON** for an explicit model list.
 Selecting makers in the form adds explicit mappings from the current
 library. It never subscribes a channel to future models. Check the channel's
 actual support before saving, especially for coding subscriptions.
