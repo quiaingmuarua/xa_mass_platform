@@ -313,7 +313,7 @@ final class InstanceCooldowns implements SmartLifecycle {
             activeJobs++;
             requests.execute(() -> {
                 try {
-                    var batch = magpie ? a.reader.new Batch() : null;
+                    var batch = magpie ? a.reader.new Batch(group.stream().map(item -> item.reader).toList()) : null;
                     for (var item : group) attempt(item, batch);
                 } finally { finished(group); }
             });

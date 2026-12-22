@@ -807,7 +807,7 @@ async function submit(stop = false) {
                   }}</small>
                   <template v-else>
                     <strong>可用窗口 · {{ reading.provider }}</strong>
-                    <label v-for="w in reading.candidates" :key="w.id">
+                    <label v-for="w in reading.candidates" :key="w.id" class="choice">
                       <input
                         v-if="mode === 'protect'"
                         v-model="selected"
@@ -827,7 +827,7 @@ async function submit(stop = false) {
                       }}
                       · 剩余 {{ w.remaining }}%
                     </label>
-                    <label v-if="mode === 'protect'"
+                    <label v-if="mode === 'protect'" class="choice"
                       ><input
                         v-model="scopeConfirmed"
                         type="checkbox"
@@ -1156,6 +1156,20 @@ code {
   padding: 14px;
   border: 1px solid var(--el-border-color);
   border-radius: 10px;
+}
+.quota-settings .choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.quota-settings .choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--el-color-primary);
 }
 .amount {
   display: grid;

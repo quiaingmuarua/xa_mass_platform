@@ -37,6 +37,7 @@ class MagpieQuotaTest {
     String roster = ACCOUNT;
     String cards = CARD;
     int status = 200;
+    Runnable onRoster = () -> {};
     List<String> requests = new ArrayList<>();
     @TempDir Path dir;
 
@@ -47,6 +48,7 @@ class MagpieQuotaTest {
             assertThat(req.header("Authorization")).startsWith("Bearer fake-");
             assertThat(req.url().toString()).isIn(ORIGIN + ROSTER, ORIGIN + KEPT);
             requests.add(req.url().toString().substring(ORIGIN.length()));
+            if (req.url().toString().endsWith(ROSTER)) onRoster.run();
             var data = req.url().toString().endsWith(ROSTER) ? roster : cards;
             return new Response.Builder().request(req).code(status).message("redacted").protocol(Protocol.HTTP_1_1)
                     .header("Location", "https://other.example.com/").header("Retry-After", "0")
@@ -67,7 +69,7 @@ class MagpieQuotaTest {
             for (int i=0; i<10; i++) configs.put("p"+i, config("fake-a"));
             quotas.install("test", configs, id -> true);
             var readers = List.copyOf(quotas.readers().values());
-            var batch = readers.getFirst().new Batch();
+            var batch = readers.getFirst().new Batch(readers);
             for (var reader : readers) {
                 assertThat(reader.together(readers.getFirst())).isTrue();
                 var q = reader.read(batch);
@@ -87,11 +89,30 @@ class MagpieQuotaTest {
             for (int code : List.of(302,401,403,429,503)) {
                 status = code;
                 requests.clear();
-                var failed = readers.getFirst().new Batch();
+                var failed = readers.getFirst().new Batch(readers);
                 for (var reader : readers)
                     assertThatThrownBy(() -> reader.read(failed)).isInstanceOf(Unavailable.class);
                 assertThat(requests).containsExactly(ROSTER);
             }
+        }
+    }
+
+    @Test void retiredKeysStopAfterRosterButAnUnchangedPeerCanFinishTheBatch() throws Exception {
+        try (var quotas = open()) {
+            var peer = config("fake-a");
+            quotas.install("test", Map.of("a", config("fake-a"), "b", peer), id -> true);
+            var readers = List.copyOf(quotas.readers().values());
+            var old = quotas.readers().get(new com.xa.mass.shortsse.InstanceCooldownController.Instance("test", "a", true));
+            var batch = old.new Batch(readers);
+            onRoster = () -> quotas.install("test", Map.of("b", peer), id -> true);
+            assertThatThrownBy(() -> old.read(batch)).hasMessage("disabled");
+            var live = quotas.readers().values().iterator().next();
+            assertThat(live.read(batch).windows()).hasSize(1);
+            assertThat(requests).containsExactly(ROSTER, KEPT);
+            requests.clear();
+            onRoster = () -> quotas.install("test", Map.of("b", config("fake-b")), id -> true);
+            assertThatThrownBy(live::read).hasMessage("disabled");
+            assertThat(requests).containsExactly(ROSTER);
         }
     }
 

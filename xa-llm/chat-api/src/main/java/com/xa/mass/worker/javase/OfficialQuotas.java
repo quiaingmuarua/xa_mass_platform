@@ -126,15 +126,22 @@ public final class OfficialQuotas implements AutoCloseable {
         public final class Batch {
             private MagpieAllowance.Directory directory;
             private String failure;
-            private boolean includes(Reader member) { return together(member); }
+            private final Set<Reader> members;
+            public Batch(List<Reader> group) {
+                members = Set.copyOf(group);
+                if (members.stream().anyMatch(r -> !together(r))) throw new IllegalArgumentException("Different Gateway");
+            }
+            private JsonNode fetch(boolean accounts) throws Unavailable {
+                // A key may be replaced while the first GET is in flight. Only this round's peers can keep it live.
+                if (members.stream().noneMatch(Reader::current)) throw new Unavailable("disabled");
+                var request = config.upstream().magpieDirectory(accounts);
+                return Decoder.JSON.readTree(get(client.newCall(request), 4 * 1024 * 1024));
+            }
             private void load() throws Unavailable {
                 if (directory != null) return;
                 if (failure != null) throw new Unavailable(failure);
                 try {
-                    var upstream = config.upstream();
-                    directory = new MagpieAllowance.Directory(
-                            Decoder.JSON.readTree(get(client.newCall(upstream.magpieDirectory(true)), 4 * 1024 * 1024)),
-                            Decoder.JSON.readTree(get(client.newCall(upstream.magpieDirectory(false)), 4 * 1024 * 1024)));
+                    directory = new MagpieAllowance.Directory(fetch(true), fetch(false));
                 } catch (Unavailable e) {
                     failure = e.getMessage();
                     throw e;
@@ -148,7 +155,7 @@ public final class OfficialQuotas implements AutoCloseable {
         public Quota read(Batch batch) throws IOException {
             if (!settings().magpie()) return read();
             try {
-                if (!current || !batch.includes(this)) throw new Unavailable("disabled");
+                if (!current || !batch.members.contains(this)) throw new Unavailable("disabled");
                 batch.load();
                 synchronized (this) {
                     if (!current) throw new Unavailable("disabled");
@@ -179,7 +186,7 @@ public final class OfficialQuotas implements AutoCloseable {
         }
 
         @Override public Quota read() throws IOException {
-            if (settings().magpie()) return read(new Batch());
+            if (settings().magpie()) return read(new Batch(List.of(this)));
             Call request;
             synchronized (this) {
                 if (!current || !allowed() || call != null) throw new Unavailable("disabled");

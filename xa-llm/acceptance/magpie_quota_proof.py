@@ -20,7 +20,7 @@ import zipfile
 from archives import digest, verified_runtime, require
 from candidate_host import stop_process
 from isolated_gateway import IP, isolated_network, serve
-from magpie_proof import BASE, SUPPLY, HOST, URL
+from magpie_proof import BASE, SUPPLY, HOST, URL, verify_unbound
 from sdk_evidence import client
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
@@ -420,7 +420,7 @@ def exercise(args, root, stack, proof, runtime):
         sdk.messages.create(**params("lab-a-flash"))
         raise AssertionError("Unexpected cross-channel execution")
     except anthropic.APIStatusError as err:
-        require(err.status_code == 504, "No-supply outcome")
+        verify_unbound(run, http, key, err)
     require(denied == gateway.calls["/v1/messages"], "Implicit fallback")
     sim.control("window", account="free", window="1d", remaining=0)
     sim.window("7d", 0)

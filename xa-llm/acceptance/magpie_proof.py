@@ -25,6 +25,27 @@ MODEL = "gemini-example"
 CHANNELS = ("copilot", "gemini")
 
 
+def verify_unbound(run, http, key, failure):
+    # Same verdict as RepairTask.unbound: the item TTL and binding deadline race.
+    status = failure.status_code
+    mid = failure.response.headers.get("x-xa-message-id")
+    check(mid and status in (502, 504) and not failure.response.headers.get("x-xa-worker-id"), "Missing admission")
+
+    def usage():
+        return http(BASE + "/usage?messageId=" + mid, key=key)["recent"]
+
+    run.wait_for(usage, 5, "Unbound Usage")
+    (row,) = usage()
+    expected = ("timeout", "binding") if status == 504 else ("execution_error", "execution")
+    check(
+        row["messageId"] == mid and row["gatewayStatus"] == status and row["submitted"]
+        and row["durationMs"] >= 5000 and row["workerId"] is None and row["upstreamStatus"] is None
+        and not row["receiptVerified"] and not row["terminalWritten"] and not row["writeFailed"]
+        and (row["outcome"], row["reason"]) == expected,
+        "Wrong no-supply outcome",
+    )
+
+
 def exercise(args, root, runtime):
     work = root / "work"
     work.mkdir(mode=0o700)
@@ -335,37 +356,53 @@ def exercise(args, root, runtime):
             )
             release.set()
         plain("gemini")
+        # Withdrawal is asynchronous. Verify no-supply only once the workers have left active scheduling.
         edit("/instances/copilot/disable")
+        scheduling = "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe"
+        disabled = [worker for worker, provider in before.items() if provider == "copilot"]
+
+        def withdrawn():
+            states = http(scheduling, disabled)["statesByWorkerId"]
+            return all(states.get(worker) in ("cold", "paused", "recovery", "missing") for worker in disabled)
+
+        run.wait_for(withdrawn, 12, "disabled scheduling")
         try:
             plain("copilot")
             raise RuntimeError("Request unexpectedly succeeded")
         except anthropic.APIStatusError as failure:
-            check(failure.status_code == 504, "Wrong no-supply outcome")
+            verify_unbound(run, http, users["copilot"], failure)
         check(len(calls) == 5, "Unexpected retry or fallback")
         plain("gemini")
         edit("/instances/copilot/enable")
 
         # Restored identities can still be under the previous recovery hold.
         def due():
-            states = http(
-                "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe", list(before)
-            )["statesByWorkerId"]
+            states = http(scheduling, list(before))["statesByWorkerId"]
             return roster() == before and all(states.get(w) == "hot-score-overdue" for w in before)
 
         run.wait_for(due, 90, "re-enabled scheduling")
         check(not quota_gets, "Off mode requested a quota")
         for c in CHANNELS:
             edit("/instances/" + c + "/configure", quota=dict(mode="observe", source="magpie"))
-        run.wait_for(lambda: any(path == quota_path for path in quota_gets), 10, "First quota observation")
-        run.restart()
-        run.wait_for(due, 90, "restored scheduling")
 
         def reading(channel):
             return http(
                 SUPPLY + "/cooldowns/observe", dict(hostKey="quota-local", providerId=channel, builtIn=True)
             )
 
-        run.wait_for(lambda: reading("copilot").get("protection", {}).get("queryStatus") == "ok", 75, "quota read")
+        def observed():
+            return (
+                (reading("copilot").get("protection") or {}).get("queryStatus") == "ok"
+                and (reading("gemini").get("protection") or {}).get("queryStatus") == "account_ambiguous"
+            )
+
+        # Staggered enables share the next deadline. On restart both are due at once.
+        run.wait_for(lambda: (reading("copilot").get("protection") or {}).get("queryStatus") == "ok", 30, "First poll")
+        quota_gets.clear()
+        run.restart()
+        run.wait_for(observed, 30, "Restored quota observations")
+        check(quota_gets == [roster_path, quota_path], "Expected one shared poll on restart")
+        run.wait_for(due, 90, "restored scheduling")
         healthy = reading("copilot")
         check(healthy["cooling"] == 0 and healthy["protection"]["targetCapacity"] == 1, "Observe changed capacity")
         other = reading("gemini")
@@ -410,6 +447,8 @@ def exercise(args, root, runtime):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     runtime_inputs(parser)
+    parser.add_argument("--version")
+    parser.add_argument("--commit")
     parser.add_argument("--gateway-fixture", type=Path, required=True)
     args = parser.parse_args()
     isolated_network()
