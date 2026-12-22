@@ -15,6 +15,7 @@ import {
   type KeySeed
 } from "../consumption/keys";
 import { presets } from "./references";
+import { messagesAddress } from "./draft";
 import { inspect, label, type Start, type Pair } from "./onboarding";
 import {
   compare,
@@ -26,6 +27,7 @@ import {
 } from "./definitions";
 import {
   declared,
+  hostTargetIssue,
   states,
   SupplyFailure,
   type Management,
@@ -55,8 +57,12 @@ const router = useRouter();
 const demo = inject(demoKey, null);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
-const firstChannel = !Object.values(props.directory.apiProviders).some(
-  (c) => c.addressMode === "fixed"
+const firstChannel = !Object.keys(props.directory.apiProviders).length;
+const hostInput = ref("");
+const needsAddress = computed(() => pending.value?.target.addressMode === "host");
+const hostEndpoint = computed(() => messagesAddress(hostInput.value, false, true));
+const targetIssue = computed(() =>
+  needsAddress.value ? hostTargetIssue(props.view, hostEndpoint.value) : ""
 );
 const selected = ref("");
 const installed = computed(() =>
@@ -76,9 +82,11 @@ const pending = shallowRef<{
   revision: number;
   hostRevision: number;
 }>();
-const route = computed(
-  () => pending.value?.target ?? props.view.apiProviders[channel.value]
-);
+const route = computed(() => {
+  const draft = pending.value?.target;
+  if (draft?.addressMode === "host") return { ...draft, endpoint: hostEndpoint.value };
+  return draft ?? props.view.apiProviders[channel.value];
+});
 const binding = ref<{
   definition: string;
   revision: number;
@@ -145,6 +153,7 @@ const linkOptions = computed(() =>
   )
 );
 function pick() {
+  hostInput.value = "";
   stage.value = "account";
   pending.value = undefined;
   action.value = undefined;
@@ -230,10 +239,12 @@ const setup = computed(() => {
     localId = channel.value,
     key = defId.value!,
     definition = def.value;
+  const target = route.value;
   const prior = host.apiProviders[localId],
     plan = registration.value;
   return {
-    target: route.value,
+    target,
+    issue: targetIssue.value,
     configure: !!binding.value,
     dirty: !!binding.value,
     async prepare(signal: AbortSignal) {
@@ -267,7 +278,8 @@ const setup = computed(() => {
         localId,
         key,
         definition,
-        prior
+        prior,
+        target.endpoint
       );
     }
   };
@@ -286,14 +298,13 @@ function local(key: string) {
 }
 function global(id: string) {
   const definition = props.directory.apiProviders[id];
-  if (!definition || definition.addressMode !== "fixed") return pick();
+  if (!definition) return pick();
   pick();
   selected.value = id;
   if (installed.value.length === 1) return local(installed.value[0][0]);
   if (
     installed.value.length ||
-    !definition.endpoint ||
-    definition.authentication === "none"
+    (definition.addressMode === "fixed" && !definition.endpoint)
   )
     return;
   const localId = localIds.get(id) ?? crypto.randomUUID();
@@ -303,7 +314,8 @@ function global(id: string) {
     target: {
       definitionId: id,
       definitionRevision: definition.definitionRevision,
-      endpoint: definition.endpoint,
+      endpoint: definition.endpoint ?? "",
+      ...(definition.addressMode === "host" ? { addressMode: "host" as const } : {}),
       authentication: definition.authentication,
       modelMapping: definition.modelMapping
     },
@@ -413,7 +425,6 @@ function details(tab: "instances" | "channels") {
   <ChannelEditor
     v-if="stage === 'create'"
     :definition="extendId || undefined"
-    online-only
     :base="base"
     :directory="directory"
     :model="start.model"
@@ -472,6 +483,17 @@ function details(tab: "instances" | "channels") {
     @refresh="emit('refresh')"
   >
     <template v-if="!action" #selection>
+      <label v-if="needsAddress"
+        >服务地址 · {{ view.hostKey }}
+        <input
+          v-model.trim="hostInput"
+          aria-label="服务地址"
+          autocomplete="off"
+          maxlength="2048"
+          placeholder="http://127.0.0.1:8080 或 https://model-gateway:8443"
+        />
+        <small>由执行 Host 访问。容器里的 localhost 指向容器自身。</small>
+      </label>
       <button v-if="!channel" class="llm-text" type="button" @click="emit('magpie')">
         接入 Magpie · 发现可用渠道
       </button>
@@ -771,7 +793,14 @@ function details(tab: "instances" | "channels") {
         </button></template
       >
     </div>
-    <template v-if="stage === 'status' && instance?.state === 'enabled'" #footer>
+    <template
+      v-if="
+        stage === 'status' &&
+        instance &&
+        ['disabled', 'enabled'].includes(instance.state)
+      "
+      #footer
+    >
       <div class="detail-actions">
         <button class="llm-button" :disabled="busy" @click="anotherAccount">
           继续添加账号

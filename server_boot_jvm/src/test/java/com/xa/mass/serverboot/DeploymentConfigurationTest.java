@@ -84,6 +84,22 @@ class DeploymentConfigurationTest {
             configured.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());
     }
 
+    @Test void bindsManagedUpstreamAccessOnlyFromTheDeployment() {
+        String prefix = "xa.mass.scenarios.llm.managed-supply.";
+        var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
+                .withUserConfiguration(LlmSettings.class)
+                .withPropertyValues(prefix + "enabled=true", prefix + "host-key=local",
+                        prefix + "directory=" + temporary.resolve("managed"));
+        runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).managedSupply().upstreamAccess())
+                .isEqualTo(com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.PUBLIC_ONLY));
+        for (var access : com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.values()) {
+            String setting = access.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+            runner.withPropertyValues(prefix + "upstream-access=" + setting).run(ctx ->
+                    assertThat(ctx.getBean(ChatConfiguration.Settings.class).managedSupply().upstreamAccess()).isEqualTo(access));
+        }
+        runner.withPropertyValues(prefix + "upstream-access=any").run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @Test void bindsIndependentLlmSessionQuota() {
         var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);

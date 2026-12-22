@@ -3,6 +3,7 @@ package com.xa.mass.worker.javase;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static com.xa.mass.worker.javase.ManagedBuiltInChatHost.Operation.*;
+import static com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.*;
 
 import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerHost;
 import com.xa.mass.shortsse.ChatResources;
@@ -29,9 +30,129 @@ class ManagedSupplyTest {
     private Path dir() { return root.resolve("managed"); }
 
     private ManagedBuiltInChatHost open() {
+        return open(network());
+    }
+
+    private ManagedBuiltInChatHost open(ManagedOrigin origin) {
         var resources = ChatResources.declare("actual", List.of(
                 new ChatResources.Declaration("actual", null, false, null)), 32, 64, 60000);
-        return new ManagedBuiltInChatHost(resources, HOST, dir().toString());
+        return new ManagedBuiltInChatHost(resources, HOST, dir().toString(), null, new OfficialQuotas(null), origin);
+    }
+
+    static ManagedOrigin network() {
+        return new ManagedOrigin(ManagedBuiltInChatHost.UpstreamAccess.PUBLIC_ONLY,
+                ignored -> List.of(InetAddress.getByName("93.184.216.34")));
+    }
+
+    @Test void privateAdmissionBindsTheActualConnectionToTheCheckedNetwork() throws Exception {
+        var ip = InetAddress.getByName("172.20.0.7");
+        var publicIp = InetAddress.getByName("93.184.216.34");
+        var answers = new java.util.concurrent.atomic.AtomicReference<>(List.of(ip));
+        okhttp3.Dns dns = name -> answers.get();
+        var lan = new ManagedOrigin(PRIVATE, dns);
+        var http = new ManagedOrigin(PRIVATE_HTTP, dns);
+        URI service = URI.create("http://model-gateway:8888/prefix/v1/messages");
+        assertThatThrownBy(() -> network().check(service, true)).hasMessageContaining("private_disabled");
+        assertThatThrownBy(() -> lan.check(service, true)).hasMessageContaining("private_http_disabled");
+        lan.check(URI.create("https://model-gateway:8888/v1/messages"), true);
+        for (var name : List.of("127.0.0.1", "[::1]")) lan.check(URI.create("http://" + name + ":8000/v1/messages"), true);
+        for (var name : List.of("10.0.0.7", "192.168.3.7", "[fd12::a]")) http.check(URI.create("http://" + name + "/v1/messages"), true);
+        for (var name : List.of("198.18.0.3", "198.19.1.1", "0.0.0.0", "1.1.1.1", "100.100.100.200", "224.0.0.1",
+                "169.254.169.254", "127.1", "0177.0.0.1", "0x7f000001", "2130706433", "[fd00:ec2::254]", "[::]",
+                "[::ffff:169.254.169.254]", "[fe80::1]", "[ff02::1]", "admin@model-gateway")) {
+            assertThatThrownBy(() -> http.check(URI.create("http://" + name + "/v1/messages"), true)).as(name)
+                    .isInstanceOf(ManagedBuiltInChatHost.Failure.class);
+        }
+        var client = http.client(service, true);
+        try {
+            assertThat(client.dns().lookup("model-gateway")).containsExactly(ip);
+            answers.set(List.of(ip, publicIp));
+            assertThatThrownBy(() -> client.dns().lookup("model-gateway")).hasMessage("address_mixed");
+            answers.set(List.of(publicIp));
+            assertThatThrownBy(() -> client.dns().lookup("model-gateway")).hasMessage("address_restricted");
+            answers.set(List.of(InetAddress.getLoopbackAddress()));
+            assertThatThrownBy(() -> client.dns().lookup("model-gateway")).hasMessage("address_restricted");
+            var fixed = URI.create("https://api.example.test/v1/messages");
+            assertThatThrownBy(() -> http.check(fixed, false)).hasMessageContaining("address_private");
+            answers.set(List.of(InetAddress.getByName("198.19.3.1")));
+            assertThatThrownBy(() -> http.check(fixed, false)).hasMessageContaining("dns_proxy");
+            answers.set(List.of());
+            assertThatThrownBy(() -> http.check(fixed, false)).hasMessageContaining("dns_unresolved");
+        } finally { MessagesProvider.close(client); }
+    }
+
+    @Test void privateReferenceCannotImportQuotaPermissionOrUseFileModeOrForwardCallerKeys() throws Exception {
+        var ep = URI.create("https://api.deepseek.com/anthropic/v1/messages");
+        var mapping = Map.of("actual","upstream");
+        var target = new ApiProviderConfig("a", ep, "bearer", mapping, "internal", 1L, true);
+        assertThat(QuotaSettings.preset(target)).isNull();
+        var none = new ApiProviderConfig("a", ep, "none", mapping, "internal", 1L, true);
+        var provider = new MessagesProvider(List.of("actual"), none, null, HOST, "one", "self-hosted");
+        var request = provider.request(Map.of("messagesBody","{\"model\":\"actual\",\"messages\":[]}",
+                "headers",Map.of("authorization",SECRET,"x-api-key",SECRET)), "turn");
+        assertThat(request.header("x-api-key")).isNull();
+        assertThat(request.header("Authorization")).isNull();
+        assertThatThrownBy(() -> new MessagesProvider(List.of("actual"), none, SECRET, HOST, "one", "self-hosted"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ApiProviderConfig.read(Map.of("apiProviders", Map.of("a",Map.of(
+                "addressMode","host","endpoint",ep.toString(),"authentication","none",
+                "modelMapping",mapping,"definitionId","internal","definitionRevision",1L)))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void localAdoptionAndPolicyRestoreAreScopedToEachAccount() throws Exception {
+        var resources = ChatResources.declare("actual", List.of(
+                new ChatResources.Declaration("actual", null, false, null)), 32, 64, 60000);
+        var local = new ManagedOrigin(PRIVATE, network().dns());
+        var routes = mock(BuiltInWorkerHost.Routes.class);
+        when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
+        doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(), any());
+        String endpoint = "http://127.0.0.1:8123/v1/messages";
+        try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
+        try (var defs = new SupplyDefinitions(resources, root.resolve("definitions")); var host = open(local)) {
+            host.started(routes);
+            defs.change(SupplyDefinitions.Kind.MODEL, Map.of("id", "actual", "revision", 0L, "operation", "create"));
+            defs.change(SupplyDefinitions.Kind.CHANNEL, Map.of("id","svc","displayName","Internal",
+                    "addressMode","host","authentication","none","revision",1L,"operation","create",
+                    "modelMapping",Map.of("actual","v/name")));
+            var ref = Map.<String,Object>of("id","local","definitionId","svc","definitionRevision",1L,
+                    "revision",0L,"endpoint",endpoint);
+            var original = Files.readAllBytes(dir().resolve("supply.enc"));
+            host.apply(REFERENCE, null, ref, defs);
+            assertThat(Files.readAllBytes(dir().resolve("supply.v1.enc"))).isEqualTo(original);
+            host.apply(CREATE, null, Map.of("revision",1L,"id","cloud","apiProvider","direct",
+                    "apiKey",SECRET,"maxParallel",1L,"models",List.of("actual")));
+            assertThatThrownBy(() -> host.apply(CREATE, null, Map.of("revision",2L,"id","local-1","apiProvider","local",
+                    "apiKey",SECRET,"maxParallel",1L,"models",List.of("actual")))).isInstanceOf(IllegalArgumentException.class);
+            for (var id : List.of("local-1", "local-2")) {
+                host.apply(CREATE, null, Map.of("revision",host.view().revision(),"id",id,
+                        "apiProvider","local","maxParallel",1L,"models",List.of("actual")));
+                assertThat(host.view().providers().get(id).credentialConfigured()).isFalse();
+            }
+            for (var id : List.of("cloud", "local-1", "local-2"))
+                host.apply(ENABLE, id, Map.of("revision",host.view().revision()));
+            assertThat(host.view().apiProviders().get("local").endpoint()).isEqualTo(endpoint);
+            assertThat(host.view().upstreamAccess()).isEqualTo("private");
+            verify(routes, times(3)).install(any(), any());
+        }
+        try (var host = open()) {
+            host.started(routes);
+            assertThat(host.view().available()).isTrue();
+            verify(routes, times(4)).install(any(), any());
+            var denied = host.view().providers().get("local-1");
+            assertThat(denied.enabled()).isTrue();
+            assertThat(denied.restriction()).isEqualTo("private_disabled");
+            assertThatThrownBy(() -> host.apply(ENABLE, "local-1", Map.of("revision",host.view().revision())))
+                    .hasMessageContaining("private_disabled");
+            host.apply(DISABLE, "local-2", Map.of("revision",host.view().revision()));
+        }
+        try (var host = open(local)) {
+            host.started(routes);
+            verify(routes, times(6)).install(any(), any());
+            assertThat(host.view().providers().get("local-2").enabled()).isFalse();
+            assertThat(host.view().providers().get("local-1").restriction()).isNull();
+            assertThat(host.view().apiProviders().get("local").endpoint()).isEqualTo(endpoint);
+        }
     }
 
     @Test void emptyStartupPersistsAcrossProcessAndLosingEitherFileNeverReinitializes() throws Exception {

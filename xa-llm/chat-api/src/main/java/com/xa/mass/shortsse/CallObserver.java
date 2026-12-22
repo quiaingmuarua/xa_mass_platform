@@ -14,9 +14,10 @@ interface CallObserver {
                     ProviderAffinity.Provider provider, ProviderAffinity.Provider preferred,
                     Integer upstreamStatus, String upstreamRequestModel, String upstreamModel,
                     String apiProvider, String usageType, String stopReason, int gatewayStatus,
-                    boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
+                    boolean nativeStop, boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
                     Outcome outcome, String reason, Tokens tokens,
-                    String consumptionKeyId, String consumptionKeyName, String modelProvider, String requestedApiProvider, String actualApiProvider, Long appliedDefinitionRevision,
+                    String consumptionKeyId, String consumptionKeyName, String modelProvider,
+                    String requestedApiProvider, String requestedApiProviderName, String actualApiProvider, Long appliedDefinitionRevision,
                     String entrypoint, String desktopModelProvider) {}
 
     default void onStarted(String userId, long startedAt) {}

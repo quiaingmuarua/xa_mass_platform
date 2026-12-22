@@ -15,7 +15,6 @@ const props = defineProps<{
   catalog: Model[];
   hasModels: boolean;
   preset?: Preset;
-  onlineOnly?: boolean;
   busy?: boolean;
 }>();
 const emit = defineEmits<{
@@ -190,17 +189,34 @@ const existing = computed(() =>
             placeholder="例如 My Gateway"
             autocomplete="off"
         /></label>
+        <label v-if="!preset && creating">
+          访问方式<select
+            v-model="mode"
+            aria-label="访问方式"
+            @change="
+              if (auth === 'none') auth = 'bearer';
+              address = '';
+            "
+          >
+            <option value="fixed">固定公网地址</option>
+            <option value="host">由 Host 指定地址</option>
+          </select>
+        </label>
         <label
-          >认证方式<select v-model="auth" :disabled="!creating || !!preset">
+          >认证方式<select
+            v-model="auth"
+            aria-label="认证方式"
+            :disabled="!creating || !!preset"
+          >
             <option value="bearer">Bearer</option>
             <option value="x-api-key">x-api-key</option>
-            <option v-if="mode === 'host'" value="none">免认证 · 仅本机回环</option>
+            <option v-if="mode === 'host'" value="none">免认证</option>
           </select></label
         >
       </div>
       <div>
         <div class="address-heading">
-          <label for="channel-address">{{
+          <label v-if="mode === 'fixed'" for="channel-address">{{
             manual && !full ? "Base URL" : "API 地址"
           }}</label>
           <button
@@ -214,19 +230,6 @@ const existing = computed(() =>
           >
             {{ full ? "改填 Base URL" : "填写完整请求地址" }}
           </button>
-          <label v-if="!onlineOnly && !preset && creating" class="choice">
-            <input
-              v-model="mode"
-              aria-label="由 Host 提供"
-              type="checkbox"
-              true-value="host"
-              false-value="fixed"
-              @change="
-                auth = 'bearer';
-                address = '';
-              "
-            />由 Host 提供
-          </label>
           <a v-if="preset" :href="preset.docs" target="_blank" rel="noreferrer"
             >官方说明 ↗</a
           >
@@ -262,7 +265,9 @@ const existing = computed(() =>
           <small v-else-if="!preset">渠道已保存，地址与认证方式固定。</small>
           <small v-else>地址与认证方式固定 · 资料核对于 {{ preset.reviewedAt }}</small>
         </template>
-        <small v-else>在 Host 部署文件中配置本地地址。此渠道仅支持文件部署。</small>
+        <small v-else
+          >添加账号时在受管 Host 上填写服务地址。独立 Host 在本机部署文件中配置。</small
+        >
         <p v-if="existing.length" class="llm-warning">
           已有相同地址和认证方式的渠道「{{
             existing.join("、")
@@ -342,7 +347,10 @@ const existing = computed(() =>
 .settings {
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1fr) minmax(116px, 35%);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings:has(select[aria-label="访问方式"]) > label:first-child {
+  grid-column: 1 / -1;
 }
 .address-heading {
   display: flex;

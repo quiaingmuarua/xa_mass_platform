@@ -864,7 +864,7 @@ const issues = computed(() => {
                 <span
                   >{{
                     directory || Object.keys(managed.apiProviders).length
-                      ? "选择已配置的 API 渠道，填写上游 API Key，再选择模型和并发。"
+                      ? "选择或添加 API 渠道，按认证方式填写凭据，再选择模型和并发。"
                       : "先为本机创建服务，再为服务添加上游 API Key。"
                   }}保存后需单独启用。</span
                 >

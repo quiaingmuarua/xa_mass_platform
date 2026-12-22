@@ -13,9 +13,7 @@ const emit = defineEmits<{ select: [id: string]; create: [] }>();
 // The account list always comes from saved definitions. A template or a
 // Host-local name cannot establish the identity of a global channel.
 const channels = computed(() => {
-  const options = Object.entries(props.directory.apiProviders).filter(
-    ([, c]) => c.addressMode === "fixed"
-  );
+  const options = Object.entries(props.directory.apiProviders);
   const names = new Set<string>(),
     duplicates = new Set<string>();
   for (const [, c] of options) {
@@ -25,7 +23,7 @@ const channels = computed(() => {
   return options.map(([id, c]) => ({
     id,
     name: duplicates.has(c.displayName) ? c.displayName + " · " + id : c.displayName,
-    domain: c.endpoint?.split("/")[2],
+    domain: c.endpoint?.split("/")[2] ?? "由 Host 指定地址",
     models: Object.keys(c.modelMapping),
     supported: !props.model || Object.hasOwn(c.modelMapping, props.model)
   }));
@@ -108,7 +106,7 @@ function choose(id: string) {
           清空搜索
         </button></small
       >
-      <small v-else>请先添加固定公网渠道。由 Host 指定地址的服务请使用文件部署。</small>
+      <small v-else>请先添加 API 渠道，或接入 Magpie 发现可用模型。</small>
     </div>
   </section>
 </template>

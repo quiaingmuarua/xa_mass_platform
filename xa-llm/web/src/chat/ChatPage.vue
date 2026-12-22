@@ -557,7 +557,18 @@ const selectionLabels: Record<string, string> = {
                 >查看本次调用</router-link
               >
             </div>
-            <code v-if="turn.reason" class="chat-execution">{{ turn.reason }}</code>
+            <p
+              v-if="turn.status === 'incomplete' && turn.reply"
+              class="chat-execution"
+              role="status"
+            >
+              已收到模型输出，但未能确认本次调用完整结束。可能已产生上游用量，系统没有自动重试。本轮内容不会带入下一次请求。
+            </p>
+            <code v-else-if="turn.reason" class="chat-execution">{{
+              turn.reason === "api_error"
+                ? "上游调用未完成，请核对本次调用记录后再试。"
+                : turn.reason
+            }}</code>
           </div>
         </article>
       </div>

@@ -81,7 +81,8 @@ public class ChatConfiguration {
                 settings.consumption().retireLegacyAccess());
     }
 
-    record ManagedSupply(boolean enabled, String hostKey, String directory) {}
+    record ManagedSupply(boolean enabled, String hostKey, String directory,
+                         @DefaultValue("public-only") ManagedBuiltInChatHost.UpstreamAccess upstreamAccess) {}
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.managed-supply", name = "enabled", havingValue = "true")
@@ -90,7 +91,8 @@ public class ChatConfiguration {
         if (settings.builtInHostFile() != null)
             throw new IllegalArgumentException("Choose either managed-supply or built-in-host-file");
         var supply = settings.managedSupply();
-        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable(), quotas);
+        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable(),
+                quotas, supply.upstreamAccess());
     }
 
     @Bean SupplyPolicy llmSupplyPolicy(Settings settings) { return settings.supplyPolicy(); }

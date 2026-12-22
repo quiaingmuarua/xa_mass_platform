@@ -128,7 +128,7 @@ class OfficialQuotaTest {
                 """.formatted(GO);
         try (var store = new ManagedSupplyStore(dir.resolve("managed"), "test", initial.getBytes())) {}
         try (var quotas = new OfficialQuotas(ENABLED);
-             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas)) {
+             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas,ManagedSupplyTest.network())) {
             host.started(routes);
             host.apply(CREATE,null,Map.of("revision",1L,"id","a","apiProvider","go","models",List.of("actual"),
                     "apiKey","fake-test","maxParallel",1L,"quota",Map.of("mode","observe")));

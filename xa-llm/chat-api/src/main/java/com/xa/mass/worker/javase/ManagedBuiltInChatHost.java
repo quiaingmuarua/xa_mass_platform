@@ -19,6 +19,12 @@ import okhttp3.Dns;
 
 /** Single local configuration writer. Execution never calls back into the management plane. */
 public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoCloseable {
+    public enum UpstreamAccess {
+        PUBLIC_ONLY, PRIVATE, PRIVATE_HTTP;
+        String setting() { return name().toLowerCase(Locale.ROOT).replace('_', '-'); }
+    }
+    private final ManagedOrigin origin;
+    private final Map<String, String> blocked = new ConcurrentHashMap<>();
     private final ChatResources resources;
     private final String host;
     private final AtomicBoolean discovering = new AtomicBoolean();
@@ -33,16 +39,20 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                           String definitionId,
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                          Long definitionRevision) {
+                          Long definitionRevision,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          String addressMode) {
         @Override public String toString() { return "Channel[redacted]"; }
     }
     public record Instance(String apiProvider, String usageType, List<String> models, int maxParallel,
                            boolean credentialConfigured, boolean enabled, int installedWorkers,
-                           int activeExecutions, String state, boolean verifying, QuotaSettings quota) {}
+                           int activeExecutions, String state, boolean verifying, QuotaSettings quota,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           String restriction) {}
     public record View(String hostKey, long revision, boolean available, String capturedAt,
                        Map<String, Channel> apiProviders, Map<String, Instance> providers,
                        boolean officialEnabled, Map<String, String> quotaPresets,
-                       List<com.xa.mass.shortsse.SupplyPolicy.Threshold> thresholds) {}
+                       List<com.xa.mass.shortsse.SupplyPolicy.Threshold> thresholds, String upstreamAccess) {}
     public record Verification(boolean passed, String result, int status, String model,
                                String upstreamRequestModel, String upstreamModel, long durationMillis) {}
 
@@ -71,6 +81,18 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     }
 
     public ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption, OfficialQuotas quotas) {
+        this(resources, host, directory, consumption, quotas, UpstreamAccess.PUBLIC_ONLY);
+    }
+
+    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption,
+                                  OfficialQuotas quotas, UpstreamAccess access) {
+        this(resources, host, directory, consumption, quotas,
+                new ManagedOrigin(Objects.requireNonNullElse(access, UpstreamAccess.PUBLIC_ONLY), Dns.SYSTEM));
+    }
+
+    ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption,
+                           OfficialQuotas quotas, ManagedOrigin origin) {
+        this.origin = origin;
         this.quotas = quotas;
         this.consumption = consumption;
         if (host == null || host.length() > 128 || host.contains("/") || host.isBlank()
@@ -83,7 +105,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             opened = new ManagedSupplyStore(Path.of(directory), host, encode(0, Map.of(), Map.of()));
             var raw = object(new String(opened.load(), StandardCharsets.UTF_8));
             fields(raw, "schemaVersion", "hostKey", "revision", "apiProviders", "providers");
-            if (!host.equals(raw.get("hostKey")) || !Long.valueOf(1).equals(raw.get("schemaVersion"))
+            boolean scoped = Long.valueOf(2).equals(raw.get("schemaVersion"));
+            if (!host.equals(raw.get("hostKey")) || !scoped && !Long.valueOf(1).equals(raw.get("schemaVersion"))
                     || !(raw.get("revision") instanceof Long version) || version < 0
                     || !(raw.get("providers") instanceof Map<?, ?> providers) || !raw.containsKey("apiProviders"))
                 throw invalid("document");
@@ -94,7 +117,9 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 spec.forEach((name, value) -> copy.put(text(name), value));
                 specs.put(text(k), Map.copyOf(copy));
             });
-            saved = snapshot(version, ApiProviderConfig.read(raw), specs);
+            var channels = ApiProviderConfig.read(raw, scoped);
+            if (scoped != scoped(channels)) throw invalid("addressMode");
+            saved = snapshot(version, channels, specs);
             available = true;
         } catch (Exception failure) {
             if (opened != null) opened.close();
@@ -111,17 +136,22 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
         var result = new TreeMap<String, Channel>();
-        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication, c.modelMapping, c.definitionId, c.definitionRevision)));
+        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication,
+                c.modelMapping, c.definitionId, c.definitionRevision, c.hostAddress ? "host" : null)));
         return result;
     }
 
+    private static boolean scoped(Map<String, ApiProviderConfig> channels) {
+        return channels.values().stream().anyMatch(c -> c.hostAddress);
+    }
+
     private byte[] encode(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs) {
-        return new Gson().toJson(Map.of("schemaVersion", 1, "hostKey", host, "revision", version,
+        return new Gson().toJson(Map.of("schemaVersion", scoped(channels) ? 2 : 1, "hostKey", host, "revision", version,
                 "apiProviders", channels(channels), "providers", specs)).getBytes(StandardCharsets.UTF_8);
     }
 
     private Snapshot snapshot(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs) {
-        channels.values().forEach(c -> ManagedOrigin.validate(c.endpoint));
+        channels.values().forEach(c -> ManagedOrigin.validate(c.endpoint, c.hostAddress));
         var providers = new LinkedHashMap<String, ProviderConfig>();
         int total = 0;
         for (var e : specs.entrySet()) {
@@ -131,7 +161,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             var prior = saved == null ? null : saved.providers.get(e.getKey());
             var config = prior != null && saved.specs.get(e.getKey()).equals(p)
                     && prior.upstream().channel == channels.get(p.get("apiProvider"))
-                    ? prior : configured(host, e.getKey(), p, channels, total, text(p.get("apiKey")));
+                    ? prior : configured(host, e.getKey(), p, channels, total,
+                            p.containsKey("apiKey") ? text(p.get("apiKey")) : null);
             if (total + config.count() > MAX_REPLICAS) throw invalid("maxParallel");
             if (config.quota().magpie() && MagpieAllowance.provider(config.upstream()) == null)
                 throw invalid("quota.modelMapping");
@@ -160,6 +191,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         routes = adapter;
         if (available) for (var id : saved.providers.keySet()) {
             if (saved.enabled(id)) try { install(id); }
+            catch (Failure failure) { blocked.put(id, failure.reason); warn("restore"); }
             catch (RuntimeException unavailable) { warn("restore"); }
         }
         publishQuotas();
@@ -176,10 +208,16 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private String name(String id) { return "xa-llm/" + host + "/" + id; }
 
     private void install(String id) {
-        var http = ManagedOrigin.client();
+        var channel = saved.providers.get(id).upstream().channel;
+        var http = origin.client(channel.endpoint, channel.hostAddress);
         var workers = BuiltInChatHost.workers(resources.workerGroupId(), host, id, saved.providers.get(id), http, consumption);
-        try { routes.install(workers, () -> MessagesProvider.close(http)); }
-        catch (RuntimeException failed) { throw new Failure(503, "install_failed"); }
+        try {
+            routes.install(workers, () -> MessagesProvider.close(http));
+            blocked.remove(id);
+        } catch (RuntimeException failed) {
+            MessagesProvider.close(http);
+            throw new Failure(503, "install_failed");
+        }
     }
 
     private Observation observe(String id) {
@@ -215,7 +253,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     public View view() {
         inspectStore();
-        if (!available) return new View(host, 0, false, "", Map.of(), Map.of(), false, Map.of(), List.of());
+        if (!available) return new View(host, 0, false, "", Map.of(), Map.of(), false, Map.of(), List.of(), origin.access().setting());
         var current = saved;
         var instances = new TreeMap<String, Instance>();
         current.providers.forEach((id, p) -> {
@@ -224,16 +262,19 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             String state = running.draining() ? "draining" : !enabled ? "disabled"
                     : running.accepting() == p.count() ? "enabled" : writing.get() ? "enabling" : "failed";
             var instance = p.upstream().declaration(p.count());
+            var c = p.upstream().channel;
+            String restriction = origin.restriction(c.endpoint, c.hostAddress);
+            if (restriction == null && enabled && running.accepting() == 0) restriction = blocked.get(id);
             instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
-                    true, enabled, running.accepting(), running.active(), state, verifying.contains(id), p.quota()));
+                    instance.credentialConfigured(), enabled, running.accepting(), running.active(), state,
+                    verifying.contains(id), p.quota(), restriction));
         });
         var presets = new TreeMap<>(QuotaSettings.TARGETS);
         for (var channel : current.channels.values()) {
-            if (quotas.magpieAllowed(channel)) presets.put("https://" + channel.endpoint.getHost().toLowerCase(java.util.Locale.ROOT)
-                    + "/v1/messages", "magpie");
+            if (quotas.magpieAllowed(channel)) presets.put(ManagedOrigin.origin(channel.endpoint) + "/v1/messages", "magpie");
         }
         return new View(host, current.revision, true, current.capturedAt, channels(current.channels), instances,
-                quotas.officialEnabled(), presets, quotas.thresholds());
+                quotas.officialEnabled(), presets, quotas.thresholds(), origin.access().setting());
     }
 
     public Optional<SupplySummary> effective() {
@@ -254,7 +295,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         if (!available) throw new Failure(503, "storage_unavailable");
         if (!discovering.compareAndSet(false, true)) throw new Failure(409, "discovery_busy");
         try {
-            return MagpieCatalog.discover(input);
+            return MagpieCatalog.discover(input, origin);
         } finally {
             discovering.set(false);
         }
@@ -292,9 +333,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 raw.remove("revision");
                 raw.remove("id");
                 var channel = ApiProviderConfig.read(Map.of("apiProviders", Map.of(id, raw))).get(id);
-                ManagedOrigin.validate(channel.endpoint);
-                try { ManagedOrigin.resolve(Dns.SYSTEM, channel.endpoint.getHost()); }
-                catch (UnknownHostException denied) { throw new Failure(400, "address"); }
+                origin.check(channel.endpoint, false);
                 var channels = new LinkedHashMap<>(saved.channels);
                 channels.put(id, channel);
                 save(snapshot(revision + 1, channels, saved.specs), null);
@@ -317,7 +356,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 throw new Failure(409, "not_verifiable");
             verifying.add(id);
         } finally { writing.set(false); }
-        try { return verify(verifyingProvider, model, ManagedOrigin.client()); }
+        var target = verifyingProvider.upstream().channel;
+        try { return verify(verifyingProvider, model, origin.client(target.endpoint, target.hostAddress)); }
         finally { verifying.remove(id); }
     }
 
@@ -327,7 +367,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         var specs = new LinkedHashMap<>(saved.specs);
         switch (op) {
             case REFERENCE -> {
-                fields(input, "id", "revision", "definitionId", "definitionRevision");
+                fields(input, "id", "revision", "definitionId", "definitionRevision", "endpoint");
                 if (previous != null) throw new Failure(409, "duplicate");
             }
             case LINK -> fields(input, "revision", "definitionId", "definitionRevision");
@@ -335,12 +375,10 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     "currentDefinitionRevision", "modelsByProvider");
             default -> throw invalid("operation");
         }
-        var target = definitions.fixed(id, input);
-        if (op == Operation.REFERENCE) {
-            try { ManagedOrigin.resolve(Dns.SYSTEM, target.endpoint.getHost()); }
-            catch (UnknownHostException denied) { throw new Failure(400, "address"); }
-        } else {
-            if (previous == null) throw new Failure(404, "unknown_channel");
+        if (op != Operation.REFERENCE && previous == null) throw new Failure(404, "unknown_channel");
+        var target = definitions.reference(id, input, previous);
+        if (op == Operation.REFERENCE) origin.check(target.endpoint, target.hostAddress);
+        else {
             if (!previous.endpoint.toASCIIString().equals(target.endpoint.toASCIIString())
                     || !previous.authentication.equals(target.authentication)) throw new Failure(409, "fixed_target");
             if (op == Operation.LINK) {
@@ -443,6 +481,10 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         specs.put(id, Map.copyOf(p));
         var next = snapshot(saved.revision + 1, saved.channels, specs);
         var config = next.providers.get(id);
+        if (op != Operation.DISABLE) {
+            var channel = config.upstream().channel;
+            origin.check(channel.endpoint, channel.hostAddress);
+        }
         if (input.containsKey("quota") && !quotas.enabled(config) && !config.quota().mode().equals("off"))
             throw new Failure(409, config.quota().magpie() ? "magpie_disabled" : "official_disabled");
         if (op == Operation.CONFIGURE && input.containsKey("quota")
@@ -458,6 +500,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private void save(Snapshot next, String restore) {
         try {
+            if (!scoped(saved.channels) && scoped(next.channels)) store.backupLegacy();
             store.write(encode(next.revision, next.channels, next.specs));
             // Invalidate the old reader before publishing a changed credential or mode.
             quotas.retireChanged(host, next.providers);
@@ -504,7 +547,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     default -> status >= 500 ? "upstream" : "rejected";
                 };
             }
-        } catch (UnknownHostException error) { result = "address"; }
+        } catch (UnknownHostException error) { result = ManagedOrigin.reason(error); }
+        catch (javax.net.ssl.SSLException tls) { result = "tls"; }
         catch (java.io.InterruptedIOException timeout) { result = "timeout"; }
         catch (IOException error) { result = "network"; }
         catch (RuntimeException malformed) { result = "invalid_response"; }

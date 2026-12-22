@@ -175,7 +175,7 @@ class MagpieQuotaTest {
         try (var store = new ManagedSupplyStore(dir.resolve("managed"), "test", initial.getBytes())) {}
         var protect = Map.of("mode","protect","source","magpie","accountWindows",List.of("5h"));
         try (var quotas = open();
-             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas)) {
+             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas,ManagedSupplyTest.network())) {
             host.started(routes);
             host.apply(CREATE,null,Map.of("revision",1L,"id","a","apiProvider","gateway","models",List.of("actual"),
                     "apiKey","fake-test","maxParallel",1L,"quota",WATCH));

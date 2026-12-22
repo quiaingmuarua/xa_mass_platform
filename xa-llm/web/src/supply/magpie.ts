@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validId, validModel } from "./summary";
+import { address, messagesAddress } from "./draft";
 import { inspect, type Registration, type Pair } from "./onboarding";
 import {
   definitionWriter,
@@ -31,7 +32,13 @@ const catalogSchema = z.strictObject({
   excluded: z.number().int().nonnegative()
 });
 export type Catalog = z.infer<typeof catalogSchema>;
-export function gatewayOrigin(input: string) {
+export function gatewayOrigin(input: string, local = false) {
+  if (local) {
+    const url = address(input);
+    return url?.pathname === "/" && messagesAddress(input, false, true)
+      ? url.origin
+      : "";
+  }
   if (!/^https:\/\/[A-Za-z0-9.-]+(?::443)?\/?$/.test(input) || !URL.canParse(input))
     return "";
   const url = new URL(input);
@@ -43,10 +50,15 @@ export async function discover(
   base: string,
   signal: AbortSignal,
   gatewayUrl: string,
-  apiKey: string
+  apiKey: string,
+  local = false
 ) {
   const catalog = catalogSchema.parse(
-    await supplyRequest(base, signal, "/magpie/discover", { gatewayUrl, apiKey })
+    await supplyRequest(base, signal, "/magpie/discover", {
+      gatewayUrl,
+      apiKey,
+      ...(local ? { addressMode: "host" } : {})
+    })
   );
   if (
     catalog.endpoint !== gatewayUrl + "/v1/messages" ||
@@ -67,10 +79,11 @@ const providerNames = new Map(
 );
 export const titleOf = (provider: string) => providerNames.get(provider) ?? provider;
 export type Selection = { provider: string; pairs: Pair[]; maxParallel: number };
+export type SupplyTarget = { tab: "instances" | "channels"; id: string };
 type Entry = {
   definition: string;
   local: string;
-  existing?: string;
+  existing?: SupplyTarget;
   registered: boolean;
   linked: boolean;
   mapping: Record<string, string>;
@@ -82,9 +95,18 @@ export function review(
   directory: Directory,
   host: Management,
   models: Model[],
-  personal: boolean
+  personal: boolean,
+  addressMode: "fixed" | "host" = "fixed"
 ) {
   const issues = new Set<string>();
+  const definitionsAtHost = new Set(
+    Object.values(host.apiProviders)
+      .filter(
+        (route) =>
+          route.addressMode === "host" && new URL(route.endpoint).href === endpoint
+      )
+      .map((route) => route.definitionId)
+  );
   const makers = new Map<string, string>();
   const registrations = new Map<string, Registration>();
   const identities = new Map<string, string>();
@@ -94,9 +116,18 @@ export function review(
   for (const choice of selected) {
     const { provider, pairs, maxParallel } = choice;
     const label = titleOf(provider);
-    const changes = inspect(pairs, directory, models, false, personal);
-    changes.problems.forEach((msg) => issues.add(label + " · " + msg));
+    const identified = pairs.filter((pair) => pair.actual && pair.maker);
+    const changes = inspect(identified, directory, models, false, personal);
+    if (identified.length !== pairs.length)
+      issues.add(
+        label +
+          " · 请先核对剩余 " +
+          (pairs.length - identified.length) +
+          " 个型号的本地身份和厂商"
+      );
+    else changes.problems.forEach((msg) => issues.add(label + " · " + msg));
     for (const p of pairs) {
+      if (!p.actual || !p.maker) continue;
       if (
         !p.upstream.startsWith(provider + "/") ||
         !validId(p.maker) ||
@@ -121,17 +152,18 @@ export function review(
     const prefix = provider + "/";
     const mapping = changes.mapping;
     const related = Object.entries(directory.apiProviders).filter(
-      ([, c]) =>
-        c.endpoint &&
-        new URL(c.endpoint).href === endpoint &&
+      ([id, c]) =>
+        c.addressMode === addressMode &&
+        (addressMode === "host"
+          ? definitionsAtHost.has(id)
+          : c.endpoint && new URL(c.endpoint).href === endpoint) &&
         Object.values(c.modelMapping).some((v) => v.startsWith(prefix))
     );
     const matches = related.filter(
       ([, c]) =>
-        c.addressMode === "fixed" &&
         c.authentication === "bearer" &&
         Object.values(c.modelMapping).every((v) => v.startsWith(prefix)) &&
-        pairs.every((p) => c.modelMapping[p.actual] === p.upstream)
+        pairs.every((p) => !p.actual || c.modelMapping[p.actual] === p.upstream)
     );
     if (related.length > 1 || (related.length && matches.length !== 1))
       issues.add(
@@ -152,6 +184,7 @@ export function review(
       (!def ||
         routes.length !== 1 ||
         route.definitionId !== definition ||
+        (route.addressMode ?? "fixed") !== addressMode ||
         route.definitionRevision !== def.definitionRevision ||
         new URL(route.endpoint).href !== endpoint ||
         route.authentication !== "bearer" ||
@@ -161,14 +194,23 @@ export function review(
     const accounts = Object.entries(host.providers).filter(
       ([, p]) => p.apiProvider === local
     );
-    const existing = accounts[0]?.[0];
-    if (
-      existing &&
-      (accounts.length !== 1 ||
-        !pairs.every((p) => accounts[0][1].models.includes(p.actual)))
-    )
-      issues.add(label + " · 已有账号，请在实例详情中调整模型范围");
-    if (!existing) {
+    let existing: SupplyTarget | undefined;
+    if (accounts.length) {
+      // Compare saved subsets only on this exact Host route. Never pick a credential for the user.
+      const uncovered = new Set(pairs.map((p) => p.actual).filter(Boolean));
+      for (const [, account] of accounts) {
+        for (const model of account.models) uncovered.delete(model);
+        if (!uncovered.size) break;
+      }
+      if (uncovered.size)
+        issues.add(
+          label + " · 已有账号未覆盖所选型号，请在该渠道下调整模型范围或添加账号"
+        );
+      existing =
+        accounts.length === 1
+          ? { tab: "instances", id: accounts[0][0] }
+          : { tab: "channels", id: local };
+    } else {
       if (!Number.isInteger(maxParallel) || maxParallel < 1 || maxParallel > 15000)
         issues.add(label + " · 并发副本必须为 1–15,000 的整数");
       seats += maxParallel;
@@ -189,6 +231,8 @@ export function review(
   )
     issues.add("受管 Host 的副本总数不能超过 15,000");
   return {
+    addressMode,
+    endpoint,
     entries,
     issues: [...issues],
     makers,
@@ -211,12 +255,13 @@ export async function saveMagpie(
     progress: (label: string) => void;
     changed: (d: Directory) => void;
     updated: (h: Management) => void;
-    complete: (provider: string, id: string, existing: boolean) => void;
+    complete: (provider: string, target: SupplyTarget, existing: boolean) => void;
   }
 ) {
   const { base, signal, demo, progress } = context;
   let { directory, host } = context;
-  if (plan.issues.length || !secret) throw new SupplyFailure("invalid_supply");
+  if (plan.issues.length || !secret || plan.endpoint !== endpoint)
+    throw new SupplyFailure("invalid_supply");
   const write = definitionWriter(base, signal, demo);
   const create = demo ? null : online(base, signal);
   async function record(
@@ -264,16 +309,17 @@ export async function saveMagpie(
     if (!entry.registered)
       await record("api-providers", definition, {
         displayName: "Magpie · " + name,
-        addressMode: "fixed",
-        endpoint,
+        addressMode: plan.addressMode,
+        ...(plan.addressMode === "fixed" ? { endpoint } : {}),
         authentication: "bearer",
         modelMapping: mapping
       });
     const def = directory.apiProviders[definition];
     if (
       !def ||
-      !def.endpoint ||
-      new URL(def.endpoint).href !== endpoint ||
+      def.addressMode !== plan.addressMode ||
+      (plan.addressMode === "fixed" &&
+        (!def.endpoint || new URL(def.endpoint).href !== endpoint)) ||
       def.authentication !== "bearer" ||
       !choice.pairs.every((p) => def.modelMapping[p.actual] === p.upstream)
     )
@@ -287,7 +333,9 @@ export async function saveMagpie(
         host,
         local,
         definition,
-        def
+        def,
+        undefined,
+        endpoint
       );
       context.updated(host);
       progress(name + " · Host 已引用");
@@ -295,6 +343,7 @@ export async function saveMagpie(
     const target = host.apiProviders[local];
     if (
       !target ||
+      (target.addressMode ?? "fixed") !== plan.addressMode ||
       new URL(target.endpoint).href !== endpoint ||
       target.definitionId !== definition ||
       target.authentication !== "bearer" ||
@@ -329,6 +378,6 @@ export async function saveMagpie(
       throw new SupplyFailure("unknown");
     host = next;
     context.updated(host);
-    context.complete(choice.provider, id, false);
+    context.complete(choice.provider, { tab: "instances", id }, false);
   }
 }

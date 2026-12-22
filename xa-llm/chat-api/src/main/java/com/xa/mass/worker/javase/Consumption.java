@@ -425,7 +425,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public final class Selection implements TaskRpcStreamService.Guard {
         private final String owner, model;
         public final PersonalKey key;
-        public final String maker, channel;
+        public final String maker, channel, channelName;
         private volatile Route actual;
 
         public Selection(String owner, Scope scope, String model) {
@@ -435,6 +435,8 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             maker = scope.maker(model);
             channel = scope.channel(model);
             if (channel == null) throw new Failure(403, "channel_denied");
+            // Capture the already-authorized label alongside the ID. Later edits do not relabel past calls.
+            channelName = scope.directory.apiProviders().get(channel).displayName();
         }
 
         private boolean authorized(Snapshot index) {

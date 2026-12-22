@@ -8,6 +8,7 @@ import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
 import { previewUsage, sampleCalls } from "@/llm/usage/preview";
+import { SupplyFailure } from "@/llm/supply/managed";
 import { previewObservations } from "@/llm/preview";
 import { remoteDirectory, filterHosts } from "@/llm/resources/hostDirectory";
 import { demoKey } from "@/llm/preview/key";
@@ -1460,6 +1461,20 @@ it("keeps usage free of technical links and isolates trace by runtime permission
       taskId: "trace-task",
       workerId: "bound-" + i,
       provider: i === 14 ? "west/direct" : i === 1 ? undefined : "east/direct",
+      ...(i === 14
+        ? {
+            outcome: "execution_error" as const,
+            reason: "invalid-worker-receipt",
+            streaming: true,
+            upstreamStatus: 200,
+            nativeStop: true,
+            receiptVerified: false,
+            terminalWritten: false,
+            requestedApiProviderName: "历史渠道",
+            requestedApiProvider: "channel-a",
+            actualApiProvider: "channel-a"
+          }
+        : {}),
       preferredProvider: "different/account",
       apiProvider: "local-route",
       upstreamRequestModel: "mapped/name",
@@ -1515,6 +1530,10 @@ it("keeps usage free of technical links and isolates trace by runtime permission
     "bound-14",
     "mapped/name",
     "served-name",
+    "历史渠道",
+    "Worker 返回的执行回执无效",
+    "已收到 message_stop",
+    "本次可能已产生用量",
     "Runtime 回执"
   ])
     expect(evidence.textContent).toContain(expected);
@@ -1998,6 +2017,7 @@ describe("Channel model selection and account onboarding", () => {
           await nextTick();
         }
       }
+      if (host.textContent?.includes("本次无需保存")) return;
       expect(
         host.querySelector<HTMLButtonElement>(".mp-actions .solid-action")!.disabled
       ).toBe(true);
@@ -2022,8 +2042,17 @@ describe("Channel model selection and account onboarding", () => {
     await click(host, "完成");
     await choose();
     expect(host.textContent).toContain("新增 0 个副本");
-    await click(host, "确认添加供给");
-    await vi.waitFor(() => expect(host.textContent).toContain("已有账号 · 已跳过"));
+    expect(host.textContent).toContain("本次无需保存");
+    expect(host.textContent).not.toContain("确认添加供给");
+    const targets = [
+      ...host.querySelectorAll<HTMLAnchorElement>(
+        '.review a[aria-label^="查看已有账号"]'
+      )
+    ].map((a) => new URL(a.href).searchParams);
+    expect(targets.map((q) => [q.get("host"), q.get("instance")])).toEqual(
+      created.map((p) => [p.host, p.id])
+    );
+    await click(host, "完成");
     expect(demo.data.value.instances).toHaveLength(old + 2);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -2395,6 +2424,93 @@ describe("Channel model selection and account onboarding", () => {
     expect(demo.managed().apiProviders).toEqual({});
     expect(demo.managed().providers).toEqual({});
   });
+  it("adopts a Host address once and reuses it for two accounts without credentials", async () => {
+    const demo = createDemo({ prepared: false });
+    demo.reset(true);
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    await click(host, "添加账号");
+    const option = '#account-api-channel button[value="local-qwen"]';
+    await vi.waitFor(() => expect(host.querySelector(option)).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(option)!.click();
+    await nextTick();
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="服务地址"]')!;
+    field.value = "http://qwen:11434";
+    field.dispatchEvent(new Event("input"));
+    await nextTick();
+    const endpoint = field.value + "/v1/messages";
+    const references = vi.spyOn(demo, "useDefinition").mockImplementationOnce(() => {
+      throw new SupplyFailure("dns_proxy");
+    });
+    const writes = vi.spyOn(demo, "modify");
+    for (let i = 0; i < 2; i++) {
+      const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+      expect(form.querySelector("#upstream-key, .credential-options")).toBeNull();
+      expect(form.textContent).toContain(endpoint);
+      expect(form.textContent).toContain("免认证");
+      checkField(form, ".available-models input");
+      checkField(form, ".choice input[required]");
+      await nextTick();
+      if (!i) {
+        const count = form.querySelector<HTMLInputElement>(
+          'input[aria-label="并发容量"]'
+        )!;
+        count.value = "3";
+        count.dispatchEvent(new Event("input"));
+        await nextTick();
+        checkField(form, ".choice input[required]");
+        await nextTick();
+        form.dispatchEvent(new Event("submit", { cancelable: true }));
+        await vi.waitFor(() => expect(host.textContent).toContain("账号未提交"));
+        expect(host.textContent).toContain("Fake-IP");
+        expect(host.textContent).not.toContain("核对账号 ID");
+        expect(writes).not.toHaveBeenCalled();
+        expect(references).toHaveBeenCalledTimes(1);
+        expect(form.querySelector(".choice input[required]:checked")).toBeNull();
+        expect(form.querySelector(".available-models input:checked")).not.toBeNull();
+        expect(count.value).toBe("3");
+        expect(field.matches(":disabled")).toBe(false);
+        checkField(form, ".choice input[required]");
+        await nextTick();
+      }
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
+      if (!i) {
+        await click(host, "继续添加账号");
+        await vi.waitFor(() =>
+          expect(host.querySelector("#supply-edit")).not.toBeNull()
+        );
+        expect(host.querySelector('input[aria-label="服务地址"]')).toBeNull();
+      }
+    }
+    const current = demo.managed();
+    expect(references).toHaveBeenCalledTimes(2);
+    expect(Object.values(current.apiProviders)).toEqual([
+      expect.objectContaining({ endpoint, authentication: "none", addressMode: "host" })
+    ]);
+    expect(Object.keys(current.providers)).toHaveLength(2);
+    expect(
+      Object.values(current.providers).every(
+        (p) => !p.credentialConfigured && !p.enabled
+      )
+    ).toBe(true);
+    expect(
+      writes.mock.calls.every(
+        ([, body]) =>
+          !Object.hasOwn(body, "apiKey") && !Object.hasOwn(body, "demoCredential")
+      )
+    ).toBe(true);
+    expect(
+      demo.data.value.directory.apiProviders["local-qwen"].endpoint
+    ).toBeUndefined();
+  });
   it("saves only explicit channel selections and adds an independent subset to each account", async () => {
     const demo = createDemo({ prepared: false });
     demo.reset(true);
@@ -2418,6 +2534,7 @@ describe("Channel model selection and account onboarding", () => {
       "direct",
       "gateway",
       "aggregator",
+      "local-qwen",
       "research"
     ]);
     expect(host.textContent).not.toContain("OpenCode Go");
@@ -2437,7 +2554,9 @@ describe("Channel model selection and account onboarding", () => {
     const editor = host.querySelector(".channel-edit")!;
     expect(editor.querySelector("#channel-address")).not.toBeNull();
     expect(host.querySelector(".xa-picker")).toBeNull();
-    expect(host.querySelector("input[aria-label='由 Host 提供']")).toBeNull();
+    expect(host.querySelector("select[aria-label='访问方式']")?.textContent).toContain(
+      "由 Host 指定地址"
+    );
     const actual = host.querySelector<HTMLInputElement>(
       ".channel-edit input[aria-label='实际模型']"
     )!;
@@ -3194,6 +3313,12 @@ describe("Claude Desktop in API channels", () => {
     await vi.waitFor(() => expect(host.querySelector(".channel-edit")).not.toBeNull());
     await set(host, "input[aria-label='实际模型']", "gemini-future");
     await set(host, "input[aria-label='上游请求模型']", "copilot/gemini-future");
+    await set(host, 'input[aria-label="渠道名称"]', "Local");
+    await set(host, 'select[aria-label="访问方式"]', "host");
+    await set(host, 'select[aria-label="认证方式"]', "none");
+    expect(host.querySelector(".draft-total")?.textContent).toContain(
+      "「登记实际模型」"
+    );
     button(host, "配置客户端请求名").click();
     await nextTick();
     const name = host.querySelector<HTMLInputElement>(
@@ -3265,7 +3390,7 @@ describe("Claude Desktop in API channels", () => {
     );
     await set(host, "input[aria-label='全局渠道 ID']", "magpie");
     await set(host, "input[aria-label='渠道名称']", "Magpie");
-    checkField(host, "input[aria-label='由 Host 提供']");
+    await set(host, "select[aria-label='访问方式']", "host");
     await nextTick();
     expect(host.querySelector("#channel-address")).toBeNull();
     await set(host, "select[aria-label='按厂商筛选候选模型']", "Google");

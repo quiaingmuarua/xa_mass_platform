@@ -142,6 +142,23 @@ delivery. Keep credentials, headers and raw bodies out of proof records.
 
 ### Provider onboarding in the browser
 
+For a managed Host with [private access](../deployment/README.md#managed-upstream-access),
+use the empty workspace and the product UI. Create a **由 Host 指定地址**
+channel with **免认证**. Supply its loopback URL when adding the first
+account. Add the second while the first remains disabled. Check that
+the second account reuses the exact URL and requests no secret. Verify
+one, enable it, grant a group and finish a Playground turn. Search the
+destination and the upstream model in Provider management. Use the
+Message ID to locate the account from the trace. Check both a valid
+stream and a truncated stream with visible text.
+
+Repeat with a restricted test key and a real Magpie process serving
+synthetic models in a private container network. Verify the preview
+URLs agree with the final origin and that repeated discovery offers
+the existing assignment. Keep an independent record of obstacles
+encountered using only the product, its published instructions and
+the visible execution evidence. Review source after closing the walk.
+
 Use an isolated standard Runtime with personal mode and an empty managed
 Host. Publish two ordinary test IDs. Prepare a controlled HTTPS Messages
 origin with distinct synthetic credentials. Use the production workspace
@@ -755,6 +772,24 @@ stored credentials and original Worker identities. On restart both
 instances must share a single directory pair. An ambiguous Gemini account
 must leave the Copilot observation intact. This controlled fixture runs
 without Magpie, OAuth or a live vendor subscription.
+
+The same proof exercises pure comments and a standalone `data: [DONE]`
+record after native stop, then separately withholds the stop or appends
+invalid business data. The application contract replays the sanitized
+eight-record shape both together and split at every character. It also
+rejects early, repeated, annotated or truncated markers. The official client
+must see exactly one successful terminal or an explicit failure. Both
+failed turns retain observed tokens and neither triggers a second call.
+The private phase introduces an HTTPS service and an anonymous loopback
+service alongside the public control. Check the exact credential at each
+origin. This proof declares a shared candidate target of seven at startup
+for the full topology of three public, two private TLS and two loopback
+Workers. Keep that declaration fixed across restarts. Tighten the policy,
+verify a public stream and require a blocked private request to remain
+unbound without another upstream call. Restore access and compare Worker
+identities before using the local account again. All fixture
+addresses exist only in a fresh route-free network namespace. This exercise
+does not prove a particular production gateway sent a given event sequence.
 
 ### Magpie subscription lab
 

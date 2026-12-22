@@ -15,7 +15,12 @@ import {
   type Observation,
   type ProviderView
 } from "../shared/observations";
-import { states, type Management, type EditSupply } from "../supply/managed";
+import {
+  states,
+  SupplyFailure,
+  type Management,
+  type EditSupply
+} from "../supply/managed";
 import type { Directory } from "../supply/definitions";
 import {
   channelName,
@@ -109,6 +114,7 @@ const services = computed(() => {
     const declaration = inv.channels.get(key)?.declaration;
     const name = channelName(inv, h, id, props.directory);
     const local = props.managed?.hostKey === h;
+    const endpoint = local ? props.managed?.apiProviders[id]?.endpoint : undefined;
     const definition =
       declaration?.definitionId &&
       props.directory?.apiProviders[declaration.definitionId];
@@ -124,6 +130,7 @@ const services = computed(() => {
       id,
       name: name || id,
       local,
+      domain: endpoint?.split("/")[2] ?? "",
       outdated:
         definition && definition.definitionRevision !== declaration?.definitionRevision,
       canAdd,
@@ -141,7 +148,9 @@ const services = computed(() => {
       if (
         (status.value && live?.state !== status.value) ||
         (usage.value && p.usageType !== usage.value) ||
-        !matches(h, id, group.name, p.id, ...p.models)
+        (query.value &&
+          !matches(h, id, group.name, group.domain, p.id, ...p.models) &&
+          ![...p.models].some((m) => matches(group.declaration?.modelMapping[m] ?? "")))
       )
         return;
       if (live?.state === "disabled" && !live.verifying && !row.warning)
@@ -150,7 +159,14 @@ const services = computed(() => {
     } else if (
       status.value ||
       usage.value ||
-      !matches(h, id, group.name, ...Object.keys(group.declaration?.modelMapping ?? {}))
+      !matches(
+        h,
+        id,
+        group.name,
+        group.domain,
+        ...Object.keys(group.declaration?.modelMapping ?? {}),
+        ...Object.values(group.declaration?.modelMapping ?? {})
+      )
     )
       return;
     result.set(key, group);
@@ -194,7 +210,7 @@ function toggle(key: string) {
         ><Search /><input
           v-model="search"
           type="search"
-          placeholder="搜索服务、账号或模型"
+          placeholder="搜索渠道、域名、Host、账号或上游模型"
           aria-label="筛选 Provider"
           autocomplete="off"
       /></label>
@@ -361,21 +377,27 @@ function toggle(key: string) {
                   }"
                 >
                   {{
-                    warning
-                      ? "核对差异"
-                      : live?.verifying
-                        ? "验证中"
-                        : live
-                          ? states[live.state]
-                          : p.channels
-                            ? "已观测"
-                            : "仅有声明"
+                    live?.restriction
+                      ? "访问受限"
+                      : warning
+                        ? "核对差异"
+                        : live?.verifying
+                          ? "验证中"
+                          : live
+                            ? states[live.state]
+                            : p.channels
+                              ? "已观测"
+                              : "仅有声明"
                   }}
                 </span>
+                <small v-if="live?.restriction" class="llm-warning">{{
+                  new SupplyFailure(live.restriction).message
+                }}</small>
               </router-link>
               <button
                 v-if="
                   live &&
+                  !live.restriction &&
                   !live.verifying &&
                   ['enabled', 'disabled'].includes(live.state)
                 "

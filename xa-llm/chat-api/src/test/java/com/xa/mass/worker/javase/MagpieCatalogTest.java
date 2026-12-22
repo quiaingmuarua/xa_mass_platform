@@ -32,7 +32,7 @@ class MagpieCatalogTest {
             assertThatThrownBy(() -> MagpieCatalog.endpoint(address)).isInstanceOf(IllegalArgumentException.class);
         }
         assertThatThrownBy(() -> MagpieCatalog.discover(Map.of("gatewayUrl","https://gateway.example.com",
-                "apiKey",KEY,"headers",List.of()))).isInstanceOf(IllegalArgumentException.class);
+                "apiKey",KEY,"headers",List.of()), ManagedSupplyTest.network())).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void strictFilteringKeepsFullModelNamesAndNoOpaqueData() {
@@ -45,6 +45,47 @@ class MagpieCatalogTest {
             assertThatThrownBy(() -> parse(data)).hasMessageContaining("magpie_invalid");
         assertThatThrownBy(() -> parse("{\"data\":[]}")).hasMessageContaining("magpie_empty");
         assertThatThrownBy(() -> parse("{\"data\":[" + "0,".repeat(10000) + "0]}")).hasMessageContaining("magpie_limit");
+    }
+
+    @Test void loopbackDirectoryUsesOnlyTheConfirmedOriginAndNeverFollowsRedirects() throws Exception {
+        var address = new java.net.InetSocketAddress("127.0.0.1", 0);
+        var server = com.sun.net.httpserver.HttpServer.create(address, 0);
+        var calls = new AtomicInteger();
+        var auth = new AtomicInteger();
+        String root = "http://127.0.0.1:" + server.getAddress().getPort();
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                int n = calls.incrementAndGet();
+                if ("GET".equals(exchange.getRequestMethod()) && "/v1/models".equals(exchange.getRequestURI().toString())
+                        && ("Bearer " + KEY).equals(exchange.getRequestHeaders().getFirst("Authorization")))
+                    auth.incrementAndGet();
+                if (n == 1) {
+                    byte[] body = MODELS.getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200,body.length);
+                    exchange.getResponseBody().write(body);
+                } else {
+                    exchange.getResponseHeaders().set("Location",root + "/other");
+                    exchange.sendResponseHeaders(302,-1);
+                }
+            }
+        });
+        server.start();
+        try {
+            var policy = new ManagedOrigin(ManagedBuiltInChatHost.UpstreamAccess.PRIVATE, Dns.SYSTEM);
+            var input = Map.<String,Object>of("apiKey", KEY, "addressMode", "host", "gatewayUrl", root);
+            assertThatThrownBy(() -> MagpieCatalog.discover(input, ManagedSupplyTest.network()))
+                    .hasMessageContaining("private_disabled").hasMessageNotContaining(KEY);
+            assertThatThrownBy(() -> MagpieCatalog.discover(Map.of("gatewayUrl",root,"addressMode","host"),policy))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(calls).hasValue(0);
+            var found = MagpieCatalog.discover(input, policy);
+            assertThat(found.endpoint()).isEqualTo(root + "/v1/messages");
+            assertThat(found.toString()).doesNotContain(KEY);
+            assertThatThrownBy(() -> MagpieCatalog.discover(input, policy)).hasMessageContaining("magpie_upstream");
+            assertThat(calls).hasValue(2);
+            assertThat(auth).hasValue(2);
+        } finally { server.stop(0); }
     }
 
     private static MagpieCatalog parse(String raw) {

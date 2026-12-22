@@ -31,7 +31,7 @@ final class UsageTotals {
         if (call.upstreamStatus() != null) upstream++;
         if (call.receiptVerified()) verified++;
         if (call.terminalWritten()) terminal++;
-        if (call.firstTextNanos() != null) {
+        if (call.outcome() == Outcome.completed && call.firstTextNanos() != null) {
             textSamples++;
             firstText += call.firstTextNanos();
         }

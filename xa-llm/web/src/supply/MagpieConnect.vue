@@ -13,7 +13,7 @@ import type { Model } from "../shared/observations";
 import { demoKey } from "../preview/key";
 import { resourceLink } from "../pages";
 import type { Directory } from "./definitions";
-import { SupplyFailure, type Management } from "./managed";
+import { hostTargetIssue, SupplyFailure, type Management } from "./managed";
 import {
   discover,
   gatewayOrigin,
@@ -21,6 +21,7 @@ import {
   saveMagpie,
   titleOf,
   type Catalog,
+  type SupplyTarget,
   type Selection
 } from "./magpie";
 import type { Pair } from "./onboarding";
@@ -46,16 +47,28 @@ const stage = ref(0),
 const url = ref(demo ? "https://magpie.example.com" : ""),
   key = ref(demo ? "demo-only" : "");
 const simulation = ref("normal");
+const mode = ref<"fixed" | "host">("fixed");
 const { snapshot, failed: referenceError } = useReference();
 const origin = computed(() =>
-  gatewayOrigin(url.value.replace(/\/v1\/messages\/?$/, ""))
+  gatewayOrigin(url.value.replace(/\/v1\/messages\/?$/, ""), mode.value === "host")
+);
+const targetIssue = computed(() =>
+  mode.value === "host" ? hostTargetIssue(host, origin.value) : ""
+);
+const routesHere = computed(() =>
+  Object.values(host.apiProviders).filter(
+    (c) =>
+      (c.addressMode ?? "fixed") === mode.value &&
+      new URL(c.endpoint).href === discovered.value?.endpoint
+  )
 );
 const suggest = computed(() =>
   magpieResolver(
     snapshot.value,
     directory,
     props.catalog,
-    discovered.value?.endpoint ?? ""
+    discovered.value?.endpoint ?? "",
+    routesHere.value
   )
 );
 const confirmed = ref(false);
@@ -71,7 +84,9 @@ const query = ref(""),
   groupPage = ref(0);
 const selected = ref<Selection[]>([]);
 const saved = ref<string[]>([]);
-const outcomes = ref<{ provider: string; id: string; existing: boolean }[]>([]);
+const outcomes = ref<{ provider: string; target: SupplyTarget; existing: boolean }[]>(
+  []
+);
 const life = new AbortController();
 function exit() {
   life.abort();
@@ -95,15 +110,21 @@ function reset() {
   stage.value = 0;
   problem.value = "";
 }
-watch(url, () => {
-  if (stage.value === 0 && !demo && key.value) {
+watch([url, mode], () => {
+  if (stage.value === 0 && !demo) {
     key.value = "";
+    problem.value = "";
+    confirmed.value = false;
     visible.value = false;
   }
 });
 async function load() {
-  if (!origin.value || !/^[!-~]{1,4096}$/.test(key.value)) {
-    problem.value = "请输入公网 HTTPS 根地址和有效的 Gateway Key。";
+  if (!origin.value || targetIssue.value || !/^[!-~]{1,4096}$/.test(key.value)) {
+    problem.value =
+      targetIssue.value ||
+      (!origin.value
+        ? "请输入 Magpie 根地址，公网服务使用 HTTPS 443。内网服务请选择由 Host 指定地址。"
+        : "请输入有效的 Gateway Key。");
     return;
   }
   problem.value = "";
@@ -113,7 +134,13 @@ async function load() {
     if (demo && simulation.value === "denied") throw new SupplyFailure("magpie_denied");
     const result = demo
       ? demo.discoverMagpie(origin.value)
-      : await discover(props.base, life.signal, origin.value, key.value);
+      : await discover(
+          props.base,
+          life.signal,
+          origin.value,
+          key.value,
+          mode.value === "host"
+        );
     if (life.signal.aborted) return;
     discovered.value = result;
     focus.value = result.providers[0].id;
@@ -133,7 +160,7 @@ const missing = computed(() => {
   const names = new Set(data.providers.flatMap((p) => p.models.map((m) => m.id)));
   return [
     ...new Set(
-      Object.values(directory.apiProviders)
+      [...Object.values(directory.apiProviders), ...routesHere.value]
         .filter((c) => c.endpoint === data.endpoint)
         .flatMap((c) => Object.values(c.modelMapping))
         .filter((id) => !names.has(id))
@@ -216,10 +243,18 @@ const plan = computed(() =>
     directory,
     host,
     props.catalog,
-    props.personal
+    props.personal,
+    mode.value
   )
 );
 const issue = computed(() => plan.value.issues[0]);
+const alreadyConnected = computed(
+  () =>
+    !issue.value &&
+    !plan.value.registrations.size &&
+    plan.value.entries.length > 0 &&
+    plan.value.entries.every((e) => !!e.existing)
+);
 const allPairs = computed(() => selected.value.flatMap((s) => s.pairs));
 const aliases = new Set(props.catalog.flatMap((m) => m.aliases ?? []));
 const duplicateIds = computed(() => {
@@ -287,6 +322,14 @@ function grouped(rows: Pair[]) {
   }
   return [...map].sort(([a], [b]) => Number(b === "待核对") - Number(a === "待核对"));
 }
+// Keep rows in place during manual edits, including the first valid character of a maker ID.
+function familyTitle(rows: Pair[]) {
+  if (rows.some(reason)) return "待核对";
+  const names = new Set(
+    rows.map((p) => directory.modelProviders[p.maker]?.displayName || p.maker)
+  );
+  return names.size === 1 ? [...names][0] : names.size + " 个厂商";
+}
 function remove(provider: string, p: Pair) {
   toggle(provider, p.upstream, p.displayName ?? p.actual);
   if (!count.value) stage.value = 1;
@@ -324,10 +367,10 @@ async function save() {
       changed: (d) => emit("changed", d),
       updated: (h) => emit("updated", h),
       progress: (s) => saved.value.push(s),
-      complete: (provider, id, existing) => {
+      complete: (provider, target, existing) => {
         if (demo && simulation.value === "lost" && !existing)
           throw new SupplyFailure("unknown");
-        outcomes.value.push({ provider, id, existing });
+        outcomes.value.push({ provider, target, existing });
       }
     });
   } catch (error) {
@@ -375,17 +418,30 @@ async function save() {
             <option value="lost">首个新实例保存后响应丢失</option>
           </select>
         </label>
+        <label v-if="!demo"
+          >访问方式 · {{ host.hostKey }}
+          <select v-model="mode" aria-label="访问方式" :disabled="busy">
+            <option value="fixed">固定公网地址</option>
+            <option value="host">由 Host 指定地址</option>
+          </select>
+        </label>
         <label
           >Gateway URL<input
             v-model.trim="url"
             aria-label="Gateway URL"
             :disabled="busy || !!demo"
-            placeholder="https://magpie.example.com"
+            :placeholder="
+              mode === 'host' ? 'http://magpie:20128' : 'https://magpie.example.com'
+            "
             autocomplete="off"
         /></label>
         <small v-if="origin"
           >发现地址 · {{ origin }}/v1/models ｜ 请求地址 ·
           {{ origin }}/v1/messages</small
+        >
+        <small v-if="targetIssue" class="llm-warning">{{ targetIssue }}</small>
+        <small v-else-if="origin.startsWith('http:')" class="llm-warning"
+          >Gateway Key 和模型输入将以明文传输。请核对执行 Host 的网络。</small
         >
         <label
           >Gateway Key
@@ -465,7 +521,8 @@ async function save() {
         </div>
         <template v-if="current">
           <h3>
-            {{ titleOf(current.id) }} <small>{{ current.id }}</small>
+            {{ titleOf(current.id) }}
+            <small v-if="titleOf(current.id) !== current.id">{{ current.id }}</small>
           </h3>
           <button type="button" class="llm-text" @click="selectPage">
             选择本页未选型号
@@ -557,6 +614,20 @@ async function save() {
                   ? "复用渠道"
                   : "新建渠道"
             }}</small>
+            <router-link
+              v-if="entry.existing && !issue"
+              :to="resourceLink(entry.existing.tab, host.hostKey, entry.existing.id)"
+              :aria-label="
+                (entry.existing.tab === 'channels' ? '查看渠道账号' : '查看已有账号') +
+                ' · ' +
+                titleOf(entry.choice.provider)
+              "
+              @click="close"
+              >{{
+                entry.existing.tab === "channels" ? "查看渠道账号" : "查看已有账号"
+              }}
+              <ArrowRight
+            /></router-link>
             <label v-if="!entry.existing"
               >并发副本
               <input
@@ -572,7 +643,7 @@ async function save() {
             :key="family"
             class="family"
           >
-            <b>{{ family }} · {{ items.length }}</b>
+            <b>{{ familyTitle(items) }} · {{ items.length }}</b>
             <div v-for="p in items" :key="p.upstream" class="mapped">
               <div class="line">
                 <input
@@ -591,7 +662,9 @@ async function save() {
                   >{{
                     reason(p) || (directory.actualModels[p.actual] ? "复用" : "新型号")
                   }}
-                  · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
+                  <template v-if="p.actual">
+                    · {{ known.has(p.actual) ? "已上架" : "未上架" }}</template
+                  ></small
                 >
                 <button
                   type="button"
@@ -602,12 +675,12 @@ async function save() {
                   移除
                 </button>
               </div>
-              <details :open="!!reason(p)">
+              <details :open="family === '待核对' || !!reason(p)">
                 <summary>{{ p.actual || "选择实际型号" }} → {{ p.upstream }}</summary>
                 <div class="identity">
                   <span
                     >{{ p.upstream
-                    }}<small
+                    }}<small v-if="p.actual"
                       >{{
                         Object.hasOwn(directory.actualModels, p.actual)
                           ? "已登记"
@@ -642,7 +715,11 @@ async function save() {
             </div>
           </section>
         </section>
-        <p class="note">
+        <p v-if="alreadyConnected" class="note">
+          所选型号均已配置账号，本次无需保存。要使用另一把 Gateway
+          Key，请在对应渠道下选择「添加账号」。
+        </p>
+        <p v-else-if="!unresolved.length" class="note">
           新增 {{ plan.makers.size }} 个厂商、{{ plan.registrations.size }} 个型号、{{
             plan.entries.filter((e) => !e.registered).length
           }}
@@ -657,7 +734,7 @@ async function save() {
         <p v-for="msg in plan.issues" :key="msg" class="llm-warning" role="alert">
           {{ msg }}
         </p>
-        <label class="confirm"
+        <label v-if="!alreadyConnected" class="confirm"
           ><input
             v-model="confirmed"
             type="checkbox"
@@ -668,16 +745,17 @@ async function save() {
       </template>
       <template v-else>
         <h3>{{ busy ? "正在保存…" : problem ? "接入已停止" : "接入完成" }}</h3>
-        <div v-for="r in outcomes" :key="r.id" class="result">
+        <div v-for="r in outcomes" :key="r.provider" class="result">
           <b>{{ titleOf(r.provider) }}</b
           ><span>{{
             r.existing ? "已有账号 · 已跳过" : "已创建 · 停用 · 额度保护未开启"
           }}</span>
           <router-link
             v-if="!busy"
-            :to="resourceLink('instances', host.hostKey, r.id)"
+            :to="resourceLink(r.target.tab, host.hostKey, r.target.id)"
             @click="close"
-            >查看实例 <ArrowRight
+            >{{ r.target.tab === "channels" ? "查看渠道账号" : "查看实例" }}
+            <ArrowRight
           /></router-link>
         </div>
         <div v-if="!busy && !problem" class="links">
@@ -717,7 +795,7 @@ async function save() {
           type="submit"
           form="magpie-form"
           class="solid-action"
-          :disabled="busy"
+          :disabled="busy || !!targetIssue"
         >
           <Connection />{{ busy ? "正在读取…" : "发现可用渠道" }}
         </button>
@@ -729,7 +807,11 @@ async function save() {
         </template>
         <template v-if="stage === 2">
           <button class="llm-button" @click="stage = 1">上一步</button>
+          <button v-if="alreadyConnected" class="solid-action" @click="close">
+            完成
+          </button>
           <button
+            v-else
             class="solid-action"
             :disabled="!!issue || !confirmed || !!unresolved.length"
             @click="save"

@@ -136,7 +136,10 @@ public final class SupplyController {
                                 String endpoint, String authentication, Map<String,String> modelMapping) {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
-    public record ChannelReference(long revision, String id, String definitionId, long definitionRevision) {}
+    public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,
+            @Schema(description = "Required only for a Host-addressed channel. Cannot override a fixed target.") String endpoint) {
+        @Override public String toString() { return "ChannelReference[redacted]"; }
+    }
     public record ChannelLink(long revision, String definitionId, long definitionRevision) {}
     public record ChannelAdoption(long revision, String definitionId, long currentDefinitionRevision,
                                   long definitionRevision, Map<String, List<String>> modelsByProvider) {}
@@ -187,12 +190,15 @@ public final class SupplyController {
         return ResponseEntity.status(error.status).header("Cache-Control", "no-store").body(new SupplyError(error.reason));
     }
 
-    public record MagpieDiscovery(String gatewayUrl, @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey) {}
+    public record MagpieDiscovery(String gatewayUrl, @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey,
+                                  @Schema(allowableValues = {"fixed","host"}, defaultValue = "fixed") String addressMode) {
+        @Override public String toString() { return "MagpieDiscovery[redacted]"; }
+    }
 
     @Capability("runtime.view")
     @PostMapping(value = "/magpie/discover", consumes = "application/json")
     @Operation(summary = "Preview Magpie channels and chat models without saving credentials or starting inference",
-            description = ADMIN + " Requires global definitions. Reads /v1/models once on the supplied HTTPS origin.",
+            description = ADMIN + " Requires global definitions. Reads /v1/models once on the confirmed origin under the Host network policy.",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = MagpieDiscovery.class))))
     @ApiResponse(responseCode = "200", description = "Filtered model catalog",
             content = @Content(schema = @Schema(implementation = MagpieCatalog.class)))
@@ -327,7 +333,7 @@ public final class SupplyController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/channels/reference", consumes = "application/json")
-    @Operation(summary = "Install fixed definition on Host", description = ADMIN,
+    @Operation(summary = "Install a channel definition on this Host", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ChannelReference.class))))
     @ApiResponse(responseCode = "201", description = "Saved configuration",

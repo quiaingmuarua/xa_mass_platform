@@ -60,7 +60,8 @@ final class MessagesProvider {
 
     MessagesProvider(List<String> models, ApiProviderConfig channel, String key,
                       String hostKey, String providerId, String usageType) {
-        if ("https".equals(channel.endpoint.getScheme()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
+        if (channel.hostAddress ? (key == null) != "none".equals(channel.authentication)
+                : "https".equals(channel.endpoint.getScheme()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
         this.models = List.copyOf(models);
         this.channel = channel;
         this.endpoint = channel.endpoint.toASCIIString();
@@ -107,8 +108,9 @@ final class MessagesProvider {
 
     // Only internal quota readers can compare installed credentials or address these two fixed routes.
     boolean sharesGateway(MessagesProvider other) {
-        // Both readers have already passed exact HTTPS origin and path admission.
-        return channel.endpoint.getHost().equalsIgnoreCase(other.channel.endpoint.getHost()) && key.equals(other.key);
+        // Both readers have already passed exact origin and path admission.
+        return okhttp3.HttpUrl.get(channel.endpoint).equals(okhttp3.HttpUrl.get(other.channel.endpoint))
+                && key != null && key.equals(other.key);
     }
 
     Request magpieDirectory(boolean accounts) {
@@ -151,7 +153,7 @@ final class MessagesProvider {
             if (channel.authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
             else request.header("x-api-key", key);
         }
-        if (endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
+        if (!channel.hostAddress && endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
         return request.header("Accept", token.streaming ? "text/event-stream" : "application/json")
                 .post(once(token.replace(body, upstream))).build();
     }

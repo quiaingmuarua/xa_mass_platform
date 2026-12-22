@@ -508,7 +508,7 @@ Workers. The first four need only the definitions directory.
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
 | POST `/definitions/models` | Register or edit the display name and optional maker of an actual model. |
 | POST `/definitions/channels` | Create a channel or edit its name and complete mapping. |
-| POST `/channels/reference` | Install the selected fixed definition under a local channel name. |
+| POST `/channels/reference` | Install the selected definition. Supply `endpoint` only for the first adoption of a Host-addressed channel under this local name. |
 | POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
 | POST `/channels/{id}/adopt` | Replace the mapping and explicitly selected instance model sets while stopped. |
 
@@ -582,8 +582,10 @@ establish which OAuth login Magpie used internally.
 ### Managed instance operations
 
 Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
-definitions. Select an existing fixed API channel. If it is missing,
-choose **添加 API 渠道** and enter a base URL or full request URL. The optional
+definitions. Select an existing channel. If it is missing,
+choose **添加 API 渠道**. Choose **固定公网地址** for a public HTTPS service or
+**由 Host 指定地址** for a local service under the deployment's
+[network policy](deployment/README.md#managed-upstream-access). The optional
 [quick fills](deployment/README.md#provider-setup-presets) populate the same form.
 Use **核对并扩展渠道模型** to review a channel with a limited mapping.
 Account model choices reflect the current Host and channel configuration.
@@ -596,7 +598,7 @@ target before submitting the secret. After a partial save, refresh and
 resume from the existing objects.
 
 For a second subscription, choose **添加账号** on the same Host and service.
-Check the complete HTTPS destination, enter the upstream secret, select
+Check the complete destination, enter the upstream secret when required, select
 the model subset and set a shared budget. The workspace generates separate
 UUIDs for new managed Host channels and accounts. **高级设置** shows these
 read-only IDs and the optional usage type. Existing identities stay unchanged.
@@ -613,11 +615,16 @@ deployment operator must still publish the model in the Gateway configuration.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
 platform administrators can connect a new key from **内置供给**. The dedicated
-HTTPS view exposes the fixed destination to these administrators. The existing
+HTTPS view exposes the installed destination to these administrators. The existing
 configuration summary continues to omit addresses and credentials. All operations
 require `chat.use`, access to Project `chat`, `runtime.view` and administrator status.
 The management view returns enabled intent, installed count, active slots,
-drain and verification state independently of Worker sampling.
+drain and verification state independently of Worker sampling. `upstreamAccess`
+describes the deployment policy. `restriction` on an instance explains a
+policy block or failed installation. Search by Host, service domain,
+channel, Provider ID, actual model or exact upstream name. A trace links to
+the current account using both Host and Provider. Historical execution facts
+never change with a later configuration edit.
 
 | Relative path | Local effect |
 | --- | --- |
@@ -772,6 +779,23 @@ metadata leaves actual provider work unknown. A completed request needs a
 verified receipt and a flushed native terminal response with a stop reason.
 A write failure can follow an upstream error. An HTTP 200 alone proves neither
 completion nor client receipt. See [turn evidence](#turn-evidence).
+
+For streamed responses, `nativeStop` records whether a parsed
+`message_stop` was observed. A stop reason in `message_delta` alone
+cannot establish completion. Pure SSE comments may follow a complete
+message. A single standalone `data: [DONE]` record after a complete native
+stop is consumed without forwarding. It cannot replace the native stop,
+override an error or relax receipt verification. Repeated or unfinished
+markers fail. Incomplete records, extra business data, mismatched event types
+and malformed JSON have distinct failure reasons. The writer holds the
+native terminal event until the ordered receipt is verified. It never
+replays a request. A failed turn retains its observed tokens separately
+and contributes no successful latency sample or affinity preference.
+
+Personal calls retain `requestedApiProviderName` from the authorized group
+snapshot at admission. The workspace shows that name on a delivered
+channel only when its ID matches. Trace details keep the technical IDs.
+The current account link is a lookup, independent of the historical label.
 
 Each retained call distinguishes the client's `requestedModel`, the authorized
 `model`, the Host's `upstreamRequestModel` and the native response's
@@ -932,6 +956,9 @@ replace the preference.
 `X-XA-Selection` describes the decision before the terminal receipt.
 With affinity enabled, callers with `runtime.view` also receive `X-XA-Provider` and, when applicable,
 `X-XA-Preferred-Provider` in `percent-encoded-hostKey/providerId` form.
+The protected call trace can identify the executing Host and account from
+valid Worker metadata even when affinity is disabled. Independent calls
+still carry no preference. An absent identity remains unattributed.
 The Host supplies the same pair used for registration in the receipt-covered
 metadata. These fields describe trusted declarations on a verified Worker
 connection. They confer no access and prove no upstream cache savings.

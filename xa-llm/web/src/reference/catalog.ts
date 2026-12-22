@@ -178,16 +178,18 @@ export function magpieResolver(
   ref: Reference | undefined,
   directory: Directory,
   catalog: Model[],
-  endpoint: string
+  endpoint: string,
+  installed: {
+    endpoint: string;
+    authentication: string;
+    modelMapping: Record<string, string>;
+  }[] = []
 ) {
   const byExit = new Map<string, Set<string>>();
-  for (const route of Object.values(directory.apiProviders)) {
-    if (
-      route.addressMode !== "fixed" ||
-      route.endpoint !== endpoint ||
-      route.authentication !== "bearer"
-    )
-      continue;
+  for (const route of installed.length
+    ? installed
+    : Object.values(directory.apiProviders)) {
+    if (route.endpoint !== endpoint || route.authentication !== "bearer") continue;
     for (const [id, value] of Object.entries(route.modelMapping)) {
       const ids = byExit.get(value) ?? new Set<string>();
       ids.add(id);

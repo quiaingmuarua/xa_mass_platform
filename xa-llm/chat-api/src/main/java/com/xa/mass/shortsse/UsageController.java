@@ -48,12 +48,13 @@ public final class UsageController {
             @JsonInclude(JsonInclude.Include.NON_NULL) String usageType,
             @JsonInclude(JsonInclude.Include.NON_NULL) String upstreamRequestModel,
             Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
-            boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
+            boolean nativeStop, boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
             Outcome outcome, String reason, CallObserver.Tokens tokens,
             @JsonInclude(JsonInclude.Include.NON_NULL) String consumptionKeyId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String consumptionKeyName,
             @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String requestedApiProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String requestedApiProviderName,
             @JsonInclude(JsonInclude.Include.NON_NULL) String actualApiProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) Long appliedDefinitionRevision,
             @JsonInclude(JsonInclude.Include.NON_NULL) String entrypoint,
@@ -80,8 +81,9 @@ public final class UsageController {
                 c.workerId(), c.selection(), details ? identity(c.provider()) : null,
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
-                c.gatewayStatus(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
-                c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(), c.actualApiProvider(), c.appliedDefinitionRevision(),
+                c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
+                c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(),
+                c.requestedApiProviderName(), c.actualApiProvider(), c.appliedDefinitionRevision(),
                 c.entrypoint(), c.desktopModelProvider());
     }
 

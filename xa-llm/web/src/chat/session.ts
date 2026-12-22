@@ -11,7 +11,7 @@ export const turnStatusText = {
   streaming: "生成中",
   complete: "已完成",
   stopped: "已停止接收",
-  incomplete: "回复不完整"
+  incomplete: "回复未完整确认"
 };
 export interface Turn {
   id: string;

@@ -16,6 +16,7 @@ import {
   type Call,
   choices,
   providerIdentity,
+  deliveredChannel,
   entryNames,
   results,
   stamp,
@@ -54,16 +55,32 @@ const reasons: Record<string, string> = {
   input_limit: "超过输入上限",
   input_budget: "输入预算不足",
   session_limit: "会话额度不足",
-  execution: "执行",
+  execution: "执行未完成，未能取得正常结果",
   binding: "等待绑定截止，本次未取得执行资源",
   interrupted: "传输中断，已收到的内容可能不完整",
-  delivery: "消费者写出",
+  delivery: "向客户端写出响应失败",
   protocol: "响应协议",
+  metadata: "未取得有效的上游响应元数据",
+  sse_parse: "流式事件数据无法解析",
+  sse_type: "流式事件名称与数据类型不一致",
+  sse_order: "流式事件次序异常",
+  sse_limit: "流式事件超过单条大小限制",
+  sse_incomplete: "响应缺少完整消息或有效的停止原因",
+  sse_missing_stop: "响应结束前未收到原生结束事件",
+  sse_after_stop: "原生结束事件后又收到异常数据",
+  upstream_event: "上游返回流式错误事件",
   result: "终态未确认",
   submission: "提交未确认",
-  receipt: "执行回执",
+  receipt: "执行回执与已收响应不符",
+  "invalid-worker-receipt": "Worker 返回的执行回执无效",
+  "worker-disconnected": "执行期间 Worker 连接中断",
+  "invalid-stream-frame": "执行流分块无效",
+  "command-not-delivered": "执行指令未送达",
+  upstream_failed: "Worker 未能完成上游请求，请核对执行账号及目标服务",
+  result_unconfirmed: "执行结果尚未确认",
+  sequence: "执行流分块顺序异常",
+  shutdown: "服务关闭，执行中断",
   upstream_http: "上游 HTTP 请求未成功，请核对上游响应状态",
-  upstream_event: "上游错误事件",
   cancelled: "已取消，客户端停止接收",
   buffer_limit: "写出缓冲上限"
 };
@@ -78,7 +95,11 @@ const reasons: Record<string, string> = {
     <div class="usage-detail" :class="{ trace }">
       <header>
         <strong>{{ preview ? "模拟 · " : "" }}{{ results[call.outcome] }}</strong
-        ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
+        ><span v-if="call.reason">{{
+          call.reason === "execution" && call.outcome === "timeout"
+            ? "执行超时"
+            : (reasons[call.reason] ?? "失败原因未确认")
+        }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
       <dl class="identifier">
@@ -149,10 +170,28 @@ const reasons: Record<string, string> = {
             "
           >
             <dt>指定全局渠道</dt>
-            <dd>{{ call.requestedApiProvider ?? "—" }}</dd>
+            <dd>
+              {{ call.requestedApiProviderName || call.requestedApiProvider || "—" }}
+              <small
+                v-if="
+                  trace &&
+                  call.requestedApiProviderName &&
+                  call.requestedApiProviderName !== call.requestedApiProvider
+                "
+                >{{ call.requestedApiProvider }}</small
+              >
+            </dd>
             <dt>实际交付渠道</dt>
             <dd>
-              {{ call.actualApiProvider ?? "未确认" }}
+              {{ deliveredChannel(call) ?? "未确认" }}
+              <small
+                v-if="
+                  trace &&
+                  call.actualApiProvider &&
+                  deliveredChannel(call) !== call.actualApiProvider
+                "
+                >{{ call.actualApiProvider }}</small
+              >
               <small v-if="trace && call.appliedDefinitionRevision"
                 >版本 {{ call.appliedDefinitionRevision }}</small
               >
@@ -187,7 +226,7 @@ const reasons: Record<string, string> = {
                 <router-link
                   v-if="identity"
                   :to="resourceLink('instances', identity[0], identity[1])"
-                  >{{ call.provider }}</router-link
+                  >定位执行账号 · {{ call.provider }}</router-link
                 ><template v-else>{{ call.provider }}</template>
               </dd>
               <template v-if="identity"
@@ -265,13 +304,24 @@ const reasons: Record<string, string> = {
         </section>
         <section>
           <h3>回执与响应交付</h3>
+          <p v-if="call.upstreamStatus === 200 && !call.terminalWritten" class="note">
+            已收到上游响应，交付未确认。本次可能已产生用量，系统没有自动重试。
+          </p>
           <dl>
+            <template v-if="call.streaming && call.upstreamStatus === 200">
+              <dt>原生结束事件</dt>
+              <dd>{{ call.nativeStop ? "已收到 message_stop" : "未确认" }}</dd>
+            </template>
             <dt>Runtime 回执</dt>
-            <dd>{{ call.receiptVerified ? "已核验" : "—" }}</dd>
+            <dd>{{ call.receiptVerified ? "已核验" : "未确认" }}</dd>
             <dt>服务端终态</dt>
             <dd>
               {{
-                call.writeFailed ? "写出失败" : call.terminalWritten ? "已写出" : "—"
+                call.writeFailed
+                  ? "写出失败"
+                  : call.terminalWritten
+                    ? "已写出"
+                    : "未确认"
               }}
             </dd>
             <dt>停止原因</dt>

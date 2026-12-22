@@ -2,15 +2,17 @@
 
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack, contextmanager
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import secrets
+import subprocess
 import tempfile
 import threading
 
 import anthropic
+import yaml
 from archives import runtime_inputs, verified_runtime
 from isolated_gateway import IP, isolated_network, serve
 from messages_proof import check
@@ -24,12 +26,13 @@ HOST = "magpie.example.com"
 URL = "https://" + HOST
 MODEL = "gemini-example"
 CHANNELS = ("copilot", "gemini")
+LAN = "10.37.41.5"
 
 
 def exercise(args, root, runtime):
     work = root / "work"
     work.mkdir(mode=0o700)
-    (work / "hosts").write_text(f"127.0.0.1 localhost\n{IP} {HOST}\n")
+    (work / "hosts").write_text(f"127.0.0.1 localhost\n{IP} {HOST}\n{LAN} lab.private.test\n")
     proof = {"redis": {}}
     keys = {k: secrets.token_hex(24) for k in ("gateway", "input", "session")}
     calls, directories, invalid = [], [], []
@@ -154,7 +157,14 @@ def exercise(args, root, runtime):
                 delta=dict(stop_reason="end_turn", stop_sequence=None),
                 usage=dict(output_tokens=1),
             )
-            event("message_stop")
+            if not text.endswith("-truncated"):
+                event("message_stop")
+                if text.endswith("-extra"):
+                    event("content_block_delta", index=0, delta=dict(type="text_delta", text="unexpected"))
+                elif model == "copilot/" + MODEL:
+                    self.wfile.write(b"data: [DONE]\n\n")
+                else:
+                    self.wfile.write(b": keepalive\r\n\r\n")
 
     catalog = {
         "enabled": True,
@@ -162,7 +172,8 @@ def exercise(args, root, runtime):
         "member-creation-enabled": True,
         "default-model": MODEL,
         "models": [dict(id=MODEL), dict(id="second")],
-        "candidate-count": 3,
+        # Declare once for this scope, including the two private and two loopback seats added later.
+        "candidate-count": 7,
     }
     settings = Namespace(
         gateway_fixture=args.gateway_fixture,
@@ -221,7 +232,7 @@ def exercise(args, root, runtime):
             info = define(
                 "channels",
                 p,
-                displayName=p,
+                displayName="Lab " + p,
                 addressMode="fixed",
                 authentication="bearer",
                 endpoint=found["endpoint"],
@@ -285,8 +296,11 @@ def exercise(args, root, runtime):
             check(
                 row["receiptVerified"]
                 and row["terminalWritten"]
+                and row["outcome"] == "completed"
+                and (not row["streaming"] or row["nativeStop"])
                 and row["model"] == model
                 and row["actualApiProvider"] == row["requestedApiProvider"] == p
+                and row["requestedApiProviderName"] == "Lab " + p
                 and row["upstreamRequestModel"] == p + "/" + model
                 and before[row["workerId"]] == p
                 and (not choice or row["selection"] == choice),
@@ -302,13 +316,21 @@ def exercise(args, root, runtime):
                 it = iter(events)
                 check(any(e.type == "content_block_delta" for e in it), "No SSE text")
                 yield
-                check(list(it)[-1].type == "message_stop", "Missing terminal")
+                rest = [item.type for item in it]
+                check(rest[-1] == "message_stop" and rest.count("message_stop") == 1, "Wrong terminal count")
                 verify(p, events.response.headers["x-xa-message-id"], model, choice)
 
         def plain(p):
             response = clients[p].messages.with_raw_response.create(**params())
             check(response.parse().content[0].text == "ok", "Missing JSON result")
             verify(p, response.headers["x-xa-message-id"], MODEL)
+
+        def unbound(p):
+            try:
+                plain(p)
+                raise RuntimeError("Request unexpectedly succeeded")
+            except anthropic.APIStatusError as failure:
+                verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=users[p])["recent"], failure)
 
         with stream("copilot", choice="initial"):
             pass
@@ -331,19 +353,18 @@ def exercise(args, root, runtime):
             return all(states.get(worker) in ("cold", "paused", "recovery", "missing") for worker in disabled)
 
         run.wait_for(withdrawn, 12, "disabled scheduling")
-        try:
-            plain("copilot")
-            raise RuntimeError("Request unexpectedly succeeded")
-        except anthropic.APIStatusError as failure:
-            verify_unbound(run, lambda mid: http(BASE + "/usage?messageId=" + mid, key=users["copilot"])["recent"], failure)
+        unbound("copilot")
         check(len(calls) == 5, "Unexpected retry or fallback")
         plain("gemini")
         edit("/instances/copilot/enable")
 
         # Restored identities can still be under the previous recovery hold.
+        def ready(workers):
+            states = http(scheduling, list(workers))["statesByWorkerId"]
+            return all(states.get(w) == "hot-score-overdue" for w in workers)
+
         def due():
-            states = http(scheduling, list(before))["statesByWorkerId"]
-            return roster() == before and all(states.get(w) == "hot-score-overdue" for w in before)
+            return roster() == before and ready(before)
 
         run.wait_for(due, 90, "re-enabled scheduling")
         check(not quota_gets, "Off mode requested a quota")
@@ -386,6 +407,124 @@ def exercise(args, root, runtime):
         )
         verify("copilot", tool.headers["x-xa-message-id"], MODEL)
         check(len(calls) == 9 and len(directories) == 1 and not invalid, "Unexpected network effects")
+        for fault, reason, received in [("truncated", "sse_missing_stop", False), ("extra", "sse_after_stop", True)]:
+            request = params()
+            request["messages"][0]["content"] += "-" + fault
+            prior = len(calls)
+            with clients["copilot"].messages.create(stream=True, **request) as events:
+                mid = events.response.headers["x-xa-message-id"]
+                seen = []
+                try:
+                    for item in events:
+                        seen.append(item.type)
+                except anthropic.APIError:
+                    pass
+                else:
+                    raise RuntimeError("Client accepted incomplete turn")
+            check("message_delta" in seen and "message_stop" not in seen, "Unexpected business terminal")
+            path = BASE + "/usage?messageId=" + mid
+            run.wait_for(lambda: http(path, key=users["copilot"])["recent"], 5, "incomplete Usage")
+            row = http(path, key=users["copilot"])["recent"][0]
+            check(
+                row["outcome"] == "execution_error" and row["reason"] == reason
+                and row["stopReason"] == "end_turn" and row["nativeStop"] == received
+                and not row["terminalWritten"] and row["tokens"]["output"] == 1
+                and len(calls) == prior + 1 and not invalid,
+                "Incomplete turn lost evidence or triggered a replay",
+            )
+        # All services below live inside the same route-free namespace as the public control.
+        # No test address or resolver exception exists in the installed application.
+        subprocess.run(["ip", "addr", "add", LAN + "/32", "dev", "lo"], check=True)
+        local_calls = []
+        secret = secrets.token_hex(24)
+        witness.add_credentials({"internal": secret})
+
+        class Internal(Handler):
+            def valid(self, path):
+                address = self.server.server_address[0]
+                anonymous = address == "127.0.0.1"
+                local_calls.append((address, path))
+                if (
+                    self.path != path or self.headers["x-api-key"] or self.headers["X-Magpie-Account"]
+                    or self.headers["Authorization"] != (None if anonymous else "Bearer " + secret)
+                ):
+                    invalid.append(True)
+                    self.send_error(403)
+                    return False
+                return True
+
+        stack.enter_context(serve(gate, Internal, release, "lab.private.test", bind=LAN))
+        loopback = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Internal))
+        thread = threading.Thread(target=loopback.serve_forever, daemon=True)
+        thread.start()
+        stack.callback(thread.join, 5)
+        stack.callback(loopback.shutdown)
+        private_url = "https://lab.private.test"
+        probe = dict(gatewayUrl=private_url, apiKey=secret, addressMode="host")
+        path = SUPPLY + "/magpie/discover"
+        check(http(path, probe, expected=400)["code"] == "private_disabled",
+              "Public-only deployment accepted a private discovery")
+        check(not local_calls, "Blocked discovery reached upstream")
+
+        def policy(value):
+            config = work / "inputs/llm.yaml"
+            overlay = yaml.safe_load(config.read_text())
+            overlay["xa"]["mass"]["scenarios"]["llm"]["managed-supply"] = {"upstream-access": value}
+            config.write_text(yaml.safe_dump(overlay))
+            run.restart()
+            check(http(SUPPLY)["upstreamAccess"] == value, "Network policy not applied")
+
+        policy("private")
+        found = http(path, probe)
+        check(found["endpoint"] == private_url + "/v1/messages" and len(local_calls) == 1,
+              "Wrong private discovery origin")
+        for p, url, auth in [("internal", private_url, "bearer"),
+                             ("local", f"http://127.0.0.1:{loopback.server_port}", "none")]:
+            users[p] = http(BASE + "/members", dict(userId=p, displayName=p), expected=201)["accessKey"]
+            witness.add_credentials({p + "-user": users[p]})
+            define("channels", p, displayName="Lab " + p, addressMode="host", authentication=auth,
+                   modelMapping={MODEL: p + "/" + MODEL})
+            edit("/channels/reference", id=p, definitionId=p, definitionRevision=1, endpoint=url + "/v1/messages")
+            made = edit("/instances", id=p, apiProvider=p, models=[MODEL], maxParallel=2,
+                        **({"apiKey": secret} if auth == "bearer" else {}))
+            check(not made["providers"][p]["enabled"] and made["providers"][p]["credentialConfigured"]
+                  == (auth == "bearer"), "Wrong managed credential or initial intent")
+            edit(f"/instances/{p}/enable")
+            save(group=dict(id=p, name=p, revision=0, description="", enabled=True, recommended=False,
+                            routes={"google": dict(channel=p, models=[MODEL])}))
+            save(userId=p, groupId=p)
+            token = http(BASE + "/keys", dict(name=p), key=users[p])["token"]
+            witness.add_credentials({"key-" + p: token})
+            clients[p] = stack.enter_context(client(run.url, token))
+        run.wait_for(lambda: len(roster()) == 7, 30, "mixed replicas")
+        mixed = roster()
+        check(all(mixed.get(w) == p for w, p in before.items()), "Public Worker identity changed")
+        before.update(mixed)
+        run.wait_for(due, 90, "mixed scheduling")
+        for p in ("copilot", "internal", "local"):
+            with stream(p):
+                pass
+        check(local_calls == [(LAN, "/v1/models"), (LAN, "/v1/messages"), ("127.0.0.1", "/v1/messages")],
+              "Unexpected credential, quota, verification or network effect")
+        policy("public-only")
+        current = http(SUPPLY)
+        for p in ("local", "internal"):
+            instance = current["providers"][p]
+            check(instance["enabled"] and instance["installedWorkers"] == 0 and
+                  instance["restriction"] == "private_disabled", "Failed to preserve blocked intent")
+        check(current["providers"]["copilot"]["installedWorkers"] == 2, "Unrelated public route lost")
+        public = [worker for worker, channel in before.items() if channel in CHANNELS]
+        run.wait_for(lambda: ready(public), 90, "public scheduling under network restriction")
+        with stream("copilot"):
+            pass
+        # The private group must not borrow a public seat serving the same model.
+        unbound("internal")
+        check(len(calls) == 15 and len(local_calls) == 3, "Network restriction changed upstream routing")
+        policy("private")
+        run.wait_for(due, 90, "restored mixed identities")
+        plain("local")
+        check(len(calls) == 16 and len(directories) == 2 and len(local_calls) == 4 and not invalid,
+              "Unexpected additional calls or lost identity")
     check(
         proof["redis"]["complete"]
         and proof["redis"]["positiveControl"]
@@ -397,7 +536,7 @@ def exercise(args, root, runtime):
         json.dumps(
             dict(
                 discovery=len(directories),
-                channels=CHANNELS,
+                channels=[*CHANNELS, "local", "internal"],
                 workers=len(before),
                 messages=len(calls),
                 restart=True,

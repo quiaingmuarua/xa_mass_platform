@@ -30,6 +30,7 @@ import {
   choices,
   entryNames,
   providerIdentity,
+  deliveredChannel,
   unassigned,
   results,
   tokenNames,
@@ -441,7 +442,7 @@ onBeforeUnmount(() => active?.abort());
               ><input
                 v-model="search"
                 type="search"
-                placeholder="精确搜索 Message ID"
+                placeholder="输入 Message ID，按回车搜索"
                 aria-label="Message ID"
                 maxlength="128"
                 pattern="[a-zA-Z0-9_.:\-]{1,128}"
@@ -587,9 +588,13 @@ onBeforeUnmount(() => active?.abort());
                   <td
                     class="route-id"
                     data-title="本地渠道 / 上游请求"
-                    :title="row.upstreamRequestModel"
+                    :title="
+                      [row.apiProvider, row.upstreamRequestModel]
+                        .filter(Boolean)
+                        .join(' · ')
+                    "
                   >
-                    {{ row.apiProvider ?? "—"
+                    {{ deliveredChannel(row) || row.apiProvider || "—"
                     }}<small class="sub">{{ row.upstreamRequestModel ?? "—" }}</small>
                   </td>
                   <td data-title="资源选择" :class="row.selection">
@@ -614,9 +619,10 @@ onBeforeUnmount(() => active?.abort());
                     <small class="sub" :title="row.consumptionKeyName">{{
                       [
                         row.consumptionKeyName,
-                        row.actualApiProvider ||
+                        deliveredChannel(row) ||
                           (row.requestedApiProvider
-                            ? "指定 " + row.requestedApiProvider
+                            ? "指定 " +
+                              (row.requestedApiProviderName || row.requestedApiProvider)
                             : ""),
                         row.entrypoint && entryNames[row.entrypoint],
                         row.streaming == null ? "" : row.streaming ? "流式" : "非流式"

@@ -767,7 +767,11 @@ export function createDemo({ prepared = true, official = false } = {}) {
         .map((c) => [
           c.id,
           {
-            authentication: c.auth,
+            authentication: c.anonymous ? "none" : c.auth,
+            ...(c.definitionId &&
+            state.directory.apiProviders[c.definitionId]?.addressMode === "host"
+              ? { addressMode: "host" as const }
+              : {}),
             modelMapping: c.mapping,
             endpoint: c.endpoint,
             definitionId: c.definitionId,
@@ -785,7 +789,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
             quota: p.settings,
             models: p.models,
             maxParallel: p.count,
-            credentialConfigured: true,
+            credentialConfigured: apiProviders[p.channel]?.authentication !== "none",
             usageType: (p.usage ||
               null) as Management["providers"][string]["usageType"],
             enabled: !p.disabled,
@@ -799,6 +803,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
     return {
       hostKey: local,
       available: true,
+      upstreamAccess: "private-http",
       officialEnabled: true,
       quotaPresets: officialTargets,
       thresholds: [
