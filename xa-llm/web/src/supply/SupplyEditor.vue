@@ -586,7 +586,7 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
-          <ProtocolField v-if="adding" />
+          <ProtocolField v-if="adding" :show-options="!!demo" />
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>

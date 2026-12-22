@@ -103,7 +103,7 @@ const isOpen = (id: string) =>
           v-model="term"
           type="search"
           aria-label="搜索标准模型"
-          placeholder="搜索厂商、型号、家族或标准 ID"
+          placeholder="搜索厂商、型号或 ID"
         />
         <select v-model="filter" aria-label="筛选标准厂商">
           <option value="">全部厂商</option>
@@ -272,6 +272,19 @@ header,
 .tools select {
   max-width: 40%;
 }
+.tools input {
+  height: 38px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--rv-text);
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 9px;
+}
+.tools input:focus-visible {
+  outline: 2px solid var(--rv-primary);
+  outline-offset: 1px;
+}
 .source-license {
   font-size: 12px;
   color: var(--rv-text-secondary);
@@ -355,7 +368,8 @@ header {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .state {
-    grid-row: 2;
+    grid-area: 2/1/3/-1;
+    padding-left: 34px;
     display: flex;
     flex-wrap: wrap;
   }
@@ -363,7 +377,7 @@ header {
     flex-basis: 100%;
   }
   .tools {
-    gap: 4px;
+    gap: 8px;
   }
 }
 </style>

@@ -170,7 +170,7 @@ const existing = computed(() =>
           }}」。可取消并复用已有渠道。
         </p>
       </div>
-      <ProtocolField />
+      <ProtocolField show-options />
       <details :open="collision || !validId(id)">
         <summary>高级设置 · 渠道 ID</summary>
         <label

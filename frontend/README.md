@@ -457,8 +457,10 @@ frontend build, source revision and data source. XA LLM also reports the
 consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use **模型库** (`tab=actual-models`) to browse and create
-models grouped by maker, including empty makers and unassigned models.
+Administrators use **模型库** (`tab=actual-models`) to browse the bundled
+[standard reference](../xa-llm/README.md#standard-model-reference), review
+unassigned IDs and maintain deployed models by maker. Select one maker's
+search results to review a batch. Only confirmed registrations write data.
 Choose **添加模型** to select one existing or new maker. Combine suggested
 models with pasted IDs separated by commas or newlines, then review the
 list and choose **确认登记**. Duplicate IDs count once. Existing definitions
@@ -472,12 +474,15 @@ access under their existing controls.
 **添加账号** shows saved fixed API channels as selectable cards.
 Choose a channel to reveal the destination, credentials, usage type and
 eligible models. The footer summarizes shared concurrency as the selection
-changes. The local preview alone shows disabled Chat Completions and Responses
+changes. The channel form and local account preview show disabled Chat Completions and Responses
 placeholders. They have no request or configuration behavior. Changing channels clears
 the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
 The channel form opens directly. Fill it manually or choose a named preset
-when a common channel has not yet been registered.
+when a common channel has not yet been registered. Verify the full Messages
+address derived from the Base URL. Presets select reviewed models first.
+Use **全部候选** to extend the list. Retain or explicitly change existing
+exits and use the separate Host adoption process for installed versions.
 Under **按厂商添加模型**, select multiple makers to bring their eligible
 library models into the draft. Remove or restore individual models and
 review the outbound names. Only the resulting model mappings are saved.

@@ -140,6 +140,10 @@ describe("bundled models.dev directory", () => {
       "kimi-k3.1-pro-coding": "kimi-k3.1-pro"
     });
     expect([...plan.makers.keys()]).toEqual(["Zhipu", "Moonshot"]);
+    const conflict = [{ ...catalog[0], modelProvider: "PrivateLab" }, catalog[1]];
+    expect(inspect(rows, empty, conflict, true, true).problems.join()).toContain(
+      "PrivateLab"
+    );
     expect(
       inspect(rows, empty, [listed("glm-5.3-coding")], true, true).problems.length
     ).toBeGreaterThan(0);

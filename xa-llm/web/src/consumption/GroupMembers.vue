@@ -364,16 +364,21 @@ async function save() {
           外部客户端可能再次发送历史消息，请提醒成员切换后新建会话。
         </p>
       </div>
-      <template #footer
-        ><button class="llm-button" @click="review = false">取消</button
-        ><button class="solid-action" :disabled="busy" @click="save">
-          确认保存
-        </button></template
+      <template #footer>
+        <div class="review-actions">
+          <button class="llm-button" @click="review = false">取消</button
+          ><button class="solid-action" :disabled="busy" @click="save">确认保存</button>
+        </div></template
       >
     </ElDialog>
   </section>
 </template>
 <style scoped>
+.review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
 .changes {
   max-height: 34vh;
   overflow: auto;

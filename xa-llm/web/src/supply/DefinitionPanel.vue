@@ -622,6 +622,7 @@ async function save(extra?: "actual-models", extraId?: string) {
         <h2 v-if="channels">
           {{ Object.keys(directory.apiProviders).length }} 个 API 渠道
         </h2>
+        <h2 v-else-if="library === 'standard'">从标准目录选择型号</h2>
         <h2 v-else>
           {{ Object.keys(directory.modelProviders).length }} 个厂商 <span> · </span>
           {{ Object.keys(directory.actualModels).length }} 个实际模型
@@ -629,9 +630,11 @@ async function save(extra?: "actual-models", extraId?: string) {
         <span>{{
           channels
             ? "配置服务地址与模型映射。账号、凭据和并发在执行资源中管理。"
-            : demo
-              ? "新模型默认启用。禁用后停止接受新请求，保留渠道和账号配置。"
-              : "按厂商管理模型身份。上架和使用权限由 Gateway 管理。"
+            : library === "standard"
+              ? "按厂商批量登记需要的型号。私有型号可通过「添加模型」手动录入。"
+              : demo
+                ? "新模型默认启用。禁用后停止接受新请求，保留渠道和账号配置。"
+                : "按厂商管理模型身份。上架和使用权限由 Gateway 管理。"
         }}</span>
       </div>
       <div v-if="channels" class="detail-actions">

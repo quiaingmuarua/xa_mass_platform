@@ -1166,7 +1166,6 @@ export function createDemo({ prepared = true, official = false } = {}) {
     },
     groupUsers,
     choicesFor,
-    protocolPlaceholders: ["Chat Completions", "Responses"] as const,
     desktop,
     consumer,
     define,

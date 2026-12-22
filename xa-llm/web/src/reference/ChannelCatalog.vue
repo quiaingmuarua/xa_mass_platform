@@ -117,8 +117,22 @@ const groups = computed(() => {
   }
   return result;
 });
+const selection = computed(
+  () => new Map(rows.value.map((r) => [r.upstream, r.actual]))
+);
 function selected(upstream: string) {
-  return rows.value.some((r) => r.upstream === upstream);
+  return selection.value.has(upstream);
+}
+function actual(row: SuggestedPair) {
+  return selection.value.get(row.upstream) ?? row.actual;
+}
+function state(item: (typeof options.value)[number]) {
+  const id = actual(item.row);
+  if (!id) return "需核对实际 ID";
+  if (!selected(item.row.upstream) && item.issue) return item.issue;
+  const published = local.value.published.get(id);
+  if (published) return published.codingOnly ? "已上架 · 仅编码" : "已上架";
+  return local.value.local.has(id) ? "已登记 · 未上架" : "待登记";
 }
 function toggle(items: typeof options.value, remove: boolean) {
   const next = rows.value.filter((r) => r.actual || r.upstream || r.reference);
@@ -218,7 +232,12 @@ function toggle(items: typeof options.value, remove: boolean) {
               补充无冲突型号
             </button>
           </header>
-          <label v-for="item in items" :key="item.row.upstream">
+          <label
+            v-for="item in items"
+            :key="item.row.upstream"
+            class="outlet"
+            :class="{ picked: selected(item.row.upstream) }"
+          >
             <input
               type="checkbox"
               :aria-label="'出口 ' + item.row.upstream"
@@ -229,18 +248,22 @@ function toggle(items: typeof options.value, remove: boolean) {
               @change="toggle([item], selected(item.row.upstream))"
             />
             <span
-              >{{ item.name }}<small>{{ item.row.upstream }}</small></span
+              >{{ item.name
+              }}<small
+                ><template
+                  v-if="actual(item.row) && actual(item.row) !== item.row.upstream"
+                  >{{ actual(item.row) }} → </template
+                >{{ item.row.upstream }}</small
+              ></span
             >
-            <small>{{
-              selected(item.row.upstream)
-                ? "已选"
-                : item.issue ||
-                  (local.published.has(item.row.actual) ? "已上架" : "可登记")
-            }}</small>
+            <small>{{ state(item) }}</small>
           </label>
         </section>
         <p v-if="!groups.size">没有其他匹配候选。手工映射可在下方核对。</p>
       </div>
+      <small v-if="preset.coding"
+        >仅限编码客户端，需保留会话标识。请使用独立的仅编码模型 ID。</small
+      >
       <small
         >按订阅实际范围选择。相同标准型号的多个出口请单独选定。当前
         {{ rows.filter((r) => r.actual || r.upstream).length }} / 100 条。</small
@@ -299,16 +322,28 @@ header {
   background: var(--rv-bg);
   font-size: 13px;
 }
-.options label {
-  padding: 8px 12px;
+.outlets .options label.outlet {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  font-weight: 500;
+  gap: 10px;
+  padding: 10px 12px;
   cursor: pointer;
+}
+.outlet.picked {
+  background: var(--rv-primary-soft);
+}
+.outlet:hover {
+  background: color-mix(in srgb, var(--rv-primary) 9%, transparent);
 }
 label span {
   flex: 1;
 }
-label input {
+.options .outlet input[type="checkbox"] {
   width: 16px;
   height: 16px;
+  margin: 0;
   flex: none;
   accent-color: var(--rv-primary);
 }
