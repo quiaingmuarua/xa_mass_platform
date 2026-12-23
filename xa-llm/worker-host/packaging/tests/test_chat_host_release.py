@@ -31,58 +31,47 @@ class StandaloneReleaseTest(unittest.TestCase):
         url = "http://127.0.0.1:8080/v1/messages"
         config = {"apiProviders": {"local": {"endpoint": url}}}
         self.assertEqual(url, install.reference_endpoint(config, {"apiProvider": "local"}))
-        self.assertEqual(url, install.reference_endpoint(config, {"endpoint": url}))
+        with self.assertRaises(ValueError):
+            install.reference_endpoint(config, {"endpoint": url})
         with self.assertRaises(ValueError):
             install.reference_endpoint(config, {"apiProvider": "local", "endpoint": url})
         with self.assertRaises(ValueError):
             install.reference_endpoint(config, {"apiProvider": "missing"})
 
-    def test_419_basic_reinstall_keeps_registration_coordinates_and_existing_credential(self):
+    def test_only_reviewed_provider_channels_can_be_installed(self):
         sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
-        existing = dict(sample, hostKey="existing-host", runtimeApiBaseUrl="https://workers.example",
-                        gatewayCredentialFile="gateway.json", statusFile=install.STATUS)
-        existing["providers"]["provider-a"]["clientWorkerKeys"] = ["original-a", "original-b"]
-        before = json.dumps(existing)
+        config = install.configuration(sample, None, "https://workers.example", "host-a")
+        self.assertTrue(config["requireQualifiedChannels"])
+        for name, p in config["providers"].items():
+            channel = config["apiProviders"][p["apiProvider"]]
+            self.assertEqual((channel["definitionId"], channel["definitionRevision"]), ("qwen-host", 1))
+            self.assertEqual(channel["authentication"], "none")
+            self.assertEqual(channel["modelMapping"], {m: m for m in ("qwen3-0.6b", "qwen3-1.7b")})
+            self.assertNotIn("endpoint", p)
+            self.assertEqual(channel["endpoint"], sample["providers"][name]["endpoint"])
+            self.assertEqual(p["models"], sample["providers"][name]["models"])
+        for legacy in (dict(sample, gatewayCredentialFile="gateway.json"),
+                       dict(config, gatewayCredentialFile="gateway.json"), dict(config, requireQualifiedChannels=False)):
+            with self.assertRaisesRegex(ValueError, "Migrate"):
+                install.configuration(sample, legacy, None, None)
         with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
-            path = Path(tmp) / "gateway.json"
-            path.write_text('{"keyId":"old","secret":"fixture"}')
-            preserved = install.configuration({}, existing, None, None)
-            self.assertEqual(install.runtime_credential(preserved, first=False), (path, path.read_bytes()))
-            self.assertEqual(json.dumps(preserved), before)
-            with self.assertRaisesRegex(ValueError, "different identity"):
-                install.configuration(sample, preserved, None, "new-host")
-            with self.assertRaisesRegex(ValueError, "switch"):
-                install.runtime_credential(preserved, first=False, provider_file=path)
-
-    def test_first_install_and_rotation_preserve_mode_and_identity(self):
-        sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
-        with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
-            root = Path(tmp)
-            key = root / "external.key"
+            key = Path(tmp) / "external.key"
             key.write_bytes(b"xak_initial_key\r\n")
-            basic = root / "external.json"
-            basic.write_text('{"keyId":"fixture","secret":"private"}')
-            for provider, options, dest in [(True, {"provider_file": key}, "provider.key"),
-                                            (False, {"basic_file": basic}, "gateway.json")]:
-                config = install.configuration(sample, None, "https://workers.example", "host-a", provider=provider)
-                self.assertEqual(config["providers"], sample["providers"])
-                with self.assertRaises(ValueError):
-                    install.runtime_credential(config, first=True)
-                path, data = install.runtime_credential(config, first=True, **options)
-                self.assertEqual(path, root / dest)
-                path.write_bytes(data)
-                self.assertEqual(install.runtime_credential(config, first=False), (path, data))
-                self.assertIs(install.configuration(sample, config, None, None), config)
-                wrong = {"basic_file": basic} if provider else {"provider_file": key}
-                with self.assertRaisesRegex(ValueError, "switch"):
-                    install.runtime_credential(config, first=False, **wrong)
-                if provider:
-                    key.write_bytes(b"xak_replacement")
-                    self.assertEqual(install.runtime_credential(config, first=False, provider_file=key),
-                                     (path, key.read_bytes()))
-                    self.assertEqual(config["providerAccessKeyFile"], "provider.key")
-                self.assertNotIn("xak_", json.dumps(config))
-                self.assertNotIn("private", json.dumps(config))
+            with self.assertRaises(ValueError):
+                install.runtime_credential(config, first=True)
+            path, data = install.runtime_credential(config, first=True, provider_file=key)
+            self.assertEqual(path, Path(tmp) / "provider.key")
+            path.write_bytes(data)
+            self.assertEqual(install.runtime_credential(config, first=False), (path, data))
+            config["providers"]["provider-a"]["clientWorkerKeys"] = ["original-a", "original-b"]
+            before = json.dumps(config)
+            self.assertIs(install.configuration(sample, config, None, None), config)
+            with self.assertRaisesRegex(ValueError, "different identity"):
+                install.configuration(sample, config, None, "new-host")
+            key.write_bytes(b"xak_replacement")
+            self.assertEqual(install.runtime_credential(config, first=False, provider_file=key), (path, key.read_bytes()))
+            self.assertEqual(json.dumps(config), before)
+            self.assertNotIn("xak_", before)
 
     def test_bad_provider_credentials_and_destinations_are_rejected_before_install(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
@@ -105,8 +94,9 @@ class StandaloneReleaseTest(unittest.TestCase):
         sample=json.loads((PACKAGING.parent / "worker.example.json").read_text())
         c=install.configuration(sample,None,"https://workers.example","external-a")
         self.assertEqual(c["hostKey"],"external-a")
-        self.assertEqual(c["providers"],sample["providers"])
-        self.assertEqual(c["gatewayCredentialFile"],"gateway.json")
+        self.assertEqual(list(c["providers"]), list(sample["providers"]))
+        self.assertEqual(c["providerAccessKeyFile"], "provider.key")
+        self.assertNotIn("gatewayCredentialFile", c)
         self.assertIs(install.configuration(sample,c,None,None),c)
         with self.assertRaisesRegex(ValueError,"identity"):
             install.configuration(sample,c,None,"external-b")

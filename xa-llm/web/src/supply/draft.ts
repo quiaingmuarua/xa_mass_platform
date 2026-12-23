@@ -22,7 +22,6 @@ export type Draft = {
   deployment: Mode;
   host: string;
   runtime: string;
-  access: "provider" | "basic" | "local";
   channels: ChannelDraft[];
   instances: InstanceDraft[];
 };
@@ -38,7 +37,6 @@ export function newDraft(): Draft {
     deployment: "built-in",
     host: "",
     runtime: "",
-    access: "provider",
     channels: [],
     instances: []
   };
@@ -90,15 +88,17 @@ export function validEndpoint(value: string) {
 }
 export function channelChoices(d: Draft, base?: Declaration) {
   const choices = new Map(
-    Object.entries(base?.apiProviders ?? {}).map(([id, c]) => [
-      id,
-      { models: Object.keys(c.modelMapping), key: c.authentication !== "none" }
-    ])
+    Object.entries(base?.apiProviders ?? {})
+      .filter(([, c]) => !!c.definitionId)
+      .map(([id, c]) => [
+        id,
+        { models: Object.keys(c.modelMapping), key: c.authentication !== "none" }
+      ])
   );
   for (const c of d.channels)
     choices.set(c.id, {
       models: c.pairs.map(([name]) => name),
-      key: c.definitionId ? c.auth !== "none" : c.endpoint.startsWith("https:")
+      key: c.auth !== "none"
     });
   return choices;
 }
@@ -108,20 +108,12 @@ export const pathFor = (id: string) => "credentials/upstream-" + id + ".key";
 export function validate(d: Draft, step: number, known: Existing[], add: boolean) {
   const base = known.find((h) => h.id === d.host);
   if (!/^[^/\p{Cc}]{1,128}$/u.test(d.host) || !d.host.trim())
-    return "请填写有效的 Host Key，最多 128 个字符";
+    return "请填写有效的部署标识（hostKey），最多 128 个字符";
   if (!add && base) return "已有同名 Host，请改用新增片段，保留原注册身份";
   if (add && !base) return "请选择当前的 Host";
   if (!add && d.deployment === "remote") {
-    const url = address(d.runtime);
-    if (
-      !url ||
-      !/^https?:\/\/[^/]+\/?$/.test(d.runtime) ||
-      (d.access === "local"
-        ? url.protocol !== "http:" ||
-          !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-        : url.protocol !== "https:")
-    )
-      return "请填写 HTTPS 根地址，本地开发请选择 HTTP 回环地址";
+    if (!address(d.runtime) || !/^https:\/\/[^/]+\/?$/.test(d.runtime))
+      return "请填写 Provider 接入的 HTTPS 根地址";
   }
   if (step < 2) return "";
   const previous = base?.declaration;
@@ -129,13 +121,13 @@ export function validate(d: Draft, step: number, known: Existing[], add: boolean
     return "请先添加渠道。只有完整声明中的已有渠道可以复用";
   if (!unique(d.channels.map((c) => c.id))) return "渠道 ID 重复";
   for (const c of d.channels) {
+    if (!c.definitionId) return "请为每个本机渠道选择已登记的全局 API 渠道";
     if (!validId(c.id) || base?.channels.has(c.id))
       return "请填写未占用的渠道 ID，限 1–64 位字母、数字、下划线或短横线";
     if (
-      c.definitionId &&
-      (!validId(c.definitionId) ||
-        !c.definitionRevision ||
-        (c.auth === "none" && !c.endpoint.startsWith("http:")))
+      !validId(c.definitionId) ||
+      !c.definitionRevision ||
+      (c.auth === "none" && !c.endpoint.startsWith("http:"))
     )
       return "免认证渠道只能使用本机回环地址，请核对引用和认证";
     if (!validEndpoint(c.endpoint))
@@ -175,7 +167,7 @@ export function validate(d: Draft, step: number, known: Existing[], add: boolean
   return "";
 }
 
-export function generate(d: Draft, known: Existing[], add: boolean, qualified = false) {
+export function generate(d: Draft, known: Existing[], add: boolean) {
   const error = validate(d, 4, known, add);
   if (error) throw new Error(error);
   const remote = d.deployment === "remote";
@@ -185,23 +177,18 @@ export function generate(d: Draft, known: Existing[], add: boolean, qualified = 
   if (!add && remote) {
     runtime.runtimeApiBaseUrl = d.runtime;
     runtime.statusFile = "worker-status.json";
-    if (d.access !== "local") {
-      const basic = d.access === "basic";
-      const file = basic ? "credentials/gateway.json" : "credentials/runtime.key";
-      runtime[basic ? "gatewayCredentialFile" : "providerAccessKeyFile"] = file;
-      files.push(file);
-    }
+    runtime.providerAccessKeyFile = "credentials/runtime.key";
+    files.push(runtime.providerAccessKeyFile);
   }
   const apiProviders = Object.fromEntries(
     d.channels.map((c) => [
       c.id,
       {
         endpoint: c.endpoint,
-        authentication:
-          c.definitionId || c.endpoint.startsWith("https:") ? c.auth : undefined,
+        authentication: c.auth,
         definitionId: c.definitionId,
         definitionRevision: c.definitionRevision,
-        addressMode: qualified && c.fixed === false ? "host" : undefined,
+        addressMode: c.fixed === false ? "host" : undefined,
         modelMapping: Object.fromEntries(c.pairs)
       }
     ])
@@ -228,7 +215,7 @@ export function generate(d: Draft, known: Existing[], add: boolean, qualified = 
       ? {
           hostKey: d.host,
           ...runtime,
-          requireQualifiedChannels: qualified || undefined
+          requireQualifiedChannels: true
         }
       : {}),
     apiProviders: d.channels.length ? apiProviders : undefined,
@@ -243,6 +230,6 @@ export function generate(d: Draft, known: Existing[], add: boolean, qualified = 
       "java -jar llm-worker.jar --config " +
       prefix +
       ".json --check" +
-      (remote ? (qualified ? " --channel-review" : "") : " --built-in")
+      (remote ? "" : " --built-in")
   };
 }

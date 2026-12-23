@@ -90,7 +90,13 @@ const existing: Existing = {
   id: "lab",
   channels: new Set(["gateway", "unused"]),
   instances: [{ id: "first" }],
-  declaration: summary
+  declaration: {
+    ...summary,
+    schemaVersion: 2,
+    apiProviders: {
+      gateway: { ...channel, definitionId: "gateway-def", definitionRevision: 1 }
+    }
+  }
 };
 function draft() {
   const d = newDraft();
@@ -98,6 +104,8 @@ function draft() {
   d.channels = [
     {
       id: "gateway",
+      definitionId: "gateway-def",
+      definitionRevision: 1,
       auth: "x-api-key",
       endpoint: "https://fixture.invalid/v1/messages",
       pairs: Object.entries(channel.modelMapping)
@@ -119,7 +127,15 @@ it("exports native settings, per-instance files and only one budget per instance
   expect(built.file).toBe("builtin.json");
   expect(JSON.parse(built.json)).toEqual({
     hostKey: "lab",
-    apiProviders: { gateway: { ...channel, endpoint: d.channels[0].endpoint } },
+    requireQualifiedChannels: true,
+    apiProviders: {
+      gateway: {
+        ...channel,
+        definitionId: "gateway-def",
+        definitionRevision: 1,
+        endpoint: d.channels[0].endpoint
+      }
+    },
     providers: {
       first: {
         apiProvider: "gateway",
@@ -140,27 +156,21 @@ it("exports native settings, per-instance files and only one budget per instance
   d.deployment = "remote";
   d.runtime = "https://worker.invalid";
   d.instances[0].awaitHealth = true;
-  for (const access of ["provider", "basic", "local"] as const) {
-    d.access = access;
-    if (access === "local") {
-      expect(validate(d, 4, [], false)).toMatch(/回环/);
-      d.runtime = "http://127.0.0.1:18500";
-      d.channels[0].endpoint = "http://127.0.0.1:18501/v1/messages";
-    }
-    const result = generate(d, [], false);
-    const json = JSON.parse(result.json);
-    expect(result.file).toBe("worker.json");
-    expect(result.files.length).toBe(access === "local" ? 0 : 3);
-    expect(json.providerAccessKeyFile).toBe(
-      access === "provider" ? "credentials/runtime.key" : undefined
-    );
-    expect(json.gatewayCredentialFile).toBe(
-      access === "basic" ? "credentials/gateway.json" : undefined
-    );
-    expect(json.providers.first.awaitHealth).toBe(true);
-    expect(json.statusFile).toBe("worker-status.json");
-    expect(result.json).not.toMatch(/模拟|secret|apiKeys|clientWorkerKeys/);
-  }
+  const result = generate(d, [], false);
+  const json = JSON.parse(result.json);
+  expect(result.file).toBe("worker.json");
+  expect(result.files.length).toBe(3);
+  expect(json.providerAccessKeyFile).toBe("credentials/runtime.key");
+  expect(json.requireQualifiedChannels).toBe(true);
+  expect(json.gatewayCredentialFile).toBeUndefined();
+  expect(json.providers.first.awaitHealth).toBe(true);
+  expect(json.statusFile).toBe("worker-status.json");
+  expect(result.json).not.toMatch(/模拟|secret|apiKeys|clientWorkerKeys/);
+  d.runtime = "http://127.0.0.1:18500";
+  expect(() => generate(d, [], false)).toThrow(/HTTPS/);
+  d.runtime = "https://worker.invalid";
+  delete d.channels[0].definitionId;
+  expect(() => generate(d, [], false)).toThrow(/API/);
 });
 it("only adds absent objects and refuses guessed mappings and known overcommit", () => {
   const d = draft();

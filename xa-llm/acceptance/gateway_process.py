@@ -8,7 +8,8 @@ import subprocess
 import time
 
 from candidate_host import CandidateHost, digest, stop_process
-from standard_runtime import FIXTURE_MODEL, standard_runtime
+from standard_runtime import FIXTURE_MODEL
+from fixture_channels import approve_host, release_session
 
 
 def private_json(path, data):
@@ -107,26 +108,25 @@ def run_gateway(args, work, result, runtime, create_user):
     selected = Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)])
     result.update(stage="environment", passed=False)
     with ExitStack() as checks:
-        with standard_runtime(selected, work, markers, result, runtime, collect_redis_only=True) as env:
-            api, run, witness, gate, _ = env
-            consumer = create_user(api, run, witness, "consumer", projects=["chat"])
+        with release_session(selected, work, markers, result, runtime, collect_redis_only=True) as env:
+            api, run, gate, supplier, witness = env
             denied = create_user(api, run, witness, "denied")
-            supplier = create_user(api, run, witness, "provider", supply=True)
-            run.check_access(consumer, result)
             host = CandidateHost(work, args.candidate_host, gate, supplier, {}, {}, api, run)
             result.update(hostJarSha256=digest(host.jar), authenticationMode="provider", stage="launch")
             endpoint, execute = checks.enter_context(native_origin(
                 args, work, gate, "independent", markers["input"], markers["messagesCredential"], result,
-                admin=api.key, consumer=consumer, denied=denied, supplier=supplier, invalid="invalid-" + secrets.token_hex(16)))
-            config = dict(hostKey="messages-proof", runtimeApiBaseUrl=gate.worker_url,
-                          statusFile="messages-status.json", providerAccessKeyFile="provider.key",
-                          providers={"messages": dict(endpoint=endpoint, models=[FIXTURE_MODEL], maxParallel=1,
-                                                      apiKeyFile="upstream.key", authentication="bearer")})
+                admin=api.key, login=run.login_key, consumer=run.consumer_key, denied=denied, supplier=supplier, invalid="invalid-" + secrets.token_hex(16)))
+            host.config.update(hostKey="messages-proof", statusFile="messages-status.json", requireQualifiedChannels=True,
+                    apiProviders=dict(origin=dict(definitionId="metered", definitionRevision=1, addressMode="host",
+                        endpoint=endpoint, authentication="bearer", modelMapping={FIXTURE_MODEL: FIXTURE_MODEL})),
+                    providers=dict(messages=dict(apiProvider="origin", models=[FIXTURE_MODEL], maxParallel=1,
+                                                 apiKeyFile="upstream.key")))
             key = host.dir / "upstream.key"
             with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
                 stream.write(markers["messagesCredential"])
+            approve_host(host, "provider")
             result["stage"] = "running"
-            command = [*host.java, "-jar", host.jar, "--config", host.write("messages.json", config)]
+            command = [*host.java, "-jar", host.jar, "--config", host.dir / "worker.json"]
             with host.log.open("ab") as log, subprocess.Popen(command, cwd=host.dir, env=run.environment,
                     stdout=log, stderr=subprocess.STDOUT) as child:
                 try:

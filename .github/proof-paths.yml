@@ -543,7 +543,6 @@ chat_provider:
   - 'xa-llm/acceptance/coding_host.py'
   - 'xa-llm/acceptance/coding_project.py'
   - 'distribution/server/chat_reference.py'
-  - 'distribution/server/chat_reference_assets/**'
   - '.github/actions/prepare-preview/**'
   - '.github/actions/consume-preview/**'
   - '.github/workflows/proof-ci.yml'

@@ -4,28 +4,10 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-The [4.29 release contract](RELEASE-4.29.md) covers the retained 4.28
-deployment, model groups, quota controls, remote management and optional
-high-concurrency settings.
-The [4.28 release contract](RELEASE-4.28.md) separates the retained Basic Host
-upgrade from the optional personal key and qualified channel cutover.
-The [4.27 release contract](RELEASE-4.27.md) covers online Provider onboarding,
-the resource workspace, Messages limits and the retained Host upgrade from 4.26.
-The [4.26 release contract](RELEASE-4.26.md) covers the independent XA LLM site,
-usage, resource admission and the retained external Host upgrade from 4.25.
-The [4.25 release contract](RELEASE-4.25.md) covers model discovery, explicit
-aliases and upgrading a 4.24 Runtime while retaining external Hosts.
-The [4.22 release contract](RELEASE-4.22.md) covers Messages and standalone Worker Hosts.
-The [4.18 release contract](RELEASE-4.18.md) describes the existing co-located workload.
-The current Preview also produces a standalone [Chat Host candidate](../../xa-llm/acceptance/README.md#standalone-candidate)
-from its verified ZIP. The released 4.18 installation retains its existing startup contract.
-Earlier contracts cover [4.17 public cutover](RELEASE-4.17.md), [4.16](RELEASE-4.16.md) and [4.15](RELEASE-4.15.md),
-[4.14](RELEASE-4.14.md), [4.13](RELEASE-4.13.md),
-[4.12](RELEASE-4.12.md),
-[4.11](RELEASE-4.11.md), [4.10](RELEASE-4.10.md),
-[4.9](RELEASE-4.9.md),
-[4.8](RELEASE-4.8.md),
-[4.7](RELEASE-4.7.md), [4.6](RELEASE-4.6.md), [4.5](RELEASE-4.5.md), [4.4](RELEASE-4.4.md) and older release records. Current mechanisms remain in their Owners.
+For the current XA LLM upgrade start with [External Host handoff](#external-host-handoff).
+Use the historical `RELEASE-*.md` files only for their own versions.
+The [standalone Chat Host](../../xa-llm/acceptance/README.md#standalone-candidate)
+uses the verified Preview JAR.
 The Release publishes the Runtime, Worker SDK, Worker Simulator and standalone Chat Host
 with two fixed reference Provider images.
 Use the [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
@@ -393,79 +375,105 @@ standardizes single-operator `operations.log` lock checks, SHA256/manifest verif
 WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
 `nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
 `release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
-`cleanup`). A verified external Basic deployment may use the explicit
-[model ID cutover](../../xa-llm/deployment/README.md#model-id-cutover)
-with a new Release. The operator changes the installed Gateway catalog only.
-The independent Host owner prepares and switches its own candidate separately.
-For the [4.23 inventory cutover](RELEASE-4.24.md#upgrade-from-423)
-supply only the new Channel, inventory count and affinity choice. The verified
-model and role declarations are retained. For the [4.22 external Basic migration](RELEASE-4.23.md#upgrade-from-422)
-supply the full LLM catalog with `--llm-config`. Keep the verified 4.22 Host binaries. The [4.20 cutover](RELEASE-4.20.md#release-preview-upgrade-from-418)
-removed the previous co-located units. Activation
-remains pending public acceptance. The recovery point supports `rollback` before
-acceptance and limits `cleanup` to the preceding installation.
-The operator shipped at the 4.20.0 tag requires every stopped unit to report
-inactive. On a 4.18 installation check for exit 143 after an explicit stop.
-Confirm the original Java PID exited and no new process is running before
-clearing that unit's failed state and repeating the dry run. The current helper
-handles this case only for the exact stopped Worker PID. Provider or unrelated
-failures still stop the switch.
-`distribution/server/verify_upgrade.py` runs read-only post-upgrade smoke
-checks (readiness, Prometheus, SQLite `quick_check`, auth/route boundaries, standing fleet
-convergence and `nginx -t`) and outputs a single JSON evidence report without echoing keys.
+`cleanup`).
 
 ### External Host handoff
 
-Use the scripts under `distribution/server` from the chosen tag, alongside
-`chat_reference.py`. Start with the [environment records](../../doc/guide/operations/deploy.md#release-preview).
-Keep the verification report in the root-only recovery directory. Use actual
-paths and IDs from this operation. Run the installer with umask 022 and use
-the service's Nginx parameters.
+Release Preview has one XA LLM path. Platform accounts sign in and manage the
+workspace. Members consume through their group's routes with personal keys.
+The remote process uses the supply user's access key for Worker registration,
+including its Manager Worker when enabled. Inference channels require approval.
+The deployment name `hostKey` grants no access. Keep the existing
+users, group assignments, private stores, Runtime scope and registration coordinates.
+
+**1. Check eligibility.** With explicit environment authorization, read the
+[operation records](../../doc/guide/operations/deploy.md#release-preview).
+Run the scripts from the target tag with `chat_reference.py` alongside them.
+For an unfinished operation use its original tools and recovery point.
 
 ```sh
 python3 upgrade_host.py preflight
-python3 upgrade_host.py upgrade --tag "$tag" --zip "$zip" --sha256 "$sha" \
-  --release-id "$release" --asset-id "$asset" --proof-run-id "$proof" \
-  --proof-attempt "$attempt" --proof-job-count "$jobs" --chat-external-host \
-  --actor "$actor" --reason "$reason" --dry-run
-# Review the diff and repeat without --dry-run. Use the returned backupDirectory.
-python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json --check-nginx \
-  --admin-key-file "$key_file" --expect-group staging-java-workers=190 \
-  --expect-group persistent-workers=950 --sqlite /var/lib/xa-mass/control-plane.sqlite \
-  --sqlite /var/lib/xa-mass/task-history-4.4.sqlite > "$backup/verify.json"
 ```
 
-Preflight compares the manifest, active path, launcher, registered configuration,
-JAR digest when recorded, ingress and SQLite. Check current service PID against
-the activation and inspect any changes. For older installations compare unrecorded
-digests with the prior release evidence. Resolve open operations with the owner.
-For pending acceptance resume verification or run
-`python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
-and reconcile pins and Workers. Rollback restores switch files, not business data.
+Require `canUpgrade` and the expected installation, PID, hashes and scope.
+Resolve any `llmUpgradeBlocker` before proceeding. Every site needs definitions,
+personal consumption, Usage and the required model and qualified channel
+dimensions. Compare the reported `llmChecks` with the intended deployment.
+Stop if an intended capability is missing. Activation pins these checks in
+`deployment.json` for verification and acceptance.
 
-The optional site smoke for retained Basic Hosts reads both entry scripts,
-workspace deep links including `/llm/keys`, remote Hosts and tracing, identity,
-catalog, discovery, personal usage, the administrator supply view and a
-closed remote management entry. It requires platform
-authentication to remain active for inference. It records
-the effective Messages byte budgets and presence of built-in supply without
-copying the supply declaration. Independently check the two Host inventories,
-verified Runtime identities, public browser interaction, business receipts and
-the actual [standing fleet result](#hourly-staging-canary). The operator attests
-these checks. The CLI does not query GitHub or infer them from readiness.
+| Check | Expected evidence |
+| --- | --- |
+| `managed-supply` | The built-in account API can read the protected configuration. An empty account list is valid. |
+| `built-in-file` | The effective configuration contains the file-based supply declaration. |
+| `remote-supply` | The ingress and Runtime admit the inference group through Provider authentication. Check reviewed channels and the actual Worker inventory. |
+| `remote-management` | The management group has Provider admission. Check registered Managers, then read each intended management target live. |
+
+A deployment can use built-in or remote supply or both. Check remote management
+only when configured. Check the Manager through a live read. Use the approved
+channel and call receipts to verify inference.
+
+For an older deployment use the
+[Host cutover](../../xa-llm/deployment/README.md#cut-over-a-host) separately.
+Verify each Host binary, channel review and approval. Back up the protected
+LLM directories with their corresponding keys and the private Host files.
+The Runtime switch preserves the existing configuration and does not migrate
+those stores, change login credentials or install remote binaries.
+
+**2. Activate.** Use the recorded pins, service Nginx parameters and umask 022.
+Review the dry run for personal consumption and the same `llmChecks`. Repeat without `--dry-run` only after review. Save the
+returned `backupDirectory` as `$backup`.
+
+```sh
+python3 upgrade_host.py upgrade --tag "$tag" --zip "$zip" --sha256 "$sha" \
+  --release-id "$release" --asset-id "$asset" --proof-run-id "$proof" \
+  --proof-attempt "$attempt" --proof-job-count "$jobs" \
+  --actor "$actor" --reason "$reason" --dry-run
+```
+
+**3. Verify the installed product.** Keep acceptance pending while these
+checks are incomplete. Use an authorized test member, an approved upstream
+and an explicit call budget. Record only sanitized results.
+
+- As administrator, open model groups, member assignments and registered channels.
+  Exercise the configured supply and management checks above. Reconcile the actual
+  inference Worker identities
+  against the Host inventory and the [standing fleet result](#hourly-staging-canary).
+- As an ordinary group member, issue one temporary personal key. Check Native
+  discovery against that group. Complete one Native Messages call and one
+  streaming Playground call with this key. Compare both Message IDs, routes
+  and receipts in Usage and tracing. Revoke the temporary key even on failure
+  and confirm discovery rejects it.
+- Run the read-only verifier before the two recent Usage records expire.
+  Use the actual standing groups and database paths. The verifier uses the
+  administrator login file and the two IDs. It never issues a key or calls
+  a model. The page checks alone cannot establish menu visibility or live
+  Manager execution.
+
+```sh
+python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json \
+  --llm-calls "$native_id" "$playground_id" --check-nginx --admin-key-file "$key_file" \
+  --expect-group "$group1=$minimum1" --expect-group "$group2=$minimum2" \
+  --sqlite "$control_db" --sqlite "$history_db" > "$backup/verify.json"
+```
+
+**4. Accept or recover.** Missing features, missing approval or insufficient
+evidence leave the operation pending. Retain the backup and resume, or run
+`python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
+and reconcile the protected stores, Hosts, users and Workers separately.
+Rollback restores the switch files. It does not rewind application data.
+
+Use `--business-verified` only after the browser, applicable Worker checks and canary.
+Acceptance binds the report to this activation. Repeating it requires identical
+evidence. Archive sanitized evidence before cleanup.
 
 ```sh
 python3 upgrade_host.py accept --tag "$tag" --commit "$commit" --backup-dir "$backup" \
   --verify-report "$backup/verify.json" --verified-workers "$count" --business-verified \
   --canary-run-id "$canary" --actor "$actor"
-# Archive sanitized evidence first.
 python3 upgrade_host.py cleanup --keep-tag "$tag" --backup-dir "$backup" --actor "$actor"
 python3 upgrade_host.py preflight
 ```
-
-Acceptance binds the report digest to this activation and is idempotent for
-identical evidence. Cleanup is separate. An interrupted operation, unaccounted
-missing backup or conflicting evidence requires review before further changes.
 
 ### Hourly staging canary
 

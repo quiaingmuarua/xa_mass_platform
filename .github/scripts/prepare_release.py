@@ -178,7 +178,6 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     consumer_attempt = candidate_artifact_attempt(repository, run, jobs, "Chat Release Consumer")
     preview_attempt = candidate_artifact_attempt(repository, run, jobs, "Candidate Preview Archive")
     require_artifact(artifacts, f"xa-mass-chat-release-{chat_attempt}")
-    require_artifact(artifacts, f"xa-mass-chat-reference-deploy-{chat_attempt}")
     require_artifact(artifacts, f"xa-mass-chat-release-proof-{consumer_attempt}")
     require_artifact(artifacts, f"xa-mass-scenario-preview-{preview_attempt}")
     require_artifact(artifacts, f"xa-mass-llm-worker-host-{chat_attempt}")
@@ -239,6 +238,7 @@ def chat_evidence(repository, run, version, commit):
     chat.verify_gateway_receipt(independent)
     shared = standalone.get("sharedCapacity", {})
     require(standalone.get("passed") is True and independent.get("passed") is True and shared.get("passed") is True
+            and shared.get("personalDiscovery") is True
             and shared.get("offlineCheck") is True and shared.get("sourcesVerified") is True
             and standalone.get("stage") == "complete"
             and standalone.get("gitCommit") == commit and standalone.get("version") == version

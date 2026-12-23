@@ -126,7 +126,7 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-1"):
                 release.find_run(self.repository, self.commit)
         artifacts.extend(dict(name=n,expired=False) for n in ("xa-mass-chat-release-1","xa-mass-chat-release-diagnostics-1",
-                                                              "xa-mass-scenario-preview-1","xa-mass-chat-reference-deploy-1"))
+                                                              "xa-mass-scenario-preview-1",))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-proof-1"):
                 release.find_run(self.repository, self.commit)
@@ -163,9 +163,9 @@ class ReleasePromotionTest(unittest.TestCase):
         standalone = dict(passed=True, stage="complete", version=version, gitCommit=self.commit, archiveSha256="f"*64,
                           gatewayCliSha256=hashlib.sha256(b"exercised-cli").hexdigest(),
                           jarSha256="e"*64, proof=evidence["proof"], anthropicSdk="2.20.0",
-                          gatewayOnly=dict(passed=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
+                          gatewayOnly=dict(passed=True, personalDiscovery=True, platformInferenceDenied=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
                                            stage="complete", cleanup=True, messages=messages),
-                          sharedCapacity=dict(passed=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
+                          sharedCapacity=dict(passed=True, personalDiscovery=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
         def download(*args):
             name = args[args.index("--name")+1]
             dest = Path(args[-1])
@@ -187,7 +187,10 @@ class ReleasePromotionTest(unittest.TestCase):
                                         (messages, "deployment", "builtin"), (messages, "stage", "stream"),
                                         (messages, "usageRows", 9), (messages, "upstreamCalls", 10),
                                         (messages, "toolRoundTrip", False), (messages, "cancelAndReuse", False),
-                                        (messages, "incompleteRejected", False), (standalone["gatewayOnly"], "cleanup", False)]:
+                                        (messages, "incompleteRejected", False), (standalone["gatewayOnly"], "cleanup", False),
+                                        (standalone["gatewayOnly"], "personalDiscovery", False),
+                                        (standalone["gatewayOnly"], "platformInferenceDenied", False),
+                                        (standalone["sharedCapacity"], "personalDiscovery", False)]:
                 with self.subTest(field=field), patch.dict(owner, {field: wrong}), self.assertRaises(ValueError):
                     release.chat_evidence(self.repository, run, version, self.commit)
                 with self.subTest(missing=field), patch.dict(owner), self.assertRaises(ValueError):

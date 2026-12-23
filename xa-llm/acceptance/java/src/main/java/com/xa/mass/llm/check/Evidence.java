@@ -110,7 +110,9 @@ final class Evidence {
             var expected = operator.deepCopy();
             if (!string(operator, "workerId").isEmpty()) {
                 require("messages-proof/messages".equals(string(operator, "provider"))
-                        && !operator.has("preferredProvider"), "independent_provider");
+                        && !operator.has("preferredProvider") && !string(operator, "consumptionKeyId").isEmpty()
+                        && "metered".equals(string(operator, "requestedApiProvider"))
+                        && "metered".equals(string(operator, "actualApiProvider")), "independent_provider");
             }
             for (var field : Set.of("taskId", "provider", "preferredProvider", "apiProvider", "usageType")) {
                 require(!rows.get(i).getAsJsonObject().has(field), "provider_disclosure");
@@ -170,7 +172,7 @@ final class Evidence {
         if (input.has("markers"))
             for (var marker : input.getAsJsonObject("markers").entrySet())
                 require(!text.contains(marker.getValue().getAsString()), "private_marker");
-        for (var key : Set.of("denied", "supplier", "alternate"))
+        for (var key : Set.of("denied", "supplier", "alternate", "login"))
             if (input.has(key)) require(!text.contains(input.get(key).getAsString()), "private_data");
         require(!text.contains("signed_fixture") && !text.contains("fixture thought"), "private_thinking");
     }
@@ -190,7 +192,7 @@ final class Evidence {
             expected.addAll(Set.of("session", "tool", "answer", "source",
                     "suppliera", "supplierb", "x", "y"));
         } else {
-            expected.addAll(Set.of("messagesCredential", "denied", "provider"));
+            expected.addAll(Set.of("messagesCredential", "denied", "provider", "personal"));
         }
         if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");

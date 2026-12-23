@@ -96,9 +96,12 @@ establish a trusted channel restriction.
 
 ### Qualified supply
 
-Use [qualified channels](deployment/README.md#qualified-channels) when
-every inference resource must have a trusted global API Provider. The Host
-owns its connection, credential and independent instance IDs. Register a
+Each inference instance uses a [qualified channel](deployment/README.md#qualified-channels).
+The Host is the deployment environment for local configuration, credentials
+and Worker processes. The Server identifies the supply user at Worker
+registration and verifies the connection. The deployment label `hostKey`
+is part of registration coordinates and channel review. It grants no access.
+Register a
 direct service and a named Magpie source separately. Several Hosts can
 adopt one Host-addressed definition. An ambiguous gateway needs its own
 aggregate definition. Channel identity does not relax model usage limits.
@@ -108,7 +111,7 @@ and trusted local configuration or an active Provider approval bound to
 the reviewed configuration. Delivery checks the current grant again.
 Platform credentials are for workspace login and administration.
 Clients use personal keys and their group's global channel for that maker.
-The existing Manager Worker stays separate. Pool refill policy is unchanged.
+The management Worker needs no inference channel. Pool refill policy is unchanged.
 
 In **API 渠道** append a new model and preserve every old mapping. In
 **Provider 管理** choose the registered channel, check the local target,
@@ -1071,7 +1074,13 @@ A sample can include older registrations. See the [controlled proof](acceptance/
 ## Remote Host management
 
 With [online management](deployment/README.md#remote-instance-management) enabled,
-open **Provider 管理 → 远程 Host**. Expand the intended Host under its supplier
+the same XA LLM process starts a Manager Worker alongside the inference
+replicas. They use the same supply user's access key. The Manager handles
+management RPCs in `llm-host-managers` and remains available while inference
+instances in `chat-workers` are stopped. `JavaWorkerManager` is the SDK class
+that runs inference replicas. No additional Host registration is needed.
+
+Open **Provider 管理 → 远程 Host**. Expand the intended Host under its supplier
 and Manager Worker ID. Registration and the latest scheduling observation
 are separate from a successful RPC receipt. A newly reconnected Manager may
 still be waiting for its previous scheduling hold to expire.
@@ -1092,12 +1101,13 @@ File declarations and sampled Workers remain available separately.
 Download only the versioned Host ZIP and checksum for a Java 21 machine with
 an existing Messages origin. Follow the [kit instructions](worker-host/packaging/chat_host_assets/README.md)
 and copy the [remote example](worker-host/packaging/chat_host_assets/worker.example.json)
-to a private `worker.json`. Choose a stable unique `hostKey` and one Runtime access
-mode. Keep the [two-Provider example](worker-host/worker.example.json) for the optional
+to a private `worker.json`. Choose a stable unique `hostKey` and supply the
+Worker Provider access key by file. Keep the [two-Provider example](worker-host/worker.example.json) for the optional
 Qwen deployment under `reference/`.
 
 ```sh
-java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json --check --channel-review
+# Obtain channel approval for the supply user and reviewed configuration.
 java -jar llm-worker.jar --config worker.json
 ```
 

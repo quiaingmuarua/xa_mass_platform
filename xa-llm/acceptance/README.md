@@ -370,9 +370,11 @@ The [Release Consumer](#released-host) runs [two independent candidate JVMs](sha
 against a fresh standard Runtime. Check `sharedCapacity` in `standalone.json`.
 Each origin accepts only its own secret. The controlled streams hold their first visible
 prefix until released or disconnected. Compare `modelsByWorkerId`, `turns`,
-`peakByProvider` and `afterRestart`. The second Host removes B and adds A
-while its origin still accepts B. Its original Worker ID and the channel must
-remain unchanged. A closed stream is corroborated at the origin. The narrow
+`peakByProvider`, `afterRestart` and `afterReplacement`. Restart the unchanged
+second instance and require its original Worker ID. Replace it with a new
+instance supplying A and C while the origin still accepts B. Check a distinct
+Worker, unchanged RPC channel and zero delivery of B after replacement.
+A closed stream is corroborated at the origin. The narrow
 wait is an observation of competition, with no optimal-allocation requirement.
 
 ## Single-replica recovery
@@ -717,14 +719,18 @@ and checks `--gateway-cli-sha256` against the producer output before extraction.
 The fresh runner checks the archived example, starts the extracted JAR in a
 clean directory and runs the Java Messages and shared capacity checks against
 the selected Runtime. Neither reference image may be present yet.
-Check `standalone.json` for the offline check, source coordinates, same-ID restart,
-tool exchange and original versus reported model names. CI uses controlled
+Check `standalone.json` for personal key discovery, denied platform inference,
+the offline check, source coordinates, restart and replacement, tool exchange
+and original versus reported model names. The ten independent Usage rows
+cover the Messages workload. A separate login-key request must produce one
+403 rejection with no submission and no additional upstream call. CI uses controlled
 origins for qualified model names. A separately authorized live call must track
 the actual upstream, attempt budget, reported model, execution headers and cleanup.
 Never infer vendor billing or cancellation from the client connection.
 
 Only then does the fresh runner load both Qwen image archives and install
-the same JAR via `reference/install.py --provider-access-key-file`.
+the same JAR via `reference/install.py --provider-access-key-file`. The consumer
+approves both local references using the installed JAR before starting the service.
 `release-proof.json` binds the standalone receipt digest to this installation.
 [Promotion](../../.github/scripts/prepare_release.py) verifies the original CLI
 artifact against `standalone.json`'s `gatewayCliSha256`, checks the independent
@@ -744,15 +750,9 @@ If the consumer fails after starting, look for its safe stage and observations i
 Promotion requires the successful consumer receipt. Setup failures before the
 consumer starts remain in the job log.
 
-## Release Preview attachment
-
-A complete manual Proof builds and runs both pinned Providers with the verified
-Preview Host JAR. The Chat Provider job retains the versioned companion
-directory as an Actions artifact. Its manifest identifies the Preview and Chat
-producer attempts, every file checksum and both loaded Docker image IDs.
-The co-located attachment is separate from the standalone installation.
-Follow the [release activation contract](../../distribution/server/RELEASE-4.18.md)
-for using the Chat companion alongside the published Runtime.
+For deployment acceptance use the [external Host handoff](../../distribution/server/README.md#external-host-handoff).
+Release proof covers its isolated consumer. The deployed workspace requires
+an ordinary member's Native and Playground receipts from that activation.
 
 ## Browser checks
 
