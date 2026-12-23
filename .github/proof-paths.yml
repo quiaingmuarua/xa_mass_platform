@@ -455,6 +455,7 @@ chat_provider:
   - 'xa-llm/acceptance/simulator_proof.py'
   - 'xa-llm/acceptance/magpie*_proof.py'
   - 'xa-llm/acceptance/quota_proof.py'
+  - 'xa-llm/acceptance/fixture_channels.py'
   - '.github/scripts/explain_proof_selection.py'
   - '.github/actions/build-chat-host/**'
   - 'xa-llm/acceptance/repair_task.py'

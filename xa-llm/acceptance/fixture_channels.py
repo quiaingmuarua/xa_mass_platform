@@ -89,7 +89,7 @@ def metered_host(host, tag, endpoint, models, selected, count):
         definitionRevision=1,
         addressMode="host",
         endpoint=endpoint,
-        authentication=auth,
+        authentication="bearer",
         modelMapping={m: m for m in models},
     )
     seat = dict(apiProvider="fake", models=list(selected), maxParallel=count, apiKeyFile="seat.key")
