@@ -170,8 +170,6 @@ def exercise(args, root, runtime):
         "enabled": True,
         "channel-id": "project-rpc-llm-magpie",
         "member-creation-enabled": True,
-        "default-model": MODEL,
-        "models": [dict(id=MODEL), dict(id="second")],
         # Declare once for this scope, including the two private and two loopback seats added later.
         "candidate-count": 7,
     }
@@ -262,11 +260,12 @@ def exercise(args, root, runtime):
                     description="",
                     enabled=True,
                     recommended=False,
-                    routes={"google": dict(channel=p, models=list(mapping))},
+                    defaults={}, channels={p: dict(scope="selected", models=list(mapping))},
                 )
             )
             save(userId=p, groupId=p)
-            token = http(BASE + "/keys", dict(name=p), key=users[p])["token"]
+            token = http(BASE + "/keys", dict(name=p, assignments={"google": p},
+                         authorization=http(BASE + "/consumption", key=users[p])["authorization"]), key=users[p])["token"]
             witness.add_credentials({"key-" + p: token})
             sdk = stack.enter_context(client(run.url, token))
             check({m.id for m in sdk.models.list()} == set(mapping), "Wrong model grant")
@@ -491,9 +490,10 @@ def exercise(args, root, runtime):
                   == (auth == "bearer"), "Wrong managed credential or initial intent")
             edit(f"/instances/{p}/enable")
             save(group=dict(id=p, name=p, revision=0, description="", enabled=True, recommended=False,
-                            routes={"google": dict(channel=p, models=[MODEL])}))
+                            defaults={}, channels={p: dict(scope="selected", models=[MODEL])}))
             save(userId=p, groupId=p)
-            token = http(BASE + "/keys", dict(name=p), key=users[p])["token"]
+            token = http(BASE + "/keys", dict(name=p, assignments={"google": p},
+                         authorization=http(BASE + "/consumption", key=users[p])["authorization"]), key=users[p])["token"]
             witness.add_credentials({"key-" + p: token})
             clients[p] = stack.enter_context(client(run.url, token))
         run.wait_for(lambda: len(roster()) == 7, 30, "mixed replicas")

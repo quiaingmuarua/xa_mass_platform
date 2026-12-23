@@ -594,9 +594,8 @@ class LocalRun(Processes):
             models = (CHAT_REFERENCE_MODELS if s.get("chat_reference") else
                       [s["chat_upstream"]["model"]] if s.get("chat_upstream") else [])
             if models:
-                command.append("--xa.mass.scenarios.llm.default-model=" + models[0])
                 for i, model in enumerate(models):
-                    command.append(f"--xa.mass.scenarios.llm.models[{i}].id={model}")
+                    command.append(f"--xa.mass.scenarios.llm.preview-models[{i}].id={model}")
         return command
 
     def start(self):

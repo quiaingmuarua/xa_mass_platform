@@ -809,7 +809,7 @@ async function submit(stop = false) {
                       ? modelInfo.get(m)?.codingOnly
                         ? "仅编码"
                         : "通用"
-                      : "未上架"
+                      : "未登记"
                   }}</small
                 >
               </template>
@@ -833,7 +833,7 @@ async function submit(stop = false) {
                   adding.candidates.every((m) => !modelInfo.has(m))
                 "
                 class="llm-warning"
-                >当前型号均未上架。仍可保存供给，消费前请先核对部署目录。</small
+                >当前型号在模型库中不可见。请核对模型登记和渠道映射。</small
               >
               <button
                 type="button"
@@ -997,7 +997,7 @@ async function submit(stop = false) {
               </select></label
             >
             <div v-if="model">{{ model }} → {{ route?.modelMapping[model] }}</div>
-            <p v-else>仅能验证已上架且本人获准使用的普通模型。可以跳过验证直接启用。</p>
+            <p v-else>仅能验证模型库中的通用型号。可以跳过验证直接启用。</p>
             <p class="llm-warning">
               {{
                 demo
@@ -1041,7 +1041,7 @@ async function submit(stop = false) {
                       ? modelInfo.get(m)?.codingOnly
                         ? "仅编码"
                         : "通用"
-                      : "未上架"
+                      : "未登记"
                   }}</small
                 >
               </div>

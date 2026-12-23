@@ -248,7 +248,7 @@ function turn(page: number) {
                 ><template v-for="(id, i) in account.models" :key="id"
                   >{{ i ? " · " : "" }}{{ id
                   }}{{
-                    data.config && !inventory.models.get(id)?.catalog ? " · 未上架" : ""
+                    data.config && !inventory.models.get(id)?.catalog ? " · 未登记" : ""
                   }}</template
                 ></template
               ><template v-else>未取得模型信息</template></span

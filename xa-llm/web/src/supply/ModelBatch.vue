@@ -210,11 +210,7 @@ function rowStatus(id: string, skip: boolean) {
     return verified.value.has(id) ? "已核对存在" : "已登记 · 跳过";
   }
   if (current.value === id) return saving.value ? "登记中" : "待核对";
-  return started.value
-    ? "未执行"
-    : catalog.value.has(id)
-      ? "已上架 · 确认归属"
-      : "待登记";
+  return started.value ? "未执行" : catalog.value.has(id) ? "确认厂商归属" : "待登记";
 }
 function leave() {
   return (
@@ -493,7 +489,7 @@ async function recheck() {
       </section>
       <p v-if="selection && !complete" class="notice">
         <template v-if="!registered && title">将同时登记厂商 {{ title }}。</template>
-        {{ demo ? "模拟目录默认启用新模型。" : "登记不会自动上架或接入账号。" }}
+        登记后即可配置渠道。账号和用户组授权需要单独配置。
         <template v-if="personal"
           >确认后厂商归属将锁定，请核对已有 Key 的适用范围。</template
         >

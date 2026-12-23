@@ -380,7 +380,7 @@ WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with 
 ### External Host handoff
 
 Release Preview has one XA LLM path. Platform accounts sign in and manage the
-workspace. Members consume through their group's routes with personal keys.
+workspace. Members select one channel per maker on each key within their user group's grants.
 The remote process uses the supply user's access key for Worker registration,
 including its Manager Worker when enabled. Inference channels require approval.
 The deployment name `hostKey` grants no access. Keep the existing
@@ -431,16 +431,21 @@ python3 upgrade_host.py upgrade --tag "$tag" --zip "$zip" --sha256 "$sha" \
   --actor "$actor" --reason "$reason" --dry-run
 ```
 
+Check [offline catalog migration](../../xa-llm/deployment/README.md#retiring-legacy-personal-access)
+before changing an existing LLM site. Keep the protected store pairs, host
+identities and matching recovery materials together. An empty directory does
+not verify a previously active deployment.
+
 **3. Verify the installed product.** Keep acceptance pending while these
 checks are incomplete. Use an authorized test member, an approved upstream
 and an explicit call budget. Record only sanitized results.
 
-- As administrator, open model groups, member assignments and registered channels.
+- As administrator, open user groups, member assignments and registered channels.
   Exercise the configured supply and management checks above. Reconcile the actual
   inference Worker identities
   against the Host inventory and the [standing fleet result](#hourly-staging-canary).
 - As an ordinary group member, issue one temporary personal key. Check Native
-  discovery against that group. Complete one Native Messages call and one
+  discovery against that key's channel choices and its group's scope. Complete one Native Messages call and one
   streaming Playground call with this key. Compare both Message IDs, routes
   and receipts in Usage and tracing. Revoke the temporary key even on failure
   and confirm discovery rejects it.

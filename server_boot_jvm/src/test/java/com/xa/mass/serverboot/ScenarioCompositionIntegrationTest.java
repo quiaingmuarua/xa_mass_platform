@@ -93,13 +93,8 @@ class ScenarioCompositionIntegrationTest {
         if (preview && chatReference) {
             arguments.addAll(dimensions("chat.models", "provider", "llm.providerId",
                     "region", "region", "host", "llm.hostKey"));
-            arguments.addAll(List.of("--xa.mass.scenarios.llm.default-model=qwen3-0.6b",
-                    "--xa.mass.scenarios.llm.models[0].id=qwen3-0.6b",
-                    "--xa.mass.scenarios.llm.models[1].id=qwen3-1.7b",
-                    "--xa.mass.scenarios.llm.models[2].id=restricted",
-                    "--xa.mass.scenarios.llm.models[2].allowed-user-ids[0]=otheracct",
-                    "--xa.mass.scenarios.llm.models[3].id=unavailable",
-                    "--xa.mass.scenarios.llm.models[3].allowed-user-ids="));
+            arguments.addAll(List.of("--xa.mass.scenarios.llm.preview-models[0].id=qwen3-0.6b",
+                    "--xa.mass.scenarios.llm.preview-models[1].id=qwen3-1.7b"));
         }
         var storage = BatchCheckConfigurationFixture.properties(10);
         storage.forEach((key, value) -> {

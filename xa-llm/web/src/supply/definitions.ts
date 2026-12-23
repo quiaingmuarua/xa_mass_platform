@@ -42,14 +42,20 @@ const desktop = z.strictObject({
 });
 export const directorySchema = z
   .strictObject({
-    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    defaultModel: z.string().optional(),
     desktopMappings: z.record(id, desktop).optional(),
     makersLocked: z.boolean().optional(),
     revision: z.number().int().nonnegative(),
     modelProviders: z.record(id, z.strictObject({ displayName: label })),
     actualModels: z.record(
       model,
-      z.strictObject({ displayName: label.nullish(), modelProvider: id.nullish() })
+      z.strictObject({
+        displayName: label.nullish(),
+        modelProvider: id.nullish(),
+        codingOnly: z.boolean().optional(),
+        aliases: z.array(model).optional()
+      })
     ),
     apiProviders: z.record(id, channel)
   })
@@ -190,7 +196,7 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
     data: Record<string, unknown>,
     revision: number,
     create: boolean,
-    previewCodingOnly = false
+    codingOnly?: boolean
   ) => {
     const key =
       tab === "model-providers"
@@ -198,7 +204,47 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
         : tab === "actual-models"
           ? "actualModels"
           : "apiProviders";
-    if (demo) return demo.define(key, id, data, revision, previewCodingOnly);
+    if (
+      tab === "actual-models" &&
+      codingOnly !== undefined &&
+      !Object.hasOwn(data, "codingOnly")
+    )
+      data = { ...data, codingOnly };
+    if (demo) return demo.define(key, id, data, revision, !!data.codingOnly);
+    if (!create && key === "apiProviders") {
+      const impact = z
+        .object({
+          groups: z.array(z.string()),
+          added: z.array(z.string()),
+          members: z.number(),
+          keys: z.number(),
+          confirmation: z.string()
+        })
+        .parse(
+          await supplyRequest(base, signal, "/definitions/channels/review", {
+            operation: "update",
+            id,
+            revision,
+            ...data
+          })
+        );
+      if (
+        impact.groups.length &&
+        !window.confirm(
+          "追加型号 " +
+            impact.added.join("、") +
+            "。整渠道授权的用户组 " +
+            impact.groups.join("、") +
+            " 涉及 " +
+            impact.members +
+            " 名成员、" +
+            impact.keys +
+            " 把已选渠道的 Key（含暂停中的授权）。确认开放？"
+        )
+      )
+        throw new SupplyFailure("cancelled");
+      if (impact.confirmation) data = { ...data, confirmation: impact.confirmation };
+    }
     return directorySchema.parse(
       await supplyRequest(base, signal, "/definitions/" + paths[tab], {
         operation: create ? "create" : "update",

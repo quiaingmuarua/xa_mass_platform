@@ -19,14 +19,14 @@ export const personal = z.strictObject({
   name: z.string().max(64),
   createdAt: z.string(),
   revision,
+  unavailable: z.array(id).optional(),
+  effectiveAssignments: z.record(id, id).optional(),
   assignments: z.record(id, id)
 });
 export const issued = z.strictObject({
   key: personal,
   token: z.string().regex(/^xllm_[\w-]{43}$/)
 });
-const credential = personal.omit({ assignments: true });
-const issueResponse = issued.extend({ key: credential });
 const binding = channel.extend({
   definitionId: id,
   definitionRevision: z.number().int().positive(),
@@ -74,17 +74,23 @@ const channels = z.record(
 const accessSchema = z.strictObject({
   groupName: z.string(),
   enabled: z.boolean(),
-  channels
+  channels,
+  defaults: z.record(id, id),
+  authorization: z.string()
 });
-export function inheritedRoutes(choices: Choices) {
-  const routes: Record<string, string> = Object.create(null);
-  for (const [channel, c] of Object.entries(choices))
+export function initialChoices(choices: Choices, defaults: Record<string, string>) {
+  const options = new Map<string, Set<string>>();
+  for (const [id, c] of Object.entries(choices))
     for (const maker of Object.values(c.models)) {
-      if (routes[maker] && routes[maker] !== channel)
-        throw new Error("同一厂商有多个渠道，请刷新授权");
-      routes[maker] = channel;
+      if (!options.has(maker)) options.set(maker, new Set());
+      options.get(maker)!.add(id);
     }
-  return routes;
+  return Object.fromEntries(
+    [...options].map(([maker, ids]) => [
+      maker,
+      ids.size === 1 ? [...ids][0] : ids.has(defaults[maker]) ? defaults[maker] : ""
+    ])
+  );
 }
 export type PersonalKey = z.infer<typeof personal>;
 export type KeySeed = { channel: string; models: string[] };
@@ -100,11 +106,13 @@ export function requestedAssignments(seed: KeySeed, choices: Choices) {
 }
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
-  return Object.entries(key.assignments).find(
+  return Object.entries(key.effectiveAssignments ?? key.assignments).find(
     ([maker, id]) => choices[id]?.models?.[model] === maker
   )?.[1];
 }
 function newSnapshot() {
+  const defaults = ref<Record<string, string>>({}),
+    authorization = ref("");
   const membership = ref<{ name: string; enabled: boolean }>();
   const keys = ref<PersonalKey[]>([]),
     choices = ref<Choices>({});
@@ -117,6 +125,8 @@ function newSnapshot() {
     keys.value = [];
     choices.value = {};
     membership.value = undefined;
+    defaults.value = {};
+    authorization.value = "";
   }
   function load(request: (path: string) => Promise<unknown>, live: boolean) {
     if (!pending) {
@@ -125,14 +135,10 @@ function newSnapshot() {
         .then(([mine, available]) => {
           const access = live ? accessSchema.parse(available) : undefined;
           const allowed = access?.channels ?? channels.parse(available);
-          const assignments = live ? inheritedRoutes(allowed) : {};
-          const list = live
-            ? z
-                .array(credential)
-                .parse(mine)
-                .map((key) => ({ ...key, assignments }))
-            : z.array(personal).parse(mine);
+          const list = z.array(personal).parse(mine);
           if (id === generation && !abort.signal.aborted) {
+            defaults.value = access?.defaults ?? {};
+            authorization.value = access?.authorization ?? "";
             keys.value = list;
             choices.value = allowed;
             membership.value = access?.groupName
@@ -150,7 +156,16 @@ function newSnapshot() {
     abort.abort();
     clear();
   });
-  return { keys, choices, membership, load, clear, signal: abort.signal };
+  return {
+    keys,
+    choices,
+    membership,
+    defaults,
+    authorization,
+    load,
+    clear,
+    signal: abort.signal
+  };
 }
 const snapshot: InjectionKey<ReturnType<typeof newSnapshot>> =
   Symbol("personal consumption");
@@ -170,20 +185,7 @@ export function useKeys(base: string) {
   onBeforeUnmount(() => abort.abort());
   async function request(path: string, body?: Record<string, unknown>) {
     if (demo) return demo.consumer(owner, path, body);
-    const result = await workspaceRequest(base, abort.signal, path, body);
-    if (body && path === "/keys") {
-      const issued = issueResponse.parse(result);
-      return {
-        ...issued,
-        key: { ...issued.key, assignments: inheritedRoutes(choices.value) }
-      };
-    }
-    if (body && path.endsWith("/configure"))
-      return {
-        ...credential.parse(result),
-        assignments: inheritedRoutes(choices.value)
-      };
-    return result;
+    return workspaceRequest(base, abort.signal, path, body);
   }
   function load() {
     return data.load(
@@ -212,9 +214,9 @@ export function useKeys(base: string) {
   const groupGap = computed(() => {
     if (!grouped || Object.keys(choices.value).length) return "";
     const g = demo ? demo.groups.groupFor(owner) : data.membership.value;
-    if (!g) return "你尚未加入模型分组。";
+    if (!g) return "你尚未加入用户组。";
     if (!g.enabled) return "分组「" + g.name + "」已停用。";
-    return "分组「" + g.name + "」暂时没有可用型号，请核对上架、渠道映射和本人权限。";
+    return "分组「" + g.name + "」暂时没有可用型号，请核对用户组与渠道映射。";
   });
   return {
     groupGap,
@@ -226,6 +228,10 @@ export function useKeys(base: string) {
     load,
     request,
     membership: data.membership,
+    defaults: computed(
+      () => demo?.groups.groupFor(owner)?.defaults ?? data.defaults.value
+    ),
+    authorization: data.authorization,
     grouped
   };
 }

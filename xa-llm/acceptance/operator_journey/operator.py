@@ -30,8 +30,29 @@ class Journey:
         require(login.request("/api/v1/me")["userId"] == user, "Mixed login")
         return login
 
+    @staticmethod
+    def selection(login):
+        access = login.request(BASE + "/consumption")
+        routes = {}
+        for channel, scope in access["channels"].items():
+            for maker in set(scope["models"].values()):
+                require(maker not in routes, "The journey requires explicit choice for ambiguous channels")
+                routes[maker] = channel
+        return dict(authorization=access["authorization"], assignments=routes)
+
+    @staticmethod
+    def saved(user):
+        return next(k for k in user.login.request(BASE + "/keys") if k["keyId"] == user.key)
+
+    def select(self, user):
+        key = self.saved(user)
+        selection = self.selection(user.login)
+        if selection["assignments"] != key["assignments"]:
+            user.login.request(BASE + "/keys/" + user.key + "/configure",
+                               dict(name=key["name"], revision=key["revision"], **selection))
+
     def issue(self, user, login, name):
-        response = login.request(BASE + "/keys", dict(name=name))
+        response = login.request(BASE + "/keys", dict(name=name, **self.selection(login)))
         self.witness.add_credentials({name: response["token"]})
         return Consumer(self, user, login, response["token"], response["key"]["keyId"])
 
@@ -127,7 +148,7 @@ class Journey:
         )
         (group,) = self.admin.request(GROUPS)["groups"]
         self.developer = group["id"]
-        require(group["name"] == "Developer" and set(group["routes"]) == {"fiction"}, "Initial grants")
+        require(group["name"] == "Developer" and set(group["channels"]) == {self.subscription} and key["assignments"] == {"fiction": self.subscription}, "Initial grants")
         self.alice.models(FLASH, PRO)
         self.effort["membershipAndGroupSaves"] = self.ui.writes.count(GROUPS)
         require_browser(
@@ -141,7 +162,7 @@ class Journey:
         if not hasattr(self, "first"):
             self.effort["firstOrderBrowserWrites"] = len(self.ui.writes)
             self.effort["bootstrap"] = (
-                "Seed admin, published models, TLS, private stores, TARGET and quota file"
+                "Seed admin, empty model library, TLS, private stores, TARGET and quota file"
             )
             self.first = mid
             user.locator(".usage-detail").screenshot(
@@ -171,7 +192,8 @@ class Journey:
                 recommended=False,
                 description="",
                 enabled=enabled,
-                routes=routes,
+                channels={route["channel"]: dict(scope="selected", models=route["models"]) for route in routes.values()},
+                defaults={},
             )
         )
 
@@ -191,6 +213,8 @@ class Journey:
             for path in (SUPPLY, BASE + "/usage?scope=global", "/api/v1/users", "/api/v1/roles"):
                 login.request(path, expected=403)
         owner.request(BASE + "/v1/models", expected=403)
+        self.changes.define("model-providers", "reason", displayName="Reason Labs")
+        self.changes.define("models", REASON, modelProvider="reason")
         self.alice.deny(REASON)
         self.guest = self.as_user("guest", self.manager.member("guest"))
         self.guest.request(BASE + "/keys", dict(name="denied"), expected=403)
@@ -299,8 +323,6 @@ class Journey:
         require(self.effort["secondAccountWrites"] == 2, "Unexpected second account operations")
         self.primary["pro-a"] = "pro-a"
         self.channel("economy", FLASH, "free")
-        self.changes.define("model-providers", "reason", displayName="Reason Labs")
-        self.changes.define("models", REASON, modelProvider="reason")
         self.channel("wallet", REASON, "balance")
         self.fleet = {self.b: 4, "pro-a": 8, "free": 2, "balance": 2}
         self.ready(self.fleet)
@@ -337,6 +359,7 @@ class Journey:
         ]:
             self.assign("alice", group)
             for user in (self.alice, self.other):
+                self.select(user)
                 user.models(*models)
                 if PRO not in models:
                     user.deny(PRO)
@@ -345,13 +368,15 @@ class Journey:
         self.alice.send(REASON, "wallet", {"balance": "balance"})
         self.manage("balance", "disable")
         self.ready({**self.fleet, "balance": 0})
-        self.manage("balance", "configure", apiKey="sk-fake-max", maxParallel=3)
+        self.manage("balance", "configure", apiKey="sk-fake-max")
+        self.manage("balance", "configure", maxParallel=3)
         self.manage("balance", "enable")
         self.ready({**self.fleet, "balance": 3})
         self.alice.send(REASON, "wallet", {"balance": "max"})
         self.manage("balance", "disable")
         self.ready({**self.fleet, "balance": 0})
-        self.manage("balance", "configure", apiKey="sk-fake-balance", maxParallel=2)
+        self.manage("balance", "configure", apiKey="sk-fake-balance")
+        self.manage("balance", "configure", maxParallel=2)
         self.manage("balance", "enable")
         self.identities = self.ready(self.fleet)
         self.alice.send(REASON, "wallet", {"balance": "balance"})
@@ -519,12 +544,14 @@ class Journey:
         self.effort["runtimeRestarts"] = 1
 
     def retire(self):
-        self.alice.login.request(BASE + "/keys/" + self.other.key + "/revoke", dict(revision=2), expected=204)
+        self.alice.login.request(BASE + "/keys/" + self.other.key + "/revoke", dict(revision=self.saved(self.other)["revision"]), expected=204)
         self.other.deny(status=401)
         self.alice.send(FLASH, self.subscription, self.primary)
         self.assign("bob1", "")
         self.bob.deny()
         self.assign("bob1", "basic")
+        self.bob.deny()
+        self.select(self.bob)
         self.bob.send(FLASH, "economy", {"free": "free"})
         self.group("basic", "Basic", self.basic, False)
         self.bob.deny()

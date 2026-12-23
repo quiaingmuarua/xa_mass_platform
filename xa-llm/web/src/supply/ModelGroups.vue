@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { Listing } from "../preview/data";
+
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
@@ -11,19 +11,12 @@ const props = defineProps<{
   byMaker: Map<string, string[]>;
   search: string;
   filter: string;
-  status: string;
-  previewModels?: ReadonlyMap<string, Listing>;
   defaultId?: string;
 }>();
-defineEmits<{ add: [maker: string]; enable: [model: string, enabled: boolean] }>();
-function enabled(id: string) {
-  return props.previewModels
-    ? !!props.previewModels.get(id)?.listed
-    : !!props.inventory.models.get(id)?.catalog;
-}
+defineEmits<{ add: [maker: string] }>();
 const folded = ref(new Set<string>());
 watch(
-  () => [props.search, props.filter, props.status],
+  () => [props.search, props.filter],
   () => folded.value.clear()
 );
 function toggle(id: string) {
@@ -44,9 +37,9 @@ const groups = computed(() => {
     const models = all.filter((key) => {
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
         return false;
-      return !props.status || enabled(key) === (props.status === "yes");
+      return true;
     });
-    if (!models.length && (all.length || !groupMatch || props.status)) return [];
+    if (!models.length && (all.length || !groupMatch)) return [];
     return [{ id, title, models, total: all.length }];
   });
 });
@@ -110,28 +103,12 @@ const groups = computed(() => {
                 >{{ key }}</code
               >
             </div>
-            <span v-if="!previewModels">{{ enabled(key) ? "已上架" : "未上架" }}</span>
-            <span v-else-if="!enabled(key)">已禁用</span>
-            <span v-else-if="key === defaultId">默认模型</span>
+            <span
+              >{{ directory.actualModels[key].codingOnly ? "仅编码" : "通用" }}
+              {{ key === defaultId ? "· 默认" : "" }}</span
+            >
             <ArrowRight />
           </router-link>
-          <button
-            v-if="previewModels"
-            type="button"
-            class="model-switch"
-            role="switch"
-            :aria-checked="enabled(key)"
-            :disabled="key === defaultId"
-            :aria-label="'启用 ' + key"
-            :title="
-              key === defaultId
-                ? '请先在其他模型的供给详情中更换默认模型'
-                : enabled(key)
-                  ? '禁用模型'
-                  : '启用模型'
-            "
-            @click="$emit('enable', key, !enabled(key))"
-          ></button>
         </div>
       </template>
     </section>

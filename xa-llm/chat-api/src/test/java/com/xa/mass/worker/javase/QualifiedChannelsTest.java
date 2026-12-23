@@ -19,8 +19,8 @@ import org.junit.jupiter.api.io.TempDir;
 class QualifiedChannelsTest {
     @TempDir Path root;
     final ChatResources resources = ChatResources.declare("flash", List.of(
-            new ChatResources.Declaration("flash", null, false, null),
-            new ChatResources.Declaration("pro", null, false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("flash", false, null),
+            new ChatResources.Declaration("pro", false, null)), 32, 64, 60000);
     final UserDirectory users = mock(UserDirectory.class);
     static final String ADDRESS = "https://private.example.org/v1/messages";
     static final String KEY = "synthetic-provider-key";
@@ -28,7 +28,7 @@ class QualifiedChannelsTest {
     static final Map<String,String> SECOND = Map.of("flash","vendor/f","pro","vendor/p");
 
     private SupplyDefinitions definitions() {
-        var d = new SupplyDefinitions(resources, root.resolve("definitions"), true);
+        var d = new SupplyDefinitions(root.resolve("definitions"), true);
         d.change(SupplyDefinitions.Kind.MAKER, Map.of("operation","create","revision",0L,"id","maker","displayName","Maker"));
         for (var id : List.of("flash", "pro"))
             d.change(SupplyDefinitions.Kind.MODEL, Map.of("operation","create","revision",d.read().revision(),"id",id,"modelProvider","maker"));
@@ -44,7 +44,7 @@ class QualifiedChannelsTest {
     }
 
     private Consumption open(SupplyDefinitions d) {
-        return new Consumption(root.resolve("approvals"), d, resources, () -> users);
+        return new Consumption(root.resolve("approvals"), d, () -> users);
     }
 
     private ManagedBuiltInChatHost host(Consumption access) {
@@ -109,13 +109,13 @@ class QualifiedChannelsTest {
         }
     }
 
-    @Test void releasePreviewRetiresOnlyOldKeysAndKeepsMembership() throws Exception {
+    @Test void releasePreviewDoesNotMutateLegacyStores() throws Exception {
         var dir = root.resolve("approvals");
         try (var d = definitions()) {
             String old;
             try (var c = open(d)) {
                 PersonalTestAccess.assign(c, users, "user", "gateway", List.of("flash"));
-                old = c.issue("user", null, Map.of("name", "Previous")).token();
+                old = c.issue("user", null, Map.of("name","Previous","assignments",Map.of("maker","gateway"),"authorization",c.access("user").authorization())).token();
                 assertThat(c.resolve(old)).isNotNull();
             }
             // Construct the previous document at its protected storage boundary.
@@ -129,18 +129,6 @@ class QualifiedChannelsTest {
             try (var blocked = open(d)) {
                 assertThatThrownBy(() -> blocked.keys("user")).hasMessageContaining("unavailable");
                 assertThat(Files.readAllBytes(dir.resolve("consumption.enc"))).isEqualTo(before);
-            }
-            String replacement;
-            try (var next = new Consumption(dir, d, resources, () -> users, true)) {
-                assertThat(next.resolve(old)).isNull();
-                assertThat(next.keys("user")).isEmpty();
-                assertThat(next.allowedModels("user")).containsExactly("flash");
-                assertThat(Files.readAllBytes(dir.resolve("consumption.v2.enc"))).isEqualTo(before);
-                replacement = next.issue("user", null, Map.of("name", "Replacement")).token();
-            }
-            try (var restored = new Consumption(dir, d, resources, () -> users, true)) {
-                assertThat(restored.resolve(old)).isNull();
-                assertThat(restored.resolve(replacement)).isNotNull();
             }
         }
     }
@@ -158,9 +146,9 @@ class QualifiedChannelsTest {
             var ch = new ApiProviderConfig("local", URI.create(ADDRESS), "bearer", FIRST, "gateway", 1L);
             var upstream = new MessagesProvider(List.of("flash"), ch, KEY, "lab", "p1", "subscription");
             try (var strict = open(d)) {
-                assertThat(strict.approvals().approvals()).singleElement().satisfies(a -> assertThat(a.review()).isNull());
+                assertThatThrownBy(strict::approvals).hasMessageContaining("unavailable");
                 assertThat(strict.qualify(false, "supplier", upstream.properties("replica", 1))).isNull();
-                assertThat(rootPath.resolve("consumption.v2.enc")).isRegularFile();
+                assertThat(rootPath.resolve("consumption.v2.enc")).doesNotExist();
             }
         }
     }

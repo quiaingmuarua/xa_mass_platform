@@ -458,7 +458,7 @@ consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
 Administrators use **模型库** (`tab=actual-models`) to maintain deployed
-models by maker. Published but unregistered IDs appear in a collapsed list.
+models by maker. Registration immediately makes the model available for channel mapping.
 Use the [model picker or JSON examples](../xa-llm/README.md#standard-model-reference)
 to prepare a batch. Only confirmed registrations write data.
 Choose **添加模型** to select one existing or new maker. Combine suggested
@@ -468,8 +468,7 @@ for this maker are skipped. Resolve aliases and conflicting ownership first.
 The workspace registers a missing maker and each pending model in sequence,
 using the revision returned by each save. If a response is uncertain, choose
 **重新核对** to read the directory again. Only explicit confirmation resumes
-pending writes. On a live Gateway, registration leaves publication, supply and
-access under their existing controls.
+pending writes. On a live Gateway, registration preserves existing supply and access settings.
 
 **添加账号** opens channel setup directly when no fixed service exists.
 Otherwise select a saved channel, or use **为此渠道添加账号** on a fixed
@@ -537,13 +536,13 @@ OpenCode Go, DeepSeek Official and Anthropic Official channels. These
 fixtures grant no channels and install no accounts. The general Haiku 5.5
 fixture has a separate ID from the existing coding-only entry.
 
-In the **local preview**, prepared and newly registered models start enabled
-in the simulated catalog. In **模型库**, switch off a model to exclude it
-from discovery and new calls. Select **已禁用** to find it again. Switching
-it back on preserves its aliases and coding restriction. Changing a display
-name leaves disabled models disabled. Choose another default in the model
-supply details before disabling the current default. These switches are
-preview-only. Enabling a model leaves accounts and channel grants unchanged.
+Under **管理 → 用户组**, grant a whole channel or restrict it to a subset.
+Members can select among multiple channels for a maker. Defaults preselect
+new keys only. Use **成员管理** to create and assign a member in one operation.
+Review every key's coverage separately under **个人 API Key**. A provider
+removed from the grant requires a new selection even if authorized again.
+A channel may serve several makers and a model may appear on several channels.
+Group totals count distinct actual IDs. Playground excludes coding-only models.
 
 For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
 or choose **空受管 Host** at login. Choose **添加账号 → DeepSeek Official**.
@@ -577,9 +576,8 @@ registrations and paused rows provide no guarantee of available capacity.
 To exercise the document-local preview, open Hosts, pick a Host and create a
 channel with a synthetic Messages endpoint and an explicit model mapping.
 Add two instances using separate simulated credentials. Follow a model into
-supply, publish it, try it in Playground, then open the linked Usage entry.
-Editing a mapping affects later calls. Withdrawing a model preserves the
-instances. A model published before supply shows a simulated binding timeout.
+supply, try it in Playground, then open the linked Usage entry.
+A model registered before supply shows a simulated binding timeout.
 Log out and choose a member in the same document to verify the catalog and
 personal visibility. Reset from the preview administrator toolbar or reload
 to restore the fixtures. Never enter a real key or private endpoint. There

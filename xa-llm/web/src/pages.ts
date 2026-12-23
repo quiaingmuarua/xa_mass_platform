@@ -24,7 +24,7 @@ export const isDefinitionTab = (key: string): key is DefinitionTab =>
 export const resourceTabs = {
   ...definitionTabs,
   "actual-models": "模型库",
-  "model-groups": "模型分组",
+  "model-groups": "用户组",
   "consumer-grants": "成员分组",
   "remote-approvals": "远程渠道审批",
   overview: "资源总览",

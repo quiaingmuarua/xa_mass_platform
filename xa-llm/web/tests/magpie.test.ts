@@ -178,9 +178,7 @@ describe("Magpie import", () => {
     expect(writes).toHaveBeenCalledTimes(1);
     expect(first.ctx.complete).not.toHaveBeenCalled();
     expect(demo.data.value.instances).toHaveLength(prior + 1);
-    expect(demo.data.value.models.find((m) => m.id === "magpie-future")?.listed).toBe(
-      false
-    );
+    expect(demo.data.value.models.some((m) => m.id === "magpie-future")).toBe(true);
     const resume = request();
     expect(resume.plan.entries[0].existing).toBeTruthy();
     expect(resume.plan.registrations.size).toBe(0);

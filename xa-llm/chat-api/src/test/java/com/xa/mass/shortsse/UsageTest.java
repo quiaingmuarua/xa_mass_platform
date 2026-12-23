@@ -16,8 +16,8 @@ class UsageTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final InMemoryCallObserver memory = new InMemoryCallObserver();
     private final ChatResources resources = ChatResources.declare("model", List.of(
-            new ChatResources.Declaration("model", null, false, List.of("alias")),
-            new ChatResources.Declaration("secret", List.of(), false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("model", false, List.of("alias")),
+            new ChatResources.Declaration("secret", false, null)), 32, 64, 60000);
     private final ChatChannel channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, true);
     private final UsageController api = new UsageController(channel, memory);
 
@@ -90,7 +90,7 @@ class UsageTest {
         for (String[] bad : List.of(new String[]{"scope","global"}, new String[]{"view","users"},
                 new String[]{"limit","101"}, new String[]{"limit","0"}, new String[]{"limit","1","limit","2"},
                 new String[]{"cursor",first.nextCursor()}, new String[]{"userId","1001"},
-                new String[]{"model","secret"}, new String[]{"model","alias"}, new String[]{"outcome","x"}))
+                new String[]{"model","unknown"}, new String[]{"model","alias"}, new String[]{"outcome","x"}))
             assertThatThrownBy(() -> page(VIEWER, bad)).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> page(user("1003", false, "runtime.view"))).isInstanceOf(ServerException.class);
         var req = new MockHttpServletRequest();

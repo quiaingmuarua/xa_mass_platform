@@ -62,10 +62,10 @@ public final class ConsumptionController {
     @ExceptionHandler({IllegalArgumentException.class, IOException.class})
     ResponseEntity<SupplyController.SupplyError> invalid() { return failure(new Failure(400, "invalid_request")); }
 
-    public record KeyForm(String name) {}
-    public record KeyChange(long revision, String name) {}
+    public record KeyForm(String name, Map<String,String> assignments, String authorization) {}
+    public record KeyChange(long revision, String name, Map<String,String> assignments, String authorization) {}
     public record GroupDraft(String id, String name, String description, long revision, boolean enabled,
-                             boolean recommended, Map<String, ModelGroups.Route> routes) {}
+                             boolean recommended, Map<String, ModelGroups.Grant> channels, Map<String,String> defaults) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
                                String userId, String groupId, String confirmation) {}
     public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId,
@@ -73,7 +73,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @GetMapping("/consumption")
-    @Operation(summary = "Read own model group and eligible models by channel", description = "chat.use and chat Project over HTTPS.")
+    @Operation(summary = "Read own user group and eligible models by channel", description = "chat.use and chat Project over HTTPS.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Access channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -85,10 +85,10 @@ public final class ConsumptionController {
     @GetMapping("/keys")
     @Operation(summary = "List own personal keys without secrets", description = "chat.use and chat Project over HTTPS.")
     @ApiResponse(responseCode = "200", description = "Success")
-    public List<PersonalKey> keys(@Parameter(hidden = true) TaskCaller caller,
+    public List<Consumption.KeyAccess> keys(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
-        return enabled().keys(caller.userId());
+        return enabled().keyAccess(caller.userId());
     }
 
     @Capability("chat.use")
@@ -105,7 +105,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Rename a personal key without rotating the token", description = "chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "chat.use and chat Project over HTTPS.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -133,7 +133,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @GetMapping("/consumption/groups")
-    @Operation(summary = "Read model groups and membership", description = "Platform admin with chat access, runtime.view and users.manage over HTTPS.")
+    @Operation(summary = "Read user groups and membership", description = "Platform admin with chat access, runtime.view and users.manage over HTTPS.")
     @ApiResponse(responseCode = "200", description = "Current policy and directory revisions")
     public Policy groups(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -158,7 +158,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/consumption/groups", consumes = "application/json")
-    @Operation(summary = "Apply the reviewed model group or member change",
+    @Operation(summary = "Apply the reviewed user group or member change",
             description = "Repeat the reviewed payload with confirmation. Changes affect subsequent calls of existing keys.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = PolicyChange.class))))

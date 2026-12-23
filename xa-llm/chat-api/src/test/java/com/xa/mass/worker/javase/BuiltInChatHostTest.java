@@ -33,8 +33,8 @@ class BuiltInChatHostTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Enabled.class)
             .withBean(ChatResources.class, () -> ChatResources.declare("a", List.of(
-                    new ChatResources.Declaration("a", null, false, List.of("alias")),
-                    new ChatResources.Declaration("b", null, false, null)), 32, 64, 5000));
+                    new ChatResources.Declaration("a", false, List.of("alias")),
+                    new ChatResources.Declaration("b", false, null)), 32, 64, 5000));
 
     private ApplicationContextRunner config(String providers) throws Exception {
         var path = home.resolve("builtin.json");

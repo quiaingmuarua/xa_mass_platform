@@ -110,7 +110,7 @@ export function changeListing(
 ) {
   const prior = data.models.find((x) => x.id === m.id);
   check(!edit.id || m.id === edit.id, "模型 ID 不可修改");
-  check(edit.id || !prior?.listed, "模型已上架");
+  check(edit.id || !prior, "模型已登记");
   const ids = [m.id, ...m.aliases];
   check(
     ids.every(validModel) && new Set(ids).size === ids.length,
@@ -121,18 +121,15 @@ export function changeListing(
     "厂商标识仅支持 1–64 位字母、数字、下划线或短横线"
   );
   const taken = new Set(
-    data.models
-      .filter((x) => x !== prior && x.listed)
-      .flatMap((x) => [x.id, ...x.aliases])
+    data.models.filter((x) => x !== prior).flatMap((x) => [x.id, ...x.aliases])
   );
   check(
     ids.every((id) => !taken.has(id)),
-    "模型 ID 或别名已由其他在架模型使用"
+    "模型 ID 或别名已由其他模型使用"
   );
-  check(m.listed || data.defaultModel !== m.id, "请先选择其他默认模型，再禁用当前模型");
   return {
     ...data,
     models: prior ? data.models.map((x) => (x === prior ? m : x)) : [...data.models, m],
-    defaultModel: m.listed && preferred ? m.id : data.defaultModel
+    defaultModel: preferred ? m.id : data.defaultModel
   };
 }

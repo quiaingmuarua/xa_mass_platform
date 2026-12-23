@@ -20,7 +20,11 @@ const groups = z.strictObject({
       description: z.string(),
       enabled: z.boolean(),
       revision,
-      routes: z.record(id, z.strictObject({ channel: id, models: z.array(model) }))
+      channels: z.record(
+        id,
+        z.strictObject({ scope: z.enum(["all", "selected"]), models: z.array(model) })
+      ),
+      defaults: z.record(id, id)
     })
   ),
   members: z.array(
@@ -36,6 +40,7 @@ const review = z.strictObject({
   confirmation: z.string().min(1),
   changes: z.array(z.strictObject({ model, from: optionalId, to: optionalId })),
   bound: revision,
+  boundKeys: revision,
   users: z.array(z.string()),
   keys: revision,
   recommended: optionalId,

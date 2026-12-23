@@ -35,16 +35,12 @@ import tools.jackson.databind.ObjectMapper;
 @Import({TaskRpcStreamConfiguration.class, ModelController.SupplySchema.class})
 public class ChatScenarioConfiguration {
     public static UserDirectory.ApplicationRoles roles(boolean enabled, @org.jspecify.annotations.Nullable ChatResources resources) {
-        var reserved = enabled ? java.util.Objects.requireNonNull(resources).models().stream()
-                .map(ChatResources.Model::allowedUserIds).filter(java.util.Objects::nonNull)
-                .flatMap(java.util.Collection::stream).collect(java.util.stream.Collectors.toUnmodifiableSet())
-                : Set.<String>of();
         var member = new UserDirectory.Role("llm-member", "XA LLM 成员", List.of("chat.use"),
                 "own", "assigned", "/llm/");
         var manager = new UserDirectory.Role("llm-admin", "XA LLM 管理员", List.of("chat.use", "chat.members.create"),
                 "own", "assigned", "/llm/");
         return new UserDirectory.ApplicationRoles(member, manager, ChatChannel.PROJECT,
-                "chat.use", "chat.members.create", enabled, reserved);
+                "chat.use", "chat.members.create", enabled, Set.of());
     }
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
@@ -127,6 +123,8 @@ public class ChatScenarioConfiguration {
             requireDimension(context, dimensions, "host", "llm.hostKey", false);
             requireDimension(context, dimensions, "provider", "llm.providerId", false);
         }
+        if (consumption != null)
+            consumption.validateQueries(query -> targets.normalizeQuery(group, query));
         // Exercise the actual declarations without preparing the lazy Task or sampling supply.
         for (var model : resources.models()) {
             try {
@@ -208,7 +206,7 @@ public class ChatScenarioConfiguration {
 
     @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed,
                                           java.util.Optional<SupplyDefinitions> definitions) {
-        return new SupplyController(managed, resources, definitions);
+        return new SupplyController(managed, resources, definitions, consumption);
     }
 
     @Bean ConsumptionController consumptionController() {
@@ -216,7 +214,7 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {
-        return new MemberController(directory, mapper);
+        return new MemberController(directory, mapper, consumption);
     }
 
     @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper) {

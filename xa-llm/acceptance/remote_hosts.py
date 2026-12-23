@@ -74,10 +74,11 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots):
         post("/consumption/groups", **body, confirmation=review["confirmation"])
 
     policy(group=dict(id="lab", name="Lab", revision=0, enabled=True, description="", recommended=False,
-                      routes={"general": dict(channel="remote-a", models=["flash", "pro"]),
-                              "reason": dict(channel="remote-b", models=["reasoning"])}))
+                      defaults={}, channels={"remote-a": dict(scope="selected", models=["flash", "pro"]),
+                                            "remote-b": dict(scope="selected", models=["reasoning"])}))
     policy(userId="root1", groupId="lab")
-    token = post("/keys", 200, name="Remote Lab")["token"]
+    token = post("/keys", 200, name="Remote Lab", assignments={"general": "remote-a", "reason": "remote-b"},
+                 authorization=api.http(run.url, API+"/consumption")["authorization"])["token"]
     witness.add_credentials({"personal": token})
     return children, token
 
@@ -88,7 +89,7 @@ def exercise(args, root):
     work = root / "work"
     work.mkdir()
     (work / "hosts").write_text("127.0.0.1 localhost\n")
-    catalog = {"enabled": True, "default-model": "flash", "models": [dict(id=m) for m in MODELS],
+    catalog = {"enabled": True,
                "candidate-count": 16, "member-creation-enabled": True}
     slots = 100 if args.hundred else 12
     options = Namespace(gateway_fixture=Path("distribution/server").resolve(), redis_image=None,

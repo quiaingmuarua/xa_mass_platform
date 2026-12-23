@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 import static com.xa.mass.llm.check.Main.require;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
-/** A single user, two keys following the user's current model group, and a real edit between three Messages calls. */
+/** A single user, two keys selecting independent channels in the same user group, and a real edit between three Messages calls. */
 final class RepairTask {
     static final Set<String> SEATS = Set.of("a1", "a2", "b1", "b2");
     static final Set<String> Y = Set.of("a2", "b2");

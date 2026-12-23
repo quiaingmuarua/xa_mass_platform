@@ -117,8 +117,6 @@ def exercise(args, root):
     )
     catalog = {
         "enabled": True,
-        "default-model": "a",
-        "models": [dict(id=m) for m in "abcd"],
         "candidate-count": 16,
     }
     with ExitStack() as stack:
@@ -396,13 +394,22 @@ def exercise(args, root):
                     enabled=True,
                     description="",
                     recommended=False,
-                    routes={maker: dict(channel=channel, models=models)},
+                    defaults={}, channels={channel: dict(scope="selected", models=models)},
                 )
             )
             policy(userId="root1", groupId=group)
 
         assign("google", "other", GOOGLE, ["d"])
-        token = http(API + "/keys", dict(name="Route check"))["token"]
+        def choose(maker, channel, create=False):
+            fields = dict(name="Route check", authorization=http(API + "/consumption")["authorization"],
+                          assignments={maker: channel})
+            if create:
+                return http(API+"/keys", fields)["token"]
+            key, = http(API+"/keys")
+            require(not key["assignments"], "New channel became effective without user selection")
+            http(API+"/keys/"+key["keyId"]+"/configure", dict(fields, revision=key["revision"]))
+
+        token = choose("other", GOOGLE, True)
         witness.add_credentials({"personal": token})
         deny(api.key, "d", (403,))
         http(API + "/v1/models", expected=403)
@@ -414,6 +421,7 @@ def exercise(args, root):
         require(active["a"].isdisjoint(active["b"]), "Shared Manager")
         require(turn(token, "d", "b2", GOOGLE) not in old["b"], "Unchanged Basic registration")
         assign("copilot", "other", COPILOT, ["c"])
+        choose("other", COPILOT)
         deny(token, "c")
         if args.browser:
             from operator_journey.browser import Workspace, click
@@ -495,10 +503,11 @@ def exercise(args, root):
                     enabled=True,
                     description="",
                     recommended=False,
-                    routes={"primary": dict(channel=identity, models=["a", "b"])},
+                    defaults={}, channels={identity: dict(scope="selected", models=["a", "b"])},
                 )
             )
         policy(userId="root1", groupId=MAGPIE)
+        choose("primary", MAGPIE)
         require(http(API + "/keys"), "Personal key lost on restart")
         due("lab-a", "p1", view("a")["providers"]["p1"]["maxParallel"], old["a"])
         turn(token, "b", "a1", MAGPIE)
@@ -550,6 +559,7 @@ def exercise(args, root):
         base = "/instances/direct-01/"
         edit(base + "enable")
         policy(userId="root1", groupId=DIRECT)
+        choose("primary", DIRECT)
         due("quota-local", "direct-01", 2)
         turn(token, "a", "direct", DIRECT)
         with client(run.url, token) as sdk, ExitStack() as streams:

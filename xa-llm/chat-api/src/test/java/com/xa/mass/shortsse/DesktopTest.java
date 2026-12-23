@@ -17,10 +17,10 @@ import tools.jackson.databind.ObjectMapper;
 
 class DesktopTest {
     private final ChatResources resources = ChatResources.declare("flash", List.of(
-            new ChatResources.Declaration("flash", null, false, List.of("native","retired")),
-            new ChatResources.Declaration("hidden", List.of(), false, null),
-            new ChatResources.Declaration("unsupported", null, false, null),
-            new ChatResources.Declaration("coding", null, true, null)),32,64,60000);
+            new ChatResources.Declaration("flash", false, List.of("native","retired")),
+            new ChatResources.Declaration("hidden", false, null),
+            new ChatResources.Declaration("unsupported", false, null),
+            new ChatResources.Declaration("coding", true, null)),32,64,60000);
     private final TaskCaller caller = TaskCaller.fromDirectory(
             new UserDirectory.User("alice","Test","llm-member",List.of("chat")),
             new UserDirectory.Role("llm-member","Test",List.of("chat.use"),"own","assigned","/llm"));
@@ -43,17 +43,21 @@ class DesktopTest {
         mappings.put("a","flash");
         var registered = new HashMap<String,SupplyDefinitions.ActualModel>();
         for (String target : mappings.values())
-            registered.put(target,new SupplyDefinitions.ActualModel(null,"maker"));
-        var directory = new SupplyDefinitions.Directory(2,1L,Map.of("maker",new SupplyDefinitions.Maker("Maker")),
+            registered.put(target,new SupplyDefinitions.ActualModel(null,"maker",target.equals("coding"),List.of()));
+        var directory = new SupplyDefinitions.Directory(3,1L,Map.of("maker",new SupplyDefinitions.Maker("Maker")),
                 registered,Map.of("global",new SupplyDefinitions.ApiProvider("G","host",null,"none",
                 Map.of("flash","a","coding","b","hidden","c","retired","d"),1L)),true,
-                Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)));
+                Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)), "flash");
+        var names = new HashMap<String,ChatResources.Model>();
+        resources.models().forEach(m -> {names.put(m.modelId(),m);m.aliases().forEach(a -> names.put(a,m));});
+        var dynamic = new SupplyDefinitions.Catalog(directory,names,resources.models());
+        when(access.catalog()).thenReturn(dynamic);
         when(definitions.presentation()).thenReturn(directory);
         when(access.scope("alice","key")).thenReturn(new Consumption.Scope(
-                new Consumption.PersonalKey("key","Test",1L,""),
+                new Consumption.PersonalKey("key","Test",1L,"",Map.of("maker","global"), Set.of()),
                 new com.xa.mass.worker.javase.ModelGroups.Group("team","Team","",true,1L,
-                        Map.of("maker",new com.xa.mass.worker.javase.ModelGroups.Route("global",Set.of("flash","coding","retired","hidden")))),directory));
-        when(access.allowedModels("alice")).thenReturn(Set.of("flash","coding"));
+                        Map.of("global",new com.xa.mass.worker.javase.ModelGroups.Grant("selected",Set.of("flash","coding"))),Map.of()),dynamic));
+        when(access.allowedModels("alice",directory)).thenReturn(Set.of("flash","coding"));
         request.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
     }
 

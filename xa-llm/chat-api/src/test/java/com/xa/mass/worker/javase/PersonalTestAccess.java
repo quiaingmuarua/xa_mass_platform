@@ -15,19 +15,20 @@ public final class PersonalTestAccess implements AutoCloseable {
 
     public PersonalTestAccess(Path path, ChatResources resources, String owner, String... models) {
         var users = mock(UserDirectory.class);
-        directory = new SupplyDefinitions(resources, path.resolve("definitions"), true);
+        directory = new SupplyDefinitions(path.resolve("definitions"), true);
         directory.change(SupplyDefinitions.Kind.MAKER, Map.of("operation", "create", "revision", 0L,
                 "id", "maker", "displayName", "Maker"));
         var mapping = new HashMap<String, String>();
         for (String model : models) {
+            var declaration = resources.models().stream().filter(m -> m.modelId().equals(model)).findFirst().orElseThrow();
             directory.change(SupplyDefinitions.Kind.MODEL, Map.of("operation", "create",
-                    "revision", directory.read().revision(), "id", model, "modelProvider", "maker"));
+                    "revision", directory.read().revision(), "id", model, "modelProvider", "maker", "codingOnly", declaration.codingOnly(), "aliases", declaration.aliases()));
             mapping.put(model, model);
         }
         directory.change(SupplyDefinitions.Kind.CHANNEL, Map.of("operation", "create",
                 "revision", directory.read().revision(), "id", "fixture", "displayName", "Fixture",
                 "addressMode", "host", "authentication", "none", "modelMapping", mapping));
-        consumption = new Consumption(path.resolve("keys"), directory, resources, () -> users);
+        consumption = new Consumption(path.resolve("keys"), directory, () -> users);
         id = assign(consumption, users, owner, "fixture", List.of(models));
     }
 
@@ -35,13 +36,14 @@ public final class PersonalTestAccess implements AutoCloseable {
         request.setAttribute(AccessKeyFilter.APPLICATION_KEY, id);
     }
 
-    static String assign(Consumption c, UserDirectory users, String owner, String channel, List<String> models) {
+    public static String assign(Consumption c, UserDirectory users, String owner, String channel, List<String> models) {
         when(users.containsUser(owner)).thenReturn(true);
         save(c, Map.of("group", Map.of("id", "lab", "name", "Lab", "description", "", "enabled", true,
-                "revision", 0L, "recommended", false, "routes",
-                Map.of("maker", Map.of("channel", channel, "models", models)))));
+                "revision", 0L, "recommended", false, "defaults", Map.of(), "channels",
+                Map.of(channel, Map.of("scope", "selected", "models", models)))));
         save(c, Map.of("userId", owner, "groupId", "lab"));
-        return c.issue(owner, null, Map.of("name", "Lab")).key().keyId();
+        return c.issue(owner, null, Map.of("name", "Lab","authorization",c.access(owner).authorization(),
+                "assignments",Map.of("maker",channel))).key().keyId();
     }
 
     private static void save(Consumption c, Map<String, Object> draft) {

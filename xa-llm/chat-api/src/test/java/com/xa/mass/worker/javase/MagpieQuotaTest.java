@@ -167,7 +167,7 @@ class MagpieQuotaTest {
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         doAnswer(c -> { c.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(),any());
         var resources = ChatResources.declare("actual",List.of(
-                new ChatResources.Declaration("actual",null,false,null)),32,64,60000);
+                new ChatResources.Declaration("actual", false,null)),32,64,60000);
         var initial = """
                 {"schemaVersion":1,"hostKey":"test","revision":1,"providers":{},
                  "apiProviders":{"gateway":{"endpoint":"%s/v1/messages","authentication":"bearer","modelMapping":{"actual":"demo/a"}}}}

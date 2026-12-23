@@ -4,7 +4,7 @@ import { ElDialog } from "element-plus";
 import { coversService, type GroupStart } from "../consumption/groups";
 import type { KeySeed } from "../consumption/keys";
 import { demoKey } from "../preview/key";
-import { routeChanges } from "./groups";
+import { routeChanges, grants, groupModels } from "./groups";
 import { policyError, type LivePolicy } from "./policy";
 import { journeyKey } from "../shared/journey";
 import type { ChatCatalog } from "../chat/source";
@@ -54,24 +54,8 @@ const search = ref(""),
   review = ref(false),
   message = ref("");
 const self = computed(() => user.value.id === llmIdentity.current.value?.userId);
-const catalogSet = computed(() => new Set(props.catalog?.models ?? []));
-const effective = computed(
-  () =>
-    new Set(
-      Object.values(selected.value?.routes ?? {}).flatMap((r) =>
-        r.models.filter(
-          (id) =>
-            catalogSet.value.has(id) &&
-            Object.hasOwn(
-              directory.value.apiProviders[r.channel]?.modelMapping ?? {},
-              id
-            )
-        )
-      )
-    )
-);
-const describe = (id: string) =>
-  !props.live || catalogSet.value.has(id) ? "" : " · 当前目录未见，请核对上架与权限";
+const selectedChannels = computed(() => grants(selected.value, directory.value));
+const effective = computed(() => new Set(groupModels(selected.value, directory.value)));
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
 let version = demo?.groups.version,
   data = demo?.data.value;
@@ -107,10 +91,15 @@ const groups = computed(() =>
       suggested:
         g.id === start?.group ||
         !!(service && coversService(g, service, directory.value)),
-      models: Object.values(g.routes).flatMap((r) => r.models)
+      models: groupModels(g, directory.value)
     }))
     .filter((g) =>
-      [g.name, ...Object.keys(g.routes), ...g.models, ...g.models.map(title)]
+      [
+        g.name,
+        ...Object.keys(g.channels).map(channel),
+        ...g.models,
+        ...g.models.map(title)
+      ]
         .join(" ")
         .toLowerCase()
         .includes(search.value.trim().toLowerCase())
@@ -118,16 +107,14 @@ const groups = computed(() =>
     .sort((a, b) => Number(b.suggested) - Number(a.suggested))
 );
 const changes = computed(
-  () => reviewed.value?.changes ?? routeChanges(original.value, selected.value)
+  () =>
+    reviewed.value?.changes ??
+    routeChanges(original.value, selected.value, directory.value)
 );
 const active = computed(() =>
   props.live ? null : demo.choicesFor(user.value.id, selected.value ?? null)
 );
-const count = computed(() =>
-  active.value === null
-    ? Object.values(selected.value?.routes ?? {}).flatMap((r) => r.models).length
-    : Object.values(active.value).reduce((n, c) => n + Object.keys(c.models).length, 0)
-);
+const count = computed(() => effective.value.size);
 const canIssue = computed(
   () =>
     service &&
@@ -184,7 +171,7 @@ async function save() {
   <section class="grants">
     <header>
       <h2>成员分组</h2>
-      <p>每位成员只属于一个模型分组。所有个人 Key 共享当前分组的模型和渠道。</p>
+      <p>每位成员只属于一个用户组。个人 Key 可在组内选择渠道。</p>
     </header>
     <div class="people" role="group" aria-label="选择成员">
       <button
@@ -231,7 +218,7 @@ async function save() {
             })
           "
         >
-          ＋ 创建新的模型分组
+          ＋ 创建新的用户组
         </button>
         <p v-if="!groups.length">没有匹配的分组</p>
         <label v-for="g in groups" :key="g.id" :class="{ selected: draft === g.id }">
@@ -247,7 +234,7 @@ async function save() {
           <span
             ><strong>{{ g.name }}</strong>
             {{ g.suggested ? " · 目标分组" : g.id === recommended ? " · 推荐" : "" }}
-            <small>{{ Object.keys(g.routes).join(" · ") }}</small></span
+            <small>{{ Object.keys(g.channels).map(channel).join(" · ") }}</small></span
           >
           <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
         </label>
@@ -264,34 +251,20 @@ async function save() {
       <section class="llm-panel impact">
         <header>
           <h3>{{ user.name }} · {{ selected?.name ?? "未分配" }}</h3>
-          <small
-            >{{ live ? "已选" : "当前可用" }} {{ count }} 个模型<span
-              v-if="live && self && selected?.enabled"
-            >
-              · 本人目录与渠道匹配 {{ effective.size }} 个</span
-            ></small
-          >
+          <small>{{ live ? "已选" : "当前可用" }} {{ count }} 个模型</small>
         </header>
         <p v-if="!count" class="empty">当前没有可消费的型号。已有 Key 将保留。</p>
-        <details v-for="(r, maker) in selected?.routes" :key="maker" open>
+        <details v-for="r in selectedChannels" :key="r.channel" open>
           <summary>
-            {{ maker }} <span class="arrow">→ {{ channel(r.channel) }}</span>
+            {{ channel(r.channel) }}
+            <span class="arrow">{{ r.scope === "all" ? "整个渠道" : "限定型号" }}</span>
           </summary>
           <div class="evidence">
-            <span v-for="id in r.models" :key="id"
-              >{{ title(id)
-              }}{{
-                live
-                  ? describe(id)
-                  : !active || active[r.channel]?.models[id]
-                    ? ""
-                    : " · 暂不可用"
-              }}</span
-            >
+            <span v-for="id in r.models" :key="id">{{ title(id) }}</span>
           </div>
         </details>
         <p v-if="dirty">
-          已有 {{ keyCount(user.id) }} 把 Key，确认后新请求立即使用新范围。
+          已有 {{ keyCount(user.id) }} 把 Key，失效渠道需本人重新选择。
         </p>
       </section>
     </div>
@@ -301,7 +274,7 @@ async function save() {
         (dirty
           ? (original?.name ?? "未分配") + " → " + (selected?.name ?? "未分配")
           : live
-            ? "以目录授权及当前渠道支持为准"
+            ? "按用户组授权的渠道和型号计算"
             : "仅在当前预览中生效")
       }}</span>
       <button
@@ -329,7 +302,7 @@ async function save() {
           {{ selected?.name ?? "未分配" }}</strong
         >
         <p>
-          {{ keyCount(user.id) }} 把个人 Key 跟随当前分组。{{
+          {{ keyCount(user.id) }} 把个人 Key 将保留仍获授权的渠道，失效后需重新选择。{{
             !(reviewed?.available ?? count)
               ? "保存后没有可调用的模型。"
               : "已经开始的请求保留原去向。"
@@ -341,7 +314,7 @@ async function save() {
             v-for="c in changes.filter(
               (c) => !live || !self || effective.has(c.model) || !c.to
             )"
-            :key="c.model"
+            :key="c.model + c.from + c.to"
           >
             {{ title(c.model) }} · {{ channel(c.from) }} →
             {{ c.to ? channel(c.to) : "移除" }}
@@ -351,9 +324,9 @@ async function save() {
           </p>
           <details v-if="changes.length">
             <summary>查看全部配置变化及技术 ID</summary>
-            <p v-for="c in changes" :key="c.model">
+            <p v-for="c in changes" :key="c.model + c.from + c.to">
               {{ title(c.model) }} · {{ c.model }} · {{ c.from || "—" }} →
-              {{ c.to || "—" }}{{ describe(c.model) }}
+              {{ c.to || "—" }}
             </p>
           </details>
           <small v-if="start?.returnKey && self && reviewed?.available"

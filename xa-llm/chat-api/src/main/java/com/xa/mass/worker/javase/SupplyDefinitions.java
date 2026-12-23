@@ -8,13 +8,38 @@ import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.stream.Collectors;
+import java.util.function.Consumer;
+import com.xa.mass.kernel.assignment.WorkerQuery;
 
 /** Deployment definitions. No Worker, installed route or secret belongs to this directory. */
 public final class SupplyDefinitions implements AutoCloseable {
     public enum Kind { MAKER, MODEL, CHANNEL }
     public record Maker(String displayName) {}
-    public record ActualModel(String displayName, String modelProvider) {}
+    public record ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases) {
+        public ActualModel { aliases = List.copyOf(aliases); }
+    }
+
+    /** Published with the directory in one volatile write. Never serialized. */
+    public record Catalog(Directory directory, Map<String, ChatResources.Model> names, List<ChatResources.Model> models) {
+        static Catalog build(Directory d, Consumer<WorkerQuery> validateQuery) {
+            validate(d);
+            var names = new HashMap<String, ChatResources.Model>();
+            var models = new ArrayList<ChatResources.Model>();
+            new TreeMap<>(d.actualModels()).forEach((id, m) -> {
+                var model = new ChatResources.Model(id, "worker.chat.model", Map.of("model", List.of(id)),
+                        m.codingOnly(), m.aliases(), m.modelProvider());
+                if (names.putIfAbsent(id, model) != null) throw new Failure(409, "alias_conflict");
+                for (var alias : m.aliases()) {
+                    if (!MessagesModelToken.validName(alias)) throw invalid("alias");
+                    if (names.putIfAbsent(alias, model) != null) throw new Failure(409, "alias_conflict");
+                }
+                model.validateQuery(validateQuery);
+                models.add(model);
+            });
+            if (!d.defaultModel().isEmpty() && !d.actualModels().containsKey(d.defaultModel())) throw invalid("defaultModel");
+            return new Catalog(d, Map.copyOf(names), List.copyOf(models));
+        }
+    }
     public record ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
                               Map<String, String> modelMapping, long definitionRevision) {
         public ApiProvider { modelMapping = Map.copyOf(modelMapping); }
@@ -29,12 +54,12 @@ public final class SupplyDefinitions implements AutoCloseable {
 
     public record Directory(int schemaVersion, long revision, Map<String, Maker> modelProviders,
                             Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders, boolean makersLocked,
-                            Map<String, DesktopMapping> desktopMappings) {
+                            Map<String, DesktopMapping> desktopMappings, String defaultModel) {
         public Directory {
             modelProviders = Map.copyOf(modelProviders);
             actualModels = Map.copyOf(actualModels);
             apiProviders = Map.copyOf(apiProviders);
-            desktopMappings = schemaVersion == 1 && desktopMappings == null ? Map.of() : Map.copyOf(desktopMappings);
+            desktopMappings = Map.copyOf(desktopMappings);
         }
         public String provider(ChatResources.Model model) {
             var registered = actualModels.get(model.modelId());
@@ -44,26 +69,24 @@ public final class SupplyDefinitions implements AutoCloseable {
     }
 
     private static final Gson JSON = new Gson();
-    private final Set<String> aliases;
     private final ManagedSupplyStore store;
-    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of(), false, Map.of());
+    private Consumer<WorkerQuery> queryValidator = ignored -> {};
+    private volatile Catalog saved = Catalog.build(new Directory(3, 0, Map.of(), Map.of(), Map.of(), false, Map.of(), ""), queryValidator);
     private volatile boolean healthy;
 
     private final boolean strict;
 
-    public SupplyDefinitions(ChatResources resources, Path directory) {
-        this(resources, directory, false);
+    public SupplyDefinitions(Path directory) {
+        this(directory, false);
     }
 
-    public SupplyDefinitions(ChatResources resources, Path directory, boolean strict) {
+    public SupplyDefinitions(Path directory, boolean strict) {
         this.strict = strict;
-        aliases = resources.models().stream().flatMap(model -> model.aliases().stream()).collect(Collectors.toSet());
         ManagedSupplyStore opened = null;
         try {
-            opened = ManagedSupplyStore.definitions(directory, encode(saved));
+            opened = ManagedSupplyStore.definitions(directory, encode(saved.directory()));
             var loaded = JSON.fromJson(new String(opened.load(), StandardCharsets.UTF_8), Directory.class);
-            validate(loaded);
-            saved = loaded;
+            saved = Catalog.build(loaded, queryValidator);
             healthy = true;
         } catch (Exception failure) {
             if (opened != null) opened.close();
@@ -84,8 +107,7 @@ public final class SupplyDefinitions implements AutoCloseable {
     }
 
     private static void validate(Directory directory) {
-        if ((directory.schemaVersion != 1 && directory.schemaVersion != 2) || directory.revision < 0
-                || directory.schemaVersion == 1 && !directory.desktopMappings.isEmpty()) throw invalid("document");
+        if (directory.schemaVersion != 3 || directory.revision < 0) throw invalid("document");
         directory.desktopMappings.forEach((maker, mapping) -> {
             if (!directory.modelProviders.containsKey(maker) || mapping.models.isEmpty() || mapping.models.size() > 100)
                 throw invalid("desktopMappings");
@@ -101,7 +123,7 @@ public final class SupplyDefinitions implements AutoCloseable {
         });
         directory.actualModels.forEach((id, model) -> {
             if (!MessagesModelToken.validName(id) ||
-                    model.modelProvider != null && !directory.modelProviders.containsKey(model.modelProvider))
+                    model.modelProvider == null || !directory.modelProviders.containsKey(model.modelProvider))
                 throw invalid("actualModel");
             if (model.displayName != null) label(model.displayName);
         });
@@ -129,25 +151,35 @@ public final class SupplyDefinitions implements AutoCloseable {
     }
 
     /** Catalog presentation only. Never consult storage on the inference path. */
-    public Directory presentation() { return saved; }
+    public Directory presentation() { return saved.directory(); }
 
     public synchronized Directory read() {
         if (healthy) try {
             store.verify();
-            return saved;
+            return saved.directory();
         } catch (Exception failure) { unavailable(); }
         throw new Failure(503, "definitions_unavailable");
     }
 
     public Directory routing() {
         if (!healthy) throw new Failure(503, "definitions_unavailable");
+        return saved.directory();
+    }
+
+    public Catalog catalog() {
+        if (!healthy) throw new Failure(503, "definitions_unavailable");
         return saved;
+    }
+
+    synchronized void validateQueries(Consumer<WorkerQuery> validator) {
+        queryValidator = validator;
+        if (healthy) saved = Catalog.build(saved.directory(), validator);
     }
 
     synchronized void lockMakers() {
         var d = read();
         if (!d.makersLocked) save(new Directory(d.schemaVersion, d.revision + 1, d.modelProviders,
-                d.actualModels, d.apiProviders, true, d.desktopMappings));
+                d.actualModels, d.apiProviders, true, d.desktopMappings, d.defaultModel));
     }
 
     ApiProviderConfig reference(String localId, Map<String, Object> input, ApiProviderConfig previous) {
@@ -184,19 +216,28 @@ public final class SupplyDefinitions implements AutoCloseable {
         var makers = new HashMap<>(current.modelProviders);
         var models = new HashMap<>(current.actualModels);
         var channels = new HashMap<>(current.apiProviders);
+        var preferred = current.defaultModel;
         switch (kind) {
             case MAKER -> {
                 fields(input, "revision", "operation", "id", "displayName");
                 makers.put(id, new Maker(label(input.get("displayName"))));
             }
             case MODEL -> {
-                fields(input, "revision", "operation", "id", "displayName", "modelProvider");
-                if (!exists && aliases.contains(id)) throw new Failure(409, "alias_conflict");
+                fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel");
                 if (current.makersLocked && exists && models.get(id).modelProvider != null
                         && !models.get(id).modelProvider.equals(input.get("modelProvider")))
                     throw new Failure(409, "model_provider_locked");
+                var prior = models.get(id);
+                if (!(input.getOrDefault("codingOnly", exists && prior.codingOnly()) instanceof Boolean coding)
+                        || !(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
+                        || aliases.size() > 100) throw invalid("model");
                 models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
-                        input.containsKey("modelProvider") ? text(input.get("modelProvider")) : null));
+                        text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList()));
+                if (input.containsKey("defaultModel")) {
+                    if (!(input.get("defaultModel") instanceof Boolean selected)) throw invalid("defaultModel");
+                    if (selected) preferred = id;
+                    else if (preferred.equals(id)) preferred = "";
+                }
             }
             case CHANNEL -> {
                 fields(input, "revision", "operation", "id", "displayName", "addressMode",
@@ -216,7 +257,7 @@ public final class SupplyDefinitions implements AutoCloseable {
             }
         }
         return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,
-                current.makersLocked, current.desktopMappings));
+                current.makersLocked, current.desktopMappings, preferred));
     }
 
     public synchronized Directory desktop(String maker, Map<String, Object> input) {
@@ -237,18 +278,18 @@ public final class SupplyDefinitions implements AutoCloseable {
         var all = new HashMap<>(current.desktopMappings);
         if (models.isEmpty()) all.remove(maker);
         else all.put(maker, new DesktopMapping(enabled, models));
-        return save(new Directory(2, current.revision + 1, current.modelProviders, current.actualModels,
-                current.apiProviders, current.makersLocked, all));
+        return save(new Directory(3, current.revision + 1, current.modelProviders, current.actualModels,
+                current.apiProviders, current.makersLocked, all, current.defaultModel));
     }
 
     private Directory save(Directory next) {
-        validate(next);
+        var catalog = Catalog.build(next, queryValidator);
         try { store.write(encode(next)); }
         catch (Exception error) {
             read();
             throw new Failure(503, "save_failed");
         }
-        saved = next;
+        saved = catalog;
         return next;
     }
 

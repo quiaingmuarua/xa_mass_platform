@@ -41,11 +41,15 @@ The [earlier observations](observations/2026-12-17-members/summary.md) describe 
 
 ## Operator Journey
 
+The [user group walkthrough](user-groups-walkthrough.md) records the isolated
+operator and member experience, including key-specific channels, dynamic
+model registration, enrollment, withdrawal and restart.
+
 [XA LLM Operator Journey](../../.github/workflows/xa-llm-operator-nightly.yml)
 runs on main at 05:30 Asia/Shanghai and by manual dispatch. Its single
 Linux job builds the standard Runtime ZIP from the checked-out SHA.
 It installs the packaged Console and XA LLM UI with one private bootstrap
-administrator and explicit published model IDs. No model definitions,
+administrator and an empty dynamic model library. No model definitions,
 business users, accounts, groups or personal keys are seeded.
 Use [the walkthrough](../deployment/README.md#first-day-and-continuing-operations)
 to repeat the operating steps.
@@ -122,11 +126,11 @@ the matching Host JAR and controlled Messages origins. Enable the
 Keep actual model A on both channels, B on the first and C on the second.
 Use different origin keys and spellings with identical Host-local channel
 and instance IDs across a managed built-in Host and a Provider-authenticated
-remote Host. Use one group with A/B on the first definition and C on the second.
-Create another group with only A on the second channel. Assign the first group,
-issue two keys and switch the user to the second group. Both keys must now see
-A only, with no B or C even though C shares the channel. Verify stale revisions
-are rejected and member creation alone cannot change groups.
+remote Host. Use one user group granting both channels. Issue two keys with distinct
+channel choices for the same maker. Exercise a group restricted to A on the
+second channel. The displaced key must lose its old route and cannot regain
+it on reassignment until explicitly configured by its owner. Verify stale
+revisions are rejected and delegated creation cannot assign another group.
 
 Check that the platform login alone cannot call or discover models. Personal
 tokens cannot list keys. Exercise both discovery and the SDK with Bearer only.
@@ -135,8 +139,7 @@ denied before submission. Check zero origin requests. Approve and connect the
 remote Host. Verify the exact origin credential and body model for each route.
 Hold the only slot on one channel, leave the other idle and require a binding
 timeout with no extra origin request. Withdraw remote approval on a live route
-and check no additional delivery. Clear and restore the membership, then
-restart and verify the retained token. Use Playground SSE and its Message ID
+and check no additional delivery. Clear and restore membership, explicitly reselect the channel, then restart and verify the retained token. Use Playground SSE and its Message ID
 to compare the selected definition, applied revision, receipt and terminal
 delivery. Keep credentials, headers and raw bodies out of proof records.
 

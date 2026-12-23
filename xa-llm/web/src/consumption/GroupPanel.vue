@@ -6,7 +6,7 @@ import { useJourney } from "../shared/journey";
 import { demoKey } from "../preview/key";
 import {
   makerRoutes,
-  serviceRoutes,
+  grants,
   type GroupDraft,
   type GroupStart,
   type ModelGroup
@@ -23,15 +23,6 @@ const props = defineProps<{
   catalog: ChatCatalog;
 }>();
 const groups = computed(() => props.live?.groups ?? demo.keyGroups);
-const catalog = computed(() =>
-  props.live
-    ? props.catalog.models.map((id) => ({
-        id,
-        listed: true,
-        coding: !props.catalog.playgroundModels.includes(id)
-      }))
-    : demo.data.value.models
-);
 const emit = defineEmits<{ consumed: []; saved: [] }>();
 const start = props.start;
 const query = ref("");
@@ -42,9 +33,6 @@ const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
 const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
 const routes = computed(() => makerRoutes(directory.value));
-const listed = computed(
-  () => new Set(catalog.value.filter((m) => m.listed).map((m) => m.id))
-);
 const recommended = computed(
   () => props.live?.recommended ?? demo.groups.recommended.value
 );
@@ -53,40 +41,49 @@ const cards = computed(() => {
   return groups.value
     .flatMap((g) => {
       if (status.value && (status.value === "enabled") !== g.enabled) return [];
-      const pairs = Object.entries(g.routes).map(
-        ([maker, { channel: id, models }]) => ({
-          maker,
+      const pairs = grants(g, directory.value).map(
+        ({ channel: id, models, scope }) => ({
           id,
-          title: directory.value.modelProviders[maker]?.displayName || maker,
-          channel: directory.value.apiProviders[id]?.displayName || id,
           models,
-          stale: models.some((m) => !routes.value.get(maker)?.get(id)?.includes(m))
+          channel: directory.value.apiProviders[id]?.displayName || id,
+          scope,
+          stale: models.some(
+            (m) =>
+              !Object.hasOwn(directory.value.apiProviders[id]?.modelMapping ?? {}, m)
+          )
         })
       );
+      const makers = [
+        ...new Set(
+          pairs.flatMap((p) =>
+            p.models
+              .map((m) => directory.value.actualModels[m]?.modelProvider)
+              .filter((m): m is string => !!m)
+          )
+        )
+      ];
       if (
         term &&
         ![
           g.name,
           g.description,
           g.id,
-          ...pairs.flatMap((p) => [p.title, p.maker, p.id, p.channel, ...p.models])
+          ...makers,
+          ...pairs.flatMap((p) => [p.id, p.channel, ...p.models])
         ].some((t) => t.toLowerCase().includes(term))
       )
         return [];
-      const count = new Set(
-        pairs.flatMap((p) =>
-          p.models.filter(
-            (m) =>
-              listed.value.has(m) && routes.value.get(p.maker)?.get(p.id)?.includes(m)
-          )
-        )
-      ).size;
+      const count = new Set(pairs.flatMap((p) => p.models)).size;
       return [
         {
           g,
           pairs,
           count,
-          channels: new Set(Object.values(g.routes).map((r) => r.channel)).size
+          makers: makers.length,
+          members:
+            props.live?.members.filter((m) => m.groupId === g.id).length ??
+            demo.groupUsers.filter((m) => demo.groups.groupFor(m.id)?.id === g.id)
+              .length
         }
       ];
     })
@@ -104,9 +101,6 @@ function open(
 ) {
   const service = seed?.service;
   const create = !g || action === "copy";
-  const selection = service
-    ? serviceRoutes(directory.value, service)
-    : (g?.routes ?? {});
   confirmOnly.value = action === "toggle";
   draft.value = {
     id: create ? "group-" + crypto.randomUUID() : g!.id,
@@ -119,7 +113,12 @@ function open(
     description: g?.description ?? "",
     enabled: action === "toggle" ? !g!.enabled : create || !!g?.enabled,
     recommended: !create && g?.id === recommended.value && action !== "toggle",
-    routes: selection
+    channels: service
+      ? {
+          [service.channel]: { scope: "selected", models: [...new Set(service.models)] }
+        }
+      : (g?.channels ?? {}),
+    defaults: g?.defaults ?? {}
   };
 }
 function applied(next: ModelGroup, joinSelf: boolean) {
@@ -144,10 +143,7 @@ function grant(g: ModelGroup) {
     returnKey: start?.returnKey,
     goal: start?.goal,
     group: g.id,
-    service:
-      service && Object.values(g.routes).some((r) => r.channel === service.channel)
-        ? service
-        : undefined
+    service: service && Object.hasOwn(g.channels, service.channel) ? service : undefined
   });
 }
 onMounted(() => {
@@ -159,8 +155,11 @@ onMounted(() => {
   <section class="group-panel">
     <header>
       <div>
-        <h2>模型分组</h2>
-        <p>按型号设置范围，同一厂商共用一个渠道。每位成员只属于一个分组。</p>
+        <h2>用户组</h2>
+        <p>
+          每位成员最多加入一个用户组。组内可以授权多个渠道，成员在每把 Key
+          中为各厂商选择一个渠道。
+        </p>
       </div>
       <button
         type="button"
@@ -194,7 +193,7 @@ onMounted(() => {
     </p>
     <div class="cards">
       <article
-        v-for="{ g, pairs, count, channels } in cards"
+        v-for="{ g, pairs, count, makers, members } in cards"
         :key="g.id"
         class="llm-panel"
         :class="{ disabled: !g.enabled, latest: g.id === saved }"
@@ -207,8 +206,9 @@ onMounted(() => {
         </div>
         <p v-if="g.description">{{ g.description }}</p>
         <div class="makers">
-          <span v-for="p in pairs.slice(0, 6)" :key="p.maker"
-            >{{ p.title }} · {{ p.models.length }}</span
+          <span v-for="p in pairs.slice(0, 6)" :key="p.id"
+            >{{ p.channel }} · {{ p.scope === "all" ? "全部" : "限定" }}
+            {{ p.models.length }}</span
           ><span v-if="pairs.length > 6">+ {{ pairs.length - 6 }}</span>
         </div>
         <button
@@ -217,19 +217,19 @@ onMounted(() => {
           :aria-label="g.name + ' 的模型与渠道'"
           @click="expanded = expanded === g.id ? '' : g.id"
         >
-          {{ pairs.length }} 个厂商 · {{ channels }} 个渠道 · {{ count }} 个已上架模型
-          <ArrowDown v-if="expanded === g.id" /><ArrowRight v-else />
+          {{ members }} 名成员 · {{ makers }} 个厂商 · {{ pairs.length }} 个渠道 ·
+          {{ count }} 个型号 <ArrowDown v-if="expanded === g.id" /><ArrowRight v-else />
         </button>
         <small v-if="pairs.some((p) => p.stale)" class="issue"
           >存在失效映射，请编辑核对。</small
         >
         <div v-if="expanded === g.id" class="info">
-          <div v-for="p in pairs" :key="p.maker">
-            <strong>{{ p.title }} → {{ p.channel }}</strong>
-            <small>{{ p.maker }} → {{ p.id }}</small>
+          <div v-for="p in pairs" :key="p.id">
+            <strong>{{ p.channel }}</strong>
+            <small>{{ p.id }}</small>
             <small>{{
               p.models
-                .map((m) => m + (listed.has(m) ? "" : "（当前目录未见）"))
+                .map((m) => m + (directory.actualModels[m] ? "" : "（当前目录未见）"))
                 .join(" · ") || "没有对应型号"
             }}</small>
           </div>
@@ -250,7 +250,6 @@ onMounted(() => {
     <GroupEditor
       v-if="draft"
       :initial="draft"
-      :catalog="catalog"
       :live="live"
       :confirm-only="confirmOnly"
       :routes="routes"

@@ -79,7 +79,6 @@ describe("document-local resource declarations", () => {
       id: "studio",
       maker: "Example",
       aliases: ["public-studio"],
-      listed: true,
       coding: false
     };
     const created = changeChannel(data, route, { type: "channels" });
@@ -134,12 +133,12 @@ describe("document-local resource declarations", () => {
       expect(demo.records.value[0].upstreamRequestModel).toBe("vendor/new");
       const old = changeListing(
         demo.data.value,
-        { ...listingData, listed: false },
+        { ...listingData, coding: true },
         { ...listing, id: "studio" },
         false
       );
       expect(old.instances).toBe(supplied.instances);
-      expect(catalogOf(old, false).models).not.toContain("studio");
+      expect(catalogOf(old, false).playgroundModels).not.toContain("studio");
       const restored = changeListing(
         old,
         listingData,
@@ -180,11 +179,11 @@ describe("document-local resource declarations", () => {
     expect(() =>
       changeListing(
         d,
-        { ...d.models[0], listed: false },
+        { ...d.models[0], id: "replacement" },
         { ...listing, id: d.defaultModel },
         false
       )
-    ).toThrow(/默认/);
+    ).toThrow(/不可修改/);
     expect(() =>
       changeListing(
         d,
@@ -212,7 +211,10 @@ describe("document-local resource declarations", () => {
   });
   it("preserves Host-scoped identities and counts bounded unique Worker evidence", async () => {
     const demo = createDemo();
-    demo.setEnabled("future-model", false);
+    demo.data.value = {
+      ...demo.data.value,
+      models: demo.data.value.models.filter((m) => m.id !== "future-model")
+    };
     const d = demo.data.value;
     const source = createObservations(previewObservations(d));
     await source.refresh("providers");
@@ -304,7 +306,7 @@ it("applies only a current unauthorized configuration read to the captured login
     fetcher.mockRestore();
   }
 });
-it("lists every prepared model once and preserves explicit deactivation across edits", async () => {
+it("lists every prepared model once and preserves coding restrictions across label edits", async () => {
   const demo = createDemo();
   for (const scenario of [true, "fleet", false] as const) {
     demo.reset(scenario);
@@ -319,29 +321,27 @@ it("lists every prepared model once and preserves explicit deactivation across e
       expect(catalog.playgroundModels).not.toContain(id);
   }
   const before = demo.data.value;
-  expect(() => demo.setEnabled(before.defaultModel, false)).toThrow(/默认/);
-  expect(demo.data.value).toBe(before);
   const id = "claude-haiku-5-5";
   const available = () =>
-    (demo.consumer("alice", "/consumption") as Choices).aggregator.models;
+    (demo.consumer("first", "/consumption") as Choices).aggregator.models;
   expect(available()[id]).toBe("Anthropic");
-  demo.setEnabled(id, false);
-  expect(available()[id]).toBeUndefined();
   demo.define(
     "actualModels",
     id,
     { modelProvider: "Anthropic", displayName: "Updated" },
     before.directory.revision
   );
-  expect(catalogOf(demo.data.value, false).models).not.toContain(id);
-  demo.setEnabled(id, true);
+  expect(catalogOf(demo.data.value, false).playgroundModels).not.toContain(id);
   expect(available()[id]).toBe("Anthropic");
   expect(demo.data.value.models).toEqual(before.models);
 });
-it("keeps disabled and coding-only models out of preview calls", async () => {
+it("keeps unknown and coding-only models out of preview calls", async () => {
   const demo = createDemo(),
     source = demo.source("alice", false, false);
-  demo.setEnabled("future-model", false);
+  demo.data.value = {
+    ...demo.data.value,
+    models: demo.data.value.models.filter((m) => m.id !== "future-model")
+  };
   for (const id of ["future-model", "qwen-coder", "claude-sonnet-5"]) {
     await expect(
       source.stream(id, [], new AbortController().signal, {}, vi.fn())
@@ -375,12 +375,12 @@ describe("personal consumption", () => {
   it("keeps provider spellings at the upstream boundary in preview", async () => {
     const demo = createDemo();
     const { key } = issued.parse(
-      demo.consumer("alice", "/keys", {
+      demo.consumer("first", "/keys", {
         name: "One service",
         assignments: { Anthropic: "aggregator", Google: "aggregator" }
       })
     );
-    const source = demo.source("alice", false, false);
+    const source = demo.source("first", false, false);
     for (const [model, upstream] of [
       ["claude-haiku-4.5", "copilot/claude-haiku-4.5"],
       ["gemini-3.1-flash-lite", "google/models/gemini-3.1-flash-lite"]
@@ -421,14 +421,14 @@ describe("personal consumption", () => {
   it("isolates preview accounts and records the chosen global channel", async () => {
     const demo = createDemo(),
       fresh = issued.parse(
-        demo.consumer("alice", "/keys", {
+        demo.consumer("first", "/keys", {
           name: "One",
           assignments: { DeepSeek: "direct" }
         })
       );
     expect(demo.consumer("other", "/keys")).toEqual([]);
-    expect(JSON.stringify(demo.consumer("alice", "/keys"))).not.toContain(fresh.token);
-    const source = demo.source("alice", false, false);
+    expect(JSON.stringify(demo.consumer("first", "/keys"))).not.toContain(fresh.token);
+    const source = demo.source("first", false, false);
     await source.stream(
       "deepseek-flash",
       [{ role: "user", content: "hello" }],
@@ -442,7 +442,7 @@ describe("personal consumption", () => {
       demo.records.value.find((c) => c.consumptionKeyId === fresh.key.keyId)
     ).toMatchObject({ requestedApiProvider: "direct", actualApiProvider: "direct" });
     demo.reset();
-    expect(demo.consumer("alice", "/keys")).toEqual([]);
+    expect(demo.consumer("first", "/keys")).toEqual([]);
   });
 });
 
@@ -511,17 +511,17 @@ describe("Desktop gateway and personal key lifecycle", () => {
   it("checks owner and revision on permanent removal and leaves the other key active", () => {
     const demo = createDemo(),
       form = { name: "First", assignments: { DeepSeek: "direct" } };
-    const first = issued.parse(demo.consumer("alice", "/keys", form)).key;
+    const first = issued.parse(demo.consumer("first", "/keys", form)).key;
     const other = issued.parse(
-      demo.consumer("alice", "/keys", { ...form, name: "Second" })
+      demo.consumer("first", "/keys", { ...form, name: "Second" })
     ).key;
     const revoke = "/keys/" + first.keyId + "/revoke";
     expect(() => demo.consumer("bobby", revoke, { revision: 1 })).toThrow();
-    expect(() => demo.consumer("alice", revoke, { revision: 2 })).toThrow();
-    demo.consumer("alice", revoke, { revision: 1 });
-    expect(demo.consumer("alice", "/keys")).toEqual([other]);
+    expect(() => demo.consumer("first", revoke, { revision: 2 })).toThrow();
+    demo.consumer("first", revoke, { revision: 1 });
+    expect(demo.consumer("first", "/keys")).toEqual([other]);
     expect(() =>
-      demo.consumer("alice", revoke.replace("revoke", "configure"), {
+      demo.consumer("first", revoke.replace("revoke", "configure"), {
         ...form,
         revision: 1
       })

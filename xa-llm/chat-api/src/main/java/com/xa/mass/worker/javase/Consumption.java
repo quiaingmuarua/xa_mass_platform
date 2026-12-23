@@ -7,7 +7,6 @@ import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey;
 import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey.Identity;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
-import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -21,18 +20,26 @@ import java.util.function.Supplier;
 public final class Consumption implements ApplicationKey, TaskRpcStreamService.RoutePolicy, AutoCloseable {
     private static final String KEY_PREFIX = "xllm_";
     public static final String PROPERTY = "llm.qualifiedApiProvider";
-    public record PersonalKey(String keyId, String name, long revision, String createdAt) {}
+    public record PersonalKey(String keyId, String name, long revision, String createdAt,
+                              Map<String,String> assignments, Set<String> unavailable) {
+        public PersonalKey {
+            assignments = Map.copyOf(ModelGroups.selections(assignments));
+            unavailable = Set.copyOf(unavailable);
+            if (!Collections.disjoint(assignments.keySet(), unavailable) || revision < 1) throw invalid("key");
+        }
+    }
     public record Issued(PersonalKey key, String token) {
         @Override public String toString() { return "Issued[redacted]"; }
     }
     public record Channel(String displayName, Map<String, String> models) {}
-    public record Access(String groupName, boolean enabled, Map<String, Channel> channels) {}
+    public record Access(String groupName, boolean enabled, Map<String, Channel> channels,
+                         Map<String,String> defaults, String authorization) {}
     public record Member(String id, String name, String groupId, int keys) {}
     public record Policy(long revision, long definitionRevision, List<ModelGroups.Group> groups,
                          String recommended, List<Member> members) {}
     public record Change(String model, String from, String to) {}
     public record Review(String confirmation, List<Change> changes, int bound, List<String> users,
-                         int keys, String recommended, int available) {}
+                         int keys, String recommended, int available, int boundKeys) {}
     public record Approval(String providerUserId, String hostKey, String apiProvider, String definitionId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             ChannelReview review) {}
@@ -46,7 +53,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                          Approvals remote) {
         State {
             keys = Map.copyOf(keys);
-            if (schemaVersion != 2 && schemaVersion != 3 || revision < 0 || remote == null || policy == null) throw invalid("consumption");
+            if (schemaVersion != 4 || revision < 0 || remote == null || policy == null) throw invalid("consumption");
         }
         State withKeys(Map<String, Credential> next) {
             return new State(schemaVersion, revision + 1, policy, next, remote);
@@ -71,7 +78,6 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     private static final Gson JSON = new Gson();
     private static final SecureRandom RANDOM = new SecureRandom();
     private final SupplyDefinitions definitions;
-    private final ChatResources resources;
     private final Supplier<UserDirectory> users;
     private volatile UserDirectory accounts;
 
@@ -83,50 +89,30 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     private final ManagedSupplyStore store;
     private volatile Snapshot current;
 
-    public Consumption(Path path, SupplyDefinitions definitions, ChatResources resources, Supplier<UserDirectory> users) {
-        this(path, definitions, resources, users, false);
-    }
-
-    public Consumption(Path path, SupplyDefinitions definitions, ChatResources resources, Supplier<UserDirectory> users,
-                       boolean retireLegacyAccess) {
+    public Consumption(Path path, SupplyDefinitions definitions, Supplier<UserDirectory> users) {
         this.definitions = definitions;
-        this.resources = resources;
         this.users = users;
         ManagedSupplyStore opened = null;
         try {
             definitions.lockMakers();
             opened = ManagedSupplyStore.consumption(path, encode(empty(new Approvals(0, List.of()))));
             String document = new String(opened.load(), StandardCharsets.UTF_8);
-            var json = com.google.gson.JsonParser.parseString(document).getAsJsonObject();
-            if ("1".equals(json.get("schemaVersion").toString())) {
-                boolean legacy = !json.getAsJsonObject("grants").isEmpty() || !json.getAsJsonObject("keys").isEmpty();
-                if (legacy && !retireLegacyAccess) {
-                    System.getLogger(Consumption.class.getName()).log(System.Logger.Level.WARNING,
-                            "Legacy consumption data requires explicit retirement. See the XA LLM deployment guide.");
-                    throw invalid("legacy access");
+            var state = JSON.fromJson(document, State.class);
+            var d = definitions.routing();
+            state.policy.groups().values().forEach(g -> g.validate(d));
+            for (var credential : state.keys.values()) {
+                var group = state.policy.forUser(credential.owner);
+                for (var selection : credential.key.assignments.entrySet()) {
+                    String id = selection.getValue();
+                    var provider = d.apiProviders().get(id);
+                    if (group == null || provider == null || provider.modelMapping().keySet().stream().noneMatch(model ->
+                            group.covers(id, model, d) && selection.getKey().equals(d.actualModels().get(model).modelProvider())))
+                        throw invalid("assignments");
                 }
-                var state = empty(JSON.fromJson(json.get("remote"), Approvals.class));
-                var next = Snapshot.of(state);
-                opened.backupLegacy();
-                opened.write(encode(state));
-                current = next;
-            } else {
-                var state = JSON.fromJson(json, State.class);
-                if (state.schemaVersion == 2 && !state.keys.isEmpty() && !retireLegacyAccess)
-                    throw invalid("retire legacy personal keys");
-                current = Snapshot.of(state);
-                if (state.schemaVersion == 2 && state.remote.approvals.stream().anyMatch(a -> a.review != null))
-                    throw invalid("legacy review");
-                if (state.schemaVersion == 2) {
-                    opened.backup("v2");
-                    // A legacy approval remains visible for removal but never grants access.
-                    var migrated = new State(3, state.revision + 1, state.policy, Map.of(), state.remote);
-                    opened.write(encode(migrated));
-                    current = Snapshot.of(migrated);
-                }
-                for (var a : state.remote.approvals)
-                    if (a.review != null) validateReview(a.definitionId, a.review);
             }
+            current = Snapshot.of(state);
+            for (var a : state.remote.approvals)
+                if (a.review != null) validateReview(a.definitionId, a.review);
         } catch (Exception failure) {
             if (opened != null) opened.close();
             opened = null;
@@ -136,7 +122,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     }
 
     private State empty(Approvals approvals) {
-        return new State(3, 0, ModelGroups.EMPTY, Map.of(), approvals);
+        return new State(4, 0, ModelGroups.EMPTY, Map.of(), approvals);
     }
 
     private static byte[] encode(State state) { return JSON.toJson(state).getBytes(StandardCharsets.UTF_8); }
@@ -201,41 +187,51 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         return index.tokens.get(hash(token));
     }
 
-    public List<PersonalKey> keys(String owner) {
+    List<PersonalKey> keys(String owner) {
         return read().keys.values().stream().filter(k -> owner.equals(k.owner)).map(Credential::key)
                 .sorted(Comparator.comparing(PersonalKey::createdAt)).toList();
     }
 
+    public record KeyAccess(@com.fasterxml.jackson.annotation.JsonUnwrapped PersonalKey key,
+                            Map<String,String> effectiveAssignments) {}
+
+    public synchronized List<KeyAccess> keyAccess(String owner) {
+        var state = read();
+        var group = state.policy.forUser(owner);
+        // Authorization writes prune revoked choices in the same snapshot as the grant change.
+        boolean active = group != null && group.enabled();
+        return state.keys.values().stream().filter(c -> owner.equals(c.owner)).map(Credential::key)
+                .sorted(Comparator.comparing(PersonalKey::createdAt))
+                .map(key -> new KeyAccess(key, active ? key.assignments : Map.of())).toList();
+    }
+
+    public void validateQueries(java.util.function.Consumer<com.xa.mass.kernel.assignment.WorkerQuery> validator) {
+        definitions.validateQueries(validator);
+    }
+
+    public SupplyDefinitions.Catalog catalog() { return definitions.catalog(); }
+
+    private static String authorization(ModelGroups.Group g, SupplyDefinitions.Directory d) {
+        return hash(g.id() + "|" + g.revision() + "|" + d.revision());
+    }
+
     public Access access(String owner) {
         var group = read().policy.forUser(owner);
-        return new Access(group == null ? "" : group.name(), group != null && group.enabled(),
-                choices(group, owner, definitions.routing()));
+        if (group == null || !group.enabled())
+            return new Access(group == null ? "" : group.name(), false, Map.of(), Map.of(), "");
+        var d = definitions.routing();
+        return new Access(group.name(), true, group.choices(d), group.defaults(), authorization(group, d));
     }
 
-    private Map<String, Channel> choices(ModelGroups.Group group, String owner, SupplyDefinitions.Directory directory) {
-        var result = new TreeMap<String, Channel>();
-        if (group == null || !group.enabled()) return result;
-        for (var model : resources.models()) {
-            if (!model.allows(owner)) continue;
-            String name = model.modelId();
-            String channel = group.channel(name, directory);
-            if (channel != null) result.computeIfAbsent(channel, id ->
-                    new Channel(directory.apiProviders().get(id).displayName(), new TreeMap<>()))
-                    .models.put(name, directory.actualModels().get(name).modelProvider());
-        }
-        return result;
-    }
-
-    /** Used only to narrow the workspace catalog. Discovery and submission use the request's Scope. */
-    public Set<String> allowedModels(String owner) {
+    public Set<String> allowedModels(String owner, SupplyDefinitions.Directory d) {
         var group = snapshot().state.policy.forUser(owner);
-        var directory = definitions.routing();
-        if (group == null) return Set.of();
-        var ids = new HashSet<String>();
-        for (var model : resources.models()) {
-            if (model.allows(owner) && group.channel(model.modelId(), directory) != null) ids.add(model.modelId());
-        }
-        return ids;
+        return group == null || !group.enabled() ? Set.of() : modelIds(group.choices(d));
+    }
+
+    private static Set<String> modelIds(Map<String,Channel> channels) {
+        var result = new HashSet<String>();
+        channels.values().forEach(c -> result.addAll(c.models.keySet()));
+        return result;
     }
 
     private static void version(Map<String, Object> input, long expected) {
@@ -243,16 +239,39 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     }
 
     public synchronized Issued issue(String owner, String id, Map<String, Object> input) {
-        var state = read();
+        synchronized (definitions) {
+            return issue(owner, id, input, read(), definitions.routing());
+        }
+    }
+
+    private Issued issue(String owner, String id, Map<String,Object> input, State state, SupplyDefinitions.Directory d) {
+        PersonalKey existing = null;
         if (id == null) {
-            fields(input, "name");
-            if (choices(state.policy.forUser(owner), owner, definitions.routing()).isEmpty())
-                throw new Failure(403, "channel_denied");
+            fields(input, "name", "assignments", "authorization");
             if (state.keys.values().stream().filter(k -> owner.equals(k.owner)).count() >= 32)
                 throw new Failure(409, "key_limit");
         } else {
-            fields(input, "revision", "name");
-            version(input, owned(state, owner, id).revision);
+            fields(input, "revision", "name", "assignments", "authorization");
+            existing = owned(state, owner, id);
+            version(input, existing.revision);
+        }
+        Map<String,String> assignments;
+        Set<String> unavailable;
+        if (existing != null && !input.containsKey("assignments")) {
+            assignments = existing.assignments;
+            unavailable = existing.unavailable;
+        } else {
+            var group = state.policy.forUser(owner);
+            if (group == null || !group.enabled()) throw new Failure(403, "channel_denied");
+            if (!authorization(group,d).equals(input.get("authorization"))) throw new Failure(409, "revision_conflict");
+            assignments = ModelGroups.selections(input.get("assignments"));
+            if (assignments.isEmpty()) throw invalid("assignments");
+            var choices = group.choices(d);
+            assignments.forEach((maker, channel) -> {
+                if (!choices.containsKey(channel) || !choices.get(channel).models.containsValue(maker))
+                    throw new Failure(403, "channel_denied");
+            });
+            unavailable = Set.of();
         }
         String name = text(input.get("name")).strip();
         if (name.isEmpty() || name.length() > 64 || name.chars().anyMatch(Character::isISOControl)) throw invalid("name");
@@ -266,7 +285,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             token = KEY_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         }
         var key = new PersonalKey(id, name, prior == null ? 1 : prior.key.revision + 1,
-                prior == null ? Instant.now().toString() : prior.key.createdAt);
+                prior == null ? Instant.now().toString() : prior.key.createdAt, assignments, unavailable);
         keys.put(id, new Credential(owner, prior == null ? hash(token) : prior.hash, key));
         save(state.withKeys(keys));
         return new Issued(key, token);
@@ -279,6 +298,45 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         var keys = new HashMap<>(state.keys);
         keys.remove(id);
         save(state.withKeys(keys));
+    }
+
+    public record EnrollmentGroup(String id, String name, int models, int channels, boolean recommended, String authorization) {}
+    public record Enrollment(String accessKey, String groupId, boolean pending) {
+        @Override public String toString() { return "Enrollment[redacted]"; }
+    }
+
+    public synchronized List<EnrollmentGroup> enrollmentGroups(com.xa.mass.server.task.access.TaskCaller caller) {
+        var policy = read().policy;
+        var d = definitions.routing();
+        boolean all = caller.role().equals("admin") && caller.hasPermission("users.manage") && caller.hasPermission("runtime.view");
+        var own = policy.forUser(caller.userId());
+        return policy.groups().values().stream().filter(g -> g.enabled() && (all || g == own))
+                .sorted(Comparator.comparing(ModelGroups.Group::name))
+                .map(g -> new EnrollmentGroup(g.id(), g.name(), modelIds(g.choices(d)).size(), g.channels().size(),
+                        g.id().equals(policy.recommended()), authorization(g, d))).toList();
+    }
+
+    public synchronized Enrollment enroll(com.xa.mass.server.task.access.TaskCaller caller, String id,
+                                          String name, String groupId, String version) {
+        synchronized (definitions) {
+            var state = read();
+            if (!groupId.isEmpty()) {
+                var option = enrollmentGroups(caller).stream().filter(g -> g.id.equals(groupId)).findFirst()
+                        .orElseThrow(() -> new Failure(403, "group_denied"));
+                if (!option.authorization.equals(version)) throw new Failure(409, "revision_conflict");
+            }
+            var next = state.policy.assign(id, groupId);
+            var issued = accounts().createMember(caller, id, name);
+            if (!groupId.isEmpty()) {
+                try {
+                    save(new State(4, state.revision + 1, next, state.keys, state.remote));
+                } catch (RuntimeException failure) {
+                    // Account creation already committed. Return its only plaintext, never reissue it.
+                    return new Enrollment(issued.accessKey(), "", true);
+                }
+            }
+            return new Enrollment(issued.accessKey(), groupId, false);
+        }
     }
 
     public Policy policy() {
@@ -294,6 +352,53 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     }
 
     /** A preview is stateless. Rebuild it from current facts before accepting its confirmation. */
+    public record Expansion(List<String> groups, Set<String> added, int members, int keys, String confirmation) {}
+
+    public synchronized Expansion expansion(Map<String,Object> input) {
+        var state = read();
+        var d = definitions.routing();
+        version(input, d.revision());
+        var id = text(input.get("id"));
+        var previous = d.apiProviders().get(id);
+        if (previous == null) throw new Failure(404, "unknown_definition");
+        var mapping = new TreeMap<>(ApiProviderConfig.mapping(input));
+        if (!mapping.entrySet().containsAll(previous.modelMapping().entrySet())) throw new Failure(409, "append_only");
+        var added = new TreeSet<>(mapping.keySet());
+        added.removeAll(previous.modelMapping().keySet());
+        var makers = new HashSet<String>();
+        for (String model : added) {
+            var actual = d.actualModels().get(model);
+            if (actual == null) throw invalid("model");
+            makers.add(actual.modelProvider());
+        }
+        var groups = new TreeMap<String,String>();
+        if (!added.isEmpty()) state.policy.groups().forEach((groupId, group) -> {
+            var grant = group.channels().get(id);
+            if (grant != null && grant.scope().equals("all")) groups.put(groupId, group.name());
+        });
+        var members = new HashSet<String>();
+        state.policy.members().forEach((owner, group) -> {
+            if (groups.containsKey(group)) members.add(owner);
+        });
+        int keys = 0;
+        for (var credential : state.keys.values())
+            if (members.contains(credential.owner) && makers.stream().anyMatch(maker ->
+                    id.equals(credential.key.assignments.get(maker)))) keys++;
+        var confirmation = hash(JSON.toJson(List.of(state.revision, d.revision(), id, mapping)));
+        return new Expansion(List.copyOf(groups.values()), added, members.size(), keys, confirmation);
+    }
+
+    public synchronized SupplyDefinitions.Directory extend(Map<String,Object> input) {
+        synchronized (definitions) {
+            var impact = expansion(input);
+            var data = new HashMap<>(input);
+            var confirmation = data.remove("confirmation");
+            if ((!impact.groups.isEmpty() || confirmation != null) && !impact.confirmation.equals(confirmation))
+                throw new Failure(409, "revision_conflict");
+            return definitions.change(SupplyDefinitions.Kind.CHANNEL, data);
+        }
+    }
+
     public synchronized Review change(Map<String, Object> input, boolean apply) {
         var state = read();
         synchronized (definitions) {
@@ -323,41 +428,68 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 after = next.forUser(member);
                 bound.add(member);
             }
-            var changes = changes(before, after);
+            var previous = before == null || !before.enabled() ? Map.<String,Channel>of() : before.choices(d);
+            var retained = after == null ? Map.<String,Channel>of() : after.choices(d);
+            var following = after == null || !after.enabled() ? Map.<String,Channel>of() : retained;
+            var changes = changes(previous, following);
             var affected = new TreeSet<String>();
-            if (!changes.isEmpty()) {
-                for (String user : bound)
-                    if (!choices(before, user, d).equals(choices(after, user, d))) affected.add(user);
+            if (!changes.isEmpty()) affected.addAll(bound);
+            var updated = new HashMap<>(state.keys);
+            int keys = 0, total = 0;
+            for (var entry : state.keys.entrySet()) {
+                var c = entry.getValue();
+                if (!bound.contains(c.owner)) continue;
+                total++;
+                var chosen = new TreeMap<>(c.key.assignments);
+                var lost = new TreeSet<>(c.key.unavailable);
+                boolean impact = false;
+                for (var route : c.key.assignments.entrySet()) {
+                    var channel = route.getValue();
+                    var maker = route.getKey();
+                    if (!covered(previous, maker, channel).equals(covered(following, maker, channel))) impact = true;
+                    if (covered(retained, maker, channel).isEmpty()) {
+                        chosen.remove(maker);
+                        lost.add(maker);
+                        impact = true;
+                    }
+                }
+                if (impact) { keys++; affected.add(c.owner); }
+                if (chosen.size() != c.key.assignments.size())
+                    updated.put(entry.getKey(), new Credential(c.owner, c.hash, new PersonalKey(c.key.keyId,
+                            c.key.name, c.key.revision + 1, c.key.createdAt, chosen, lost)));
             }
-            int keys = (int) state.keys.values().stream().filter(k -> affected.contains(k.owner)).count();
-            int available = member == null ? 0 : choices(after, member, d).values().stream()
-                    .mapToInt(c -> c.models.size()).sum();
+            int available = member == null ? 0 : modelIds(following).size();
             var confirmation = hash(JSON.toJson(Arrays.asList(state.revision, d.revision(), member, before, after,
                     next.recommended(), affected, keys, available)));
             var review = new Review(confirmation, changes, bound.size(), List.copyOf(affected), keys,
-                    next.recommended(), available);
+                    next.recommended(), available, total);
             if (apply) {
                 if (!confirmation.equals(input.get("confirmation"))) throw new Failure(409, "revision_conflict");
-                save(new State(state.schemaVersion, state.revision + 1, next, state.keys, state.remote));
+                save(new State(state.schemaVersion, state.revision + 1, next, updated, state.remote));
             }
             return review;
         }
     }
 
-    private static List<Change> changes(ModelGroups.Group before, ModelGroups.Group after) {
-        var previous = configured(before);
-        var following = configured(after);
-        var ids = new TreeSet<>(previous.keySet());
-        ids.addAll(following.keySet());
-        return ids.stream().filter(id -> !Objects.equals(previous.get(id), following.get(id)))
-                .map(id -> new Change(id, previous.getOrDefault(id, ""), following.getOrDefault(id, ""))).toList();
+    private static Set<String> covered(Map<String,Channel> options, String maker, String channel) {
+        var choice = options.get(channel);
+        if (choice == null) return Set.of();
+        var ids = new HashSet<String>();
+        choice.models.forEach((id, owner) -> { if (maker.equals(owner)) ids.add(id); });
+        return ids;
     }
 
-    private static Map<String, String> configured(ModelGroups.Group group) {
-        var models = new HashMap<String, String>();
-        if (group != null && group.enabled()) group.routes().values().forEach(route ->
-                route.models().forEach(id -> models.put(id, route.channel())));
-        return models;
+    private static List<Change> changes(Map<String,Channel> before, Map<String,Channel> after) {
+        var changes = new ArrayList<Change>();
+        var channels = new TreeSet<>(before.keySet());
+        channels.addAll(after.keySet());
+        for (String channel : channels) {
+            var a = before.containsKey(channel) ? before.get(channel).models.keySet() : Set.<String>of();
+            var b = after.containsKey(channel) ? after.get(channel).models.keySet() : Set.<String>of();
+            for (String id : new TreeSet<>(a)) if (!b.contains(id)) changes.add(new Change(id, channel, ""));
+            for (String id : new TreeSet<>(b)) if (!a.contains(id)) changes.add(new Change(id, "", channel));
+        }
+        return List.copyOf(changes);
     }
 
     private ChannelReview review(Map<String, Object> input) {
@@ -421,19 +553,23 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         return credential.key;
     }
 
-    public record Scope(PersonalKey key, ModelGroups.Group group, SupplyDefinitions.Directory directory) {
+    public record Scope(PersonalKey key, ModelGroups.Group group, SupplyDefinitions.Catalog catalog) {
+        public SupplyDefinitions.Directory directory() { return catalog.directory(); }
         public String maker(String model) {
-            var registered = directory.actualModels().get(model);
+            var registered = directory().actualModels().get(model);
             return registered == null ? null : registered.modelProvider();
         }
         public String channel(String model) {
-            return group == null ? null : group.channel(model, directory);
+            if (group == null || !group.enabled()) return null;
+            var maker = maker(model);
+            var channel = maker == null ? null : key.assignments.get(maker);
+            return channel != null && group.covers(channel, model, directory()) ? channel : null;
         }
     }
 
     public Scope scope(String owner, String id) {
         var state = snapshot().state;
-        return new Scope(owned(state, owner, id), state.policy.forUser(owner), definitions.routing());
+        return new Scope(owned(state, owner, id), state.policy.forUser(owner), definitions.catalog());
     }
 
     boolean trusted(MessagesProvider upstream) {
@@ -483,24 +619,26 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         public final PersonalKey key;
         public final String maker, channel, channelName;
         private volatile Route actual;
+        private final boolean codingOnly;
 
         public Selection(String owner, Scope scope, String model) {
             this.owner = owner;
             this.model = model;
             key = scope.key;
             maker = scope.maker(model);
+            codingOnly = scope.directory().actualModels().get(model).codingOnly();
             channel = scope.channel(model);
             if (channel == null) throw new Failure(403, "channel_denied");
             // Capture the already-authorized label alongside the ID. Later edits do not relabel past calls.
-            channelName = scope.directory.apiProviders().get(channel).displayName();
+            channelName = scope.directory().apiProviders().get(channel).displayName();
         }
 
         private boolean authorized(Snapshot index) {
             var credential = index.state.keys.get(key.keyId);
             if (credential == null || !owner.equals(credential.owner)) return false;
             var fresh = new Scope(credential.key,
-                    index.state.policy.forUser(owner), definitions.routing());
-            return channel.equals(fresh.channel(model));
+                    index.state.policy.forUser(owner), definitions.catalog());
+            return channel.equals(fresh.channel(model)) && codingOnly == fresh.directory().actualModels().get(model).codingOnly();
         }
 
         /** A slow client may still be uploading the body at revocation time. */

@@ -44,8 +44,8 @@ flowchart TB
         D1 -->|exact mapping within maker| C
         N --> C
         U --> K["Personal API key"]
-        U -->|at most one| F["Model group · explicit models, one channel per maker"]
-        K -->|authenticates owner| C
+        U -->|at most one| F["User group · whole channels or explicit subsets"]
+        K -->|one chosen channel per maker| C
     end
     subgraph B["Definitions · Shared business identities"]
         MP["Model Provider"] -->|makes| M["Actual Model"]
@@ -153,25 +153,24 @@ of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover)
 
 ### Personal API keys
 
-A member belongs to at most one model group. Each group selects **actual model IDs**
-and one global channel per maker. For example, selecting only Flash from a channel
-that supplies both Flash and Pro never admits Pro. Adding models to a channel
-does not add them to the group. Selecting Flash and Pro together requires a
-single channel supporting both. Catalog grants and workload restrictions still
-apply. Group membership alone cannot authorize an unlisted or restricted model.
+A member belongs to at most one user group. Under **管理 → 用户组** authorize
+API channels. A whole channel includes future models. A selected subset
+remains fixed. The same maker may have several channels. **成员分组** assigns,
+replaces or clears one membership. A recommendation only preselects a group.
 
 With [personal consumption enabled](deployment/README.md#personal-consumption),
-use **全局定义 → 模型分组** to create or edit groups, then **成员分组** to assign,
-replace or clear one membership. A recommendation can preselect an option.
-It never grants access. A disabled group retains its members. Unassigned members
-and members of disabled groups can log in but have no personal model access.
+each key selects at most one authorized channel per maker. A single choice
+is preselected. For conflicts, use the group's default, pick a channel or omit
+the maker. Changing a default leaves issued keys unchanged. A whole-channel
+grant includes newly mapped models for already selected makers. Adding a
+maker requires editing the key. Offline supply never shrinks the grant.
 
-Each key identifies its owner. New requests follow the current group immediately,
-including channel changes. Review affected users, key counts and old and new
-destinations before saving. External clients may resend conversation history to
-the new channel. Start a fresh conversation when changing destinations.
-Playground keeps the old conversation and draft separate and rejects a stale
-expected channel. Requests already assigned to a channel never switch or replay.
+Disabling a group suspends consumption. Removing a channel or moving a
+member permanently clears selections no longer covered. Regranting a channel
+requires the member to choose it again. Start a new conversation when changing
+destinations. Playground isolates the original draft and history. Submitted
+requests keep their original destination and are never replayed. The guard
+rechecks that choice and model use before private delivery.
 
 In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
@@ -184,8 +183,8 @@ unset. The gateway rejects mixed credentials.
 | Operation under `/api/v1/llm` with platform login | Effect |
 | --- | --- |
 | GET `/consumption` | Current group name, enabled state and accessible actual models by channel. No address, Host or upstream name. |
-| GET / POST `/keys` | List your key metadata or issue one with `name` only. Only issuance returns the secret. |
-| POST `/keys/{keyId}/configure` | Submit the current `revision`, and new name. A conflict requires an explicit reload. |
+| GET / POST `/keys` | List saved assignments and lost makers or issue with `name`, `assignments` (maker to channel) and the current `authorization` from `/consumption`. Only issuance returns a secret. |
+| POST `/keys/{keyId}/configure` | Send current revision and name. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
 | POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. Only ordinary models are available here. |
 | GET `/consumption/groups` | Platform administrators read groups, members, Key counts and policy and definition revisions. |
@@ -193,7 +192,7 @@ unset. The gateway rejects mixed credentials.
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
 | GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
 
-Each group selects 1–100 makers and at most 100 models per maker. An account can hold up to 32 active keys.
+The store supports 128 groups. Each grants up to 100 channels with up to 100 models per channel. Each member has up to 32 active keys and each key selects up to 100 makers.
 To retire a token, choose **永久撤销** and check the name, ID and affected
 channels. The saved snapshot removes that credential, frees one slot and leaves
 other keys and retained Usage intact. Automatic expiry and rotation are not
@@ -294,8 +293,8 @@ as a group. The URL segment is the global maker ID.
 Use the exact case shown and omit the trailing `/v1`. For example, at
 `https://runtime.example.com/api/v1/llm/desktop/deepseek` a profile can expose
 `claude-sonnet-5` as a client name for `deepseek-flash`. Another maker can
-reuse that client name. An administrator can change the serving channel for the
-whole group without changing the URL. Keys of one member share the same route. Only names explicitly listed within this profile resolve.
+reuse that client name. Each key selects its own channel within the granted scope.
+Only names explicitly listed within this profile resolve.
 The native provider response keeps its original model name.
 
 | Under `/api/v1/llm` | Contract |
@@ -330,20 +329,8 @@ entries require the same eligible client headers as inference. No Worker or Task
 is needed. Use `limit` (1–1000, default 20) and one of `before_id` or `after_id`.
 The epoch denotes an unknown release date.
 
-An explicit example for **an isolated deployment serving DeepSeek Flash only**:
-
-```yaml
-xa:
-  mass:
-    scenarios:
-      llm:
-        enabled: true
-        default-model: deepseek-flash
-        models:
-          - id: deepseek-flash
-            allowed-user-ids: ["1000"]
-            aliases: [claude-sonnet-5]
-```
+In an isolated deployment, register `deepseek-flash` in **模型库** and add
+`claude-sonnet-5` to its native aliases if the client needs that name.
 
 That route sends data to **DeepSeek Flash** and consumes its allowance even if
 Desktop labels the selection Sonnet. Do not enable it without explaining the
@@ -604,10 +591,10 @@ The wizard proposes one global API Provider and one disabled instance per
 selected provider. A maker describes the actual model. For example, a
 Google model may be mapped to both `copilot/<id>` and `gemini/<id>` on
 separate channels. Keep the full upstream names and review the actual
-ID and maker before saving. Only the model group's selected channel
-can serve that maker for a personal key. Platform credentials cannot submit inference.
+ID and maker before saving. Only the channel selected on the key
+can serve that maker. Platform credentials cannot submit inference.
 
-The wizard does not publish models, change groups, verify accounts or
+The wizard registers confirmed models. It does not change groups, verify accounts or
 enable Workers. Follow each saved instance to enable it separately.
 Use the existing playground and Message ID to compare the requested
 and applied channel and upstream model in Usage. Those fields cannot
@@ -644,8 +631,8 @@ In personal mode, choose a matching group or use the account subset to
 create one. Review the full scope before assigning membership. Open the guide
 with an eligible key or issue a new key. Save its one-time secret before leaving. In Playground, start an ordinary
 turn and use the Message ID in Usage to check the actual channel and model.
-For a coding-only model, use the Claude Code guide. For unlisted supply, a
-deployment operator must still publish the model in the Gateway configuration.
+For a coding-only model, use the Claude Code guide. Register any missing model
+in the library and check the installed channel mapping.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
 platform administrators can connect a new key from **内置供给**. The dedicated
@@ -778,13 +765,14 @@ account and rotate the key. Do not retry automatically.
 
 `POST /api/v1/llm/members` accepts only `userId` and `displayName`.
 In addition to chat access, it requires the effective `chat.members.create`
-permission. The authorized catalog includes `memberModels` and
-`memberCodingOnlyModels` for models open to a fresh, unreserved ID. When both
-are empty the form warns that the new account has no usable model. Creating
-an account leaves all model allowlists unchanged. A successful 201 response with
-`Cache-Control: no-store` returns both fields and `accessKey`. It only creates
-an ordinary `llm-member`. Existing IDs and IDs explicitly named in any model
-allowlist are unavailable. See [Server role rules](../server_jvm/README.md#llm-roles).
+permission. GET `/members/groups` lists enabled groups the caller can assign.
+An administrator can select any enabled group. A delegated creator can assign
+only their own enabled group. Both can leave a new member unassigned.
+Include the selected `groupId` and its `authorization` with the creation request.
+A 201 response delivers the initial login key once. If `pending` is true, save
+it and have an administrator complete membership separately. After a lost
+response check the account first. Never retry account or key creation blindly.
+See [Server role rules](../server_jvm/README.md#llm-roles).
 
 Members use their own key for login, [SDK calls](#standard-sdk-without-session-headers)
 and [personal usage](#usage). Membership cannot grant a restricted model.
@@ -889,14 +877,12 @@ from each instance's key, model subset and parallelism. The effective model make
 from actual model registration or the legacy catalog. All three can differ. The execution identity remains
 `(hostKey, providerId)`, even when two accounts use the same channel.
 
-The Gateway publishes and authorizes catalog entries independently of supply.
-Each entry currently uses the actual model ID as its primary name. A client
-alias resolves to that ID before scheduling. Neither Host follows aliases or
-consults the catalog to decide which capabilities to register. A Provider can
-advertise a model before publication and retain it after withdrawal. Its ID
-remains observable in Worker samples with `runtime.view`. Registration alone
-never makes it discoverable or callable through Messages. A listed model
-remains discoverable without Workers and a call can reach its binding deadline.
+The global model library owns actual IDs, locked makers, display names,
+coding-only use, native aliases and an optional default. Saving publishes a
+validated immutable catalog immediately, even without Workers. Host registration
+does not grant access. A key can discover an authorized model without supply,
+in which case a call can reach its binding deadline. Aliases resolve before
+scheduling. Supply capacity and adoption of new mappings remain independent.
 
 Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
 1–4,096). It limits reservations across all models and callers on one Runtime.

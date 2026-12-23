@@ -87,7 +87,10 @@ def hourly_credential(http, report):
     check(http.get("llm/configuration").status_code == 403, "Unexpected Runtime permission")
     access = http.get("llm/consumption").raise_for_status().json()
     channels = {cid: set(c["models"]) for cid, c in access["channels"].items()}
-    check(access["enabled"] is True and channels == {"qwen-host": set(QWEN), "deepseek-direct": {FLASH}},
+    check(access["enabled"] is True
+          and access["channels"].get("qwen-host", {}).get("models") == dict.fromkeys(QWEN, "Qwen")
+          and access["channels"].get("deepseek-direct", {}).get("models") == {FLASH: "DeepSeek"}
+          and channels == {"qwen-host": set(QWEN), "deepseek-direct": {FLASH}},
           "Unexpected Hourly group routes")
 
     name = f"hourly-{report['utcHour']}-{secrets.token_hex(8)}"
@@ -109,7 +112,10 @@ def hourly_credential(http, report):
     report["personalKey"] = "unconfirmed"
     try:
         # Never retry issuance. If the response is lost, reconcile only this run's unique name.
-        issued = http.post("llm/keys", json={"name": name}).raise_for_status().json()
+        issued = http.post("llm/keys", json={
+            "name": name, "authorization": access["authorization"],
+            "assignments": {"Qwen": "qwen-host", "DeepSeek": "deepseek-direct"},
+        }).raise_for_status().json()
         key = checked(issued["key"])
         check(re.fullmatch(r"xllm_[A-Za-z0-9_-]{43}", issued["token"]),
               "Invalid Hourly key")

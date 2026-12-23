@@ -124,7 +124,7 @@ public final class UsageController {
         String model = request.getParameter("model");
         if (model != null) {
             var descriptor = channel.model(model);
-            if (descriptor == null || !model.equals(descriptor.modelId()) || !global && !descriptor.allows(user)) throw invalid();
+            if (descriptor == null || !model.equals(descriptor.modelId())) throw invalid();
         }
         String outcome = request.getParameter("outcome");
         String message = request.getParameter("messageId");

@@ -304,7 +304,6 @@ export async function saveMagpie(
   for (const [id, displayName] of plan.makers)
     await record("model-providers", id, { displayName });
   for (const m of plan.registrations.values()) {
-    const staged = demo && !demo.data.value.models.some((item) => item.id === m.id);
     await record(
       "actual-models",
       m.id,
@@ -314,7 +313,6 @@ export async function saveMagpie(
       },
       !m.update
     );
-    if (staged) demo.setEnabled(m.id, false);
   }
   for (const entry of plan.entries) {
     signal.throwIfAborted();

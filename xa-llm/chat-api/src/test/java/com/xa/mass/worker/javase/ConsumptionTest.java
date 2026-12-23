@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.xa.mass.server.user.UserDirectory;
-import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,16 +14,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ConsumptionTest {
     @TempDir Path root;
-    private final ChatResources resources = ChatResources.declare("flash", List.of(
-            new ChatResources.Declaration("flash", null, false, List.of("alias")),
-            new ChatResources.Declaration("pro", null, false, null),
-            new ChatResources.Declaration("code", null, true, null),
-            new ChatResources.Declaration("hidden", List.of("bobby"), false, null)), 32, 64, 60000);
     private final UserDirectory users = mock(UserDirectory.class);
 
-    private SupplyDefinitions definitions() { return new SupplyDefinitions(resources, root.resolve("definitions")); }
+    private SupplyDefinitions definitions() { return new SupplyDefinitions(root.resolve("definitions")); }
     private Consumption open(SupplyDefinitions definitions) {
-        return new Consumption(root.resolve("keys"), definitions, resources, () -> users);
+        return new Consumption(root.resolve("keys"), definitions, () -> users);
     }
 
     private void configure(SupplyDefinitions defs) {
@@ -59,10 +53,18 @@ class ConsumptionTest {
     }
 
     private Map<String,Object> draft(String id, String channel, long revision, boolean enabled, List<String> models) {
+        var selected = new java.util.ArrayList<>(models);
+        if (channel.equals("gateway")) selected.add("code");
+        var channels = new java.util.HashMap<String,Object>();
+        channels.put(channel,Map.of("scope","selected","models",selected));
+        if (!channel.equals("gateway")) channels.put("gateway",Map.of("scope","selected","models",List.of("code")));
         return Map.of("group", Map.of("id",id,"name",id,"description","","enabled",enabled,
-                "recommended",false,"revision",revision, "routes",Map.of(
-                        "one",Map.of("channel",channel,"models",models),
-                        "two",Map.of("channel","gateway","models",List.of("code")))));
+                "recommended",false,"revision",revision, "channels",channels,"defaults",Map.of()));
+    }
+
+    private Consumption.Issued issue(Consumption c, Map<String,Object> form) {
+        return c.issue("alice",null,Map.of("name",form.get("name"),"authorization",c.access("alice").authorization(),
+                "assignments",Map.of("one","direct","two","gateway")));
     }
 
     private void assign(Consumption c, String channel) {
@@ -77,10 +79,10 @@ class ConsumptionTest {
             configure(defs);
             var form = Map.<String,Object>of("name","Coding");
             assertThat(c.access("alice").channels()).isEmpty();
-            assertThatThrownBy(() -> c.issue("alice", null, form)).isInstanceOf(Failure.class);
+            assertThatThrownBy(() -> issue(c,form)).isInstanceOf(Failure.class);
             assign(c,"direct");
             assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("code");
-            var issued = c.issue("alice", null, form);
+            var issued = issue(c,form);
             token = issued.token();
             id = issued.key().keyId();
             assertThat(token).matches("xllm_[a-zA-Z0-9_-]{43}");
@@ -112,7 +114,7 @@ class ConsumptionTest {
             try (var c = open(defs)) {
                 assertThat(c.resolve(token).keyId()).isEqualTo(id);
                 assign(c,"gateway");
-                assertThat(c.scope("alice", id).channel("flash")).isEqualTo("gateway");
+                assertThat(c.scope("alice", id).channel("flash")).isNull();
                 Files.delete(root.resolve("keys/consumption.enc"));
                 assertThatThrownBy(() -> c.keys("alice")).isInstanceOf(Failure.class);
                 assertThatThrownBy(() -> c.resolve(token)).isInstanceOf(IllegalStateException.class);
@@ -124,7 +126,7 @@ class ConsumptionTest {
         try (var defs = definitions(); var c = open(defs)) {
             configure(defs);
             assign(c,"direct");
-            var key = c.issue("alice",null,Map.of("name","First")).key();
+            var key = issue(c,Map.of("name","First")).key();
             var select = c.new Selection("alice",c.scope("alice",key.keyId()),"flash");
             var channel = new ApiProviderConfig("shared", java.net.URI.create("http://127.0.0.1:8080/v1/messages"),
                     "none", Map.of("flash", "flash", "pro", "pro"), "direct", 1L, true);
@@ -177,8 +179,8 @@ class ConsumptionTest {
             configure(definitions);
             assign(c,"direct");
             var input = Map.<String,Object>of("name","Editor");
-            var first = c.issue("alice",null,input);
-            var second = c.issue("alice",null,input);
+            var first = issue(c,input);
+            var second = issue(c,input);
             String id = first.key().keyId();
             lost = first.token();
             retained = second.token();
@@ -204,17 +206,17 @@ class ConsumptionTest {
         }
     }
 
-    @Test void v1MigrationIsExplicitAndDesktopMappingOrderOwnershipAndConfirmationSurviveRestart() {
+    @Test void desktopMappingOrderOwnershipAndConfirmationSurviveRestart() {
         try (var defs = definitions()) {
             configure(defs);
-            assertThat(defs.read().schemaVersion()).isEqualTo(1);
+            assertThat(defs.read().schemaVersion()).isEqualTo(3);
             var models = new java.util.LinkedHashMap<String,String>();
             models.put("z","flash");
             models.put("a","pro");
             models.put("also-flash","flash");
             var before = defs.read().revision();
             var next = defs.desktop("one",Map.of("revision",before,"enabled",true,"models",models));
-            assertThat(next.schemaVersion()).isEqualTo(2);
+            assertThat(next.schemaVersion()).isEqualTo(3);
             assertThatThrownBy(() -> defs.desktop("one",Map.of("revision",before,"enabled",false,
                     "models",models,"confirmChange",true))).hasMessageContaining("revision_conflict");
             for (var target : List.of("code","alias","missing")) {
@@ -232,7 +234,7 @@ class ConsumptionTest {
         }
         try (var defs = definitions(); var c = open(defs)) {
             var after = defs.read();
-            assertThat(after.schemaVersion()).isEqualTo(2);
+            assertThat(after.schemaVersion()).isEqualTo(3);
             assertThat(after.desktopMappings().get("one").models().keySet()).containsExactly("z","a","also-flash");
             assertThat(after.desktopMappings().get("two").models().get("z")).isEqualTo("code");
             var disabled = defs.desktop("one",Map.of("revision",after.revision(),"enabled",false,
@@ -248,12 +250,12 @@ class ConsumptionTest {
         try (var defs = definitions(); var c = open(defs)) {
             configure(defs);
             assign(c,"direct");
-            var key = c.issue("alice", null, Map.of("name","K")).key();
-            assertThatThrownBy(() -> c.issue("alice",null,Map.of("name","K","assignments",Map.of("one","gateway"))))
-                    .isInstanceOf(IllegalArgumentException.class);
+            var key = issue(c,Map.of("name","K")).key();
+            assertThatThrownBy(() -> c.issue("alice",null,Map.of("name","K","authorization",c.access("alice").authorization(),"assignments",Map.of("one","gateway"))))
+                    .isInstanceOf(Failure.class);
             var scope = c.scope("alice",key.keyId());
             assertThat(scope.channel("pro")).isNull();
-            assertThat(c.allowedModels("alice")).containsExactlyInAnyOrder("flash","code");
+            assertThat(c.allowedModels("alice",defs.routing())).containsExactlyInAnyOrder("flash","code");
             assertThatThrownBy(() -> apply(c,draft("direct","gateway",1,true,List.of("flash","pro"))))
                     .hasMessageContaining("invalid_group_mapping");
             var pending = c.new Selection("alice",scope,"flash");
@@ -265,24 +267,26 @@ class ConsumptionTest {
             assertThat(c.scope("alice",key.keyId()).channel("flash")).isEqualTo("direct");
             assertThatThrownBy(()->c.change(body,true)).hasMessageContaining("revision_conflict");
             body.put("confirmation",review.confirmation());
-            c.issue("alice",null,Map.of("name","other"));
+            issue(c,Map.of("name","other"));
             assertThatThrownBy(()->c.change(body,true)).hasMessageContaining("revision_conflict");
             apply(c,update);
             assertThatThrownBy(pending::requireActive).hasMessageContaining("channel_denied");
             for (String id : List.of("direct","gateway"))
                 assertThat(pending.accepts(c.qualify(true,null,Map.of("llm.definitionId",id,
                         "llm.definitionRevision","1","chat.models","[\"flash\"]")))).isFalse();
-            assertThat(c.keys("alice")).allMatch(k->c.scope("alice",k.keyId()).channel("flash").equals("gateway"));
-            assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("flash","code");
+            assertThat(c.keys("alice")).allMatch(k->c.scope("alice",k.keyId()).channel("flash")==null && k.unavailable().contains("one"));
+            assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("flash","code","hidden","future");
+            c.issue("alice",key.keyId(),Map.of("name","K","revision",2L,"authorization",c.access("alice").authorization(),"assignments",Map.of("one","gateway")));
             apply(c,draft("direct","gateway",2,false,List.of("flash")));
-            assertThat(c.allowedModels("alice")).isEmpty();
+            assertThat(c.allowedModels("alice",defs.routing())).isEmpty();
             assertThat(c.access("alice").enabled()).isFalse();
+            assertThat(c.keyAccess("alice")).allMatch(k -> k.effectiveAssignments().isEmpty());
             apply(c,draft("direct","gateway",3,true,List.of("flash")));
             assertThat(c.scope("alice",key.keyId()).channel("flash")).isEqualTo("gateway");
         }
     }
 
-    @Test void legacyCutoverRequiresExplicitRetirementAndPreservesApprovalsAndBackup() throws Exception {
+    @Test void legacyCutoverRequiresOfflineMigration() throws Exception {
         var path = root.resolve("keys");
         String document = """
                 {"schemaVersion":1,"grants":{"alice":{"revision":1,"channels":["direct"]}},
@@ -298,18 +302,123 @@ class ConsumptionTest {
                 assertThatThrownBy(()->blocked.keys("alice")).hasMessageContaining("consumption_unavailable");
                 assertThat(Files.readAllBytes(path.resolve("consumption.enc"))).isEqualTo(before);
             }
-            try (var cutover=new Consumption(path,defs,resources,()->users,true)) {
-                assertThat(cutover.approvals().revision()).isEqualTo(7);
-                assertThat(cutover.approvals().approvals()).hasSize(1);
-                assertThat(cutover.keys("alice")).isEmpty();
-                assertThat(cutover.allowedModels("alice")).isEmpty();
-                assertThat(Files.readAllBytes(path.resolve("consumption.v1.enc"))).isEqualTo(before);
-                assign(cutover,"direct");
-                cutover.issue("alice",null,Map.of("name","new"));
+        }
+    }
+
+    @Test void multipleChannelsPerMakerAndOnlineModelRegistration() {
+        try (var d = definitions(); var c = open(d)) {
+            configure(d);
+            var both = Map.of("direct",Map.of("scope","all"),"gateway",Map.of("scope","selected","models",List.of("flash")));
+            apply(c,Map.of("group",Map.of("name","Team","id","team","revision",0L,"description","","enabled",true,
+                    "recommended",false,"channels",both,"defaults",Map.of("one","direct"))));
+            apply(c,Map.of("userId","alice","groupId","team"));
+            var access = c.access("alice");
+            assertThat(access.channels()).containsOnlyKeys("direct","gateway");
+            var keys = new java.util.HashMap<String,String>();
+            for (var ch : both.keySet()) {
+                var key = c.issue("alice",null,Map.of("name",ch,"authorization",access.authorization(),"assignments",Map.of("one",ch)));
+                keys.put(ch,key.key().keyId());
+                assertThat(c.scope("alice",key.key().keyId()).channel("flash")).isEqualTo(ch);
             }
-            try (var reopened=new Consumption(path,defs,resources,()->users,true)) {
-                assertThat(reopened.keys("alice")).hasSize(1);
-                assertThat(reopened.approvals().revision()).isEqualTo(7);
+            d.change(SupplyDefinitions.Kind.MODEL,Map.of("operation","create","id","new","modelProvider","one",
+                    "revision",d.read().revision(),"aliases",List.of("new-alias")));
+            var append = new java.util.HashMap<String,Object>(Map.of("operation","update","id","direct","revision",d.read().revision(),
+                    "displayName","Direct","addressMode","host","authentication","none",
+                    "modelMapping",Map.of("flash","flash","pro","pro","new","upstream")));
+            var impact = c.expansion(append);
+            assertThat(impact.keys()).isOne();
+            assertThat(impact.members()).isOne();
+            assertThat(impact.groups()).containsExactly("Team");
+            assertThat(impact.added()).containsExactly("new");
+            assertThatThrownBy(() -> c.extend(append)).hasMessageContaining("revision_conflict");
+            append.put("confirmation",impact.confirmation());
+            c.extend(append);
+            assertThat(c.catalog().names().get("new-alias").modelId()).isEqualTo("new");
+            assertThat(c.scope("alice",keys.get("direct")).channel("new")).isEqualTo("direct");
+            assertThat(c.scope("alice",keys.get("gateway")).channel("new")).isNull();
+            assertThatThrownBy(() -> c.issue("alice",null,Map.of("name","stale","authorization",access.authorization(),
+                    "assignments",Map.of("one","direct")))).hasMessageContaining("revision_conflict");
+        }
+    }
+
+    @Test void delegatedEnrollmentChecksScopeBeforeCreationAndReturnsOneTimeLoginOnPartialFailure() {
+        try (var d = definitions(); var c = open(d)) {
+            configure(d);
+            assign(c, "direct");
+            apply(c, draft("other", "gateway", 0L, true, List.of("flash")));
+            var actor = mock(com.xa.mass.server.task.access.TaskCaller.class);
+            when(actor.userId()).thenReturn("alice");
+            when(actor.role()).thenReturn("llm-admin");
+            when(users.canCreateMember(actor)).thenReturn(true);
+            assertThat(c.enrollmentGroups(actor)).extracting(Consumption.EnrollmentGroup::id).containsExactly("direct");
+            var stamp = c.enrollmentGroups(actor).getFirst().authorization();
+            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","other",stamp)).hasMessageContaining("group_denied");
+            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","direct","old")).hasMessageContaining("revision_conflict");
+            verify(users, never()).createMember(any(),any(),any());
+            when(users.createMember(actor,"bobby","Bob")).thenReturn(new UserDirectory.IssuedAccessKey("bobby","initial"));
+            assertThat(c.enroll(actor,"bobby","Bob","direct",stamp).pending()).isFalse();
+            assertThat(c.access("bobby").enabled()).isTrue();
+            when(users.createMember(actor,"carol","Carol")).thenAnswer(invocation -> {
+                Files.delete(root.resolve("keys/consumption.enc"));
+                return new UserDirectory.IssuedAccessKey("carol","once");
+            });
+            var failed = c.enroll(actor,"carol","Carol","direct",stamp);
+            assertThat(failed.pending()).isTrue();
+            assertThat(failed.accessKey()).isEqualTo("once");
+            assertThat(failed.groupId()).isEmpty();
+            verify(users).createMember(actor,"carol","Carol");
+        }
+    }
+
+    @Test void wholeSnapshotWithdrawalOnlyInvalidatesTheSelectedChannel() throws Exception {
+        var keys = new java.util.TreeMap<String, Object>();
+        var members = new java.util.TreeMap<String, String>();
+        for (int i = 0; i < 256; i++) {
+            String owner = "user" + i;
+            members.put(owner, "team");
+            for (int n = 0; n < 4; n++) {
+                var id = java.util.UUID.randomUUID().toString();
+                var key = new Consumption.PersonalKey(id, "Client " + n, 1, "2026-12-20T00:00:00Z",
+                        Map.of("one", n % 2 == 0 ? "direct" : "gateway"), java.util.Set.of());
+                keys.put(id, Map.of("owner", owner, "key", key, "hash", String.format("%064x", i * 4 + n)));
+            }
+        }
+        var all = new ModelGroups.Grant("all", java.util.Set.of());
+        var team = new ModelGroups.Group("team", "Team", "", true, 1,
+                Map.of("direct", all, "gateway", all), Map.of());
+        var initial = new com.google.gson.Gson().toJson(Map.of("schemaVersion", 4, "revision", 0,
+                "policy", new ModelGroups(Map.of("team", team), members, ""), "keys", keys,
+                "remote", new Consumption.Approvals(0, List.of())));
+        var path = root.resolve("keys");
+        try (var store = ManagedSupplyStore.consumption(path, initial.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            store.load();
+        }
+        try (var defs = definitions()) {
+            configure(defs);
+            try (var c = open(defs)) {
+                var draft = input(c, Map.of("group", Map.of("id","team","revision",1L,"enabled",true,
+                        "name","Team","description","","recommended",false,"defaults",Map.of(),
+                        "channels",Map.of("gateway",Map.of("scope","all")))));
+                var memory = java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+                long before = memory == null ? -1 : memory.getCurrentThreadAllocatedBytes();
+                long start = System.nanoTime();
+                var review = c.change(draft, false);
+                long reviewed = System.nanoTime();
+                draft.put("confirmation", review.confirmation());
+                c.change(draft, true);
+                long written = System.nanoTime();
+                long allocated = before < 0 ? -1 : memory.getCurrentThreadAllocatedBytes() - before;
+                System.out.printf("1024 keys, encoded bytes before=%d after=%d, review=%.2f ms apply=%.2f ms allocated=%d%n",
+                        initial.getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
+                        Files.size(path.resolve("consumption.enc")), (reviewed-start)/1e6, (written-reviewed)/1e6, allocated);
+                assertThat(review.bound()).isEqualTo(256);
+                assertThat(review.boundKeys()).isEqualTo(1024);
+                assertThat(review.keys()).isEqualTo(512);
+            }
+            try (var restored = open(defs)) {
+                for (String owner : members.keySet())
+                    assertThat(restored.keyAccess(owner)).filteredOn(k -> !k.effectiveAssignments().isEmpty())
+                            .hasSize(2).allMatch(k -> k.effectiveAssignments().equals(Map.of("one","gateway")));
             }
         }
     }
@@ -319,11 +428,11 @@ class ConsumptionTest {
             configure(definitions);
             assign(c,"direct");
             var form = Map.<String,Object>of("name","Test");
-            var first = c.issue("alice",null,form);
-            for (int n=1; n<32; n++) c.issue("alice",null,form);
-            assertThatThrownBy(() -> c.issue("alice",null,form)).hasMessageContaining("key_limit");
+            var first = issue(c,form);
+            for (int n=1; n<32; n++) issue(c,form);
+            assertThatThrownBy(() -> issue(c,form)).hasMessageContaining("key_limit");
             c.revoke("alice",first.key().keyId(),Map.of("revision",1L));
-            assertThat(c.issue("alice",null,form).key().keyId()).isNotEqualTo(first.key().keyId());
+            assertThat(issue(c,form).key().keyId()).isNotEqualTo(first.key().keyId());
             assertThat(c.keys("alice")).hasSize(32);
         }
     }

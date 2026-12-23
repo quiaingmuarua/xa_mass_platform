@@ -570,7 +570,7 @@ async function save() {
           跨渠道回退。多个实例可能共享订阅或密钥限额。
         </p>
         <div class="summary">
-          复用 {{ reuse }} 个 · 新登记或补齐 {{ plan.registrations.size }} 个 · 已上架
+          复用 {{ reuse }} 个 · 新登记或补齐 {{ plan.registrations.size }} 个 · 已登记
           {{ listed }} 个
         </div>
         <div v-if="unresolved.length" class="resolve" role="status">
@@ -677,7 +677,7 @@ async function save() {
                     reason(p) || (directory.actualModels[p.actual] ? "复用" : "新型号")
                   }}
                   <template v-if="p.actual">
-                    · {{ known.has(p.actual) ? "已上架" : "未上架" }}</template
+                    · {{ known.has(p.actual) ? "已登记" : "未登记" }}</template
                   ></small
                 >
                 <button
@@ -700,7 +700,7 @@ async function save() {
                           ? "已登记"
                           : "将登记"
                       }}
-                      · {{ known.has(p.actual) ? "已上架" : "未上架" }}</small
+                      · {{ known.has(p.actual) ? "已登记" : "未登记" }}</small
                     ></span
                   >
                   <label
@@ -739,7 +739,7 @@ async function save() {
           }}
           个渠道和
           {{ plan.entries.filter((e) => !e.existing).length }}
-          个实例。每个实例单独保存密钥，换密钥时分别更新。新实例默认停用，上架与授权需另行操作。
+          个实例。每个实例单独保存密钥，换密钥时分别更新。新实例默认停用，启用账号和分配用户组需另行操作。
         </p>
         <p v-if="personal && plan.registrations.size" class="note">
           新登记的厂商归属会锁定，请确认型号用途和数据权限。现有分组及 Key
@@ -777,7 +777,7 @@ async function save() {
             >查看模型库</router-link
           >
           <router-link v-if="personal" :to="resourceLink('model-groups')" @click="close"
-            >配置模型分组</router-link
+            >配置用户组</router-link
           >
         </div>
         <details v-if="saved.length" :open="!!problem">

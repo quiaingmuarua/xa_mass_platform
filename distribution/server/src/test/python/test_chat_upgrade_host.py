@@ -39,7 +39,12 @@ class ChatUpgradeTest(unittest.TestCase):
         })
         llm = {k: dict(enabled=True, directory=str(self.root / k))
                for k in ("consumption", "definitions", "managed-supply")}
-        llm.update({"enabled": True, "remote-management-enabled": True, "models": [{"id": "a"}],
+        for name in ("consumption", "definitions"):
+            directory = self.root / name
+            directory.mkdir()
+            for suffix in (".key", ".enc", ".lock"):
+                (directory / (name + suffix)).write_bytes(b"fixture")
+        llm.update({"enabled": True, "remote-management-enabled": True,
                     "channel-id": "project-rpc-llm-personal", "candidate-count": 512})
         pool = {"dimensions": [
             {"name": "model", "source": "worker", "property-key": "chat.models", "multi-value": True, "required": True},
@@ -87,7 +92,8 @@ class ChatUpgradeTest(unittest.TestCase):
             mod.cmd_upgrade(paths, args)
         llm = self.mass["scenarios"]["llm"]
         dims = self.mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"]
-        for obj, bad in ((llm["consumption"], {"enabled": False}), (llm["definitions"], {"enabled": False}),
+        for obj, bad in ((llm, {"models": [{"id": "a"}]}), (llm, {"default-model": "a"}),
+                         (llm["consumption"], {"enabled": False}), (llm["definitions"], {"enabled": False}),
                          (llm["managed-supply"], {"directory": "relative"}), (llm, {"usage-enabled": False}),
                          (llm, {"remote-management-enabled": "true"}), (dims[1], {"property-key": "llm.apiProvider"}),
                          (self.mass["worker-provider"], {"group-ids": ["chat-workers"]})):

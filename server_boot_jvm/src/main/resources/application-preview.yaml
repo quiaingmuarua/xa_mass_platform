@@ -6,9 +6,8 @@ xa:
     scenarios:
       llm:
         enabled: true
-        default-model: preview-chat
         candidate-count: 32
-        models:
+        preview-models:
           - id: preview-chat
       batch-checks:
         enabled: true

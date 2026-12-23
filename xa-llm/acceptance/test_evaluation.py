@@ -117,13 +117,16 @@ class EvaluationTest(unittest.TestCase):
                 if path == "/llm/configuration":
                     return httpx.Response(403)
                 values = {"/me": owner, "/llm/catalog": catalog, "/llm/keys": keys,
-                          "/llm/consumption": dict(enabled=scenario != "disabled", channels=routes)}
+                          "/llm/consumption": dict(enabled=scenario != "disabled", channels=routes, authorization="reviewed")}
                 return httpx.Response(200, json=values[path])
             self.assertEqual(req.method, "POST")
             writes.append(path)
             if path == "/llm/keys":
                 self.assertEqual(len(writes), 1)
-                key = dict(keyId=kid, name=json.loads(req.content)["name"], revision=1)
+                body = json.loads(req.content)
+                self.assertEqual(body["authorization"], "reviewed")
+                self.assertEqual(body["assignments"], {"Qwen": "qwen-host", "DeepSeek": "deepseek-direct"})
+                key = dict(keyId=kid, name=body["name"], revision=1)
                 keys.append(key)
                 if scenario == "lost":
                     raise httpx.ReadTimeout("response lost")

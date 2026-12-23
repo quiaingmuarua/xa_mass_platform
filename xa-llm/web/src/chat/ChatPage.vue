@@ -42,7 +42,12 @@ function toggleHistory() {
 }
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
-const options = computed(() => catalog.value?.playgroundModels ?? []);
+const options = computed(() => {
+  const k = keys.value.find((item) => item.keyId === current.value.keyId);
+  return (catalog.value?.playgroundModels ?? []).filter(
+    (m) => !k || !!eligible(k, choices.value, m)
+  );
+});
 const requiresKey = computed(() => !!catalog.value?.consumptionEnabled);
 const available = computed(() =>
   keys.value.filter((k) => eligible(k, choices.value, current.value.model))
@@ -179,7 +184,7 @@ function selectKey(event: Event) {
   journey.play(next);
 }
 function changeModel(model: string) {
-  if (model !== current.value.model) journey.play(target(model));
+  if (model !== current.value.model) journey.play(target(model, current.value.keyId));
 }
 const textarea = ref<HTMLTextAreaElement>();
 const transcript = ref<HTMLElement>();
@@ -333,9 +338,13 @@ const selectionLabels: Record<string, string> = {
             <option value="" :disabled="requiresKey">
               {{ requiresKey ? "选择个人 Key" : "普通模拟" }}
             </option>
-            <option v-for="k in available" :key="k.keyId" :value="k.keyId">
+            <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
               {{ k.name }} ·
-              {{ choices[eligible(k, choices, current.model)!]?.displayName }} ·
+              {{
+                choices[eligible(k, choices, current.model)!]?.displayName ||
+                "需选择型号"
+              }}
+              ·
               {{ k.keyId.slice(0, 8) }}
             </option>
           </select>

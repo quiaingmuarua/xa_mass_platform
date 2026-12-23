@@ -35,7 +35,7 @@ import {
 } from "./managed";
 import type { Model } from "../shared/observations";
 import ChannelEditor from "./ChannelEditor.vue";
-import Publication from "../reference/Publication.vue";
+
 import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
 const props = defineProps<{
   directory: Directory;
@@ -692,31 +692,27 @@ function details(tab: "instances" | "channels") {
           执行路由安装失败，请查看实例状态并核对配置。
         </p>
         <p v-else-if="!instance.models.some((m) => models.has(m))">
-          已保留供给。请在部署目录上架对应模型。
+          账号已保存，请刷新模型库和渠道映射。
         </p>
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
           本人暂无这些模型的使用资格，请联系管理员。
         </p>
-        <Publication
-          v-if="!demo"
-          :ids="instance.models.filter((m) => !models.has(m))"
-          :coding="service?.coding || undefined"
-        />
+
         <details :open="instance.state !== 'enabled'">
-          <summary>模型服务与上架条件</summary>
+          <summary>模型与使用条件</summary>
           <div v-for="m in instance.models" :key="m" class="connect-row">
             <b>{{ m }}</b
             ><small
               >{{
                 !models.has(m)
-                  ? "未上架 · 核对部署目录并重启"
+                  ? "请刷新目录并核对渠道映射"
                   : !models.get(m)?.allowed
                     ? "本人未获准，联系管理员"
                     : !directory.actualModels[m]?.modelProvider && personal
                       ? "请在实际模型中补齐厂商"
                       : models.get(m)?.codingOnly
                         ? "仅编码 · 请使用编码客户端"
-                        : "已上架 · 通用"
+                        : "通用"
               }}{{
                 def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
               }}</small
@@ -761,7 +757,7 @@ function details(tab: "instances" | "channels") {
             </button>
             <small>授权覆盖所选分组的完整范围，保存前可核对。</small>
           </template>
-          <span v-else-if="!granted">请联系平台管理员核对模型分组。</span>
+          <span v-else-if="!granted">请联系平台管理员核对用户组。</span>
           <template v-else>
             <span>✓ 本人可使用此渠道 · {{ matches.length }} 把 Key 可用于所选模型</span>
             <button
@@ -803,7 +799,7 @@ function details(tab: "instances" | "channels") {
             >
               为此服务创建个人 API Key
             </button>
-            <small v-else>尚无可分配模型，请核对上架、厂商归属及模型授权。</small>
+            <small v-else>尚无可分配模型，请核对厂商归属和用户组授权。</small>
           </template>
         </template>
         <router-link v-if="instance.enabled" :to="{ path: '/llm/usage' }"

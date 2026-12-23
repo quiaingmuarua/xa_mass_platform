@@ -524,9 +524,19 @@ def provider_contract(paths: HostPaths, prior: dict) -> list[str]:
             check = "llm." + flag
             if llm.get(flag, flag == "usage-enabled") is not True:
                 raise ValueError
-        check = "llm.models"
-        if not isinstance(llm.get("models"), list) or not llm["models"]:
+        check = "XA LLM dynamic catalog migration (remove static models only after an offline review)"
+        if {"models", "default-model", "preview-models"} & llm.keys() or "retire-legacy-access" in llm["consumption"]:
             raise ValueError
+        # Never initialize empty stores over a previously active installation.
+        for feature in ("definitions", "consumption"):
+            directory = Path(llm[feature]["directory"])
+            check = "migrated XA LLM " + feature + " store"
+            if directory.resolve() != directory:
+                raise ValueError
+            for suffix in (".key", ".enc", ".lock"):
+                file = directory / (feature + suffix)
+                if file.is_symlink() or not file.is_file() or suffix != ".lock" and not file.stat().st_size:
+                    raise ValueError
         for name, prop, multi in (("model", "chat.models", True), ("apiProvider", "llm.qualifiedApiProvider", False)):
             check = f"required TARGET {name} dimension from {prop}"
             dim, = (d for d in pool["dimensions"] if d["name"] == name)

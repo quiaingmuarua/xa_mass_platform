@@ -136,11 +136,7 @@ const icons = {
   overview: DataAnalysis,
   instances: Cpu
 };
-const definitions = computed(() =>
-  groupsEnabled.value
-    ? (["actual-models", "api-providers", "model-groups"] as const)
-    : (["actual-models", "api-providers"] as const)
-);
+const definitions = ["actual-models", "api-providers"] as const;
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const section = computed(() =>
@@ -293,7 +289,7 @@ const pages = [
     restricted: true
   },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
-  { id: "members", title: "成员开通", icon: User, group: "管理" }
+  { id: "members", title: "成员管理", icon: User, group: "管理" }
 ] as const;
 const visible = computed(() =>
   pages.filter(
@@ -362,9 +358,9 @@ const base = new URL(
   (runtime?.apiBaseUrl ?? "/api").replace(/\/$/, "") + "/v1/llm",
   window.location.origin
 ).href;
-function changeModel(model: string) {
+function changeModel(model: string, keyId?: string, channel?: string) {
   if (!catalog.value?.playgroundModels.includes(model)) return;
-  play({ model });
+  play({ model, keyId, channel });
 }
 const browsingDefinitions = computed(
   () => view.value === "providers" && isDefinitionTab(tab.value)
@@ -512,6 +508,23 @@ void session.load();
             @click="drawer = false"
             ><Share />调用追踪</router-link
           >
+          <template
+            v-if="
+              groupsEnabled &&
+              (item.id === 'members' ||
+                (item.id === 'configuration' && !catalog?.canCreateMembers))
+            "
+          >
+            <span v-if="item.id !== 'members'">管理</span>
+            <router-link
+              :to="resourceLink('model-groups')"
+              :class="{
+                selected: activeTab === 'model-groups' && view === 'providers'
+              }"
+              @click="drawer = false"
+              ><FolderOpened />用户组</router-link
+            >
+          </template>
           <template v-if="item.id === 'providers'">
             <template v-if="canConfigure">
               <button
@@ -575,7 +588,14 @@ void session.load();
           <Menu />
         </button>
         <h1 :class="{ 'execution-title': section }">
-          {{ view === "providers" ? (section ? "执行资源" : "全局定义") : title
+          {{
+            view === "providers"
+              ? section
+                ? "执行资源"
+                : ["model-groups", "consumer-grants"].includes(activeTab)
+                  ? "管理"
+                  : "全局定义"
+              : title
           }}<span v-if="view === 'providers'" class="path-segment"
             ><span class="crumb">/</span>{{ title }}</span
           >
@@ -645,7 +665,7 @@ void session.load();
         <nav
           v-if="groupsEnabled && view === 'providers' && activeTab === 'model-groups'"
           class="resource-views channel-views"
-          aria-label="模型分组视图"
+          aria-label="用户组视图"
         >
           <router-link
             :to="resourceLink('model-groups')"

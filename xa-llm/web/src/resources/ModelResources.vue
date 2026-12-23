@@ -354,7 +354,7 @@ function toggle(key: string) {
                     }}<template
                       v-if="data.config && !inventory.models.get(model)?.catalog"
                     >
-                      · 未上架</template
+                      · 未登记</template
                     ></span
                   >
                   <small v-if="p.models.size > visible.length"

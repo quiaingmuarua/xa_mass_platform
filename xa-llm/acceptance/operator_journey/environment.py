@@ -76,8 +76,6 @@ def installation(args, root, proof):
         "enabled": True,
         "channel-id": "project-rpc-llm-journey",
         "member-creation-enabled": True,
-        "default-model": FLASH,
-        "models": [dict(id=m) for m in (FLASH, PRO, REASON)],
         "candidate-count": 16,
         "supply-policy": {
             "enabled": True,

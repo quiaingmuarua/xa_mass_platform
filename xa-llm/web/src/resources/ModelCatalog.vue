@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useJourney } from "../shared/journey";
-import { computed, toRefs } from "vue";
+import { computed, ref, toRefs, watch } from "vue";
+import { eligible, useKeys } from "../consumption/keys";
 import {
   ArrowRight,
   Search,
@@ -28,15 +29,41 @@ const props = defineProps<{
   observe: boolean;
   sample?: Observation["sample"];
 }>();
-defineEmits<{ use: [model: string] }>();
+defineEmits<{ use: [model: string, keyId?: string, channel?: string] }>();
+const selection = ref("");
+const { keys, choices, groupGap, load, run, error, busy } = useKeys(props.base);
+const refresh = () => run(load);
+watch(
+  () => props.catalog,
+  (catalog) => {
+    if (catalog.consumptionEnabled) void refresh();
+  },
+  { immediate: true }
+);
+const key = computed(() => keys.value.find((k) => k.keyId === selection.value));
+const authorized = computed(
+  () => new Set(Object.values(choices.value).flatMap((c) => Object.keys(c.models)))
+);
+function target(id: string) {
+  return key.value && eligible(key.value, choices.value, id);
+}
 const sources = computed(() => modelSources(props.sample));
 const { query, filter, list, maker } = toRefs(useJourney().filters.models);
 const route = useRoute();
 const models = computed(() => {
-  const grants = new Set(props.catalog.models);
+  const grants = props.catalog.consumptionEnabled
+    ? new Set(
+        props.catalog.models.filter(
+          (id) => authorized.value.has(id) && (!selection.value || target(id))
+        )
+      )
+    : new Set(props.catalog.models);
   const playground = new Set(props.catalog.playgroundModels);
   const settings = new Map(props.config?.models.map((m) => [m.modelId, m]));
-  return Array.from(new Set([...settings.keys(), ...grants]), (id) => {
+  const scope = props.catalog.consumptionEnabled
+    ? grants
+    : new Set([...settings.keys(), ...grants]);
+  return Array.from(scope, (id) => {
     const item = settings.get(id);
     const aliases = item?.aliases ?? props.catalog.aliases?.[id] ?? [];
     return {
@@ -49,20 +76,24 @@ const models = computed(() => {
           : undefined),
       allowed: grants.has(id),
       playground: playground.has(id),
-      restricted: item?.restricted,
+      channel: target(id),
       codingOnly: item?.codingOnly ?? !playground.has(id)
     };
   });
 });
 const groups = computed<Record<string, typeof models.value>>(() => ({
   全部模型: models.value,
-  ...(props.observe ? { 本人已授权: models.value.filter((m) => m.allowed) } : {}),
+  ...(props.observe && !props.catalog.consumptionEnabled
+    ? { 本人已授权: models.value.filter((m) => m.allowed) }
+    : {}),
   支持试用: models.value.filter((m) => m.playground),
   仅编码: models.value.filter((m) => m.codingOnly)
 }));
 const visible = computed(() => {
   const search = query.value.trim().toLowerCase();
-  return groups.value[filter.value as keyof typeof groups.value].filter(
+  return (
+    groups.value[filter.value as keyof typeof groups.value] ?? models.value
+  ).filter(
     (m) =>
       (!maker.value || maker.value === m.maker) &&
       [
@@ -103,6 +134,26 @@ function tone(name: string | undefined) {
     <router-link to="/llm/guide">接入指南<ArrowRight /></router-link>
   </section>
   <section class="catalog" :class="{ compact: list }">
+    <div v-if="catalog.consumptionEnabled" class="llm-tools">
+      <label
+        >查看范围
+        <select v-model="selection" aria-label="模型授权范围">
+          <option value="">用户组 · {{ authorized.size }} 个型号</option>
+          <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
+            {{ k.name }} · {{ k.keyId.slice(0, 8) }}
+          </option>
+        </select></label
+      >
+      <small v-if="busy">正在核对用户组和个人 Key…</small>
+      <small v-else-if="error" role="alert"
+        >{{ error }} <button class="llm-text" @click="refresh">重试</button></small
+      >
+      <small v-else-if="groupGap">{{ groupGap }}</small>
+      <small v-else-if="selection && !key">所选 Key 已不可用，请重新选择。</small>
+      <router-link to="/llm/keys">{{
+        keys.length ? "管理 Key" : "创建个人 Key"
+      }}</router-link>
+    </div>
     <header class="model-tools">
       <div class="gateway-tabs">
         <button
@@ -166,6 +217,7 @@ function tone(name: string | undefined) {
             ><CopyValue :value="alias" label="别名"
           /></span>
         </div>
+        <small v-if="m.channel">渠道 · {{ choices[m.channel]?.displayName }}</small>
         <div class="model-bottom">
           <span class="usage-mode">{{
             !m.allowed ? "未授权" : m.codingOnly ? "仅编码" : "通用"
@@ -179,14 +231,18 @@ function tone(name: string | undefined) {
             <router-link
               :to="{
                 path: '/llm/guide',
-                query: { model: m.id, client: m.codingOnly ? 'claude' : undefined }
+                query: {
+                  model: m.id,
+                  keyId: key?.keyId,
+                  client: m.codingOnly ? 'claude' : undefined
+                }
               }"
               ><Reading />{{ m.codingOnly ? "客户端接入" : "接入" }}</router-link
             >
             <button
               v-if="m.playground"
               class="llm-button primary-action"
-              @click="$emit('use', m.id)"
+              @click="$emit('use', m.id, key?.keyId, m.channel)"
             >
               <VideoPlay />试用
             </button>
@@ -199,7 +255,15 @@ function tone(name: string | undefined) {
     </div>
     <div v-if="!visible.length" class="llm-empty">
       {{
-        models.length ? "没有匹配的模型" : "暂无已授权模型，请联系管理员确认访问范围。"
+        models.length
+          ? "没有匹配的模型"
+          : busy
+            ? "正在读取授权范围"
+            : error
+              ? "暂时无法确认可用模型。"
+              : selection
+                ? "当前 Key 无可用型号，请在个人 API Key 中核对渠道选择。"
+                : "暂无已授权模型，请联系管理员确认访问范围。"
       }}
       <button
         v-if="models.length"
@@ -254,12 +318,13 @@ function tone(name: string | undefined) {
           <button
             v-if="detail.playground"
             class="solid-action"
-            @click="$emit('use', detail.id)"
+            @click="$emit('use', detail.id, key?.keyId, detail.channel)"
           >
             进入 Playground
           </button>
 
-          <router-link :to="{ path: '/llm/guide', query: { model: detail.id } }"
+          <router-link
+            :to="{ path: '/llm/guide', query: { model: detail.id, keyId: key?.keyId } }"
             >接入指南</router-link
           >
         </div>

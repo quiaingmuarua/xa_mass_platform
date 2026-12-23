@@ -4,10 +4,9 @@ import { createDemo } from "@/llm/preview/data";
 import { demoKey } from "@/llm/preview/key";
 import GroupGrants from "@/llm/consumption/GroupMembers.vue";
 import {
-  commonChannels,
+  optionsFor,
   makerRoutes,
   groupProblem,
-  serviceRoutes,
   coversService,
   type GroupDraft
 } from "@/llm/consumption/groups";
@@ -36,7 +35,8 @@ it("previews a reduced scope, requires confirmation, and preserves another user'
     expect(host.querySelector(".impact")?.textContent).not.toContain("DeepSeek Pro");
     click("核对变更");
     await vi.waitFor(() => expect(host.textContent).toContain("确认保存"));
-    expect(host.querySelector(".review")?.textContent).toContain("direct → aggregator");
+    expect(host.querySelector(".review")?.textContent).toContain("direct →");
+    expect(host.querySelector(".review")?.textContent).toContain("→ aggregator");
     expect(demo.groups.groupFor("first")?.id).toBe("default");
     click("确认保存");
     await nextTick();
@@ -56,7 +56,12 @@ function setup() {
   const group = demo.groups;
   const user = "first";
   const issue = () =>
-    issued.parse(demo.consumer(user, "/keys", { name: "my client" })).key;
+    issued.parse(
+      demo.consumer(user, "/keys", {
+        name: "my client",
+        assignments: { DeepSeek: "direct" }
+      })
+    ).key;
   const mine = () => demo.consumer(user, "/keys") as PersonalKey[];
   const assign = (id: string) => group.assign(user, id, group.version, demo.data.value);
   const stream = (key: PersonalKey, id: string, expected?: string) =>
@@ -78,26 +83,30 @@ it("matches the selected model subset and one common channel per maker", () => {
   const { demo } = setup();
   const d = demo.data.value.directory,
     routes = makerRoutes(d);
-  expect(commonChannels(routes, "DeepSeek", [flash])).toContain("gateway");
-  expect(commonChannels(routes, "DeepSeek", [flash, pro])).not.toContain("gateway");
+  expect(
+    optionsFor(
+      { direct: { scope: "all", models: [] }, gateway: { scope: "all", models: [] } },
+      routes
+    ).get("DeepSeek")
+  ).toEqual(expect.arrayContaining(["direct", "gateway"]));
   const seed = { models: [flash], channel: "direct" };
   const draft: GroupDraft = {
     ...demo.keyGroups[0],
-    routes: serviceRoutes(d, seed),
+    channels: { direct: { scope: "selected", models: [flash] } },
     recommended: false
   };
   expect(coversService(draft, seed, d)).toBe(true);
   expect(coversService(draft, { ...seed, models: [flash, pro] }, d)).toBe(false);
   expect(
     groupProblem(
-      { ...draft, routes: { DeepSeek: { channel: "gateway", models: [flash, pro] } } },
+      { ...draft, channels: { gateway: { scope: "selected", models: [flash, pro] } } },
       demo.keyGroups,
       routes
     )
   ).toContain(pro);
   expect(
     groupProblem(
-      { ...draft, routes: { DeepSeek: { channel: "direct", models: [flash, flash] } } },
+      { ...draft, channels: { direct: { scope: "selected", models: [flash, flash] } } },
       demo.keyGroups,
       routes
     )
@@ -117,10 +126,7 @@ it("a group is an allow-list of individual models, even for a shared channel", a
   expect(demo.choicesFor(user)).toEqual({
     aggregator: { displayName: "aggregator", models: { [flash]: "DeepSeek" } }
   });
-  expect(mine().map((k) => k.assignments)).toEqual([
-    { DeepSeek: "aggregator" },
-    { DeepSeek: "aggregator" }
-  ]);
+  expect(mine().map((k) => k.assignments)).toEqual([{}, {}]);
   const catalog = await demo
     .source(user, false, false)
     .catalog(new AbortController().signal);
@@ -129,7 +135,7 @@ it("a group is an allow-list of individual models, even for a shared channel", a
   const before = demo.records.value;
   for (const id of [pro, "gemini-3.1-flash-lite", "claude-haiku-4.5"])
     await expect(stream(key, id)).rejects.toThrow(/无法使用/);
-  await expect(stream(key, flash, "direct")).rejects.toThrow(/渠道已变更/);
+  await expect(stream(key, flash, "direct")).rejects.toThrow(/无法使用/);
   expect(demo.records.value).toBe(before);
   expect(() =>
     demo.consumer(user, "/keys", { name: "extra", assignments: { DeepSeek: "direct" } })
@@ -140,7 +146,9 @@ it("a group is an allow-list of individual models, even for a shared channel", a
       revision: 0
     })
   ).toThrow();
-  demo.consumer(user, "/keys/" + key.keyId + "/revoke", { revision: key.revision });
+  demo.consumer(user, "/keys/" + key.keyId + "/revoke", {
+    revision: mine().find((k) => k.keyId === key.keyId)!.revision
+  });
   expect(mine().map((k) => k.keyId)).toEqual([other.keyId]);
   assign("");
   expect(demo.choicesFor(user)).toEqual({});
@@ -152,7 +160,7 @@ it("a group is an allow-list of individual models, even for a shared channel", a
   demo.reset();
   expect(demo.groups.groupFor(user)?.id).toBe("default");
 });
-it("keeps dispatched calls on the old target and uses the new channel with the same key", async () => {
+it("keeps dispatched calls on the old target and requires explicit selection of the new channel", async () => {
   const { demo, issue, stream, mine, group, user } = setup();
   const key = issue();
   const old = group.groupFor(user)!;
@@ -160,9 +168,14 @@ it("keeps dispatched calls on the old target and uses the new channel with the s
     group.reviewGroup({
       ...old,
       recommended: true,
-      routes: {
-        ...old.routes,
-        DeepSeek: { channel: "aggregator", models: [flash, pro] }
+      channels: {
+        ...Object.fromEntries(
+          Object.entries(old.channels).filter(([id]) => id !== "direct")
+        ),
+        aggregator: {
+          scope: "selected",
+          models: [...old.channels.aggregator.models, flash, pro]
+        }
       }
     });
   const stale = plan();
@@ -172,12 +185,17 @@ it("keeps dispatched calls on the old target and uses the new channel with the s
   const call = stream(key, flash, "direct");
   const review = plan();
   expect(review.impact.keys).toBe(4);
-  expect(review.changes).toHaveLength(2);
+  expect(review.changes).toHaveLength(4);
   review.commit();
   await call;
-  expect(mine().find((k) => k.keyId === key.keyId)?.assignments.DeepSeek).toBe(
-    "aggregator"
-  );
+  expect(
+    mine().find((k) => k.keyId === key.keyId)?.assignments.DeepSeek
+  ).toBeUndefined();
+  demo.consumer(user, "/keys/" + key.keyId + "/configure", {
+    name: key.name,
+    revision: mine().find((k) => k.keyId === key.keyId)!.revision,
+    assignments: { DeepSeek: "aggregator" }
+  });
   await stream(key, flash, "aggregator");
   expect(demo.records.value).toHaveLength(count + 2);
   expect(
@@ -224,7 +242,7 @@ it("permits suspending unchanged stale routes but rejects new or restored broken
   expect(() =>
     group.reviewGroup({
       ...off,
-      routes: { DeepSeek: { channel: "direct", models: ["other"] } },
+      channels: { direct: { scope: "selected", models: ["other"] } },
       recommended: false
     })
   ).toThrow();
@@ -232,7 +250,7 @@ it("permits suspending unchanged stale routes but rejects new or restored broken
     group
       .reviewGroup({
         ...off,
-        routes: { DeepSeek: { channel: "direct", models: [flash] } },
+        channels: { direct: { scope: "selected", models: [flash] } },
         enabled: true,
         recommended: false
       })

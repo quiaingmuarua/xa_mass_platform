@@ -246,7 +246,7 @@ async function save() {
             <select v-model="row.target" :disabled="saving">
               <option v-for="target in targets" :key="target" :value="target">
                 {{ target
-                }}{{ published && !published.includes(target) ? " · 未上架" : "" }}
+                }}{{ published && !published.includes(target) ? " · 未登记" : "" }}
               </option>
             </select>
           </label>
