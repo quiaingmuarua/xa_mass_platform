@@ -86,10 +86,16 @@ class DeploymentConfigurationTest {
 
     @Test void bindsManagedUpstreamAccessOnlyFromTheDeployment() {
         String prefix = "xa.mass.scenarios.llm.managed-supply.";
-        var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
+        var managed = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
                 .withUserConfiguration(LlmSettings.class)
                 .withPropertyValues(prefix + "enabled=true", prefix + "host-key=local",
                         prefix + "directory=" + temporary.resolve("managed"));
+        managed.run(ctx -> assertThat(ctx).hasFailed());
+        var runner = managed.withPropertyValues(
+                "xa.mass.scenarios.llm.definitions.enabled=true",
+                "xa.mass.scenarios.llm.definitions.directory=" + temporary.resolve("definitions"),
+                "xa.mass.scenarios.llm.consumption.enabled=true",
+                "xa.mass.scenarios.llm.consumption.directory=" + temporary.resolve("personal"));
         runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).managedSupply().upstreamAccess())
                 .isEqualTo(com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.PUBLIC_ONLY));
         for (var access : com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.values()) {
@@ -127,7 +133,11 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues(prefix + "definitions.enabled=true", prefix + "definitions.directory=" + privatePath,
                 prefix + "managed-supply.enabled=true", prefix + "managed-supply.directory=" + privatePath.resolve("nested"))
                 .run(ctx -> assertThat(ctx).hasFailed());
-        runner.withPropertyValues(prefix + "built-in-host-file=host.json").run(ctx ->
+        runner.withPropertyValues(prefix + "built-in-host-file=host.json").run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues(prefix + "remote-management-enabled=true").run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues(prefix + "built-in-host-file=host.json",
+                prefix + "definitions.enabled=true", prefix + "definitions.directory=" + temporary.resolve("definitions"),
+                prefix + "consumption.enabled=true", prefix + "consumption.directory=" + temporary.resolve("personal")).run(ctx ->
                 assertThat(ctx.getBean(ChatConfiguration.Settings.class).builtInHostFile()).isEqualTo("host.json"));
         runner.withPropertyValues(prefix + "built-in-host-files=typo").run(ctx -> assertThat(ctx).hasFailed());
         new ApplicationContextRunner().withUserConfiguration(ChatConfiguration.class)
