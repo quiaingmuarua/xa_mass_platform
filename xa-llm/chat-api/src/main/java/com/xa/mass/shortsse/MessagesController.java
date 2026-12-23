@@ -182,12 +182,12 @@ public final class MessagesController {
                 raw = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 var token = MessagesModelToken.readRequest(raw);
                 String model = token.model();
-                var resource = ClientModels.resolve(channel, desktop, model);
+                var resource = ClientModels.resolve(scope, desktop, model);
                 if (resource == null) {
                     output.reject(400);
                     return;
                 }
-                if (!ClientModels.allows(resource, caller.userId(), !playground && codingClient(request), scope)) {
+                if (!ClientModels.allows(resource, !playground && codingClient(request), scope)) {
                     output.reject(403);
                     return;
                 }

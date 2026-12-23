@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onBeforeUnmount, ref, shallowRef } from "vue";
+import { onMounted, inject, onBeforeUnmount, ref, shallowRef } from "vue";
 import {
   Check,
   View,
@@ -36,7 +36,69 @@ const id = ref(""),
   visible = ref(false),
   error = ref(""),
   copied = ref("");
-const issued = shallowRef<{ userId: string; displayName: string; accessKey: string }>();
+type Enrollment = {
+  id: string;
+  name: string;
+  recommended: boolean;
+  authorization: string;
+  models: number;
+  channels: number;
+};
+const groupId = ref("");
+const options = ref<Enrollment[]>([]);
+const pendingGroups = ref(false);
+async function loadGroups() {
+  if (!props.catalog?.consumptionEnabled && !preview) return;
+  pendingGroups.value = true;
+  try {
+    if (preview)
+      options.value = preview.keyGroups
+        .filter(
+          (g) =>
+            g.enabled &&
+            (props.canGrant ||
+              g.id === preview.groups.groupFor(captureTaskCaller().userId)?.id)
+        )
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          models: new Set(
+            Object.values(preview.choicesFor("", g)).flatMap((c) =>
+              Object.keys(c.models)
+            )
+          ).size,
+          channels: Object.keys(g.channels).length,
+          recommended: g.id === preview.groups.recommended.value,
+          authorization: "preview"
+        }));
+    else {
+      const caller = captureTaskCaller();
+      const response = await fetch(props.base + "/members/groups", {
+        headers: callerHeaders(caller),
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
+      });
+      if (!response.ok) throw new Error();
+      options.value = await response.json();
+    }
+    groupId.value =
+      options.value.find((g) => g.recommended)?.id ??
+      (!props.canGrant && options.value.length === 1 ? options.value[0].id : "");
+  } catch {
+    error.value = "用户组读取失败，可重试或稍后分配。";
+  } finally {
+    pendingGroups.value = false;
+  }
+}
+onMounted(loadGroups);
+const issued = shallowRef<{
+  groupId?: string;
+  pending?: boolean;
+  userId: string;
+  displayName: string;
+  accessKey: string;
+}>();
 const lifetime = new AbortController();
 const unknown = "创建结果未确认。请联系平台管理员核对账号，避免重复开通。";
 const uncertain = ref(false);
@@ -61,13 +123,31 @@ async function create() {
         await import("../preview")
       ).previewCreate(userId, displayName);
       preview?.groups.addMember(userId, displayName);
-      if (!lifetime.signal.aborted) issued.value = result;
+      if (preview && groupId.value)
+        preview.groups.assign(
+          userId,
+          groupId.value,
+          preview.groups.version,
+          preview.data.value
+        );
+      if (!lifetime.signal.aborted)
+        issued.value = { ...result, groupId: groupId.value };
       return;
     }
     const response = await fetch(props.base + "/members", {
       method: "POST",
       headers: { ...callerHeaders(caller), "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, displayName }),
+      body: JSON.stringify({
+        userId,
+        displayName,
+        ...(groupId.value
+          ? {
+              groupId: groupId.value,
+              authorization: options.value.find((g) => g.id === groupId.value)
+                ?.authorization
+            }
+          : {})
+      }),
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
@@ -139,6 +219,12 @@ onBeforeUnmount(() => {
     </header>
     <div class="llm-panel">
       <template v-if="issued">
+        <p v-if="issued.pending" role="alert">
+          账号已创建，请先保存初始登录凭据，再请管理员核对并完成分组。无需重新创建账号。
+        </p>
+        <p v-else>
+          用户组 · {{ options.find((g) => g.id === issued?.groupId)?.name ?? "未分配" }}
+        </p>
         <div class="member-title">
           <span><Check /></span>
           <div>
@@ -187,7 +273,7 @@ onBeforeUnmount(() => {
             已完成交付
           </button>
           <button
-            v-if="canGrant"
+            v-if="canGrant && !issued.groupId"
             type="button"
             class="llm-button primary"
             @click="deliver"
@@ -206,7 +292,7 @@ onBeforeUnmount(() => {
                 required
                 pattern="[1-9a-z][0-9a-z]{3,8}"
                 autocomplete="off"
-                :disabled="busy || uncertain"
+                :disabled="busy || uncertain || pendingGroups"
             /></label>
             <small>4～9 位小写字母或数字，首位不能为 0。创建后不可修改。</small>
             <label
@@ -222,27 +308,19 @@ onBeforeUnmount(() => {
           </div>
           <aside>
             <strong><UserFilled />普通成员</strong>
-            <section
-              v-if="catalog?.memberModels && catalog.memberCodingOnlyModels"
-              class="member-models"
-            >
-              <b>新成员可使用的模型</b>
-              <p>
-                标准模型 · {{ catalog.memberModels.length }}
-                {{ catalog.memberModels.join("、") }}
-              </p>
-              <p>
-                仅编码 · {{ catalog.memberCodingOnlyModels.length }}
-                {{ catalog.memberCodingOnlyModels.join("、") }}
-              </p>
-              <p
-                v-if="
-                  !catalog.memberModels.length && !catalog.memberCodingOnlyModels.length
-                "
-                class="llm-warning"
+            <section v-if="catalog?.consumptionEnabled || preview">
+              <label
+                >用户组<select v-model="groupId" :disabled="busy || pendingGroups">
+                  <option value="">暂不分组</option>
+                  <option v-for="g in options" :key="g.id" :value="g.id">
+                    {{ g.name }} · {{ g.channels }} 个渠道 · {{ g.models }} 个型号
+                  </option>
+                </select></label
               >
-                当前没有向新成员开放的模型。账号可以创建，获得单独授权后才能使用模型。
-              </p>
+              <p v-if="!groupId">未分组的成员可登录，分配后才能创建个人 Key。</p>
+              <button v-if="error" type="button" class="llm-text" @click="loadGroups">
+                重新读取用户组
+              </button>
             </section>
             <ul>
               <li
@@ -256,7 +334,7 @@ onBeforeUnmount(() => {
                 <Check />{{ permission }}
               </li>
             </ul>
-            <p>模型范围由部署配置决定。成员无法管理账号或查看其他人的用量。</p>
+            <p>用户组决定可用的渠道和型号。成员无法管理账号或查看其他人的用量。</p>
           </aside>
         </div>
         <p v-if="error" role="alert">{{ error }}</p>
@@ -274,6 +352,16 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+select {
+  width: 100%;
+  padding: 10px;
+  margin: 6px 0;
+  color: inherit;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 7px;
+}
+
 .member-models {
   font-size: 13px;
   overflow-wrap: anywhere;

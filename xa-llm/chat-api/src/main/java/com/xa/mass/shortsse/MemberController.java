@@ -16,6 +16,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,18 +32,39 @@ import tools.jackson.databind.ObjectReader;
 public final class MemberController {
     @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     public record NewMember(@Schema(pattern = "^[1-9a-z][0-9a-z]{3,8}$", requiredMode = Schema.RequiredMode.REQUIRED)
-                            String userId, @Schema(maxLength = 80, requiredMode = Schema.RequiredMode.REQUIRED) String displayName) {}
-    public record CreatedMember(String userId, String displayName, String accessKey) {
+                            String userId, @Schema(maxLength = 80, requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
+                            String groupId, String authorization) {}
+    public record CreatedMember(String userId, String displayName, String accessKey, String groupId, boolean pending) {
         @Override public String toString() { return "CreatedMember[" + userId + "]"; }
     }
 
     private final UserDirectory directory;
     private final ObjectReader reader;
 
-    MemberController(UserDirectory directory, ObjectMapper mapper) {
+    private final Consumption consumption;
+
+    MemberController(UserDirectory directory, ObjectMapper mapper, Consumption consumption) {
+        this.consumption = consumption;
         this.directory = directory;
         reader = mapper.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    }
+
+    @ExceptionHandler(Failure.class)
+    ResponseEntity<SupplyController.SupplyError> failure(Failure e) {
+        return ResponseEntity.status(e.status).header("Cache-Control", "no-store").body(new SupplyController.SupplyError(e.reason));
+    }
+
+    @GetMapping("/api/v1/llm/members/groups")
+    @Capability("chat.members.create")
+    @Operation(summary = "List groups assignable to a new member without exposing other memberships")
+    @ApiResponse(responseCode = "200", description = "Assignable user groups")
+    public java.util.List<Consumption.EnrollmentGroup> groups(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        SupplyController.consumer(caller, request, response);
+        if (!directory.canCreateMember(caller)) throw new Failure(403, "group_denied");
+        if (consumption == null) return java.util.List.of();
+        return consumption.enrollmentGroups(caller);
     }
 
     @Operation(summary = "Create a chat-only member and return its initial key once",
@@ -68,20 +93,28 @@ public final class MemberController {
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "llm.members", null, null);
         // Reject duplicate fields and coercion independently of the shared mapper defaults.
         String id;
-        String name;
+        String name, group = "", version = "";
         try {
             var input = reader.readTree(request.getInputStream());
-            if (input == null || !input.isObject() || input.size() != 2 || !input.path("userId").isString()
+            if (input == null || !input.isObject() || (input.size() != 2 && input.size() != 4) || !input.path("userId").isString()
                     || !input.path("displayName").isString() || !request.getParameterMap().isEmpty())
                 throw invalid();
+            if (input.size() == 4) {
+                if (!input.path("groupId").isString() || !input.path("authorization").isString()) throw invalid();
+                group = input.get("groupId").asString();
+                version = input.get("authorization").asString();
+                if (group.isBlank() || version.isBlank() || consumption == null) throw invalid();
+                SupplyController.consumer(caller, request, response);
+            }
             id = input.get("userId").asString();
             name = input.get("displayName").asString().strip();
             if (!id.equals(id.strip())) throw invalid();
         } catch (tools.jackson.core.JacksonException malformed) {
             throw invalid();
         }
-        var issued = directory.createMember(caller, id, name);
-        return ResponseEntity.status(201).body(new CreatedMember(issued.userId(), name, issued.accessKey()));
+        var issued = group.isEmpty() ? new Consumption.Enrollment(directory.createMember(caller, id, name).accessKey(), "", false)
+                : consumption.enroll(caller, id, name, group, version);
+        return ResponseEntity.status(201).body(new CreatedMember(id, name, issued.accessKey(), issued.groupId(), issued.pending()));
     }
 
     private static ServerException invalid() {

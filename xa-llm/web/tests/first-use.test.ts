@@ -220,7 +220,8 @@ describe("service reference data", () => {
       source.stream("deepseek-pro", [], signal, {}, vi.fn())
     ).rejects.toThrow();
     demo.consumer("first", "/keys", {
-      name: "test"
+      name: "test",
+      assignments: { DeepSeek: "direct" }
     });
     expect(demo.consumer("first", "/keys")).toHaveLength(1);
     demo.resetConsumer();

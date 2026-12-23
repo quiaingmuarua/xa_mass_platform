@@ -8,7 +8,7 @@ import {
 import { useJourney } from "../shared/journey";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { label as identityLabel } from "../supply/onboarding";
-import { inheritedRoutes, requestedAssignments, type KeySeed } from "./keys";
+import { initialChoices, requestedAssignments, type KeySeed } from "./keys";
 import { computed, ref, onMounted, inject, onBeforeUnmount } from "vue";
 import { ElDrawer } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";
@@ -46,6 +46,8 @@ const {
   request,
   load,
   groupGap,
+  defaults,
+  authorization,
   membership: liveGroup
 } = useKeys(props.base);
 const isKeys = props.mode === "keys";
@@ -136,14 +138,48 @@ const groupTitle = computed(() =>
     ? membership.value.name + (membership.value.enabled ? "" : " · 已停用")
     : "未分配"
 );
-const selected = computed(() => inheritedRoutes(choices.value));
+const selected = ref<Record<string, string>>({});
+let reviewedVersion = "";
+const options = computed(() =>
+  [...routesByMaker.value].sort((a, b) => b[1].size - a[1].size)
+);
+const conflicts = computed(() => options.value.filter(([, r]) => r.size > 1));
+const singles = computed(() => options.value.filter(([, r]) => r.size === 1));
+function include(maker: string, on: boolean) {
+  if (!on) delete selected.value[maker];
+  else selected.value[maker] = initialChoices(choices.value, defaults.value)[maker];
+}
+const missing = computed(() =>
+  Object.keys(selected.value).filter(
+    (m) => !routesByMaker.value.get(m)?.has(selected.value[m])
+  )
+);
+const groupCount = computed(
+  () => new Set(Object.values(choices.value).flatMap((c) => Object.keys(c.models))).size
+);
+const changed = computed(
+  () =>
+    !!prior.value &&
+    JSON.stringify(prior.value.assignments) !== JSON.stringify(selected.value)
+);
+const lost = computed(() =>
+  prior.value
+    ? covered(prior.value.assignments).filter(
+        (m) => !covered(selected.value).includes(m)
+      )
+    : []
+);
 let editingVersion = 0;
-const destinations = computed(() => [...new Set(Object.values(selected.value))]);
+const destinations = computed(() => [
+  ...new Set(Object.values(selected.value).filter(Boolean))
+]);
 const valid = computed(
   () =>
     !!name.value.trim() &&
-    (!!prior.value ||
-      (!!destinations.value.length &&
+    ((!!prior.value && !changed.value) ||
+      (!missing.value.length &&
+        reviewRows.value.length > 0 &&
+        reviewRows.value.length <= 100 &&
         (!goal || coversRequest(requiredModels.value, choices.value, selected.value))))
 );
 const models = (maker: string, id: string) =>
@@ -151,11 +187,13 @@ const models = (maker: string, id: string) =>
 const reviewLimit = 4;
 const showModelIds = ref(false);
 const reviewRows = computed(() =>
-  Object.entries(selected.value).map(([maker, channel]) => ({
-    maker,
-    channel,
-    ids: models(maker, channel)
-  }))
+  Object.entries(selected.value)
+    .filter(([, id]) => !!id)
+    .map(([maker, channel]) => ({
+      maker,
+      channel,
+      ids: models(maker, channel)
+    }))
 );
 const displayNames = computed(() => session.catalog.value?.modelDisplayNames ?? {});
 const hasModelNames = computed(() =>
@@ -202,6 +240,10 @@ onBeforeRouteLeave(() => mayLeave());
 onBeforeUnmount(clear);
 function edit(key?: PersonalKey) {
   editingVersion = demo?.groups.version ?? 0;
+  reviewedVersion = authorization.value;
+  selected.value = key
+    ? { ...key.assignments }
+    : initialChoices(choices.value, defaults.value);
   showModelIds.value = false;
   preferred.value = [];
   prior.value = key;
@@ -214,10 +256,32 @@ function save() {
   const pendingName = name.value.trim();
   const assignments = { ...selected.value };
   const key = prior.value;
+  if (changed.value && key) {
+    const summary = [
+      ...new Set([...Object.keys(assignments), ...Object.keys(key.assignments)])
+    ].flatMap((m) => {
+      const c = assignments[m];
+      return key.assignments[m] !== c
+        ? [
+            makerName(m) +
+              " · " +
+              (key.assignments[m] ? channelName(key.assignments[m]) : "未选择") +
+              " → " +
+              (c ? channelName(c) : "移除")
+          ]
+        : [];
+    });
+    if (
+      summary.length &&
+      !window.confirm("确认修改请求去向？请为新的渠道另开会话。\n" + summary.join("\n"))
+    )
+      return;
+  }
   void run(async () => {
     const current = targetMaker.value;
     await Promise.all([load(), goal && session.load(true, true)]);
     if (
+      reviewedVersion !== authorization.value ||
       pendingName !== name.value.trim() ||
       JSON.stringify(assignments) !== JSON.stringify(selected.value) ||
       session.availability.value !== "enabled" ||
@@ -226,12 +290,14 @@ function save() {
       (!key && keys.value.length >= 32) ||
       (demo && demo.groups.version !== editingVersion)
     ) {
+      reviewedVersion = authorization.value;
       editingVersion = demo?.groups.version ?? 0;
       error.value = "模型或渠道资格已变化，或已达 Key 上限。请核对分配后再签发。";
       return;
     }
     const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
       name: pendingName,
+      ...(!key || changed.value ? { assignments, authorization: reviewedVersion } : {}),
       ...(key ? { revision: key.revision } : {})
     });
     if (key)
@@ -267,7 +333,7 @@ onMounted(() => {
       await load();
       const maker = targetMaker.value;
       if (
-        !coversRequest(requiredModels.value, choices.value, selected.value) ||
+        (maker ? !routesByMaker.value.has(maker) : !routesByMaker.value.size) ||
         keys.value.length >= 32
       ) {
         error.value =
@@ -305,6 +371,7 @@ onMounted(() => {
       return;
     }
     edit();
+    Object.assign(selected.value, proposed);
     preferred.value = seed.models;
     name.value = choices.value[seed.channel].displayName.slice(0, 64);
   });
@@ -426,7 +493,9 @@ function approve(item?: typeof form.value) {
             isKeys
               ? "所属分组 · " +
                 groupTitle +
-                "。每把 Key 都使用当前分组，独立撤销和记录用量。"
+                " · " +
+                groupCount +
+                " 个授权型号。各 Key 可独立选择渠道。"
               : "审批仅适用于通过 Provider 账号核验的远程 Host。请先核对实际部署。"
           }}
         </p>
@@ -502,17 +571,17 @@ function approve(item?: typeof form.value) {
               选择分组并继续创建 Key
             </button>
             <button class="llm-button" @click="journey.joinFor(goal, true)">
-              创建新的模型分组
+              创建新的用户组
             </button>
           </div>
         </template>
-        <p v-else>请联系平台管理员分配可用的模型分组。获得资格后点击刷新。</p>
+        <p v-else>请联系平台管理员分配可用的用户组。获得资格后点击刷新。</p>
       </section>
       <p v-else-if="keys.length >= 32" role="status">
         已达 32 把 Key 上限，请先核对现有 Key。
       </p>
       <p v-else-if="!busy && !error && !Object.keys(choices).length" class="notice">
-        当前分组没有可用模型。请联系管理员核对分组、渠道和模型上架状态。
+        当前分组没有可用模型。请联系管理员核对用户组与渠道映射。
       </p>
       <article v-for="key in goal ? [] : keys" :key="key.keyId">
         <header>
@@ -525,8 +594,11 @@ function approve(item?: typeof form.value) {
             </p>
             <code>{{ key.keyId }}</code> <CopyValue :value="key.keyId" label="Key ID" />
           </div>
-          <button :disabled="busy || !!secret" @click="edit(key)">修改名称</button>
+          <button :disabled="busy || !!secret" @click="edit(key)">编辑</button>
         </header>
+        <p v-for="maker in key.unavailable" :key="maker" class="llm-warning">
+          {{ makerName(maker) }} 原渠道授权已移除，请编辑 Key 重新选择。
+        </p>
         <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
           <strong>{{ makerName(maker) }}</strong>
           <span>→ {{ channelName(id) }}</span
@@ -551,14 +623,14 @@ function approve(item?: typeof form.value) {
         尚未创建个人 Key。可为不同客户端分别创建 Key。
       </p>
       <aside>
-        渠道忙时不会切换到其他渠道。分组变更后，新请求立即跟随最新渠道。渠道改变时请新建客户端会话。每人最多
-        32 把有效 Key。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的
-        Key。
+        渠道忙时不会切换到其他渠道。用户组增加厂商后，可编辑 Key
+        补选。渠道改变时请新建客户端会话。每人最多 32 把有效 Key。清空平台登录 Key
+        会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的 Key。
       </aside>
       <ElDrawer
         v-model="editing"
         size="min(580px,100%)"
-        :title="prior ? '修改 Key 名称' : '创建个人 API Key'"
+        :title="prior ? '编辑个人 API Key' : '创建个人 API Key'"
         :close-on-click-modal="false"
         :show-close="!busy"
         :close-on-press-escape="!busy"
@@ -583,16 +655,79 @@ function approve(item?: typeof form.value) {
           /></label>
           <div v-if="goal" class="review">
             <b>本次目标 · {{ focus }} · {{ purpose }}</b>
-            <p>创建后返回原任务。此 Key 继承整个分组的可用模型。</p>
+            <p>创建后返回原任务。请核对本次 Key 的模型和渠道。</p>
           </div>
           <div class="review">
             <strong>所属分组 · {{ groupTitle }}</strong>
             <p>
-              新请求跟随管理员设置的模型范围和渠道。{{
+              用户组授权 {{ groupCount }} 个型号。每个厂商选择一个渠道。{{
                 !destinations.length ? "当前没有可用模型。" : ""
               }}
             </p>
           </div>
+          <div v-for="[maker, routes] in conflicts" :key="maker" class="key-conflict">
+            <label
+              ><input
+                type="checkbox"
+                :checked="Object.hasOwn(selected, maker)"
+                @change="include(maker, ($event.target as HTMLInputElement).checked)"
+              /><strong>{{ makerName(maker) }}</strong> ·
+              {{ routes.size }} 个可选渠道</label
+            >
+            <template v-if="Object.hasOwn(selected, maker)">
+              <label
+                v-for="[id, ids] in routes"
+                :key="id"
+                class="key-choice"
+                :class="{ chosen: selected[maker] === id }"
+              >
+                <input
+                  v-model="selected[maker]"
+                  type="radio"
+                  :name="maker"
+                  :value="id"
+                />
+                <span
+                  ><b>{{ choices[id].displayName }}</b>
+                  <small v-if="defaults[maker] === id">默认</small>
+                  <small>{{
+                    ids
+                      .map(
+                        (m) =>
+                          modelLabel(m) +
+                          (session.catalog.value?.playgroundModels.includes(m)
+                            ? ""
+                            : " · 仅编码")
+                      )
+                      .join("、")
+                  }}</small>
+                </span>
+              </label>
+            </template>
+          </div>
+          <details v-if="singles.length" class="single-routes" :open="!!prior">
+            <summary>调整厂商范围 · {{ singles.length }} 个厂商只有一个渠道</summary>
+            <label v-for="[maker, routes] in singles" :key="maker" class="key-choice">
+              <input
+                type="checkbox"
+                :checked="Object.hasOwn(selected, maker)"
+                @change="include(maker, ($event.target as HTMLInputElement).checked)"
+              />
+              <span
+                >{{ makerName(maker) }} · {{ channelName([...routes.keys()][0]) }}</span
+              >
+            </label>
+          </details>
+          <p v-if="missing.length" class="llm-warning">
+            请为 {{ missing.map(makerName).join("、") }} 选择渠道，或取消勾选。
+          </p>
+          <p v-else-if="!reviewRows.length" class="llm-warning">请至少保留一个厂商。</p>
+          <p v-else-if="reviewRows.length > 100" class="llm-warning">
+            每把 Key 最多选择 100 个厂商。
+          </p>
+          <p v-if="lost.length" class="llm-warning">
+            修改后此 Key 无法使用 {{ lost.map(modelLabel).join("、") }}
+          </p>
           <details v-if="editing" v-show="reviewRows.length" class="route-review" open>
             <summary>
               <strong>模型及渠道</strong>
@@ -755,6 +890,39 @@ function approve(item?: typeof form.value) {
   </section>
 </template>
 <style scoped>
+.key-conflict {
+  display: grid;
+  gap: 8px;
+}
+.consumer .key-conflict label,
+.consumer .key-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.consumer .key-choice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid var(--el-border-color);
+}
+.consumer .key-choice.chosen {
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary);
+}
+.consumer .key-choice small:last-child {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+}
+.consumer .key-choice input,
+.consumer .key-conflict input {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  accent-color: var(--el-color-primary);
+}
+
 .review-card {
   display: grid;
   gap: 8px;

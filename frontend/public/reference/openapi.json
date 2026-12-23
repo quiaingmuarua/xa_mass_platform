@@ -3,9 +3,18 @@
     "schemas" : {
       "Access" : {
         "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
           "channels" : {
             "additionalProperties" : {
               "$ref" : "#/components/schemas/Channel"
+            },
+            "type" : "object"
+          },
+          "defaults" : {
+            "additionalProperties" : {
+              "type" : "string"
             },
             "type" : "object"
           },
@@ -36,6 +45,15 @@
       },
       "ActualModel" : {
         "properties" : {
+          "aliases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "codingOnly" : {
+            "type" : "boolean"
+          },
           "displayName" : {
             "type" : "string"
           },
@@ -269,18 +287,6 @@
           },
           "enabled" : {
             "type" : "boolean"
-          },
-          "memberCodingOnlyModels" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array"
-          },
-          "memberModels" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array"
           },
           "modelDisplayNames" : {
             "additionalProperties" : {
@@ -675,6 +681,12 @@
           "displayName" : {
             "type" : "string"
           },
+          "groupId" : {
+            "type" : "string"
+          },
+          "pending" : {
+            "type" : "boolean"
+          },
           "userId" : {
             "type" : "string"
           }
@@ -833,6 +845,9 @@
           "authentication" : {
             "type" : "string"
           },
+          "confirmation" : {
+            "type" : "string"
+          },
           "displayName" : {
             "type" : "string"
           },
@@ -878,6 +893,18 @@
       },
       "DefineModel" : {
         "properties" : {
+          "aliases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "codingOnly" : {
+            "type" : "boolean"
+          },
+          "defaultModel" : {
+            "type" : "boolean"
+          },
           "displayName" : {
             "type" : "string"
           },
@@ -1034,6 +1061,9 @@
             },
             "type" : "object"
           },
+          "defaultModel" : {
+            "type" : "string"
+          },
           "desktopMappings" : {
             "additionalProperties" : {
               "$ref" : "#/components/schemas/DesktopMapping"
@@ -1088,6 +1118,31 @@
         "maxProperties" : 100,
         "type" : "object"
       },
+      "EnrollmentGroup" : {
+        "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
+          "channels" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "models" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "recommended" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Entry" : {
         "properties" : {
           "createdAtMillis" : {
@@ -1105,6 +1160,35 @@
           },
           "taskId" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Expansion" : {
+        "properties" : {
+          "added" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "confirmation" : {
+            "type" : "string"
+          },
+          "groups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "keys" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "members" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1167,8 +1251,35 @@
         },
         "type" : "object"
       },
+      "Grant" : {
+        "properties" : {
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "scope" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Group" : {
         "properties" : {
+          "channels" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Grant"
+            },
+            "type" : "object"
+          },
+          "defaults" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "description" : {
             "type" : "string"
           },
@@ -1184,18 +1295,24 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
-          },
-          "routes" : {
-            "additionalProperties" : {
-              "$ref" : "#/components/schemas/Route"
-            },
-            "type" : "object"
           }
         },
         "type" : "object"
       },
       "GroupDraft" : {
         "properties" : {
+          "channels" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Grant"
+            },
+            "type" : "object"
+          },
+          "defaults" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "description" : {
             "type" : "string"
           },
@@ -1214,12 +1331,6 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
-          },
-          "routes" : {
-            "additionalProperties" : {
-              "$ref" : "#/components/schemas/Route"
-            },
-            "type" : "object"
           }
         },
         "type" : "object"
@@ -1334,8 +1445,54 @@
         },
         "type" : "object"
       },
+      "KeyAccess" : {
+        "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "effectiveAssignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "keyId" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unavailable" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "type" : "object"
+      },
       "KeyChange" : {
         "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "authorization" : {
+            "type" : "string"
+          },
           "name" : {
             "type" : "string"
           },
@@ -1348,6 +1505,15 @@
       },
       "KeyForm" : {
         "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "authorization" : {
+            "type" : "string"
+          },
           "name" : {
             "type" : "string"
           }
@@ -1936,8 +2102,14 @@
       "NewMember" : {
         "additionalProperties" : false,
         "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
           "displayName" : {
             "maxLength" : 80,
+            "type" : "string"
+          },
+          "groupId" : {
             "type" : "string"
           },
           "userId" : {
@@ -2006,6 +2178,12 @@
       },
       "PersonalKey" : {
         "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "createdAt" : {
             "type" : "string"
           },
@@ -2018,6 +2196,13 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "unavailable" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
           }
         },
         "type" : "object"
@@ -2761,6 +2946,10 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "boundKeys" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "changes" : {
             "items" : {
               "$ref" : "#/components/schemas/Change"
@@ -2808,21 +2997,6 @@
           },
           "taskScope" : {
             "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "Route" : {
-        "properties" : {
-          "channel" : {
-            "type" : "string"
-          },
-          "models" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array",
-            "uniqueItems" : true
           }
         },
         "type" : "object"
@@ -4940,7 +5114,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read own model group and eligible models by channel",
+        "summary" : "Read own user group and eligible models by channel",
         "tags" : [ "Tasks" ]
       }
     },
@@ -5023,7 +5197,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read model groups and membership",
+        "summary" : "Read user groups and membership",
         "tags" : [ "Tasks" ]
       },
       "post" : {
@@ -5114,7 +5288,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Apply the reviewed model group or member change",
+        "summary" : "Apply the reviewed user group or member change",
         "tags" : [ "Tasks" ]
       }
     },
@@ -5442,7 +5616,7 @@
               "*/*" : {
                 "schema" : {
                   "items" : {
-                    "$ref" : "#/components/schemas/PersonalKey"
+                    "$ref" : "#/components/schemas/KeyAccess"
                   },
                   "type" : "array"
                 }
@@ -5706,7 +5880,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Rename a personal key without rotating the token",
+        "summary" : "Edit a personal key and its maker routes without rotating the token",
         "tags" : [ "Tasks" ]
       }
     },
@@ -5894,6 +6068,51 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Create a chat-only member and return its initial key once",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/members/groups" : {
+      "get" : {
+        "operationId" : "groups_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/EnrollmentGroup"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Assignable user groups"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List groups assignable to a new member without exposing other memberships",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7032,6 +7251,89 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Create or edit API provider",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/definitions/channels/review" : {
+      "post" : {
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "operationId" : "reviewChannel",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DefineChannel"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Expansion"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Expansion"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Expansion"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Expansion"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Review new models granted to whole-channel groups and existing keys",
         "tags" : [ "Tasks" ]
       }
     },

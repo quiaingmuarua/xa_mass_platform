@@ -20,13 +20,10 @@ const host = ref(edit.host ?? hosts[0]),
 const existing = data.instances.find((x) => x.host === host.value && x.id === edit.id);
 const route = data.channels.find((x) => x.host === host.value && x.id === edit.id);
 const model = data.models.find((m) => m.id === id.value);
-const published = isModel && model?.listed;
 const title = isModel
-  ? published
+  ? model
     ? "编辑目录"
-    : model
-      ? "启用模型"
-      : "上架模型"
+    : "登记模型"
   : (edit.id ? "编辑" : "新增") + (isChannel ? "渠道" : "实例");
 const endpoint = ref(route?.endpoint ?? "https://api.example.com/v1/messages"),
   auth = ref(route?.auth ?? "bearer");
@@ -73,21 +70,9 @@ function save(remove = false) {
         id: name,
         maker: maker.value.trim(),
         aliases: aliases.value.split(/[,，\s]+/).filter(Boolean),
-        coding: coding.value,
-        listed: !remove
+        coding: coding.value
       };
       const next = changeListing(data, m, edit, preferred.value);
-      if (
-        remove &&
-        !window.confirm(
-          "禁用 " +
-            name +
-            "？新请求将无法使用此模型。保留 " +
-            providers.value.length +
-            " 个供给实例及历史记录。"
-        )
-      )
-        return;
       demo.data.value = next;
     } else if (isChannel) {
       const entries = mapping.value.map((pair) => pair.map((v) => v.trim()));
@@ -218,7 +203,7 @@ function save(remove = false) {
           已关联 {{ providers.length }} 个实例。{{
             providers.length
               ? "修改目录不会变更实例配置。"
-              : "启用后仍需添加供给才能调用。"
+              : "登记后仍需添加供给才能调用。"
           }}
         </p>
       </template>
@@ -257,8 +242,8 @@ function save(remove = false) {
     <template #footer>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="detail-actions">
-        <button v-if="isModel ? published : edit.id" class="remove" @click="save(true)">
-          {{ isModel ? "禁用模型" : isChannel ? "删除渠道" : "移除实例" }}
+        <button v-if="!isModel && edit.id" class="remove" @click="save(true)">
+          {{ isChannel ? "删除渠道" : "移除实例" }}
         </button>
         <button class="cancel" @click="close">取消</button>
         <button class="solid-action" type="submit" form="demo-edit">保存到预览</button>

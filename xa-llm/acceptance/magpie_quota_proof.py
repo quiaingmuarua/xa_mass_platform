@@ -201,11 +201,13 @@ def provision(http, token):
     key = http(BASE + "/members", dict(userId="tester", displayName="Lab"), expected=201)["accessKey"]
     save(
         group=dict(
-            id="labgroup", name="Lab", revision=0, description="", enabled=True, recommended=False, routes=routes
+            id="labgroup", name="Lab", revision=0, description="", enabled=True, recommended=False, defaults={},
+            channels={r["channel"]: dict(scope="selected", models=r["models"]) for r in routes.values()}
         )
     )
     save(userId="tester", groupId="labgroup")
-    return key, http(BASE + "/keys", dict(name="lab"), key=key)["token"], edit
+    return key, http(BASE + "/keys", dict(name="lab", assignments={m:r["channel"] for m,r in routes.items()},
+                     authorization=http(BASE+"/consumption", key=key)["authorization"]), key=key)["token"], edit
 
 
 def exercise(args, root, stack, proof, runtime):
@@ -220,8 +222,6 @@ def exercise(args, root, stack, proof, runtime):
         "enabled": True,
         "channel-id": "project-rpc-llm-magpie",
         "member-creation-enabled": True,
-        "default-model": "lab-a-flash",
-        "models": [dict(id=m) for m in models],
         "candidate-count": 16,
     }
     settings = Namespace(

@@ -149,7 +149,7 @@ const problem = computed(() => {
   if (missing.value)
     return "原目标 " + target.value + " 已不在本人目录中，请返回模型页核对资格。";
   if (!props.catalog.models.length)
-    return "暂无获准访问的模型。请联系管理员核对上架和授权。";
+    return "暂无获准访问的模型。请联系管理员核对用户组和渠道授权。";
   if (!candidates.value.length) return "当前目录只有仅编码模型，请使用 Claude Code。";
   if (personal.value) {
     if (error.value) return "读取个人 Key 或渠道授权失败，请刷新后核对。";

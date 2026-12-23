@@ -92,9 +92,6 @@ const channelPreset = computed(() =>
     : undefined
 );
 const model = computed(() => supply.value?.catalog);
-const previewListing = computed(() =>
-  demo?.data.value.models.find((m) => m.id === supply.value?.id)
-);
 const related = computed(() =>
   p.value ? [p.value] : (group.value?.instances ?? supply.value?.instances ?? [])
 );
@@ -426,7 +423,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         class="llm-button"
         @click="$emit('edit', { type: 'models', id: supply.id })"
       >
-        {{ model ? "编辑目录" : previewListing ? "启用模型" : "上架模型" }}
+        {{ model ? "编辑目录" : "登记模型" }}
       </button>
       <p v-if="conflicts" class="llm-warning">
         实例属性不一致，请核对渠道、使用类型和模型范围。
@@ -437,8 +434,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <dd>{{ directory.actualModels[supply.id].displayName }}</dd>
         </template>
         <dt>目录状态</dt>
-        <dd v-if="previewListing">{{ previewListing.listed ? "已启用" : "已禁用" }}</dd>
-        <dd v-else>{{ model ? "已上架" : "未上架" }}</dd>
+        <dd>{{ model ? "已登记" : "未登记" }}</dd>
         <template v-if="model">
           <dt>模型厂商</dt>
           <dd>{{ model.modelProvider ?? "—" }}</dd>

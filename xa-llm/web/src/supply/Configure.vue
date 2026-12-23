@@ -392,7 +392,7 @@ async function copy() {
           <div v-for="c in d.channels" :key="c.id">
             <b>{{ c.id }}</b>
             <div v-for="[id, name] in c.pairs" :key="id">
-              {{ id }} → {{ name }} {{ catalog.includes(id) ? "" : " · 未上架" }}
+              {{ id }} → {{ name }} {{ catalog.includes(id) ? "" : " · 未登记" }}
             </div>
           </div>
           <div v-for="p in d.instances" :key="p.id">
@@ -400,7 +400,7 @@ async function copy() {
             {{ p.count }} 份并发
           </div>
           <small v-if="[...allModels].some((m) => !catalog.includes(m))"
-            >未上架或目录未确认 ·
+            >未在模型库中找到 ·
             {{ [...allModels].filter((m) => !catalog.includes(m)).join("、") }}</small
           >
           <small

@@ -83,11 +83,7 @@ describe("Provider onboarding", () => {
     demo.reset(true);
     const fetch = vi.spyOn(globalThis, "fetch");
     try {
-      const grantPath = "/consumption/grants/alice";
-      const original = demo.consumer("alice", grantPath) as {
-        channels: string[];
-        revision: number;
-      };
+      const original = demo.groups.groupFor("first")!;
       const controller = new AbortController();
       const write = definitionWriter("/api/v1/llm", controller.signal, demo);
       const host = demo.managed();
@@ -145,32 +141,35 @@ describe("Provider onboarding", () => {
       expect(demo.managed().providers.one.installedWorkers).toBe(2);
       expect(demo.data.value.directory.revision).toBe(before + 1);
       const seed: KeySeed = { channel: "new-route", models: ["deepseek-pro"] };
-      const choices = () => demo.consumer("alice", "/consumption") as Choices;
+      const choices = () => demo.consumer("first", "/consumption") as Choices;
       expect(requestedAssignments(seed, choices())).toEqual({});
       expect(() =>
-        demo.consumer("alice", "/keys", {
+        demo.consumer("first", "/keys", {
           name: "no",
           assignments: { DeepSeek: "new-route" }
         })
       ).toThrow();
-      const body = {
-        revision: original.revision,
-        channels: [...original.channels, "new-route"]
-      };
-      demo.consumer("alice", grantPath, body);
-      expect(() => demo.consumer("alice", grantPath, body)).toThrow();
+      const change = () =>
+        demo.groups.reviewGroup({
+          ...original,
+          recommended: true,
+          channels: { ...original.channels, "new-route": { scope: "all", models: [] } }
+        });
+      const stale = change();
+      change().commit();
+      expect(() => stale.commit()).toThrow();
       expect(demo.consumer("other", "/consumption")).not.toHaveProperty("new-route");
       const assignments = requestedAssignments(seed, choices());
       expect(assignments).toEqual({ DeepSeek: "new-route" });
       const key = issued.parse(
-        demo.consumer("alice", "/keys", { name: "test", assignments })
+        demo.consumer("first", "/keys", { name: "test", assignments })
       ).key;
       expect(eligible(key, choices(), "deepseek-flash")).toBe("new-route");
       expect(eligible(key, choices(), "deepseek-pro")).toBe("new-route");
       expect(choices()).toHaveProperty("direct");
       demo.reset();
       expect(choices()).not.toHaveProperty("new-route");
-      expect(demo.consumer("alice", "/keys")).toEqual([]);
+      expect(demo.consumer("first", "/keys")).toEqual([]);
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       fetch.mockRestore();

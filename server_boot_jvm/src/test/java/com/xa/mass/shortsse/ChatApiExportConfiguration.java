@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 public class ChatApiExportConfiguration {
     @Bean MessagesController messagesApiDocumentation(ObjectMapper mapper) {
         var resources = ChatResources.declare("example",
-                java.util.List.of(new ChatResources.Declaration("example", null, false, null)), 32, 64, 60000);
+                java.util.List.of(new ChatResources.Declaration("example", false, null)), 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         return new MessagesController(channel, mock(TaskRpcStreamService.class), mapper, CallObserver.NOOP);
     }
@@ -42,6 +42,6 @@ public class ChatApiExportConfiguration {
     }
 
     @Bean MemberController memberDocumentation(ObjectMapper mapper) {
-        return new MemberController(mock(com.xa.mass.server.user.UserDirectory.class), mapper);
+        return new MemberController(mock(com.xa.mass.server.user.UserDirectory.class), mapper, null);
     }
 }

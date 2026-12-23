@@ -8,7 +8,7 @@ Runtime itself. Both modes can serve the same model pool.
 | Caller | Address | Credential |
 | --- | --- | --- |
 | Console or workspace | `https://<console>/llm` | Platform login for management and personal key issuance |
-| Messages client | `https://<console>/api/v1/llm` | Personal API Key for a member of an enabled model group |
+| Messages client | `https://<console>/api/v1/llm` | Personal API Key selecting a channel granted to an enabled user group |
 | Worker Host | `https://<workers>` | Supply user's Provider key |
 | Host's Messages Handler | Full upstream URL ending in `/v1/messages` | Origin credential held on the resource machine, if required |
 
@@ -118,11 +118,10 @@ example names below describe that isolated installation.
    [global definitions](#global-definitions), [personal consumption](#personal-consumption),
    [managed supply](#managed-supply), [member creation](#member-creation)
    and [cooldown](#instance-scheduling-cooldown) with their documented
-   storage and access requirements. Publication, aliases, user allowlists
-   and the default model are deployment choices. Registering a model in
-   the workspace does not publish it. A ready site can have zero Workers.
+   storage and access requirements. A fresh installation can start with no
+   models, supplied resources or user groups. Register models online.
 2. **Connect the first subscription.** Sign in to Console, switch to
-   XA LLM and open 模型库. Add Fiction Labs and the published IDs
+   XA LLM and open 模型库. Add Fiction Labs and the actual IDs
    `lab-flash` and `lab-pro`. Under Provider 管理 choose 添加账号,
    then 添加 API 渠道. Register Subscription with the complete verified
    HTTPS Messages URL, Bearer authentication and the supplier names
@@ -131,11 +130,11 @@ example names below describe that isolated installation.
    leaves supply disabled. Explicit verification submits one potentially
    billable request. Enable separately and check installed capacity.
 3. **Invite a member.** In Console grant the trusted manager
-   `llm-admin` and issue a login key. The manager opens 成员开通,
-   creates Alice and privately delivers the one-time login key. In the
-   administrator workspace create Developer under 模型分组, select both
-   models under Subscription, review and confirm. Assign Alice under
-   成员分组 and confirm the scope. The manager cannot grant that scope.
+   `llm-admin` and issue a login key. Create Developer under 用户组, select
+   Subscription, review and confirm. Use 成员管理 to create Alice and select
+   Developer. A delegated creator can only assign their own enabled group.
+   Deliver the initial login key privately. The administrator can also assign
+   an existing member under 成员分组.
 4. **Try the service as Alice.** Sign in separately at `/llm/`. Create
    and save a personal key. Use 接入指南 for the SDK base URL, select
    the key and Flash in Playground, then follow 查看本次调用 into personal
@@ -256,15 +255,9 @@ lock. The independent Manager Worker does not require a channel.
 3. Close public inference, drain, stop all affected Hosts, switch the
    ingress and Runtime from Basic to [Provider access](#remote-instance-management)
    and enable personal consumption and channel qualification. Start with the application closed to users.
-   Strict mode upgrades managed snapshots to v3 and consumption v2 to v3
-   on open. It keeps prior ciphertext as a local recovery aid. Existing
-   groups, memberships and login accounts survive. Existing personal keys
-   must be reissued. For a v2 document with live keys, after backing up
-   set `consumption.retire-legacy-access=true` for the first boot. Without
-   explicit retirement the old document stays intact and execution is
-   refused. Remove the switch after migration. Verify that old tokens fail.
-   The [v1 retirement contract](#retiring-legacy-personal-access) still
-   applies. Withdraw and review old approvals with no fingerprint.
+   Convert legacy definitions and consumption together using the
+   [offline retirement procedure](#retiring-legacy-personal-access).
+   Review old approvals that have no fingerprint before admitting remote supply.
 4. With platform administrator, chat Project, `chat.use` and `runtime.view`
    access, open remote approvals under API channels. Import only the JSON
    produced by `--channel-review`. Check the authenticated Provider account,
@@ -318,7 +311,7 @@ remote resources the supplier retires the local instance on its own machine.
 
 Keep the platform login for administration. To cut a single
 Runtime over to [personal API keys](../README.md#personal-api-keys), first
-configure global definitions, publish models, assign each actual model to
+configure global definitions, assign each actual model to
 its maker and explicitly adopt a global reference on each participating
 Host. Plan client credentials and a maintenance window. Drain old calls and
 use a fresh isolated runtime scope when changing the TARGET schema. Keep
@@ -354,14 +347,12 @@ Keep the existing model dimension and any affinity pair.
 1. Restart with matching Runtime, Host and [HTTPS ingress](../../distribution/server/src/main/dist/examples/staging-ingress/README.md).
    Personal mode replaces platform credentials on the two external inference
    operations. It leaves workspace login unchanged. The first activation
-   permanently locks nonempty maker relationships in the definitions store,
-   including across restarts. Assigning a previously unknown maker
-   remains possible. Use a new actual ID to change an existing attribution.
-2. A platform administrator with `chat.use`, chat Project, `runtime.view` and
-   `users.manage` selects actual models in **模型分组**, using one shared channel
-   per maker. Review and confirm the change. Assign one group under **成员分组**.
-   Membership starts empty. Changing the group changes subsequent calls from all
-   the user's keys. Review prior destinations before opening existing conversations.
+   locks the maker of every registered model. Use a new actual ID for
+   a different maker. Aliases and usage type are edited in the library.
+2. Under **管理 → 用户组**, authorize whole API channels or fixed model subsets.
+   Select optional defaults for makers with several channels. Each member can
+   choose one of those channels per maker on each key. Removing authorization
+   clears that selection. A disabled group retains selections for later use.
 3. Built-in supply uses the installed reference, fixed target and authentication
    checks. For host-address channels the file owner controls the destination.
    For remote Workers use authenticated Provider WSS. Verify the real Host and
@@ -383,7 +374,7 @@ Keep the existing model dimension and any affinity pair.
 
 Keep `consumption.key` and `consumption.enc` together in a protected backup.
 The lock enforces one local writer. The document holds token hashes, ownership,
-model groups, membership and remote approvals. Keep its matching definitions and platform
+user groups, memberships, key assignments and remote approvals. Keep matching definitions and platform
 accounts. Management verifies file integrity. Inference reads immutable memory
 only. Loss or corruption detected at startup or during management closes
 consumption until recovery and restart. Never restore a stale authorization
@@ -391,29 +382,54 @@ snapshot without reconciling withdrawn grants. Roll back using the original bina
 
 ### Retiring legacy personal access
 
-Consumption schema 2 replaces channel grants and per-key assignments. Before
-upgrading, close external inference, drain requests and stop the old Runtime.
-Back up the entire private consumption directory, definitions and corresponding
-user directory. Keep rollback files private. Empty v1 grants and keys can upgrade
-automatically. Existing grants or keys leave personal access unavailable until
-an operator explicitly configures
-`xa.mass.scenarios.llm.consumption.retire-legacy-access=true` for the cutover.
-No fallback to platform inference occurs.
+New installations start with empty stores. Existing definitions (schema 1 or 2)
+and consumption (schema 2 or 3) require offline review. Close public inference,
+drain and stop the old Runtime. Back up both directories including their keys,
+platform accounts, Host configuration, approval evidence, login identities and
+deployment inputs. Keep backups private. Do not clear shared Redis.
 
-On initial conversion the exclusive writer keeps the original ciphertext in
-`consumption.v1.enc` alongside the matching master key. A different existing
-backup prevents conversion. It atomically installs an empty group directory
-and personal credential set, preserving the remote approvals and their revision.
-This retires **all** old personal tokens and direct grants. It leaves platform
-login credentials, Host secrets, capacity and worker identity intact. Remove
-the flag. A subsequent v2 restart never repeats conversion.
+Prepare a private JSON file containing only the old effective `models` array
+and optional `default-model`. Preserve exact `id`, `coding-only`, `aliases`,
+`model-provider` and `allowed-user-ids` fields. An absent user list used to
+mean everyone. An empty list granted nobody. Supply missing identities via
+`makers` (new maker ID to label) and `model-providers` (actual ID to maker).
+Review literal IDs with a channel prefix against adopted Host mappings.
+The tool preserves them verbatim. A rename requires separate reviewed definitions.
 
-Verify approvals, create groups, assign users, issue fresh personal keys and
-check discovery, actual delivery and Usage before reopening traffic. On
-failure keep ingress closed, stop the new Runtime and restore the earlier
-matching software and backed-up files. Reconcile old grants and revoked
-credentials before enabling traffic because restoring the old snapshot can
-reactivate old keys. Never delete a damaged directory to force initialization.
+Run the target Runtime JAR offline with absolute paths and a private working directory.
+
+```sh
+umask 077
+migrate() {
+  java -Dloader.main=com.xa.mass.worker.javase.CatalogMigration -cp "$RUNTIME_JAR" \
+    org.springframework.boot.loader.launch.PropertiesLauncher "$DEFINITIONS" "$CONSUMPTION" "$MANIFEST" "$@"
+}
+migrate > review.json
+migrate "$NEW_DIRECTORY" "$REVIEWED_CONFIRMATION" > applied.json
+```
+
+Include the sanitized `supply` array from the reviewed Host inventory. Each
+entry contains exactly `hostKey`, `providerId`, `definitionId`, `definitionRevision`,
+`models` and `workerIds`. Both lists contain IDs only. Never include access keys,
+targets or environment variables. The tool checks duplicate identities, known
+definitions, revision bounds and model subsets. It flags missing inventory.
+An older adopted version still requires manual comparison with its Host snapshot.
+
+Review each member's previous and proposed channel/model sets, particularly
+Hourly's fixed subset. Empty scopes are left unassigned. Identical effective
+scopes share a suggested group with fixed subsets. To merge, rename or change
+grants, include an explicit `policy` object in the manifest using the report's
+shape and run review again. Check the actual Host adoption revisions, instance
+subsets and Worker IDs separately against the supply export. Keep approval
+entries lacking a fingerprint disabled pending review. The confirmation binds
+both protected documents and the exact manifest. The destination must be new.
+
+Switch the two storage paths together, remove old static model settings and
+install the matching ingress. Verify login, issue new personal keys, confirm
+all old tokens fail, then check Native and Playground receipts as an ordinary
+member. On failure keep ingress closed and restore the previous binaries,
+configuration and private directories together. Reconcile revoked credentials
+and withdrawn approvals before reopening. Never reactivate retired keys.
 
 ## Desktop mappings
 
@@ -1186,10 +1202,10 @@ Changing to a channel reference alone preserves registration identity.
 - Each instance opts into a nonempty subset of its channel mapping through
   `models`. Missing mappings fail startup on both Host types. A valid model
   outside the Gateway catalog can register on either. Verify intended overlap
-  by actual ID when publishing a model. Aliases apply only to client requests.
+  by actual ID when registering a model. Aliases apply only to client requests.
   A typo can leave the intended model without supply. Workers serving only
   unlisted IDs can still fill shared inventory, so check matching candidates
-  for each published model. Keep Provider and Worker identities when changing
+  for each registered model. Keep Provider and Worker identities when changing
   only the catalog. Apply static configuration changes by restarting the
   affected process.
 - Keep credentials on instances. Each HTTPS instance needs its own
@@ -1305,10 +1321,9 @@ ingress allowlist for the [application routes](../README.md#native-messages-gate
 With XA LLM enabled, explicitly set
 `xa.mass.scenarios.llm.member-creation-enabled: true` to allow
 [member onboarding](../README.md#member-access). The default is false.
-Check every model open to all chat users, including its billing and data
-conditions. Explicit user allowlists reserve their IDs against delegation.
-If every model has an explicit list, a newly delegated member starts with
-zero usable models. Review the model scope shown before enrollment.
+Check the permitted groups before enrollment. A delegated creator can leave
+the member unassigned or assign their own enabled user group. Commercial
+conditions and destinations remain subject to the member's personal key.
 Before creating a [custom role](../../server_jvm/README.md#capability-roles),
 take the same backup even on installations that already have both presets.
 v4.26.0 cannot load a directory with additional roles.
@@ -1544,12 +1559,10 @@ service or restore a partial Redis snapshot.
 
 ## Native Messages
 
-Use `xa.mass.scenarios.llm` in the supplied overlay. The local example declares
-two Qwen models. For a Gateway without local containers replace that list entirely
-with the HTTPS models and run the JAR directly. A mixed deployment uses the union
-of the declarations. Declare each model once. One candidate-count (1–1000, default 32) covers the Pool.
-The default must be in the list. Keep the RPC Channel declaration stable in a
-scope. Changing it requires explicit reassembly. Do not start a new Host against
+Register each model once under 模型库. Set aliases, coding-only use and
+an optional default online. The deployment's candidate-count (1–1000, default 32)
+covers the Pool. Keep the RPC Channel stable in a scope. Changing it requires
+explicit reassembly. Do not start a new Host against
 the previous inference protocol. Migrate existing endpoint paths explicitly and
 keep Worker keys and credential modes intact.
 
@@ -1559,11 +1572,7 @@ xa:
     scenarios:
       llm:
         enabled: true
-        default-model: claude-haiku-5-5
-        models:
-          - id: claude-haiku-5-5
-            allowed-user-ids: ["1000"]
-            coding-only: true
+        candidate-count: 32
     kernel-pacer:
       execution-lease-by-group:
         chat-workers: 60s

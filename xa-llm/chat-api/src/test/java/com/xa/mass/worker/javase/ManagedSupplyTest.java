@@ -35,7 +35,7 @@ class ManagedSupplyTest {
 
     private ManagedBuiltInChatHost open(ManagedOrigin origin) {
         var resources = ChatResources.declare("actual", List.of(
-                new ChatResources.Declaration("actual", null, false, null)), 32, 64, 60000);
+                new ChatResources.Declaration("actual", false, null)), 32, 64, 60000);
         return new ManagedBuiltInChatHost(resources, HOST, dir().toString(), null, new OfficialQuotas(null), origin);
     }
 
@@ -102,18 +102,19 @@ class ManagedSupplyTest {
 
     @Test void localAdoptionAndPolicyRestoreAreScopedToEachAccount() throws Exception {
         var resources = ChatResources.declare("actual", List.of(
-                new ChatResources.Declaration("actual", null, false, null)), 32, 64, 60000);
+                new ChatResources.Declaration("actual", false, null)), 32, 64, 60000);
         var local = new ManagedOrigin(PRIVATE, network().dns());
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(), any());
         String endpoint = "http://127.0.0.1:8123/v1/messages";
         try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
-        try (var defs = new SupplyDefinitions(resources, root.resolve("definitions")); var host = open(local)) {
+        try (var defs = new SupplyDefinitions(root.resolve("definitions")); var host = open(local)) {
             host.started(routes);
-            defs.change(SupplyDefinitions.Kind.MODEL, Map.of("id", "actual", "revision", 0L, "operation", "create"));
+            defs.change(SupplyDefinitions.Kind.MAKER,Map.of("id","maker","displayName","Maker","revision",0L,"operation","create"));
+            defs.change(SupplyDefinitions.Kind.MODEL, Map.of("modelProvider","maker","id", "actual", "revision", 1L, "operation", "create"));
             defs.change(SupplyDefinitions.Kind.CHANNEL, Map.of("id","svc","displayName","Internal",
-                    "addressMode","host","authentication","none","revision",1L,"operation","create",
+                    "addressMode","host","authentication","none","revision",2L,"operation","create",
                     "modelMapping",Map.of("actual","v/name")));
             var ref = Map.<String,Object>of("id","local","definitionId","svc","definitionRevision",1L,
                     "revision",0L,"endpoint",endpoint);
@@ -233,22 +234,23 @@ class ManagedSupplyTest {
     }
 
     @Test void disjointAdoptionIsOneStoppedSnapshotAndCannotRetargetSecrets() throws Exception {
-        var r = ChatResources.declare("actual", List.of(new ChatResources.Declaration("actual", null, false,
+        var r = ChatResources.declare("actual", List.of(new ChatResources.Declaration("actual", false,
                 List.of("alias"))), 32, 64, 60000);
         var path = root.resolve("definitions");
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
-        try (var defs = new SupplyDefinitions(r, path); var host = open()) {
+        try (var defs = new SupplyDefinitions(path); var host = open()) {
             host.started(routes);
             var model = SupplyDefinitions.Kind.MODEL;
             var channel = SupplyDefinitions.Kind.CHANNEL;
+            defs.change(SupplyDefinitions.Kind.MAKER,Map.of("id","maker","displayName","Maker","revision",0L,"operation","create"));
             for (String id : List.of("actual", "future", "pro"))
-                defs.change(model, Map.of("id", id, "revision", defs.read().revision(), "operation", "create"));
-            assertThatThrownBy(() -> defs.change(model, Map.of("id", "alias", "revision", 3L, "operation", "create")))
+                defs.change(model, Map.of("modelProvider","maker","aliases",id.equals("actual")?List.of("alias"):List.of(),"id", id, "revision", defs.read().revision(), "operation", "create"));
+            assertThatThrownBy(() -> defs.change(model, Map.of("modelProvider","maker","id", "alias", "revision", 4L, "operation", "create")))
                     .hasMessageContaining("alias_conflict");
             var input = new java.util.HashMap<>(Map.<String,Object>of("displayName", "Gateway", "operation", "create",
-                    "id", "global", "addressMode", "fixed", "authentication", "bearer", "revision", 3L,
+                    "id", "global", "addressMode", "fixed", "authentication", "bearer", "revision", 4L,
                     "endpoint", "https://managed.example.test/v1/messages",
                     "modelMapping", Map.of("actual", "v/name", "future", "v/future")));
             defs.change(channel, input);
@@ -257,10 +259,10 @@ class ManagedSupplyTest {
                     "apiProvider", "direct", "apiKey", SECRET+i, "maxParallel", 2L, "models", List.of("actual")));
             host.apply(LINK, "direct", Map.of("definitionId", "global", "revision", 2L, "definitionRevision", 1L), defs);
             input.put("operation", "update");
-            input.put("revision", 4L);
+            input.put("revision", 5L);
             input.put("displayName", "New name");
             assertThat(defs.change(channel, input).apiProviders().get("global").definitionRevision()).isOne();
-            input.put("revision", 5L);
+            input.put("revision", 6L);
             input.put("endpoint", "https://different.example.test/v1/messages");
             assertThatThrownBy(() -> defs.change(channel, input)).hasMessageContaining("fixed_target");
             input.put("endpoint", "https://managed.example.test/v1/messages");
@@ -287,7 +289,7 @@ class ManagedSupplyTest {
             assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).hasMessageContaining("revision_conflict");
             verify(routes, never()).install(any(), any());
         }
-        try (var defs = new SupplyDefinitions(r, path); var host = open()) {
+        try (var defs = new SupplyDefinitions(path); var host = open()) {
             host.started(routes);
             assertThat(defs.read().apiProviders().get("global").definitionRevision()).isEqualTo(2);
             assertThat(host.view().apiProviders().get("direct").definitionRevision()).isEqualTo(2);

@@ -9,8 +9,6 @@ export interface ChatCatalog {
   consumptionEnabled?: boolean;
   requireQualifiedChannels?: boolean;
   canCreateMembers?: boolean;
-  memberModels?: string[];
-  memberCodingOnlyModels?: string[];
   aliases?: Record<string, string[]>;
   desktopAliases?: Record<string, string[]>;
   modelProviders?: Record<string, string>;
@@ -176,9 +174,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         modelProviders,
         modelDisplayNames,
         providerDisplayNames,
-        canCreateMembers,
-        memberModels,
-        memberCodingOnlyModels
+        canCreateMembers
       } = await response.json();
       if (enabled !== true) return null;
       if (
@@ -242,14 +238,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         providerDisplayNames,
         ...(canCreateMembers === true
           ? {
-              canCreateMembers: true,
-              ...(Array.isArray(memberModels) &&
-              Array.isArray(memberCodingOnlyModels) &&
-              [...memberModels, ...memberCodingOnlyModels].every((m) =>
-                models.includes(m)
-              )
-                ? { memberModels, memberCodingOnlyModels }
-                : {})
+              canCreateMembers: true
             }
           : {})
       };

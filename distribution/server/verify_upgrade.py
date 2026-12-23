@@ -101,6 +101,7 @@ def _journey(calls, reads, fetch, activated_at):
     since = datetime.strptime(activated_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() * 1000
     policy = reads["/llm/consumption/groups"]
     owner = None
+    selected = {}
     for entry, mid in zip(("native", "playground"), calls):
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", mid):
             raise ValueError("Invalid Message ID")
@@ -117,13 +118,18 @@ def _journey(calls, reads, fetch, activated_at):
         if member["role"] == "admin" or member["hasAccessKey"] is not True or user == reads["/me"]["userId"]:
             raise ValueError("Expected an ordinary member")
         group = _one(policy["members"], id=user)["groupId"]
-        routes = _one(policy["groups"], id=group, enabled=True)["routes"]
+        grants = _one(policy["groups"], id=group, enabled=True)["channels"]
         model = row["model"]
         maker = definitions["actualModels"][model]["modelProvider"]
-        channel = routes[maker]["channel"]
+        # The requested provider records the authenticated key selection at admission.
+        channel = row["requestedApiProvider"]
+        grant = grants[channel]
+        if (selected.setdefault(maker, channel) != channel or grant["scope"] not in ("all", "selected")
+                or grant["scope"] == "selected" and model not in grant["models"]):
+            raise ValueError("Key selection differs from authorized channel")
         upstream = definitions["apiProviders"][channel]["modelMapping"][model]
-        if (not channel or model not in routes[maker]["models"] or row["modelProvider"] != maker
-                or row["requestedApiProvider"] != channel or row["actualApiProvider"] != channel
+        if (not channel or row["modelProvider"] != maker
+                or row["actualApiProvider"] != channel
                 or type(row["appliedDefinitionRevision"]) is not int or row["appliedDefinitionRevision"] < 1
                 or row["upstreamRequestModel"] != upstream or not row["upstreamModel"]
                 or not since <= row["startedAt"] <= row["finishedAt"] <= page["snapshotAt"]
@@ -205,9 +211,9 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
             and obj["requireQualifiedChannels"] is True and isinstance(obj["models"], list) and bool(obj["models"]),
         "/llm/usage": lambda obj: obj["scope"] == "me" and obj["enabled"] is True,
         "/llm/configuration?include=supply": configuration,
-        "/llm/supply/definitions": lambda obj: bool(obj["actualModels"]) and bool(obj["apiProviders"]),
+        "/llm/supply/definitions": lambda obj: obj["schemaVersion"] == 3 and bool(obj["actualModels"]) and bool(obj["apiProviders"]),
         "/llm/consumption/groups": lambda obj: bool(obj["groups"]) and bool(obj["members"]),
-        "/llm/consumption": lambda obj: isinstance(obj["channels"], dict),
+        "/llm/consumption": lambda obj: isinstance(obj["channels"], dict) and isinstance(obj["defaults"], dict),
         "/llm/keys": lambda obj: isinstance(obj, list),
     }
     reads = {}

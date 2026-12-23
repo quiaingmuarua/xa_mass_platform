@@ -3,12 +3,10 @@ package com.xa.mass.shortsse;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
-import com.xa.mass.server.task.directory.TaskUserId;
 import com.xa.mass.worker.javase.ApiProviderConfig;
 import com.xa.mass.worker.javase.MessagesModelToken;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** The application declaration is readable before the lazy RPC channel exists. */
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
@@ -23,17 +21,17 @@ public record ChatResources(String projectId, String workerGroupId, String event
     public record Rotation(@org.springframework.boot.context.properties.bind.DefaultValue("false") boolean enabled,
                            @org.springframework.boot.context.properties.bind.DefaultValue("6h") java.time.Duration interval) {}
 
-    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases,
+    public record Declaration(String id, boolean codingOnly, List<String> aliases,
                               String modelProvider) {
         @org.springframework.boot.context.properties.bind.ConstructorBinding
         public Declaration {}
 
-        public Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases) {
-            this(id, allowedUserIds, codingOnly, aliases, null);
+        public Declaration(String id, boolean codingOnly, List<String> aliases) {
+            this(id, codingOnly, aliases, null);
         }
     }
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
-                        Set<String> allowedUserIds, boolean codingOnly, List<String> aliases, String modelProvider) {
+                        boolean codingOnly, List<String> aliases, String modelProvider) {
         // Every Messages request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
             return selector(preferred, null);
@@ -49,9 +47,8 @@ public record ChatResources(String projectId, String workerGroupId, String event
             return new WorkerQuery(queryFunction, input);
         }
 
-        public boolean allows(String userId) {
-            return userId != null
-                    && (allowedUserIds == null || allowedUserIds.contains(userId));
+        public void validateQuery(java.util.function.Consumer<WorkerQuery> validator) {
+            validator.accept(selector(null, "channel"));
         }
     }
 
@@ -78,7 +75,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
         TaskRpcStreamService.Definition.validateCapacity(maxActiveSessions);
         TaskRpcStreamService.Definition.validateQueueBudget(maxQueuedOutputBytes);
         MessageInputs.validate(maxRequestBytes, maxInflightInputBytes);
-        if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
+        if (declarations == null) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
         var models = declarations.stream().map(d -> {
             if (d == null || !validName(d.id()) || !ids.add(d.id()))
@@ -90,13 +87,10 @@ public record ChatResources(String projectId, String workerGroupId, String event
                 if (!validName(alias) || !ids.add(alias))
                     throw new IllegalArgumentException("Invalid or duplicate model alias");
             }
-            var allowed = d.allowedUserIds() == null ? null :
-                    d.allowedUserIds().stream().map(TaskUserId::normalize)
-                            .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())), allowed, d.codingOnly(),
+            return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())), d.codingOnly(),
                     List.copyOf(aliases), d.modelProvider());
         }).toList();
-        if (models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))
+        if (!models.isEmpty() && models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))
             throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
                 defaultModel, "chat-model-target", candidateCount, maxActiveSessions, maxRequestBytes, maxInflightInputBytes,

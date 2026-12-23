@@ -44,7 +44,7 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
     }
 
     ChatResources.Model model(String id) {
-        return byName.get(id);
+        return consumption == null ? byName.get(id) : consumption.catalog().names().get(id);
     }
 
     ServiceTaskRotation.Lifecycle lifecycle() { return tasks.observe(); }

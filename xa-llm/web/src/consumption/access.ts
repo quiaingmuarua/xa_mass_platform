@@ -101,7 +101,7 @@ export function decide(
     reason
   });
   if (!catalog.models.includes(model))
-    return unavailable("当前模型未上架或本人没有访问资格，请核对模型目录。");
+    return unavailable("当前模型不在可用范围，请核对用户组和个人 Key 的渠道选择。");
   if (!catalog.playgroundModels.includes(model)) return { state: "coding-only" };
   if (!catalog.consumptionEnabled) return { state: "ready" };
   const maker = catalog.modelProviders?.[model];

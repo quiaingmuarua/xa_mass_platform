@@ -99,6 +99,9 @@ class StagingIngressTest(unittest.TestCase):
             self.assertIn(("POST", path), ADMIN_OPERATIONS)
             self.assertNotIn(("GET", path), ADMIN_OPERATIONS)
         self.assertIn(("GET", "/api/v1/llm/supply/definitions"), ADMIN_OPERATIONS)
+        self.assertIn(("GET", "/api/v1/llm/members/groups"), ADMIN_OPERATIONS)
+        self.assertNotIn(("POST", "/api/v1/llm/members/groups"), ADMIN_OPERATIONS)
+        self.assertIn(("POST", "/api/v1/llm/supply/definitions/channels/review"), ADMIN_OPERATIONS)
         for path in ("definitions/model-providers", "definitions/models", "definitions/channels",
                      "channels/reference", "channels/{id}/link", "channels/{id}/adopt"):
             self.assertIn(("POST", "/api/v1/llm/supply/" + path), ADMIN_OPERATIONS)

@@ -49,7 +49,8 @@ def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="
 
     define("model-providers", "fixture", displayName="Fixture")
     for model in models:
-        define("models", model, modelProvider="fixture")
+        define("models", model, modelProvider="fixture", codingOnly=model in run.coding,
+               aliases=run.aliases.get(model, []), defaultModel=model == models[0])
     define(
         "channels",
         channel,
@@ -74,11 +75,12 @@ def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="
             enabled=True,
             recommended=False,
             revision=0,
-            routes=dict(fixture=dict(channel=channel, models=models)),
+            channels={channel: dict(scope="selected", models=models)}, defaults={},
         )
     )
     save(userId=owner, groupId="lab")
-    token = api.http(run.url, BASE + "/keys", dict(name="Metered"), key=login)["token"]
+    token = api.http(run.url, BASE + "/keys", dict(name="Metered", assignments={"fixture": channel},
+                     authorization=api.http(run.url, BASE + "/consumption", key=login)["authorization"]), key=login)["token"]
     witness.add_credentials({"personal": token})
     return token
 

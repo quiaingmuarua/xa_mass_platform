@@ -44,17 +44,20 @@ def provision(api, run, witness):
 
     for channel in ("x", "y"):
         save(group=dict(id=channel, name=channel, revision=0, description="", enabled=True, recommended=False,
-                        routes={"example": dict(channel=channel, models=[MODEL])}))
+                        channels={c: dict(scope="selected", models=[MODEL])
+                                  for c in (("x", "y") if channel == "x" else ("y",))}, defaults={}))
     save(userId="consumer", groupId="x")
     api.http(run.url, policy, key=user, expected=403)
-    tokens = {channel: api.http(run.url, API + "/keys", dict(name=channel), key=user)["token"]
+    access = api.http(run.url, API + "/consumption", key=user)
+    tokens = {channel: api.http(run.url, API + "/keys", dict(name=channel, authorization=access["authorization"],
+               assignments={"example": channel}), key=user)["token"]
               for channel in ("x", "y")}
     witness.add_credentials(tokens)
     for token in tokens.values():
         discovered = api.http(run.url, API + "/v1/models", key=token)
         if [row["id"] for row in discovered["data"]] != [MODEL]:
             raise RuntimeError("Group discovery differs from the selected subset")
-    return tokens
+    return tokens, user
 
 
 def capture_failure(run, workers, result):
@@ -76,15 +79,14 @@ def run_repair(args, work, result, runtime):
     # One Y request stays in flight across both idle X checks. The other three
     # seats must fill the shared watermark without a permanent shortage.
     catalog = {"enabled": True, "channel-id": "project-rpc-llm-repair",
-               "member-creation-enabled": True, "candidate-count": 3,
-               "default-model": MODEL, "models": [{"id": MODEL}]}
+               "member-creation-enabled": True, "candidate-count": 3}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image, provider_affinity=True)
     with (ExitStack() as checks,
           standard_runtime(settings, work, markers, result, runtime, catalog=catalog) as env,
           ExitStack() as hosts):
         api, run, witness, gate, _ = env
         result["stage"] = "personal-keys"
-        keys = provision(api, run, witness)
+        keys, login = provision(api, run, witness)
         suppliers = {tag: create_user(api, run, witness, "supplier" + tag, supply=True) for tag in SEATS}
         installed = {}
         for tag in SEATS:
@@ -96,7 +98,7 @@ def run_repair(args, work, result, runtime):
         result.update(stage="origins", hostJarSha256=digest(installed["a"].jar))
         endpoint, execute = checks.enter_context(native_origin(
             args, work, gate, "repair", markers["input"], markers["a1"], result, model=MODEL,
-            admin=api.key, consumer=keys["x"], alternate=keys["y"], markers=markers,
+            admin=api.key, login=login, consumer=keys["x"], alternate=keys["y"], markers=markers,
             python=sys.executable, judge=str(Path(__file__).with_name("coding_project.py").resolve())))
         workers = {}
         for tag, seats in SEATS.items():

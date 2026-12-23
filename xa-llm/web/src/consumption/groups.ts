@@ -2,14 +2,15 @@ import type { ConnectionIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
 
-export type GroupRoutes = Record<string, { channel: string; models: string[] }>;
+export type Grants = Record<string, { scope: "all" | "selected"; models: string[] }>;
 export type ModelGroup = {
   id: string;
   name: string;
   description: string;
   enabled: boolean;
   revision: number;
-  routes: GroupRoutes;
+  channels: Grants;
+  defaults: Record<string, string>;
 };
 export type GroupDraft = ModelGroup & { recommended: boolean };
 export type GroupStart = {
@@ -22,21 +23,38 @@ export type GroupStart = {
 };
 export type MakerRoutes = Map<string, Map<string, string[]>>;
 
-function configured(group?: ModelGroup) {
-  return new Map(
-    group?.enabled
-      ? Object.values(group.routes).flatMap((r) =>
-          r.models.map((model) => [model, r.channel] as const)
-        )
-      : []
-  );
+export function grants(group: ModelGroup | undefined, d: Directory) {
+  return Object.entries(group?.channels ?? {}).map(([channel, g]) => ({
+    channel,
+    scope: g.scope,
+    models:
+      g.scope === "all"
+        ? Object.keys(d.apiProviders[channel]?.modelMapping ?? {})
+        : g.models
+  }));
 }
-export function routeChanges(before?: ModelGroup, after?: ModelGroup) {
-  const a = configured(before),
-    b = configured(after);
-  return [...new Set([...a.keys(), ...b.keys()])]
-    .filter((id) => a.get(id) !== b.get(id))
-    .map((model) => ({ model, from: a.get(model), to: b.get(model) }));
+export function groupModels(group: ModelGroup | undefined, d: Directory) {
+  return [...new Set(grants(group, d).flatMap((r) => r.models))];
+}
+export function routeChanges(
+  before: ModelGroup | undefined,
+  after: ModelGroup | undefined,
+  d: Directory
+) {
+  const rows = (g: ModelGroup | undefined) =>
+    g?.enabled
+      ? grants(g, d).flatMap((r) =>
+          r.models.map((model) => ({ model, channel: r.channel }))
+        )
+      : [];
+  const diff = (a: typeof left, b: typeof left) =>
+    a.filter((x) => !b.some((y) => y.model === x.model && y.channel === x.channel));
+  const left = rows(before),
+    right = rows(after);
+  return [
+    ...diff(left, right).map((x) => ({ model: x.model, from: x.channel, to: "" })),
+    ...diff(right, left).map((x) => ({ model: x.model, to: x.channel, from: "" }))
+  ];
 }
 
 export function makerRoutes(directory: Directory): MakerRoutes {
@@ -54,10 +72,21 @@ export function makerRoutes(directory: Directory): MakerRoutes {
   return routes;
 }
 
-export function commonChannels(routes: MakerRoutes, maker: string, selected: string[]) {
-  return [...(routes.get(maker) ?? [])]
-    .filter(([, supported]) => selected.every((m) => supported.includes(m)))
-    .map(([channel]) => channel);
+export function optionsFor(channels: Grants, routes: MakerRoutes) {
+  const result = new Map<string, string[]>();
+  const selected = new Set(Object.keys(channels));
+  for (const [maker, choices] of routes) {
+    const allowed = [...choices]
+      .filter(
+        ([id, models]) =>
+          selected.has(id) &&
+          (channels[id].scope === "all" ||
+            models.some((m) => channels[id].models.includes(m)))
+      )
+      .map(([id]) => id);
+    if (allowed.length) result.set(maker, allowed);
+  }
+  return result;
 }
 
 export function groupProblem(
@@ -75,37 +104,33 @@ export function groupProblem(
   )
     return "分组名称已存在，请换一个名称。";
   if (draft.description.length > 180) return "说明不能超过 180 个字符。";
-  const prior = groups.find((g) => g.id === draft.id);
-  const pairs = Object.entries(draft.routes);
-  if (!pairs.length || pairs.length > 100) return "请勾选模型，最多包含 100 个厂商。";
-  const seen = new Set<string>();
-  for (const [maker, { channel, models }] of pairs) {
-    if (!models.length || !channel)
-      return "请为 " + maker + " 选择覆盖全部勾选型号的渠道。";
-    const old = prior?.routes[maker];
-    for (const model of models) {
-      if (seen.has(model)) return "同一模型只能选择一次。";
-      seen.add(model);
-      // Allow suspending a group with broken mappings, never adding or restoring them.
-      if (
-        !routes.get(maker)?.get(channel)?.includes(model) &&
-        (draft.enabled || old?.channel !== channel || !old.models.includes(model))
+  const entries = Object.entries(draft.channels);
+  if (!entries.length || entries.length > 100) return "请选择 1–100 个 API 渠道。";
+  for (const [id, grant] of entries) {
+    const supported = new Set([...routes.values()].flatMap((r) => r.get(id) ?? []));
+    if (
+      !draft.enabled &&
+      groups.some(
+        (g) =>
+          g.id === draft.id && JSON.stringify(g.channels[id]) === JSON.stringify(grant)
       )
-        return maker + " 的渠道无法覆盖 " + model + "，请换渠道或移除此型号。";
-    }
+    )
+      continue;
+    if (new Set(grant.models).size !== grant.models.length)
+      return "同一型号只能选择一次。";
+    const invalid = grant.models.find((m) => !supported.has(m));
+    if (invalid) return "请核对渠道型号 " + invalid;
+    if (!supported.size) return "渠道缺少有效型号，请先核对模型映射。";
+    if (
+      grant.scope === "selected" &&
+      (!grant.models.length || grant.models.some((m) => !supported.has(m)))
+    )
+      return "请为限定范围的渠道选择有效型号。";
   }
+  const options = optionsFor(draft.channels, routes);
+  if (Object.entries(draft.defaults).some(([m, c]) => !options.get(m)?.includes(c)))
+    return "请核对默认渠道。";
   return "";
-}
-
-export function serviceRoutes(directory: Directory, service: KeySeed) {
-  const mapping = directory.apiProviders[service.channel]?.modelMapping;
-  const result: GroupRoutes = Object.create(null);
-  for (const model of new Set(service.models)) {
-    const maker = directory.actualModels[model]?.modelProvider;
-    if (mapping && Object.hasOwn(mapping, model) && maker)
-      (result[maker] ??= { channel: service.channel, models: [] }).models.push(model);
-  }
-  return result;
 }
 
 export function coversService(
@@ -113,16 +138,11 @@ export function coversService(
   service: KeySeed,
   directory: Directory
 ) {
-  const routes = serviceRoutes(directory, service);
+  const offered = grants(group, directory).find((r) => r.channel === service.channel);
   return (
     group.enabled &&
+    !!offered &&
     !!service.models.length &&
-    Object.values(routes).flatMap((r) => r.models).length ===
-      new Set(service.models).size &&
-    Object.entries(routes).every(
-      ([m, r]) =>
-        group.routes[m]?.channel === service.channel &&
-        r.models.every((id) => group.routes[m].models.includes(id))
-    )
+    service.models.every((m) => offered.models.includes(m))
   );
 }

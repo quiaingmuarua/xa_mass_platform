@@ -27,7 +27,6 @@ export interface Listing {
   maker: string;
   aliases: string[];
   coding: boolean;
-  listed: boolean;
 }
 export interface Channel {
   anonymous?: boolean;
@@ -64,7 +63,7 @@ export interface Instance {
   usage: string;
 }
 function listing(id: string, maker = "", coding = false): Listing {
-  return { id, maker, aliases: [], coding, listed: true };
+  return { id, maker, aliases: [], coding };
 }
 const [local, lab, edge] = hosts;
 // An existing demo deployment with saved mappings, independent of the catalog picker.
@@ -343,7 +342,7 @@ export function workerId(p: Instance, ordinal: number) {
   return p.workerPrefix + String(ordinal).padStart(5, "0");
 }
 export function catalogOf(data: Declarations, manager: boolean) {
-  const active = data.models.filter((m) => m.listed);
+  const active = data.models;
   const models = active.map((m) => m.id),
     playgroundModels = active.filter((m) => !m.coding).map((m) => m.id);
   return {
@@ -382,12 +381,7 @@ export function catalogOf(data: Declarations, manager: boolean) {
       })
     ),
     canCreateMembers: manager,
-    ...(manager
-      ? {
-          memberModels: playgroundModels,
-          memberCodingOnlyModels: active.filter((m) => m.coding).map((m) => m.id)
-        }
-      : {})
+    ...(manager ? {} : {})
   };
 }
 function binding(data: Declarations, model: string, index = 0, required?: string) {
@@ -431,9 +425,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
   };
 }
 function history(data: Declarations) {
-  const models = data.models
-    .filter((m) => m.listed && binding(data, m.id))
-    .map((m) => m.id);
+  const models = data.models.filter((m) => binding(data, m.id)).map((m) => m.id);
   return sampleCalls(models).map((row, i) => {
     if (!row.upstreamStatus || !row.model) return row;
     const actual = binding(data, row.model, i)!;
@@ -502,14 +494,19 @@ export function createDemo({ prepared = true, official = false, strict = false }
   }
   const personal = new Map<string, PersonalKey[]>();
   const groups = createGroupAccess(data, personal);
-  const { groupUsers, choicesFor, visibleTo } = groups;
+  const { groupUsers, choicesFor } = groups;
   let approvals: Record<string, unknown>[] = [];
   function resetGuide() {
     personal.set(
       "guide",
       ["开发环境", "本机客户端"].map((name, i) => ({
         name,
-        assignments: {},
+        assignments: {
+          DeepSeek: "direct",
+          Qwen: "local-qwen",
+          Anthropic: "aggregator",
+          Google: "aggregator"
+        },
         revision: 1,
         keyId: "0000000" + (i + 1) + "-0000-4000-8000-000000000000",
         createdAt: new Date().toISOString()
@@ -539,16 +536,11 @@ export function createDemo({ prepared = true, official = false, strict = false }
       }
       return { revision: version++, approvals };
     }
-    if (path.startsWith("/consumption/grants/"))
-      return groups.legacyGrant(decodeURIComponent(path.split("/").at(-1)!), body);
     if (path === "/consumption") return choicesFor(user);
+    if (path !== "/keys" && !path.startsWith("/keys/"))
+      throw new SupplyFailure("channel_denied");
     const keys = personal.get(user) ?? [];
-    const grouped = groups.managed(user);
-    if (!body) {
-      if (!grouped) return keys;
-      const assignments = groups.assignmentsFor(user);
-      return keys.map((key) => ({ ...key, assignments }));
-    }
+    if (!body) return keys;
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
@@ -562,13 +554,13 @@ export function createDemo({ prepared = true, official = false, strict = false }
     }
     const available = choicesFor(user);
     if (!old && keys.length >= 32) throw new SupplyFailure("key_limit");
-    const assignments = grouped
-      ? groups.assignmentsFor(user)
-      : (body.assignments as Record<string, string>);
-    if (grouped && ("assignments" in body || "group" in body || "groupId" in body))
-      throw new SupplyFailure("channel_denied");
+    const assignments = (body.assignments ?? old?.assignments ?? {}) as Record<
+      string,
+      string
+    >;
     if (
-      (!old && !Object.keys(assignments).length) ||
+      ((!old || body.assignments) && !Object.keys(assignments).length) ||
+      Object.keys(assignments).length > 100 ||
       !Object.entries(assignments).every(([maker, id]) =>
         Object.values(available[id]?.models ?? {}).includes(maker)
       )
@@ -579,7 +571,10 @@ export function createDemo({ prepared = true, official = false, strict = false }
       name: String(body.name),
       createdAt: old?.createdAt ?? new Date().toISOString(),
       revision: (old?.revision ?? 0) + 1,
-      assignments: grouped ? {} : assignments
+      ...(old?.unavailable && !body.assignments
+        ? { unavailable: old.unavailable }
+        : {}),
+      assignments: { ...assignments }
     };
     groups.keyChanged();
     personal.set(user, [key, ...keys.filter((k) => k !== old)]);
@@ -626,19 +621,13 @@ export function createDemo({ prepared = true, official = false, strict = false }
       ) {
         const startedAt = Date.now(),
           run = epoch;
-        const listing = data.value.models.find(
-          (m) => visibleTo(userId, m) && m.id === model
-        );
+        const listing = data.value.models.find((m) => m.id === model);
         if (!listing || listing.coding) throw new Error("当前模型未开放试用");
         const key = personal.get(userId)?.find((k) => k.keyId === keyId);
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
         const granted = choicesFor(userId);
-        const required =
-          maker &&
-          (personalMode
-            ? Object.keys(granted).find((id) => granted[id].models[model] === maker)
-            : key?.assignments[maker]);
+        const required = maker && key?.assignments[maker];
         if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
         if (
           keyId &&
@@ -968,33 +957,39 @@ export function createDemo({ prepared = true, official = false, strict = false }
           )
         : 1;
     }
+    let state = data.value;
+    if (kind === "actualModels") {
+      const prior = state.models.find((m) => m.id === id);
+      const maker = String(values.modelProvider ?? "");
+      if (
+        !maker ||
+        !Object.hasOwn(d.modelProviders, maker) ||
+        (prior?.maker && prior.maker !== maker)
+      )
+        throw new SupplyFailure("model_provider_locked");
+      const m = prior ? { ...prior } : listing(id, maker, coding);
+      m.maker = maker;
+      if (typeof values.codingOnly === "boolean") m.coding = values.codingOnly;
+      if (Array.isArray(values.aliases)) m.aliases = values.aliases;
+      state = changeListing(
+        state,
+        m,
+        { type: "models", id: prior?.id },
+        values.defaultModel === true
+      );
+      if (values.defaultModel === false && state.defaultModel === id)
+        state = { ...state, defaultModel: "" };
+      values = { ...values, codingOnly: m.coding, aliases: m.aliases };
+      delete values.defaultModel;
+    }
     const directory = directorySchema.parse({
       ...d,
+      defaultModel: state.defaultModel,
       revision: d.revision + 1,
       [kind]: { ...d[kind], [id]: values }
     });
-    const state = data.value;
-    const next =
-      kind === "actualModels" && !state.models.some((m) => m.id === id)
-        ? changeListing(
-            state,
-            listing(id, directory.actualModels[id].modelProvider ?? "", coding),
-            { type: "models" },
-            false
-          )
-        : state;
-    data.value = { ...next, directory };
+    data.value = { ...state, directory };
     return directory;
-  }
-  function setEnabled(id: string, listed: boolean) {
-    const current = data.value.models.find((m) => m.id === id);
-    if (!current) throw new Error("请刷新后核对模型。");
-    data.value = changeListing(
-      data.value,
-      { ...current, listed },
-      { type: "models", id },
-      false
-    );
   }
   function desktop(directory: Directory) {
     if (directory.revision !== data.value.directory.revision + 1)
@@ -1226,7 +1221,6 @@ export function createDemo({ prepared = true, official = false, strict = false }
     desktop,
     consumer,
     define,
-    setEnabled,
     useDefinition,
     records,
     reset,

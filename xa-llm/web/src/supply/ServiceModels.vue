@@ -91,7 +91,7 @@ const groups = computed(() => {
       model,
       row.upstream !== model ? "→ " + row.upstream : "",
       !known ? "待登记" : "",
-      !local ? "未上架" : local.codingOnly ? "仅编码" : "通用"
+      !local ? "未登记" : local.codingOnly ? "仅编码" : "通用"
     ]
       .filter(Boolean)
       .join(" · ");

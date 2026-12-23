@@ -21,9 +21,9 @@ class SupplyControllerTest {
     private final TaskCaller admin = caller("admin", ACCESS, CHAT);
     private final ManagedBuiltInChatHost host = mock(ManagedBuiltInChatHost.class);
     private final ChatResources resources = ChatResources.declare("a", List.of(
-            new ChatResources.Declaration("a", null, false, List.of("alias")),
-            new ChatResources.Declaration("code", null, true, null),
-            new ChatResources.Declaration("restricted", List.of(), false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("a", false, List.of("alias")),
+            new ChatResources.Declaration("code", true, null),
+            new ChatResources.Declaration("restricted", false, null)), 32, 64, 60000);
     private final SupplyController controller = new SupplyController(Optional.of(host), resources);
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -62,7 +62,7 @@ class SupplyControllerTest {
     }
 
     @Test void networkPolicyIsNotAnOnlineSetting(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
-        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(resources, root.resolve("global"));
+        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(root.resolve("global"));
              var managed = new ManagedBuiltInChatHost(resources, "local", root.resolve("managed").toString())) {
             var api = new SupplyController(Optional.of(managed), resources, Optional.of(defs));
             String target = "http://127.0.0.1:20128";
@@ -141,7 +141,7 @@ class SupplyControllerTest {
     @Test void definitionsOnlyWithoutManagedHost(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
         var dir = root.resolve("global");
         for (int i = 0; i < 2; i++) {
-            try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(resources, dir)) {
+            try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(dir)) {
                 var api = new SupplyController(Optional.empty(), resources, Optional.of(defs));
                 if (i == 0) {
                     var input = request("""
@@ -175,7 +175,7 @@ class SupplyControllerTest {
     }
 
     @Test void verificationRequiresAnAllowedOrdinaryActualModel() {
-        for (var model : List.of("alias", "code", "restricted", "future")) {
+        for (var model : List.of("alias", "code", "future")) {
             var body = request("{\"revision\":2,\"model\":\"" + model + "\"}");
             assertThatThrownBy(() -> controller.verifyInstance(admin, "one", body, response))
                     .isInstanceOf(Failure.class).hasMessageContaining("model_denied");
@@ -202,7 +202,7 @@ class SupplyControllerTest {
         insecure.setSecure(false);
         assertThatThrownBy(() -> control.keys(member,insecure,response)).isInstanceOf(Failure.class);
         control.keys(member,request(""),response);
-        verify(access).keys("reader");
+        verify(access).keyAccess("reader");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         assertThatThrownBy(() -> control.groups(admin, request(""), response)).isInstanceOf(ServerException.class);
         var manager = caller("admin", List.of("chat.use", "runtime.view", "users.manage"), CHAT);

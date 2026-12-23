@@ -481,8 +481,8 @@ const rows = computed(() =>
     (m) =>
       match([m.id, m.catalog?.modelProvider ?? "", ...(m.catalog?.aliases ?? [])]) &&
       (filter.value === "全部" ||
-        (filter.value === "已上架" && m.catalog) ||
-        (filter.value === "未上架" && !m.catalog) ||
+        (filter.value === "已登记" && m.catalog) ||
+        (filter.value === "未登记" && !m.catalog) ||
         (filter.value === "未观测到供给" && inv.value.observed && !m.samples))
   )
 );
@@ -490,7 +490,7 @@ const stats = computed<{ tab: Tab; label: string; value?: number; icon: typeof B
   () => [
     {
       tab: "models",
-      label: "已上架模型",
+      label: "已登记模型",
       value: props.data.config?.models.length,
       icon: Collection
     },
@@ -700,7 +700,7 @@ const issues = computed(() => {
               <router-link :to="resourceLink('models')">查看全部</router-link>
             </header>
             <div class="cover-row labels">
-              <span>已上架模型</span><span>渠道</span><span>实例</span
+              <span>已登记模型</span><span>渠道</span><span>实例</span
               ><span>Worker 样本</span>
             </div>
             <router-link
@@ -785,7 +785,7 @@ const issues = computed(() => {
         <div v-if="manager && tab === 'models'" class="preview-actions">
           <span>演示修改仅保留在本页，刷新后重置。</span>
           <button class="solid-action" @click="edit = { type: 'models' }">
-            <Plus />模拟上架模型
+            <Plus />模拟登记模型
           </button>
         </div>
         <ChannelInventory
@@ -917,7 +917,7 @@ const issues = computed(() => {
           <header class="llm-section">
             <div class="gateway-tabs">
               <button
-                v-for="name in ['全部', '已上架', '未上架', '未观测到供给']"
+                v-for="name in ['全部', '已登记', '未登记', '未观测到供给']"
                 :key="name"
                 :aria-pressed="filter === name"
                 @click="filter = name"
@@ -962,7 +962,7 @@ const issues = computed(() => {
                 <td data-label="厂商">{{ m.catalog?.modelProvider ?? "—" }}</td>
                 <td data-label="目录状态">
                   <span class="llm-badge" :class="{ primary: m.catalog }">{{
-                    m.catalog ? "已上架" : "未上架"
+                    m.catalog ? "已登记" : "未登记"
                   }}</span>
                 </td>
                 <td v-if="snapshots" data-label="声明实例 / 共享容量">

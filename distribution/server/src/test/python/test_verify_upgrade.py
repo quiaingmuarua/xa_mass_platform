@@ -90,8 +90,8 @@ class VerifyUpgradeTest(unittest.TestCase):
         catalog = dict(enabled=True, consumptionEnabled=True, requireQualifiedChannels=True, models=["a"])
         target = dict(hostKey="private-host", providerUserId="private-supplier")
         channel = "private-channel"
-        route = dict(channel=channel, models=["a"])
-        team = dict(id="private-team", enabled=True, routes={"maker": route})
+        route = dict(scope="selected", models=["a"])
+        team = dict(id="private-team", enabled=True, channels={channel: route})
         manager = dict(enabled=True, managers=[dict(**target, workerId="private-worker")], truncated=False)
         approval = dict(**target, apiProvider="local", definitionId=channel, review=dict(definitionId=channel, fingerprint="v1:"+"a"*64))
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
@@ -99,13 +99,13 @@ class VerifyUpgradeTest(unittest.TestCase):
         member = dict(userId="private-user", role="llm-member", hasAccessKey=True)
         supplier = dict(userId=target["providerUserId"], workerProvider=True, hasAccessKey=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
-        definitions = dict(actualModels={"a": dict(modelProvider="maker")},
+        definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
                            apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
         replies = {"/me": dict(userId="private-admin", role=dict(id="admin")), "/users": [member, supplier],
                    "/llm/catalog": catalog, "/llm/supply/hosts": manager, configuration: config,
                    "/llm/supply": dict(available=True, requireQualifiedChannels=True, providers={"one": {}}),
                    "/llm/supply/definitions": definitions, "/llm/supply/approvals": dict(approvals=[approval]),
-                   "/llm/keys": [], "/llm/consumption": dict(enabled=False, channels={}),
+                   "/llm/keys": [], "/llm/consumption": dict(enabled=False, channels={}, defaults={}),
                    "/llm/consumption/groups": policy, "/llm/usage": dict(enabled=True, scope="me")}
         calls = ["private-native", "private-playground"]
         for entry, mid in zip(("native", "playground"), calls):
@@ -192,7 +192,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 (config, dict(maxInflightInputBytes=100)), (config, dict(builtInSupply=dict(deployment="remote"))),
                 (manager, dict(enabled=False)), (manager, dict(truncated=True)), (manager, dict(managers=[])),
                 (supplier, dict(workerProvider=False)), (approval, dict(review=None)), (approval, dict(providerUserId="another")),
-                (team, dict(enabled=False)), (route, dict(models=["b"])), (route, dict(channel="other")),
+                (team, dict(enabled=False)), (route, dict(models=["b"])), (team, dict(channels={"other": route})), (route, dict(scope="unknown")),
                 (member, dict(role="admin")), (policy, dict(members=[])), (row, dict(receiptVerified=False)),
                 (row, dict(terminalWritten=False)), (row, dict(writeFailed=True)), (row, dict(startedAt=0)),
                 (row, dict(nativeStop=False)), (row, dict(actualApiProvider="other")),

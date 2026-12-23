@@ -190,9 +190,11 @@ class StandardRuntime:
                     model["modelProvider"] = self.model_providers[name]
                 if name in self.aliases:
                     model["aliases"] = self.aliases[name]
+        if getattr(self, "dynamic", False):
+            expected["models"].sort(key=lambda m: m["modelId"])
         require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
-        require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
+        require(catalog["enabled"] and catalog["models"] == [m["modelId"] for m in expected["models"]]
                 and catalog["defaultModel"] == models[0][0], "Missing configured model catalog")
         require(gate.request("localhost", "GET", "/api/v1/llm/catalog")[0] == 401 and
                 gate.request("127.0.0.1", "GET", "/api/v1/llm/catalog", key)[0] == 404 and
@@ -260,6 +262,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         if getattr(args, "channel_cutover", False):
             catalog["channel-id"] = "project-rpc-llm-qualified"
             strict_overlay = yaml.safe_dump(overlay)
+            catalog.update({"default-model": "a", "models": [dict(id=m) for m in "abcd"]})
             catalog.pop("channel-id")
             mass.pop("worker-provider")
             pool["dimensions"] = [d for d in pool["dimensions"] if d["name"] != "apiProvider"]
@@ -277,6 +280,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     lease = 5000 if models is None else 60000
     if models is None:
         models = reference
+    elif qualified:
+        settings.append("--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s")
     else:
         settings.extend(["--xa.mass.scenarios.llm.default-model=" + models[0][0],
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
@@ -417,6 +422,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     run.session_limit = scale["sessions"] if scale else (2048 if high_concurrency else None if legacy else 64)
                     run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
                     run.input_limit, run.input_total = input_limit or 4194304, 33554432
+                    run.dynamic = qualified
                     run.models = models
                     run.aliases, run.model_providers = aliases, makers
                     run.release422, run.lease = release422, lease

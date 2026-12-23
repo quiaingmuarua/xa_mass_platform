@@ -225,6 +225,17 @@ function source(workers: WorkerView[] = rows) {
 }
 
 describe("XA LLM model observations", () => {
+  it("accepts an empty model library and an unset default without hiding managed supply", () => {
+    expect(
+      configurationSchema.safeParse({ ...config, defaultModel: "", models: [] }).success
+    ).toBe(true);
+    expect(configurationSchema.safeParse({ ...config, defaultModel: "" }).success).toBe(
+      true
+    );
+    expect(
+      configurationSchema.safeParse({ ...config, defaultModel: "missing" }).success
+    ).toBe(false);
+  });
   it("accepts old, default and extended Messages limits within the aggregate budget", () => {
     for (const bytes of [262144, 4194304, 33554432, 33554433]) {
       const limits = {
@@ -827,7 +838,7 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
   await vi.waitFor(() => expect(host.textContent).toContain("存在差异"));
   host.querySelector<HTMLButtonElement>(".filters [aria-pressed]")!.click();
   await nextTick();
-  for (const s of ["已达采样上限", "1 条记录不可读", "retired · 未上架", "需核对"])
+  for (const s of ["已达采样上限", "1 条记录不可读", "retired · 未登记", "需核对"])
     expect(host.textContent).toContain(s);
   expect(host.querySelector(".worker-row")).toBeNull();
   expect(api.scheduling).not.toHaveBeenCalled();
@@ -955,6 +966,72 @@ describe("personal Key model groups in preview", () => {
     };
   }
 
+  it("requires a choice when two channels offer one maker and only selects the reviewed default", async () => {
+    const demo = createDemo();
+    const group = demo.groups.groupFor("first")!;
+    demo.groups
+      .reviewGroup({
+        ...group,
+        recommended: true,
+        channels: { ...group.channels, aggregator: { scope: "all", models: [] } }
+      })
+      .commit();
+    const { form, submit, host } = await openGroups(demo);
+    const options = form.querySelectorAll<HTMLInputElement>(
+      "input[type=radio][name=DeepSeek]"
+    );
+    expect(options.length).toBe(2);
+    expect([...options].some((o) => o.checked)).toBe(false);
+    expect(form.textContent).toContain("请为");
+    options[1].checked = true;
+    options[1].dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(form.textContent).not.toContain("请为 DeepSeek");
+    submit();
+    await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
+    expect(demo.consumer("first", "/keys")).toMatchObject([
+      { assignments: { DeepSeek: options[1].value } }
+    ]);
+  });
+
+  it("filters the model home by an explicit key and keeps that destination in Playground", async () => {
+    const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
+    const catalog = await demo
+      .source("first", false, false)
+      .catalog(new AbortController().signal);
+    const { key } = demo.consumer("first", "/keys", {
+      name: "Focused",
+      assignments: { DeepSeek: "direct" }
+    }) as { key: { keyId: string } };
+    const { host, session } = await mount(
+      "/",
+      false,
+      source(),
+      vi.fn(),
+      catalog,
+      "llm-member",
+      demo
+    );
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="模型授权范围"]'
+    )!;
+    await vi.waitFor(() => expect(select.options.length).toBe(2));
+    select.value = key.keyId;
+    select.dispatchEvent(new Event("change"));
+    await nextTick();
+    expect(host.querySelectorAll(".model-card")).toHaveLength(2);
+    host.querySelector<HTMLButtonElement>(".primary-action")!.click();
+    await vi.waitFor(() =>
+      expect(session.current.value).toMatchObject({
+        keyId: key.keyId,
+        channel: "direct"
+      })
+    );
+  });
+
   it("starts empty on a changed group destination with the same key without replaying the original draft", async () => {
     const demo = createDemo();
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
@@ -962,7 +1039,10 @@ describe("personal Key model groups in preview", () => {
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const sourceForMember = demo.source("first", false, false);
     const initial = await sourceForMember.catalog(new AbortController().signal);
-    const { key } = demo.consumer("first", "/keys", { name: "editor" }) as {
+    const { key } = demo.consumer("first", "/keys", {
+      name: "editor",
+      assignments: { DeepSeek: "direct" }
+    }) as {
       key: { keyId: string };
     };
     const stream = vi.fn();
@@ -979,6 +1059,11 @@ describe("personal Key model groups in preview", () => {
     const old = session.current.value;
     old.draft = "private on A";
     demo.groups.assign("first", "light", demo.groups.version, demo.data.value);
+    demo.consumer("first", "/keys/" + key.keyId + "/configure", {
+      revision: 2,
+      name: "editor",
+      assignments: { DeepSeek: "aggregator" }
+    });
     await router.push("/llm/playground");
     await vi.waitFor(() => expect(session.current.value.channel).toBe("aggregator"));
     expect(session.current.value).toMatchObject({
@@ -991,7 +1076,7 @@ describe("personal Key model groups in preview", () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
-  it("shows the inherited scope and sends only a name when issuing a Key", async () => {
+  it("shows coverage and sends the chosen provider per maker", async () => {
     const demo = createDemo();
     const calls = vi.spyOn(demo, "consumer");
     const { host, form, submit, click } = await openGroups(demo);
@@ -1016,10 +1101,15 @@ describe("personal Key model groups in preview", () => {
       calls.mock.calls
         .filter(([, path, body]) => path === "/keys" && body)
         .map(([, , body]) => body)
-    ).toEqual([{ name: "Group test" }]);
+    ).toEqual([
+      expect.objectContaining({
+        name: "Group test",
+        assignments: expect.objectContaining({ DeepSeek: "direct" })
+      })
+    ]);
     click("我已保存");
     await nextTick();
-    click("修改名称");
+    click("编辑");
     await vi.waitFor(() =>
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
@@ -1060,15 +1150,7 @@ describe("personal Key model groups in preview", () => {
       .reviewGroup({
         ...current,
         recommended: true,
-        routes: {
-          ...current.routes,
-          DeepSeek: {
-            channel: "direct",
-            models: Object.keys(
-              demo.data.value.directory.apiProviders.direct.modelMapping
-            )
-          }
-        }
+        channels: { ...current.channels, direct: { scope: "all", models: [] } }
       })
       .commit();
     const { form } = await openGroups(demo);
@@ -1213,12 +1295,26 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
   const directory = await demo
     .source("first", false, false)
     .catalog(new AbortController().signal);
-  const result = demo.consumer("", "/keys", {
+  vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+    userId: "first"
+  } as ReturnType<typeof llmIdentity.requireCurrent>);
+  const group = demo.groups.groupFor("first")!;
+  demo.groups
+    .reviewGroup({
+      ...group,
+      recommended: true,
+      channels: { ...group.channels, gateway: { scope: "all", models: [] } }
+    })
+    .commit();
+  const result = demo.consumer("first", "/keys", {
     name: "First",
     assignments: { DeepSeek: "direct", Qwen: "local-qwen" }
   }) as { key: { keyId: string } };
   const first = result.key.keyId;
-  demo.consumer("", "/keys", { name: "Second", assignments: { DeepSeek: "gateway" } });
+  demo.consumer("first", "/keys", {
+    name: "Second",
+    assignments: { DeepSeek: "gateway" }
+  });
   const { host, router } = await mount(
     "/guide?client=pi",
     false,
@@ -1250,7 +1346,7 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
   button("全部模型").click();
   await nextTick();
   expect(host.querySelector("pre")).not.toBeNull();
-  demo.consumer("", "/keys/" + first + "/revoke", { revision: 1 });
+  demo.consumer("first", "/keys/" + first + "/revoke", { revision: 1 });
   button("刷新资格").click();
   await vi.waitFor(() => expect(host.textContent).toContain("已撤销或失效"));
   expect(host.querySelector("pre")).toBeNull();
@@ -1362,14 +1458,12 @@ it("shows a new member key once without replacing the issuer or fetching the dir
     vi.fn(),
     {
       ...catalog,
-      canCreateMembers: true,
-      memberModels: [],
-      memberCodingOnlyModels: []
+      canCreateMembers: true
     },
     "llm-admin"
   );
   expect(host.querySelector(".brand-toggle[aria-label]")).toBeNull();
-  expect(host.textContent).toContain("当前没有向新成员开放的模型");
+  expect(host.textContent).toContain("用户组决定可用的渠道和型号");
   const inputs = host.querySelectorAll<HTMLInputElement>(".members input");
   inputs[0].value = "bob1";
   inputs[1].value = "Bob";
@@ -1914,7 +2008,7 @@ it("groups definitions once, retains empty makers and unassigned models and hono
   const group = () => host.querySelector('.maker-section[aria-label="Maker One"]')!;
   expect(group().querySelectorAll(".model")).toHaveLength(2);
   expect(group().querySelector('[role="switch"]')).toBeNull();
-  expect(group().textContent).toContain("未上架");
+  expect(group().textContent).toContain("通用");
   expect(
     host.querySelector('.maker-section[aria-label="Maker Two"]')?.textContent
   ).toContain("尚未登记模型");
@@ -2737,7 +2831,7 @@ describe("Channel model selection and account onboarding", () => {
     await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
     const form = host.querySelector("#supply-edit")!;
     expect(form.textContent).not.toContain("厂商未指定");
-    expect(form.textContent).toContain("Anthropic · 未上架");
+    expect(form.textContent).toContain("Anthropic · 未登记");
     expect(form.querySelectorAll(".available-models input")).toHaveLength(2);
     checkField(form, 'input[value="claude-sonnet-5-5"]');
     checkField(form, ".choice input[required]");
@@ -2761,14 +2855,12 @@ describe("Channel model selection and account onboarding", () => {
     const observations = source();
     observations.configuration.mockResolvedValue({
       ...config,
-      models: demo.data.value.models
-        .filter((m) => m.listed)
-        .map((m) => ({
-          ...config.models[0],
-          modelId: m.id,
-          modelProvider: m.maker,
-          codingOnly: m.coding
-        }))
+      models: demo.data.value.models.map((m) => ({
+        ...config.models[0],
+        modelId: m.id,
+        modelProvider: m.maker,
+        codingOnly: m.coding
+      }))
     });
     const { host, api } = await mount(
       "/providers?tab=api-providers",
@@ -2864,7 +2956,7 @@ describe("Channel model selection and account onboarding", () => {
     expect(demo.managed().revision).toEqual(prior.revision);
     expect(api.preview).not.toHaveBeenCalled();
   });
-  it("toggles preview models in the library without removing the channel or account", async () => {
+  it("uses registered models immediately and has no publication toggle", async () => {
     const demo = createDemo();
     const before = demo.data.value;
     const { host } = await mount(
@@ -2877,32 +2969,12 @@ describe("Channel model selection and account onboarding", () => {
       demo
     );
     const list = host.querySelector(".maker-list")!;
-    expect(list.textContent).not.toContain("未上架");
-    expect(list.querySelectorAll('[role="switch"][aria-checked="true"]')).toHaveLength(
-      Object.keys(before.directory.actualModels).length
-    );
-    const toggle = () =>
-      list.querySelector<HTMLButtonElement>('[aria-label="启用 deepseek-pro"]')!;
-    toggle().click();
-    await nextTick();
-    expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(list.textContent).toContain("已禁用");
-    const forUser = () => catalogOf(demo.data.value, false);
-    expect(forUser().models).not.toContain("deepseek-pro");
+    expect(list.textContent).not.toContain("上架");
+    expect(list.querySelector('[role="switch"]')).toBeNull();
+    expect(catalogOf(demo.data.value, false).models).toContain("deepseek-pro");
     expect(demo.data.value.directory).toBe(before.directory);
     expect(demo.data.value.instances).toBe(before.instances);
     expect(demo.data.value.channels).toBe(before.channels);
-    const filter = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="服务状态"]'
-    )!;
-    filter.value = "no";
-    filter.dispatchEvent(new Event("change"));
-    await nextTick();
-    expect(list.querySelectorAll(".model")).toHaveLength(1);
-    toggle().click();
-    await nextTick();
-    expect(forUser().models).toContain("deepseek-pro");
-    expect(host.textContent).toContain("没有匹配的厂商或模型");
   });
   it("enables new models in the preview while preserving the coding restriction", async () => {
     const demo = createDemo({ prepared: false });
@@ -3330,12 +3402,12 @@ describe("Claude Desktop in API channels", () => {
     await vi.waitFor(() => expect(name.disabled).toBe(false));
     expect(confirm.mock.calls[0][0]).toContain("归属 Google");
     expect(demo.data.value.directory.actualModels["gemini-future"]).toEqual({
-      modelProvider: "Google"
+      modelProvider: "Google",
+      codingOnly: false,
+      aliases: []
     });
     expect(demo.data.value.directory.desktopMappings?.Google).toBeUndefined();
-    expect(demo.data.value.models.find((m) => m.id === "gemini-future")?.listed).toBe(
-      true
-    );
+    expect(demo.data.value.models.some((m) => m.id === "gemini-future")).toBe(true);
     expect(
       host.querySelector<HTMLInputElement>("input[aria-label='上游请求模型']")?.value
     ).toBe("copilot/gemini-future");
@@ -3351,6 +3423,14 @@ describe("Claude Desktop in API channels", () => {
         return path.endsWith("/definitions")
           ? Response.json(d)
           : new Response(null, { status: 404 });
+      if (path.endsWith("/channels/review"))
+        return Response.json({
+          groups: [],
+          added: [],
+          members: 0,
+          keys: 0,
+          confirmation: "reviewed"
+        });
       writes.push(path.split("/definitions/")[1]);
       const body = JSON.parse(String(init.body));
       bodies.push(body);
@@ -3453,7 +3533,11 @@ describe("Claude Desktop in API channels", () => {
       "desktop/Google",
       "channels"
     ]);
-    expect(bodies[3]).toMatchObject({ operation: "update", revision: 3 });
+    expect(bodies[3]).toMatchObject({
+      operation: "update",
+      revision: 3,
+      confirmation: "reviewed"
+    });
     expect(confirm).toHaveBeenCalledTimes(2);
   });
   it("edits the requested model in the same channel form and discards only with confirmation", async () => {
@@ -3618,6 +3702,7 @@ it("takes an unassigned administrator back to the first Key without provisioning
     changes: [{ model: "deepseek-flash", from: "", to: "direct" }],
     keys: 0,
     bound: 1,
+    boundKeys: 1,
     users: ["alice"],
     recommended: "",
     available: 1
@@ -3638,6 +3723,8 @@ it("takes an unassigned administrator back to the first Key without provisioning
     if (path.endsWith("/consumption"))
       return Response.json({
         groupName: member.groupId,
+        defaults: {},
+        authorization: "version",
         enabled: !!member.groupId,
         channels: member.groupId
           ? {
@@ -3695,6 +3782,7 @@ it("reviews and commits a live single membership against the same definition sna
     changes: [{ model: "deepseek-flash", from: "direct", to: "aggregator" }],
     keys: 1,
     bound: 1,
+    boundKeys: 1,
     users: ["alice"],
     recommended: "default",
     available: 1
@@ -3741,12 +3829,14 @@ it("reviews and commits a live single membership against the same definition sna
   expect(writes).toEqual([expected, { ...expected, confirmation: "checked" }]);
 });
 
-it("issues a name-only key and projects the current live group without a route on the wire", async () => {
+it("issues a key with explicit routes bound to the current authorization", async () => {
   const writes: unknown[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
     if (String(url).endsWith("/consumption"))
       return Response.json({
         groupName: "Basic",
+        defaults: {},
+        authorization: "version",
         enabled: true,
         channels: {
           direct: { displayName: "Direct", models: { "deepseek-flash": "DeepSeek" } }
@@ -3757,6 +3847,8 @@ it("issues a name-only key and projects the current live group without a route o
     return Response.json({
       key: {
         name: "Editor",
+        assignments: { DeepSeek: "direct" },
+        unavailable: [],
         keyId: "00000001-0000-4000-8000-000000000000",
         createdAt: "2026-12-21",
         revision: 1
@@ -3785,7 +3877,9 @@ it("issues a name-only key and projects the current live group without a route o
     .querySelector("#key-assignment")!
     .dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
-  expect(writes).toEqual([{ name: "Editor" }]);
+  expect(writes).toEqual([
+    { name: "Editor", assignments: { DeepSeek: "direct" }, authorization: "version" }
+  ]);
   expect(host.textContent).toContain("Direct");
   expect(host.textContent).not.toContain("z".repeat(43));
 });

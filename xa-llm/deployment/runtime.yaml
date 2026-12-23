@@ -5,11 +5,7 @@ xa:
     scenarios:
       llm:
         enabled: true
-        default-model: qwen3-0.6b
         candidate-count: 32
-        models:
-          - id: qwen3-0.6b
-          - id: qwen3-1.7b
     worker-provider:
       group-id: chat-workers
     worker-endpoints:

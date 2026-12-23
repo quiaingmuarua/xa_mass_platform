@@ -63,7 +63,7 @@ export const configurationSchema = z
     projectId: name,
     workerGroupId: name,
     eventCode: name,
-    defaultModel: name,
+    defaultModel: z.string(),
     poolName: name,
     candidateCount: z.number().int().positive(),
     providerAffinity: z.boolean(),
@@ -71,28 +71,27 @@ export const configurationSchema = z
     maxRequestBytes: z.number().int().min(1).max(33554432),
     maxInflightInputBytes: z.number().int().min(1).max(268435456),
     executionLeaseMillis: z.number().int().positive(),
-    models: z
-      .array(
-        z.strictObject({
-          modelId: name,
-          configuredModelProvider: z
-            .string()
-            .regex(/^[a-zA-Z0-9_-]{1,64}$/)
-            .optional(),
-          modelProvider: z
-            .string()
-            .regex(/^[a-zA-Z0-9_-]{1,64}$/)
-            .optional(),
-          aliases: z.array(name).optional(),
-          queryFunction: name,
-          target: z.record(name, z.array(name).min(1)),
-          allowed: z.boolean(),
-          restricted: z.boolean(),
-          codingOnly: z.boolean()
-        })
-      )
-      .min(1)
+    models: z.array(
+      z.strictObject({
+        modelId: name,
+        configuredModelProvider: z
+          .string()
+          .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+          .optional(),
+        modelProvider: z
+          .string()
+          .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+          .optional(),
+        aliases: z.array(name).optional(),
+        queryFunction: name,
+        target: z.record(name, z.array(name).min(1)),
+        allowed: z.boolean(),
+        restricted: z.boolean(),
+        codingOnly: z.boolean()
+      })
+    )
   })
+  .refine((c) => !c.defaultModel || c.models.some((m) => m.modelId === c.defaultModel))
   .refine((c) => c.maxInflightInputBytes >= c.maxRequestBytes)
   .refine((c) => new Set(c.models.map((m) => m.modelId)).size === c.models.length);
 export type Configuration = z.infer<typeof configurationSchema>;

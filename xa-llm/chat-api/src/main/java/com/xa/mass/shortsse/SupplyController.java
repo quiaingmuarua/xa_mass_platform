@@ -4,6 +4,7 @@ import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.MagpieCatalog;
+import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.worker.javase.QuotaSettings;
 import com.xa.mass.worker.javase.SupplyDefinitions;
@@ -36,6 +37,7 @@ public final class SupplyController {
     private static final int MAX_BYTES = 131072;
     private final Optional<ManagedBuiltInChatHost> host;
     private final ChatResources resources;
+    private final Consumption consumption;
     private final Optional<SupplyDefinitions> definitions;
 
     SupplyController(Optional<ManagedBuiltInChatHost> host, ChatResources resources) {
@@ -44,6 +46,12 @@ public final class SupplyController {
 
     SupplyController(Optional<ManagedBuiltInChatHost> host, ChatResources resources,
                      Optional<SupplyDefinitions> definitions) {
+        this(host, resources, definitions, null);
+    }
+
+    SupplyController(Optional<ManagedBuiltInChatHost> host, ChatResources resources,
+                     Optional<SupplyDefinitions> definitions, Consumption consumption) {
+        this.consumption = consumption;
         this.definitions = definitions;
         this.host = host;
         this.resources = resources;
@@ -109,8 +117,8 @@ public final class SupplyController {
         var managed = managed();
         try {
             var input = input(request);
-            if (op == ManagedBuiltInChatHost.Operation.VERIFY && resources.models().stream().noneMatch(model ->
-                    model.modelId().equals(input.get("model")) && model.allows(caller.userId()) && !model.codingOnly()))
+            if (op == ManagedBuiltInChatHost.Operation.VERIFY && definitions.map(d -> d.catalog().models()).orElseGet(resources::models).stream().noneMatch(model ->
+                    model.modelId().equals(input.get("model")) && !model.codingOnly()))
                 throw new Failure(403, "model_denied");
             if (op == ManagedBuiltInChatHost.Operation.REFERENCE || op == ManagedBuiltInChatHost.Operation.LINK ||
                     op == ManagedBuiltInChatHost.Operation.ADOPT)
@@ -134,9 +142,10 @@ public final class SupplyController {
 
     private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.";
     public record DefineMaker(long revision, String operation, String id, String displayName) {}
-    public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider) {}
+    public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider,
+                              Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel) {}
     public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
-                                String endpoint, String authentication, Map<String,String> modelMapping) {
+                                String endpoint, String authentication, Map<String,String> modelMapping, String confirmation) {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
     public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,
@@ -180,7 +189,8 @@ public final class SupplyController {
         var directory = definitions();
         try {
             var input = input(request);
-            var changed = directory.change(kind, input);
+            var changed = kind == SupplyDefinitions.Kind.CHANNEL && "update".equals(input.get("operation"))
+                    && consumption != null ? consumption.extend(input) : directory.change(kind, input);
             return ResponseEntity.status("create".equals(input.get("operation")) ? 201 : 200).body(changed);
         } catch (IllegalArgumentException | IOException invalid) {
             throw new Failure(400, "invalid_definition");
@@ -332,6 +342,22 @@ public final class SupplyController {
     public ResponseEntity<SupplyDefinitions.Directory> defineModel(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         return define(caller, request, response, SupplyDefinitions.Kind.MODEL);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/definitions/channels/review", consumes = "application/json")
+    @Operation(summary = "Review new models granted to whole-channel groups and existing keys",
+            description = DEFINITION_ACCESS, requestBody = @RequestBody(required = true, content = @Content(
+                    mediaType = "application/json", schema = @Schema(implementation = DefineChannel.class))))
+    public Consumption.Expansion reviewChannel(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        if (consumption == null) return new Consumption.Expansion(List.of(), Set.of(), 0, 0, "");
+        try {
+            return consumption.expansion(input(request));
+        } catch (IllegalArgumentException | IOException invalid) {
+            throw new Failure(400, "invalid_definition");
+        }
     }
 
     @Capability("runtime.view")

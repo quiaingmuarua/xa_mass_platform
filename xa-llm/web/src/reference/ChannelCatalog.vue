@@ -100,8 +100,8 @@ function state(item: (typeof options.value)[number]) {
   if (!selected(item.row.upstream) && item.issue) return item.issue;
   if (!id) return "需核对实际 ID";
   const published = local.value.published.get(id);
-  if (published) return published.codingOnly ? "已上架 · 仅编码" : "已上架";
-  return local.value.local.has(id) ? "已登记 · 未上架" : "待登记";
+  if (published) return published.codingOnly ? "已登记 · 仅编码" : "已登记";
+  return local.value.local.has(id) ? "已登记" : "待登记";
 }
 function toggle(items: typeof options.value, remove: boolean) {
   const next = rows.value.filter((r) => r.actual || r.upstream);

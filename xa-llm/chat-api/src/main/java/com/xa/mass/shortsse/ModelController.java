@@ -39,8 +39,6 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelDisplayNames,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> providerDisplayNames,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean requireQualifiedChannels,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases) {}
@@ -124,18 +122,19 @@ public final class ModelController {
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
-        var allowed = channel.consumption == null || caller.role().equals("admin") ? null
-                : channel.consumption.allowedModels(caller.userId());
-        var visible = channel.resources.models().stream().filter(m -> m.allows(caller.userId())
-                && (allowed == null || allowed.contains(m.modelId()))).toList();
+        var live = channel.consumption == null ? null : channel.consumption.catalog();
+        var allowed = live == null || caller.role().equals("admin") ? null
+                : channel.consumption.allowedModels(caller.userId(), live.directory());
+        var visible = (live == null ? channel.resources.models() : live.models()).stream()
+                .filter(m -> allowed == null || allowed.contains(m.modelId())).toList();
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var playground = visible.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList();
-        var preferred = channel.resources.defaultModel();
+        var preferred = live == null ? channel.resources.defaultModel() : live.directory().defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
         var providers = new LinkedHashMap<String, String>();
         var modelNames = new LinkedHashMap<String, String>();
         var providerNames = new LinkedHashMap<String, String>();
-        var definitionsView = definitions.map(SupplyDefinitions::presentation).orElse(null);
+        var definitionsView = live == null ? definitions.map(SupplyDefinitions::presentation).orElse(null) : live.directory();
         for (var m : visible) {
             if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
             var provider = definitionsView == null ? m.modelProvider() : definitionsView.provider(m);
@@ -157,12 +156,9 @@ public final class ModelController {
             });
         }
         boolean create = directory.canCreateMember(caller);
-        // Explicit allowlists reserve every matching ID against delegated enrollment.
-        var open = create ? visible.stream().filter(m -> m.allowedUserIds() == null).toList() : List.<ChatResources.Model>of();
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
-                create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
-                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, channel.consumption != null, desktopAliases);
+                create, channel.consumption != null, channel.consumption != null, desktopAliases);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",
@@ -208,16 +204,16 @@ public final class ModelController {
         var entries = new ArrayList<ModelInfo>();
         boolean coding = MessagesController.codingClient(request);
         if (maker == null) {
-            for (var model : channel.resources.models()) {
-                if (!ClientModels.allows(model, caller.userId(), coding, scope)) continue;
+            for (var model : scope.catalog().models()) {
+                if (!ClientModels.allows(model, coding, scope)) continue;
                 entries.add(ModelInfo.named(model.modelId(), model.modelId()));
                 for (String alias : model.aliases()) entries.add(ModelInfo.named(alias, model.modelId()));
             }
         } else {
             var mappings = ClientModels.desktop(scope, maker);
             for (var name : mappings.keySet()) {
-                var target = ClientModels.resolve(channel, mappings, name);
-                if (ClientModels.allows(target, caller.userId(), coding, scope))
+                var target = ClientModels.resolve(scope, mappings, name);
+                if (ClientModels.allows(target, coding, scope))
                     entries.add(ModelInfo.named(name, target.modelId()));
             }
         }
@@ -275,13 +271,11 @@ public final class ModelController {
             if ("supply".equals(include)) caller.requireAdmin();
         }
         var r = channel.resources;
-        var definitionsView = definitions.map(SupplyDefinitions::presentation).orElse(null);
-        var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
-                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(),
-                definitionsView == null ? m.modelProvider() : definitionsView.provider(m),
-                "supply".equals(include) && definitionsView != null && !java.util.Objects.equals(m.modelProvider(),
-                        definitionsView.provider(m)) ? m.modelProvider() : null)).toList();
-        return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
+        var current = channel.consumption == null ? null : channel.consumption.catalog();
+        var views = (current == null ? r.models() : current.models()).stream().map(m -> new ModelView(
+                m.modelId(), m.queryFunction(), m.target(), false, m.codingOnly(), true, m.aliases(), m.modelProvider(), null)).toList();
+        return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(),
+                current == null ? r.defaultModel() : current.directory().defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
                 r.executionLeaseMillis(), channel.providerAffinity, views,
                 "supply".equals(include) ? supply.get() : null,

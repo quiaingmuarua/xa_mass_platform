@@ -28,7 +28,7 @@ import org.springframework.context.annotation.Import;
 @EnableConfigurationProperties(ChatConfiguration.Settings.class)
 public class ChatConfiguration {
     @ConfigurationProperties(prefix = "xa.mass.scenarios.llm", ignoreUnknownFields = false)
-    record Settings(boolean enabled, String defaultModel, List<ChatResources.Declaration> models,
+    record Settings(boolean enabled, List<ChatResources.Declaration> previewModels,
                     @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions,
                     @DefaultValue("" + ChatResources.DEFAULT_REQUEST_BYTES) int maxRequestBytes,
                     @DefaultValue("" + ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES) int maxInflightInputBytes,
@@ -42,6 +42,7 @@ public class ChatConfiguration {
             // The bare Preview may publish a catalog with no executable supply.
             if (consumption != null && consumption.enabled() || managedSupply != null && managedSupply.enabled()
                     || builtInHostFile != null || remoteManagementEnabled) {
+                if (previewModels != null) throw new IllegalArgumentException("Preview data cannot be used for execution");
                 if (consumption == null || !consumption.enabled())
                     throw new IllegalArgumentException("XA LLM execution requires personal consumption");
                 if (definitions == null || !definitions.enabled() || consumption == null || consumption.directory() == null
@@ -70,20 +71,19 @@ public class ChatConfiguration {
     }
 
     record Definitions(boolean enabled, String directory) {}
-    record PersonalConsumption(boolean enabled, String directory, boolean retireLegacyAccess) {}
+    record PersonalConsumption(boolean enabled, String directory) {}
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.definitions", name = "enabled", havingValue = "true")
-    SupplyDefinitions definitions(Settings settings, ChatResources resources) {
-        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()), true);
+    SupplyDefinitions definitions(Settings settings) {
+        return new SupplyDefinitions(Path.of(settings.definitions().directory()), true);
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.consumption", name = "enabled", havingValue = "true")
-    Consumption consumption(Settings settings, SupplyDefinitions definitions, ChatResources resources,
+    Consumption consumption(Settings settings, SupplyDefinitions definitions,
                             ObjectProvider<UserDirectory> users) {
-        return new Consumption(Path.of(settings.consumption().directory()), definitions, resources, users::getObject,
-                settings.consumption().retireLegacyAccess());
+        return new Consumption(Path.of(settings.consumption().directory()), definitions, users::getObject);
     }
 
     record ManagedSupply(boolean enabled, String hostKey, String directory,
@@ -106,7 +106,8 @@ public class ChatConfiguration {
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));
-        return ChatResources.declare(settings.defaultModel(), settings.models(), settings.candidateCount(),
+        var demo = settings.previewModels() == null ? List.<ChatResources.Declaration>of() : settings.previewModels();
+        return ChatResources.declare(demo.isEmpty() ? "" : demo.getFirst().id(), demo, settings.candidateCount(),
                 settings.maxActiveSessions(), settings.maxRequestBytes(), settings.maxInflightInputBytes(),
                 settings.maxQueuedOutputBytes(), lease.toMillis(),
                 settings.channelId(), settings.usageEnabled());

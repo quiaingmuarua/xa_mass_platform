@@ -155,7 +155,7 @@ class Workspace:
         manager = p.get_by_label("新访问密钥").input_value()
         click(p, "我已保存，关闭")
         m = self.login(manager)
-        m.get_by_text("成员开通", exact=True).first.click()
+        m.get_by_text("成员管理", exact=True).first.click()
         m.get_by_placeholder("alice01", exact=True).fill("alice")
         m.get_by_placeholder("Alice", exact=True).fill("Alice")
         click(m, "创建成员")
@@ -165,11 +165,10 @@ class Workspace:
         self.page = p
         click(p, "切换应用")
         p.get_by_role("menuitem", name="XA LLM").click()
-        p.get_by_text("模型分组", exact=True).first.click()
+        p.get_by_text("用户组", exact=True).first.click()
         click(p, "创建分组")
         p.get_by_placeholder("例如 开发团队").fill("Developer")
-        p.get_by_label("Fiction Labs 全选当前结果").check()
-        p.locator("select[aria-label$='的服务渠道']").select_option(index=1)
+        p.get_by_role("checkbox", name=re.compile("Subscription")).check()
         click(p, "核对变更")
         click(p, "确认创建分组")
         p.get_by_role("link", name="成员分组").click()
@@ -181,7 +180,7 @@ class Workspace:
         user = self.login(alice)
         nav = user.locator('nav[aria-label="XA LLM 导航"]')
         expect(nav).to_be_visible()
-        for label in ("Provider 管理", "模型分组", "成员开通", "调用追踪"):
+        for label in ("Provider 管理", "用户组", "成员管理", "调用追踪"):
             expect(nav.get_by_text(label, exact=True)).to_have_count(0)
         user.get_by_text("个人 API Key", exact=True).first.click()
         click(user, "创建 Key")

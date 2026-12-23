@@ -60,7 +60,9 @@ class OpenApiSnapshotTest {
         assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/0/name").asText())
                 .isEqualTo("X-XA-Consumption-Key-Id");
         assertThat(reference.at("/components/schemas/PersonalKey/properties").propertyNames())
-                .contains("keyId", "revision").doesNotContain("hash", "token", "assignments");
+                .contains("keyId", "revision", "assignments", "unavailable").doesNotContain("hash", "token", "endpoint");
+        assertThat(paths.path("/api/v1/llm/members/groups").has("get")).isTrue();
+        assertThat(paths.path("/api/v1/llm/supply/definitions/channels/review").has("post")).isTrue();
         assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/1/name").asText())
                 .isEqualTo("X-XA-Expected-Channel");
         assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/models").has("get")).isTrue();

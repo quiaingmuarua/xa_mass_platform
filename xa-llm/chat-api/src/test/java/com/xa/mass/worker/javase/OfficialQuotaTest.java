@@ -121,7 +121,7 @@ class OfficialQuotaTest {
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(),any());
         var resources = ChatResources.declare("actual", List.of(
-                new ChatResources.Declaration("actual", null, false, null)),32,64,60000);
+                new ChatResources.Declaration("actual", false, null)),32,64,60000);
         String initial = """
                 {"schemaVersion":1,"hostKey":"test","revision":1,"providers":{},
                  "apiProviders":{"go":{"endpoint":"%s","authentication":"bearer","modelMapping":{"actual":"actual"}}}}

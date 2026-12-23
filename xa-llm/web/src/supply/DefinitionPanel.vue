@@ -26,7 +26,7 @@ import { authenticationLabel, validId, validModel } from "./summary";
 import type { Model } from "../shared/observations";
 import type { Start } from "./onboarding";
 import ChannelEditor from "./ChannelEditor.vue";
-import Publication from "../reference/Publication.vue";
+
 const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
 import ModelGroups from "./ModelGroups.vue";
 import DesktopPanel from "./DesktopPanel.vue";
@@ -51,16 +51,9 @@ const emit = defineEmits<{
 }>();
 const demo = inject(demoKey, null);
 const journey = useJourney();
-const previewModels = computed(() =>
-  demo ? new Map(demo.data.value.models.map((m) => [m.id, m])) : undefined
-);
-function setEnabled(id: string, enabled: boolean) {
-  try {
-    demo?.setEnabled(id, enabled);
-  } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : "请刷新后核对模型状态。");
-  }
-}
+const codingOnly = ref(false),
+  aliasText = ref(""),
+  defaultModel = ref(false);
 const route = useRoute(),
   router = useRouter();
 const createdChannel = ref("");
@@ -129,14 +122,7 @@ const mappingRows = computed(() =>
   })
 );
 const focusModel = ref("");
-const supply = computed(() => props.inventory.models.get(selected.value));
-const previewModel = computed(() => previewModels.value?.get(selected.value));
 const model = computed(() => props.directory.actualModels[selected.value]);
-const unregistered = computed(() =>
-  [...props.inventory.models.values()].filter(
-    (m) => m.catalog && !Object.hasOwn(props.directory.actualModels, m.id)
-  )
-);
 const byMaker = computed(() => {
   const groups = new Map<string, string[]>();
   for (const [key, m] of Object.entries(props.directory.actualModels)) {
@@ -167,6 +153,7 @@ const rows = computed(() =>
 );
 const problem = computed(() => {
   if (kind.value === "actualModels") {
+    if (!maker.value) return "请选择厂商";
     if (maker.value === "@new") {
       if (!validId(newMaker.value) || !makerName.value)
         return "请填写厂商名称和有效的厂商 ID";
@@ -179,6 +166,10 @@ const problem = computed(() => {
   return makers.value && !name.value ? "请填写显示名称" : "";
 });
 function open(key?: string) {
+  const item = key ? props.directory.actualModels[key] : undefined;
+  codingOnly.value = !!item?.codingOnly;
+  aliasText.value = item?.aliases?.join(", ") ?? "";
+  defaultModel.value = !!key && props.directory.defaultModel === key;
   focusModel.value = "";
   confirmedSteps.value = [];
   checkRequired.value = false;
@@ -271,7 +262,14 @@ async function save() {
       id.value,
       {
         ...(name.value ? { displayName: name.value } : {}),
-        ...(!makers.value && maker.value ? { modelProvider: maker.value } : {})
+        ...(!makers.value && maker.value
+          ? {
+              modelProvider: maker.value,
+              codingOnly: codingOnly.value,
+              defaultModel: defaultModel.value,
+              aliases: aliasText.value.split(/[,，\s]+/).filter(Boolean)
+            }
+          : {})
       },
       revision.value,
       false
@@ -309,7 +307,7 @@ async function save() {
               ? "选择厂商和型号，或粘贴已有清单。也可以直接接入 API 渠道，保存时补齐模型。"
               : demo
                 ? "新模型默认启用。禁用后停止接受新请求，保留渠道和账号配置。"
-                : "这里仅显示已登记的模型。上架和使用权限由 Gateway 管理。"
+                : "登记后可直接添加到 API 渠道，成员通过用户组获得授权。"
         }}</span>
       </div>
       <div v-if="channels" class="detail-actions">
@@ -363,11 +361,6 @@ async function save() {
         <option>x-api-key</option>
         <option value="none">免认证</option>
       </select>
-      <select v-else v-model="published" aria-label="服务状态">
-        <option value="">全部状态</option>
-        <option value="yes">{{ demo ? "已启用" : "已上架" }}</option>
-        <option value="no">{{ demo ? "已禁用" : "未上架" }}</option>
-      </select>
     </div>
     <ModelGroups
       v-if="!channels && !emptyLibrary"
@@ -376,10 +369,7 @@ async function save() {
       :by-maker="byMaker"
       :search="search"
       :filter="filter"
-      :status="published"
-      :preview-models="previewModels"
-      :default-id="demo?.data.value.defaultModel"
-      @enable="setEnabled"
+      :default-id="directory.defaultModel"
       @add="batch = { maker: $event }"
     />
     <div v-else-if="channels && !emptyChannels" class="llm-panel def-list">
@@ -404,18 +394,7 @@ async function save() {
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
     </div>
-    <details v-if="!channels && unregistered.length" class="llm-panel def-extra">
-      <summary>已上架未登记 · {{ unregistered.length }} 个</summary>
-      <button
-        v-for="m in unregistered"
-        :key="m.id"
-        class="llm-text"
-        @click="batch = { maker: m.catalog?.modelProvider || '', model: m.id }"
-      >
-        登记 {{ m.id
-        }}{{ m.catalog?.modelProvider ? " · " + m.catalog.modelProvider : "" }}
-      </button>
-    </details>
+
     <ModelBatch
       v-if="batch"
       :initial="batch"
@@ -507,6 +486,15 @@ async function save() {
               placeholder="模型显示名"
               maxlength="128"
           /></label>
+          <label
+            >客户端别名<input v-model="aliasText" placeholder="多个别名用逗号分隔"
+          /></label>
+          <label class="inline-field"
+            ><input v-model="codingOnly" type="checkbox" />仅允许编码客户端</label
+          >
+          <label class="inline-field"
+            ><input v-model="defaultModel" type="checkbox" />设为默认型号</label
+          >
         </template>
         <label class="inline-field"
           >{{ tab === "actual-models" ? "实际模型 ID" : "稳定 ID"
@@ -565,12 +553,10 @@ async function save() {
             v-for="key in byMaker.get(selected)"
             :key="key"
             :to="resourceLink('actual-models', undefined, key)"
-            >{{ key
-            }}<template v-if="!demo">
-              · {{ inventory.models.get(key)?.catalog ? "已上架" : "未上架" }}</template
-            ><template v-else-if="!previewModels?.get(key)?.listed">
-              · 已禁用</template
-            ></router-link
+            >{{ key }} ·
+            {{
+              directory.actualModels[key].codingOnly ? "仅编码" : "通用"
+            }}</router-link
           ></template
         >
         <template v-else-if="channels">
@@ -653,8 +639,9 @@ async function save() {
             </div>
           </div>
           <small
-            >兼容入口按路径区分同名请求。当前分组决定个人 Key
-            的渠道，渠道决定上游请求名。 原生 API 别名独立配置。</small
+            >兼容入口按路径区分同名请求。每把个人 Key
+            从用户组授权的渠道中选择去向，渠道决定上游请求名。原生 API
+            别名独立配置。</small
           >
           <router-link :to="resourceLink('instances')"
             >前往执行资源管理账号与生效配置 →</router-link
@@ -672,7 +659,7 @@ async function save() {
               })
             "
           >
-            用此渠道创建模型分组
+            用此渠道创建用户组
           </button>
           <button class="llm-button" @click="emit('configure', selected)">
             生成 Host 文件
@@ -685,43 +672,10 @@ async function save() {
             >厂商 · {{ model.modelProvider }}</router-link
           >
           <small v-else>厂商未知</small>
-          <p
-            v-if="legacy?.[selected] && legacy[selected] !== model.modelProvider"
-            class="llm-warning"
-          >
-            启动声明厂商为 {{ legacy[selected] }}，当前使用全局归属。
+          <p>
+            {{ model.codingOnly ? "仅编码" : "通用" }} · 客户端别名
+            {{ model.aliases?.join("、") || "无" }}
           </p>
-          <p v-if="aliases.includes(selected)" class="llm-warning">
-            该 ID 与当前客户端别名冲突，请核对目录。
-          </p>
-          <div v-if="previewModel">
-            {{ previewModel.listed ? "已启用" : "已禁用" }} ·
-            {{ previewModel.coding ? "仅编码" : "通用" }} · 别名
-            {{ previewModel.aliases.join("、") || "—" }}
-          </div>
-          <div v-else>
-            {{
-              supply?.catalog
-                ? "已上架 · " + (supply.catalog.codingOnly ? "仅编码" : "通用")
-                : "未上架"
-            }}
-            · 别名 {{ supply?.catalog?.aliases?.join("、") || "—" }}
-            <Publication
-              v-if="!supply?.catalog"
-              :ids="[selected]"
-              :maker="model.modelProvider ?? undefined"
-            />
-          </div>
-          <button
-            v-if="previewModel && selected !== demo?.data.value.defaultModel"
-            class="llm-button"
-            @click="setEnabled(selected, !previewModel.listed)"
-          >
-            {{ previewModel.listed ? "禁用模型" : "启用模型" }}
-          </button>
-          <small v-else-if="previewModel"
-            >当前默认模型。请先在其他模型的供给详情中设置新默认模型，再禁用此项。</small
-          >
           <router-link :to="resourceLink('models', undefined, selected)"
             >查看模型供给和调度观察 →</router-link
           >

@@ -224,9 +224,31 @@ final class GatewayProof {
         body.addProperty("userId", "consumer");
         body.addProperty("groupId", group);
         var review = observe(path + "/review", body.toString());
-        require(review.get("keys").getAsInt() == 2, "group_impact");
+        require(review.get("boundKeys").getAsInt() == 2 && review.get("keys").getAsInt() == (group.equals("y") ? 1 : 0), "group_impact");
         body.add("confirmation", review.get("confirmation"));
         observe(path, body.toString());
+        var owner = value("login");
+        var access = JsonParser.parseString(endpoint("/llm/consumption", owner, null, 200)).getAsJsonObject();
+        var keys = JsonParser.parseString(endpoint("/llm/keys", owner, null, 200)).getAsJsonArray();
+        require(keys.size() == 2, "owner_keys");
+        for (var element : keys) {
+            var key = element.getAsJsonObject();
+            var routes = key.getAsJsonObject("assignments");
+            if (key.get("name").getAsString().equals("y")) {
+                require(routes.get("example").getAsString().equals("y"), "unrelated_key_moved");
+                continue;
+            }
+            require(group.equals("y") ? routes.size() == 0 : routes.get("example").getAsString().equals("y"),
+                    "key_moved_without_consent");
+            var configure = new JsonObject();
+            configure.add("name", key.get("name"));
+            configure.add("revision", key.get("revision"));
+            configure.add("authorization", access.get("authorization"));
+            var selection = new JsonObject();
+            selection.addProperty("example", group);
+            configure.add("assignments", selection);
+            endpoint("/llm/keys/" + key.get("keyId").getAsString() + "/configure", owner, configure.toString(), 200);
+        }
     }
 
     private JsonArray workers() throws Exception {

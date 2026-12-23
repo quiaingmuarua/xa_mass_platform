@@ -50,7 +50,7 @@ function describe(id: string) {
     owner
       ? (props.directory?.modelProviders[owner]?.displayName ?? owner)
       : "厂商未指定",
-    entry ? (entry.codingOnly ? "仅编码" : "通用") : "未上架"
+    entry ? (entry.codingOnly ? "仅编码" : "通用") : "未登记"
   ]
     .filter(Boolean)
     .join(" · ");
@@ -206,10 +206,10 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
       catalog.includes(pair[0])
         ? definitions
           ? "已登记 · " + describe(pair[0])
-          : "已上架"
+          : "已登记"
         : definitions
           ? "尚未登记"
-          : "未上架 · 可提前供给"
+          : "待登记"
     }}</small>
     <button
       v-if="catalog && pair[0] && (!fixed || !Object.hasOwn(fixed, pair[0]))"

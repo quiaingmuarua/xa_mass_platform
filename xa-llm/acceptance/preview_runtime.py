@@ -37,9 +37,8 @@ def preview(root, workspace, url, *, controls=None, reference_config=None, gatew
     if gateway is None:
         arguments.extend(("--java-count", "demo-sim=1", "--java-count", "app-a-sim=1", "--java-count", "app-b-sim=1"))
     else:
-        config.update({"xa.mass.scenarios.llm.default-model": "qwen3-0.6b",
-                       "xa.mass.scenarios.llm.models[0].id": "qwen3-0.6b",
-                       "xa.mass.scenarios.llm.models[1].id": "qwen3-1.7b",
+        config.update({"xa.mass.scenarios.llm.preview-models[0].id": "qwen3-0.6b",
+                       "xa.mass.scenarios.llm.preview-models[1].id": "qwen3-1.7b",
                        "xa.mass.worker-endpoints.endpoints.products-websocket.public-uri": gateway.websocket_url})
         if gateway.config.provider_group:
             config["xa.mass.worker-provider.group-id"] = gateway.config.provider_group
