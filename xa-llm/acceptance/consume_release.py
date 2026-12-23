@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
 from archives import runtime_inputs, unpack, verified_runtime
-from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, create_user
+from run_provider_proof import ReferenceChat, await_ready, live_cases, create_user
+from fixture_channels import approve_file, release_session
 from gateway_process import run_gateway
 from shared_capacity import A, B, C, exercise_capacity
 import anthropic
@@ -35,8 +36,8 @@ def installed_proof(a, installed, manifest):
             work = Path(tmp)
             proof["stage"] = "verify-runtime"
             runtime = verified_runtime(a, work / "runtime")
-            with deployed_application(
-                    a, work, {"input": marker}, proof, runtime) as (module, run, gate, supplier, _):
+            with release_session(
+                    a, work, {"input": marker}, proof, runtime, reference=True) as (module, run, gate, supplier, _):
                 proof["stage"] = "install"
                 trust = work / "trust.p12"
                 subprocess.run(["keytool","-importcert","-noprompt","-alias","fixture","-file",str(gate.ca_file),
@@ -64,6 +65,9 @@ def installed_proof(a, installed, manifest):
                              "Installed Provider credential or permissions differ")
                     proof["hostJarSha256"]=kit.file_hash(Path("/opt/xa-mass-llm-worker/llm-worker.jar"))
                     kit.need(proof["hostJarSha256"]==manifest["sha256"]["llm-worker.jar"], "Installer changed Host bytes")
+                    approve_file(module, run, "provider", ["sudo", "-n", "/usr/bin/java", "-jar",
+                        "/opt/xa-mass-llm-worker/llm-worker.jar", "--config", cfg / "worker.json"], work)
+                    admin("systemctl", "enable", "--now", service)
                     roots,containers={},{}
                     for k,(model,port,_) in kit.MODELS.items():
                         base=roots[model]=f"http://127.0.0.1:{port}"
@@ -173,7 +177,7 @@ def consume(a):
             home.mkdir()
             markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
             options = argparse.Namespace(**vars(a), model_targets=[(A, 2), (B, 3), (C, 1)])
-            with deployed_application(options, home, markers, shared, runtime) as (api, run, gate, supplier, _):
+            with release_session(options, home, markers, shared, runtime) as (api, run, gate, supplier, _):
                 exercise_capacity(installed, home, run, api, gate, supplier, markers, shared)
             shared.update(stage="complete", passed=True)
         kit.need(proof["gatewayOnly"]["hostJarSha256"] == identity["jarSha256"] and

@@ -1,5 +1,6 @@
 """Use real channel review and personal authentication in the controlled Host proofs."""
 
+from contextlib import contextmanager
 import json
 import subprocess
 
@@ -33,7 +34,7 @@ def approve_host(host, user):
     approve_file(host.module, host.run, user, command, host.dir)
 
 
-def quota_key(api, run, witness, models):
+def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="metered", auth="bearer"):
     """Both suppliers share the same eligible channel. Borrowing still uses real Worker selection."""
 
     def define(kind, name, **fields):
@@ -51,10 +52,10 @@ def quota_key(api, run, witness, models):
         define("models", model, modelProvider="fixture")
     define(
         "channels",
-        "metered",
-        displayName="Metered",
+        channel,
+        displayName=channel,
         addressMode="host",
-        authentication="bearer",
+        authentication=auth,
         modelMapping={model: model for model in models},
     )
 
@@ -73,11 +74,11 @@ def quota_key(api, run, witness, models):
             enabled=True,
             recommended=False,
             revision=0,
-            routes=dict(fixture=dict(channel="metered", models=models)),
+            routes=dict(fixture=dict(channel=channel, models=models)),
         )
     )
-    save(userId="root1", groupId="lab")
-    token = api.http(run.url, BASE + "/keys", dict(name="Metered"))["token"]
+    save(userId=owner, groupId="lab")
+    token = api.http(run.url, BASE + "/keys", dict(name="Metered"), key=login)["token"]
     witness.add_credentials({"personal": token})
     return token
 
@@ -99,3 +100,29 @@ def metered_host(host, tag, endpoint, models, selected, count):
         providers=dict(seat=seat),
     )
     approve_host(host, "provider")
+
+
+@contextmanager
+def release_session(args, work, markers, proof, runtime, *, reference=False, collect_redis_only=False):
+    """Exercise the shipped Gateway as one non-admin group member and a separate Provider."""
+    from standard_runtime import create_user, standard_runtime
+
+    # Retain the release overlay's actual catalog and lease for the two-image run.
+    with standard_runtime(args, work, markers, proof, runtime, qualified=True,
+                          collect_redis_only=collect_redis_only) as (api, run, witness, gate, _):
+        models = [model for model, _ in run.models]
+        run.model_providers = dict.fromkeys(models, "fixture")
+        run.login_key = create_user(api, run, witness, "consumer", projects=["chat"])
+        supplier = create_user(api, run, witness, "provider", supply=True)
+        run.consumer_key = quota_key(api, run, witness, models, owner="consumer", login=run.login_key,
+                                     channel="qwen-host" if reference else "metered",
+                                     auth="none" if reference else "bearer")
+        run.check_access(run.login_key, proof)
+        api.http(run.url, BASE + "/v1/models", key=run.login_key, expected=403)
+        listing = api.http(run.url, BASE + "/v1/models", key=run.consumer_key)
+        if {m["id"] for m in listing["data"]} != set(models):
+            raise ValueError("Group discovery differs from the approved models")
+        proof.update(authenticationMode="provider", personalDiscovery=True)
+        yield api, run, gate, supplier, witness
+        run.check_businesses()
+        proof["stage"] = "cleanup"

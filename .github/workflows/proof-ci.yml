@@ -953,23 +953,6 @@ jobs:
       - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
         run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b xa-llm/providers
-      - name: Retain the existing optional co-located deployment
-        if: github.event_name == 'workflow_dispatch'
-        run: >-
-          python3 distribution/server/chat_reference.py
-          --preview distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --preview-receipt xa-llm/build/ci-provider/archive.json
-          --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
-          --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci
-          --image-large xa-mass/chat-provider:release-1.7b --output build/chat-reference-deploy
-      - uses: actions/upload-artifact@v7.0.1
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: xa-mass-chat-reference-deploy-${{ github.run_attempt }}
-          path: build/chat-reference-deploy
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 30
       - name: Assemble the immutable Host and two independent image archives
         id: release
         if: github.event_name == 'workflow_dispatch'

@@ -7,12 +7,19 @@ Runtime itself. Both modes can serve the same model pool.
 
 | Caller | Address | Credential |
 | --- | --- | --- |
-| Messages client | `https://<console>/api/v1/llm` | XA Mass Consumer key as Bearer |
+| Console or workspace | `https://<console>/llm` | Platform login for management and personal key issuance |
+| Messages client | `https://<console>/api/v1/llm` | Personal API Key for a member of an enabled model group |
 | Worker Host | `https://<workers>` | Supply user's Provider key |
 | Host's Messages Handler | Full upstream URL ending in `/v1/messages` | Origin credential held on the resource machine, if required |
 
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
+
+For Release Preview follow the [single upgrade and acceptance path](../../distribution/server/README.md#external-host-handoff).
+The catalog alone cannot serve requests. Configure [personal consumption](#personal-consumption),
+[qualified channels](#qualified-channels) and the intended supply. Configure
+[remote management](#remote-instance-management) only where needed. The
+Provider user authenticates each Worker. The Host key identifies a deployment.
 
 ## High concurrency
 
@@ -1009,7 +1016,7 @@ must stay stopped after the policy is restored.
 
 An empty directory initializes an independent random key in `supply.key`,
 an authenticated AES-256-GCM document in `supply.enc` and a file lock
-`supply.lock`. The Host identity and format version are authenticated.
+`supply.lock`. The encrypted document binds the configured `hostKey` and format version to the local store.
 Transactions replace the encrypted file atomically. Protect the entire
 directory. Anyone able to read both files or the running process may recover
 credentials. Stop the Runtime to take a consistent protected backup, and
@@ -1051,8 +1058,7 @@ Place each HTTPS origin key in `credentials/upstream-<providerId>.key`
 relative to the configuration file, readable only by the service account.
 An unauthenticated local model uses `http://127.0.0.1:PORT/v1/messages`.
 For a new remote Host put the Provider Access Key in `credentials/runtime.key`
-or the trusted Basic JSON in `credentials/gateway.json`. Credential-free Runtime
-access is for loopback HTTP development. Keep the generated status file
+and use the Worker HTTPS origin. Keep the generated status file
 `worker-status.json` separate. Enable health waiting only for an origin that
 implements the expected health endpoint. Never enter secrets in the file generator.
 
@@ -1190,9 +1196,8 @@ Changing to a channel reference alone preserves registration identity.
   `apiKeyFile`. Additional keys use separate instances. Assigning the same
   key twice can overcommit a supplier budget. A reference and inline
   `endpoint`, `authentication` or `apiKeys` cannot coexist on one instance.
-- Existing inline instances can coexist with references and keep identity
-  mapping. The legacy per-replica `apiKeys` option stays limited to the
-  external inline configuration. No file is rewritten during startup.
+- Migrate inline instances offline before starting the current Host. Prepare
+  credential files separately. Serve only reviewed channel references.
 - A channel ID uses the same format as a Provider ID. Optional `usageType`
   accepts `subscription`, `pay-as-you-go` or `self-hosted`. These labels
   describe the resource without changing selection, authorization or billing.
@@ -1399,26 +1404,28 @@ inference channel ID, Provider account and Worker registration coordinates.
    configuration and a separate path for status. Run the existing offline
    check before starting the Host.
 3. Check the [connection budgets](#high-concurrency) including the
-   independent Manager. Sign in as a platform administrator with chat access, chat.use and
+   Manager Worker. Sign in as a platform administrator with chat access, chat.use and
    runtime.view, over the trusted HTTPS entry. Follow the [workspace
-   steps](../README.md#remote-host-management). The Manager and inference
-   Workers have independent lifetimes. A stopped provider releases its
-   resources after draining. Each enabled provider in this mode owns one
-   fixed JavaWorkerManager. Management-off Hosts retain their existing
-   shared manager. Existing file snapshots remain the remote quota source.
+   steps](../README.md#remote-host-management). The same process and Provider
+   key serve both groups. Each enabled instance uses a JavaWorkerManager
+   for its replicas and releases those resources after draining. The Manager
+   Worker remains available for the next command. File snapshots remain
+   the remote quota source.
 4. The three admin endpoints under `/api/v1/llm/supply/hosts` discover
    registrations (GET, bounded to 1,000 identities, optional exact workerId),
    read one configuration page or one account (POST /observe) and submit
-   an existing account change (POST /instances). Each operation addresses
-   the authenticated owner, hostKey and one Manager ID. Later pages and
+   an existing account change (POST /instances). The Server targets one
+   Manager Worker ID and checks the registered supply user, client
+   coordinate and `hostKey`. Later pages and
    changes also require the same process ID and revision. An unknown result
    requires readback. A successful save can precede successful installation.
 
 Use file-backed credentials or explicit no-auth channels and default
 replica IDs for editable instances. Inline providers and custom replica IDs
 are read-only. Legacy inline keys make the entire document read-only.
-Remote writes are limited to enabled, models and maxParallel. The endpoint,
-authentication, credentials and mapping stay local. A sibling lock excludes
+Remote writes are limited to `enabled` and `maxParallel`. Change a model set
+by replacing the instance locally. The endpoint, authentication, credentials
+and mapping stay local. A sibling lock excludes
 competing managers. Stop the Host before manual edits. Detected file drift
 blocks further writes. Never overwrite an externally changed file to recover.
 
@@ -1452,166 +1459,32 @@ The model directory alone cannot confirm inference access.
 Configure [model aliases](../README.md#desktop-gateway-and-discovery) on the
 Runtime and keep the canonical IDs in Host `models`. Use the matching release's
 ingress renderer to allow GET on the discovery path, including pagination.
-For an existing external Basic deployment with an explicit `channel-id`, the
-upgrade operator accepts an aliases-only `--llm-config` input. List **all**
-installed IDs in order with their desired `aliases` arrays, including empty
-arrays to clear names. The following example assumes a single installed model.
-
-```json
-{"models":[{"id":"deepseek-flash","aliases":["claude-sonnet-5"]}]}
-```
-
-Check the dry run before activation. Existing grants, usage restrictions, Worker
-properties and the shared inference Channel stay unchanged. Use a Runtime with
-alias support. Older releases including 4.24.0 do not bind this field.
 
 ### Model ID cutover
 
-This optional maintenance procedure covers **only** the following pair in an
-installed external Basic deployment using platform credentials. Use a new,
-verified Release with an operator supporting this input. No same-version
-rewrite, provider-key migration or live switch is available.
-
-| Host instance | Old ID and retained upstream request | New ID | Maker |
-| --- | --- | --- | --- |
-| `github-copilot` | `copilot/claude-haiku-4.5` | `claude-haiku-4.5` | Anthropic |
-| `google-free` | `google/models/gemini-3.1-flash-lite` | `gemini-3.1-flash-lite` | Google |
-
-1. Check the full installed catalog, exact versions, makers, destinations,
-   aliases, grants and purposes. Confirm both makers in global definitions,
-   including when the startup catalog omits the label. Check every Host
-   locally. A sample of 100 Workers cannot exclude another supply source.
-   Stop for an unknown maker, incompatible supply, existing target ID, or
-   global channel or Desktop mapping still referring to an old ID. Review
-   [eligibility](../README.md#actual-model-identity) independently of names.
-   Keep Haiku 5.5 and coding restrictions separate.
-2. Save private recovery copies of the Host files, Worker IDs and registration
-   coordinates, and record the original definition labels. In the Host's
-   private directory run the reviewed [operator helper](../../distribution/server/chat_reference.py)
-   locally, with an absolute path to the helper if needed.
-
-```sh
-java -jar llm-worker.jar --config worker.json --check --supply-summary
-python chat_reference.py migrate-model-ids --config worker.json --output worker.candidate.json
-java -jar llm-worker.jar --config worker.candidate.json --check --supply-summary
-```
-
-Use a verified Host JAR supporting mappings and summaries. The helper creates
-a new sibling file only. Secure the directory and check permissions. It opens
-no key files. Normalize inline `apiKeys` separately before copying a deployment.
-An affected inline instance gets its own unlinked channel with its instance
-ID. A collision stops conversion. Preserve omitted authentication on unlinked
-loopback HTTP without a key. Explicit `none` is reserved for a linked local
-channel. An existing unlinked channel keeps the original outbound values.
-Unknown mappings, linked target channels, unexpected instances and mixed
-old/new capabilities require manual review. Compare both files locally for
-identical endpoints, auth, file references, health options, all registration
-keys in order, capacity and unrelated entries. Keep the check results private.
-
-3. Pass exactly this file to the [upgrade operator](../../distribution/server/README.md)
-   with `--chat-external-host --llm-config renames.json --dry-run` alongside
-   the usual verified Release and Proof arguments. Check the installed hashes,
-   summary, new default and planned pair before proceeding. Keep alias changes
-   separate.
-
-```json
-{"modelRenames":[
-  {"from":"copilot/claude-haiku-4.5","to":"claude-haiku-4.5"},
-  {"from":"google/models/gemini-3.1-flash-lite","to":"gemini-3.1-flash-lite"}
-]}
-```
-
-4. Register both new actual IDs under the verified makers through the
-   workbench. Close external inference admission, drain requests and stop
-   the affected Host. Run the same upgrade without `--dry-run`. Preserve
-   the recovery point, Runtime scope, Group, Channel and inventory. Install
-   the checked Host candidate in place and restart. Leave Redis and Worker
-   registrations intact.
-5. Before reopening, compare Worker IDs, properties, discovery, model count,
-   grants, usage restrictions, route, credentials and capacity. Check JSON
-   and streaming receipts against the retained upstream names. Each old
-   client spelling must return HTTP 400 with zero origin calls. Update
-   client model settings, Pi lists, scripts and pinned defaults. Start fresh
-   sessions. There is no alias, history rewrite or affinity migration. Mark
-   each unused old definition's display name `已停用 · 请使用 <new ID>`
-   through the workbench. This label carries no access semantics.
-6. On any mismatch, unexpected call or failed execution, keep admission closed.
-   Stop the new Host, use the upgrade recovery point to roll back Runtime and
-   Gateway, restore the original Host file and restart. Restore old display
-   names with the normal definition editor. Verify the original catalog,
-   permissions, identities and receipts before reopening. Unpublished new
-   definitions may remain. Never edit protected definition storage directly.
+Treat a change of actual model ID as a separate maintenance operation.
+Review permissions, use restrictions, group routes, aliases, Desktop names,
+channel mappings and the inventory on every affected Host. Register the new
+model, prepare replacement instances and approvals, drain old work and switch
+the catalog and clients together. Compare real Worker identities, upstream
+names and receipts. Restore the previous compatible snapshots and binaries
+together on failure. The Release upgrader retains the installed catalog.
 
 ### Optional Qwen reference installation
 
-Use a Host kit supporting Provider authentication and both matching image
-archives with verified checksums. The published v4.19.0 kit supports Basic only.
-From the unpacked kit on a Linux amd64 machine with Java 21, Python 3, systemd
-and Docker Compose v2, set an environment-specific stable unique Host name.
-Provide a private UTF-8 file containing the supply user's key.
-
-```sh
-sudo python3 reference/install.py --assets ../assets --runtime https://workers.example.com \
-  --host-key llm-host-01 --provider-access-key-file /secure/provider.key
-```
-
-For Basic deployments use `--gateway-credential-file /secure/gateway.json` instead.
-For an independently managed Host use `java -jar llm-worker.jar --config worker.json`.
-Keep model endpoint credentials on this machine. The Host owns its local
-configuration, Qwen3 0.6B on 127.0.0.1:8080 with two slots and 1.7B on
-127.0.0.1:8081 with one. It needs no Redis access or Runtime installation.
-
-Match the three IDs in `/run/xa-mass-llm-worker/status.json` to the Runtime's
-verified connections and model properties. Use the official Anthropic SDK to
-send one request per declared model, then compare Worker IDs and provider metrics.
+Follow the [two-image kit](../worker-host/packaging/chat_host_assets/reference/README.md).
+Review both local channels and their fingerprints before starting the service.
+The kit provides inference without a Manager. For online management follow
+[remote management](#remote-instance-management) separately.
 
 ## Existing Basic Hosts
 
-This section records upgrade boundaries for older releases. For the
-current release use [Host cutover](#cut-over-a-host). Existing Basic
-files can be inspected offline. They cannot run as qualified supply.
-
-For the [4.28 to 4.29 Runtime upgrade](../../distribution/server/RELEASE-4.29.md#upgrade-from-428),
-retain platform login, both Basic Host identities and the installed Task
-declaration. Back up the protected definitions and managed supply directories
-with their keys. Keep [remote management](#remote-instance-management) and
-[personal consumption](#personal-consumption) separate from this cutover.
-
-For the [4.27 to 4.28 Runtime upgrade](../../distribution/server/RELEASE-4.28.md#upgrade-from-427),
-keep the current platform credentials, TARGET schema and external Basic
-Hosts. Re-render the ingress and verify discovery and Messages with the
-existing client identity. Schedule [personal consumption](#personal-consumption)
-separately. Basic authentication cannot qualify a remote channel for personal keys.
-
-For the [4.26 to 4.27 Runtime upgrade](../../distribution/server/RELEASE-4.27.md#upgrade-from-426),
-retain the deployed Basic Hosts, their keys, the existing Channel and current
-access policy. Omit `--llm-config`. Review [input budgets](#long-messages),
-the ingress and the effective configuration after restart. Upgrading Runtime
-alone leaves the Host binaries unchanged. Use the matching Host release for
-new channel mappings, detailed CLI checks and the tested long-input path.
-Enabling [managed supply](#managed-supply) is a separate operator decision.
-
-For the [4.25 to 4.26 Runtime upgrade](../../distribution/server/RELEASE-4.26.md#upgrade-from-425),
-keep both verified v4.24 Hosts and omit `--llm-config`. Check
-[resource admission](#resource-admission) before switching and treat
-[member creation](#member-creation) as a separate directory migration.
-Check the entire connected inventory separately from the UI sample. Verify
-the two Qwen calls against the actual message IDs in personal Usage.
-
-For a 4.23 installation changing the shared inventory target, follow the
-[4.24 cutover](../../distribution/server/RELEASE-4.24.md#upgrade-from-423).
-Set `xa.mass.scenarios.llm.channel-id` once per deployment when a new Task
-declaration is required. Keep it stable across catalog and Provider changes.
-It defaults to `project-rpc-llm-inference`. A custom ID uses the prefix
-`project-rpc-llm-` and 1–48 lowercase ASCII letters, digits or hyphens,
-starting with a letter or digit. Preserve the previous idle Task for rollback.
-
-Use the [4.23 upgrade](../../distribution/server/RELEASE-4.23.md#upgrade-from-422) for existing 4.22 Basic deployments. Keep the Basic Group out of provider_group.
-Give each additional trusted Host a separate Basic login. Keep a private
-`gatewayCredentialFile` containing keyId and secret next to its worker.json.
-A generic Host needs the ZIP, its checksum and Java 21. Run the offline
-check before enabling the packaged systemd unit. Check access to external
-resources and effective consumer grants before making the supply available.
+Basic JSON and inline instances are offline [cutover inputs](#cut-over-a-host).
+Use the original release tools to recover an unfinished old operation.
+For the new deployment register with a dedicated Provider account, obtain
+fresh approvals and recheck Worker identities and any Hourly allowlists.
+Maintain separate recovery points for the protected stores and Host files.
+Never count historical registrations as active capacity.
 
 ## Inference Task rotation
 

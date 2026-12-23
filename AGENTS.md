@@ -212,6 +212,13 @@ Release contract and actual operation records; external capacity work starts fro
 the dated [public acceptance closeout](doc/guide/capabilities.md#external-public-closeout).
 Closed investigations do not require repeating historical failed loads.
 
+For an authorized Release Preview upgrade, identify the core tasks a real member
+and operator must complete. Check effective settings before switching and verify
+those tasks on the installed build. A disabled or hidden required feature, or a
+missing receipt, leaves acceptance pending. Preserve login identities and data
+without carrying forward obsolete access modes. Follow the [XA LLM handoff](distribution/server/README.md#external-host-handoff)
+for LLM deployments.
+
 [Distribution local launch](distribution/server/README.md#source-launch) and
 [staging ingress](distribution/server/src/main/dist/examples/staging-ingress/README.md)
 own process/configuration and gateway procedures. Cleanup is limited to owned

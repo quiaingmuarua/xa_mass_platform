@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 DISTRIBUTION_SERVER = Path(__file__).resolve().parents[3]
 
@@ -84,67 +85,123 @@ class VerifyUpgradeTest(unittest.TestCase):
 
     def test_two_sites_and_private_llm_reads(self):
         console = '<title>XA Mass · Worker Runtime</title><script src="/static/js/main-a.js"></script>'
-        llm = '<title>XA LLM</title><script type="module" src="/static/js/llm-b.js"></script>'
+        llm = '<title>XA LLM</title><script src="/static/js/llm-b.js"></script>'
         configuration = "/llm/configuration?include=supply"
-        replies = {"/me": {"userId": "private-user"}, "/llm/catalog": {"enabled": True, "models": []},
-                   "/llm/supply/hosts": {"enabled": False, "managers": []},
-                   "/llm/v1/models": {"data": []}, "/llm/usage": {"enabled": True, "scope": "me"}}
+        catalog = dict(enabled=True, consumptionEnabled=True, requireQualifiedChannels=True, models=["a"])
+        target = dict(hostKey="private-host", providerUserId="private-supplier")
+        channel = "private-channel"
+        route = dict(channel=channel, models=["a"])
+        team = dict(id="private-team", enabled=True, routes={"maker": route})
+        manager = dict(enabled=True, managers=[dict(**target, workerId="private-worker")], truncated=False)
+        approval = dict(**target, apiProvider="local", definitionId=channel, review=dict(definitionId=channel, fingerprint="v1:"+"a"*64))
+        config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
+                  "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
+        member = dict(userId="private-user", role="llm-member", hasAccessKey=True)
+        supplier = dict(userId=target["providerUserId"], workerProvider=True, hasAccessKey=True)
+        policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
+        definitions = dict(actualModels={"a": dict(modelProvider="maker")},
+                           apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
+        replies = {"/me": dict(userId="private-admin", role=dict(id="admin")), "/users": [member, supplier],
+                   "/llm/catalog": catalog, "/llm/supply/hosts": manager, configuration: config,
+                   "/llm/supply": dict(available=True, requireQualifiedChannels=True, providers={"one": {}}),
+                   "/llm/supply/definitions": definitions, "/llm/supply/approvals": dict(approvals=[approval]),
+                   "/llm/keys": [], "/llm/consumption": dict(enabled=False, channels={}),
+                   "/llm/consumption/groups": policy, "/llm/usage": dict(enabled=True, scope="me")}
+        calls = ["private-native", "private-playground"]
+        for entry, mid in zip(("native", "playground"), calls):
+            row = dict(userId=member["userId"], messageId=mid, entrypoint=entry, model="a", modelProvider="maker",
+                       upstreamRequestModel="private/upstream", upstreamModel="private-response",
+                       appliedDefinitionRevision=1, consumptionKeyId="private-personal", requestedApiProvider=channel, actualApiProvider=channel,
+                       provider="private-account", workerId="private-worker", gatewayStatus=200, upstreamStatus=200,
+                       startedAt=1735689600000, finishedAt=1735689600050, submitted=True, receiptVerified=True,
+                       terminalWritten=True, writeFailed=False, streaming=entry=="playground",
+                       nativeStop=entry=="playground", outcome="completed")
+            replies["/llm/usage?scope=global&messageId=" + mid] = dict(
+                enabled=True, scope="global", snapshotAt=1735689600060, recent=[row])
+
         def get(url, *, headers=None, response_headers=None):
             if url.startswith("/api/v1"):
                 if not headers:
                     return 401, ""
-                if (fault != "cache" and not (fault == "supply-cache" and url.endswith(configuration))
-                        and not (fault == "management-cache" and url.endswith("/supply/hosts"))):
-                    response_headers["cache-control"] = "no-store"
-                if url.endswith("usage") and fault == "usage":
+                self.assertEqual(headers["Authorization"], "Bearer private-login")
+                if url.endswith("/v1/models"):
+                    return (200 if fault=="platform-discovery" else 403), ""
+                if fault == url[7:]:
                     return 404, ""
+                if fault != "cached:" + url[7:]:
+                    response_headers["cache-control"] = "no-store"
                 return 200, json.dumps(replies[url[7:]])
             if url.startswith("/static/"):
-                return 200, "app" if fault != "asset" else llm
-            if url == "/llm/undeclared" or fault == url:
+                return 200, "<html>" if fault == "asset" else "application"
+            if url == "/llm/undeclared" or url == fault:
                 return 404, ""
             return 200, console if url == "/" or fault == "shared" else llm
 
-        for fault in ("shared", "/llm/usage", "/llm/keys", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration",
-                      "/llm/providers?tab=hosts", "/llm/scheduling?tab=traces", "management-cache",
-                      "asset", "usage", "cache", "supply-cache", "missing", "oversize", "too-small", "remote", None):
-            with self.subTest(fault=fault):
-                config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
-                          "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
-                if fault == "missing":
-                    del config["builtInSupply"]
-                if fault == "oversize":
-                    config["maxRequestBytes"] = 33554433
-                    config["maxInflightInputBytes"] = 67108864
-                if fault == "too-small":
-                    config["maxInflightInputBytes"] = 262144
-                if fault == "remote":
-                    config["builtInSupply"]["deployment"] = "remote"
-                replies[configuration] = config
-                failures = []
-                report = mod.verify_llm("", "private-key", get, failures)
-                self.assertEqual(report["passed"], fault is None)
-                self.assertNotIn("private-", json.dumps([report, failures]))
-        self.assertTrue(report["builtInSupplyPresent"])
-        for invalid in ({"enabled": True, "managers": []}, {"enabled": False, "managers": ["private-host"]}, {}):
-            replies["/llm/supply/hosts"] = invalid
+        required = ["managed-supply", "remote-supply", "remote-management"]
+
+        def check(passed=False, ids=calls, features=required):
             failures = []
-            rejected = mod.verify_llm("", "private-key", get, failures)
-            self.assertFalse(rejected["passed"])
-            self.assertNotIn("private-", json.dumps([rejected, failures]))
-        replies["/llm/supply/hosts"] = {"enabled": False, "managers": []}
-        config["builtInSupply"] = None
-        report = mod.verify_llm("", "private-key", get, [])
-        self.assertTrue(report["passed"])
-        self.assertFalse(report["builtInSupplyPresent"])
-        self.assertEqual((report["maxRequestBytes"], report["maxInflightInputBytes"]), (4194304, 33554432))
-        for mode in (False, True, "false", None):
-            with self.subTest(consumptionEnabled=mode):
-                replies["/llm/catalog"]["consumptionEnabled"] = mode
-                failures = []
-                report = mod.verify_llm("", "private-key", get, failures)
-                self.assertEqual(report["passed"], mode is False)
-                self.assertNotIn("private-", json.dumps([report, failures]))
+            report = mod.verify_llm("", "private-login", get, failures, calls=ids, llm_checks=features,
+                                    activated_at="2025-01-01T00:00:00Z")
+            self.assertNotIn("private", json.dumps([report, failures]))
+            self.assertEqual(report["passed"], passed, failures)
+            self.assertEqual(not failures, passed)
+            return report
+
+        for fault in ("shared", "asset", "platform-discovery", "/llm/usage", "/llm/keys",
+                      "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
+                      "/llm/providers?tab=remote-approvals", "/llm/providers?tab=instances",
+                      "/llm/providers?tab=hosts", "/llm/configuration", "/llm/scheduling?tab=traces",
+                      "/llm/consumption/groups", "/llm/supply/approvals", "/llm/supply",
+                      "cached:/llm/supply/hosts", "cached:/llm/usage", "cached:" + configuration):
+            with self.subTest(fault=fault):
+                check()
+        fault = None
+        report = check(True)
+        self.assertEqual(report["verifiedCalls"], ["native", "playground"])
+        self.assertEqual(report["registeredManagers"], 1)
+        self.assertTrue(report["reviewedSupply"])
+        # Only a separately deployed Manager is registered. No per-Host ACL or join.
+        with patch.dict(manager["managers"][0], dict(hostKey="another", providerUserId="other")):
+            check(True)
+        with patch.dict(manager, dict(enabled=False, managers=[])):
+            remote = check(True, features=["remote-supply"])
+            self.assertNotIn("/llm/supply", remote["reads"])
+            self.assertNotIn("/llm/supply/hosts", remote["reads"])
+            self.assertNotIn("registeredManagers", remote)
+            self.assertTrue(remote["reviewedSupply"])
+            check(features=required)
+        with patch.dict(approval, dict(review=None)):
+            for mode in ("managed-supply", "built-in-file"):
+                local = check(True, features=[mode])
+                self.assertNotIn("/llm/supply/approvals", local["reads"])
+                self.assertNotIn("/llm/supply/hosts", local["reads"])
+                self.assertEqual("/llm/supply" in local["reads"], mode == "managed-supply")
+        with patch.dict(config, dict(builtInSupply=None)):
+            check(features=["built-in-file"])
+            check(True, features=["remote-supply"])
+        for features in (None, [], ["unknown"], ["remote-management"]):
+            check(features=features)
+        self.assertEqual(report["maxRequestBytes"], 4194304)
+        self.assertTrue(report["builtInSupplyPresent"])
+        for ids in (None, calls[::-1], [calls[0]]*2, ["invalid?x", calls[1]]):
+            check(ids=ids)
+        for obj, change in (
+                (catalog, dict(consumptionEnabled=False)), (catalog, dict(consumptionEnabled="true")),
+                (catalog, dict(requireQualifiedChannels=False)), (config, dict(maxRequestBytes=33554433)),
+                (config, dict(maxInflightInputBytes=100)), (config, dict(builtInSupply=dict(deployment="remote"))),
+                (manager, dict(enabled=False)), (manager, dict(truncated=True)), (manager, dict(managers=[])),
+                (supplier, dict(workerProvider=False)), (approval, dict(review=None)), (approval, dict(providerUserId="another")),
+                (team, dict(enabled=False)), (route, dict(models=["b"])), (route, dict(channel="other")),
+                (member, dict(role="admin")), (policy, dict(members=[])), (row, dict(receiptVerified=False)),
+                (row, dict(terminalWritten=False)), (row, dict(writeFailed=True)), (row, dict(startedAt=0)),
+                (row, dict(nativeStop=False)), (row, dict(actualApiProvider="other")),
+                (row, dict(upstreamRequestModel="other")), (row, dict(consumptionKeyId="other")),
+                (row, dict(appliedDefinitionRevision=0)), (row, dict(gatewayStatus=504)), (row, dict(outcome="timeout"))):
+            with self.subTest(change=change), patch.dict(obj, change):
+                check()
+        del catalog["consumptionEnabled"]
+        check()
 
     def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
         report = mod.verify_upgrade(

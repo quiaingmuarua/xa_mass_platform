@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { suggestId } from "./onboarding";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -13,7 +13,6 @@ import {
 } from "./draft";
 import { channelDraft, downloadJSON, type Directory } from "./definitions";
 import { validId } from "./summary";
-import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
 
 const props = defineProps<{
@@ -50,26 +49,9 @@ const base = computed(() =>
   add.value ? props.hosts.find((h) => h.id === d.host) : undefined
 );
 const routes = computed(() => channelChoices(d, base.value?.declaration));
-const qualified = inject("requireQualifiedChannels", ref(false));
-const problem = computed(() => {
-  if (qualified.value && step.value >= 2) {
-    if (d.channels.some((c) => !c.definitionId))
-      return "请为每个本机渠道选择已登记的全局 API 渠道。";
-    if (
-      d.instances.some(
-        (p) =>
-          !d.channels.some((c) => c.id === p.channel) &&
-          !base.value?.declaration?.apiProviders[p.channel]?.definitionId
-      )
-    )
-      return "已有本机渠道缺少全局归属，请先核对配置。";
-  }
-  return validate(d, step.value, props.hosts, add.value);
-});
+const problem = computed(() => validate(d, step.value, props.hosts, add.value));
 const result = computed(() =>
-  step.value === 4 && !problem.value
-    ? generate(d, props.hosts, add.value, qualified.value)
-    : undefined
+  step.value === 4 && !problem.value ? generate(d, props.hosts, add.value) : undefined
 );
 const allModels = computed(() => new Set(d.instances.flatMap((p) => p.models)));
 const total = computed(() => d.instances.reduce((sum, p) => sum + p.count, 0));
@@ -92,13 +74,6 @@ function chooseDefinition(index: number, event: Event) {
       props.directory.apiProviders[id],
       original.id || id
     );
-  else
-    d.channels[index] = {
-      id: original.id,
-      auth: "bearer",
-      endpoint: "",
-      pairs: [["", ""]]
-    };
   dirty.value = true;
 }
 function moreChannel() {
@@ -254,13 +229,16 @@ async function copy() {
       </template>
       <template v-else-if="step === 1">
         <label
-          >Host Key<input
+          >部署标识（hostKey）<input
             v-model.trim="d.host"
             autocomplete="off"
             :readonly="add"
             maxlength="128"
             placeholder="例如 lab-east"
         /></label>
+        <small
+          >用于区分部署和生成 Worker 注册坐标。请保持名称稳定，切勿填写密钥。</small
+        >
         <label
           >部署方式<select
             v-model="d.deployment"
@@ -277,18 +255,7 @@ async function copy() {
               autocomplete="off"
               placeholder="https://workers.example.com"
           /></label>
-          <label
-            >Worker 接入方式<select v-model="d.access">
-              <option value="provider">Provider Access Key</option>
-              <option v-if="!qualified" value="basic">受信 Basic</option>
-              <option v-if="!qualified" value="local">本地 HTTP 回环开发</option>
-            </select></label
-          >
-          <p>
-            本地状态文件
-            <code>worker-status.json</code
-            >。保留既有认证方式，更换身份或注册坐标可能产生新的 Worker。
-          </p>
+          <p>Worker 使用供给用户的 Access Key 接入。请在部署机器上单独保存凭据。</p>
         </template>
         <p v-else-if="!add">
           沿用 Runtime 的 Worker Group。每个 Runtime 仅装配一份内置声明。
@@ -301,14 +268,13 @@ async function copy() {
         <p v-if="base?.declaration">已有渠道可直接在下一步选择。这里仅添加新渠道。</p>
         <fieldset v-for="(c, i) in d.channels" :key="i">
           <legend>渠道 {{ i + 1 }}</legend>
-          <label v-if="directory"
+          <p v-if="!directory" role="alert">请先读取全局 API 渠道，再生成配置。</p>
+          <label v-else
             >渠道来源<select
               :value="c.definitionId ?? ''"
               @change="chooseDefinition(i, $event)"
             >
-              <option value="" :disabled="qualified">
-                {{ qualified ? "选择全局 API 渠道" : "独立配置 · 兼容旧 Host" }}
-              </option>
+              <option value="" disabled>选择全局 API 渠道</option>
               <option v-for="(def, id) in directory.apiProviders" :key="id" :value="id">
                 {{ def.displayName }} · {{ id }} · v{{ def.definitionRevision }}
               </option>
@@ -330,21 +296,9 @@ async function copy() {
               autocomplete="off"
               placeholder="https://gateway.example.com/v1/messages"
           /></label>
-          <label v-if="!c.definitionId && !c.endpoint.startsWith('http:')"
-            >认证方式<select v-model="c.auth">
-              <option value="bearer">Bearer</option>
-              <option value="x-api-key">x-api-key</option>
-            </select></label
-          >
           <p v-for="pair in c.definitionId ? c.pairs : []" :key="pair[0]">
             {{ pair[0] }} → {{ pair[1] }}
           </p>
-          <MappingFields
-            v-if="!c.definitionId"
-            v-model="c.pairs"
-            :catalog="catalog"
-            @changed="dirty = true"
-          />
           <button
             class="llm-text"
             :disabled="!!c.id && d.instances.some((p) => p.channel === c.id)"
@@ -471,9 +425,11 @@ async function copy() {
             >{{ result.check }}
 {{ result.check }} --supply-summary &gt; supply-summary.json</pre
           >
-          <pre v-if="d.deployment === 'remote'">
-java -jar llm-worker.jar --config worker.json</pre
-          >
+          <template v-if="d.deployment === 'remote'">
+            <p>将渠道摘要交给管理员核准，确认审批生效后启动 Host。</p>
+            <pre>{{ result.check }} --channel-review</pre>
+            <pre>java -jar llm-worker.jar --config worker.json</pre>
+          </template>
           <template v-else
             >配置 Runtime 并按原部署方式启动
             <pre>

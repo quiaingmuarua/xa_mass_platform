@@ -48,6 +48,7 @@ def verify_gateway_receipt(gateway):
     """Check the Java consumer receipt at both handoff and promotion."""
     messages = gateway.get("messages", {})
     need(gateway.get("passed") is True and gateway.get("stage") == "complete"
+         and gateway.get("personalDiscovery") is True and gateway.get("platformInferenceDenied") is True
          and gateway.get("cleanup") is True and messages.get("stage") == "complete"
          and messages.get("deployment") == "independent" and messages.get("sdkLanguage") == "java"
          and messages.get("sdk") == "3.25.0" and messages.get("upstreamCalls") == 9

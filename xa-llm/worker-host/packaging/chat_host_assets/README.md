@@ -41,19 +41,13 @@ the private configuration, stop the Host and set
 activation. Keep the file and directory writable by the service user and
 use a filesystem that supports atomic replacement. Check the file offline.
 
-The supplied example uses an inline Provider and remains read-only. For
-editable accounts put the destination, authentication and model mapping
-in `apiProviders`. Each account references its channel by `apiProvider`
-and uses the default replica identities with `apiKeyFile` or an explicitly
-unauthenticated local channel. Inline `apiKeys` make the entire file read-only.
-
-The extra Manager Worker remains available with all inference instances
-stopped. Administrators can disable, drain and edit eligible existing
-instances, then explicitly enable them. Changes to the model subset and
-shared capacity replace the local file. Only the Host operator can add an
-account, change its destination or replace credentials. Stop the Host
-before manual changes. Preserve its latest revision and disabled accounts.
-Restore the previous compatible file and JAR together to roll back.
+The extra Manager remains available while all inference instances are stopped.
+Administrators can stop and drain an instance, resize shared capacity, then
+enable it. Keep model subsets, usage type, endpoint, channel and mapping fixed.
+Only the Host operator can rotate a key for the same resource, add a replacement
+instance or retire an account. Stop the Host before manual changes. Preserve
+the latest revision and disabled accounts. Restore compatible files and JAR
+together on rollback.
 
 ## Offline declarations
 
@@ -81,22 +75,19 @@ unsigned and establishes neither current process state nor credential validity.
 
 ## Referencing global definitions
 
-An exported channel can additionally carry both `definitionId` and positive
-`definitionRevision`. Upgrade the Host before introducing these fields.
+Each channel requires a global `definitionId` and positive `definitionRevision`.
 Keep the complete local endpoint, explicit authentication and mapping in the
 file. The Host validates this snapshot offline and never fetches definitions.
 Two local channel names can reference the same definition at different ports.
 For a linked channel each instance must have its own `apiKeyFile` with
 `bearer` or `x-api-key`, including authenticated loopback HTTP. Explicit
 `none` requires HTTP at `127.0.0.1:PORT/v1/messages` and forbids credentials.
-Legacy unlinked channels retain their existing authentication rules.
 
-For an update, confirm ID, prior revision, target and authentication locally.
-Replace the entire modelMapping and only listed instance model arrays together
-in a copy. Preserve keys, budgets and registration IDs. Check the whole copy,
-drain, stop, install, restart and compare the new detailed summary. A fragment
-cannot start a Host. Neither the reference nor an offline summary authenticates
-a remote deployment.
+Keep existing mappings when adding models to the global channel. Use a
+new local reference with the new revision and a new instance to serve
+them. Check the complete file offline and obtain separate approval for
+the new reference. Existing instances keep their mappings and credentials.
+A summary by itself cannot authenticate a remote deployment.
 
 ## Share a channel across credentials
 

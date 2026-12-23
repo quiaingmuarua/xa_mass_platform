@@ -72,50 +72,49 @@ def put(path, data, mode=0o644, gid=-1):
             tmp.unlink(missing_ok=True)
 
 
-def configuration(sample, existing, runtime, host_key, *, provider=False):
+def configuration(sample, existing, runtime, host_key):
     if existing is not None:
         if (runtime and runtime != existing["runtimeApiBaseUrl"]) or (host_key and host_key != existing["hostKey"]):
             raise ValueError("Existing worker.json has a different identity or Runtime")
+        if (existing.get("requireQualifiedChannels") is not True or "gatewayCredentialFile" in existing
+                or not existing.get("providerAccessKeyFile")):
+            raise ValueError("Migrate the Host to approved Provider channels before installing")
         return existing
     uri = urlsplit(runtime or "")
     if uri.scheme != "https" or not uri.hostname or uri.path not in ("","/") or uri.username or uri.password or uri.query or uri.fragment:
         raise ValueError("Supply --runtime with the trusted HTTPS Worker gateway on first install")
+    # The reference kit uses two local endpoints under one explicitly reviewed
+    # host-addressed channel. Keep the Preview topology template unchanged.
     config = dict(sample, hostKey=host_key or socket.gethostname().split(".")[0], runtimeApiBaseUrl=runtime,
-                  statusFile=STATUS)
-    if provider:
-        config["providerAccessKeyFile"] = "provider.key"
-    else:
-        config["gatewayCredentialFile"] = "gateway.json"
+                  statusFile=STATUS, requireQualifiedChannels=True, providerAccessKeyFile="provider.key",
+                  providers={}, apiProviders={})
+    mapping = {model: model for p in sample["providers"].values() for model in p["models"]}
+    for name, template in sample["providers"].items():
+        instance = dict(template, apiProvider=name)
+        config["apiProviders"][name] = dict(definitionId="qwen-host", definitionRevision=1, addressMode="host",
+            endpoint=instance.pop("endpoint"), authentication="none", modelMapping=mapping)
+        config["providers"][name] = instance
     return config
 
 
-def runtime_credential(config, *, first, basic_file=None, provider_file=None):
-    basic = "gatewayCredentialFile" in config
-    provider = "providerAccessKeyFile" in config
-    if basic == provider or (basic and provider_file is not None) or (provider and basic_file is not None):
-        raise ValueError("Cannot combine or switch Worker authentication modes")
-    source = provider_file if provider else basic_file
-    if first and source is None:
-        raise ValueError("Supply a Provider key file or Basic gateway file on first install")
-    name = config["providerAccessKeyFile" if provider else "gatewayCredentialFile"]
+def runtime_credential(config, *, first, provider_file=None):
+    if "gatewayCredentialFile" in config:
+        raise ValueError("Cannot combine Basic and Provider authentication")
+    if first and provider_file is None:
+        raise ValueError("Supply --provider-access-key-file on first install")
+    name = config["providerAccessKeyFile"]
     if not isinstance(name, str) or not name or Path(name).name != name or name in (".", "..", "worker.json"):
         raise ValueError("Expected a private credential next to worker.json")
     target = ETC / name
     if target.is_symlink() or target.resolve() == (ETC / config["statusFile"]).resolve():
         raise ValueError("Unsafe Worker credential destination")
-    source = source or target
+    source = provider_file or target
     try:
-        if not source.is_file() or source.stat().st_size > (134 if provider else 65536):
+        if not source.is_file() or source.stat().st_size > 134:
             raise ValueError()
         data = source.read_bytes()
-        if provider:
-            if not re.fullmatch(rb"xak_[a-zA-Z0-9_-]{8,128}(?:\r?\n)?", data):
-                raise ValueError()
-        else:
-            fields = json.loads(data.decode("utf-8"))
-            if (not isinstance(fields, dict) or set(fields) != {"keyId", "secret"}
-                    or not all(isinstance(v, str) and v.strip() for v in fields.values())):
-                raise ValueError()
+        if not re.fullmatch(rb"xak_[a-zA-Z0-9_-]{8,128}(?:\r?\n)?", data):
+            raise ValueError()
     except (OSError, ValueError):
         raise ValueError("Invalid Worker credential file") from None
     return target, data
@@ -123,8 +122,6 @@ def runtime_credential(config, *, first, basic_file=None, provider_file=None):
 
 def reference_endpoint(config, instance):
     channel = instance.get("apiProvider")
-    if channel is None:
-        return instance["endpoint"]
     if "endpoint" in instance or channel not in config.get("apiProviders", {}):
         raise ValueError("Check the reference instance apiProvider")
     return config["apiProviders"][channel]["endpoint"]
@@ -153,10 +150,8 @@ def install(args):
     cfg_file = ETC / "worker.json"
     example = raw(HERE/"reference/worker.example.json")
     first = not cfg_file.exists()
-    config = configuration(example, None if first else raw(cfg_file), args.runtime, args.host_key,
-                           provider=args.provider_access_key_file is not None)
-    cred, credential = runtime_credential(config, first=first, basic_file=args.gateway_credential_file,
-                                          provider_file=args.provider_access_key_file)
+    config = configuration(example, None if first else raw(cfg_file), args.runtime, args.host_key)
+    cred, credential = runtime_credential(config, first=first, provider_file=args.provider_access_key_file)
     compose = raw(HERE/"reference/compose.json")
     for id_, service in compose["services"].items():
         p = config["providers"][id_]
@@ -187,16 +182,14 @@ def install(args):
     put(OPT/"manifest.json",(HERE/"manifest.json").read_bytes())
     put(Path("/etc/systemd/system")/SERVICE,(HERE/"systemd"/SERVICE).read_bytes())
     command("docker","compose","-p","xa-mass-llm","-f",str(OPT/"compose.json"),"up","-d","--no-build","--pull","never")
-    command("systemctl","daemon-reload"); command("systemctl","enable",SERVICE); command("systemctl","restart",SERVICE)
-    print("Started",SERVICE,"from Release",manifest["version"],"using",cfg_file)
+    command("systemctl", "daemon-reload")
+    print("Installed", SERVICE, "using", cfg_file, "Review and approve channels before starting the service.")
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime",help="Trusted HTTPS Worker gateway (first install)")
     parser.add_argument("--host-key",help="Stable registration prefix (defaults to this machine's hostname)")
-    identity = parser.add_mutually_exclusive_group()
-    identity.add_argument("--gateway-credential-file",type=Path,help="Private Basic gateway JSON")
-    identity.add_argument("--provider-access-key-file",type=Path,help="Private file containing one Provider access key")
+    parser.add_argument("--provider-access-key-file",type=Path,help="Private file containing one Provider access key")
     parser.add_argument("--assets",type=Path,help="Directory of the two Release image archives (defaults to the ZIP's parent)")
     install(parser.parse_args())

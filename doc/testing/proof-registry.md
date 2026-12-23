@@ -518,7 +518,14 @@ attempts, commit, SDK dependencies and gateway digests. See
 [Worker liveness](../../transport/java-worker/README.md#verification),
 [Runtime Boundary](#runtime_boundary), [member directory](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java)
 and [upgrade tests](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
-cover their own failure boundaries. This PR task does not certify a deployed
+cover their own failure boundaries. The [Release Preview verification tests](../../distribution/server/src/test/python/test_verify_upgrade.py)
+reject disabled personal consumption, wrong group routes and stale or incomplete
+Native and Playground receipts. Check remote approvals and Manager registration
+independently when required by the retained deployment.
+[Live acceptance](../../distribution/server/README.md#external-host-handoff) additionally
+requires operator checks of the installed workspace, key revocation, active Workers
+and any configured management targets.
+This PR task does not certify a deployed
 migration, all provider combinations or silent-loss detection through Nginx.
 
 **Release.** On a fresh runner the [independent consumer](../../xa-llm/acceptance/README.md#released-host)

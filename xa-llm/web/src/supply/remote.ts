@@ -46,7 +46,7 @@ export const states = {
   failed: "安装失败"
 };
 const issues: Record<string, string> = {
-  identity_changed: "Host 身份或进程已变化，请重新读取。",
+  identity_changed: "管理 Worker、供给用户或部署标识已变化，请重新读取。",
   revision_conflict: "配置已被修改，请重新读取并核对。",
   operation_conflict: "该操作标识已有不同的提交内容，请重新读取。",
   file_read_only: "主机配置只读，请在本机检查目录权限和原子替换支持。",

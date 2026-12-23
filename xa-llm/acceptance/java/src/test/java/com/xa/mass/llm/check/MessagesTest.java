@@ -188,7 +188,8 @@ class MessagesTest {
             Files.writeString(work.resolve("key"), "consumer");
             for (var mode : List.of("check", "tools")) {
                 if (mode.equals("tools")) stream = START + TOOL + END.replace("end_turn", "tool_use");
-                var launcher = Path.of(System.getProperty("check.install"), "bin", "xa-llm-check");
+                var launcher = Path.of(System.getProperty("check.install"), "bin",
+                        java.io.File.separatorChar == '\\' ? "xa-llm-check.bat" : "xa-llm-check");
                 var command = new ProcessBuilder(launcher.toString(), mode, "--base-url", url, "--key-file", "key",
                         "--model", "fixture", "--output", "summary.json").directory(work.toFile());
                 var env = command.environment();

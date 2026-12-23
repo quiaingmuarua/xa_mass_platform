@@ -205,7 +205,7 @@ class StandardRuntime:
 
 @contextmanager
 def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None,
-                     collect_redis_only=False):
+                     collect_redis_only=False, qualified=False):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
@@ -228,11 +228,12 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     aliases = getattr(args, "model_aliases", {})
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
-    if affinity or catalog is not None or remote_management or getattr(args, "quota_file", None):
+    qualified = qualified or catalog is not None or bool(getattr(args, "quota_file", None))
+    if affinity or remote_management or qualified:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
-        if catalog is not None or getattr(args, "quota_file", None):
+        if qualified:
             mass = overlay["xa"]["mass"]
             if catalog is not None:
                 mass["scenarios"]["llm"] = catalog

@@ -92,8 +92,16 @@ final class GatewayProof {
                 stage("accounting");
                 var global = settled(before, 10);
                 var personal = JsonParser.parseString(endpoint("/llm/usage?scope=me",
-                        value("consumer"), null, 200)).getAsJsonObject();
+                        value("login"), null, 200)).getAsJsonObject();
                 workload.account(Evidence.consumerRows(global, personal, input));
+                // This login can manage keys and read Usage, but cannot consume directly.
+                try (var platform = new Messages(base, value("login"), model, h -> {})) {
+                    NativeMessages.expectStatus(403, () -> platform.json(platform.request("denied").maxTokens(1).build()));
+                }
+                var denied = settled(before + 10, 1).get(0).getAsJsonObject();
+                require(denied.get("gatewayStatus").getAsInt() == 403 && !denied.get("submitted").getAsBoolean(),
+                        "platform_inference");
+                report.addProperty("platformInferenceDenied", true);
                 require(connected(), "lost_worker");
                 require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
                 stage("cleanup");

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -83,13 +84,76 @@ def parse_expected_groups(items: list[str]) -> dict[str, int]:
     return parsed
 
 
-def verify_llm(base, admin_key, requester, failures):
+def _one(rows, **expected):
+    if not isinstance(rows, list):
+        raise ValueError
+    matches = [row for row in rows if all(row[k] == v for k, v in expected.items())]
+    if len(matches) != 1:
+        raise ValueError
+    return matches[0]
+
+
+def _journey(calls, reads, fetch, activated_at):
+    """Check two user-provided Message IDs using only administrator reads. Never copy the rows."""
+    definitions = reads["/llm/supply/definitions"]
+    if not calls or len(calls) != 2 or len(set(calls)) != 2:
+        raise ValueError("Expected distinct Native and Playground Message IDs")
+    since = datetime.strptime(activated_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() * 1000
+    policy = reads["/llm/consumption/groups"]
+    owner = None
+    for entry, mid in zip(("native", "playground"), calls):
+        if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", mid):
+            raise ValueError("Invalid Message ID")
+        page = fetch("/llm/usage?scope=global&messageId=" + mid, "Usage " + entry)
+        if page["scope"] != "global" or page["enabled"] is not True:
+            raise ValueError("Missing Usage")
+        row = _one(page["recent"], messageId=mid, entrypoint=entry, outcome="completed",
+                   gatewayStatus=200, upstreamStatus=200)
+        user, key = row["userId"], row["consumptionKeyId"]
+        if not user or not key or owner and owner != (user, key):
+            raise ValueError("Different personal credentials")
+        owner = (user, key)
+        member = _one(reads["/users"], userId=user)
+        if member["role"] == "admin" or member["hasAccessKey"] is not True or user == reads["/me"]["userId"]:
+            raise ValueError("Expected an ordinary member")
+        group = _one(policy["members"], id=user)["groupId"]
+        routes = _one(policy["groups"], id=group, enabled=True)["routes"]
+        model = row["model"]
+        maker = definitions["actualModels"][model]["modelProvider"]
+        channel = routes[maker]["channel"]
+        upstream = definitions["apiProviders"][channel]["modelMapping"][model]
+        if (not channel or model not in routes[maker]["models"] or row["modelProvider"] != maker
+                or row["requestedApiProvider"] != channel or row["actualApiProvider"] != channel
+                or type(row["appliedDefinitionRevision"]) is not int or row["appliedDefinitionRevision"] < 1
+                or row["upstreamRequestModel"] != upstream or not row["upstreamModel"]
+                or not since <= row["startedAt"] <= row["finishedAt"] <= page["snapshotAt"]
+                or not row["workerId"] or not row["provider"] or row["writeFailed"] is not False
+                or entry == "playground" and row["streaming"] is not True
+                or row["streaming"] is True and row["nativeStop"] is not True
+                or any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
+            raise ValueError("Incomplete or mismatched delivery")
+    return {"verifiedCalls": ["native", "playground"],
+            "journeySha256": hashlib.sha256(json.dumps(calls).encode()).hexdigest()}
+
+
+def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, activated_at=None):
     """Read application boundaries without submitting an Item or returning user data."""
     initial = len(failures)
+    if (not isinstance(llm_checks, list) or not all(isinstance(c, str) for c in llm_checks)
+            or set(llm_checks) - {"managed-supply", "built-in-file", "remote-supply", "remote-management"}
+            or not set(llm_checks).intersection({"managed-supply", "built-in-file", "remote-supply"})):
+        failures.append("Missing or invalid activation checks for XA LLM supply")
+        return {"passed": False}
     scripts = {}
     pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
-             "/llm/providers?tab=overview", "/llm/providers?tab=instances", "/llm/providers?tab=hosts",
+             "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
+             "/llm/providers?tab=api-providers",
+             "/llm/providers?tab=overview", "/llm/providers?tab=instances",
              "/llm/scheduling", "/llm/scheduling?tab=traces", "/llm/configuration")
+    if "remote-supply" in llm_checks:
+        pages += ("/llm/providers?tab=remote-approvals",)
+    if "remote-management" in llm_checks:
+        pages += ("/llm/providers?tab=hosts",)
     for route in pages:
         code, html = requester(base + route)
         title = "XA Mass · Worker Runtime" if route == "/" else "XA LLM"
@@ -115,42 +179,83 @@ def verify_llm(base, admin_key, requester, failures):
                 or not request <= total <= 256 * 1024**2 or "builtInSupply" not in obj):
             return False
         supply = obj["builtInSupply"]
+        if "built-in-file" in llm_checks and not supply:
+            return False
         if supply is not None and (not isinstance(supply, dict) or supply.get("deployment") != "built-in"):
             return False
         limits.update(maxRequestBytes=request, maxInflightInputBytes=total, builtInSupplyPresent=supply is not None)
         return True
 
-    def catalog(obj):
-        # Retained Basic Hosts use platform authentication for external inference.
-        # The catalog omits the flag when personal consumption is disabled.
-        if obj.get("consumptionEnabled", False) is not False:
-            failures.append("Expected platform authentication for the retained Basic Host upgrade")
-        return obj.get("enabled") is True and isinstance(obj.get("models"), list)
-
-    checks = {
-        "/me": lambda obj: bool(obj.get("userId")),
-        "/llm/catalog": catalog,
-        "/llm/v1/models": lambda obj: isinstance(obj.get("data"), list),
-        "/llm/usage": lambda obj: obj.get("scope") == "me" and obj.get("enabled") is True,
-        "/llm/configuration?include=supply": configuration,
-        "/llm/supply/hosts": lambda obj: obj.get("enabled") is False and obj.get("managers") == [],
-    }
-    for route, valid in checks.items():
+    def fetch(route, label, *, private=True):
         url = base + "/api/v1" + route
         if requester(url)[0] != 401:
-            failures.append(f"Unexpected unauthenticated response at {route}")
+            failures.append(f"Unexpected unauthenticated response at {label}")
         metadata = {}
         status, body = requester(url, headers={"Authorization": f"Bearer {admin_key}"}, response_headers=metadata)
+        if private and "no-store" not in metadata.get("cache-control", "").lower():
+            failures.append(f"Expected no-store at {label}")
+        if status != 200:
+            raise ValueError
+        return json.loads(body)
+
+    checks = {
+        "/me": lambda obj: bool(obj["userId"]) and obj["role"]["id"] == "admin",
+        "/users": lambda obj: isinstance(obj, list) and bool(obj),
+        "/llm/catalog": lambda obj: obj["enabled"] is True and obj["consumptionEnabled"] is True
+            and obj["requireQualifiedChannels"] is True and isinstance(obj["models"], list) and bool(obj["models"]),
+        "/llm/usage": lambda obj: obj["scope"] == "me" and obj["enabled"] is True,
+        "/llm/configuration?include=supply": configuration,
+        "/llm/supply/definitions": lambda obj: bool(obj["actualModels"]) and bool(obj["apiProviders"]),
+        "/llm/consumption/groups": lambda obj: bool(obj["groups"]) and bool(obj["members"]),
+        "/llm/consumption": lambda obj: isinstance(obj["channels"], dict),
+        "/llm/keys": lambda obj: isinstance(obj, list),
+    }
+    reads = {}
+    evidence = {}
+    # Management has its own Workers. Neither their identities nor their count
+    # can be derived from the channel approvals for inference Workers.
+    if "managed-supply" in llm_checks:
+        checks["/llm/supply"] = lambda obj: (obj["available"] is True
+            and obj["requireQualifiedChannels"] is True and isinstance(obj["providers"], dict))
+    if "remote-supply" in llm_checks:
+        def reviewed(obj):
+            channels = reads["/llm/supply/definitions"]["apiProviders"]
+            providers = {u["userId"] for u in reads["/users"] if u.get("workerProvider") is True and u["hasAccessKey"]}
+            return any(a["providerUserId"] in providers and a["hostKey"] and a["apiProvider"]
+                       and a["definitionId"] in channels and a.get("review")
+                       and a["review"]["definitionId"] == a["definitionId"]
+                       and re.fullmatch(r"v1:[a-f0-9]{64}", a["review"]["fingerprint"])
+                       for a in obj["approvals"])
+        checks["/llm/supply/approvals"] = reviewed
+    if "remote-management" in llm_checks:
+        def registered(obj):
+            return (obj["enabled"] is True and obj["truncated"] is False and bool(obj["managers"])
+                    and all(m["workerId"] and m["providerUserId"] and m["hostKey"] for m in obj["managers"]))
+        checks["/llm/supply/hosts"] = registered
+    for route, valid in checks.items():
         try:
-            obj = json.loads(body)
-        except ValueError:
-            obj = None
-        if status != 200 or not isinstance(obj, dict) or not valid(obj):
+            obj = fetch(route, route, private=route not in ("/me", "/users", "/llm/catalog"))
+            if not valid(obj):
+                raise ValueError
+            reads[route] = obj
+        except (ValueError, KeyError, TypeError, AttributeError):
             failures.append(f"Invalid authenticated response at {route}")
-        if (route in ("/llm/usage", "/llm/configuration?include=supply", "/llm/supply/hosts")
-                and "no-store" not in metadata.get("cache-control", "").lower()):
-            failures.append(f"Expected no-store at {route}")
-    return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks), **limits}
+    discovery = base + "/api/v1/llm/v1/models"
+    denied = (requester(discovery)[0] == 401 and
+              requester(discovery, headers={"Authorization": f"Bearer {admin_key}"})[0] == 403)
+    if not denied:
+        failures.append("Expected model discovery to reject platform login")
+    if len(reads) == len(checks):
+        if "remote-management" in llm_checks:
+            evidence["registeredManagers"] = len(reads["/llm/supply/hosts"]["managers"])
+        if "remote-supply" in llm_checks:
+            evidence["reviewedSupply"] = True
+        try:
+            evidence.update(_journey(calls, reads, fetch, activated_at))
+        except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+            failures.append("Missing or inconsistent membership or activated Usage evidence")
+    return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks),
+            "llmChecks": llm_checks, "platformDiscoveryDenied": denied, **limits, **evidence}
 
 
 def verify_upgrade(
@@ -164,6 +269,7 @@ def verify_upgrade(
     check_nginx: bool,
     requester=http_request,
     llm_deployment: Path | None = None,
+    llm_calls: list[str] | None = None,
 ) -> dict:
     public_base = public_base_url.rstrip("/")
     loopback_base = loopback_base_url.rstrip("/")
@@ -177,7 +283,12 @@ def verify_upgrade(
         extra["target"] = dict(version=manifest["version"], commit=manifest["gitCommit"],
                                archiveSha256=release["sha256"], activatedAt=active["activatedAt"],
                                recoveryPoint=record["chatExternalHost"]["recoveryPoint"], runtimePid=active["runtimePid"])
-        extra["llm"] = verify_llm(public_base, admin_key, requester, failures)
+        llm_checks = active.get("llmChecks")
+        if (isinstance(llm_checks, list) and "remote-supply" in llm_checks
+                and record["chatExternalHost"].get("authenticationMode") != "provider"):
+            failures.append("Expected Provider authentication for external LLM Hosts")
+        extra["llm"] = verify_llm(public_base, admin_key, requester, failures,
+                                  llm_checks=llm_checks, calls=llm_calls, activated_at=active["activatedAt"])
 
     # 1. Loopback readiness & Prometheus metrics
     ready_status, ready_body = requester(f"{loopback_base}/actuator/health/readiness")
@@ -351,7 +462,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--check-nginx", action="store_true")
     parser.add_argument("--llm-deployment", type=Path, help="Verify both sites and LLM reads against this deployment.json")
+    parser.add_argument("--llm-calls", nargs=2, metavar=("NATIVE_ID", "PLAYGROUND_ID"),
+                        help="Two successful calls from one ordinary member and personal Key after activation")
     args = parser.parse_args(argv)
+    if bool(args.llm_deployment) != bool(args.llm_calls):
+        parser.error("--llm-deployment and --llm-calls must be supplied together")
 
     report = verify_upgrade(
         public_base_url=args.public_base_url,
@@ -362,6 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         expected_groups=parse_expected_groups(args.expect_group),
         check_nginx=args.check_nginx,
         llm_deployment=args.llm_deployment,
+        llm_calls=args.llm_calls,
     )
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if report["passed"] else 1

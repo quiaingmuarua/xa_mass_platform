@@ -11,7 +11,7 @@ Status: current deployment navigation and operating guide.
 flowchart TD
     U["用户 / Console / API 客户端"] -->|"Bearer 访问密钥"| A["管理 HTTPS 入口"]
     A --> R["Runtime：Server / Kernel / Matching / Adapter"]
-    W["外部 Java / Android Worker Host"] -->|"Worker Basic 凭据 / WSS"| G["Worker HTTPS 入口"]
+    W["外部 Java / Android Worker Host"] -->|"按组认证 / WSS"| G["Worker HTTPS 入口"]
     G --> R
     R --> D["Redis：运行状态与结果"]
     R --> H["SQLite：有限 Task 历史"]
@@ -54,23 +54,18 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
 
-接管时使用目标 tag 的 [Distribution 工具](../../../distribution/server/README.md#external-host-handoff)运行
-`upgrade_host.py preflight`，将当前安装、启动目标、文件指纹、未结束操作和恢复点与现场记录对齐。
-缺失的历史指纹用对应版本的制品证据核对。若有未结束操作，先联系原操作者。
-外置 Host 部署处于 `pending` 时接续原验收或回退；已通过且恢复点仍在时，先核对归档再清理。
-已有 4.28 外置 Basic 环境按 [4.29 升级约定](../../../distribution/server/RELEASE-4.29.md#upgrade-from-428)
-保留登录用户、两台 Host 身份、模型目录及在用供给。先核对旧恢复点的验收归档，再运行清理和升级。
-模型分组切换、远程管理和高并发覆盖配置独立启用。
-已有 4.27 外置 Basic 环境按 [4.28 升级约定](../../../distribution/server/RELEASE-4.28.md#upgrade-from-427)保留原有平台认证和供给。核对新版网关、工作台和真实调用。
-[个人消费模式](../../../xa-llm/deployment/README.md#personal-consumption)需要单独安排凭据、渠道资格和 TARGET 迁移。
-已清理的 4.26 环境按[4.27 升级约定](../../../distribution/server/RELEASE-4.27.md#upgrade-from-426)推进。
-核对现场成员开关、模型权限和输入额度，保留已有外置 Host。受管供给需另行启用。
-从 4.25 升级见[4.26 升级约定](../../../distribution/server/RELEASE-4.26.md#upgrade-from-425)。
-真实安装、当前服务健康和业务回执分别核对。不要从本地工作目录推定状态。
+接管未结束的操作时使用原操作对应的版本和恢复点。新升级按目标制品合同进行。
+历史版本记录仅用于查证当时的行为，不能据此关闭当前功能。
 
 ### 接管 XA LLM
 
-按[最近一次已验收的部署组合](../capabilities.md#xa-llm-的执行与评估)定位组件，再用现场记录确认当前状态。
+**当前验收要求**　平台账号负责登录和管理，普通成员凭个人 API Key 使用所属模型组，远程推理 Worker 使用供给用户的 Provider 凭据接入，渠道需经审批。登录用户和分组必须保留。
+
+| 阶段 | 判断依据 |
+| --- | --- |
+| 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `llmChecks` 与实际部署目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
+| 切换后 | 管理员能查看模型组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
+| 结束 | 任一功能无法操作、证据不足或缺少实际调用授权，均保留待验收状态及恢复点。验收通过后再归档和清理。 |
 
 | 部署单元 | 核对范围 |
 | --- | --- |
@@ -87,10 +82,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 角色上的 `chat.use`、用户的 `chat` Project 授权及各模型准入共同决定可用范围。
 检查定时作业不需要向 CI 提供主机、管理员或供应商凭据。
 
-[历次公网验收](../../../xa-llm/acceptance/README.md#public-deployment-evidence)分版本记录结果。
-4.23 通过其自身范围，4.22 的 Copilot 交付与浏览器验收、4.21 的上游连接及长流问题仍按当次 `pending` 保留。
-早期组合见 [4.20 与 4.19](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-13-staging.json)
-及[首次外置派发](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-11-staging.json)。
+[历次公网验收](../../../xa-llm/acceptance/README.md#public-deployment-evidence)记录当次结果。以上部署单元以现场清单为准。推理供给和管理能力分别验收，不从渠道审批推算 Manager 的数量或管辖范围。
 
 ### 四种版本分别核对
 
@@ -107,7 +99,6 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 
 从 4.22 升级请按 [4.23 迁移约定](../../../distribution/server/RELEASE-4.23.md#upgrade-from-422) 使用共享候选目标，保留已核验的 4.22 Host。
 
-从 4.21 迁移到 Messages 并接入额外受信 Host 时，按 [4.22 升级约定](../../../distribution/server/RELEASE-4.22.md#upgrade-from-421) 同步迁移 Runtime 声明和资源机私有配置。原有外置 Basic Host 与 Runtime 的双机升级见 [4.21 升级约定](../../../distribution/server/RELEASE-4.21.md#existing-external-basic-deployment)。首次从同机模型迁到外置 Host 的历史过程见 [4.20 升级约定](../../../distribution/server/RELEASE-4.20.md#release-preview-upgrade-from-418)。
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。
 
@@ -123,8 +114,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | Ali consumer | `release-preview-load` Environment 的 `CONSUMER_SSH_HOST`；campaign 账户为 `xa-mass-performance`，管理入口以私有运维记录为准 |
 
 管理员和普通用户在 Console 输入自己的访问密钥，程序调用传 `Authorization: Bearer <access key>`。
-Runtime 用户目录决定角色、Project 授权与 Provider 资格。可信常驻 Host 使用现有 Basic 网关凭据；
-外部 Provider 使用平台用户凭证接入部署指定的供给组。内置 `xak_dev_*` 密钥仅供本地体验。
+Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM 的推理组和管理组都使用 Provider 接入。其他业务的 Basic 组保持独立。内置 `xak_dev_*` 密钥仅供本地体验。
 
 通过 Console／API 管理用户、授权与密钥。启用控制面 SQLite 时，Server 将用户目录变更写入数据库；使用可写文件目录时，由 Server 持锁更新文件。
 首次管理员初始化、文件权限与密钥保管见[公网接入](#公网接入)和

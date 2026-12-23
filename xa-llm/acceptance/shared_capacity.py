@@ -9,6 +9,7 @@ from time import monotonic
 from uuid import uuid4
 
 from candidate_host import CandidateHost
+from fixture_channels import approve_host
 from messages_proof import check, upstream
 from sdk_evidence import client, measure
 
@@ -73,8 +74,12 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             host.aliases[name] = aliases
             filename = name + ".key"
             (host.dir / filename).write_text(markers[name])
-            host.config["providers"][name] = dict(endpoint=endpoint, models=origin.models,
-                    maxParallel=len(aliases), authentication="bearer", apiKeyFile=filename)
+            host.config.update(requireQualifiedChannels=True, apiProviders=dict(origin=dict(
+                    definitionId="metered", definitionRevision=1, addressMode="host", endpoint=endpoint,
+                    authentication="bearer", modelMapping={m: m for m in (A, B, C)})))
+            host.config["providers"][name] = dict(apiProvider="origin", models=list(origin.models),
+                    maxParallel=len(aliases), apiKeyFile=filename)
+            approve_host(host, "provider")
 
         def start(name):
             host = hosts[name]
@@ -104,7 +109,7 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
                             fields.get("llm.hostKey") != host.config["hostKey"] or
                             fields.get("llm.providerId") != p or fields.get("llm.replica") != str(ordinal)):
                         return False
-                    check(providers[p]["endpoint"] not in json.dumps(fields)
+                    check(host.config["apiProviders"]["origin"]["endpoint"] not in json.dumps(fields)
                           and not any(k in json.dumps(fields) for k in markers.values()), "Private Provider settings")
                 return True
             host.wait(projected, "new capacity Properties")
@@ -144,7 +149,7 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
                 check(any(e.type == "content_block_delta" and e.delta.type == "text_delta" and e.delta.text
                           for e in events), "Held stream had no prefix")
                 turns[label] = dict(workerId=wid, model=model, messageId=headers["x-xa-message-id"])
-            origin = right if wid == w3 else left
+            origin = left if wid in (w1, w2) else right
             slot = origin.calls.get(prompt)
             check(slot and slot.model == model and sum(prompt in o.calls for o in origins.values()) == 1,
                   "Upstream does not corroborate the Worker")
@@ -204,15 +209,25 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
         request("rightC", C, {w3})
         request("offlineA", A, set())
 
-        proof["stage"] = "change-models"
+        proof["stage"] = "restart"
         hosts["right"].stop_and_observe({"w3": w3})
-        hosts["right"].config["providers"]["right"]["models"] = [A, C]
+        check(start("right") == [w3], "Unchanged instance lost its Worker identity")
+        proof["afterRestart"] = {w3: [B, C]}
+        request("restartedB", B, {w3})
+
+        proof["stage"] = "replace-instance"
+        hosts["right"].stop_and_observe({"w3": w3})
+        replacement = hosts["right"]
+        previous = replacement.config["providers"].pop("right")
+        replacement.config["providers"]["replacement"] = dict(previous, models=[A, C])
+        replacement.aliases = {"replacement": ("w4",)}
         # Keep the origin capable of B. Only the Host and Matching can remove that eligibility.
         right.models = [A, B, C]
-        check(start("right") == [w3], "Capability change altered identity")
-        request("addedA", A, {w3})
+        w4, = start("right")
+        check(w4 not in (w1, w2, w3), "Replacement reused a previous Worker")
+        request("addedA", A, {w4})
         request("removedB", B, set())
-        request("retainedC", C, {w3})
+        request("retainedC", C, {w4})
         check(channel() == proof["channel"], "Capability change replaced the RPC Channel")
         check(not pending and all(not o.active and not o.unexpected for o in origins.values()),
               "Unexpected invocation or active upstream after proof")
@@ -220,8 +235,8 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
         check(sum(len(o.calls) for o in origins.values()) == sum(bool(row["workerId"]) for row in turns.values()),
               "Unaccounted upstream request")
         proof["peakByProvider"] = {name: o.peak for name, o in origins.items()}
-        proof["afterRestart"] = {w3: [A, C]}
+        proof["afterReplacement"] = {w4: [A, C]}
         for log in [work / "server.log", *(host.log for host in hosts.values())]:
             content = log.read_text()
-            check(all(key not in content for key in (supplier, run.consumer_key, *markers.values())),
+            check(all(key not in content for key in (supplier, run.login_key, run.consumer_key, *markers.values())),
                   "Private input or credential in logs")

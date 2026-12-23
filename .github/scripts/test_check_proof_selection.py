@@ -125,6 +125,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/export_simulator_quota.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/magpie_quota_proof.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/simulator_proof.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/fixture_channels.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/worker-host/packaging/chat_host_assets/reference/install.py",
              {"chat_provider", "product_coexistence", "runtime_distribution"}, {"candidate_distributions", "candidate_preview"}),

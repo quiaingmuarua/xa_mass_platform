@@ -60,6 +60,11 @@ class EvidenceTest {
         var personal = object("""
                 {"summary":{"active":0,"finished":1},"recent":[{"sequence":1,"messageId":"m","workerId":"one"}]}""");
         var call = personal.getAsJsonArray("recent").get(0).getAsJsonObject();
+        for (var item : List.of(row, call)) {
+            item.addProperty("consumptionKeyId", "key-1");
+            item.addProperty("requestedApiProvider", "metered");
+            item.addProperty("actualApiProvider", "metered");
+        }
         Runnable verify = () -> Evidence.consumerRows(global, personal, input);
         verify.run();
         for (var field : List.of("provider", "preferredProvider", "apiProvider", "usageType", "taskId")) {
@@ -67,6 +72,9 @@ class EvidenceTest {
             assertThrows(Main.Failure.class, verify::run);
             call.remove(field);
         }
+        for (var item : List.of(row, call)) item.addProperty("actualApiProvider", "other");
+        assertThrows(Main.Failure.class, verify::run);
+        for (var item : List.of(row, call)) item.addProperty("actualApiProvider", "metered");
         call.addProperty("messageId", "other");
         assertThrows(Main.Failure.class, verify::run);
         call.addProperty("messageId", "m");
@@ -163,7 +171,7 @@ class EvidenceTest {
         var seal = object("""
                 {"runId":"test","cleaned":true,"redis":{"positiveControl":true,"complete":true,"hashWrites":2,
                 "observedCommands":10,"hitCounts":{"administrator":0,"trusted":0,"messagesCredential":0,
-                "input":0,"consumer":0,"denied":0,"provider":0}}}""");
+                "input":0,"consumer":0,"denied":0,"provider":0,"personal":0}}}""");
         Evidence.sealed(seal, input, work);
         var redis = seal.getAsJsonObject("redis");
         for (String field : List.of("positiveControl", "complete")) {
