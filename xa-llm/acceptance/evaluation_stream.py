@@ -15,7 +15,8 @@ from evaluation_report import FLASH, digest, usage
 def validate_identity(me, catalog, expected):
     check(me["userId"] == "llmci" and me["role"]["id"] == "operator" and not me["workerProvider"]
           and me["projectIds"] == ["chat"], "Wrong CI identity")
-    check(catalog["enabled"] and set(catalog["models"]) == expected == set(catalog["playgroundModels"]),
+    check(catalog["enabled"] and catalog.get("consumptionEnabled") is True
+          and set(catalog["models"]) == expected == set(catalog["playgroundModels"]),
           "Unexpected catalog")
 
 

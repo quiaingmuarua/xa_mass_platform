@@ -19,7 +19,7 @@ import coding_host
 import coding_project
 from archives import Platform
 from coding_host import check
-from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, digest, initial, publish, utc_hour
+from evaluation_report import DEPLOYMENT, FLASH, QWEN, Ledger, digest, initial, publish, utc_hour
 from evaluation_stream import StreamObserver, millis, offline_transport, scripted, validate_identity
 from evaluation_tasks import Case, CODE, schedule, valid_call
 
@@ -43,13 +43,11 @@ def public_workers(report):
     runtime, host = data["runtime"], data["workerHost"]
     check(data["status"] == "passed" and runtime["version"] == "4.29.0"
           and runtime["commit"] == "0abf90e3128a1e86c6e2f7a8e705fdeaeac6dc95"
-          and host["version"] == "4.24.0" and host["commit"] == "49d463cce5c2d86dbdc20f81bdd9aba5a260c561"
-          and host["jarSha256"] == "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+          and runtime["jarSha256"] == "a3791d1cce524ef7e7911a75dae9becdebb5b496a86022f1bf47720a365f04a9"
+          and runtime["personalConsumption"] is True and host["authenticationMode"] == "provider"
+          and host["version"] == runtime["version"] and host["commit"] == runtime["commit"]
+          and host["jarSha256"] == "151164091884cf758d8b7662e141f4dafcf7a85eebbf6104cc4cde4a35885448",
           "Invalid deployment baseline")
-    supply = json.loads(WORKER_BASELINE.read_text())
-    check(supply["status"] == "passed" and supply["workerHost"] == host
-          and data["workerBaseline"] == WORKER_BASELINE.parent.name + "/" + WORKER_BASELINE.name,
-          "Invalid Worker baseline")
     workers = {}
 
     def register(model, host_key, provider, ids, count):
@@ -61,12 +59,12 @@ def public_workers(report):
 
     for model, provider, count in ((FLASH, "deepseek-direct", 200),
                                    (QWEN[0], "provider-a", 2), (QWEN[1], "provider-b", 1)):
-        row = supply["hourly"][provider]
+        row = data["hourly"][provider]
         expected_host = "llm-lab-magpie" if model == FLASH else "chat-reference-gcp-clone"
         check(row["model"] == model and row["hostKey"] == expected_host, "Wrong Hourly supply")
         register(model, expected_host, provider, row["workerIdSha256"], count)
 
-    # Managed supply changes independently of the retained external Host release.
+    # Managed supply changes independently of the external Hosts.
     builtin = json.loads(BUILTIN_BASELINE.read_text())
     check(builtin["source"] == "staging.xamass.net / chat-workers" and builtin["adapter"] == "system-builtin"
           and builtin["hostKey"] == "runtime-main" and builtin["model"] == FLASH
@@ -82,18 +80,60 @@ def public_workers(report):
 
 
 @contextmanager
+def hourly_credential(http, report):
+    """Keep platform access on the control client. Only a single-run key reaches Messages."""
+    validate_identity(http.get("me").raise_for_status().json(), http.get("llm/catalog").raise_for_status().json(),
+                      {FLASH, *QWEN})
+    check(http.get("llm/configuration").status_code == 403, "Unexpected Runtime permission")
+    access = http.get("llm/consumption").raise_for_status().json()
+    channels = {cid: set(c["models"]) for cid, c in access["channels"].items()}
+    check(access["enabled"] is True and channels == {"qwen-host": set(QWEN), "deepseek-direct": {FLASH}},
+          "Unexpected Hourly group routes")
+
+    name = f"hourly-{report['utcHour']}-{secrets.token_hex(8)}"
+
+    def issued_here():
+        return [k for k in http.get("llm/keys").raise_for_status().json() if k["name"] == name]
+
+    def checked(key):
+        check(key["name"] == name and key["revision"] == 1 and re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", key["keyId"]), "Invalid Hourly key identity")
+        return key
+
+    def revoke(key):
+        response = http.post(f"llm/keys/{key['keyId']}/revoke", json={"revision": key["revision"]})
+        check(response.status_code == 204 and not issued_here(), "Hourly revocation unconfirmed")
+        report["personalKey"] = "revoked"
+
+    key = None
+    report["personalKey"] = "unconfirmed"
+    try:
+        # Never retry issuance. If the response is lost, reconcile only this run's unique name.
+        issued = http.post("llm/keys", json={"name": name}).raise_for_status().json()
+        key = checked(issued["key"])
+        check(re.fullmatch(r"xllm_[A-Za-z0-9_-]{43}", issued["token"]),
+              "Invalid Hourly key")
+        yield issued["token"]
+    finally:
+        if key is None:
+            candidates = issued_here()
+            check(len(candidates) <= 1, "Ambiguous Hourly issuance")
+            if candidates:
+                revoke(checked(candidates[0]))
+        else:
+            revoke(key)
+
+
+@contextmanager
 def target(args, cases, work, report, ledger, rows, marker):
     if args.mode == "hourly":
         workers = public_workers(report)
         origin = "https://staging.xamass.net"
-        key = os.environ.pop("XA_LLM_HOURLY_KEY")
-        with httpx.Client(base_url=origin + "/api/v1/", headers={"Authorization": "Bearer "+key},
+        login = os.environ.pop("XA_LLM_HOURLY_KEY")
+        with httpx.Client(base_url=origin + "/api/v1/", headers={"Authorization": "Bearer "+login},
                           timeout=15, trust_env=False, follow_redirects=False) as http:
-            validate_identity(http.get("me").raise_for_status().json(), http.get("llm/catalog").raise_for_status().json(),
-                              {FLASH, *QWEN})
-            check(http.get("llm/configuration").status_code == 403, "Unexpected Runtime permission")
-        with sdk(origin, key) as client:
-            yield StreamObserver(client, workers, ledger, rows), None
+            with hourly_credential(http, report) as token, sdk(origin, token) as client:
+                yield StreamObserver(client, workers, ledger, rows), None
     elif not args.release_dir:
         workers = {digest("fixture"): dict(model=FLASH, host="fixture", provider="fixture", replica=1)}
         with sdk("https://example.invalid", "fixture", transport=offline_transport(cases)) as client:
