@@ -163,6 +163,7 @@ class ChatWorkerHostTest {
         var path = directory.resolve("worker.json");
         Files.writeString(path, Jsons.toJson(config));
         assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.review(path));
+        assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.launch(path));
         config.put("requireQualifiedChannels", true);
         assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(config)));
         var instance = small();

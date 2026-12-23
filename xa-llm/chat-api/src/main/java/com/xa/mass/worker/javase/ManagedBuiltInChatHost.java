@@ -100,7 +100,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         this.origin = origin;
         this.quotas = quotas;
         this.consumption = consumption;
-        strict = consumption != null && consumption.strict();
+        strict = consumption != null;
         if (host == null || host.length() > 128 || host.contains("/") || host.isBlank()
                 || host.chars().anyMatch(Character::isISOControl) || directory == null || directory.isBlank())
             throw new IllegalArgumentException("Expected managed-supply host-key and private directory");

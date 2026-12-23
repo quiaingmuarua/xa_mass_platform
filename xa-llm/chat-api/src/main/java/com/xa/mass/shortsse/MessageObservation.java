@@ -134,7 +134,7 @@ final class MessageObservation {
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, nativeStop, receiptVerified, terminalWritten, writeFailed, outcome, reason,
                     new CallObserver.Tokens(input, output, read, creation),
-                    assignment == null || assignment.key == null ? null : assignment.key.keyId(), assignment == null || assignment.key == null ? null : assignment.key.name(),
+                    assignment == null ? null : assignment.key.keyId(), assignment == null ? null : assignment.key.name(),
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),

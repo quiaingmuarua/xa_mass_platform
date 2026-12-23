@@ -23,6 +23,14 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         return read(file, true);
     }
 
+    static ChatHostConfig launch(Path file) throws IOException {
+        file = file.toAbsolutePath().normalize();
+        var config = object(Files.readString(file));
+        if (!Boolean.TRUE.equals(config.get("requireQualifiedChannels")))
+            throw invalid("review channel bindings before launch");
+        return parse(file, config, true);
+    }
+
     static ChatHostConfig read(Path file, boolean expand) throws IOException {
         file = file.toAbsolutePath().normalize();
         return parse(file, object(Files.readString(file)), expand);

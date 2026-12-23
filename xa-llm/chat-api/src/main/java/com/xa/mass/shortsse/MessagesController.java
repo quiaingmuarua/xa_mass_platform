@@ -191,8 +191,8 @@ public final class MessagesController {
                     output.reject(403);
                     return;
                 }
-                assignment = channel.supplyAccess == null ? null : channel.supplyAccess.new Selection(caller.userId(), scope, resource.modelId());
-                if (playground && scope != null &&
+                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
+                if (playground &&
                         !java.util.Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(java.util.List.of(assignment.channel))) {
                     output.reject(403);
                     return;
@@ -205,7 +205,7 @@ public final class MessagesController {
                     response.setHeader("X-XA-Resolved-Model", resource.modelId());
                 }
                 String affinity = caller.identityKey();
-                if (scope != null) affinity += "|" + assignment.key.keyId() + "|" + assignment.channel;
+                affinity += "|" + assignment.key.keyId() + "|" + assignment.channel;
                 selection = preferences.select(resource, affinity, request);
                 stream = token.streaming();
                 if (call != null) {
@@ -224,9 +224,9 @@ public final class MessagesController {
             }
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
-            if (assignment != null) assignment.requireActive();
+            assignment.requireActive();
             var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
-                    null, 5_000L, selection.model().selector(selection.preferred(), assignment == null ? null : assignment.channel));
+                    null, 5_000L, selection.model().selector(selection.preferred(), assignment.channel));
             try (var use = channel.acquire()) {
                 var execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
                         use.taskId(), item, () -> admission.transfer(input, assignment),

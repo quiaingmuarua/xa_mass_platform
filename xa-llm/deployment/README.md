@@ -8,7 +8,7 @@ Runtime itself. Both modes can serve the same model pool.
 | Caller | Address | Credential |
 | --- | --- | --- |
 | Messages client | `https://<console>/api/v1/llm` | XA Mass Consumer key as Bearer |
-| Worker Host | `https://<workers>` | Supply user's Provider key or the Group's Basic credential |
+| Worker Host | `https://<workers>` | Supply user's Provider key |
 | Host's Messages Handler | Full upstream URL ending in `/v1/messages` | Origin credential held on the resource machine, if required |
 
 Keep these credentials separate. A platform supply user authenticates Worker
@@ -168,12 +168,11 @@ xa:
   mass:
     scenarios:
       llm:
-        require-qualified-channels: true
         definitions:
           enabled: true
           directory: /var/lib/xa-llm/definitions
         consumption:
-          enabled: false
+          enabled: true
           directory: /var/lib/xa-llm/consumption
 ```
 
@@ -185,16 +184,13 @@ admitting traffic. Missing dependencies or a wrong dimension prevent
 startup. Unavailable protected state prevents qualified delivery. A worker
 may still appear in a sample while prior inventory expires.
 
-| Strict switch | Personal consumption | Admission |
-| --- | --- | --- |
-| Off (default) | Off | Existing model-only path, including legacy Basic and inline supply |
-| Off | On | Existing personal channel and approval contract |
-| On | Off | Platform credentials and model selection over qualified supply |
-| On | On | Personal scope and the group's unique global channel for this maker, on qualified supply |
-
-Approval storage shares the consumption directory and its lock. Enabling
-only qualification leaves personal token authentication, group editing and
-maker locking off. The independent manager group does not need a channel.
+Personal keys are the only client inference credentials. Platform keys
+remain valid for login and authorized administration. The Playground
+requires an owned personal key ID and the expected group channel under
+the logged-in session. Without configured personal access a catalog may
+be visible, but client discovery and inference are closed. Supply, group
+and key administration share the same protected approval store and
+lock. The independent Manager Worker does not require a channel.
 
 ### Cut over a Host
 
@@ -252,10 +248,14 @@ maker locking off. The independent manager group does not need a channel.
    Never edit the encrypted document.
 3. Close public inference, drain, stop all affected Hosts, switch the
    ingress and Runtime from Basic to [Provider access](#remote-instance-management)
-   and enable strict qualification. Start with the application closed to users.
+   and enable personal consumption and channel qualification. Start with the application closed to users.
    Strict mode upgrades managed snapshots to v3 and consumption v2 to v3
    on open. It keeps prior ciphertext as a local recovery aid. Existing
-   groups, memberships, personal key hashes and login accounts survive.
+   groups, memberships and login accounts survive. Existing personal keys
+   must be reissued. For a v2 document with live keys, after backing up
+   set `consumption.retire-legacy-access=true` for the first boot. Without
+   explicit retirement the old document stays intact and execution is
+   refused. Remove the switch after migration. Verify that old tokens fail.
    The [v1 retirement contract](#retiring-legacy-personal-access) still
    applies. Withdraw and review old approvals with no fingerprint.
 4. With platform administrator, chat Project, `chat.use` and `runtime.view`
@@ -309,7 +309,7 @@ remote resources the supplier retires the local instance on its own machine.
 
 ## Personal consumption
 
-Default deployments use platform login for Messages. To cut a single
+Keep the platform login for administration. To cut a single
 Runtime over to [personal API keys](../README.md#personal-api-keys), first
 configure global definitions, publish models, assign each actual model to
 its maker and explicitly adopt a global reference on each participating
@@ -348,7 +348,7 @@ Keep the existing model dimension and any affinity pair.
    Personal mode replaces platform credentials on the two external inference
    operations. It leaves workspace login unchanged. The first activation
    permanently locks nonempty maker relationships in the definitions store,
-   including after switching back. Assigning a previously unknown maker
+   including across restarts. Assigning a previously unknown maker
    remains possible. Use a new actual ID to change an existing attribution.
 2. A platform administrator with `chat.use`, chat Project, `runtime.view` and
    `users.manage` selects actual models in **模型分组**, using one shared channel
@@ -380,9 +380,7 @@ model groups, membership and remote approvals. Keep its matching definitions and
 accounts. Management verifies file integrity. Inference reads immutable memory
 only. Loss or corruption detected at startup or during management closes
 consumption until recovery and restart. Never restore a stale authorization
-snapshot without reconciling withdrawn grants. Disable the feature only with
-an explicit return to the original model-only policy and compatible pool
-configuration. Other applications continue independently.
+snapshot without reconciling withdrawn grants. Roll back using the original binaries and pre-change directories together. Other applications continue independently.
 
 ### Retiring legacy personal access
 
@@ -510,30 +508,11 @@ with chat Project access, `chat.use` and `runtime.view`.
 
 ### Adopting new mappings
 
-The replacement procedure below applies to compatibility deployments only.
-In [qualified mode](#qualified-channels), append new pairs, adopt under a
-fresh local ID and add an instance. Existing mappings stay fixed.
-
-Saving a global mapping leaves all installed copies intact. Inspect the
-current and target versions under **内置供给 → 渠道详情**. Disable every instance
-on that local channel and wait for verification, active work and terminal
-sends to finish. Select replacement subsets in **查看差异与采用**. For
-example, to switch from a Flash-only mapping to a Pro-only mapping send
-`"modelsByProvider":{"subscription-01":["pro"]}` with the adoption.
-Every unchanged subset must still be valid. The managed Host validates the
-whole target snapshot, saves once and keeps instances disabled. Re-enable
-them explicitly. Check scheduling readiness and a specific Message ID.
-
-For a file Host, download the channel-link or channel-update fragment.
-Confirm original ID, version, address and credentials. Work on a backup copy.
-Merge the reference fields and replace the complete target mapping and only
-the explicitly listed instance model arrays. Preserve every other field,
-especially existing key paths and registration coordinates. For a legacy
-unauthenticated loopback link explicitly record `none` after checking all
-instances. Run the target Host's offline check before draining and stopping
-the old process. Install the checked file, restart, then re-import its
-summary. Revert to the saved complete file while stopped if needed.
-No remote propagation or per-request directory lookup occurs.
+Use a new local name for the new reference. Select the latest global
+definition and confirm the endpoint and exact mapping. Existing local
+references remain immutable. A replacement account gets its own key,
+instance identity and capacity. Keep the old account disabled until its
+replacement is verified. See [qualified instances](#maintain-qualified-instances).
 
 ## Provider setup presets
 
@@ -1000,8 +979,7 @@ normal resolution. Do not publish internal names to external resolvers.
 
 ### Change or stop an instance
 
-In compatibility mode, change a key, selected models, usage type or budget when
-idle. A busy conflict keeps service running. To stop explicitly, disable
+Use a dedicated credential change or change only the capacity when idle. A busy conflict keeps service running. To stop explicitly, disable
 the instance, refresh until draining finishes and then edit. A running
 stream retains its old configuration through terminal delivery. A late
 dispatch can fail during maintenance. Re-enable separately after a stopped
@@ -1266,10 +1244,8 @@ outside the extraction. The commands below run from the extracted Runtime root.
    `chat-workers`. Keep the two sets disjoint. Set the external HTTPS names,
    ports, certificate, existing Basic password file and TLS settings for your
    environment. Render and validate the configuration with the packaged tool.
-   If another group already uses Provider access, preserve it. For trusted
-   Basic access remove the entire `worker-provider` section from the copied
-   overlay and add `chat-workers` to the Basic list instead. Switching modes
-   changes Worker identities. Never replace an active group's credential policy.
+   Keep the existing Provider policies of other groups. Move the Chat
+   group off Basic during a stopped cutover. Recheck registration IDs.
 
 ```sh
 set -eu
@@ -1389,7 +1365,7 @@ both required scalars under `xa.mass.worker-assembly.target-pools.pools.chat-mod
 A partial or mistyped pair fails startup. Verify `providerAffinity` in the
 read-only declaration and check the projected coordinates with `runtime.view`.
 New Workers with qualifying properties participate without a Provider list.
-Omit both entries as in the supplied overlay for weighted model-only dispatch.
+Omit both affinity entries for weighted dispatch within the qualified channel.
 Session headers are optional for ordinary Messages calls in either deployment.
 Pin Runtime and Host versions independently and verify the actual combination.
 
@@ -1397,8 +1373,8 @@ Pin Runtime and Host versions independently and verify the actual combination.
 
 In [qualified mode](#qualified-channels) stop and drain before sending
 `RESIZE` with only `maxParallel` plus the usual operation and target
-coordinates. Both a strict Runtime and a strict Host reject the old
-`CONFIGURE` operation. It remains available on compatibility deployments.
+coordinates. The Runtime and Host reject `CONFIGURE`. Change a model subset by
+replacing the instance on the resource machine.
 
 This opt-in path needs a matching Runtime, Worker SDK and standalone JAR.
 Keep the original software, group settings and a private backup of each
@@ -1590,6 +1566,10 @@ verified connections and model properties. Use the official Anthropic SDK to
 send one request per declared model, then compare Worker IDs and provider metrics.
 
 ## Existing Basic Hosts
+
+This section records upgrade boundaries for older releases. For the
+current release use [Host cutover](#cut-over-a-host). Existing Basic
+files can be inspected offline. They cannot run as qualified supply.
 
 For the [4.28 to 4.29 Runtime upgrade](../../distribution/server/RELEASE-4.29.md#upgrade-from-428),
 retain platform login, both Basic Host identities and the installed Task

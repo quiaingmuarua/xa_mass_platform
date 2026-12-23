@@ -43,17 +43,12 @@ public final class ConsumptionController {
             if (consumption == null || id != null || selectors.size() != 1) throw new Failure(403, "key_required");
             id = selectors.getFirst();
         } else if (!selectors.isEmpty()) throw new Failure(403, "unexpected_selector");
-        if (consumption == null) return null;
+        if (consumption == null) throw new Failure(403, "key_required");
         if (id == null || request.getHeader("x-api-key") != null) throw new Failure(403, "key_required");
         return consumption.scope(caller.userId(), id);
     }
 
     private Consumption enabled() {
-        if (consumption == null || consumption.platformOnly()) throw new Failure(404, "consumption_disabled");
-        return consumption;
-    }
-
-    private Consumption approvalsEnabled() {
         if (consumption == null) throw new Failure(404, "consumption_disabled");
         return consumption;
     }
@@ -182,7 +177,7 @@ public final class ConsumptionController {
     public Approvals approvals(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
-        return approvalsEnabled().approvals();
+        return enabled().approvals();
     }
 
     @Capability("runtime.view")
@@ -194,7 +189,7 @@ public final class ConsumptionController {
     public Approvals approve(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        return approvalsEnabled().approve(SupplyController.input(request), false);
+        return enabled().approve(SupplyController.input(request), false);
     }
 
     @Capability("runtime.view")
@@ -206,6 +201,6 @@ public final class ConsumptionController {
     public Approvals remove(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        return approvalsEnabled().approve(SupplyController.input(request), true);
+        return enabled().approve(SupplyController.input(request), true);
     }
 }

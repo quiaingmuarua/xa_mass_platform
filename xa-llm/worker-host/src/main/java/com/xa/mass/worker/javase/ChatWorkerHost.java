@@ -43,7 +43,7 @@ public final class ChatWorkerHost {
                 System.out.println(new com.google.gson.Gson().toJson(ChatHostConfig.review(Path.of(args[1]))));
                 return;
             }
-            config = ChatHostConfig.read(Path.of(args[1]), !check);
+            config = check ? ChatHostConfig.read(Path.of(args[1]), false) : ChatHostConfig.launch(Path.of(args[1]));
         } catch (ProviderConfig.InvalidSetting invalid) {
             throw invalid;
         } catch (IOException | RuntimeException invalid) {

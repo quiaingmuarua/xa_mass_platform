@@ -162,7 +162,7 @@ public final class ModelController {
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
-                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, channel.strict(), desktopAliases);
+                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, channel.consumption != null, desktopAliases);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",

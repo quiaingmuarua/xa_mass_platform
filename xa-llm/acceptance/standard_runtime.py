@@ -228,17 +228,19 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     aliases = getattr(args, "model_aliases", {})
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
-    if affinity or catalog is not None or remote_management:
+    if affinity or catalog is not None or remote_management or getattr(args, "quota_file", None):
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
-        if catalog is not None:
+        if catalog is not None or getattr(args, "quota_file", None):
             mass = overlay["xa"]["mass"]
-            mass["scenarios"]["llm"] = catalog
-            settings.append("--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s")
+            if catalog is not None:
+                mass["scenarios"]["llm"] = catalog
+                settings.append("--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s")
             pool = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
-            pool["dimensions"].append({"name": "apiProvider", "source": "worker",
-                                       "property-key": "llm.qualifiedApiProvider", "required": True})
+            if not any(d.get("name") == "apiProvider" for d in pool["dimensions"]):
+                pool["dimensions"].append({"name": "apiProvider", "source": "worker",
+                                           "property-key": "llm.qualifiedApiProvider", "required": True})
             for feature in ("definitions", "consumption"):
                 if getattr(args, "channel_cutover", False) and feature == "consumption":
                     settings.append(f"--xa.mass.scenarios.llm.consumption.directory={work / feature}")
@@ -255,11 +257,13 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             mass["worker-provider"] = {"group-ids": ["chat-workers", "llm-host-managers"]}
             mass["scenarios"]["llm"]["remote-management-enabled"] = True
         if getattr(args, "channel_cutover", False):
+            catalog["channel-id"] = "project-rpc-llm-qualified"
             strict_overlay = yaml.safe_dump(overlay)
+            catalog.pop("channel-id")
             mass.pop("worker-provider")
             pool["dimensions"] = [d for d in pool["dimensions"] if d["name"] != "apiProvider"]
             catalog.pop("remote-management-enabled")
-            catalog.pop("require-qualified-channels")
+
         path.write_text(yaml.safe_dump(overlay))
     # The historical coding control uses a 2 MiB request budget.
     input_limit = getattr(args, "input_limit", 2097152 if extended else None)
@@ -306,7 +310,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     if getattr(args, "channel_cutover", False):
         strict_gateway = gate.config
         gate.config = replace(gate.config, provider_groups=(), worker_groups=("chat-workers", "example-workers"))
-    render_ingress(gate, root, env)
+    render_ingress(gate, args.prior_runtime[0] if getattr(args, "channel_cutover", False) else root, env)
     candidates = getattr(experiment, "candidates", None)
     if candidates is not None:
         settings.append(f"--xa.mass.scenarios.llm.candidate-count={candidates}")
@@ -361,7 +365,12 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             proof["stage"] = "consumer-start"
             with (work / "server.log").open("wb") as log:
                 def start_runtime():
-                    return subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
+                    launch = command
+                    if getattr(args, "channel_cutover", False) and gate.config != strict_gateway:
+                        prior_root, prior_jar, _ = args.prior_runtime
+                        launch = [str(prior_jar) if part == str(jar) else part.replace(root.as_uri(), prior_root.as_uri())
+                                  for part in command]
+                    return subprocess.Popen(launch, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
                 process = start_runtime()
                 prior_ca = os.environ.get("SSL_CERT_FILE")
                 try:
@@ -378,7 +387,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     if getattr(args, "channel_cutover", False):
                         # Reuse the same ports, identities, Redis scope and files on cutover and rollback.
                         old_gateway, old_overlay, overlay_file = gate.config, path.read_text(), path
-                        def switch_mode(strict, personal=False):
+                        def switch_mode(strict):
                             stop_process(run.process)
                             gate.stop()
                             if not strict:
@@ -394,9 +403,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                                     if (work / name).exists():
                                         shutil.copytree(work / name, work / (name + ".original"))
                             gate.config = strict_gateway if strict else old_gateway
-                            render_ingress(gate, root, env)
+                            render_ingress(gate, root if strict else args.prior_runtime[0], env)
                             tree = yaml.safe_load(strict_overlay if strict else old_overlay)
-                            tree["xa"]["mass"]["scenarios"]["llm"]["consumption"] = {"enabled": personal}
+                            tree["xa"]["mass"]["scenarios"]["llm"]["consumption"] = {"enabled": strict}
                             overlay_file.write_text(yaml.safe_dump(tree))
                             gate.start()
                             restart()
@@ -414,8 +423,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     if budget:
                         budget.verify("runtime", process.pid)
                     proof["stage"] = "initial-supply"
-                    index = (root / "frontend/dist/index.html").read_bytes()
-                    site = root / "frontend/dist/llm/index.html"
+                    active_root = args.prior_runtime[0] if getattr(args, "channel_cutover", False) else root
+                    index = (active_root / "frontend/dist/index.html").read_bytes()
+                    site = active_root / "frontend/dist/llm/index.html"
                     llm = site.read_bytes() if site.exists() else index
                     if site.exists():
                         require(llm != index and b"XA LLM" in llm, "Missing independent entry")

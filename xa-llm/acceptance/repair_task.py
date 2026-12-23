@@ -9,6 +9,7 @@ import tempfile
 import traceback
 
 from archives import runtime_inputs, verified_runtime
+from fixture_channels import approve_host
 from candidate_host import CandidateHost, digest
 from coding_project import project
 from gateway_process import native_origin
@@ -98,27 +99,23 @@ def run_repair(args, work, result, runtime):
             admin=api.key, consumer=keys["x"], alternate=keys["y"], markers=markers,
             python=sys.executable, judge=str(Path(__file__).with_name("coding_project.py").resolve())))
         workers = {}
-        approval_revision = 0
         for tag, seats in SEATS.items():
             result["stage"] = "host-" + tag
             host = installed[tag]
             host_key = "repair-" + tag
-            host.config.update(hostKey=host_key, providers={}, apiProviders={})
+            host.config.update(hostKey=host_key, providers={}, apiProviders={}, requireQualifiedChannels=True)
             host.aliases = {}
             for provider, channel in seats.items():
                 seat = tag + provider[-1]
                 host.aliases[provider] = (seat,)
-                api.http(run.url, API + "/supply/approvals",
-                         dict(revision=approval_revision, providerUserId="supplier" + tag,
-                              hostKey=host_key, apiProvider=channel, definitionId=channel))
-                approval_revision += 1
                 host.config["apiProviders"][channel] = dict(endpoint=endpoint, authentication="bearer",
-                        modelMapping={MODEL: channel + "/" + MODEL}, definitionId=channel, definitionRevision=1)
+                        modelMapping={MODEL: channel + "/" + MODEL}, addressMode="host", definitionId=channel, definitionRevision=1)
                 key = host.dir / (seat + ".key")
                 key.write_text(markers[seat])
                 key.chmod(0o600)
                 host.config["providers"][provider] = dict(models=[MODEL], apiProvider=channel, apiKeyFile=key.name,
                                                          maxParallel=1, usageType="pay-as-you-go")
+            approve_host(host, "supplier" + tag)
             host.start_host()
             workers.update(host.connected(tuple(tag + p[-1] for p in seats)))
         result["stage"] = "consumer"

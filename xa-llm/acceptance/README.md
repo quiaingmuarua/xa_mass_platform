@@ -250,11 +250,15 @@ OpenSSL, the SDK environment and Chromium. From the repository root run
 
 ```sh
 unshare --net -- python -B xa-llm/acceptance/qualified_channels.py \
-  --runtime-zip "$RUNTIME_ZIP" --host-jar "$HOST_JAR" --browser --capacity
+  --runtime-zip "$RUNTIME_ZIP" --host-jar "$HOST_JAR" \
+  --prior-runtime-zip "$OLD_ZIP" --prior-host-jar "$OLD_HOST" --browser --capacity
 ```
 
-The fixture retains the scheduling scope across Basic, strict platform,
-strict personal and original Basic configurations. It runs the converter
+Use an archived 4.29.0 ZIP and Host JAR for the old deployment.
+The fixture retains the scheduling scope across the original Basic
+deployment, current personal-key deployment and binary rollback. Reject
+the platform login on client discovery and inference. Approve a real
+review through the packaged workbench and verify group changes. It runs the converter
 and Host CLI before starting both candidates. Each TLS destination checks
 its own synthetic credential and precise upstream name. Assert zero new
 origin requests for missing and withdrawn approvals, including immediate

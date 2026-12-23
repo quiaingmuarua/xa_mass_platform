@@ -29,8 +29,9 @@ class QualifiedChannelsTest {
 
     private SupplyDefinitions definitions() {
         var d = new SupplyDefinitions(resources, root.resolve("definitions"), true);
+        d.change(SupplyDefinitions.Kind.MAKER, Map.of("operation","create","revision",0L,"id","maker","displayName","Maker"));
         for (var id : List.of("flash", "pro"))
-            d.change(SupplyDefinitions.Kind.MODEL, Map.of("operation","create","revision",d.read().revision(),"id",id));
+            d.change(SupplyDefinitions.Kind.MODEL, Map.of("operation","create","revision",d.read().revision(),"id",id,"modelProvider","maker"));
         update(d, FIRST);
         return d;
     }
@@ -43,7 +44,7 @@ class QualifiedChannelsTest {
     }
 
     private Consumption open(SupplyDefinitions d) {
-        return new Consumption(root.resolve("approvals"), d, resources, () -> users, false, false, true);
+        return new Consumption(root.resolve("approvals"), d, resources, () -> users);
     }
 
     private ManagedBuiltInChatHost host(Consumption access) {
@@ -55,8 +56,7 @@ class QualifiedChannelsTest {
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         try (var d = definitions(); var access = open(d)) {
-            assertThat(d.read().makersLocked()).isFalse();
-            assertThatThrownBy(access::applicationKey).isInstanceOf(IllegalStateException.class);
+            assertThat(d.read().makersLocked()).isTrue();
             var request = Map.<String,Object>of("revision",1L,"id","p1","apiProvider","first","models",List.of("flash"),
                     "maxParallel",1000L,"apiKey",KEY,"usageType","subscription");
             try (var h = host(access)) {
@@ -109,23 +109,58 @@ class QualifiedChannelsTest {
         }
     }
 
+    @Test void releasePreviewRetiresOnlyOldKeysAndKeepsMembership() throws Exception {
+        var dir = root.resolve("approvals");
+        try (var d = definitions()) {
+            String old;
+            try (var c = open(d)) {
+                PersonalTestAccess.assign(c, users, "user", "gateway", List.of("flash"));
+                old = c.issue("user", null, Map.of("name", "Previous")).token();
+                assertThat(c.resolve(old)).isNotNull();
+            }
+            // Construct the previous document at its protected storage boundary.
+            try (var store = ManagedSupplyStore.consumption(dir, new byte[0])) {
+                var previous = com.google.gson.JsonParser.parseString(
+                        new String(store.load(), StandardCharsets.UTF_8)).getAsJsonObject();
+                previous.addProperty("schemaVersion", 2);
+                store.write(previous.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            var before = Files.readAllBytes(dir.resolve("consumption.enc"));
+            try (var blocked = open(d)) {
+                assertThatThrownBy(() -> blocked.keys("user")).hasMessageContaining("unavailable");
+                assertThat(Files.readAllBytes(dir.resolve("consumption.enc"))).isEqualTo(before);
+            }
+            String replacement;
+            try (var next = new Consumption(dir, d, resources, () -> users, true)) {
+                assertThat(next.resolve(old)).isNull();
+                assertThat(next.keys("user")).isEmpty();
+                assertThat(next.allowedModels("user")).containsExactly("flash");
+                assertThat(Files.readAllBytes(dir.resolve("consumption.v2.enc"))).isEqualTo(before);
+                replacement = next.issue("user", null, Map.of("name", "Replacement")).token();
+            }
+            try (var restored = new Consumption(dir, d, resources, () -> users, true)) {
+                assertThat(restored.resolve(old)).isNull();
+                assertThat(restored.resolve(replacement)).isNotNull();
+            }
+        }
+    }
+
     @Test void priorApprovalsStayVisibleButDoNotAuthorizeStrictRoutes() throws Exception {
         when(users.activeProvider("supplier")).thenReturn(true);
         try (var d = definitions()) {
             var rootPath = root.resolve("approvals");
-            try (var previous = new Consumption(rootPath, d, resources, () -> users)) {
-                previous.approve(Map.of("revision", 0L, "hostKey", "lab", "apiProvider", "local",
-                        "definitionId", "gateway", "providerUserId", "supplier"), false);
-            }
+            String legacy = """
+                    {"schemaVersion":2,"revision":7,"keys":{},"policy":{"groups":{},"members":{},"recommended":""},
+                     "remote":{"revision":1,"approvals":[{"providerUserId":"supplier","hostKey":"lab",
+                     "apiProvider":"local","definitionId":"gateway"}]}}
+                    """;
+            try (var prior = ManagedSupplyStore.consumption(rootPath, legacy.getBytes(StandardCharsets.UTF_8))) {}
             var ch = new ApiProviderConfig("local", URI.create(ADDRESS), "bearer", FIRST, "gateway", 1L);
             var upstream = new MessagesProvider(List.of("flash"), ch, KEY, "lab", "p1", "subscription");
             try (var strict = open(d)) {
                 assertThat(strict.approvals().approvals()).singleElement().satisfies(a -> assertThat(a.review()).isNull());
                 assertThat(strict.qualify(false, "supplier", upstream.properties("replica", 1))).isNull();
                 assertThat(rootPath.resolve("consumption.v2.enc")).isRegularFile();
-            }
-            try (var downgrade = new Consumption(rootPath, d, resources, () -> users)) {
-                assertThatThrownBy(downgrade::approvals).hasMessageContaining("unavailable");
             }
         }
     }
@@ -163,7 +198,8 @@ class QualifiedChannelsTest {
                 c.approve(body,false);
                 assertThat(c.qualify(false,null,facts)).isNull();
                 assertThat(c.qualify(false,"other",facts)).isNull();
-                var selection = c.new Selection("user",null,"flash");
+                var id = PersonalTestAccess.assign(c, users, "user", "gateway", List.of("flash"));
+                var selection = c.new Selection("user",c.scope("user",id),"flash");
                 var grant = c.qualify(false,"supplier",facts);
                 assertThat(selection.accepts(grant)).isTrue();
                 update(d, SECOND);
@@ -183,7 +219,7 @@ class QualifiedChannelsTest {
                 assertThat(selection.accepts(grant)).isFalse();
             }
             try (var c = open(d)) {
-                var guard = c.new Selection("user",null,"flash");
+                var guard = c.new Selection("user",c.scope("user",c.keys("user").getFirst().keyId()),"flash");
                 var route = c.qualify(false,"supplier",facts);
                 assertThat(guard.accepts(route)).isTrue();
                 guard.delivered(route);

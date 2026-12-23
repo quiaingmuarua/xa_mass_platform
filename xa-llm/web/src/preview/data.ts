@@ -587,7 +587,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
     return old ? view : { key: view, token: "xllm_preview".padEnd(48, "0") };
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
-    const personalMode = groupUsers.some((u) => u.id === userId);
+    const personalMode = strict || groupUsers.some((u) => u.id === userId);
     return {
       catalog: async () => {
         // Keep the administrator's deployment catalog for supply configuration.

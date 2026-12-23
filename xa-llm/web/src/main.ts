@@ -34,7 +34,7 @@ async function start() {
   const app = createApp(App);
   if (__LLM_DEMO__) {
     const data = (await import("./preview/data")).createDemo({
-      strict: new URL(location.href).searchParams.get("legacy") !== "1",
+      strict: true,
       official: new URL(location.href).searchParams.get("quotaDemo") === "1"
     });
     const { previewKeys } = await import("./preview");

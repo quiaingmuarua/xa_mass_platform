@@ -7440,7 +7440,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "DISABLE, RESIZE a drained instance or ENABLE. Only legacy mode accepts CONFIGURE with models. Read back uncertain results.",
+        "summary" : "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
         "tags" : [ "Tasks" ]
       }
     },

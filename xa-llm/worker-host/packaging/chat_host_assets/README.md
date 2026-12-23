@@ -14,10 +14,16 @@ No model image or build tools are required for a remote Messages provider.
    same-machine gateway use `http://127.0.0.1:3425/v1/messages` and omit
    `awaitHealth` unless the origin serves `/health`. Distribute the available
    concurrency across Providers. Each shares `maxParallel` slots across its models.
-4. Check the file offline and start the Host.
+4. Replace the example global definition ID, revision, authentication and
+   exact model mapping with an administrator-reviewed reference. Use
+   `addressMode: host` for a Host-selected endpoint. Keep
+   `requireQualifiedChannels: true`. The application does not launch
+   Basic or unbound files. Transfer only the channel review JSON through
+   the approved process. Obtain approval for the Provider account, Host,
+   local channel, definition and fingerprint before starting the Host.
 
 ```sh
-java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json --check --channel-review
 java -jar llm-worker.jar --config worker.json
 ```
 
@@ -52,7 +58,7 @@ Restore the previous compatible file and JAR together to roll back.
 ## Offline declarations
 
 ```sh
-java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json --check --channel-review
 java -jar llm-worker.jar --config worker.json --check --supply-summary > supply-summary.json
 java -jar llm-worker.jar --config builtin.json --check --built-in
 java -jar llm-worker.jar --config builtin.json --check --built-in --supply-summary
@@ -100,7 +106,7 @@ on both files from the same private directory. Compare identity, model subsets,
 mapping values, credential references and capacity. Keep the originals for
 rollback. Never send the complete files or keys to the workbench.
 
-The bundled inline example assumes the upstream accepts each actual ID
+The bundled example assumes the upstream accepts each actual ID
 unchanged. For different spellings or a shared channel keep the Host
 settings above and replace the `providers` section with both maps below.
 
@@ -108,6 +114,8 @@ settings above and replace the `providers` section with both maps below.
 {
   "apiProviders": {
     "gateway": {
+      "definitionId": "reviewed-gateway",
+      "definitionRevision": 1,
       "endpoint": "https://provider.example.com/v1/messages",
       "authentication": "bearer",
       "modelMapping": {

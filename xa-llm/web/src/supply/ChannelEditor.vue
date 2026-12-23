@@ -635,7 +635,7 @@ async function save(extraId?: string) {
             >
           </div>
           <small v-if="!personal"
-            >当前为平台登录模式。启用个人 API Key 模式后才能使用兼容入口。</small
+            >请先配置个人 API Key，客户端接入需要本人有效的消费凭据。</small
           >
         </div>
         <p v-if="confirmedSteps.length" role="status">

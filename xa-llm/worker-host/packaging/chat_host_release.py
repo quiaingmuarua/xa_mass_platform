@@ -192,12 +192,18 @@ def inspect_kit(path, version, commit):
         need(all(type(proof.get(k)) is int and proof[k] > 0 for k in ("runId", "producerAttempt", "previewAttempt"))
              and re.fullmatch(r"[a-f0-9]{64}", proof["previewSha256"]), "Invalid Host Proof coordinates")
         example = json.loads(z.read(root + "worker.example.json"))
-        need(set(example) == {"hostKey","statusFile","runtimeApiBaseUrl","providerAccessKeyFile","providers"}
+        need(set(example) == {"hostKey","statusFile","runtimeApiBaseUrl","providerAccessKeyFile","providers",
+                              "apiProviders","requireQualifiedChannels"}
              and example["providerAccessKeyFile"] == "./credentials/runtime.key"
+             and example["requireQualifiedChannels"] is True
+             and set(example["apiProviders"]) == {"gateway"}
              and example["providers"] and all(
-                 set(p) == {"models","endpoint","authentication","apiKeyFile","maxParallel"}
-                 and p["apiKeyFile"] == "./credentials/upstream.key"
-                 and p["endpoint"].startswith("https://") and len(p["models"]) > 1
+                 set(p) == {"models","apiProvider","apiKeyFile","maxParallel"}
+                 and p["apiKeyFile"] == "./credentials/upstream.key" and p["apiProvider"]=="gateway"
+                 and len(p["models"]) > 1 and example["apiProviders"]["gateway"] == dict(
+                     definitionId="example-gateway",definitionRevision=1,
+                     endpoint="https://provider.example.com/v1/messages", authentication="bearer",
+                     modelMapping={m:m for m in p["models"]})
                  for p in example["providers"].values()), "Unexpected standalone Host example")
         sample = json.loads(z.read(root + "reference/worker.example.json"))
         need(set(sample) == {"hostKey","statusFile","providers","runtimeApiBaseUrl"}

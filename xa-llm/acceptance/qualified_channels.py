@@ -1,4 +1,4 @@
-"""Local Basic -> qualified platform -> personal -> Basic with actual, private deployment files."""
+"""Local Basic -> qualified personal -> Basic with actual, private deployment files."""
 
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack
@@ -36,6 +36,11 @@ def exercise(args, root):
     isolated_network()
     args.candidate = local_receipt(args.runtime_zip, root / "candidate.json")
     runtime = verified_runtime(args, root / "runtime")
+    prior = Namespace(
+        runtime_zip=args.prior_runtime_zip,
+        candidate=local_receipt(args.prior_runtime_zip, root / "prior.json"),
+    )
+    old_runtime = verified_runtime(prior, root / "prior")
     work = root / "work"
     work.mkdir()
     (work / "hosts").write_text("127.0.0.1 localhost\n" + "".join(f"{IP} {h}\n" for h in HOSTS_DNS))
@@ -105,6 +110,7 @@ def exercise(args, root):
         gateway_fixture=Path("distribution/server").resolve(),
         redis_image=None,
         channel_cutover=True,
+        prior_runtime=old_runtime,
         remote_management=True,
         managed=True,
         provider_affinity=True,
@@ -114,7 +120,6 @@ def exercise(args, root):
         "default-model": "a",
         "models": [dict(id=m) for m in "abcd"],
         "candidate-count": 16,
-        "require-qualified-channels": True,
     }
     with ExitStack() as stack:
         api, run, witness, gate, basic = stack.enter_context(
@@ -141,7 +146,18 @@ def exercise(args, root):
         def turn(key, model, account, channel=None):
             n = len(seen)
             with client(run.url, key) as sdk:
-                r = sdk.messages.with_raw_response.create(**params(model))
+                try:
+                    r = sdk.messages.with_raw_response.create(**params(model))
+                except anthropic.APIStatusError as failure:
+                    mid = failure.response.headers.get("x-xa-message-id")
+                    pool = http("/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                                dict(poolName="chat-model-target", bucketLimit=50, sampleLimit=50))
+                    ready = {s["workerId"] for s in pool["samples"] if s["ready"]}
+                    rows = http(API + "/usage?scope=global&messageId=" + mid)["recent"] if mid else []
+                    print("Turn failed",account,failure.status_code,"new origin calls",len(seen)-n,
+                          "ready",len(ready),"original eligible",bool(ready & old["a"]),
+                          "stage",[(r.get("reason"),bool(r.get("workerId"))) for r in rows],flush=True)
+                    raise
                 require(r.parse().model == "reported", "Response identity")
                 mid = r.headers["x-xa-message-id"]
             recent = lambda: http(API + "/usage?scope=global&messageId=" + mid)["recent"]
@@ -171,14 +187,14 @@ def exercise(args, root):
                 )
             return row["workerId"]
 
-        def deny(key, model):
+        def deny(key, model, expected=(502, 503, 504)):
             n = len(seen)
             with client(run.url, key) as sdk:
                 try:
                     sdk.messages.create(**params(model))
                     raise AssertionError("Unexpected accepted turn")
                 except anthropic.APIStatusError as e:
-                    require(e.status_code in (502, 503, 504), "Unexpected rejection")
+                    require(e.status_code in expected, "Unexpected rejection")
             require(len(seen) == n, "Unapproved input reached an origin")
 
         paths, commands, children, reviews = {}, {}, {}, {}
@@ -242,9 +258,10 @@ def exercise(args, root):
             path = paths[tag]
             (path / "runtime.json").unlink(missing_ok=True)
             with (path / "host.log").open("ab") as log:
-                child = subprocess.Popen(
-                    commands[tag] + [filename], cwd=path, stdout=log, stderr=subprocess.STDOUT
-                )
+                command = commands[tag].copy()
+                if filename == "old.json":
+                    command[command.index("-jar") + 1] = str(args.prior_host_jar.resolve())
+                child = subprocess.Popen(command + [filename], cwd=path, stdout=log, stderr=subprocess.STDOUT)
             children[tag] = child
             stack.callback(stop_process, child)
 
@@ -287,17 +304,18 @@ def exercise(args, root):
             run.wait_for(ready, 90, host + "/" + pid + " scheduling eligibility")
 
         old = {t: start(t, "old.json") for t in paths}
-        require(turn(api.key, "c", "a2") in old["a"], "Old Basic identity")
+        original = turn(api.key, "c", "a2")
+        require(original in old["a"], "Old Basic identity")
         for child in children.values():
             stop_process(child)
         print("Basic deployment verified", flush=True)
         run.switch_mode(True)
         require(
             http(API + "/catalog")["requireQualifiedChannels"]
-            and not http(API + "/catalog").get("consumptionEnabled"),
+            and http(API + "/catalog").get("consumptionEnabled"),
             "Unexpected personal mode",
         )
-        http(API + "/keys", expected=404)
+        require(not http(API + "/keys"), "Unexpected bootstrap keys")
         for maker in ("primary", "other"):
             define("model-providers", maker, displayName=maker)
         for model in "abcd":
@@ -361,22 +379,76 @@ def exercise(args, root):
             approve(t, "p1")
             if t == "b":
                 approve(t, "p2")
+
+        def policy(**values):
+            path = API + "/consumption/groups"
+            doc = http(path)
+            data = dict(revision=doc["revision"], definitionRevision=doc["definitionRevision"], **values)
+            review = http(path + "/review", data)
+            http(path, dict(**data, confirmation=review["confirmation"]))
+
+        def assign(group, maker, channel, models):
+            policy(
+                group=dict(
+                    id=group,
+                    name=group,
+                    revision=0,
+                    enabled=True,
+                    description="",
+                    recommended=False,
+                    routes={maker: dict(channel=channel, models=models)},
+                )
+            )
+            policy(userId="root1", groupId=group)
+
+        assign("google", "other", GOOGLE, ["d"])
+        token = http(API + "/keys", dict(name="Route check"))["token"]
+        witness.add_credentials({"personal": token})
+        deny(api.key, "d", (403,))
+        http(API + "/v1/models", expected=403)
+        require(
+            [m["id"] for m in api.http(run.url, API + "/v1/models", key=token)["data"]] == ["d"],
+            "Key discovery",
+        )
         active = {t: start(t, "candidate.json") for t in paths}
         require(active["a"].isdisjoint(active["b"]), "Shared Manager")
-        deny(api.key, "c")
-        require(turn(api.key, "d", "b2", GOOGLE) not in old["b"], "Unchanged Basic registration")
-        approve("a", "p2")
+        require(turn(token, "d", "b2", GOOGLE) not in old["b"], "Unchanged Basic registration")
+        assign("copilot", "other", COPILOT, ["c"])
+        deny(token, "c")
+        if args.browser:
+            from operator_journey.browser import Workspace, click
+
+            with ExitStack() as browser:
+                page = Workspace(browser, gate).login(api.key)
+                page.goto(run.url + "/llm/providers?tab=remote-approvals")
+                page.get_by_label("Provider 用户 ID").fill("suppliera")
+                page.get_by_label("接入核对摘要").set_input_files(
+                    dict(
+                        name="review.json",
+                        mimeType="application/json",
+                        buffer=json.dumps(reviews["a"]).encode(),
+                    )
+                )
+                page.locator(".review-card select").select_option("p2")
+                page.on("dialog", lambda dialog: dialog.accept())
+                with page.expect_response(
+                    lambda r: r.url == run.url + SUPPLY + "/approvals" and r.request.method == "POST"
+                ) as resp:
+                    click(page, "批准关联")
+                require(resp.value.status == 200, "Browser approval")
+        else:
+            approve("a", "p2")
         stop_process(children["a"])
         require(start("a", "candidate.json") == active["a"], "Provider identity changed on reconnect")
         due("lab-a", "p2", 1, old["a"])
-        turn(api.key, "c", "a2", COPILOT)
+        turn(token, "c", "a2", COPILOT)
         approve("a", "p2", True)
         approve("a", "p2")
-        deny(api.key, "c")
-        print("Strict platform delivery, unapproved route and stale approval verified", flush=True)
+        deny(token, "c")
+        print("Platform key refused, personal scope, withheld and stale approvals verified", flush=True)
         for child in children.values():
             stop_process(child)
-        run.switch_mode(True, True)
+        run.restart()
         require(http(API + "/catalog")["consumptionEnabled"], "Missing personal mode")
         for t in paths:
             require(start(t, "candidate.json") == active[t], "Unexpected Provider identity")
@@ -414,13 +486,6 @@ def exercise(args, root):
             data = dict(revision=http(SUPPLY)["revision"], **values)
             return http(SUPPLY + path, data, 201 if path in ("/channels/reference", "/instances") else 200)
 
-        def policy(**values):
-            path = API + "/consumption/groups"
-            doc = http(path)
-            data = dict(revision=doc["revision"], definitionRevision=doc["definitionRevision"], **values)
-            review = http(path + "/review", data)
-            http(path, dict(**data, confirmation=review["confirmation"]))
-
         for identity in (DIRECT, MAGPIE):
             policy(
                 group=dict(
@@ -434,13 +499,13 @@ def exercise(args, root):
                 )
             )
         policy(userId="root1", groupId=MAGPIE)
-        token = http(API + "/keys", dict(name="Lab"))["token"]
-        witness.add_credentials({"personal": token})
+        require(http(API + "/keys"), "Personal key lost on restart")
         due("lab-a", "p1", view("a")["providers"]["p1"]["maxParallel"], old["a"])
         turn(token, "b", "a1", MAGPIE)
         change("a", "p1", "DISABLE")
         change("a", "p2", "DISABLE")
         require(view("a")["providers"]["p1"]["connected"] == 0, "Manager lost after drain")
+        due("lab-b", "p1", 2, old["b"])
         turn(token, "a", "b1", MAGPIE)
         if args.browser:
             from operator_journey.browser import Workspace, click
@@ -523,20 +588,32 @@ def exercise(args, root):
                 )
                 print("Installed and withdrew", size, "slots with 50 Remote replicas", flush=True)
         edit(base + "retire", confirmation="direct-01")
-        run.restart()
-        require("direct-01" in http(SUPPLY)["retiredIds"], "Retirement was lost")
+        # Drain the actual remote installations before withdrawing their shared Runtime.
+        for tag, pid in (("a","p1"),("b","p1"),("b","p2")):
+            change(tag, pid, "DISABLE")
         for child in children.values():
             stop_process(child)
+        run.restart()
+        require("direct-01" in http(SUPPLY)["retiredIds"], "Retirement was lost")
         run.switch_mode(False)
         for t in paths:
             require(start(t, "old.json") == old[t], "Basic Worker identities changed")
-        require(turn(api.key, "c", "a2") in old["a"], "Rollback failed")
+        # Registration and open sockets do not imply eligibility after restoring the old pool.
+        path = "/worker-groups/chat-workers/workers:scheduling-observe"
+        run.wait_for(
+            lambda: run.observe(path, [original]).get(original) == "hot-score-overdue",
+            90,
+            "Basic rollback eligibility",
+        )
+        require(turn(api.key, "c", "a2") == original, "Rollback failed")
         print("Retirement, restart and original Basic rollback verified", flush=True)
 
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-zip", type=Path, required=True)
+    parser.add_argument("--prior-runtime-zip", type=Path, required=True)
+    parser.add_argument("--prior-host-jar", type=Path, required=True)
     parser.add_argument("--host-jar", type=Path, required=True)
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--capacity", action="store_true")

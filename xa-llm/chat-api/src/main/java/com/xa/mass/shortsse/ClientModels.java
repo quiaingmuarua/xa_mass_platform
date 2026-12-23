@@ -26,6 +26,6 @@ final class ClientModels {
 
     static boolean allows(ChatResources.Model model, String user, boolean coding, Consumption.Scope scope) {
         return model != null && model.allows(user) && (!model.codingOnly() || coding)
-                && (scope == null || scope.channel(model.modelId()) != null);
+                && scope != null && scope.channel(model.modelId()) != null;
     }
 }
