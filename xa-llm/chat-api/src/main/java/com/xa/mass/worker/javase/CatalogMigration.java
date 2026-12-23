@@ -2,7 +2,6 @@ package com.xa.mass.worker.javase;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import java.io.IOException;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -24,7 +23,11 @@ public final class CatalogMigration {
     private record Member(String previousGroup, Map<String, Set<String>> previous,
                           String nextGroup, Map<String, Set<String>> next, int retiredKeys) {}
     private record Target(String mode, long revision, Map<String, String> mapping) {}
+    private record Inventory(String hostKey, String providerId, String definitionId, long definitionRevision,
+                             Set<String> models, Set<String> workerIds) {}
     private record Result(String confirmation, ModelGroups policy, Map<String, Member> members,
+                          Map<String,SupplyDefinitions.ActualModel> models, String defaultModel,
+                          Map<String,Set<String>> previousUserLimits, List<Inventory> supply,
                           Map<String, Target> channels, List<String> needsIdentityReview,
                           List<String> needsApproval, int retiredKeys) {}
 
@@ -76,6 +79,8 @@ public final class CatalogMigration {
                         "Conflicting static and registered provider for " + id);
                 target.add("modelProvider", model.get("model-provider"));
             }
+            if (model.has("coding-only"))
+                require(model.getAsJsonPrimitive("coding-only").isBoolean(), "Expected a boolean coding-only flag");
             target.addProperty("codingOnly", model.has("coding-only") && model.get("coding-only").getAsBoolean());
             target.add("aliases", model.has("aliases") ? model.get("aliases") : JSON.toJsonTree(List.of()));
         }
@@ -140,13 +145,37 @@ public final class CatalogMigration {
         return new ModelGroups(groups, members, "");
     }
 
+    private static List<Inventory> inventory(JsonObject manifest, SupplyDefinitions.Directory directory) {
+        if (!manifest.has("supply")) return List.of();
+        var result = new ArrayList<Inventory>();
+        var identities = new HashSet<List<String>>();
+        var workers = new HashSet<String>();
+        for (var row : manifest.getAsJsonArray("supply")) {
+            require(row.getAsJsonObject().keySet().equals(Set.of("hostKey", "providerId", "definitionId",
+                    "definitionRevision", "models", "workerIds")), "Expected a sanitized supply inventory");
+            var item = JSON.fromJson(row, Inventory.class);
+            var channel = directory.apiProviders().get(item.definitionId);
+            require(channel != null && item.definitionRevision > 0
+                    && item.definitionRevision <= channel.definitionRevision()
+                    && ApiProviderConfig.validId(item.hostKey) && ApiProviderConfig.validId(item.providerId)
+                    && identities.add(List.of(item.hostKey, item.providerId))
+                    && !item.models.isEmpty() && channel.modelMapping().keySet().containsAll(item.models)
+                    && item.models.size() == row.getAsJsonObject().getAsJsonArray("models").size()
+                    && item.workerIds.size() == row.getAsJsonObject().getAsJsonArray("workerIds").size()
+                    && item.workerIds.stream().allMatch(id -> !id.isBlank() && workers.add(id)),
+                    "Unexpected Host, revision, instance subset or Worker identity");
+            result.add(item);
+        }
+        return result;
+    }
+
     static String run(Path definitions, Path consumption, Path input, Path output, String confirmation) throws Exception {
         byte[] raw = read(definitions, "definitions");
         byte[] state = read(consumption, "consumption");
         String source = Files.readString(input);
         ProviderConfig.object(source);
         var manifest = JSON.fromJson(source, JsonObject.class);
-        require(Set.of("models", "default-model", "makers", "model-providers", "policy").containsAll(manifest.keySet()),
+        require(Set.of("models", "default-model", "makers", "model-providers", "policy", "supply").containsAll(manifest.keySet()),
                 "Unknown manifest field");
         var legacy = JSON.fromJson(new String(state, UTF_8), Legacy.class);
         require((legacy.schemaVersion == 2 || legacy.schemaVersion == 3) && legacy.revision >= 0,
@@ -188,7 +217,12 @@ public final class CatalogMigration {
         for (byte[] part : List.of(raw, state, source.getBytes(UTF_8)))
             digest.update(MessageDigest.getInstance("SHA-256").digest(part));
         var stamp = HexFormat.of().formatHex(digest.digest());
-        var result = new Result(stamp, policy, report, channels, review, pending, legacy.keys.size());
+        var limits = new TreeMap<>(access);
+        limits.values().removeIf(Objects::isNull);
+        var supply = inventory(manifest, d);
+        if (supply.isEmpty()) review.add("No supply inventory supplied. Verify Host adoption and Worker IDs separately.");
+        var result = new Result(stamp, policy, report, new TreeMap<>(d.actualModels()), d.defaultModel(),
+                limits, supply, channels, review, pending, legacy.keys.size());
         if (output != null) {
             require(stamp.equals(confirmation), "Source or plan changed since review");
             require(output.isAbsolute() && !Files.exists(output, LinkOption.NOFOLLOW_LINKS)

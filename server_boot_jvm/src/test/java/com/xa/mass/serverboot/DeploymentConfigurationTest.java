@@ -86,9 +86,9 @@ class DeploymentConfigurationTest {
 
     @Test void bindsManagedUpstreamAccessOnlyFromTheDeployment() {
         String prefix = "xa.mass.scenarios.llm.managed-supply.";
-        var managed = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
+        var managed = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
                 .withUserConfiguration(LlmSettings.class)
-                .withPropertyValues(prefix + "enabled=true", prefix + "host-key=local",
+                .withPropertyValues("xa.mass.scenarios.llm.enabled=true", prefix + "enabled=true", prefix + "host-key=local",
                         prefix + "directory=" + temporary.resolve("managed"));
         managed.run(ctx -> assertThat(ctx).hasFailed());
         var runner = managed.withPropertyValues(
@@ -96,6 +96,8 @@ class DeploymentConfigurationTest {
                 "xa.mass.scenarios.llm.definitions.directory=" + temporary.resolve("definitions"),
                 "xa.mass.scenarios.llm.consumption.enabled=true",
                 "xa.mass.scenarios.llm.consumption.directory=" + temporary.resolve("personal"));
+        runner.withPropertyValues("xa.mass.scenarios.llm.preview-models[0].id=demo").run(ctx -> assertThat(ctx).hasFailed());
+        runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).models()).isEmpty());
         runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).managedSupply().upstreamAccess())
                 .isEqualTo(com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.PUBLIC_ONLY));
         for (var access : com.xa.mass.worker.javase.ManagedBuiltInChatHost.UpstreamAccess.values()) {
@@ -107,7 +109,7 @@ class DeploymentConfigurationTest {
     }
 
     @Test void bindsIndependentLlmSessionQuota() {
-        var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
+        var runner = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);
         runner.run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
@@ -150,16 +152,18 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues(prefix + "usage-enabled=false").run(ctx ->
                 assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).usageEnabled()).isFalse());
         runner.withPropertyValues(prefix + "usage-enabled=maybe").run(ctx -> assertThat(ctx).hasFailed());
-        var aliasRunner = runner.withPropertyValues(prefix + "models[0].id=actual", prefix + "default-model=actual",
-                prefix + "models[0].aliases[0]=claude-sonnet-5");
+        for (String legacy : List.of("models[0].id=actual", "default-model=actual", "models[0].allowed-user-ids[0]=1000"))
+            runner.withPropertyValues(prefix + legacy).run(ctx -> assertThat(ctx).hasFailed());
+        var aliasRunner = runner.withPropertyValues(prefix + "preview-models[0].id=actual",
+                prefix + "preview-models[0].aliases[0]=claude-sonnet-5");
         aliasRunner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)
                 .models().getFirst().aliases()).containsExactly("claude-sonnet-5"));
-        aliasRunner.withPropertyValues(prefix + "models[0].model-provider=maker")
+        aliasRunner.withPropertyValues(prefix + "preview-models[0].model-provider=maker")
                 .run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)
                         .models().getFirst().modelProvider()).isEqualTo("maker"));
-        aliasRunner.withPropertyValues(prefix + "models[0].model-provider=bad/name")
+        aliasRunner.withPropertyValues(prefix + "preview-models[0].model-provider=bad/name")
                 .run(ctx -> assertThat(ctx).hasFailed());
-        aliasRunner.withPropertyValues(prefix + "models[1].id=claude-sonnet-5")
+        aliasRunner.withPropertyValues(prefix + "preview-models[1].id=claude-sonnet-5")
                 .run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "channel-id=project-rpc-llm-staging",
                 prefix + "candidate-count=256").run(ctx -> {
@@ -172,8 +176,7 @@ class DeploymentConfigurationTest {
         for (String id : List.of("other-task", "project-rpc-llm-", "project-rpc-llm-x/y",
                 "project-rpc-llm-" + "x".repeat(49)))
             runner.withPropertyValues(prefix + "channel-id=" + id).run(ctx -> assertThat(ctx).hasFailed());
-        runner.withPropertyValues(prefix + "max-request-bytes=2097152", prefix + "max-inflight-input-bytes=33554432",
-                prefix + "models[0].id=example", prefix + "default-model=example").run(ctx -> {
+        runner.withPropertyValues(prefix + "max-request-bytes=2097152", prefix + "max-inflight-input-bytes=33554432").run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
             assertThat(config.maxRequestBytes()).isEqualTo(2097152);
             assertThat(config.maxInflightInputBytes()).isEqualTo(33554432);

@@ -39,14 +39,20 @@ class CatalogMigrationTest {
         }
         var before = Files.readAllBytes(old.resolve("consumption.enc"));
         Files.writeString(plan, """
-                {"default-model":"flash","models":[{"id":"flash","aliases":["fast"]},
+                {"default-model":"flash","supply":[{"hostKey":"edge","providerId":"local","definitionId":"direct",
+                 "definitionRevision":1,"models":["flash"],"workerIds":["fixture-worker"]}],"models":[{"id":"flash","aliases":["fast"]},
                  {"id":"pro","allowed-user-ids":["alice"],"coding-only":true}]}
                 """);
         var report = CatalogMigration.run(defs, old, plan, null, null);
-        assertThat(report).doesNotContain("private-hash").contains("host1/direct");
+        assertThat(report).doesNotContain("private-hash").contains("host1/direct", "fixture-worker", "previousUserLimits");
         var reviewed = JsonParser.parseString(report).getAsJsonObject();
         assertThat(reviewed.get("retiredKeys").getAsInt()).isOne();
         var stamp = reviewed.get("confirmation").getAsString();
+        var original = Files.readString(plan);
+        Files.writeString(plan, original.replace("\"definitionRevision\":1", "\"definitionRevision\":2"));
+        assertThatThrownBy(() -> CatalogMigration.run(defs, old, plan, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        Files.writeString(plan, original);
         assertThatThrownBy(() -> CatalogMigration.run(defs, old, plan, output, "wrong")).isInstanceOf(IllegalArgumentException.class);
         assertThat(output).doesNotExist();
         CatalogMigration.run(defs, old, plan, output, stamp);

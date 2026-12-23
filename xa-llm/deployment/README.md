@@ -408,6 +408,13 @@ migrate > review.json
 migrate "$NEW_DIRECTORY" "$REVIEWED_CONFIRMATION" > applied.json
 ```
 
+Include the sanitized `supply` array from the reviewed Host inventory. Each
+entry contains exactly `hostKey`, `providerId`, `definitionId`, `definitionRevision`,
+`models` and `workerIds`. Both lists contain IDs only. Never include access keys,
+targets or environment variables. The tool checks duplicate identities, known
+definitions, revision bounds and model subsets. It flags missing inventory.
+An older adopted version still requires manual comparison with its Host snapshot.
+
 Review each member's previous and proposed channel/model sets, particularly
 Hourly's fixed subset. Empty scopes are left unassigned. Identical effective
 scopes share a suggested group with fixed subsets. To merge, rename or change
