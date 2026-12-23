@@ -24,11 +24,13 @@ public final class ChatWorkerHost {
     public static void main(String[] args) throws Exception {
         var flags = args.length < 2 ? List.<String>of() : Arrays.asList(args).subList(2, args.length);
         boolean check = flags.contains("--check");
+        boolean review = flags.contains("--channel-review");
         boolean detailed = flags.contains("--supply-summary");
         if (args.length < 2 || !"--config".equals(args[0]) || (!check && !flags.isEmpty())
-                || !Set.of("--check", "--built-in", "--supply-summary").containsAll(flags)
+                || review && (detailed || flags.contains("--built-in"))
+                || !Set.of("--check", "--built-in", "--supply-summary", "--channel-review").containsAll(flags)
                 || new HashSet<>(flags).size() != flags.size()) {
-            throw new IllegalArgumentException("Expected --config file [--check [--built-in] [--supply-summary]]");
+            throw new IllegalArgumentException("Expected --config file [--check [--built-in] [--supply-summary | --channel-review]]");
         }
         if (flags.contains("--built-in")) {
             var supply = BuiltInHostConfig.read(args[1]).supply();
@@ -37,7 +39,11 @@ public final class ChatWorkerHost {
         }
         ChatHostConfig config;
         try {
-            config = ChatHostConfig.read(Path.of(args[1]), !check);
+            if (review) {
+                System.out.println(new com.google.gson.Gson().toJson(ChatHostConfig.review(Path.of(args[1]))));
+                return;
+            }
+            config = check ? ChatHostConfig.read(Path.of(args[1]), false) : ChatHostConfig.launch(Path.of(args[1]));
         } catch (ProviderConfig.InvalidSetting invalid) {
             throw invalid;
         } catch (IOException | RuntimeException invalid) {

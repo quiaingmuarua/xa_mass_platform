@@ -10,6 +10,7 @@ import threading
 from uuid import uuid4
 
 from archives import runtime_inputs, verified_runtime
+from fixture_channels import quota_key, metered_host
 from candidate_host import CandidateHost
 from messages_proof import upstream, check
 from sdk_evidence import client
@@ -97,7 +98,7 @@ def exercise(args, work, runtime):
         stack.enter_context(a.snapshots())
         api, run, witness, gate, _ = stack.enter_context(standard_runtime(settings, work, keys, proof, runtime))
         supplier = create_user(api, run, witness, "provider", supply=True)
-        sdk = stack.enter_context(client(run.url, api.key))
+        sdk = stack.enter_context(client(run.url, quota_key(api, run, witness, ["shared", "exclusive"])))
 
         def start(tag, count, origin):
             home = work / tag
@@ -106,8 +107,7 @@ def exercise(args, work, runtime):
             stack.callback(host.stop)
             url, _ = stack.enter_context(upstream(gate, keys[tag], capacity=origin))
             (host.dir / "seat.key").write_text(keys[tag])
-            host.config.update(hostKey="quota-" + tag, providers={"seat": dict(endpoint=url, models=origin.models,
-                                maxParallel=count, authentication="bearer", apiKeyFile="seat.key")})
+            metered_host(host, tag, url, ["shared", "exclusive"], origin.models, count)
             aliases = tuple(tag + str(i) for i in range(count))
             host.aliases = {"seat": aliases}
             host.start_host()

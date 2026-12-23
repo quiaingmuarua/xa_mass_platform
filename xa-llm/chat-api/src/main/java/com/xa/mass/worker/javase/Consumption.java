@@ -4,6 +4,7 @@ import static com.xa.mass.worker.javase.ProviderConfig.*;
 
 import com.google.gson.Gson;
 import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey;
+import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey.Identity;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.shortsse.ChatResources;
@@ -18,6 +19,7 @@ import java.util.function.Supplier;
 
 /** One deployment's consumer authorizations. Only management operations verify or mutate disk. */
 public final class Consumption implements ApplicationKey, TaskRpcStreamService.RoutePolicy, AutoCloseable {
+    private static final String KEY_PREFIX = "xllm_";
     public static final String PROPERTY = "llm.qualifiedApiProvider";
     public record PersonalKey(String keyId, String name, long revision, String createdAt) {}
     public record Issued(PersonalKey key, String token) {
@@ -31,7 +33,9 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public record Change(String model, String from, String to) {}
     public record Review(String confirmation, List<Change> changes, int bound, List<String> users,
                          int keys, String recommended, int available) {}
-    public record Approval(String providerUserId, String hostKey, String apiProvider, String definitionId) {}
+    public record Approval(String providerUserId, String hostKey, String apiProvider, String definitionId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            ChannelReview review) {}
     public record Approvals(long revision, List<Approval> approvals) {
         public Approvals { approvals = List.copyOf(approvals); }
     }
@@ -42,10 +46,10 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                          Approvals remote) {
         State {
             keys = Map.copyOf(keys);
-            if (schemaVersion != 2 || revision < 0 || remote == null || policy == null) throw invalid("consumption");
+            if (schemaVersion != 2 && schemaVersion != 3 || revision < 0 || remote == null || policy == null) throw invalid("consumption");
         }
         State withKeys(Map<String, Credential> next) {
-            return new State(2, revision + 1, policy, next, remote);
+            return new State(schemaVersion, revision + 1, policy, next, remote);
         }
     }
     private record Snapshot(State state, Map<String, Identity> tokens, Map<List<String>, Approval> providers) {
@@ -107,7 +111,21 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 opened.write(encode(state));
                 current = next;
             } else {
-                current = Snapshot.of(JSON.fromJson(json, State.class));
+                var state = JSON.fromJson(json, State.class);
+                if (state.schemaVersion == 2 && !state.keys.isEmpty() && !retireLegacyAccess)
+                    throw invalid("retire legacy personal keys");
+                current = Snapshot.of(state);
+                if (state.schemaVersion == 2 && state.remote.approvals.stream().anyMatch(a -> a.review != null))
+                    throw invalid("legacy review");
+                if (state.schemaVersion == 2) {
+                    opened.backup("v2");
+                    // A legacy approval remains visible for removal but never grants access.
+                    var migrated = new State(3, state.revision + 1, state.policy, Map.of(), state.remote);
+                    opened.write(encode(migrated));
+                    current = Snapshot.of(migrated);
+                }
+                for (var a : state.remote.approvals)
+                    if (a.review != null) validateReview(a.definitionId, a.review);
             }
         } catch (Exception failure) {
             if (opened != null) opened.close();
@@ -117,8 +135,8 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         store = opened;
     }
 
-    private static State empty(Approvals approvals) {
-        return new State(2, 0, ModelGroups.EMPTY, Map.of(), approvals);
+    private State empty(Approvals approvals) {
+        return new State(3, 0, ModelGroups.EMPTY, Map.of(), approvals);
     }
 
     private static byte[] encode(State state) { return JSON.toJson(state).getBytes(StandardCharsets.UTF_8); }
@@ -157,12 +175,12 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         if (store != null) store.close();
     }
 
-    @Override public String prefix() { return "xllm_"; }
+    @Override public String prefix() { return KEY_PREFIX; }
 
     private static final java.util.regex.Pattern DESKTOP = java.util.regex.Pattern.compile(
             "/api/v1/llm/desktop/[a-zA-Z0-9_-]{1,64}/v1/(models|messages)");
 
-    @Override public boolean admits(String method, String path) {
+    public boolean admits(String method, String path) {
         if (method.equals("GET") && path.equals("/api/v1/llm/v1/models")
                 || method.equals("POST") && path.equals("/api/v1/llm/v1/messages")) return true;
         var match = DESKTOP.matcher(path);
@@ -176,7 +194,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
-    @Override public Identity resolve(String token) {
+    public Identity resolve(String token) {
         if (token.length() != 48) return null;
         var index = current;
         if (index == null) throw new IllegalStateException("Consumption unavailable");
@@ -245,7 +263,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             id = UUID.randomUUID().toString();
             var bytes = new byte[32];
             RANDOM.nextBytes(bytes);
-            token = prefix() + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            token = KEY_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         }
         var key = new PersonalKey(id, name, prior == null ? 1 : prior.key.revision + 1,
                 prior == null ? Instant.now().toString() : prior.key.createdAt);
@@ -320,7 +338,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                     next.recommended(), available);
             if (apply) {
                 if (!confirmation.equals(input.get("confirmation"))) throw new Failure(409, "revision_conflict");
-                save(new State(2, state.revision + 1, next, state.keys, state.remote));
+                save(new State(state.schemaVersion, state.revision + 1, next, state.keys, state.remote));
             }
             return review;
         }
@@ -342,17 +360,48 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         return models;
     }
 
+    private ChannelReview review(Map<String, Object> input) {
+        if (!(input.get("review") instanceof Map<?, ?> m)) throw invalid("review");
+        fields(m, "definitionId", "definitionRevision", "addressMode", "authentication",
+                "modelMapping", "endpointDigest", "fingerprint");
+        if (!(m.get("definitionRevision") instanceof Long revision)) throw invalid("review");
+        var r = new ChannelReview(text(m.get("definitionId")), revision, text(m.get("addressMode")),
+                text(m.get("endpointDigest")), text(m.get("authentication")), ApiProviderConfig.mapping(m),
+                text(m.get("fingerprint")));
+        validateReview(text(input.get("definitionId")), r);
+        return r;
+    }
+
+    private void validateReview(String id, ChannelReview r) {
+        var target = definitions.routing().apiProviders().get(id);
+        if (!id.equals(r.definitionId()) || target == null || !r.endpointDigest().matches("[a-f0-9]{64}")
+                || !r.addressMode().equals(target.addressMode()) || !r.authentication().equals(target.authentication())
+                || target.endpoint() != null && !r.endpointDigest().equals(ChannelReview.endpointDigest(java.net.URI.create(target.endpoint())))
+                || !compatible(target, r.definitionRevision(), r.modelMapping())
+                || !ChannelReview.fingerprint(id, r.definitionRevision(), r.addressMode(), r.endpointDigest(),
+                        r.authentication(), r.modelMapping()).equals(r.fingerprint()))
+            throw new Failure(409, "invalid_review");
+    }
+
+    private static boolean compatible(SupplyDefinitions.ApiProvider target, long revision, Map<String, String> mapping) {
+        return revision > 0 && (revision == target.definitionRevision() ? mapping.equals(target.modelMapping())
+                : revision < target.definitionRevision() && target.modelMapping().entrySet().containsAll(mapping.entrySet()));
+    }
+
     public Approvals approvals() { return read().remote; }
 
     public synchronized Approvals approve(Map<String, Object> input, boolean remove) {
-        fields(input, "revision", "providerUserId", "hostKey", "apiProvider", "definitionId");
+        if (!remove) fields(input, "revision", "providerUserId", "hostKey", "apiProvider", "definitionId", "review");
+        else fields(input, "revision", "providerUserId", "hostKey", "apiProvider", "definitionId");
         var state = read();
         version(input, state.remote.revision);
         var list = new ArrayList<>(state.remote.approvals);
         var a = new Approval(text(input.get("providerUserId")), text(input.get("hostKey")),
-                text(input.get("apiProvider")), text(input.get("definitionId")));
+                text(input.get("apiProvider")), text(input.get("definitionId")),
+                !remove ? review(input) : null);
         if (remove) {
-            if (!list.remove(a)) throw new Failure(404, "unknown_approval");
+            var prior = snapshot().providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider));
+            if (prior == null || !prior.definitionId.equals(a.definitionId) || !list.remove(prior)) throw new Failure(404, "unknown_approval");
         } else {
             if (!accounts().activeProvider(a.providerUserId) || !ApiProviderConfig.validId(a.apiProvider)
                     || a.hostKey.length() > 128 || a.hostKey.contains("/") || a.hostKey.chars().anyMatch(Character::isISOControl)
@@ -362,7 +411,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             list.add(a);
         }
         var next = new Approvals(state.remote.revision + 1, list);
-        save(new State(2, state.revision + 1, state.policy, state.keys, next));
+        save(new State(state.schemaVersion, state.revision + 1, state.policy, state.keys, next));
         return next;
     }
 
@@ -390,11 +439,13 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     boolean trusted(MessagesProvider upstream) {
         var c = upstream.channel;
         if (c.definitionId == null || current == null) return false;
-        var target = definitions.presentation().apiProviders().get(c.definitionId);
+        SupplyDefinitions.ApiProvider target;
+        try { target = definitions.routing().apiProviders().get(c.definitionId); }
+        catch (Failure unavailable) { return false; }
         return target != null && target.authentication().equals(upstream.authenticationMode())
                 && (target.addressMode().equals("host") || c.endpoint.toASCIIString().equals(target.endpoint()))
-                && (c.definitionRevision < target.definitionRevision() ||
-                    c.definitionRevision == target.definitionRevision() && c.modelMapping.equals(target.modelMapping()));
+                && c.review.addressMode().equals(target.addressMode())
+                && compatible(target, c.definitionRevision, c.modelMapping);
     }
 
     @Override public String property() { return PROPERTY; }
@@ -418,6 +469,11 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                     return null;
             }
             var models = MessagesProvider.advertisedModels(facts);
+            String fingerprint = facts.get(ChannelReview.PROPERTY);
+            if (fingerprint == null || !target.modelMapping().keySet().containsAll(models)) return null;
+            if (!local && (approval.review == null || version != approval.review.definitionRevision()
+                    || !fingerprint.equals(approval.review.fingerprint())
+                    || !approval.review.modelMapping().keySet().containsAll(models))) return null;
             return new Route(id, version, Set.copyOf(models), approval);
         } catch (Failure | IllegalArgumentException invalid) { return null; }
     }
@@ -453,9 +509,11 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         }
 
         @Override public boolean accepts(TaskRpcStreamService.Grant grant) {
-            if (!(grant instanceof Route r) || !channel.equals(r.value) || !r.models.contains(model)) return false;
+            if (!(grant instanceof Route r) || channel != null && !channel.equals(r.value) || !r.models.contains(model)) return false;
             var index = current;
-            if (index == null || !authorized(index)) return false;
+            try {
+                if (index == null || !authorized(index)) return false;
+            } catch (Failure unavailable) { return false; }
             var a = r.approval;
             // Object identity fences a removed approval even if an identical tuple is re-added later.
             return a == null || index.providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider)) == a

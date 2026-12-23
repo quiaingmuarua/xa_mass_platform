@@ -12,6 +12,7 @@ import uuid
 from archives import local_receipt, verified_runtime, require
 from candidate_host import stop_process
 from simulator_proof import Simulator
+from fixture_channels import approve_file
 from standard_runtime import create_user, standard_runtime
 
 API = "/api/v1/llm"
@@ -40,8 +41,6 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots):
         mapping = {m: MODELS[m] for m in models}
         define("channels", name, displayName="Lab " + tag.upper(), addressMode="host",
                authentication="bearer", modelMapping=mapping)
-        post("/supply/approvals", revision=i, providerUserId=user, hostKey=name,
-             apiProvider=name, definitionId=name)
         path = root / name
         path.mkdir(mode=0o700)
         (path / "runtime.key").write_text(secret)
@@ -52,14 +51,15 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots):
             providers[key] = dict(apiProvider=name, apiKeyFile=key + ".key", models=subset,
                                   usageType="subscription", maxParallel=count, enabled=True)
         channel = dict(endpoint=sim.url + "/v1/messages", authentication="bearer",
-                       definitionId=name, definitionRevision=1, modelMapping=mapping)
+                       definitionId=name, definitionRevision=1, modelMapping=mapping, addressMode="host")
         config = dict(hostKey=name, runtimeApiBaseUrl=gate.worker_url, providerAccessKeyFile="runtime.key",
-                      statusFile="status.json", management=dict(enabled=True, revision=1),
+                      statusFile="status.json", management=dict(enabled=True, revision=1), requireQualifiedChannels=True,
                       apiProviders={name: channel}, providers=providers)
         (path / "worker.json").write_text(json.dumps(config, indent=2))
         command = ["java", "-XX:ActiveProcessorCount=2", "-Xmx256m", f"-Djavax.net.ssl.trustStore={root / 'origins.p12'}",
                    "-Djavax.net.ssl.trustStorePassword=changeit", "-jar", str(jar), "--config", "worker.json"]
         subprocess.run(command + ["--check", "--supply-summary"], cwd=path, check=True, capture_output=True)
+        approve_file(api, run, user, command, path)
         def start(command=command, path=path):
             with (path / "host.log").open("ab") as out:
                 process = subprocess.Popen(command, cwd=path, stdout=out, stderr=subprocess.STDOUT)
@@ -135,9 +135,9 @@ def check_conflict(api, run, work):
         page.goto(run.url + "/llm/providers?tab=hosts")
         page.locator(".live .headline").filter(has_text="remote-a").click()
         row = page.locator(".live .inst").filter(has=page.get_by_text("p1", exact=True))
-        click(row, "编辑")
+        click(row, "调整并发")
         drawer = page.locator(".el-drawer:visible")
-        expect(drawer.get_by_role("checkbox", name="pro")).to_be_checked()
+        expect(drawer.get_by_role("checkbox", name="pro")).to_have_count(0)
         return drawer
 
     def save(drawer, status):
@@ -149,19 +149,18 @@ def check_conflict(api, run, work):
         ui = Workspace(stack, api.gate)
         first, second = edit(), edit()
         first.get_by_role("spinbutton").fill("3")
-        second.get_by_role("checkbox", name="pro").uncheck()
         second.get_by_role("spinbutton").fill("2")
         save(second, 200)
         save(first, 409)
         click(first, "重新读取")
-        expect(first.get_by_role("checkbox", name="pro")).not_to_be_checked()
+        expect(first.get_by_role("checkbox", name="pro")).to_have_count(0)
         expect(first.get_by_role("spinbutton")).to_have_value("2")
         first.get_by_role("spinbutton").fill("3")
         save(first, 200)
         actual = json.loads((work / "remote-a/worker.json").read_text())["providers"]["p1"]
-        require(actual["models"] == ["flash"] and actual["maxParallel"] == 3 and not actual["enabled"],
-                "Capacity edit restored a removed model or re-enabled the account")
-        print("Browser conflict: 200, 409, reload, 200. Flash only, capacity 3, disabled.", flush=True)
+        require(actual["models"] == ["flash","pro"] and actual["maxParallel"] == 3 and not actual["enabled"],
+                "Capacity edit changed a fixed model subset or re-enabled the account")
+        print("Browser conflict: 200, 409, reload, 200. Flash and Pro unchanged, capacity 3, disabled.", flush=True)
 
 
 def verify(api, run, sim, view, targets, work, children, browser):
@@ -183,7 +182,9 @@ def verify(api, run, sim, view, targets, work, children, browser):
     run.wait_for(lambda: view("remote-a")["providers"]["p1"]["state"] == "disabled", 15, "withdrawal")
     if browser:
         check_conflict(api, run, work)
-    draft = change("CONFIGURE", view("remote-a"), models=["flash"], maxParallel=4)
+    write(change("CONFIGURE", view("remote-a"), models=["flash"], maxParallel=4), 409)
+    draft = change("RESIZE", view("remote-a"), maxParallel=4)
+    write(dict(draft, models=["flash"]), 400)
     receipt = write(draft)
     write(disable, 409)
     write(dict(draft, maxParallel=3), 409)

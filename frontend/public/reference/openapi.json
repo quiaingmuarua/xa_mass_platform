@@ -103,6 +103,9 @@
           },
           "providerUserId" : {
             "type" : "string"
+          },
+          "review" : {
+            "$ref" : "#/components/schemas/ChannelReview"
           }
         },
         "type" : "object"
@@ -120,6 +123,9 @@
           },
           "providerUserId" : {
             "type" : "string"
+          },
+          "review" : {
+            "$ref" : "#/components/schemas/ChannelReview"
           },
           "revision" : {
             "format" : "int64",
@@ -305,6 +311,9 @@
               "type" : "string"
             },
             "type" : "object"
+          },
+          "requireQualifiedChannels" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -414,6 +423,36 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChannelReview" : {
+        "properties" : {
+          "addressMode" : {
+            "type" : "string"
+          },
+          "authentication" : {
+            "type" : "string"
+          },
+          "definitionId" : {
+            "type" : "string"
+          },
+          "definitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "endpointDigest" : {
+            "type" : "string"
+          },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "modelMapping" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -2700,6 +2739,18 @@
         },
         "type" : "object"
       },
+      "RetireInstance" : {
+        "properties" : {
+          "confirmation" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Review" : {
         "properties" : {
           "available" : {
@@ -3810,6 +3861,16 @@
               "type" : "string"
             },
             "type" : "object"
+          },
+          "requireQualifiedChannels" : {
+            "type" : "boolean"
+          },
+          "retiredIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
           },
           "revision" : {
             "format" : "int64",
@@ -7379,7 +7440,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "DISABLE, CONFIGURE a drained instance or ENABLE. Read back uncertain results.",
+        "summary" : "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7625,7 +7686,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Configure managed instance",
+        "summary" : "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7838,6 +7899,107 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Enable managed instance",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/instances/{id}/retire" : {
+      "post" : {
+        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "operationId" : "retireInstance",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RetireInstance"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/View"
+                }
+              }
+            },
+            "description" : "Local operation result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Permanently retire a stopped, drained managed instance",
         "tags" : [ "Tasks" ]
       }
     },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { inject, computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElDrawer } from "element-plus";
 import { Refresh, Monitor, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
 import { SupplyFailure } from "../supply/managed";
@@ -13,6 +13,7 @@ import {
   type RemoteView
 } from "../supply/remote";
 import { authenticationLabel } from "../supply/summary";
+const strict = inject("requireQualifiedChannels", ref(false));
 const props = defineProps<{ base: string }>();
 const emit = defineEmits<{ available: [value: boolean] }>();
 const controller = new AbortController();
@@ -152,9 +153,12 @@ async function act(op: "OBSERVE" | "ENABLE" | "DISABLE" | "CONFIGURE") {
       m,
       v,
       id,
-      op,
+      op === "CONFIGURE" && strict.value ? "RESIZE" : op,
       op === "CONFIGURE"
-        ? { models: models.value, maxParallel: capacity.value }
+        ? {
+            ...(strict.value ? {} : { models: models.value }),
+            maxParallel: capacity.value
+          }
         : undefined
     );
     v.providers[id] = page.providers[id];
@@ -302,7 +306,15 @@ onBeforeUnmount(() => {
                 :disabled="busy || !!error"
                 @click="show(String(id), true)"
               >
-                {{ p.enabled ? "停用并编辑" : "编辑" }}</button
+                {{
+                  strict
+                    ? p.enabled
+                      ? "停用并调容"
+                      : "调整并发"
+                    : p.enabled
+                      ? "停用并编辑"
+                      : "编辑"
+                }}</button
               ><small v-else>只读</small>
             </div>
           </div>
@@ -367,7 +379,13 @@ onBeforeUnmount(() => {
           仅停止此账号的新请求，已进入的请求继续完成。停用后关闭面板，账号仍保持停用。
         </p>
         <template v-if="editing && row.state === 'disabled' && route && !row.readOnly">
-          <fieldset>
+          <p v-if="strict">
+            固定模型 ·
+            {{
+              row.models.join("、")
+            }}。如需更换订阅或调整模型，请供给方在本机另建账号。
+          </p>
+          <fieldset v-else>
             <legend>供给模型 · 已选 {{ models.length }} 个</legend>
             <label v-for="(out, id) in route.modelMapping" :key="id">
               <input

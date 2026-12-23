@@ -82,7 +82,7 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
       <template v-else-if="personal"
         >请使用签发时已保存的个人 Key。明文无法回读，平台登录凭据不能代替它。</template
       >
-      <template v-else>请使用当前账号的 XA Mass 消费凭据。</template>
+      <template v-else>请先启用个人 API Key，登录凭据仅供工作台使用。</template>
       <template v-if="!desktop">
         在本机设置环境变量 <code>{{ env }}</code
         >，下方配置会从中读取凭据。</template

@@ -126,11 +126,14 @@ class ConsumptionTest {
             assign(c,"direct");
             var key = c.issue("alice",null,Map.of("name","First")).key();
             var select = c.new Selection("alice",c.scope("alice",key.keyId()),"flash");
-            var facts = Map.of("llm.hostKey","lab","llm.apiProvider","shared","llm.definitionId","direct",
-                    "llm.definitionRevision","1","chat.models","[\"flash\"]");
+            var channel = new ApiProviderConfig("shared", java.net.URI.create("http://127.0.0.1:8080/v1/messages"),
+                    "none", Map.of("flash", "flash", "pro", "pro"), "direct", 1L, true);
+            var facts = new MessagesProvider(List.of("flash"), channel, null, "lab", "seat", null).properties("w",1);
             assertThat(c.qualify(false,"supplier",facts)).isNull();
             var approval = new java.util.HashMap<String,Object>(Map.of("providerUserId","supplier",
                     "hostKey","lab","apiProvider","shared","definitionId","direct","revision",0L));
+            var review = ProviderConfig.object(new com.google.gson.Gson().toJson(channel.review));
+            approval.put("review", review);
             c.approve(approval,false);
             assertThat(c.qualify(false,null,facts)).isNull();
             assertThat(c.qualify(false,"other",facts)).isNull();
@@ -140,8 +143,10 @@ class ConsumptionTest {
             select.delivered(remote);
             assertThat(select.actualChannel()).isEqualTo("direct");
             approval.put("revision",1L);
+            approval.remove("review");
             c.approve(approval,true);
             assertThat(select.accepts(remote)).isFalse();
+            approval.put("review",review);
             approval.put("revision",2L);
             c.approve(approval,false);
             assertThat(select.accepts(remote)).isFalse();
@@ -178,7 +183,7 @@ class ConsumptionTest {
             lost = first.token();
             retained = second.token();
             var selection = c.new Selection("alice", c.scope("alice",id), "flash");
-            var route = c.qualify(true,null,Map.of("llm.definitionId","direct",
+            var route = c.qualify(true,null,Map.of("llm.definitionId","direct", ChannelReview.PROPERTY,"local",
                     "llm.definitionRevision","1","chat.models","[\"flash\"]"));
             assertThat(selection.accepts(route)).isTrue();
             assertThatThrownBy(() -> c.revoke("bobby",id,Map.of("revision",1L))).hasMessageContaining("key_required");

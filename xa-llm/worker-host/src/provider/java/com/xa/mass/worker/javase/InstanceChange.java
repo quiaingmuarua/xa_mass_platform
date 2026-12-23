@@ -12,7 +12,9 @@ final class InstanceChange {
         var next = new LinkedHashMap<>(prior);
         switch (operation) {
             case "ENABLE", "DISABLE" -> next.put("enabled", operation.equals("ENABLE"));
-            case "CONFIGURE" -> {
+            case "CONFIGURE", "RESIZE" -> {
+                if ("RESIZE".equals(operation) && (!values.containsKey("maxParallel") || values.containsKey("models")))
+                    throw invalid("resize");
                 if (values.containsKey("models")) next.put("models", models(values.get("models")));
                 if (values.containsKey("maxParallel")) {
                     if (!(values.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS)

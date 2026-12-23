@@ -157,6 +157,32 @@ class ChatWorkerHostTest {
         assertEquals("Bearer xak_replacement", parsed.credential().authorizationHeader());
     }
 
+    @Test void approvalReviewIsExplicitAndOmitsDestinationsAndSecrets() throws Exception {
+        Files.writeString(directory.resolve("provider.key"), "xak_secret_123");
+        var config = remote();
+        var path = directory.resolve("worker.json");
+        Files.writeString(path, Jsons.toJson(config));
+        assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.review(path));
+        assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.launch(path));
+        config.put("requireQualifiedChannels", true);
+        assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(config)));
+        var instance = small();
+        var endpoint = instance.remove("endpoint");
+        instance.put("apiProvider", "local");
+        config.put("providers", Map.of("p1", instance));
+        config.put("apiProviders", Map.of("local", Map.of("definitionId", "local-models",
+                "definitionRevision", 2, "addressMode", "host", "authentication", "none",
+                "endpoint", endpoint, "modelMapping", Map.of("qwen3-0.6b", "qwen"))));
+        var parsed = read(Jsons.toJson(config));
+        var review = new com.google.gson.Gson().toJson(ChatHostConfig.review(path));
+        assertTrue(review.contains("fingerprint") && review.contains("local-models"));
+        assertFalse(review.contains("127.0.0.1") || review.contains("secret_123") || review.contains("provider.key"));
+        assertFalse(new com.google.gson.Gson().toJson(parsed.supply()).contains("fingerprint"));
+        assertFalse(Files.exists(parsed.status()));
+        instance.put("apiKeys", "unsupported");
+        assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(config)));
+    }
+
     @Test void rejectsBadFilesAndNeverDowngradesProviderMode() throws Exception {
         var source = directory.resolve("provider.key");
         assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(remote())));

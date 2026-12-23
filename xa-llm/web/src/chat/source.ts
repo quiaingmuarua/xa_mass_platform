@@ -7,6 +7,7 @@ export interface Message {
 }
 export interface ChatCatalog {
   consumptionEnabled?: boolean;
+  requireQualifiedChannels?: boolean;
   canCreateMembers?: boolean;
   memberModels?: string[];
   memberCodingOnlyModels?: string[];
@@ -166,6 +167,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       const {
         enabled,
         consumptionEnabled,
+        requireQualifiedChannels,
         models,
         playgroundModels,
         defaultModel,
@@ -226,6 +228,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       )
         throw new Error("模型目录无效");
       return {
+        ...(requireQualifiedChannels === true
+          ? { requireQualifiedChannels: true }
+          : {}),
         ...(consumptionEnabled === true ? { consumptionEnabled: true } : {}),
         models,
         playgroundModels,
@@ -259,27 +264,24 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       keyId,
       expectedChannel
     ) {
-      const response = await fetch(
-        root + (keyId ? "/playground/messages" : "/v1/messages"),
-        {
-          method: "POST",
-          headers: {
-            ...headers,
-            ...(keyId ? { "X-XA-Consumption-Key-Id": keyId } : {}),
-            ...(keyId && expectedChannel
-              ? { "X-XA-Expected-Channel": expectedChannel }
-              : {}),
-            "Content-Type": "application/json",
-            Accept: "text/event-stream",
-            ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),
-            "anthropic-version": "2023-06-01"
-          },
-          signal,
-          redirect: "error",
-          cache: "no-store",
-          body: JSON.stringify({ model, messages, max_tokens: 1024, stream: true })
-        }
-      );
+      if (!keyId || !expectedChannel)
+        throw new Error("请选择个人 API Key 并核对消费渠道");
+      const response = await fetch(root + "/playground/messages", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "X-XA-Consumption-Key-Id": keyId,
+          "X-XA-Expected-Channel": expectedChannel,
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+          ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),
+          "anthropic-version": "2023-06-01"
+        },
+        signal,
+        redirect: "error",
+        cache: "no-store",
+        body: JSON.stringify({ model, messages, max_tokens: 1024, stream: true })
+      });
       if (
         response.status === 401 &&
         response.headers.has("WWW-Authenticate") &&

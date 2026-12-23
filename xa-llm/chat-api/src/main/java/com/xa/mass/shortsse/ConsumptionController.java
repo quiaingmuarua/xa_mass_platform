@@ -43,7 +43,7 @@ public final class ConsumptionController {
             if (consumption == null || id != null || selectors.size() != 1) throw new Failure(403, "key_required");
             id = selectors.getFirst();
         } else if (!selectors.isEmpty()) throw new Failure(403, "unexpected_selector");
-        if (consumption == null) return null;
+        if (consumption == null) throw new Failure(403, "key_required");
         if (id == null || request.getHeader("x-api-key") != null) throw new Failure(403, "key_required");
         return consumption.scope(caller.userId(), id);
     }
@@ -68,7 +68,8 @@ public final class ConsumptionController {
                              boolean recommended, Map<String, ModelGroups.Route> routes) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
                                String userId, String groupId, String confirmation) {}
-    public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId) {}
+    public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId,
+            com.xa.mass.worker.javase.ChannelReview review) {}
 
     @Capability("chat.use")
     @GetMapping("/consumption")

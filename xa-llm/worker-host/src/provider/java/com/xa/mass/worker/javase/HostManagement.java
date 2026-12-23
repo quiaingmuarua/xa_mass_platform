@@ -29,11 +29,12 @@ public final class HostManagement {
         var keys = new HashSet<>(List.of("hostKey", "operation"));
         String op = text(input.get("operation"));
         if (write) {
-            if (!Set.of("CONFIGURE", "ENABLE", "DISABLE").contains(op)) throw invalid("operation");
+            if (!Set.of("CONFIGURE", "RESIZE", "ENABLE", "DISABLE").contains(op)) throw invalid("operation");
             keys.add("operationId");
             uuid(input.get("operationId"));
-            if (op.equals("CONFIGURE")) {
-                keys.addAll(List.of("models","maxParallel"));
+            if (op.equals("CONFIGURE") || op.equals("RESIZE")) {
+                if (op.equals("CONFIGURE")) keys.add("models");
+                keys.add("maxParallel");
                 InstanceChange.apply(Map.of(), op, input);
             }
         } else if (!Set.of("DESCRIBE","OBSERVE").contains(op)) throw invalid("operation");

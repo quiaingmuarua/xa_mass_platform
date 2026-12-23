@@ -23,15 +23,39 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         return read(file, true);
     }
 
+    static ChatHostConfig launch(Path file) throws IOException {
+        file = file.toAbsolutePath().normalize();
+        var config = object(Files.readString(file));
+        if (!Boolean.TRUE.equals(config.get("requireQualifiedChannels")))
+            throw invalid("review channel bindings before launch");
+        return parse(file, config, true);
+    }
+
     static ChatHostConfig read(Path file, boolean expand) throws IOException {
         file = file.toAbsolutePath().normalize();
         return parse(file, object(Files.readString(file)), expand);
     }
 
     static ChatHostConfig parse(Path file, Map<String, Object> config, boolean expand) throws IOException {
+        return parse(file, config, expand, null);
+    }
+
+    static Map<String, Object> review(Path file) throws IOException {
+        file = file.toAbsolutePath().normalize();
+        var reviews = new TreeMap<String, ChannelReview>();
+        var host = parse(file, object(Files.readString(file)), false, reviews);
+        return Map.of("schemaVersion", 1, "hostKey", host.hostKey, "authenticationMode", host.authenticationMode,
+                "apiProviders", reviews, "providers", host.supply.providers());
+    }
+
+    private static ChatHostConfig parse(Path file, Map<String,Object> config, boolean expand,
+                                        Map<String, ChannelReview> reviews) throws IOException {
+        boolean strict = Boolean.TRUE.equals(config.get("requireQualifiedChannels"));
+        if (config.containsKey("requireQualifiedChannels") && !(config.get("requireQualifiedChannels") instanceof Boolean))
+            throw invalid("requireQualifiedChannels");
         boolean managed = config.containsKey("management") && RemoteFile.enabled(config.get("management"));
         fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile",
-                "providerAccessKeyFile", "apiProviders", "providers", "management");
+                "providerAccessKeyFile", "apiProviders", "providers", "management", "requireQualifiedChannels");
         String host = text(config.get("hostKey"));
         if (host.contains("/")) throw invalid("hostKey");
         URI runtime;
@@ -43,6 +67,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         Path runtimeSecret = null;
         boolean basic = config.containsKey("gatewayCredentialFile");
         boolean provider = config.containsKey("providerAccessKeyFile");
+        if (reviews != null && !strict) throw invalid("channel review requires requireQualifiedChannels");
+        if (strict && (!provider || host.length() > 128)) throw invalid("qualified channels require Provider Access Key and valid hostKey");
         if (managed && (!provider || host.length() > 128)) throw invalid("management requires Provider Access Key and valid hostKey");
         if (basic && provider) throw invalid("conflicting Runtime credentials");
         if (basic || provider) {
@@ -69,7 +95,11 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             if (p.containsKey("enabled") && (!config.containsKey("management") || !(p.get("enabled") instanceof Boolean)))
                 throw invalid("enabled");
             if (!managed && Boolean.FALSE.equals(p.get("enabled"))) throw invalid("disabled instance requires management");
+            if (strict && p.containsKey("apiKeys")) throw invalid("use one credential file per instance");
             var settings = ProviderConfig.read(file, host, id, p, channels, total, status, runtimeSecret);
+            var channel = settings.upstream().channel;
+            if (strict && channel.review == null) throw invalid("unbound channel");
+            if (reviews != null && channel.review != null) reviews.put(channel.id, channel.review);
             int count = settings.count();
             total += count;
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");

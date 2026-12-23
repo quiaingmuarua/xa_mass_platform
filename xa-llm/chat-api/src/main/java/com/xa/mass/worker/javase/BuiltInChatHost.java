@@ -31,17 +31,12 @@ public final class BuiltInChatHost implements BeanRegistrar {
     static BuiltInWorkers workers(String group, String host, String id, ProviderConfig p, OkHttpClient http,
                                   Consumption consumption) {
         boolean eligible = consumption == null || consumption.trusted(p.upstream());
+        if (!eligible)
+            throw new ManagedBuiltInChatHost.Failure(409, "channel_unqualified");
         var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
         String prefix = host + "/" + id;
         return BuiltInWorkers.streaming("xa-llm/" + prefix, group, p.count(),
-                ordinal -> {
-                    var facts = p.upstream().properties(prefix + "/" + ordinal, ordinal);
-                    if (eligible) return facts;
-                    var restricted = new LinkedHashMap<>(facts);
-                    restricted.remove("llm.definitionId");
-                    restricted.remove("llm.definitionRevision");
-                    return restricted;
-                }, handler.definition());
+                ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition());
     }
 
     static final class Host implements AutoCloseable {

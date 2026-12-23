@@ -57,7 +57,8 @@ const issues: Record<string, string> = {
   source_changed: "本机文件已变化。请在主机核对配置并重启。",
   draining: "仍有执行正在排空。",
   disable_first: "请先停用该账号，完成排空后再编辑。",
-  invalid_configuration: "主机拒绝了配置，请核对模型范围、并发和凭据文件。",
+  invalid_configuration:
+    "主机拒绝了配置，请核对并发和凭据文件。只调并发需要支持 RESIZE 的新版 Host。",
   save_failed: "未确认文件保存，请重新读取配置并检查主机存储。",
   unconfirmed: "暂未取得管理回执。操作结果未知，请重新读取后核对，勿重复提交。"
 };
@@ -125,8 +126,8 @@ export async function remoteOperation(
   target: RemoteManager,
   view: RemoteView,
   providerId: string,
-  operation: "OBSERVE" | "ENABLE" | "DISABLE" | "CONFIGURE",
-  changes?: { models: string[]; maxParallel: number }
+  operation: "OBSERVE" | "ENABLE" | "DISABLE" | "CONFIGURE" | "RESIZE",
+  changes?: { models?: string[]; maxParallel: number }
 ) {
   const observe = operation === "OBSERVE";
   const operationId = observe ? undefined : crypto.randomUUID();

@@ -42,6 +42,7 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled,
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean requireQualifiedChannels,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
@@ -161,7 +162,7 @@ public final class ModelController {
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
-                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, desktopAliases);
+                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, channel.consumption != null, desktopAliases);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",

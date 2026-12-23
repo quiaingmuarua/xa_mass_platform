@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
-import { ElDialog, ElDrawer, ElMessage } from "element-plus";
+import { ElInputNumber, ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
 import type { Pair } from "./onboarding";
 import type { Directory } from "./definitions";
@@ -312,6 +312,8 @@ function quotaInput(): QuotaSettings {
   }
   return { mode: mode.value };
 }
+const locked = !!initial.requireQualifiedChannels && action === "configure";
+const retireId = ref("");
 const needsKey = computed(
   () =>
     (action === "create" || props.edit.replace) &&
@@ -320,7 +322,8 @@ const needsKey = computed(
 const targetIssue = computed(
   () =>
     props.adding?.setup?.issue ||
-    (action !== "disable" &&
+    (action !== "retire" &&
+    action !== "disable" &&
     old?.restriction &&
     ["private_disabled", "private_http_disabled"].includes(old.restriction)
       ? new SupplyFailure(old.restriction).message
@@ -339,14 +342,22 @@ const title = {
   create: "添加账号",
   enable: "启用实例",
   disable: "停用实例",
+  retire: "永久退役账号",
   verify: "验证上游",
-  configure: quotaOnly ? "额度设置" : needsKey.value ? "替换 API Key" : "编辑配置"
+  configure: quotaOnly
+    ? "额度设置"
+    : needsKey.value
+      ? "替换 API Key"
+      : locked
+        ? "调整并发"
+        : "编辑配置"
 }[action];
 const submitTitle = {
   channel: "创建渠道",
   create: "保存账号",
   enable: "启用并参与调度",
   disable: "停用并排空",
+  retire: "确认永久退役",
   verify: "确认验证一次",
   configure: quotaOnly ? "保存额度设置" : old?.enabled ? "保存并恢复服务" : "保存修改"
 }[action];
@@ -382,6 +393,10 @@ onBeforeUnmount(() => {
 function input(edit: EditSupply) {
   const data: Record<string, unknown> = { revision: initial.revision };
   if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
+  if (edit.action === "retire") {
+    if (retireId.value !== id) throw new InputError("请完整输入账号 ID");
+    return { ...data, confirmation: id };
+  }
   if (edit.quotaOnly) {
     data.quota = quotaInput();
     if (preset.value === "magpie" && mode.value === "protect")
@@ -413,7 +428,7 @@ function input(edit: EditSupply) {
     if (!route.value || needsSelection.value)
       throw new InputError("请选择可供给模型的 API 渠道");
     if (
-      !confirmed.value ||
+      ((!locked || needsKey.value) && !confirmed.value) ||
       !models.value.length ||
       !models.value.every(
         (m) =>
@@ -425,11 +440,14 @@ function input(edit: EditSupply) {
       throw new InputError("请选择模型并确认使用条件");
     if (!countValid.value)
       throw new InputError("实例预算须为正整数，Host 合计不超过 15000");
-    Object.assign(data, {
-      maxParallel: count.value,
-      models: models.value,
-      usageType: usage.value
-    });
+    if (locked) {
+      if (!needsKey.value) data.maxParallel = count.value;
+    } else
+      Object.assign(data, {
+        maxParallel: count.value,
+        models: models.value,
+        usageType: usage.value
+      });
     if (edit.action === "create")
       Object.assign(data, { id, apiProvider: channel.value });
     if (needsKey.value) {
@@ -478,13 +496,15 @@ async function submit(stop = false) {
     }
     if (!props.guided && !props.adding)
       ElMessage.success(
-        edit.action === "channel"
-          ? "渠道已创建"
-          : edit.action === "create"
-            ? "实例已保存，默认停用"
-            : stop
-              ? "已停止接收，请排空后重新编辑"
-              : "已更新，请核对当前路由"
+        edit.action === "retire"
+          ? "账号已永久退役"
+          : edit.action === "channel"
+            ? "渠道已创建"
+            : edit.action === "create"
+              ? "实例已保存，默认停用"
+              : stop
+                ? "已停止接收，请排空后重新编辑"
+                : "已更新，请核对当前路由"
       );
     emit("saved", result, id, edit.action === "channel" ? "channels" : "instances");
   } catch (e) {
@@ -647,7 +667,7 @@ async function submit(stop = false) {
             </div>
             <span v-if="versionDiff" class="llm-warning"
               >当前使用 Host 已采用的旧版映射，个人 Key
-              只可选两版共同支持的模型。升级请前往 Host 渠道。</span
+              只可选两版共同支持的模型。需要新型号时，请新建采用最新版的本机配置。</span
             >
             <small
               >{{ adding?.description || "上游请求地址" }} · Messages ·
@@ -675,6 +695,23 @@ async function submit(stop = false) {
             >
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
+          <template v-if="action === 'retire'">
+            <p>
+              已停用 · 在途执行 {{ old?.activeExecutions }} · 释放
+              {{ count }} 份配置并发
+            </p>
+            <p class="llm-warning">
+              移除当前凭据、额度设置和实例配置，保留历史记录并永久占用此
+              ID。工作台无法恢复。备份中的凭据仍须由部署者处理，请另行撤销供应商 Key。
+            </p>
+            <label
+              >请输入账号 ID 确认<input
+                v-model="retireId"
+                required
+                autocomplete="off"
+                :placeholder="id"
+            /></label>
+          </template>
           <template v-if="editing">
             <div
               v-if="needsKey && demo && !needsSelection && !targetIssue"
@@ -732,7 +769,26 @@ async function submit(stop = false) {
                 >请在供应商侧撤销旧 Key。</template
               ></small
             >
+            <template v-if="locked">
+              <p>固定模型 · {{ models.join("、") }}</p>
+              <small v-if="needsKey"
+                >只可更换同一资源的凭据。若需更换订阅，请创建替代账号。</small
+              >
+              <template v-else>
+                <label
+                  >共享并发（当前 {{ old?.maxParallel }}）<el-input-number
+                    v-model="count"
+                    :min="1"
+                    :max="maxCount"
+                    :step="1"
+                    step-strictly
+                    aria-label="共享并发"
+                /></label>
+                <small>所列模型共享此容量。修改模型或资源类型请创建替代账号。</small>
+              </template>
+            </template>
             <InstanceFields
+              v-else
               v-model:models="models"
               v-model:count="count"
               v-model:usage="usage"
@@ -966,7 +1022,15 @@ async function submit(stop = false) {
               >
             </section>
           </template>
-          <template v-if="action === 'enable' || (editing && !needsSelection)">
+          <small v-if="initial.requireQualifiedChannels && action === 'create'"
+            >创建后渠道、执行目标、模型范围和使用类型固定。换订阅请新建账号。</small
+          >
+          <template
+            v-if="
+              action === 'enable' ||
+              (editing && !needsSelection && (!locked || needsKey))
+            "
+          >
             <div v-if="!adding && models.length" class="mapping">
               <div v-for="m in models" :key="m">
                 <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
@@ -992,7 +1056,8 @@ async function submit(stop = false) {
                 :disabled="needsSelection"
                 type="checkbox"
                 required
-              />已核对上游地址及资源使用条件，确认用途、用户范围和数据处理要求相容。</label
+              /><template v-if="locked && needsKey">确认仍为同一份资源，</template
+              >已核对上游地址及资源使用条件，确认用途、用户范围和数据处理要求相容。</label
             >
           </template>
           <p v-if="action === 'enable'">
@@ -1033,6 +1098,8 @@ async function submit(stop = false) {
             !!targetIssue ||
             (adding && (!countValid || !confirmed || (needsKey && !demo && !key))) ||
             (action === 'verify' && !model) ||
+            (action === 'retire' && retireId !== id) ||
+            (locked && !quotaOnly && !needsKey && !countValid) ||
             (editing && !models.length)
           "
         >

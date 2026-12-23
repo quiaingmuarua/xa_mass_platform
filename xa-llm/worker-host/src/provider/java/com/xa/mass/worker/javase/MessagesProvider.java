@@ -89,6 +89,7 @@ final class MessagesProvider {
             if (channel.definitionId != null) {
                 result.put("llm.definitionId", channel.definitionId);
                 result.put("llm.definitionRevision", channel.definitionRevision.toString());
+                result.put(ChannelReview.PROPERTY, channel.review.fingerprint());
             }
             if (channel.id != null) result.put("llm.apiProvider", channel.id);
             if (usageType != null) result.put("llm.usageType", usageType);

@@ -41,6 +41,26 @@ function setup() {
   return { demo, selection, request };
 }
 describe("Magpie import", () => {
+  it("requires an explicit choice for a discovered source on a strict Host", async () => {
+    const { selection, request, demo } = setup();
+    await request().save();
+    const plan = () =>
+      review(
+        selection,
+        endpoint,
+        demo.data.value.directory,
+        { ...demo.managed(), requireQualifiedChannels: true },
+        [],
+        true
+      );
+    const pending = plan();
+    expect(pending.entries[0].definition).toBe("");
+    for (const [i, row] of pending.entries.entries())
+      selection[i].definition = row.choices[0];
+    expect(plan().entries.every((e) => e.registered && e.existing)).toBe(true);
+    selection[0].definition = ":new";
+    expect(plan().entries[0]).toMatchObject({ registered: false, linked: false });
+  });
   it("keeps private origins on the Host and distinguishes ports when reconnecting", async () => {
     const { selection, demo, request } = setup();
     const endpoint = "http://magpie:20128/v1/messages";

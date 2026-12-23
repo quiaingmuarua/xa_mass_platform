@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, inject, reactive, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { suggestId } from "./onboarding";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -50,9 +50,26 @@ const base = computed(() =>
   add.value ? props.hosts.find((h) => h.id === d.host) : undefined
 );
 const routes = computed(() => channelChoices(d, base.value?.declaration));
-const problem = computed(() => validate(d, step.value, props.hosts, add.value));
+const qualified = inject("requireQualifiedChannels", ref(false));
+const problem = computed(() => {
+  if (qualified.value && step.value >= 2) {
+    if (d.channels.some((c) => !c.definitionId))
+      return "请为每个本机渠道选择已登记的全局 API 渠道。";
+    if (
+      d.instances.some(
+        (p) =>
+          !d.channels.some((c) => c.id === p.channel) &&
+          !base.value?.declaration?.apiProviders[p.channel]?.definitionId
+      )
+    )
+      return "已有本机渠道缺少全局归属，请先核对配置。";
+  }
+  return validate(d, step.value, props.hosts, add.value);
+});
 const result = computed(() =>
-  step.value === 4 && !problem.value ? generate(d, props.hosts, add.value) : undefined
+  step.value === 4 && !problem.value
+    ? generate(d, props.hosts, add.value, qualified.value)
+    : undefined
 );
 const allModels = computed(() => new Set(d.instances.flatMap((p) => p.models)));
 const total = computed(() => d.instances.reduce((sum, p) => sum + p.count, 0));
@@ -263,8 +280,8 @@ async function copy() {
           <label
             >Worker 接入方式<select v-model="d.access">
               <option value="provider">Provider Access Key</option>
-              <option value="basic">受信 Basic</option>
-              <option value="local">本地 HTTP 回环开发</option>
+              <option v-if="!qualified" value="basic">受信 Basic</option>
+              <option v-if="!qualified" value="local">本地 HTTP 回环开发</option>
             </select></label
           >
           <p>
@@ -289,7 +306,9 @@ async function copy() {
               :value="c.definitionId ?? ''"
               @change="chooseDefinition(i, $event)"
             >
-              <option value="">独立配置 · 兼容旧 Host</option>
+              <option value="" :disabled="qualified">
+                {{ qualified ? "选择全局 API 渠道" : "独立配置 · 兼容旧 Host" }}
+              </option>
               <option v-for="(def, id) in directory.apiProviders" :key="id" :value="id">
                 {{ def.displayName }} · {{ id }} · v{{ def.definitionRevision }}
               </option>

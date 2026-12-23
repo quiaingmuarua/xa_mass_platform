@@ -48,6 +48,7 @@ const emit = defineEmits<{
   magpie: [];
 }>();
 const demo = inject(demoKey, null);
+const strict = inject("requireQualifiedChannels", ref(false));
 const saving = ref(false),
   error = ref(""),
   dirty = ref(false);
@@ -111,6 +112,13 @@ function fill(next?: Preset) {
 const mappingEditor = ref<HTMLDetailsElement>();
 const pasting = ref(false);
 function importRows(rows: Pair[]) {
+  if (strict.value && initialChannel.value) {
+    const fixed = initialChannel.value.modelMapping;
+    rows = [
+      ...scopeRows.value.filter((p) => Object.hasOwn(fixed, p.actual)),
+      ...rows.filter((p) => !Object.hasOwn(fixed, p.actual))
+    ];
+  }
   scopeRows.value = rows;
   dirty.value = true;
   edits.value.clear();
@@ -250,6 +258,14 @@ const problem = computed(() => {
       ? "「" + first + "」已用作入口别名，请换用实际模型 ID"
       : "请先点击「登记实际模型」确认 " + first + "，再保存渠道";
   }
+  if (
+    strict.value &&
+    initialChannel.value &&
+    Object.entries(initialChannel.value.modelMapping).some(
+      ([id, up]) => Object.fromEntries(pairs.value)[id] !== up
+    )
+  )
+    return "已有映射不可修改或移除。请另建 API 渠道。";
   if (!pairs.value.length) return "请添加实际模型";
   const seen = new Set<string>();
   for (const [modelId, up] of pairs.value) {
@@ -503,7 +519,7 @@ async function save(extraId?: string) {
         @fill="fill"
       >
         <ChannelCatalog
-          v-if="provider"
+          v-if="provider && (creating || !strict)"
           :key="provider.id"
           v-model="scopeRows"
           :editing="!creating"
@@ -522,7 +538,10 @@ async function save(extraId?: string) {
           @manual="manualMapping"
         />
       </ChannelFields>
-      <template v-if="!creating && service">
+      <p v-if="strict && !creating">
+        已有映射固定，只可追加新型号。新增账号可使用新版，原有实例不变。
+      </p>
+      <template v-else-if="!creating && service">
         <small
           >更新后，已安装的账号仍使用原版本。请在 Host 渠道核对差异并显式采用。</small
         >
@@ -552,6 +571,7 @@ async function save(extraId?: string) {
               :activating="activate"
               :focus-model="focusModel"
               :creating-channel="creating"
+              :fixed="strict ? initialChannel?.modelMapping : undefined"
               definitions
               @desktop="
                 (key, value) => {
@@ -615,7 +635,7 @@ async function save(extraId?: string) {
             >
           </div>
           <small v-if="!personal"
-            >当前为平台登录模式。启用个人 API Key 模式后才能使用兼容入口。</small
+            >请先配置个人 API Key，客户端接入需要本人有效的消费凭据。</small
           >
         </div>
         <p v-if="confirmedSteps.length" role="status">

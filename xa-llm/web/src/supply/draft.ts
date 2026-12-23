@@ -175,7 +175,7 @@ export function validate(d: Draft, step: number, known: Existing[], add: boolean
   return "";
 }
 
-export function generate(d: Draft, known: Existing[], add: boolean) {
+export function generate(d: Draft, known: Existing[], add: boolean, qualified = false) {
   const error = validate(d, 4, known, add);
   if (error) throw new Error(error);
   const remote = d.deployment === "remote";
@@ -201,6 +201,7 @@ export function generate(d: Draft, known: Existing[], add: boolean) {
           c.definitionId || c.endpoint.startsWith("https:") ? c.auth : undefined,
         definitionId: c.definitionId,
         definitionRevision: c.definitionRevision,
+        addressMode: qualified && c.fixed === false ? "host" : undefined,
         modelMapping: Object.fromEntries(c.pairs)
       }
     ])
@@ -223,7 +224,13 @@ export function generate(d: Draft, known: Existing[], add: boolean) {
     })
   );
   const config = {
-    ...(!add ? { hostKey: d.host, ...runtime } : {}),
+    ...(!add
+      ? {
+          hostKey: d.host,
+          ...runtime,
+          requireQualifiedChannels: qualified || undefined
+        }
+      : {}),
     apiProviders: d.channels.length ? apiProviders : undefined,
     providers: d.instances.length ? providers : undefined
   };
@@ -236,6 +243,6 @@ export function generate(d: Draft, known: Existing[], add: boolean) {
       "java -jar llm-worker.jar --config " +
       prefix +
       ".json --check" +
-      (remote ? "" : " --built-in")
+      (remote ? (qualified ? " --channel-review" : "") : " --built-in")
   };
 }

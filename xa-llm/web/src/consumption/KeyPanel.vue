@@ -12,7 +12,14 @@ import { inheritedRoutes, requestedAssignments, type KeySeed } from "./keys";
 import { computed, ref, onMounted, inject, onBeforeUnmount } from "vue";
 import { ElDrawer } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";
-import { useKeys, issued, personal, approvals, type PersonalKey } from "./keys";
+import {
+  useKeys,
+  issued,
+  personal,
+  approvals,
+  channelReview,
+  type PersonalKey
+} from "./keys";
 import { directorySchema } from "../supply/definitions";
 import CopyValue from "../resources/CopyValue.vue";
 import { llmIdentity } from "../identity";
@@ -97,6 +104,7 @@ const name = ref(""),
   editing = ref(false),
   prior = ref<PersonalKey>();
 const channelLabels = ref<Record<string, string>>({});
+const strict = inject("requireQualifiedChannels", ref(false));
 const remote = ref<z.infer<typeof approvals>>();
 const form = ref({
   providerUserId: "",
@@ -328,8 +336,59 @@ function revoke(key: PersonalKey) {
       }
   });
 }
+const reviewData = ref<z.infer<typeof channelReview>>();
+const reviewError = ref("");
+const review = computed(() => reviewData.value?.apiProviders[form.value.apiProvider]);
+function selectReview(key: string) {
+  const target = reviewData.value?.apiProviders[key];
+  form.value.hostKey = reviewData.value?.hostKey ?? "";
+  form.value.apiProvider = key;
+  form.value.definitionId = target?.definitionId ?? "";
+}
+async function readReview(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  reviewData.value = undefined;
+  selectReview("");
+  reviewError.value = "";
+  try {
+    if (!file || file.size > 4194304) throw new Error();
+    reviewData.value = channelReview.parse(JSON.parse(await file.text()));
+    selectReview(Object.keys(reviewData.value.apiProviders)[0] ?? "");
+    if (!review.value) throw new Error();
+  } catch {
+    reviewError.value =
+      "请使用新版 Host 的 --check --channel-review 输出（最多 4 MiB），仅接受已绑定渠道的 Provider 接入。";
+  }
+}
+function sampleReview() {
+  const definitionId = Object.keys(channelLabels.value)[0];
+  const def = demo?.data.value.directory.apiProviders[definitionId];
+  if (!def) return;
+  reviewData.value = {
+    schemaVersion: 1,
+    authenticationMode: "provider",
+    hostKey: "lab-demo",
+    providers: {},
+    apiProviders: {
+      demo: {
+        definitionId,
+        definitionRevision: def.definitionRevision,
+        authentication: def.authentication,
+        addressMode: def.addressMode,
+        modelMapping: def.modelMapping,
+        endpointDigest: "1".repeat(64),
+        fingerprint: "v1:" + "2".repeat(64)
+      }
+    }
+  };
+  form.value.providerUserId = "demo-supplier";
+  reviewError.value = "";
+  selectReview("demo");
+}
 function approve(item?: typeof form.value) {
-  if (!remote.value) return;
+  if (!remote.value || (strict.value && !item && !review.value)) return;
   if (
     !confirm(
       item
@@ -341,7 +400,14 @@ function approve(item?: typeof form.value) {
   void run(async () => {
     remote.value = approvals.parse(
       await request("/supply/approvals" + (item ? "/remove" : ""), {
-        ...(item ?? form.value),
+        ...(item
+          ? {
+              providerUserId: item.providerUserId,
+              hostKey: item.hostKey,
+              apiProvider: item.apiProvider,
+              definitionId: item.definitionId
+            }
+          : { ...form.value, ...(strict.value ? { review: review.value } : {}) }),
         revision: remote.value!.revision
       })
     );
@@ -598,20 +664,74 @@ function approve(item?: typeof form.value) {
         <label
           >Provider 用户 ID<input v-model.trim="form.providerUserId" required
         /></label>
-        <label
-          >Host Key<input v-model.trim="form.hostKey" required maxlength="128"
-        /></label>
-        <label>Host 局部渠道 ID<input v-model="form.apiProvider" required /></label>
-        <label
-          >全局 API 渠道<select v-model="form.definitionId" required>
-            <option v-for="(label, id) in channelLabels" :key="id" :value="id">
-              {{ label }} · {{ id }}
-            </option>
-          </select></label
-        >
+        <div v-if="strict" class="review-card">
+          <b>核对 Host 接入配置</b>
+          <p>
+            在资源机运行 <code>--check --channel-review</code>，只选择脱敏
+            JSON。确认后仅提交所选渠道的映射与摘要，不包含地址或 Key。
+          </p>
+          <button v-if="demo" class="llm-button" type="button" @click="sampleReview">
+            载入模拟核对摘要
+          </button>
+          <input
+            v-else
+            type="file"
+            accept=".json"
+            aria-label="接入核对摘要"
+            @change="readReview"
+          />
+          <p v-if="reviewError" role="alert">{{ reviewError }}</p>
+          <label v-if="reviewData"
+            >本地渠道 · {{ reviewData.hostKey }}
+            <select
+              :value="form.apiProvider"
+              @change="selectReview(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="(_, id) in reviewData.apiProviders" :key="id" :value="id">
+                {{ id }}
+              </option>
+            </select>
+          </label>
+          <template v-if="review">
+            <p>
+              {{ channelLabels[review.definitionId] || "未知全局渠道" }} ·
+              {{ review.definitionId }} · v{{ review.definitionRevision }}
+            </p>
+            <p>
+              {{ review.addressMode === "fixed" ? "固定地址" : "Host 指定地址" }} ·
+              {{ review.authentication }}
+            </p>
+            <code v-for="(up, m) in review.modelMapping" :key="m"
+              >{{ m }} → {{ up }}</code
+            >
+            <p>接入配置指纹</p>
+            <code>{{ review.fingerprint }}</code>
+            <small
+              >请与供给方独立核对真实出口及指纹。批准后需重连，审批不能证明网关内部使用了哪个账号。</small
+            >
+          </template>
+        </div>
+        <template v-else>
+          <label
+            >Host Key<input v-model.trim="form.hostKey" required maxlength="128"
+          /></label>
+          <label>Host 局部渠道 ID<input v-model="form.apiProvider" required /></label>
+          <label
+            >全局 API 渠道<select v-model="form.definitionId" required>
+              <option v-for="(label, id) in channelLabels" :key="id" :value="id">
+                {{ label }} · {{ id }}
+              </option>
+            </select></label
+          >
+        </template>
         <button
           class="primary"
-          :disabled="!remote || busy || !validId(form.apiProvider)"
+          :disabled="
+            !remote ||
+            busy ||
+            !validId(form.apiProvider) ||
+            (strict && (!review || !channelLabels[form.definitionId]))
+          "
         >
           批准关联
         </button>
@@ -621,6 +741,11 @@ function approve(item?: typeof form.value) {
           <div>
             <h3>{{ a.hostKey }} / {{ a.apiProvider }} → {{ a.definitionId }}</h3>
             <code>{{ a.providerUserId }}</code>
+            <p v-if="strict && !a.review">旧审批未核验指纹，请撤回并重新批准</p>
+            <details v-else-if="a.review" class="review-card">
+              <summary>已批准 v{{ a.review.definitionRevision }} · 重连后核验</summary>
+              <code>{{ a.review.fingerprint }}</code>
+            </details>
           </div>
           <button :disabled="busy" @click="approve(a)">撤回</button>
         </header>
@@ -630,6 +755,18 @@ function approve(item?: typeof form.value) {
   </section>
 </template>
 <style scoped>
+.review-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+}
+.review-card code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .enroll {
   display: grid;
   gap: 12px;

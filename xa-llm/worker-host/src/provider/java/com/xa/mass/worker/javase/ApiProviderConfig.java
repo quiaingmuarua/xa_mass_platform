@@ -14,12 +14,13 @@ public final class ApiProviderConfig {
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Set<String> TYPES = Set.of("subscription", "pay-as-you-go", "self-hosted");
 
+    final ChannelReview review;
     final String id;
     final String definitionId;
     final Long definitionRevision;
     final URI endpoint;
     final String authentication;
-    // Only an explicitly adopted managed reference can opt into Host-local addressing.
+    // Only managed references and reviewed strict Host files support Host-local addressing.
     final boolean hostAddress;
     final Map<String, String> modelMapping;
 
@@ -54,6 +55,7 @@ public final class ApiProviderConfig {
         this.endpoint = endpoint;
         this.authentication = authentication;
         modelMapping = Map.copyOf(mapping);
+        review = definitionId == null ? null : ChannelReview.capture(this);
     }
 
     static ApiProviderConfig inline(List<String> models, URI endpoint, String authentication) {
@@ -74,12 +76,16 @@ public final class ApiProviderConfig {
             String id = text(entry.getKey());
             if (!validId(id) || !(entry.getValue() instanceof Map<?, ?> spec)) throw invalid("apiProviders ID or object");
             try {
-                boolean hostAddress = managed && spec.containsKey("addressMode");
+                boolean hostAddress = (managed || Boolean.TRUE.equals(config.get("requireQualifiedChannels"))) && spec.containsKey("addressMode");
                 if (hostAddress) {
                     fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision", "addressMode");
                     if (!"host".equals(spec.get("addressMode"))) throw invalid("addressMode");
                 } else fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
                 var endpoint = endpoint(spec);
+                if (hostAddress && !managed && !"https".equals(endpoint.getScheme())
+                        && !("http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
+                        && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath())))
+                    throw invalid("file Host address");
                 boolean linked = spec.containsKey("definitionId") || spec.containsKey("definitionRevision");
                 String definition = linked ? text(spec.get("definitionId")) : null;
                 Long revision = spec.get("definitionRevision") instanceof Long n ? n : null;

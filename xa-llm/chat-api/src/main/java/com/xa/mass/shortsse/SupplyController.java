@@ -243,9 +243,23 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.CREATE, null);
     }
 
+    public record RetireInstance(long revision, String confirmation) {}
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/instances/{id}/retire", consumes = "application/json")
+    @Operation(summary = "Permanently retire a stopped, drained managed instance", description = ADMIN,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = RetireInstance.class))))
+    @ApiResponse(responseCode = "200", description = "Local operation result",
+            content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.View.class)))
+    public ResponseEntity<?> retireInstance(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
+        return execute(caller, request, response, ManagedBuiltInChatHost.Operation.RETIRE, id);
+    }
+
     @Capability("runtime.view")
     @PostMapping(value = "/instances/{id}/configure", consumes = "application/json")
-    @Operation(summary = "Configure managed instance", description = ADMIN,
+    @Operation(summary = "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ConfigureInstance.class))))
     @ApiResponse(responseCode = "200", description = "Local operation result",

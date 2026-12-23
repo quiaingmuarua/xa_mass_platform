@@ -101,6 +101,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/supply/instances/{id}/enable"),
     ("POST", "/api/v1/llm/supply/instances/{id}/disable"),
     ("POST", "/api/v1/llm/supply/instances/{id}/configure"),
+    ("POST", "/api/v1/llm/supply/instances/{id}/retire"),
     ("GET", "/api/v1/llm/usage"),
     ("GET", "/api/v1/llm/v1/models"),
     ("GET", "/api/v1/llm/catalog"), ("GET", "/api/v1/llm/configuration"),

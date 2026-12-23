@@ -14,6 +14,10 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 
 class ChatTurnContractTest {
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path auth;
+    private com.xa.mass.worker.javase.PersonalTestAccess access;
+    @org.junit.jupiter.api.AfterEach void releaseAccess() { if (access != null) access.close(); }
+
     /** Only the application response contract is simulated here. The Server owns wire integrity. */
     private static final class Turn implements TaskRpcStreamService.Execution {
         private final String cause;
@@ -338,10 +342,12 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("secret", List.of(), false, List.of("hidden"), "hidden-maker"),
                 new ChatResources.Declaration("coding", null, true, List.of("coding-client")));
         var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
-        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
+        access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1000","real","coding");
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false, access.consumption);
         var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var user = caller("1000", List.of("chat.use"), List.of("chat"));
         var request = new org.springframework.mock.web.MockHttpServletRequest();
+        access.authenticate(request);
         var response = new org.springframework.mock.web.MockHttpServletResponse();
         assertThat(channel.model("desktop")).isSameAs(channel.model("real"));
         assertThat(channel.model("Desktop")).isNull();
@@ -415,8 +421,9 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("personal", List.of("1000"), false, null),
                 new ChatResources.Declaration("coding", List.of("1000"), true, List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
+        access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1000","public","personal","coding");
         var tasks = org.mockito.Mockito.mock(ServiceTaskRotation.Channel.class);
-        var channel = new ChatChannel(tasks, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
+        var channel = new ChatChannel(tasks, new ChatScenarioConfiguration(resources).chatProject(), resources, false, access.consumption);
         var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
@@ -452,6 +459,7 @@ class ChatTurnContractTest {
         var endpoint = new MessagesController(channel, null, mapper, CallObserver.NOOP);
         for (String id : List.of("unknown", "closed", "hidden", "personal", "coding", "code-alias")) {
             var request = new org.springframework.mock.web.MockHttpServletRequest();
+            access.authenticate(request);
             request.setContent(mapper.writeValueAsBytes(Map.of("model", id, "messages", List.of(), "max_tokens", 4)));
             var response = new org.springframework.mock.web.MockHttpServletResponse();
             if (id.equals("personal")) {
@@ -474,6 +482,7 @@ class ChatTurnContractTest {
         var declaration = List.of(new ChatResources.Declaration("actual", null, false, List.of("alias")),
                 new ChatResources.Declaration("secret", List.of(), false, null));
         var resources = ChatResources.declare("actual", declaration, 32, 64, 60000);
+        access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1001","actual");
         var user = caller("1001", List.of("chat.use"), List.of("chat"));
         var faulty = new CallObserver() {
             public void onStarted(String id, long at) { throw new IllegalStateException(); }
@@ -483,7 +492,7 @@ class ChatTurnContractTest {
         var expected = new java.util.HashMap<String, String>();
         for (var observer : List.of(CallObserver.NOOP, real, faulty)) {
             var actual = new java.util.HashMap<String, String>();
-            var live = org.mockito.Mockito.spy(new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, true));
+            var live = org.mockito.Mockito.spy(new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, true, access.consumption));
             var use = org.mockito.Mockito.mock(ServiceTaskRotation.Use.class);
             org.mockito.Mockito.when(use.taskId()).thenReturn("task");
             org.mockito.Mockito.doReturn(use).when(live).acquire();
@@ -492,6 +501,7 @@ class ChatTurnContractTest {
             for (String cause : List.of("deny", "input", "oversize", "quota", "deadline", "cancelled",
                     "upstream", "sseError", "receipt", "write", "json", "sse")) {
                 var request = new org.springframework.mock.web.MockHttpServletRequest();
+                access.authenticate(request);
                 boolean stream = !cause.equals("json");
                 request.setContent(switch (cause) {
                     case "input" -> new byte[]{'{'};

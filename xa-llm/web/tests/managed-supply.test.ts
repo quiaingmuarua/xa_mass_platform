@@ -14,6 +14,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("managed built-in supply", () => {
+  it("keeps strict roles and models fixed, releases capacity, and reserves retired identity", () => {
+    const d = createDemo({ strict: true });
+    const id = "direct-02";
+    const update = (
+      action: "configure" | "disable" | "retire",
+      values: Record<string, unknown> = {}
+    ) => d.modify({ id, action }, { revision: d.managed().revision, ...values });
+    const prior = d.managed().providers[id];
+    expect(() => update("retire", { confirmation: id })).toThrow();
+    expect(() =>
+      update("configure", { models: ["deepseek-pro"], maxParallel: 2 })
+    ).toThrow();
+    update("disable");
+    update("configure", { maxParallel: 2 });
+    expect(d.managed().providers[id]).toMatchObject({
+      models: prior.models,
+      enabled: false,
+      maxParallel: 2
+    });
+    expect(() => update("retire", { confirmation: "wrong" })).toThrow();
+    update("retire", { confirmation: id });
+    expect(d.managed().providers[id]).toBeUndefined();
+    expect(d.managed().retiredIds).toEqual([id]);
+    expect(() =>
+      d.modify(
+        { action: "create" },
+        {
+          revision: d.managed().revision,
+          id,
+          apiProvider: prior.apiProvider,
+          models: prior.models,
+          maxParallel: 1
+        }
+      )
+    ).toThrow();
+  });
   it("keeps offline credentials and online endpoints out of the common declaration", () => {
     const admin = createDemo().managed();
     expect(managementSchema.safeParse(admin).success).toBe(true);

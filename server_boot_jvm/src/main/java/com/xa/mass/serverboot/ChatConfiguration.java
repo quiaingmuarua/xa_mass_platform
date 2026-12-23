@@ -39,8 +39,12 @@ public class ChatConfiguration {
                     Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
                     @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled) {
         Settings {
-            if (consumption != null && consumption.enabled()) {
-                if (definitions == null || !definitions.enabled() || consumption.directory() == null
+            // The bare Preview may publish a catalog with no executable supply.
+            if (consumption != null && consumption.enabled() || managedSupply != null && managedSupply.enabled()
+                    || builtInHostFile != null || remoteManagementEnabled) {
+                if (consumption == null || !consumption.enabled())
+                    throw new IllegalArgumentException("XA LLM execution requires personal consumption");
+                if (definitions == null || !definitions.enabled() || consumption == null || consumption.directory() == null
                         || !Path.of(consumption.directory()).isAbsolute())
                     throw new IllegalArgumentException("Consumption requires definitions and an absolute private directory");
                 var path = Path.of(consumption.directory()).normalize();
@@ -71,7 +75,7 @@ public class ChatConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.definitions", name = "enabled", havingValue = "true")
     SupplyDefinitions definitions(Settings settings, ChatResources resources) {
-        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()));
+        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()), true);
     }
 
     @Bean

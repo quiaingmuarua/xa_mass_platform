@@ -67,10 +67,16 @@ export function createGroupAccess(
   personal: Map<string, PersonalKey[]>
 ) {
   const groupUsers = [...initialUsers];
+  if (data.value.strict)
+    groupUsers.push(
+      { id: "owner", name: "应用管理员" },
+      { id: "alice", name: "团队成员" },
+      { id: "viewer", name: "资源观察员" }
+    );
   const prepared = Object.hasOwn(data.value.directory.apiProviders, "opencode-go");
   const directory = shallowRef(seed(prepared));
   const recommended = shallowRef("default");
-  const members = shallowRef(new Map(initialUsers.map((u) => [u.id, "default"])));
+  const members = shallowRef(new Map(groupUsers.map((u) => [u.id, "default"])));
   let version = 0;
   const managed = (user: string) => groupUsers.some((u) => u.id === user);
   const groupFor = (user: string) =>
@@ -84,7 +90,7 @@ export function createGroupAccess(
   }
   function reset() {
     legacy.clear();
-    members.value = new Map(initialUsers.map((u) => [u.id, "default"]));
+    members.value = new Map(groupUsers.map((u) => [u.id, "default"]));
     directory.value = seed(prepared);
     recommended.value = "default";
     version++;

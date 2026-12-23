@@ -3,6 +3,7 @@ import type { Directory } from "./definitions";
 import type { Model } from "../shared/observations";
 
 export type Start = {
+  predecessor?: string;
   channel?: string;
   definition?: string;
   model?: string;

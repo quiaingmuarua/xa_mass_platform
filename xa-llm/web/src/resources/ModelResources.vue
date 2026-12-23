@@ -402,10 +402,12 @@ function toggle(key: string) {
                   ['enabled', 'disabled'].includes(live.state)
                 "
                 class="llm-text"
-                :aria-label="'编辑账号 ' + p.id"
+                :aria-label="
+                  (managed?.requireQualifiedChannels ? '调整并发 ' : '编辑账号 ') + p.id
+                "
                 @click="$emit('manage', { action: 'configure', id: p.id })"
               >
-                编辑
+                {{ managed?.requireQualifiedChannels ? "调整并发" : "编辑" }}
               </button>
               <router-link
                 v-else

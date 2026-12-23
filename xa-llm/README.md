@@ -83,7 +83,7 @@ deployment. Each Host explicitly adopts a snapshot. File Hosts control access
 to local services such as Magpie and Qwen and hold their own upstream keys.
 A global `definitionId`, a Host-local `llm.apiProvider`, an instance
 `(hostKey, providerId)` and a Worker ID identify different things.
-Unlinked instances remain eligible only in the default model-only mode.
+Unlinked instances are ineligible. Only personal keys can consume models.
 
 Configuration establishes these relationships. Each request resolves an
 authorized model and may express a [preferred instance](#session-provider-affinity).
@@ -93,6 +93,34 @@ of makers, subscriptions, credentials or client-specific conventions.
 file or network lookup for definitions. [Turn evidence](#turn-evidence) describes one
 call. Neither a self-reported property nor an imported offline summary can
 establish a trusted channel restriction.
+
+### Qualified supply
+
+Use [qualified channels](deployment/README.md#qualified-channels) when
+every inference resource must have a trusted global API Provider. The Host
+owns its connection, credential and independent instance IDs. Register a
+direct service and a named Magpie source separately. Several Hosts can
+adopt one Host-addressed definition. An ambiguous gateway needs its own
+aggregate definition. Channel identity does not relax model usage limits.
+
+The Server derives `llm.qualifiedApiProvider` from complete properties
+and trusted local configuration or an active Provider approval bound to
+the reviewed configuration. Delivery checks the current grant again.
+Platform credentials are for workspace login and administration.
+Clients use personal keys and their group's global channel for that maker.
+The existing Manager Worker stays separate. Pool refill policy is unchanged.
+
+In **API 渠道** append a new model and preserve every old mapping. In
+**Provider 管理** choose the registered channel, check the local target,
+then create a stopped account. Use a new local reference for a new
+mapping revision. Existing accounts keep their original adoption, models
+and usage type. **调整并发** preserves these values. Rotate credentials
+only for the original target and subscription. **创建替代账号** starts
+without credentials. Disable the old subscription before overlapping use.
+After drain, **永久退役** frees its budget and removes the current key
+while retaining the ID. Inspect declarations, sampled properties and
+actual execution separately. **调用追踪** shows requested and delivered
+channels independently when known.
 
 ### Actual model identity
 
@@ -112,9 +140,9 @@ Open the channel to compare Desktop names, actual IDs and outbound names.
 Desktop names belong to the shared [maker entry](deployment/README.md#desktop-mappings).
 
 Only combine supply after confirming equivalent versions, permitted users,
-client workloads, data destinations and commercial terms. Platform credentials
-match by model. Personal keys additionally require a trusted global channel.
-Keep incompatible resources on distinct IDs in **both** modes, for example
+client workloads, data destinations and commercial terms. Personal keys
+require a model and a trusted global channel. Keep incompatible resources
+on distinct IDs, for example
 `flash` and `flash-coding` with `coding-only: true` on the latter. Restrict
 each instance to its own subset even if both use the same outbound name.
 Subscription labels, name prefixes and affinity confer no access. A change
@@ -206,7 +234,7 @@ history limit, even after the Task itself has been purged.
 
 **Anthropic Messages is the only inference protocol supported today.**
 Use the HTTPS Base URL `https://<console>/api/v1/llm`, your XA Mass
-consumer credential (platform login by default, personal Key in strict mode) as a Bearer token and an authorized model ID. The caller needs
+personal API key as a Bearer token and an authorized model ID. The caller needs
 `chat.use`, Project `chat` and model access. Ordinary requests work without
 a Session ID. Keep registration credentials and supplier keys on the Host.
 
@@ -511,10 +539,10 @@ Workers. The first four need only the definitions directory.
 | GET `/definitions` | Read the administrator snapshot and directory revision. |
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
 | POST `/definitions/models` | Register or edit the display name and optional maker of an actual model. |
-| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. |
+| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. Strict updates can only append pairs. |
 | POST `/channels/reference` | Install the selected definition. Supply `endpoint` only for the first adoption of a Host-addressed channel under this local name. |
 | POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
-| POST `/channels/{id}/adopt` | Replace the mapping and explicitly selected instance model sets while stopped. |
+| POST `/channels/{id}/adopt` | Rejected. Create a new reference and instance for a new mapping. |
 
 Definition edits send `operation` (`create` or `update`), stable `id`,
 the directory `revision` and complete editable fields. Channel operations
@@ -574,8 +602,7 @@ selected provider. A maker describes the actual model. For example, a
 Google model may be mapped to both `copilot/<id>` and `gemini/<id>` on
 separate channels. Keep the full upstream names and review the actual
 ID and maker before saving. Only the model group's selected channel
-can serve that maker for a personal key. Platform access retains its
-existing model-only contract.
+can serve that maker for a personal key. Platform credentials cannot submit inference.
 
 The wizard does not publish models, change groups, verify accounts or
 enable Workers. Follow each saved instance to enable it separately.
@@ -634,12 +661,13 @@ never change with a later configuration edit.
 | --- | --- |
 | `POST /supply/magpie/discover` | Read the gateway chat catalog once. Requires global definitions. No local registration or model execution. |
 | `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
-| `POST /supply/channels` | Add a standalone local channel with explicit mappings. |
+| `POST /supply/channels` | Rejected. Reference a global channel. |
 | `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |
 | `POST /supply/instances/{id}/verify` | Make one optional, potentially billable check while stopped. Read the result even on HTTP 200. |
 | `POST /supply/instances/{id}/enable` | Save enabled intent and install routes, or retry a failed installation. |
 | `POST /supply/instances/{id}/disable` | Stop new intake. A 202 response means executions are still draining. |
-| `POST /supply/instances/{id}/configure` | Replace the key, capacity, model subset or usage type while stopped or atomically idle. |
+| `POST /supply/instances/{id}/configure` | Send one of capacity, credential or quota settings. Replacement requires a new instance. |
+| `POST /supply/instances/{id}/retire` | Strict managed supply only. Send the current revision and the exact instance ID in `confirmation` once disabled and drained. |
 
 POST bodies are JSON up to 128 KiB with the current `revision`. The single
 writer rejects concurrent edits and stale revisions with 409. A verification
@@ -940,8 +968,7 @@ checks Project, user and coding-client restrictions first.
 | No ready preference | Weighted draw from remaining eligible stock in the same take (`borrowed`) |
 
 [Matching](../worker_matching_jvm/README.md#target-item-ordering) weights eligible
-buckets by ready entries and keeps FIFO within each. The model-only deployment
-can group Workers from several Providers into one bucket. With the Provider
+buckets by ready entries and keeps FIFO within each. Within a qualified channel, multiple instances can share a bucket. With the Provider
 dimensions, two Providers with one and two ready entries have a 1:2 draw
 ratio regardless of configured capacity. Bounded refill can hide supply.
 Borrowing alone cannot establish upstream saturation.
@@ -974,7 +1001,7 @@ connection. They confer no access and prove no upstream cache savings.
 | Step | Decision and evidence |
 | --- | --- |
 | Messages entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
-| XA LLM selection | Use the actual model, required global channel in personal mode and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
+| XA LLM selection | Use the actual model, required global channel and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
 | [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, resolves the channel spelling, applies the instance's credential and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
 | HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
@@ -1049,8 +1076,8 @@ and Manager Worker ID. Registration and the latest scheduling observation
 are separate from a successful RPC receipt. A newly reconnected Manager may
 still be waiting for its previous scheduling hold to expire.
 
-Choose **停用并编辑** on one account. Wait for active streams and terminal
-sends to drain. Select a nonempty subset of the installed mapping and set
+Choose **停用并调容** or **调整并发**. Models are read-only.
+Wait for active streams and terminal sends to drain. Set
 one shared concurrency budget. **保存修改** leaves the account disabled.
 Choose **启用实例**, check the connection count, then use a permitted
 Playground turn and Message ID to verify real execution. Closing the panel
@@ -1083,11 +1110,9 @@ count separately. Use Runtime observations for individual Worker state.
 
 | Mode in the status snapshot | Host configuration | Runtime |
 | --- | --- | --- |
-| `local` | Omit both credential fields | Loopback HTTP Preview |
-| `basic` | `gatewayCredentialFile` points to the private Basic JSON | Trusted HTTPS Worker gateway |
 | `provider` | `providerAccessKeyFile` points to a private UTF-8 text file with one XA Mass key, optionally ending in LF or CRLF | HTTPS Worker gateway with Provider admission |
 
-For Provider mode set `runtimeApiBaseUrl` to the Worker origin (for example
+Set `requireQualifiedChannels: true` in the reviewed Host file. Set `runtimeApiBaseUrl` to the Worker origin (for example
 `https://workers.example.com`) and `providerAccessKeyFile` to `./provider.key`.
 An administrator grants the supply user `workerProvider=true` with no Project
 grants and issues an access key. This supply role does not grant model use.
@@ -1099,7 +1124,7 @@ use the two explicit Provider groups in the Runtime and ingress instead. Keep
 other deployments' existing Group and credentials intact. See the
 [Server admission contract](../server_jvm/README.md#external-worker-providers) and
 [Worker ingress](../distribution/server/src/main/dist/examples/staging-ingress/README.md).
-Both remote modes authenticate HTTPS Prepare and each same-origin WSS connection.
+Provider credentials authenticate HTTPS Prepare and each same-origin WSS connection.
 The Host reads credentials at startup. Remote edits validate the local files
 again. Stop the Host before rotating its credentials and restart it afterwards.
 Revocation applies to new requests and physical connections.
@@ -1158,8 +1183,8 @@ at Call exit and cannot establish when a remote supplier freed capacity.
 records observed physical loss. Verify admission and model properties independently on the Runtime.
 Removing this file leaves identity intact.
 File paths resolve relative to the configuration. Keep that directory private.
-For legacy inline loopback instances, `apiKeys` can be
-one bearer string or one string per replica in order. Omit it on unauthenticated loopback origins. These model keys never authenticate Worker registration. Separate machines can
+Move legacy inline credentials to protected per-instance files before migration.
+Unauthenticated local services must be explicitly reviewed. These model keys never authenticate Worker registration. Separate machines can
 share a supply user with distinct Host keys. Use separate users for independent revocation.
 Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
 and key rotation. Another user or a change from Basic to Provider uses a separate identity

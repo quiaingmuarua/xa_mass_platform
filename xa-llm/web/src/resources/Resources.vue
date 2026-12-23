@@ -29,6 +29,7 @@ import {
   hostDeployment,
   needsReview
 } from "./inventory";
+import ChannelInventory from "./ChannelInventory.vue";
 import RemoteHosts from "./RemoteHosts.vue";
 import type { Observation } from "../shared/observations";
 import Instances from "./ModelResources.vue";
@@ -57,6 +58,7 @@ const props = defineProps<{
   personal: boolean;
 }>();
 const demo = inject(demoKey, null);
+const strict = inject("requireQualifiedChannels", ref(false));
 const route = useRoute(),
   router = useRouter();
 const edit = shallowRef<Edit>();
@@ -251,13 +253,19 @@ const inv = computed(() => {
     Object.keys(directory.value?.actualModels ?? {})
   );
 });
+const retiring = ref(false);
 function saved(v: Management, id: string, kind: string) {
+  retiring.value = manage.value?.action === "retire";
   const inlineEdit = manage.value?.action === "configure" && !focus.value;
   reference.value = undefined;
   request?.abort();
   actual.value = v;
   manage.value = undefined;
-  if (!inlineEdit)
+  if (retiring.value)
+    void router.replace(resourceLink("instances")).finally(() => {
+      retiring.value = false;
+    });
+  else if (!inlineEdit)
     void router.push(
       resourceLink(kind === "channels" ? "channels" : "instances", v.hostKey, id)
     );
@@ -442,6 +450,7 @@ watch(
   [focus, readingManaged, () => props.data.loading, () => props.data.sample, id],
   () => {
     if (
+      !retiring.value &&
       !props.data.loading &&
       !readingManaged.value &&
       !readFailure.value &&
@@ -779,6 +788,21 @@ const issues = computed(() => {
             <Plus />模拟上架模型
           </button>
         </div>
+        <ChannelInventory
+          v-if="accounts && strict && directory && snapshots"
+          :inventory="inv"
+          :directory="directory"
+        />
+        <small v-else-if="accounts && !strict && snapshots"
+          >兼容模式 · 未启用严格渠道指纹核验。</small
+        >
+        <details v-if="accounts && managed?.retiredIds?.length">
+          <summary>已退役账号 · {{ managed.retiredIds.length }}</summary>
+          <p>原 ID 已保留，不能恢复或复用。</p>
+          <code v-for="retiredId in managed.retiredIds" :key="retiredId"
+            >{{ retiredId }}
+          </code>
+        </details>
         <RemoteHosts
           v-if="accounts && pane === 'hosts'"
           :data="data"
@@ -981,7 +1005,7 @@ const issues = computed(() => {
         @reference="reference = $event"
         @manage="
           $event.action === 'create'
-            ? connect({ channel: $event.channel })
+            ? connect({ channel: $event.channel, predecessor: $event.predecessor })
             : (manage = $event)
         "
         @supply="connect({ model: $event })"

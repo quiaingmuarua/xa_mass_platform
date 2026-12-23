@@ -14,6 +14,7 @@ import time
 
 import anthropic
 from archives import runtime_inputs, verified_runtime, require
+from fixture_channels import quota_key, metered_host
 from candidate_host import CandidateHost, stop_process
 from sdk_evidence import client
 from standard_runtime import create_user, standard_runtime
@@ -160,7 +161,7 @@ def exercise(args, work, runtime, sim, stack, proof):
         standard_runtime(settings, work, dict(secret, **keys), proof, runtime)
     )
     supplier = create_user(api, run, witness, "provider", supply=True)
-    sdk = stack.enter_context(client(run.url, api.key))
+    sdk = stack.enter_context(client(run.url, quota_key(api, run, witness, [FLASH, PRO])))
 
     def start(tag, count, models):
         home = work / tag
@@ -168,19 +169,7 @@ def exercise(args, work, runtime, sim, stack, proof):
         host = CandidateHost(home, args.candidate_host, gate, supplier, {}, {}, api, run)
         stack.callback(host.stop)
         (host.dir / "seat.key").write_text(keys[tag])
-        host.config.update(
-            hostKey="quota-" + tag,
-            apiProviders=dict(
-                fake=dict(
-                    endpoint=sim.url + "/v1/messages",
-                    authentication="bearer",
-                    modelMapping={m: m for m in models},
-                )
-            ),
-            providers=dict(
-                seat=dict(apiProvider="fake", models=models, maxParallel=count, apiKeyFile="seat.key")
-            ),
-        )
+        metered_host(host, tag, sim.url + "/v1/messages", [FLASH, PRO], models, count)
         aliases = tuple(tag + str(i) for i in range(count))
         host.aliases = {"seat": aliases}
         host.start_host()

@@ -61,7 +61,10 @@ it("explains an oversized request without echoing an upstream body or retrying",
       request,
       new AbortController().signal,
       trace,
-      vi.fn()
+      vi.fn(),
+      undefined,
+      "personal-1",
+      "direct"
     )
   ).rejects.toThrow(/^HTTP 413 .*新建会话/);
   expect(trace.status).toBe(413);
@@ -95,10 +98,16 @@ it("uses the captured Bearer and parses native SSE across UTF-8 boundaries", asy
     new AbortController().signal,
     trace,
     text,
-    "conv-1"
+    "conv-1",
+    "personal-1",
+    "direct"
   );
   const [url, options] = fetcher.mock.calls[0]!;
-  expect(url).toBe("/api/v1/llm/v1/messages");
+  expect(url).toBe("/api/v1/llm/playground/messages");
+  expect(new Headers(options.headers).get("X-XA-Consumption-Key-Id")).toBe(
+    "personal-1"
+  );
+  expect(new Headers(options.headers).get("X-XA-Expected-Channel")).toBe("direct");
   expect(new Headers(options.headers).get("authorization")).toBe(
     "Bearer " + devKey(OPERATOR_A.userId)
   );
@@ -134,7 +143,25 @@ it.each([
       request,
       new AbortController().signal,
       {},
-      vi.fn()
+      vi.fn(),
+      undefined,
+      "personal-1",
+      "direct"
     )
   ).rejects.toThrow();
+});
+
+it("never falls back to platform authentication for a missing selection", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    chatApi(OPERATOR_A, "/api").stream(
+      model,
+      request,
+      new AbortController().signal,
+      {},
+      vi.fn()
+    )
+  ).rejects.toThrow("个人 API Key");
+  expect(fetcher).not.toHaveBeenCalled();
 });

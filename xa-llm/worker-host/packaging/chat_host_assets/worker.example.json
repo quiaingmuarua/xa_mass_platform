@@ -5,11 +5,26 @@
   "statusFile": "./worker-status.json",
   "providers": {
     "personal-api": {
+      "apiKeyFile": "./credentials/upstream.key",
+      "models": [
+        "gemini-3.1-flash-lite",
+        "claude-haiku-4.5"
+      ],
+      "maxParallel": 2,
+      "apiProvider": "gateway"
+    }
+  },
+  "requireQualifiedChannels": true,
+  "apiProviders": {
+    "gateway": {
+      "definitionId": "example-gateway",
+      "definitionRevision": 1,
       "endpoint": "https://provider.example.com/v1/messages",
       "authentication": "bearer",
-      "apiKeyFile": "./credentials/upstream.key",
-      "models": ["gemini-3.1-flash-lite", "claude-haiku-4.5"],
-      "maxParallel": 2
+      "modelMapping": {
+        "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+        "claude-haiku-4.5": "claude-haiku-4.5"
+      }
     }
   }
 }

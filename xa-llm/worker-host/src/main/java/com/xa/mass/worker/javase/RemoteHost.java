@@ -208,7 +208,7 @@ final class RemoteHost implements AutoCloseable {
                     if (restriction != null) return reject(restriction);
                     var current = installed.get(id);
                     if (current != null && current.retiring) return reject("draining");
-                    if (op.equals("CONFIGURE") && (file.enabled(id) || current != null)) return reject("disable_first");
+                    if ((op.equals("CONFIGURE") || op.equals("RESIZE")) && (file.enabled(id) || current != null)) return reject("disable_first");
                     if (op.equals("ENABLE") && current != null) return reject("already_enabled");
                     if (op.equals("DISABLE") && !file.enabled(id)) return reject("already_disabled");
                     file.save(id, command);
