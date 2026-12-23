@@ -443,6 +443,18 @@ Nginx to detect silent directional loss.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-23 personal consumption change](observations/2026-12-23-v4.29.0-personal-staging/summary.json)
+kept the v4.29.0 Runtime and shared scope, moved LLM to a separate channel and
+upgraded both remote Hosts to v4.29.0 Provider authentication. The two Host
+inventories matched 206 connected Workers. Another 203 built-in Workers kept
+their identities. The 206 previous remote identities were in recovery and
+excluded from the active count. The other two standing groups had 1,000 and
+200 active Workers. A temporary key completed a native Qwen 0.6B stream and a
+Playground API Qwen 1.7B stream. Both had a verified receipt and client terminal.
+Revocation blocked subsequent discovery. Paid upstreams and immediate follow-ups
+were outside this check. The configuration recovery point is separate from the
+earlier release backup.
+
 The [2026-12-23 v4.29.0 cutover](observations/2026-12-23-v4.29.0-staging/summary.json)
 retained 13 platform accounts and project grants, two v4.24 Basic Hosts
 with 206 connected Workers and 200 managed built-in Workers. The authenticated
@@ -1349,8 +1361,8 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   Report observed counts alongside ratios. Nonzero cache writes need a new price
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
-  and Runtime verified log records. Hourly uses the [deployment baseline](observations/2026-12-23-v4.29.0-staging/summary.json),
-  the [retained external Workers](observations/2026-12-16-v4.24.0-staging/summary.json)
+  and Runtime verified log records. Hourly uses the
+  [deployment and external Worker snapshot](observations/2026-12-23-v4.29.0-personal-staging/summary.json)
   and a separate [built-in supply snapshot](hourly-builtin-workers.json).
   The 403 accepted identities cover 200 external and 200 built-in Flash replicas
   plus three Qwen replicas. Each list contains SHA-256 Worker IDs in one-based
@@ -1366,10 +1378,18 @@ the [capacity experiment](capacity/README.md) for concurrent load.
 ### Operating Hourly
 
 Use the main-only GitHub Environment `xa-llm-hourly` with secret
-`XA_LLM_HOURLY_KEY` for the operator llmci, supply disabled, only chat assigned.
-The staging overlay grants chat.use to admin and operator and explicitly allows
-llmci on both Qwen models and Flash only. The existing administrators retain
-their prior model access. The workflow has no SSH, vendor or administrator key.
+`XA_LLM_HOURLY_KEY` for the platform login of operator llmci, supply disabled,
+only chat assigned. The evaluator checks personal consumption, the exact catalog
+and the effective routes. Both Qwen models must use `qwen-host` and Flash must
+use `deepseek-direct`. No other models or routes may be available.
+
+Each live batch issues one personal key for Messages and revokes it on exit,
+including task failures. The login stays on the management client. A lost issue
+response triggers a lookup by the unique run name without another issue request.
+Check `personalKey: revoked` in the report. If cancellation or a network outage
+interrupts cleanup, check the operator's personal keys for the corresponding
+`hourly-<UTC hour>-<suffix>` name and revoke any surviving run key before resuming.
+The workflow has no SSH, vendor or administrator key.
 
 Recheck identity associations on deployment or managed supply changes. Use an
 authorized Runtime `workers:preview` for `chat-workers` with a limit above the
@@ -1377,9 +1397,9 @@ expected population (maximum 1,000). The XA LLM workspace samples only 100.
 Check all declared replica ordinals, models, Host and Provider properties against
 the supply configuration. Reject incomplete, unreadable or duplicate observations.
 Check network and scheduling separately in batches of at most 100. Only external
-Workers have WebSocket connections. The 2026-12-20 review found 206 connected
-external Workers and 200 built-in registrations. Three external Workers serve
-other models. Refresh the built-in snapshot from verified declarations and
+Workers have WebSocket connections. The 2026-12-23 review found 206 connected
+external Workers and 203 built-in registrations. Three external and three
+built-in Workers serve other models. Refresh changed snapshots from verified declarations and
 run `test_evaluation.py` before accepting changes. Keep prior release records intact.
 
 Dispatch on main without inputs for fixtures. Set live=true for a single public

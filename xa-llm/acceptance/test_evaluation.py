@@ -8,10 +8,10 @@ import uuid
 
 import httpx2 as httpx
 
-from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
+from evaluation_report import DEPLOYMENT, FLASH, QWEN, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
 from evaluation_stream import StreamObserver, offline_transport, validate_identity
 from evaluation_tasks import ARMS, Case, CODE, SPECS, allowed, schedule
-from run_evaluation import BUILTIN_BASELINE, execute, public_workers, sdk
+from run_evaluation import BUILTIN_BASELINE, execute, hourly_credential, public_workers, sdk
 
 
 class EvaluationTest(unittest.TestCase):
@@ -89,7 +89,7 @@ class EvaluationTest(unittest.TestCase):
     def test_least_authority(self):
         me = dict(userId="llmci", role=dict(id="operator"), workerProvider=False, projectIds=["chat"])
         models = [FLASH, *QWEN]
-        catalog = dict(models=models, playgroundModels=models, enabled=True)
+        catalog = dict(models=models, playgroundModels=models, enabled=True, consumptionEnabled=True)
         validate_identity(me, catalog, set(models))
         for change in (dict(role=dict(id="admin")), dict(userId="1000"), dict(workerProvider=True),
                        dict(projectIds=["chat", "other"])):
@@ -98,12 +98,79 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_identity(me, dict(catalog, models=models+["other"]), set(models))
 
+        with self.assertRaises(ValueError):
+            validate_identity(me, dict(catalog, consumptionEnabled=False), set(models))
+
+    def test_hourly_credential_lifecycle(self):
+        models = [FLASH, *QWEN]
+        owner = dict(userId="llmci", role=dict(id="operator"), workerProvider=False, projectIds=["chat"])
+        catalog = dict(enabled=True, consumptionEnabled=True, models=models, playgroundModels=models)
+        routes = {"deepseek-direct": {"models": {FLASH: "DeepSeek"}},
+                  "qwen-host": {"models": dict.fromkeys(QWEN, "Qwen")}}
+        secret = "xllm_" + "x" * 43
+        other = dict(keyId=str(uuid.uuid4()), name="another-run", revision=1)
+
+        def handler(req):
+            self.assertEqual(req.headers["Authorization"], "Bearer login")
+            path = req.url.path
+            if req.method == "GET":
+                if path == "/llm/configuration":
+                    return httpx.Response(403)
+                values = {"/me": owner, "/llm/catalog": catalog, "/llm/keys": keys,
+                          "/llm/consumption": dict(enabled=scenario != "disabled", channels=routes)}
+                return httpx.Response(200, json=values[path])
+            self.assertEqual(req.method, "POST")
+            writes.append(path)
+            if path == "/llm/keys":
+                self.assertEqual(len(writes), 1)
+                key = dict(keyId=kid, name=json.loads(req.content)["name"], revision=1)
+                keys.append(key)
+                if scenario == "lost":
+                    raise httpx.ReadTimeout("response lost")
+                if scenario == "malformed":
+                    return httpx.Response(200, json=dict(key=other, token="login"))
+                return httpx.Response(200, json=dict(key=key, token=secret))
+            self.assertEqual(path, f"/llm/keys/{kid}/revoke")
+            self.assertEqual(json.loads(req.content), {"revision": 1})
+            if scenario != "still-active":
+                keys.pop()
+            return httpx.Response(204)
+
+        def run():
+            with hourly_credential(client, report) as issued:
+                self.assertEqual(issued, secret)
+                if scenario == "failure":
+                    raise RuntimeError("task interrupted")
+
+        for scenario, error in (("normal", None), ("failure", RuntimeError), ("lost", httpx.ReadTimeout),
+                                ("malformed", ValueError), ("still-active", ValueError),
+                                ("disabled", ValueError), ("wrong-route", ValueError)):
+            report, keys, writes, kid = {"utcHour": 33}, [other], [], str(uuid.uuid4())
+            if scenario == "wrong-route":
+                routes["other"] = routes.pop("qwen-host")
+            with self.subTest(scenario=scenario), httpx.Client(base_url="https://example.invalid/",
+                    headers={"Authorization": "Bearer login"}, transport=httpx.MockTransport(handler)) as client:
+                if error:
+                    with self.assertRaises(error):
+                        run()
+                else:
+                    run()
+                if scenario in ("disabled", "wrong-route"):
+                    self.assertFalse(writes)
+                else:
+                    self.assertEqual(writes, ["/llm/keys", f"/llm/keys/{kid}/revoke"])
+                    self.assertEqual(report["personalKey"], "unconfirmed" if scenario == "still-active" else "revoked")
+                self.assertEqual(keys[0], other)
+                self.assertEqual(len(keys), 2 if scenario == "still-active" else 1)
+                self.assertNotIn(secret, json.dumps(report))
+                self.assertNotIn(kid, json.dumps(report))
+
     def test_hourly_deployment(self):
         report = {}
         workers = public_workers(report)
         self.assertEqual(report["expectedDeployment"]["runtime"], "4.29.0")
         self.assertEqual(report["expectedDeployment"]["commit"], "0abf90e3128a1e86c6e2f7a8e705fdeaeac6dc95")
-        self.assertEqual(report["expectedDeployment"]["host"], "4.24.0")
+        self.assertEqual(report["expectedDeployment"]["host"], "4.29.0")
         self.assertEqual(report["expectedDeployment"]["workerIdentities"], 403)
         self.assertEqual(len(workers), 403)
         for model, host, provider, count in (
@@ -119,25 +186,23 @@ class EvaluationTest(unittest.TestCase):
 
         current = json.loads(DEPLOYMENT.read_text())
         with patch("run_evaluation.DEPLOYMENT", self.path):
-            for key in ("runtime", "workerHost"):
-                self.path.write_text(json.dumps({**current, key: {**current[key], "commit": "0"*40}}))
+            for key, change in (("runtime", {"commit": "0"*40}), ("workerHost", {"commit": "0"*40}),
+                                ("runtime", {"personalConsumption": False}), ("workerHost", {"authenticationMode": "basic"}),
+                                ("workerHost", {"jarSha256": "0"*64})):
+                self.path.write_text(json.dumps({**current, key: {**current[key], **change}}))
                 with self.assertRaisesRegex(ValueError, "Invalid deployment baseline"):
                     public_workers({})
 
-        data = json.loads(WORKER_BASELINE.read_text())
-        ids = data["hourly"]["deepseek-direct"]["workerIdSha256"]
-        path = self.root / WORKER_BASELINE.parent.name / WORKER_BASELINE.name
-        path.parent.mkdir()
-        with patch("run_evaluation.WORKER_BASELINE", path):
+            ids = current["hourly"]["deepseek-direct"]["workerIdSha256"]
             for bad in (ids[:-1], ids[:-1]+[ids[0]], ids[:-1]+["malformed"]):
-                data["hourly"]["deepseek-direct"]["workerIdSha256"] = bad
-                path.write_text(json.dumps(data))
+                current["hourly"]["deepseek-direct"]["workerIdSha256"] = bad
+                self.path.write_text(json.dumps(current))
                 with self.assertRaises(ValueError):
                     public_workers({})
 
     def test_builtin_baseline_cannot_overlap_or_expand_model_access(self):
         data = json.loads(BUILTIN_BASELINE.read_text())
-        remote = json.loads(WORKER_BASELINE.read_text())["hourly"]["deepseek-direct"]["workerIdSha256"]
+        remote = json.loads(DEPLOYMENT.read_text())["hourly"]["deepseek-direct"]["workerIdSha256"]
         first, second = (data["providers"][p] for p in ("deepseek-direct-01", "deepseek-direct-02"))
         with patch("run_evaluation.BUILTIN_BASELINE", self.path):
             for change in (dict(hostKey="other"), dict(model="deepseek-pro"), dict(adapter="runtime-websocket"),
