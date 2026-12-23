@@ -240,6 +240,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             pool["dimensions"].append({"name": "apiProvider", "source": "worker",
                                        "property-key": "llm.qualifiedApiProvider", "required": True})
             for feature in ("definitions", "consumption"):
+                if getattr(args, "channel_cutover", False) and feature == "consumption":
+                    settings.append(f"--xa.mass.scenarios.llm.consumption.directory={work / feature}")
+                    continue
                 settings.extend([f"--xa.mass.scenarios.llm.{feature}.enabled=true",
                                  f"--xa.mass.scenarios.llm.{feature}.directory={work / feature}"])
         if affinity:
@@ -251,6 +254,12 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             mass = overlay["xa"]["mass"]
             mass["worker-provider"] = {"group-ids": ["chat-workers", "llm-host-managers"]}
             mass["scenarios"]["llm"]["remote-management-enabled"] = True
+        if getattr(args, "channel_cutover", False):
+            strict_overlay = yaml.safe_dump(overlay)
+            mass.pop("worker-provider")
+            pool["dimensions"] = [d for d in pool["dimensions"] if d["name"] != "apiProvider"]
+            catalog.pop("remote-management-enabled")
+            catalog.pop("require-qualified-channels")
         path.write_text(yaml.safe_dump(overlay))
     # The historical coding control uses a 2 MiB request budget.
     input_limit = getattr(args, "input_limit", 2097152 if extended else None)
@@ -294,6 +303,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     if remote_management:
         gate.config = replace(gate.config, provider_group=None,
                               provider_groups=("chat-workers", "llm-host-managers"))
+    if getattr(args, "channel_cutover", False):
+        strict_gateway = gate.config
+        gate.config = replace(gate.config, provider_groups=(), worker_groups=("chat-workers", "example-workers"))
     render_ingress(gate, root, env)
     candidates = getattr(experiment, "candidates", None)
     if candidates is not None:
@@ -363,6 +375,32 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                             run.process = process = start_runtime()
                             run.wait_for(run.ready, 90, "restored supply")
                         run.restart = restart
+                    if getattr(args, "channel_cutover", False):
+                        # Reuse the same ports, identities, Redis scope and files on cutover and rollback.
+                        old_gateway, old_overlay, overlay_file = gate.config, path.read_text(), path
+                        def switch_mode(strict, personal=False):
+                            stop_process(run.process)
+                            gate.stop()
+                            if not strict:
+                                for name in ("managed", "consumption", "definitions"):
+                                    current = work / name
+                                    if current.exists():
+                                        current.rename(work / (name + ".strict"))
+                                    if (work / (name + ".original")).exists():
+                                        (work / (name + ".original")).rename(current)
+                            elif gate.config == old_gateway:
+                                import shutil
+                                for name in ("managed", "consumption", "definitions"):
+                                    if (work / name).exists():
+                                        shutil.copytree(work / name, work / (name + ".original"))
+                            gate.config = strict_gateway if strict else old_gateway
+                            render_ingress(gate, root, env)
+                            tree = yaml.safe_load(strict_overlay if strict else old_overlay)
+                            tree["xa"]["mass"]["scenarios"]["llm"]["consumption"] = {"enabled": personal}
+                            overlay_file.write_text(yaml.safe_dump(tree))
+                            gate.start()
+                            restart()
+                        run.switch_mode = switch_mode
                     run.candidate_count = candidates if candidates is not None else 32
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"

@@ -31,6 +31,8 @@ public final class BuiltInChatHost implements BeanRegistrar {
     static BuiltInWorkers workers(String group, String host, String id, ProviderConfig p, OkHttpClient http,
                                   Consumption consumption) {
         boolean eligible = consumption == null || consumption.trusted(p.upstream());
+        if (!eligible && consumption.strict())
+            throw new ManagedBuiltInChatHost.Failure(409, "channel_unqualified");
         var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
         String prefix = host + "/" + id;
         return BuiltInWorkers.streaming("xa-llm/" + prefix, group, p.count(),

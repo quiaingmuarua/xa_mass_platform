@@ -90,7 +90,7 @@ public final class HostController {
 
     @PostMapping(value = "/instances", consumes = "application/json")
     @Capability("runtime.view")
-    @Operation(summary = "DISABLE, CONFIGURE a drained instance or ENABLE. Read back uncertain results.",
+    @Operation(summary = "DISABLE, RESIZE a drained instance or ENABLE. Only legacy mode accepts CONFIGURE with models. Read back uncertain results.",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = RemoteChange.class))))
     public Reply change(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
@@ -107,6 +107,8 @@ public final class HostController {
             worker = HostManagement.uuid(command.remove("workerId")).toString();
             owner = command.remove("providerUserId");
             HostManagement.validate(command, write);
+            if (channel.strict() && "CONFIGURE".equals(command.get("operation")))
+                throw new Failure(409, "immutable_instance");
         } catch (IOException | IllegalArgumentException invalid) { throw new Failure(400, "invalid_request"); }
         var entries = workers.observe(GROUP, worker).entries();
         if (entries.size() != 1 || !(command.get("hostKey") instanceof String host)

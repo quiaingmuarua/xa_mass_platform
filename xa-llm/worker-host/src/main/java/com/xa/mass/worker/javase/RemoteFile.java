@@ -71,6 +71,7 @@ final class RemoteFile implements AutoCloseable {
     private Map<?, ?> management() { return (Map<?, ?>) document.get("management"); }
     long revision() { return (long) management().get("revision"); }
     String lastOperation() { return (String) management().get("lastOperationId"); }
+    boolean strict() { return Boolean.TRUE.equals(document.get("requireQualifiedChannels")); }
     boolean enabled(String id) { return !Boolean.FALSE.equals(providers().get(id).get("enabled")); }
 
     String restriction(String id) {
@@ -104,6 +105,7 @@ final class RemoteFile implements AutoCloseable {
     }
 
     void save(String id, Map<String, Object> command) throws IOException {
+        if (strict() && "CONFIGURE".equals(command.get("operation"))) throw invalid("immutable instance");
         if (restriction(id) != null || !Long.valueOf(revision()).equals(command.get("expectedRevision")))
             throw invalid("write conflict");
         var change = InstanceChange.apply(providers().get(id), (String) command.get("operation"), command);

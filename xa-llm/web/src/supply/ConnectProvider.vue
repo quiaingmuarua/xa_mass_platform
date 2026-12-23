@@ -290,20 +290,20 @@ function local(key: string) {
   channel.value = key;
   const c = route.value;
   selected.value = c.definitionId ?? "";
-  if (props.personal && !c.definitionId) {
+  if ((props.personal || props.view.requireQualifiedChannels) && !c.definitionId) {
     stage.value = "link";
     return;
   }
   stage.value = "account";
 }
-function global(id: string) {
+function global(id: string, fresh = false) {
   const definition = props.directory.apiProviders[id];
   if (!definition) return pick();
   pick();
   selected.value = id;
-  if (installed.value.length === 1) return local(installed.value[0][0]);
+  if (!fresh && installed.value.length === 1) return local(installed.value[0][0]);
   if (
-    installed.value.length ||
+    (!fresh && installed.value.length) ||
     (definition.addressMode === "fixed" && !definition.endpoint)
   )
     return;
@@ -359,8 +359,17 @@ function inherit(subset: string[]) {
       models: subset.filter((m) => offered.value.includes(m))
     });
 }
-if (props.start.channel) local(props.start.channel);
-else if (props.start.definition) {
+if (props.start.channel) {
+  local(props.start.channel);
+  const old = props.start.predecessor && props.view.providers[props.start.predecessor];
+  if (old)
+    accounts.set(channel.value, {
+      id: crypto.randomUUID(),
+      count: old.maxParallel,
+      usage: old.usageType ?? "",
+      models: [...old.models]
+    });
+} else if (props.start.definition) {
   global(props.start.definition);
   if (props.start.models && pending.value) inherit(props.start.models);
 } else if (firstChannel) stage.value = "create";
@@ -522,6 +531,23 @@ function details(tab: "instances" | "channels") {
       >
     </template>
     <template v-if="!action" #setup>
+      <small v-if="start.predecessor"
+        >替代 {{ start.predecessor }} ·
+        请单独准备凭据。若共用同一订阅，请勿重叠启用。</small
+      >
+      <button
+        v-if="
+          view.requireQualifiedChannels &&
+          selected &&
+          !pending &&
+          (versionDiff || !channel || def?.addressMode === 'host')
+        "
+        type="button"
+        class="llm-text"
+        @click="global(selected, true)"
+      >
+        为新账号使用最新定义 · 新建本机配置
+      </button>
       <small v-if="pending">保存账号时将在 {{ view.hostKey }} 采用此渠道。</small>
       <small v-else-if="binding && !route.definitionId"
         >保存账号时将关联 {{ name }}。</small

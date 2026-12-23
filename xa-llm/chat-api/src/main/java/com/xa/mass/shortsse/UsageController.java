@@ -83,7 +83,8 @@ public final class UsageController {
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
                 c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
                 c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(),
-                c.requestedApiProviderName(), c.actualApiProvider(), c.appliedDefinitionRevision(),
+                c.requestedApiProviderName(), details || c.consumptionKeyId() != null ? c.actualApiProvider() : null,
+                details || c.consumptionKeyId() != null ? c.appliedDefinitionRevision() : null,
                 c.entrypoint(), c.desktopModelProvider());
     }
 

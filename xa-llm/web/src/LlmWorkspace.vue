@@ -102,6 +102,10 @@ const inspection = computed(() =>
         : undefined
 );
 const manager = !!demo && preview && identity.role === "admin";
+provide(
+  "requireQualifiedChannels",
+  computed(() => !!catalog.value?.requireQualifiedChannels)
+);
 const groupsEnabled = computed(
   () =>
     canConfigure &&
@@ -709,14 +713,17 @@ void session.load();
         >
         <template v-else-if="view === 'providers' && tab === 'remote-approvals'">
           <KeyPanel
-            v-if="canConfigure && catalog.consumptionEnabled"
+            v-if="
+              canConfigure &&
+              (catalog.consumptionEnabled || catalog.requireQualifiedChannels)
+            "
             :key="tab"
             :mode="tab"
             :base="base"
           />
           <p v-else-if="canConfigure" class="llm-panel llm-empty" role="status">
             当前部署使用平台登录凭据。启用个人 API Key
-            模式后，才可管理模型分组和远程渠道审批。
+            模式后可管理分组与审批。仅管理远程渠道审批也可独立启用严格渠道核验。
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>

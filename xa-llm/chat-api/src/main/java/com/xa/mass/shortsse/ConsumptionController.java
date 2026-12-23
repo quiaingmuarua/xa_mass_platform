@@ -49,6 +49,11 @@ public final class ConsumptionController {
     }
 
     private Consumption enabled() {
+        if (consumption == null || consumption.platformOnly()) throw new Failure(404, "consumption_disabled");
+        return consumption;
+    }
+
+    private Consumption approvalsEnabled() {
         if (consumption == null) throw new Failure(404, "consumption_disabled");
         return consumption;
     }
@@ -68,7 +73,8 @@ public final class ConsumptionController {
                              boolean recommended, Map<String, ModelGroups.Route> routes) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
                                String userId, String groupId, String confirmation) {}
-    public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId) {}
+    public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId,
+            com.xa.mass.worker.javase.ChannelReview review) {}
 
     @Capability("chat.use")
     @GetMapping("/consumption")
@@ -176,7 +182,7 @@ public final class ConsumptionController {
     public Approvals approvals(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
-        return enabled().approvals();
+        return approvalsEnabled().approvals();
     }
 
     @Capability("runtime.view")
@@ -188,7 +194,7 @@ public final class ConsumptionController {
     public Approvals approve(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        return enabled().approve(SupplyController.input(request), false);
+        return approvalsEnabled().approve(SupplyController.input(request), false);
     }
 
     @Capability("runtime.view")
@@ -200,6 +206,6 @@ public final class ConsumptionController {
     public Approvals remove(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        return enabled().approve(SupplyController.input(request), true);
+        return approvalsEnabled().approve(SupplyController.input(request), true);
     }
 }

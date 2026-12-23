@@ -49,7 +49,14 @@ public final class SupplyDefinitions implements AutoCloseable {
     private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of(), false, Map.of());
     private volatile boolean healthy;
 
+    private final boolean strict;
+
     public SupplyDefinitions(ChatResources resources, Path directory) {
+        this(resources, directory, false);
+    }
+
+    public SupplyDefinitions(ChatResources resources, Path directory, boolean strict) {
+        this.strict = strict;
         aliases = resources.models().stream().flatMap(model -> model.aliases().stream()).collect(Collectors.toSet());
         ManagedSupplyStore opened = null;
         try {
@@ -202,6 +209,8 @@ public final class SupplyDefinitions implements AutoCloseable {
                 var old = channels.get(id);
                 if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
                         || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
+                if (strict && old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
+                    throw new Failure(409, "append_only");
                 long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
                 channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
             }

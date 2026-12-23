@@ -129,6 +129,9 @@ export function previewObservations(
   const workers = data.instances.flatMap((p) => {
     const count = p.disabled ? 0 : Math.min(remaining, p.count);
     remaining -= count;
+    const definition = data.channels.find(
+      (c) => c.host === p.host && c.id === p.channel
+    )?.definitionId;
     const models = JSON.stringify(p.models);
     return Array.from({ length: count }, (_, j) => ({
       workerGroupId,
@@ -137,6 +140,9 @@ export function previewObservations(
       workerProperties: {
         "llm.hostKey": p.host,
         "llm.providerId": p.id,
+        ...(data.strict && definition
+          ? { "llm.qualifiedApiProvider": definition }
+          : {}),
         ...(p.channel ? { "llm.apiProvider": p.channel } : {}),
         ...(p.usage ? { "llm.usageType": p.usage } : {}),
         "llm.replica": String(j + 1),

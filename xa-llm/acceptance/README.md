@@ -242,6 +242,31 @@ The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/Bu
 cover supply declarations and channel mapping. The [mixed Nightly](capacity/README.md#mixed-delivery-nightly)
 exercises sustained delivery on both local and remote slots.
 
+## Qualified channel cutover
+
+Use a private Linux network namespace with no routes, unpackable local
+Runtime ZIP, standalone Java 21 Host JAR, local Redis, Nginx, iproute2,
+OpenSSL, the SDK environment and Chromium. From the repository root run
+
+```sh
+unshare --net -- python -B xa-llm/acceptance/qualified_channels.py \
+  --runtime-zip "$RUNTIME_ZIP" --host-jar "$HOST_JAR" --browser --capacity
+```
+
+The fixture retains the scheduling scope across Basic, strict platform,
+strict personal and original Basic configurations. It runs the converter
+and Host CLI before starting both candidates. Each TLS destination checks
+its own synthetic credential and precise upstream name. Assert zero new
+origin requests for missing and withdrawn approvals, including immediate
+reapproval, and while two streaming calls occupy the entire direct account.
+Observe reconnect scheduling holds separately from open sockets. Check
+actual channel and Worker against Usage. Test both Managers after draining
+one Host, then confirm retired IDs and the original Basic registrations.
+The browser flag exercises the packaged remote capacity editor. The
+capacity flag checks 200 and 1,000 built-in installations with 50 remote
+replicas. Those counts measure installation, not inference throughput.
+Keep the old dual-Host management and conflict checks for compatibility.
+
 ## Remote instance management
 
 Use the Linux [Operator Journey prerequisites](#reproduce-on-linux) and the

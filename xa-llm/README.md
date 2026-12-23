@@ -94,6 +94,34 @@ file or network lookup for definitions. [Turn evidence](#turn-evidence) describe
 call. Neither a self-reported property nor an imported offline summary can
 establish a trusted channel restriction.
 
+### Qualified supply
+
+Use [qualified channels](deployment/README.md#qualified-channels) when
+every inference resource must have a trusted global API Provider. The Host
+owns its connection, credential and independent instance IDs. Register a
+direct service and a named Magpie source separately. Several Hosts can
+adopt one Host-addressed definition. An ambiguous gateway needs its own
+aggregate definition. Channel identity does not relax model usage limits.
+
+The Server derives `llm.qualifiedApiProvider` from complete properties
+and trusted local configuration or an active Provider approval bound to
+the reviewed configuration. Delivery checks the current grant again.
+Platform credentials select by model among qualified resources. Personal
+keys additionally require their group's global channel for that maker.
+The existing Manager Worker stays separate. Pool refill policy is unchanged.
+
+In **API 渠道** append a new model and preserve every old mapping. In
+**Provider 管理** choose the registered channel, check the local target,
+then create a stopped account. Use a new local reference for a new
+mapping revision. Existing accounts keep their original adoption, models
+and usage type. **调整并发** preserves these values. Rotate credentials
+only for the original target and subscription. **创建替代账号** starts
+without credentials. Disable the old subscription before overlapping use.
+After drain, **永久退役** frees its budget and removes the current key
+while retaining the ID. Inspect declarations, sampled properties and
+actual execution separately. **调用追踪** shows requested and delivered
+channels independently when known.
+
 ### Actual model identity
 
 Use one stable ID for the catalog entry, Worker capability, model grant,
@@ -511,10 +539,10 @@ Workers. The first four need only the definitions directory.
 | GET `/definitions` | Read the administrator snapshot and directory revision. |
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
 | POST `/definitions/models` | Register or edit the display name and optional maker of an actual model. |
-| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. |
+| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. Strict updates can only append pairs. |
 | POST `/channels/reference` | Install the selected definition. Supply `endpoint` only for the first adoption of a Host-addressed channel under this local name. |
 | POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
-| POST `/channels/{id}/adopt` | Replace the mapping and explicitly selected instance model sets while stopped. |
+| POST `/channels/{id}/adopt` | Compatibility only. Replace the mapping and selected instance model sets while stopped. |
 
 Definition edits send `operation` (`create` or `update`), stable `id`,
 the directory `revision` and complete editable fields. Channel operations
@@ -634,12 +662,13 @@ never change with a later configuration edit.
 | --- | --- |
 | `POST /supply/magpie/discover` | Read the gateway chat catalog once. Requires global definitions. No local registration or model execution. |
 | `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
-| `POST /supply/channels` | Add a standalone local channel with explicit mappings. |
+| `POST /supply/channels` | Compatibility only. Add a standalone local channel with explicit mappings. |
 | `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |
 | `POST /supply/instances/{id}/verify` | Make one optional, potentially billable check while stopped. Read the result even on HTTP 200. |
 | `POST /supply/instances/{id}/enable` | Save enabled intent and install routes, or retry a failed installation. |
 | `POST /supply/instances/{id}/disable` | Stop new intake. A 202 response means executions are still draining. |
-| `POST /supply/instances/{id}/configure` | Replace the key, capacity, model subset or usage type while stopped or atomically idle. |
+| `POST /supply/instances/{id}/configure` | In strict mode send one of capacity, credential or quota settings. Compatibility deployments also allow model subset and usage type edits. |
+| `POST /supply/instances/{id}/retire` | Strict managed supply only. Send the current revision and the exact instance ID in `confirmation` once disabled and drained. |
 
 POST bodies are JSON up to 128 KiB with the current `revision`. The single
 writer rejects concurrent edits and stale revisions with 409. A verification
@@ -1049,8 +1078,9 @@ and Manager Worker ID. Registration and the latest scheduling observation
 are separate from a successful RPC receipt. A newly reconnected Manager may
 still be waiting for its previous scheduling hold to expire.
 
-Choose **停用并编辑** on one account. Wait for active streams and terminal
-sends to drain. Select a nonempty subset of the installed mapping and set
+Choose **停用并调容** or **调整并发** in qualified mode. In compatibility
+mode use **停用并编辑** and select a nonempty subset of the installed mapping.
+Wait for active streams and terminal sends to drain. Set
 one shared concurrency budget. **保存修改** leaves the account disabled.
 Choose **启用实例**, check the connection count, then use a permitted
 Playground turn and Message ID to verify real execution. Closing the panel

@@ -159,8 +159,12 @@ final class ManagedSupplyStore implements AutoCloseable {
 
     // Preserve the exact ciphertext before a deliberate schema cutover. Never overwrite a different backup.
     void backupLegacy() throws IOException, GeneralSecurityException {
+        backup("v1");
+    }
+
+    void backup(String version) throws IOException, GeneralSecurityException {
         verify();
-        var backup = dir.resolve(name + ".v1.enc");
+        var backup = dir.resolve(name + "." + version + ".enc");
         if (Files.notExists(backup, NOFOLLOW_LINKS)) {
             Files.createFile(backup, permissions(false));
             check(backup, false);

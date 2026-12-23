@@ -150,6 +150,163 @@ example names below describe that isolated installation.
    suspend access or permanently revoke a particular personal key.
    Verify the denied operation and an unaffected member separately.
 
+## Qualified channels
+
+For a new deployment choose a single global API Provider per execution
+instance. Give direct OpenCode Go and Magpie-mediated OpenCode Go separate
+definitions. For a Host-local gateway use `addressMode: host` with the
+same authentication and exact mapping on each participating Host. Review
+whether the gateway can route outside that source. If it can, register the
+gateway itself. Discovery cannot verify an upstream account or its billing.
+Manual Messages configuration follows the same rules.
+
+Enable the following in the Runtime overlay. Keep the existing model
+catalog and configured private storage paths when upgrading.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        require-qualified-channels: true
+        definitions:
+          enabled: true
+          directory: /var/lib/xa-llm/definitions
+        consumption:
+          enabled: false
+          directory: /var/lib/xa-llm/consumption
+```
+
+Add the required single-valued Worker dimension `apiProvider` backed by
+`llm.qualifiedApiProvider` on the existing model TARGET Pool, as in
+[personal consumption](#personal-consumption). Retain all other dimensions
+and the Task's existing refill settings. Validate this composition before
+admitting traffic. Missing dependencies or a wrong dimension prevent
+startup. Unavailable protected state prevents qualified delivery. A worker
+may still appear in a sample while prior inventory expires.
+
+| Strict switch | Personal consumption | Admission |
+| --- | --- | --- |
+| Off (default) | Off | Existing model-only path, including legacy Basic and inline supply |
+| Off | On | Existing personal channel and approval contract |
+| On | Off | Platform credentials and model selection over qualified supply |
+| On | On | Personal scope and the group's unique global channel for this maker, on qualified supply |
+
+Approval storage shares the consumption directory and its lock. Enabling
+only qualification leaves personal token authentication, group editing and
+maker locking off. The independent manager group does not need a channel.
+
+### Cut over a Host
+
+1. Inventory all file and managed Hosts. Review service, models, destination,
+   usage conditions, authentication and identity conflicts per instance.
+   Back up the Runtime overlay, ingress configuration, private directories
+   with matching keys, original Host files and credential references together.
+   Keep the original binaries. Retain the Runtime scope and registrations.
+2. On the resource machine, run the distribution helper from a protected
+   directory. The first command reads the file without writing a candidate.
+
+   ```sh
+   python chat_reference.py migrate-provider-bindings --config worker.json --inspect
+   python chat_reference.py migrate-provider-bindings --config worker.json \
+     --bindings reviewed.json --output worker.candidate.json
+   java -jar llm-worker.jar --config worker.candidate.json --check --channel-review
+   ```
+
+   A one-instance `reviewed.json` example follows. The keys of `providers`
+   are **instance IDs**. Include every instance and every existing channel.
+   For shared channels repeat the same complete mapping. Keep this file
+   local because it includes the exact destination.
+
+   ```json
+   {
+     "hostKey": "lab-a",
+     "providerAccessKeyFile": "runtime.key",
+     "enableManagement": true,
+     "providers": {
+       "p1": {
+         "apiProvider": "coding",
+         "definitionId": "magpie-opencode-go",
+         "definitionRevision": 1,
+         "addressMode": "host",
+         "endpoint": "https://gateway.example.com/v1/messages",
+         "authentication": "bearer",
+         "modelMapping": {"glm-5.3": "opencode/glm-5.3"}
+       }
+     }
+   }
+   ```
+
+   Omit `enableManagement` to keep existing management settings. Set it
+   to true only to opt into management on an unmanaged file. Supply the
+   Provider credential separately. The converter does not open secrets.
+   It preserves instance subsets, existing key references and client
+   coordinates, stops on inline secrets or ambiguous changes and writes
+   exclusively to a new sibling. For an inline target choose an unused
+   local name and its original identity mapping. File targets retain the
+   HTTPS or exact loopback Messages restrictions. A fixed reference
+   omits `addressMode` in the generated file. Use the Java check as the
+   authoritative validation. A normal `--supply-summary` cannot approve
+   access. For built-in managed resources use the administrator operations
+   to link an exact unassociated target while stopped or replace an instance.
+   Never edit the encrypted document.
+3. Close public inference, drain, stop all affected Hosts, switch the
+   ingress and Runtime from Basic to [Provider access](#remote-instance-management)
+   and enable strict qualification. Start with the application closed to users.
+   Strict mode upgrades managed snapshots to v3 and consumption v2 to v3
+   on open. It keeps prior ciphertext as a local recovery aid. Existing
+   groups, memberships, personal key hashes and login accounts survive.
+   The [v1 retirement contract](#retiring-legacy-personal-access) still
+   applies. Withdraw and review old approvals with no fingerprint.
+4. With platform administrator, chat Project, `chat.use` and `runtime.view`
+   access, open remote approvals under API channels. Import only the JSON
+   produced by `--channel-review`. Check the authenticated Provider account,
+   Host ID, local channel, global ID, adopted revision, auth method, mode,
+   mapping and fingerprint against the supplier's reviewed target. Only
+   the selected channel is submitted. Each new coordinate requires approval.
+   The versioned SHA-256 fingerprint binds the ASCII URI digest and sorted
+   full mapping. It excludes instance, key, credential path, capacity and
+   model subset. Treat the digest as sensitive metadata. Trust still rests
+   on the authenticated supplier. It cannot attest firmware or gateway routing.
+5. Install the approved candidate on its original machine and reconnect.
+   Only fresh complete properties acquire a grant. Re-approving an identical
+   tuple cannot revive its old grant. The Server checks the current route,
+   approvals and active account before handing off private input. Already
+   dispatched calls can finish. Inspect actual Worker IDs and recheck Hourly
+   authorization since Provider registration may assign new IDs. Check
+   both success and refusal at the destination before reopening traffic.
+6. On any mismatch keep traffic closed, stop candidate Hosts and Runtime,
+   restore the matched binaries, ingress, Runtime settings, original Host
+   files and pre-change private directories including their keys. Verify
+   the original identities and a controlled request before reopening.
+   Do not delete historical Worker records or clear scheduling storage.
+
+### Maintain qualified instances
+
+Use the channel editor to append a new model. Existing mapping entries
+are read-only. A changed target, authentication or outlet requires a new
+channel. Keep an older local reference while all its entries still match.
+Create a second local reference at the new revision and add a stopped
+account under it. Review a new remote reference separately. No new
+approval is needed for a second account on an already approved reference.
+
+Only capacity can be edited. Stop and drain a busy instance. The remote
+Manager always requires a stopped instance for `RESIZE`. Upgrade older
+Hosts before using this command. After a lost receipt re-read the Host
+revision and last operation. Keep key rotation and quota configuration
+separate. Rotate a key only for the same subscription and destination.
+Reconfirm any affected Magpie protection. For a different subscription,
+model subset or usage type, create a replacement with fresh credentials.
+Avoid overlapping activation when sharing an external limit.
+
+To permanently retire a managed built-in account, disable it and wait
+until intake, outstanding sends and verification have finished. Enter its
+exact ID. The protected document drops the instance, current credential
+and quota binding, frees configured capacity and reserves that ID. Retired
+IDs count toward the 16 MiB document limit. Local and offline backups
+can still contain earlier secrets. Revoke supplier keys separately. For
+remote resources the supplier retires the local instance on its own machine.
+
 ## Personal consumption
 
 Default deployments use platform login for Messages. To cut a single
@@ -321,8 +478,8 @@ Keep this path disjoint from the managed Host directory. Follow the same
 `definitions.key`, `definitions.enc` and `definitions.lock`. The encryption
 context is independent of any Host. Back up the matching files while stopped.
 If verification fails, restore this directory separately. Do not delete it
-to force initialization. Editing and new references stop. Existing installed
-Host configurations keep working. Catalog display uses the last trusted
+to force initialization. Editing and new references stop. Existing installations retain their configuration. Qualified delivery stops
+while the definition snapshot is unavailable. Catalog display uses the last trusted
 in-memory definition or the startup declaration when none was loaded.
 
 Sign in through the protected HTTPS workspace as a platform administrator
@@ -352,6 +509,10 @@ with chat Project access, `chat.use` and `runtime.view`.
    and unauthenticated instances must first be split by the owner.
 
 ### Adopting new mappings
+
+The replacement procedure below applies to compatibility deployments only.
+In [qualified mode](#qualified-channels), append new pairs, adopt under a
+fresh local ID and add an instance. Existing mappings stay fixed.
 
 Saving a global mapping leaves all installed copies intact. Inspect the
 current and target versions under **内置供给 → 渠道详情**. Disable every instance
@@ -839,7 +1000,7 @@ normal resolution. Do not publish internal names to external resolvers.
 
 ### Change or stop an instance
 
-Change a key, the selected models, usage type or budget in one save when
+In compatibility mode, change a key, selected models, usage type or budget when
 idle. A busy conflict keeps service running. To stop explicitly, disable
 the instance, refresh until draining finishes and then edit. A running
 stream retains its old configuration through terminal delivery. A late
@@ -1233,6 +1394,11 @@ Session headers are optional for ordinary Messages calls in either deployment.
 Pin Runtime and Host versions independently and verify the actual combination.
 
 ## Remote instance management
+
+In [qualified mode](#qualified-channels) stop and drain before sending
+`RESIZE` with only `maxParallel` plus the usual operation and target
+coordinates. Both a strict Runtime and a strict Host reject the old
+`CONFIGURE` operation. It remains available on compatibility deployments.
 
 This opt-in path needs a matching Runtime, Worker SDK and standalone JAR.
 Keep the original software, group settings and a private backup of each

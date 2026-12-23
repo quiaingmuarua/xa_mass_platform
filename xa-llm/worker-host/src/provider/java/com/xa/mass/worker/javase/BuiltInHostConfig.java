@@ -15,7 +15,8 @@ record BuiltInHostConfig(SupplySummary supply, Map<String, ProviderConfig> provi
         try {
             Path file = Path.of(text(path)).toAbsolutePath().normalize();
             var config = object(Files.readString(file));
-            fields(config, "hostKey", "apiProviders", "providers");
+            fields(config, "hostKey", "apiProviders", "providers", "requireQualifiedChannels");
+            if (config.containsKey("requireQualifiedChannels") && !(config.get("requireQualifiedChannels") instanceof Boolean)) throw invalid("requireQualifiedChannels");
             String host = text(config.get("hostKey"));
             if (host.length() > 128 || host.contains("/")) throw invalid("hostKey");
             if (!(config.get("providers") instanceof Map<?, ?> declarations) || declarations.isEmpty())
@@ -29,6 +30,8 @@ record BuiltInHostConfig(SupplySummary supply, Map<String, ProviderConfig> provi
                 if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("providers");
                 fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication", "quota");
                 var provider = ProviderConfig.read(file, host, id, p, channels, total);
+                if (Boolean.TRUE.equals(config.get("requireQualifiedChannels")) && provider.upstream().channel.review == null)
+                    throw invalid("unbound channel");
                 total += provider.count();
                 providers.put(id, provider);
                 instances.put(id, provider.upstream().declaration(provider.count()));

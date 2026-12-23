@@ -37,10 +37,10 @@ public class ChatConfiguration {
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
                     Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
-                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled) {
+                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled, boolean requireQualifiedChannels) {
         Settings {
-            if (consumption != null && consumption.enabled()) {
-                if (definitions == null || !definitions.enabled() || consumption.directory() == null
+            if (requireQualifiedChannels || consumption != null && consumption.enabled()) {
+                if (definitions == null || !definitions.enabled() || consumption == null || consumption.directory() == null
                         || !Path.of(consumption.directory()).isAbsolute())
                     throw new IllegalArgumentException("Consumption requires definitions and an absolute private directory");
                 var path = Path.of(consumption.directory()).normalize();
@@ -71,15 +71,23 @@ public class ChatConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.definitions", name = "enabled", havingValue = "true")
     SupplyDefinitions definitions(Settings settings, ChatResources resources) {
-        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()));
+        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()), settings.requireQualifiedChannels());
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.consumption", name = "enabled", havingValue = "true")
+    com.xa.mass.server.api.AccessKeyFilter.ApplicationKey llmPersonalKeys(Consumption access) {
+        return access.applicationKey();
+    }
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression(
+            "${xa.mass.scenarios.llm.consumption.enabled:false} or ${xa.mass.scenarios.llm.require-qualified-channels:false}")
     Consumption consumption(Settings settings, SupplyDefinitions definitions, ChatResources resources,
                             ObjectProvider<UserDirectory> users) {
         return new Consumption(Path.of(settings.consumption().directory()), definitions, resources, users::getObject,
-                settings.consumption().retireLegacyAccess());
+                settings.consumption().retireLegacyAccess(), settings.consumption().enabled(),
+                settings.requireQualifiedChannels());
     }
 
     record ManagedSupply(boolean enabled, String hostKey, String directory,

@@ -108,7 +108,7 @@ const officialTargets = {
   "https://api.deepseek.com/anthropic/v1/messages": "deepseek",
   "https://opencode.ai/inference/go/anthropic/v1/messages": "opencode-go"
 } as const;
-function initial(fleet = false, prepared = true, official = false) {
+function initial(fleet = false, prepared = true, official = false, strict = false) {
   const a = "deepseek-flash",
     b = "deepseek-pro",
     c = "qwen3-1.7b",
@@ -284,7 +284,11 @@ function initial(fleet = false, prepared = true, official = false) {
       modelMapping: { ...route.mapping },
       definitionRevision: 1
     };
-    if (route.id === "direct" || route.id === "aggregator") {
+    if (
+      route.id === "direct" ||
+      route.id === "aggregator" ||
+      (strict && route.host === local)
+    ) {
       route.definitionId = route.id;
       route.definitionRevision = 1;
     }
@@ -332,7 +336,7 @@ function initial(fleet = false, prepared = true, official = false) {
     )!;
     changed.checkedCount = 1;
   }
-  return { models, channels, instances, defaultModel: a, directory };
+  return { models, channels, instances, defaultModel: a, directory, strict };
 }
 export type Declarations = ReturnType<typeof initial>;
 export function workerId(p: Instance, ordinal: number) {
@@ -393,9 +397,13 @@ function binding(data: Declarations, model: string, index = 0, required?: string
       (p.cooldownUntil ?? 0) <= Date.now() &&
       (p.quota?.automatic ?? 0) < p.count &&
       p.models.includes(model) &&
-      (!required ||
+      ((!required && !data.strict) ||
         data.channels.some(
-          (c) => c.host === p.host && c.id === p.channel && c.definitionId === required
+          (c) =>
+            c.host === p.host &&
+            c.id === p.channel &&
+            !!c.definitionId &&
+            (!required || c.definitionId === required)
         ))
   );
   const p = matches[index % matches.length];
@@ -406,6 +414,12 @@ function binding(data: Declarations, model: string, index = 0, required?: string
     workerId: workerId(p, 1 + (p.quota?.automatic ?? 0)),
     provider: p.host + "/" + p.id,
     apiProvider: p.channel || undefined,
+    ...(data.strict && channel?.definitionId
+      ? {
+          actualApiProvider: channel.definitionId,
+          appliedDefinitionRevision: channel.definitionRevision
+        }
+      : {}),
     usageType:
       p.usage === "subscription" ||
       p.usage === "pay-as-you-go" ||
@@ -453,11 +467,12 @@ function discoverMagpie(origin: string) {
     }))
   };
 }
-export function createDemo({ prepared = true, official = false } = {}) {
-  const data = shallowRef(initial(false, prepared, official));
+export function createDemo({ prepared = true, official = false, strict = false } = {}) {
+  const data = shallowRef(initial(false, prepared, official, strict));
   const chat = createChatMock();
   let version = 0;
   const busy = new Set<string>();
+  const retired = new Set<string>();
   let sequence = 6000;
   let epoch = 0;
   const records = shallowRef<Call[]>(history(data.value));
@@ -465,11 +480,12 @@ export function createDemo({ prepared = true, official = false } = {}) {
     epoch++;
     version++;
     busy.clear();
+    retired.clear();
     personal.clear();
     groups.reset();
     resetGuide();
     approvals = [];
-    const state = initial(empty === "fleet", prepared, official);
+    const state = initial(empty === "fleet", prepared, official, strict);
     if (empty === true) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
@@ -579,6 +595,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
         if (!personalMode || manager)
           return {
             ...catalogOf(state, manager),
+            requireQualifiedChannels: strict,
             consumptionEnabled: personalMode || undefined
           };
         const allowed = new Set(
@@ -590,6 +607,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
         );
         return {
           ...visible,
+          requireQualifiedChannels: strict,
           consumptionEnabled: true,
           defaultModel: allowed.has(state.defaultModel)
             ? state.defaultModel
@@ -803,6 +821,8 @@ export function createDemo({ prepared = true, official = false } = {}) {
     return {
       hostKey: local,
       available: true,
+      requireQualifiedChannels: strict,
+      retiredIds: [...retired],
       upstreamAccess: "private-http",
       officialEnabled: true,
       quotaPresets: officialTargets,
@@ -849,6 +869,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
       };
     }
     if (action === "channel") {
+      if (strict) throw new SupplyFailure("channel_unqualified");
       if (Object.hasOwn(current.apiProviders, id)) throw new SupplyFailure("duplicate");
       data.value = {
         ...state,
@@ -865,6 +886,23 @@ export function createDemo({ prepared = true, official = false } = {}) {
       };
     } else {
       const old = state.instances.find((p) => p.host === local && p.id === id);
+      if (action === "retire") {
+        if (!old?.disabled || old.draining || busy.has(id) || body.confirmation !== id)
+          throw new SupplyFailure("busy");
+        retired.add(id);
+        data.value = { ...state, instances: state.instances.filter((x) => x !== old) };
+        version++;
+        return managed();
+      }
+      if (retired.has(id)) throw new SupplyFailure("retired");
+      if (
+        strict &&
+        action === "create" &&
+        !current.apiProviders[String(body.apiProvider)]?.definitionId
+      )
+        throw new SupplyFailure("channel_unqualified");
+      if (strict && old && (body.models || Object.hasOwn(body, "usageType")))
+        throw new SupplyFailure("immutable_instance");
       if (action === "create" && old) throw new SupplyFailure("duplicate");
       if (busy.has(id) && action !== "disable" && !edit.quotaOnly)
         throw new SupplyFailure("busy");
@@ -886,9 +924,9 @@ export function createDemo({ prepared = true, official = false } = {}) {
         p.disabled = action === "disable";
         p.draining = p.disabled && busy.has(id);
       } else if (!edit.quotaOnly) {
-        p.count = Number(body.maxParallel);
-        p.models = body.models as string[];
-        p.usage = String(body.usageType ?? "");
+        if (body.maxParallel) p.count = Number(body.maxParallel);
+        if (body.models) p.models = body.models as string[];
+        if (Object.hasOwn(body, "usageType")) p.usage = String(body.usageType ?? "");
         if (body.demoCredential) p.credential = String(body.demoCredential);
       }
       data.value = {
@@ -912,6 +950,14 @@ export function createDemo({ prepared = true, official = false } = {}) {
     if (revision !== d.revision) throw new SupplyFailure("revision_conflict");
     if (kind === "apiProviders") {
       const was = d.apiProviders[id];
+      if (
+        strict &&
+        was &&
+        Object.entries(was.modelMapping).some(
+          ([m, u]) => (values.modelMapping as Definition["modelMapping"])[m] !== u
+        )
+      )
+        throw new SupplyFailure("append_only");
       values.definitionRevision = was
         ? was.definitionRevision +
           Number(
@@ -965,6 +1011,7 @@ export function createDemo({ prepared = true, official = false } = {}) {
     const state = data.value,
       def = state.directory.apiProviders[definitionId];
     const prior = state.channels.find((c) => c.id === id && c.host === host);
+    if (strict && prior?.definitionId) throw new SupplyFailure("append_only");
     if (
       prior?.definitionId &&
       (prior.definitionId !== definitionId ||

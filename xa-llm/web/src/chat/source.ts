@@ -7,6 +7,7 @@ export interface Message {
 }
 export interface ChatCatalog {
   consumptionEnabled?: boolean;
+  requireQualifiedChannels?: boolean;
   canCreateMembers?: boolean;
   memberModels?: string[];
   memberCodingOnlyModels?: string[];
@@ -166,6 +167,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       const {
         enabled,
         consumptionEnabled,
+        requireQualifiedChannels,
         models,
         playgroundModels,
         defaultModel,
@@ -226,6 +228,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       )
         throw new Error("模型目录无效");
       return {
+        ...(requireQualifiedChannels === true
+          ? { requireQualifiedChannels: true }
+          : {}),
         ...(consumptionEnabled === true ? { consumptionEnabled: true } : {}),
         models,
         playgroundModels,

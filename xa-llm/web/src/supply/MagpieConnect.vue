@@ -607,6 +607,20 @@ async function save() {
         >
           <header>
             <h3>{{ titleOf(entry.choice.provider) }}</h3>
+            <label
+              v-if="
+                view.requireQualifiedChannels &&
+                (entry.choices.length || entry.choice.definition)
+              "
+              >确认 Magpie 来源渠道
+              <select v-model="entry.choice.definition" @change="changed()">
+                <option disabled :value="undefined">选择已核对的中转渠道</option>
+                <option value=":new">另建独立的 Magpie 渠道</option>
+                <option v-for="id in entry.choices" :key="id" :value="id">
+                  {{ directory.apiProviders[id].displayName }} · {{ id }}
+                </option>
+              </select></label
+            >
             <small>{{
               entry.existing
                 ? "已有账号 · 跳过"

@@ -7,6 +7,7 @@ const props = defineProps<{
   catalog?: string[];
   definitions?: boolean;
   creatingChannel?: boolean;
+  fixed?: Record<string, string>;
   directory?: Directory;
   published?: ReadonlyMap<string, Model>;
   desktopNames?: Map<string, string[]>;
@@ -158,6 +159,7 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
       @input="emit('desktop', pair[0], ($event.target as HTMLInputElement).value)"
     />
     <input
+      :readonly="!!fixed && Object.hasOwn(fixed, pair[0])"
       :value="pair[0]"
       aria-label="实际模型"
       required
@@ -168,12 +170,14 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
     />
     <input
       v-model.trim="pair[1]"
+      :readonly="!!fixed && Object.hasOwn(fixed, pair[0])"
       aria-label="上游请求模型"
       :placeholder="definitions ? '渠道识别的名称' : ''"
       required
       maxlength="128"
     />
     <button
+      v-if="!fixed || !Object.hasOwn(fixed, pair[0])"
       type="button"
       class="llm-text"
       aria-label="移除映射"
@@ -208,7 +212,7 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
           : "未上架 · 可提前供给"
     }}</small>
     <button
-      v-if="catalog && pair[0]"
+      v-if="catalog && pair[0] && (!fixed || !Object.hasOwn(fixed, pair[0]))"
       type="button"
       class="llm-text"
       @click="

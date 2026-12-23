@@ -20,6 +20,9 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
     final boolean providerAffinity;
     final TaskCaller service;
     final Consumption consumption;
+    final Consumption supplyAccess;
+
+    boolean strict() { return supplyAccess != null && supplyAccess.strict(); }
     private final Map<String, ChatResources.Model> byName;
     private volatile ScheduledExecutorService maintenance;
 
@@ -30,7 +33,8 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
 
     ChatChannel(ServiceTaskRotation.Channel tasks, ProjectDefinition definition, ChatResources resources,
                 boolean providerAffinity, Consumption consumption) {
-        this.consumption = consumption;
+        this.supplyAccess = consumption;
+        this.consumption = consumption != null && consumption.platformOnly() ? null : consumption;
         this.providerAffinity = providerAffinity;
         var index = new java.util.LinkedHashMap<String, ChatResources.Model>();
         for (var model : resources.models()) {

@@ -102,7 +102,7 @@ class StagingIngressTest(unittest.TestCase):
         for path in ("definitions/model-providers", "definitions/models", "definitions/channels",
                      "channels/reference", "channels/{id}/link", "channels/{id}/adopt"):
             self.assertIn(("POST", "/api/v1/llm/supply/" + path), ADMIN_OPERATIONS)
-        for action in ("enable", "disable", "configure", "verify"):
+        for action in ("enable", "disable", "configure", "verify", "retire"):
             self.assertIn(("POST", "/api/v1/llm/supply/instances/{id}/" + action), ADMIN_OPERATIONS)
         location = text.split("location ^~ /api/v1/llm/supply {", 1)[1].split("\n        }", 1)[0]
         for directive in ("client_max_body_size 128k", "client_body_buffer_size 128k",

@@ -78,6 +78,8 @@ export const managementSchema = z
   .strictObject({
     hostKey: z.string().min(1).max(128),
     available: z.boolean(),
+    requireQualifiedChannels: z.boolean().optional(),
+    retiredIds: z.array(id).optional(),
     upstreamAccess: z.enum(["public-only", "private", "private-http"]).optional(),
     officialEnabled: z.boolean().optional(),
     quotaPresets: z
@@ -153,6 +155,7 @@ export type Action =
   | "create"
   | "verify"
   | "enable"
+  | "retire"
   | "disable"
   | "configure";
 export type EditSupply = {
@@ -160,6 +163,7 @@ export type EditSupply = {
   id?: string;
   channel?: string;
   replace?: boolean;
+  predecessor?: string;
   quotaOnly?: boolean;
 };
 export function declared(v: Management): Declaration {
@@ -251,6 +255,11 @@ const errors: Record<string, string> = {
   install_failed: "配置已保存，执行路由安装失败。请刷新并检查实例后重试。",
   save_failed: "配置未能保存，请刷新后核对当前状态。",
   official_disabled: "部署者尚未允许官方额度查询。",
+  append_only: "已有映射不能修改或移除。变更出口时请创建独立的 API 渠道。",
+  retired: "该账号 ID 已永久退役，请换用新 ID。",
+  immutable_instance: "实例类型、渠道与模型范围已固定。请创建替代账号。",
+  channel_unqualified: "请先核对渠道定义、接入版本及审批。",
+  invalid_review: "接入核对信息与当前渠道不一致，请重新检查目标版本与映射。",
   invalid_supply: "请检查地址、凭据、模型范围和并发预算。",
   model_denied: "仅可验证已授权的普通目录模型。",
   secure_origin_required: "请通过受信门户的 HTTPS 管理入口操作。"

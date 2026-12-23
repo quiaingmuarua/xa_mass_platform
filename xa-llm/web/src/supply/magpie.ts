@@ -78,9 +78,15 @@ const providerNames = new Map(
   })
 );
 export const titleOf = (provider: string) => providerNames.get(provider) ?? provider;
-export type Selection = { provider: string; pairs: Pair[]; maxParallel: number };
+export type Selection = {
+  definition?: string;
+  provider: string;
+  pairs: Pair[];
+  maxParallel: number;
+};
 export type SupplyTarget = { tab: "instances" | "channels"; id: string };
 type Entry = {
+  choices: string[];
   definition: string;
   local: string;
   existing?: SupplyTarget;
@@ -155,7 +161,7 @@ export function review(
       ([id, c]) =>
         c.addressMode === addressMode &&
         (addressMode === "host"
-          ? definitionsAtHost.has(id)
+          ? host.requireQualifiedChannels || definitionsAtHost.has(id)
           : c.endpoint && new URL(c.endpoint).href === endpoint) &&
         Object.values(c.modelMapping).some((v) => v.startsWith(prefix))
     );
@@ -165,17 +171,32 @@ export function review(
         Object.values(c.modelMapping).every((v) => v.startsWith(prefix)) &&
         pairs.every((p) => !p.actual || c.modelMapping[p.actual] === p.upstream)
     );
-    if (related.length > 1 || (related.length && matches.length !== 1))
-      issues.add(
-        label + " · 已有渠道的映射不一致或存在多份匹配，请先在 API 渠道中核对"
-      );
-    const definition = matches[0]?.[0] ?? "";
-    const def = matches[0]?.[1];
-    const routes = Object.entries(host.apiProviders).filter(
-      ([, c]) =>
-        (definition && c.definitionId === definition) ||
-        (new URL(c.endpoint).href === endpoint &&
-          Object.values(c.modelMapping).some((v) => v.startsWith(prefix)))
+    const strict = host.requireQualifiedChannels;
+    const candidates = matches.map(([id]) => id);
+    if (
+      strict
+        ? choice.definition !== ":new" &&
+          (choice.definition
+            ? !candidates.includes(choice.definition)
+            : !!matches.length)
+        : related.length > 1 || (related.length && matches.length !== 1)
+    )
+      issues.add(label + " · 请明确选择核对过的 Magpie 渠道，或另建独立渠道");
+    const definition = strict
+      ? choice.definition && candidates.includes(choice.definition)
+        ? choice.definition
+        : ""
+      : (matches[0]?.[0] ?? "");
+    const def = matches.find(([id]) => id === definition)?.[1];
+    const routes = Object.entries(host.apiProviders).filter(([, c]) =>
+      strict
+        ? !!def &&
+          c.definitionId === definition &&
+          c.definitionRevision === def.definitionRevision &&
+          new URL(c.endpoint).href === endpoint
+        : (definition && c.definitionId === definition) ||
+          (new URL(c.endpoint).href === endpoint &&
+            Object.values(c.modelMapping).some((v) => v.startsWith(prefix)))
     );
     const local = routes[0]?.[0] ?? "";
     const route = routes[0]?.[1];
@@ -203,9 +224,7 @@ export function review(
         if (!uncovered.size) break;
       }
       if (uncovered.size)
-        issues.add(
-          label + " · 已有账号未覆盖所选型号，请在该渠道下调整模型范围或添加账号"
-        );
+        issues.add(label + " · 已有账号未覆盖所选型号，请在该渠道下添加账号");
       existing =
         accounts.length === 1
           ? { tab: "instances", id: accounts[0][0] }
@@ -216,6 +235,7 @@ export function review(
       seats += maxParallel;
     }
     entries.push({
+      choices: candidates,
       definition,
       local,
       existing,

@@ -184,6 +184,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             }}</router-link
           >
           <button
+            v-if="!local?.requireQualifiedChannels || !group.declaration.definitionId"
             class="llm-button"
             @click="$emit('reference', { host: group.host, local: group.id })"
           >
@@ -315,7 +316,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             class="llm-button"
             @click="$emit('manage', { action: 'configure', id: p.id })"
           >
-            编辑配置
+            {{ local.requireQualifiedChannels ? "调整并发" : "编辑配置" }}
           </button>
           <button
             v-if="live.state !== 'failed' && live.credentialConfigured"
@@ -323,6 +324,28 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             @click="$emit('manage', { action: 'configure', id: p.id, replace: true })"
           >
             替换 Key
+          </button>
+          <button
+            v-if="local.requireQualifiedChannels"
+            class="llm-button"
+            @click="
+              $emit('manage', {
+                action: 'create',
+                channel: live.apiProvider,
+                predecessor: p.id
+              })
+            "
+          >
+            创建替代账号
+          </button>
+          <button
+            v-if="
+              local.requireQualifiedChannels && !live.enabled && !live.activeExecutions
+            "
+            class="llm-button"
+            @click="$emit('manage', { action: 'retire', id: p.id })"
+          >
+            永久退役
           </button>
           <button
             v-if="live.enabled"

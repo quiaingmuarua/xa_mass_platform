@@ -48,6 +48,9 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
+        if (consumption != null && consumption.strict())
+            return Map.of(ChatChannel.GROUP, Set.of("chat.models", "llm.hostKey", "llm.providerId", "llm.replica",
+                    "llm.apiProvider", "llm.usageType", Consumption.PROPERTY));
         return Map.of(ChatChannel.GROUP, Set.of("chat.models", "llm.hostKey", "llm.providerId", "llm.replica",
                 "llm.apiProvider", "llm.usageType"));
     }
