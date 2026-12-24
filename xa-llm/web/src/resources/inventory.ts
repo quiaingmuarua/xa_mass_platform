@@ -36,12 +36,12 @@ export function inventory(
   sources: Declaration[] = [],
   actualModels: string[] = []
 ) {
-  const observed = providerSupply(data);
+  const byHost = new Map(sources.map((s) => [s.hostKey, s]));
+  const observed = providerSupply(data, byHost);
   const channels = new Map<string, Group>(),
     hosts = new Map<string, Group>(),
     models = new Map<string, Supply>();
   const declarations = new Map<string, Summary["providers"][string]>();
-  const byHost = new Map(sources.map((s) => [s.hostKey, s]));
   const sampleCounts = {
     hosts: new Set(observed.providers.map((p) => p.host)).size,
     instances: observed.providers.length,
@@ -176,6 +176,7 @@ export function inventory(
     channels,
     instances: observed.providers,
     unassigned: observed.unassigned,
+    ownerReviews: observed.ownerReviews,
     declarations,
     byHost,
     sampleCounts,
@@ -201,6 +202,7 @@ export function hostDeployment(inv: Inventory, key: string, managedHost?: string
 
 export function needsReview(inv: Inventory, p: ProviderView) {
   return (
+    inv.ownerReviews.has(p.key) ||
     p.conflict ||
     p.inconsistent ||
     p.routeConflict ||

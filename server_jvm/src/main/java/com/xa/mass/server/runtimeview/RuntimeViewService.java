@@ -20,6 +20,9 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectTaskQueryService;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.directory.TaskUserId;
+import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
+import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
 import com.xa.mass.workermatching.WorkerProperties;
 import com.xa.mass.workermatching.WorkerProperties.WorkerFacts;
@@ -31,7 +34,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -49,6 +57,7 @@ public final class RuntimeViewService {
     private final TaskScoreBandCore taskScores;
     private final WorkerSchedulingService workerScheduling;
     private final WorkerProperties workerProperties;
+    private final WorkerIdentityService identities;
     private Map<String, Set<String>> observableProperties = Map.of();
 
     /** Only expressly published capability fields are visible outside the platform. */
@@ -61,7 +70,8 @@ public final class RuntimeViewService {
     public RuntimeViewService(
             WorkerResourceCatalog workerCatalog, TaskResourceCatalog taskCatalog,
             TaskScoreBandCore taskScores, WorkerSchedulingService workerScheduling,
-            WorkerProperties workerProperties) {
+            WorkerProperties workerProperties, WorkerIdentityService identities) {
+        this.identities = identities;
         this.workerCatalog = workerCatalog;
         this.taskCatalog = taskCatalog;
         this.taskScores = taskScores;
@@ -125,13 +135,25 @@ public final class RuntimeViewService {
     }
 
     public WorkerPreviewResponse previewWorkers(TaskCaller caller, String workerGroupId, int sampleLimit, String requestId) {
+        caller.requirePermission("runtime.view");
         return withRuntimeView(PREVIEW_OPERATION, workerGroupId, requestId, true, () -> {
             WorkerGroupDescriptor group = workerCatalog.getWorkerGroupDescriptors(List.of(workerGroupId)).get(workerGroupId);
             if (group == null) {
                 throw new ServerException(ServerErrorCode.WORKER_GROUP_NOT_FOUND, PREVIEW_OPERATION, null, null);
             }
             Map<String, WorkerDescriptor> sampled = workerCatalog.sampleWorkerDescriptors(workerGroupId, sampleLimit);
-            List<String> sampledIds = List.copyOf(sampled.keySet());
+            boolean platform = caller.hasPermission("platform.use");
+            var sampledIds = List.copyOf(sampled.keySet());
+            var remote = new ArrayList<String>();
+            sampled.forEach((id, descriptor) -> {
+                if (descriptor == null) return;
+                if (!workerGroupId.equals(descriptor.workerGroupId()) || !id.equals(descriptor.workerId()))
+                    throw new IllegalStateException("Worker sample identity mismatch");
+                if (platform && !WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId()))
+                    remote.add(id);
+            });
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+            var batches = readOwners(workerGroupId, remote, deadline);
             Map<String, WorkerFacts> facts = new LinkedHashMap<>();
             for (int offset = 0; offset < sampledIds.size(); offset += WorkerProperties.MAX_BATCH_SIZE) {
                 facts.putAll(workerProperties.loadWorkerFacts(
@@ -139,6 +161,7 @@ public final class RuntimeViewService {
                         sampledIds.subList(offset, Math.min(offset + WorkerProperties.MAX_BATCH_SIZE, sampledIds.size()))
                 ));
             }
+            var owners = collectOwners(batches, deadline);
             var workers = new ArrayList<WorkerView>();
             int unreadableCount = 0;
             for (var entry : sampled.entrySet()) {
@@ -148,14 +171,10 @@ public final class RuntimeViewService {
                     continue;
                 }
                 WorkerFacts workerFacts = facts.get(entry.getKey());
-                if (workerFacts == null) {
-                    // Identity exists independently of an observed Properties baseline.
-                    workers.add(new WorkerView(descriptor.workerId(), descriptor.workerGroupId(),
-                            descriptor.endpointManagerId(), Map.of(), Map.of()));
-                } else {
-                    validateWorkerFacts(descriptor, workerFacts);
-                    workers.add(toView(descriptor, workerFacts, caller.hasPermission("platform.use")));
-                }
+                if (workerFacts != null) validateWorkerFacts(descriptor, workerFacts);
+                var owner = !platform ? null : WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId())
+                        ? Owner.BUILT_IN : owners.getOrDefault(descriptor.workerId(), Owner.UNKNOWN);
+                workers.add(toView(descriptor, workerFacts, platform, owner));
             }
             return new WorkerPreviewResponse(workerGroupId, sampleLimit, sampled.size(), workers.size(),
                     unreadableCount, Instant.now(), List.copyOf(workers));
@@ -238,23 +257,81 @@ public final class RuntimeViewService {
         return ProjectTaskQueryService.toView(descriptor);
     }
 
-    private WorkerView toView(WorkerDescriptor descriptor, WorkerFacts facts, boolean platform) {
-        if (!platform) {
+    private record Owner(@Nullable String userId, String status) {
+        static final Owner BUILT_IN = new Owner(null, "built-in");
+        static final Owner UNASSOCIATED = new Owner(null, "unassociated");
+        static final Owner UNKNOWN = new Owner(null, "unknown");
+
+        static Owner registered(String id) {
+            try {
+                return TaskUserId.normalize(id).equals(id) ? new Owner(id, "registered") : UNKNOWN;
+            } catch (IllegalArgumentException malformed) {
+                return UNKNOWN;
+            }
+        }
+    }
+
+    private record OwnerBatch(List<String> ids, CompletableFuture<Map<String, String>> result) {}
+
+    private List<OwnerBatch> readOwners(String group, List<String> remote, long deadline) {
+        var batches = new ArrayList<OwnerBatch>();
+        for (int i = 0; i < remote.size(); i += WorkerProperties.MAX_BATCH_SIZE) {
+            var ids = List.copyOf(remote.subList(i, Math.min(i + WorkerProperties.MAX_BATCH_SIZE, remote.size())));
+            batches.add(new OwnerBatch(ids, new CompletableFuture<>()));
+        }
+        // The registry can synchronously establish a cold connection before returning an async HMGET.
+        // Dispatch all batches from one short-lived thread, overlapping the required Facts reads.
+        if (!batches.isEmpty()) Thread.startVirtualThread(() -> {
+            for (var batch : batches) {
+                if (deadline - System.nanoTime() <= 0) break;
+                try {
+                    identities.providerOwners(group, batch.ids()).whenComplete((values, failure) ->
+                            batch.result().complete(failure == null && deadline - System.nanoTime() > 0 ? values : null));
+                } catch (RuntimeException unavailable) {
+                    batch.result().complete(null);
+                }
+            }
+        });
+        return batches;
+    }
+
+    private static Map<String, Owner> collectOwners(List<OwnerBatch> batches, long deadline) {
+        if (batches.isEmpty()) return Map.of();
+        var owners = new LinkedHashMap<String, Owner>();
+        try {
+            CompletableFuture.allOf(batches.stream().map(OwnerBatch::result).toArray(CompletableFuture[]::new))
+                    .get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (TimeoutException | ExecutionException unavailable) {
+            // Keep completed batches. A failed read cannot establish that an owner is absent.
+        }
+        for (var batch : batches) {
+            var values = batch.result().getNow(null);
+            if (values == null) continue;
+            for (var id : batch.ids()) {
+                owners.put(id, values.containsKey(id) ? Owner.registered(values.get(id)) : Owner.UNASSOCIATED);
+            }
+        }
+        return owners;
+    }
+
+    private WorkerView toView(WorkerDescriptor descriptor, @Nullable WorkerFacts facts, boolean platformAccess,
+                              @Nullable Owner owner) {
+        Map<String, Object> worker = Map.of(), platform = Map.of();
+        if (facts != null && !platformAccess) {
             Map<String, Object> safe = new LinkedHashMap<>();
             for (String key : observableProperties.getOrDefault(descriptor.workerGroupId(), Set.of())) {
                 Object value = facts.workerProperties().get(key);
                 if (value instanceof String) safe.put(key, value);
             }
-            return new WorkerView(descriptor.workerId(), descriptor.workerGroupId(), descriptor.endpointManagerId(),
-                    Map.copyOf(safe), Map.of());
+            worker = Map.copyOf(safe);
+        } else if (facts != null) {
+            worker = immutableMap(facts.workerProperties());
+            platform = immutableMap(facts.platformProperties());
         }
-        return new WorkerView(
-                descriptor.workerId(),
-                descriptor.workerGroupId(),
-                descriptor.endpointManagerId(),
-                immutableMap(facts.workerProperties()),
-                immutableMap(facts.platformProperties())
-        );
+        return new WorkerView(descriptor.workerId(), descriptor.workerGroupId(), descriptor.endpointManagerId(),
+                worker, platform, owner == null ? null : owner.userId(), owner == null ? null : owner.status());
     }
 
     private static void validateWorkerFacts(WorkerDescriptor descriptor, WorkerFacts facts) {

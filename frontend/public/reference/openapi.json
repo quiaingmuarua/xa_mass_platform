@@ -5135,6 +5135,15 @@
             "additionalProperties" : { },
             "type" : "object"
           },
+          "providerOwnerStatus" : {
+            "description" : "Registration evidence, independent of current connection and eligibility",
+            "enum" : [ "registered", "built-in", "unassociated", "unknown" ],
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "description" : "Registered supplier, only for authorized platform observations with status registered",
+            "type" : "string"
+          },
           "workerGroupId" : {
             "type" : "string"
           },

@@ -137,3 +137,20 @@ describe("Runtime View response schemas", () => {
     ).toBe(false);
   });
 });
+
+it("distinguishes hidden, unassociated and registered supply with a strict Worker view", () => {
+  const row = worker("g", "w");
+  const accepts = (fields: Record<string, unknown>) =>
+    workerPreviewResponseSchema.safeParse(preview("g", [{ ...row, ...fields }]))
+      .success;
+  expect(accepts({})).toBe(true);
+  for (const providerOwnerStatus of ["unknown", "built-in", "unassociated"]) {
+    expect(accepts({ providerOwnerStatus })).toBe(true);
+    expect(accepts({ providerOwnerStatus, providerUserId: "alice" })).toBe(false);
+  }
+  expect(accepts({ providerUserId: "alice" })).toBe(false);
+  expect(accepts({ providerOwnerStatus: "registered" })).toBe(false);
+  expect(accepts({ providerOwnerStatus: "registered", providerUserId: "alice" })).toBe(
+    true
+  );
+});

@@ -83,6 +83,8 @@ export interface WorkerView {
   workerId: string;
   workerGroupId: string;
   endpointManagerId: string;
+  providerUserId?: string;
+  providerOwnerStatus?: "registered" | "built-in" | "unassociated" | "unknown";
   workerProperties: Record<string, JsonValue>;
   platformProperties: Record<string, JsonValue>;
 }

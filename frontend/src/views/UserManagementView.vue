@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runtimeViewerStoreKey } from "@/runtime-context";
 import { consoleMockKey } from "@/console-mock";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue";
 import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
@@ -16,6 +17,13 @@ import { captureTaskCaller } from "@/console-identity";
 import { createProjectSource, type Project } from "@/task-management/projects";
 import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
 
+const workerStore = inject(runtimeViewerStoreKey, undefined);
+const canViewWorkers = computed(
+  () =>
+    can(consoleIdentity.current.value, "users.manage") &&
+    can(consoleIdentity.current.value, "runtime.view") &&
+    can(consoleIdentity.current.value, "platform.use")
+);
 const config = parseRuntimeViewerConfig(import.meta.env);
 const source = config.ok
   ? createProjectSource(
@@ -285,10 +293,26 @@ function projectLabel(projectId: string) {
             (row as ConsoleUser).hasAccessKey ? "已签发" : "未签发"
           }}</template></el-table-column
         >
-        <el-table-column label="Worker 接入" min-width="100">
-          <template #default="{ row }">{{
-            row.workerProvider ? "已授权" : "未授权"
-          }}</template>
+        <el-table-column label="Worker 接入" min-width="142">
+          <template #default="{ row }">
+            <span>{{ row.workerProvider ? "已授权" : "未授权" }}</span>
+            <router-link
+              v-if="canViewWorkers"
+              style="margin-left: 8px"
+              :aria-label="'查看 Worker ' + row.userId"
+              :to="{
+                path: '/runtime/workers',
+                query: {
+                  view: 'workers',
+                  providerUserId: row.userId,
+                  ...(workerStore?.activeWorkerGroupId
+                    ? { group: workerStore.activeWorkerGroupId }
+                    : {})
+                }
+              }"
+              >查看 Worker</router-link
+            >
+          </template>
         </el-table-column>
         <el-table-column label="操作" width="360"
           ><template #default="{ row }">
