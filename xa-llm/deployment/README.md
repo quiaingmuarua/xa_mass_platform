@@ -158,6 +158,11 @@ example names below describe that isolated installation.
    suspend access or permanently revoke a particular personal key.
    Verify the denied operation and an unaffected member separately.
 
+For online supply changes use [Pool management](../../frontend/README.md#online-refill)
+with a writable control plane. Keep the original candidate-count and logical
+channel ID stable across restarts. Verify policy adoption and actual readiness
+separately, including after a Task rotation.
+
 ## Qualified channels
 
 For a new deployment choose a single global API Provider per execution

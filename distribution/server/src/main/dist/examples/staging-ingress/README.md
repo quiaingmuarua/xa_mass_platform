@@ -23,6 +23,8 @@ a realm. Access through the optional Provider branch requires an explicit user
 grant; the Runtime separately checks the Consumer's Project and Task access.
 
 The management allowlist includes administrator Worker connection-control GET/PUT.
+The management origin permits only GET and PUT for
+/api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy.
 The exact management path `/api/v1/roles` allows GET and POST.
 Server requires user management for reads and a platform administrator for creation.
 Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.

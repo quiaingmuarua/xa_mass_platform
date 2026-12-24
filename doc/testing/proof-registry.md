@@ -447,6 +447,16 @@ managed supply. Keep independent Hosts, real Magpie and performance
 evidence separate. [Chat Provider](#chat_provider) runs the fast identity
 and verdict tests on PRs.
 
+## Managed refill
+
+Pacer tests pin declaration ownership, a rotating pair, a concurrent policy
+change and independent Task demand. Matching covers full inventories, overlap
+and expired entries. Server PoolController tests use real SQLite, HTTP
+binding, conflict and restart. The [isolated refill exercise](../../xa-llm/acceptance/README.md#managed-refill)
+checks the packaged operator workflow, two Hosts, private member requests
+and recovery. These checks do not assert a discovery deadline. The existing
+Chat Provider lane retains its independent cross-channel and receipt checks.
+
 ## chat_provider
 
 **PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)

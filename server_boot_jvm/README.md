@@ -199,12 +199,15 @@ and publishes effective permissions from the current directory.
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=5`, upgrading `v1` through `v4` in place). Users bootstrap from
+schema `user_version=6`, upgrading `v1` through `v5` in place). Users bootstrap from
 `xa.mass.users.seed` and host Projects from `xa.mass.project-assembly.projects`.
 The Project import records `cp_project_bootstrap` so deleting the last Project
 preserves an empty directory across restarts. Server replays dynamic Pool definitions
 from `cp_pools` into Matching before resolving the stored Project bindings.
 Directory reads use in-memory snapshots.
+Before scheduling starts, Server restores the [managed refill policy](../server_jvm/README.md#managed-refill)
+for the explicitly enrolled inference service. Without a database the startup
+declaration is read-only. Preserve a compatible database backup before upgrade.
 Administrators create non-exclusive control-plane Projects with `POST /api/v1/projects`,
 edit bindings with `PUT /api/v1/projects/{projectId}`, and remove unused Projects with
 `DELETE /api/v1/projects/{projectId}`. Module Beans and Projects with an exclusive input

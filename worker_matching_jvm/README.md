@@ -785,6 +785,16 @@ JSON array string in the dimension map. Treat the bucket key as opaque.
 
 ## Inventory and Refill Bounds
 
+For managed TARGET coverage, a manual read counts the complete bounded local
+Group inventory once by bucket at one observation time. The same tuple
+predicates aggregate ready, deferred and expired-pending counts outside the
+stock lock. The observation has no sample limit and consumes no candidate.
+It never calls deficit maintenance, advances pages or refreshes TTL. The
+displayed ready gap is independent of room. The supply count uses ready
+entries for cooldown pools and resident entries otherwise, so lazy expiry or
+a full budget can leave a visible gap even when supply requests zero rows.
+
+
 Current Pools retain candidates only in this process: at most 100 resident
 Group/Pool pools, 1000 entries per pool and 10000 in total. Each entry carries
 its immutable WorkerCandidate, opaque generation fence and admission time.

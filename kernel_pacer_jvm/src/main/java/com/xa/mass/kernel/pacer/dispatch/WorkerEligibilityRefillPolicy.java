@@ -58,6 +58,13 @@ final class WorkerEligibilityRefillPolicy {
         this.clock = Objects.requireNonNull(clock);
     }
 
+    // Main skips the Producer altogether when there are no NORMAL roots. Retire only observation state.
+    void observeIdle() {
+        var last = control.lastRound();
+        if (last != null && (last.active() || !last.others().isEmpty()))
+            control.observed(new RefillRound(last.revision(), clock.getAsLong(), false, List.of()));
+    }
+
     int refill(List<String> rootGroups, List<TaskDescriptor> tasks, CandidateRecycleHints hints) {
         var groups = new ArrayList<>(new LinkedHashSet<>(rootGroups));
         if (!groups.contains(lastAttemptedGroup)) lastAttemptedGroup = null;
@@ -87,8 +94,11 @@ final class WorkerEligibilityRefillPolicy {
         var targets = new LinkedHashMap<String, List<RefillTarget>>();
         collected.forEach((group, declarations) -> targets.put(group, List.copyOf(declarations)));
         var deficits = index.observeRefillDeficits(Collections.unmodifiableMap(targets));
-        if (plan != null)
-            control.observed(new RefillRound(plan.revision(), clock.getAsLong(), active, others));
+        if (plan != null) {
+            var last = control.lastRound();
+            long adopted = active ? plan.revision() : last == null ? -1 : last.revision();
+            control.observed(new RefillRound(adopted, clock.getAsLong(), active, others));
+        }
         int recycleStart = lastRecycledGroup == null ? 0 : (groups.indexOf(lastRecycledGroup) + 1) % groups.size();
         // Recycling advances HOT time and can fence out a queued disconnect from the previous run.
         // Ordinary candidateization preserves time and can continue during startup.

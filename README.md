@@ -103,6 +103,12 @@ scheduling eligibility.
 
 ## Main Paths
 
+A Task declares supply separately from Item queries. For an opted-in service
+operators can [adjust refill targets](server_jvm/README.md#managed-refill)
+without replacing the Task. Lower targets leave existing candidates to normal
+consumption and expiry. Coverage does not reserve Workers.
+
+
 The execution loop tracks Task/Item progress, retries, termination and later outcomes.
 It also tracks Worker resources, including scheduling state and accepted facts.
 Matching supplies candidates, Execution admits and delivers the work, and Convergence

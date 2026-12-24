@@ -155,8 +155,8 @@ public final class PoolRefillDirectory {
         queries.add(new EligibilityQuery(Map.of()));
         if (compatible) policy.targets().forEach(rule -> queries.add(new EligibilityQuery(rule.target())));
         return new View(service.displayName(), service.original().count(), policy, compatible, admin && store.isWritable(),
-                round == null ? null : round.revision(), round == null ? null : round.observedAtMillis(),
-                round == null ? null : round.active(), demands(others), demands(effective),
+                round == null || round.revision() < 0 ? null : round.revision(), round == null ? null : round.observedAtMillis(),
+                round != null && round.active(), demands(others), demands(effective),
                 targetPolicy().observeCoverage(group, queries), admin ? service.options().get() : null,
                 admin ? saved.modifiedBy() : null, saved.modifiedAt());
     }

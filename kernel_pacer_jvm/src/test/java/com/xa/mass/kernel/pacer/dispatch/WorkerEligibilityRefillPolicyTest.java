@@ -78,7 +78,13 @@ class WorkerEligibilityRefillPolicyTest {
         verify(index).observeRefillDeficits(Map.of("g", List.of(original, other)));
         assertEquals(8, control.lastRound().revision());
         assertEquals(List.of(original), a.refill());
+        control.publish(new KernelPacerRuntime.RefillPlan("g", keys, "user", "created", original, 9, managed));
+        refill.observeIdle();
+        assertEquals(8, control.lastRound().revision());
+        assertFalse(control.lastRound().active());
+        assertTrue(control.lastRound().others().isEmpty());
         refill.refill(List.of(), List.of(), hints);
+        assertEquals(8, control.lastRound().revision());
         assertFalse(control.lastRound().active());
         verify(index).observeRefillDeficits(Map.of());
     }

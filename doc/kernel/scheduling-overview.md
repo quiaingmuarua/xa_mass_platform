@@ -190,6 +190,10 @@ resources own bounded stock. Index resources are maintained from facts
 independently of Pool demand. See the
 [Matching resource composition](../../worker_matching_jvm/README.md#fixed-resource-composition).
 
+Only a service explicitly enrolled at assembly can use [online refill declarations](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#managed-service-refill).
+Pacer resolves that contribution before aggregating the selected NORMAL Tasks.
+No operator rule wakes an idle Task or changes the query on a submitted Item.
+
 For Pool supply, Pacer candidateizes due ordinary HOT without advancing time.
 Matching admits that generation into at most one Pool with its own local TTL;
 accepted identities leave the remaining supply batch. Stock is shared among Tasks

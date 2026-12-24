@@ -941,6 +941,14 @@ There are only three slots altogether. The shared refill target reserves
 no slots for a model or channel. A full inventory can still omit a rare
 model. The Providers page shows a separate, bounded Worker sample.
 
+With personal consumption and global definitions enabled, the inference
+service opts into [managed refill](../server_jvm/README.md#managed-refill).
+The shared candidate-count remains the original service declaration.
+Operators can adjust it and cover actual models, qualified global channels
+or combinations from the [Pool console](../frontend/README.md#online-refill).
+This leaves service rotation, Key choices and delivery checks unchanged.
+The Manager channel has no Pool declaration and stays outside this policy.
+
 Use one instance for a shared budget. When several instances draw on the
 same subscription, allocate parallelism explicitly. To change the supported
 models, create a replacement instance. Restarting an unchanged instance
