@@ -45,7 +45,12 @@ def check_tls(server, context, host):
 
 def service_state(name):
     result = execute(
-        ["systemctl", "show", name, "--property=ActiveState,MainPID,FragmentPath,NeedDaemonReload"],
+        [
+            "systemctl",
+            "show",
+            name,
+            "--property=ActiveState,MainPID,FragmentPath,NeedDaemonReload,InvocationID",
+        ],
         check=False,
         timeout=10,
     )
@@ -130,6 +135,8 @@ class Services:
             "master": "master" in cfg.credentials,
             "ca": "root-ca" in cfg.credentials,
             "config": str(cfg.runtime),
+            "initialHeap": cfg.initial_heap,
+            "maxHeap": cfg.max_heap,
         }
         self.launch = cfg.etc / "launcher.json"
         self.units[self.launch] = canonical(parameters)
@@ -141,6 +148,9 @@ After=network.target
 
 [Service]
 User={cfg.user}
+LimitNOFILE={cfg.nofile}
+{("MemoryMax="+str(cfg.memory)+"M") if cfg.memory else ""}
+SuccessExitStatus=143
 WorkingDirectory={cfg.release}
 {credential_lines}
 ExecStart=/usr/bin/python3 -IB {cfg.release}/xa-mass serve {self.launch}
@@ -167,7 +177,7 @@ WantedBy=multi-user.target
         self.port = i.get("https-port", 443)
         self.public = "https://" + c.endpoint + ("" if self.port == 443 else f":{self.port}")
         cert = absolute(i["certificate-file"])
-        key = private(absolute(i["private-key-file"]))
+        key = private(absolute(i["private-key-file"]).resolve(strict=True))
         trust = absolute(i["trust-file"]) if i.get("trust-file") else None
         need(
             not any(path.is_relative_to(tmp) for path in (cert, key) for tmp in ("/tmp", "/var/tmp")),
@@ -184,7 +194,7 @@ WantedBy=multi-user.target
             raise Problem("TLS_CHECK", "Check both DNS names, expiry, issuer and private key.") from None
         basic = i.get("basic-groups", [])
         need(
-            isinstance(basic, list) and set(basic) <= c.groups.keys(),
+            isinstance(basic, list) and not set(basic) & set(c.providers),
             "BASIC_GROUPS",
             "Check declared Worker Groups.",
         )
@@ -194,9 +204,9 @@ WantedBy=multi-user.target
         copy_password = f"/usr/bin/install -m 0400 -o www-data {password} {worker_auth}"
         self.web_config = Deployment(
             certificate=str(cert),
-            certificate_key=str(key),
+            certificate_key=str(absolute(i["private-key-file"])),
             worker_password_file=str(worker_auth),
-            acme_root=str(run),
+            acme_root=str(absolute(i.get("acme-root", str(run)))),
             state_directory=str(run),
             worker_groups=basic,
             provider_groups=c.providers,
@@ -207,7 +217,27 @@ WantedBy=multi-user.target
             https_port=self.port,
             runtime_port=c.port,
             adapter_port=c.adapter,
+            **c.limits,
         )
+        for field, capacity in (
+            ("required-worker-connections", self.web_config.worker_total_connection_limit),
+            ("required-per-credential", self.web_config.worker_connection_limit),
+        ):
+            minimum = i.get(field, 0)
+            need(
+                type(minimum) is int and 0 <= minimum <= capacity,
+                "INSUFFICIENT_INGRESS",
+                "Check " + field + " against reviewed capacity before draining.",
+                expected=minimum,
+                actual=capacity,
+            )
+        need(
+            2 * i.get("required-worker-connections", 0)
+            < self.web_config.worker_processes * self.web_config.worker_connections,
+            "INSUFFICIENT_INGRESS",
+            "Allow for both client and proxy connections.",
+        )
+
         trusted = sorted(set(i.get("trusted-sources", [])))
         need(
             not any(ipaddress.ip_address("127.0.0.2") in ipaddress.ip_network(n) for n in trusted),
@@ -233,6 +263,7 @@ After=network.target
 [Service]
 Type=simple
 RuntimeDirectory={run.name}
+LimitNOFILE={self.web_config.worker_rlimit_nofile or max(65536,self.web_config.worker_connections)}
 {("ExecStartPre="+copy_password) if basic else ""}
 ExecStartPre=/usr/sbin/nginx -t -c {self.nginx}
 ExecStart=/usr/sbin/nginx -c {self.nginx} -g 'daemon off;'
@@ -455,6 +486,8 @@ def serve(path):
         env["XA_MASS_DATABASE_ROOT_CERTIFICATE"] = str(credentials / "root-ca")
     command = [
         "/usr/bin/java",
+        *([f"-Xms{p['initialHeap']}m"] if p["initialHeap"] else []),
+        *([f"-Xmx{p['maxHeap']}m", "-XX:+ExitOnOutOfMemoryError"] if p["maxHeap"] else []),
         "-jar",
         str(Path.cwd() / p["jar"]),
         "--spring.profiles.active=consumer",

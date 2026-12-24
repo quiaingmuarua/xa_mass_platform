@@ -12,7 +12,7 @@ Use templates/deployment.yaml as the starting point. Replace all examples. Provi
 
 Start with applications.llm.enabled set to true only when deploying XA LLM. To omit the application, use just `llm: {enabled: false}` with no supply flags. Select managed supply, remote supply or both. Remote management requires remote supply. An enabled managed installation needs a configured running instance for acceptance. Prepare the independent master key once, store its backup securely, and never regenerate it on upgrade.
 
-For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
+For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer, task-rpc, task-retention, users.role-permission-grants-json, the runtime-websocket adapter report queue capacity and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
 
 Use a new empty installation root. The verified package directory must be separate, owned and writable only by trusted administrators. Reserve the selected systemd unit names and both listener ports. Retain all active releases and backups independently.
 
@@ -21,6 +21,12 @@ For a new installation create the initial administrator once. The parent directo
     ./xa-mass admin-seed --output /etc/xa-mass/bootstrap
 
 Set initialization.administrator-seed and acceptance.administrator-key-file to those files. For an existing installation use an authorized existing administrator key. Never put secret values in the YAML. The deployer passes only runtime credentials to the service.
+
+## Preserve the installation
+
+Set `ingress.limits` to the reviewed listener limits. The template shows the supported keys. Count external Workers across all Basic and Provider groups and include Manager connections. Supply both required-worker-connections and required-per-credential to catch insufficient limits before stopping services. Account for both sides of proxied connections, open files and reconnection bursts. Keep any existing ACME webroot and update the certificate renewal hook to test and reload the dedicated ingress unit. Keep non-LLM Provider group IDs under `ingress.provider-groups`. The application supplies its own chat group IDs. Preserve the existing Basic credential contracts.
+
+For a strict cutover, set `acceptance.worker-inventory-file` to a private, reviewed JSON file of all expected chat identities. The `workers` object maps the lowercase SHA-256 of each Worker ID in UTF-8 to `[host, instance, replicaString, localChannel, definition, revisionString, sortedModelIds, supplierUserId]`. Use null for a built-in supplier. The separate `recovery` array lists digests of old unassociated registrations. Freeze these inputs from the old observations reconciled with each Host inventory before changing the installation. Up to 999 registered identities can be proved with a bounded 1,000-Worker read. A full or incomplete sample cannot prove the inventory. Scheduling and network reads use batches of at most 100.
 
 ## Install or upgrade
 
@@ -41,7 +47,9 @@ Install supply through the workspace, approve the required channels, set up grou
 
     {"operationId":"...","native":"...","playground":"..."}
 
-Run the same deploy command to verify the actual receipts and PG historical Usage, then open normal traffic. Keep the evidence private. Confirm a registered supplier is visible and connected in the current preview of 100 chat Workers. When remote management is required, the tool reads a live DESCRIBE page from a registered Manager. Independently check every intended Host. Do not repeat paid requests on an uncertain response.
+Run the same deploy command to verify the actual receipts and PG historical Usage. Keep the evidence private. Confirm a registered supplier is visible and connected in the bounded deployment observation. When remote management is required, the tool reads a live DESCRIBE page from a registered Manager. Independently check every intended Host. Do not repeat paid requests on an uncertain response.
+
+For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. Revoke the temporary key, confirm the rejection, restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
 
 ## Recover
 

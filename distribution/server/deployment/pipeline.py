@@ -77,6 +77,8 @@ class Pipeline:
             listener=self.services.listener,
             files=self.services.fingerprints(),
             ports=self.services.ports(),
+            restartProof=cfg.restart_proof,
+            inventory=digest(canonical(cfg.inventory)),
         )
         self.fingerprint = digest(canonical(self.desired))
         self.schema = database.packaged_migrations(cfg.jar)
@@ -463,6 +465,21 @@ class Pipeline:
         self.step("Verify")
         evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None))
         op["acceptance"] = evidence
+        if c.restart_proof and not evidence.get("restartVerified"):
+            invocation = self.live.get("InvocationID")
+            run_id = database.sql("SELECT run_id FROM platform.deployment WHERE singleton AND ready")
+            need(invocation and run_id, "RUNNING_IDENTITY", "Check the live systemd and PostgreSQL owners.")
+            run = digest(run_id.encode())
+            first = evidence.setdefault("beforeRestart", dict(invocation=invocation, run=run))
+            self.save()
+            need(
+                first["invocation"] != invocation and first["run"] != run,
+                "RESTART_VERIFICATION_REQUIRED",
+                f"Keep traffic restricted. Revoke the temporary key, restart {svc.name}, verify the fleet, then rerun deploy.",
+                status="pending_acceptance",
+                retryable=True,
+            )
+            evidence["restartVerified"] = True
         self.save()
         return self.complete(evidence)
 

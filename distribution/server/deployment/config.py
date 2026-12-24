@@ -53,6 +53,21 @@ def combine(target, source):
             target[key] = value
 
 
+LIMITS = (
+    "worker-processes worker-connections worker-rlimit-nofile worker-connection-limit "
+    "worker-total-connection-limit worker-requests-per-second worker-request-burst "
+    "admin-requests-per-second admin-request-burst admin-keepalive-requests http2-max-concurrent-streams"
+)
+
+
+def ingress_limits(ingress):
+    values = section(ingress, "limits", LIMITS, False)
+    need(
+        all(type(v) is int and v > 0 for v in values.values()), "INGRESS_LIMITS", "Use positive integer limits."
+    )
+    return {k.replace("-", "_"): v for k, v in values.items()}
+
+
 class Config:
     def __init__(self, root, identity, path):
         self.root, self.identity = root, identity
@@ -70,7 +85,7 @@ class Config:
             raw,
             "runtime",
             "profile service user install-root configuration-root http-port adapter-port "
-            "host-config groups-file",
+            "host-config groups-file initial-heap-mib maximum-heap-mib memory-limit-mib open-files",
         )
         need(rt.get("profile", "consumer") == "consumer", "PROFILE", "Use the production consumer profile.")
         self.service = name(rt.get("service", "xa-mass"))
@@ -81,6 +96,21 @@ class Config:
         )
         self.user = name(rt.get("user", "xa-mass"))
         need(pwd.getpwnam(self.user).pw_uid > 0, "RUNTIME_USER", "Provision a non-root Runtime account.")
+        self.initial_heap = rt.get("initial-heap-mib")
+        self.max_heap = rt.get("maximum-heap-mib")
+        self.memory = rt.get("memory-limit-mib")
+        self.nofile = rt.get("open-files", 65536)
+        need(
+            all(
+                type(v) is int and v > 0
+                for v in (self.initial_heap, self.max_heap, self.memory, self.nofile)
+                if v is not None
+            )
+            and (not self.initial_heap or self.max_heap and self.initial_heap <= self.max_heap)
+            and (not self.memory or self.max_heap and self.max_heap < self.memory),
+            "RUNTIME_LIMITS",
+            "Check positive heap, memory and file limits.",
+        )
         self.home = absolute(rt.get("install-root", "/opt/xa-mass"))
         self.etc = absolute(rt.get("configuration-root", "/etc/xa-mass"))
         self.port, self.adapter = rt.get("http-port", 18182), rt.get("adapter-port", 18183)
@@ -100,7 +130,24 @@ class Config:
         self.bootstrap = section(
             raw, "initialization", "administrator-seed batch-seed import-manifest confirmation", False
         )
-        accept = section(raw, "acceptance", "administrator-key-file evidence-directory")
+        accept = section(
+            raw,
+            "acceptance",
+            "administrator-key-file evidence-directory verify-after-restart worker-inventory-file",
+        )
+        self.restart_proof = flag(accept, "verify-after-restart")
+        self.inventory = None
+        if "worker-inventory-file" in accept:
+            self.inventory = read_json(private(absolute(accept["worker-inventory-file"])))
+            need(
+                isinstance(self.inventory, dict)
+                and set(self.inventory) == {"workers", "recovery"}
+                and isinstance(self.inventory["workers"], dict)
+                and self.inventory["workers"]
+                and isinstance(self.inventory["recovery"], list),
+                "WORKER_INVENTORY",
+                "Supply reviewed Worker identities.",
+            )
         self.admin = private(absolute(accept["administrator-key-file"]))
         self.evidence = absolute(accept["evidence-directory"])
         self.db = section(raw, "database", "url runtime migrator root-certificate")
@@ -159,7 +206,7 @@ class Config:
             raw,
             "ingress",
             "enabled console-host worker-host certificate-file private-key-file "
-            "trust-file http-port https-port basic-groups basic-password-file trusted-sources",
+            "trust-file http-port https-port basic-groups basic-password-file trusted-sources limits acme-root provider-groups required-worker-connections required-per-credential",
         )
         self.tls = flag(self.ingress, "enabled", True)
         apps = section(raw, "applications", "llm messages batch-checks")
@@ -186,7 +233,21 @@ class Config:
             "LLM_REQUIREMENTS",
             "Enable HTTPS, personal consumption, Usage and the required supply modes.",
         )
-        self.providers = []
+        self.limits = ingress_limits(self.ingress)
+        self.providers = self.ingress.get("provider-groups", [])
+        need(
+            isinstance(self.providers, list)
+            and len(set(self.providers)) == len(self.providers)
+            and not set(self.providers) & {"chat-workers", "llm-host-managers"},
+            "PROVIDER_GROUPS",
+            "Declare additional Provider groups separately from XA LLM supply.",
+        )
+        need(
+            not (self.restart_proof or self.inventory) or self.apps["llm"],
+            "LLM_REQUIREMENTS",
+            "LLM acceptance requires the application.",
+        )
+
         self.groups = read_json(absolute(rt["groups-file"])) if "groups-file" in rt else {}
         need(isinstance(self.groups, dict), "GROUPS", "Provide a JSON Group registration object.")
         mass = {"scenarios": {key: {"enabled": value} for key, value in self.apps.items()}}
@@ -196,11 +257,23 @@ class Config:
             host = section(
                 section(overlay, "xa", "mass"),
                 "mass",
-                "worker-assembly worker-matching project-assembly " "kernel-pacer scenarios",
+                "worker-assembly worker-matching project-assembly kernel-pacer scenarios task-retention task-rpc users worker-delivery",
             )
             if "scenarios" in host:
                 section(host, "scenarios", "messages batch-checks llm")
             need(b"\x24{" not in canonical(host), "PLACEHOLDER", "Use literal host topology parameters.")
+            if "users" in host:
+                section(host, "users", "role-permission-grants-json")
+            if "task-retention" in host:
+                section(
+                    host,
+                    "task-retention",
+                    "enabled grace retention interval rpc-item-retention-enabled rpc-input-retention rpc-terminal-retention",
+                )
+            if "worker-delivery" in host:
+                delivery = section(host, "worker-delivery", "adapter")
+                instances = section(section(delivery, "adapter", "instances"), "instances", "runtime-websocket")
+                section(instances, "runtime-websocket", "report-queue-capacity")
             combine(mass, host)
         self.endpoint = None
         if self.tls:
@@ -244,8 +317,6 @@ class Config:
                         }
                     },
                 )
-            if self.providers:
-                mass["worker-provider"] = {"group-ids": self.providers}
             if "chat-model-target" not in mass.get("worker-assembly", {}).get("target-pools", {}).get(
                 "pools", {}
             ):
@@ -279,6 +350,8 @@ class Config:
                         }
                     },
                 )
+        if self.providers:
+            mass["worker-provider"] = {"group-ids": self.providers}
         if self.groups:
             combine(mass, {"worker-assembly": {"group-config-json": canonical(self.groups).decode()}})
         self.settings = canonical({"xa": {"mass": mass}})
@@ -298,6 +371,10 @@ class Config:
                     self.port,
                     self.adapter,
                     self.user,
+                    self.initial_heap,
+                    self.max_heap,
+                    self.memory,
+                    self.nofile,
                     digest(self.settings),
                     self.pg["runtime"],
                     {k: [str(v), checksum(v)] for k, v in self.credentials.items()},

@@ -378,6 +378,22 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         def pid(unit=name):
             return run("systemctl", "show", unit, "-p", "MainPID", "--value")
 
+        config["ingress"].update({"required-worker-connections": 1406, "required-per-credential": 1000})
+        write(conf, json.dumps(config))
+        assert cli("--dry-run", code=3)[0]["code"] == "INSUFFICIENT_INGRESS"
+        config["ingress"]["limits"] = {
+            "worker-processes": 2,
+            "worker-connections": 8192,
+            "worker-rlimit-nofile": 16384,
+            "worker-connection-limit": 1280,
+            "worker-total-connection-limit": 2048,
+            "worker-requests-per-second": 200,
+            "worker-request-burst": 640,
+            "admin-requests-per-second": 500,
+            "admin-request-burst": 1000,
+            "http2-max-concurrent-streams": 256,
+            "admin-keepalive-requests": 2000,
+        }
         write(conf, json.dumps(config))
         assert cli("--dry-run")[0]["kind"] == "install" and not (d / "etc").exists()
         args = [command, "deploy", "--config", conf, "--version", "v" + info["version"]]
@@ -510,6 +526,7 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         assert http("me", issued)["userId"] == "1321"
         print("PASS changed port, restart and preserved identity", flush=True)
         config["applications"]["llm"] = {"enabled": True, "remote-supply": True, "remote-management": True}
+        config["acceptance"]["verify-after-restart"] = True
         write(conf, json.dumps(config))
         result, _ = cli(code=2)
         assert result["status"] == "pending_acceptance"
@@ -529,9 +546,25 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
             from deployment_calls import approve_and_exercise
 
             approve_and_exercise(d, host, stack, http, admin, result["operationId"])
+            for attempt in range(2):
+                held, _ = cli(code=2)
+                assert held["code"] == "RESTART_VERIFICATION_REQUIRED" and pid() == previous
+                http("me", issued, source="127.0.0.2", expected=503)
+            run("systemctl", "restart", name)
+            assert pid() != previous
+            end = time.monotonic() + 120
+            while True:
+                try:
+                    if len(http("llm/supply/hosts")["managers"]) == 2:
+                        break
+                except (OSError, AssertionError):
+                    pass
+                assert time.monotonic() < end
+                time.sleep(1)
+            http("me", issued, source="127.0.0.2", expected=503)
             assert cli()[0]["status"] == "completed"
             http("me", issued, source="127.0.0.2")
-            assert cli()[0]["code"] == "NO_CHANGE" and pid() == previous
+            assert cli()[0]["code"] == "NO_CHANGE" and pid() != previous
             assert pg.sql("select count(*) from llm.usage_calls").strip() == str(1000002 if scale else 2)
             print("PASS Native and Playground acceptance, traffic reopened and no duplicate inference")
 

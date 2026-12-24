@@ -125,7 +125,10 @@ public final class CatalogMigration {
                 var channel = d.apiProviders().get(route.getValue().channel);
                 require(channel != null, "Missing legacy channel");
                 for (var model : route.getValue().models) {
-                    require(access.containsKey(model) && channel.modelMapping().containsKey(model)
+                    // A registered exit missing from the old static catalog was unreachable.
+                    // Only an explicitly reviewed policy may omit this dormant declaration.
+                    require((access.containsKey(model) || manifest.has("policy"))
+                            && channel.modelMapping().containsKey(model)
                             && route.getKey().equals(d.actualModels().get(model).modelProvider()),
                             "Unresolved model or exit in group " + entry.getKey());
                     combined.computeIfAbsent(route.getValue().channel,k -> new TreeSet<>()).add(model);
@@ -139,7 +142,21 @@ public final class CatalogMigration {
         }
         var policy = manifest.has("policy") ? JSON.fromJson(manifest.get("policy"),ModelGroups.class)
                 : new ModelGroups(groups,previous.members,previous.recommended);
-        policy.groups().values().forEach(g -> g.validate(d));
+        policy.groups().forEach((id, g) -> {
+            require(id.equals(g.id()), "Mismatched reviewed group identity");
+            g.validate(d);
+            if (manifest.has("policy")) {
+                for (var entry : g.channels().entrySet()) {
+                    require("selected".equals(entry.getValue().scope())
+                            && access.keySet().containsAll(entry.getValue().models()),
+                            "Reviewed grant includes an unlisted model or an open-ended channel");
+                }
+            }
+        });
+        require(policy.groups().keySet().containsAll(previous.groups.keySet())
+                && policy.members().keySet().equals(previous.members.keySet())
+                && Objects.equals(policy.recommended(),previous.recommended),
+                "Reviewed policy must preserve groups, users and recommendation");
         var differences = new TreeSet<String>();
         var people = new TreeSet<>(previous.members.keySet());
         people.addAll(policy.members().keySet());

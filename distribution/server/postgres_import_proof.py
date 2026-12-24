@@ -74,6 +74,37 @@ def prove(jar, importer):
                 raise AssertionError(action + " " + p.stderr[-210:])
             return json.loads(next(line for line in p.stdout.splitlines() if line.startswith('{"')))
 
+        legacy = d/"legacy"
+        envelope(legacy,"definitions","xa-llm:definitions:v1",dict(schemaVersion=1, revision=4,
+                 modelProviders={"lab":dict(displayName="Lab")},
+                 actualModels={m:dict(displayName=m,modelProvider="lab") for m in ("flash","pro","hidden")},
+                 apiProviders={"direct":dict(displayName="Direct",**{**channel,"modelMapping":{
+                     "flash":"v1","pro":"v2","hidden":"v3"}})}))
+        people = {"1000":"old","1001":"old"}
+        envelope(legacy,"consumption","xa-llm:consumption:v1",dict(schemaVersion=2,revision=1,
+                 policy=dict(groups={"old":dict(name="Old",description="",enabled=True,
+                 routes={"lab":dict(channel="direct",models=["flash","pro","hidden"])})},
+                 members=people,recommended="old"),keys={"example":dict(owner="1001",hash="1"*64,
+                 key=dict(keyId="example",name="Lab",revision=1,createdAt="2026-01-01T00:00:00Z"))},
+                 remote=dict(revision=0,approvals=[])))
+        old={"models":[dict(id="flash"),{"id":"pro","allowed-user-ids":["1000"]}],"default-model":"flash"}
+        sample={**source,"llm":dict(definitions=str(legacy),consumption=str(legacy),legacy=old)}
+        def review(reject):
+            manifest.write_text(json.dumps(sample))
+            return run("plan-import",reject=reject)
+        review(True)
+        def grant(group,models):
+            return dict(id=group,name=group,description="",enabled=True,revision=1,defaults={},
+                        channels={"direct":dict(scope="selected",models=models)})
+        old["policy"]=dict(recommended="old",members=people,groups={"old":grant("old",["flash","pro"])})
+        review(True)
+        old["policy"]["groups"]={"old":grant("old",["flash"]),"extra":grant("extra",["flash","pro"])}
+        old["policy"]["members"]={"1000":"extra","1001":"old"}
+        assert review(False)["inventory"]["keys"]==1
+        old["policy"]["groups"]["old"]=grant("old",["flash","hidden"])
+        review(True)
+        print("PASS reviewed dormant routes, split access and exact original key scope")
+        manifest.write_text(json.dumps(source))
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)

@@ -156,3 +156,4 @@ http {{
     proof = root / "evidence/calls.json"
     proof.write_text(json.dumps(dict(operationId=operation, native=native, playground=play)))
     proof.chmod(0o600)
+    read("/keys/" + call["consumptionKeyId"] + "/revoke", dict(revision=1), key=alice, expected=204)

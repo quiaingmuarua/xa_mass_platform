@@ -414,7 +414,7 @@ controls. Compare each intended Host's inventory and current Worker IDs with the
 [standing fleet](#hourly-staging-canary). A managed provider needs an enabled,
 installed instance with a configured credential. Remote supply needs approved
 channel evidence and a matching connected Worker. Remote management additionally
-needs a live targeted observation. Check approval and management separately.
+needs a live targeted observation for each registered Manager. Check approval and management separately.
 A Host name alone grants no authority.
 
 Use an explicitly authorized ordinary member. Issue a temporary personal key,
@@ -422,7 +422,7 @@ check its Native discovery against the group's grants, then complete one Native
 call and one streaming Playground call. Record their Message IDs in the private
 acceptance file. Run the same deployment command while both live receipts remain
 available. It reconciles delivery, reported usage and committed historical call IDs
-before opening ingress. Revoke the temporary key and verify rejection even on
+before opening ingress. Use the optional restart check from DEPLOY.md for the first PG cutover. Compare the complete reviewed inventory, including recovery identities. Revoke the temporary key and verify rejection even on
 failure. Review the remaining operator tasks in the [application guide](../../xa-llm/deployment/README.md).
 An unchanged healthy activation can subsequently reuse its verified historical
 calls. An uncertain result never authorizes another model request.
