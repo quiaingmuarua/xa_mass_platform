@@ -70,31 +70,12 @@ public class ChatConfiguration {
         }
     }
 
-    record Usage(String databasePath, @DefaultValue("Asia/Shanghai") String reportingZone) {}
+    record Usage(@DefaultValue("Asia/Shanghai") String reportingZone) {}
 
     @Bean com.xa.mass.shortsse.UsageStore llmUsageStore(Settings settings,
-            org.springframework.core.env.Environment environment) {
+            com.xa.mass.server.assembly.controlplane.RuntimeDatabase database) {
         if (!settings.usageEnabled()) return null;
-        var config = settings.usage();
-        Path defaults = settings.consumption() != null && settings.consumption().enabled()
-                ? Path.of(settings.consumption().directory()).normalize().resolveSibling("usage") : Path.of("data/xa-llm/usage");
-        var file = (config.databasePath() == null ? defaults.resolve("xa-llm-usage.sqlite")
-                : Path.of(config.databasePath())).toAbsolutePath().normalize();
-        if (file.getParent() == null || file.getParent().getParent() == null || file.toString().contains("?")
-                || !file.toString().endsWith(".sqlite"))
-            throw new IllegalArgumentException("Expected dedicated Usage SQLite location");
-        for (String reserved : new String[]{
-                settings.definitions() == null ? null : settings.definitions().directory(),
-                settings.consumption() == null ? null : settings.consumption().directory(),
-                settings.managedSupply() == null ? null : settings.managedSupply().directory(),
-                environment.getProperty("xa.mass.control-plane.database-path"),
-                environment.getProperty("xa.mass.task-retention.database-path","./data/task-history.sqlite")}) {
-            if (reserved == null || reserved.isBlank()) continue;
-            var other = Path.of(reserved).toAbsolutePath().normalize();
-            if (file.startsWith(other) || other.startsWith(file.getParent()))
-                throw new IllegalArgumentException("Usage needs a separate private directory");
-        }
-        return new com.xa.mass.shortsse.UsageStore(file,java.time.ZoneId.of(config.reportingZone()));
+        return new com.xa.mass.shortsse.UsageStore(database, java.time.ZoneId.of(settings.usage().reportingZone()));
     }
 
     record Definitions(boolean enabled, String directory) {}

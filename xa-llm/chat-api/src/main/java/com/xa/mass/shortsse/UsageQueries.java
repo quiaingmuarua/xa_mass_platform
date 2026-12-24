@@ -43,7 +43,7 @@ public final class UsageQueries {
     private static final String TOKENS = "(coalesce(input,0)+coalesce(output,0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
     private static final String HAS_TOKENS = "coalesce(input,output,cache_read,cache_write) IS NOT NULL";
     private static final String SPEED = "duration>0 AND output IS NOT NULL";
-    private static final String FIRST = "streaming=1 AND first_text IS NOT NULL";
+    private static final String FIRST = "streaming AND first_text IS NOT NULL";
     private static final String SUCCESS = "outcome='completed'";
     private static final String COLUMNS = "count(*) AS requests,count(*) FILTER(WHERE " + SUCCESS +
             ") AS completed,sum(" + TOKENS + ") FILTER(WHERE " + SUCCESS + " AND " + HAS_TOKENS +
@@ -128,13 +128,15 @@ public final class UsageQueries {
                 var col = FIELDS.get(entry.getKey());
                 if (col == null) throw invalid();
                 sql.append(" AND ").append(col).append("=?");
-                args.add(entry.getValue());
+                try {
+                    args.add(col.equals("call_id") ? java.util.UUID.fromString(entry.getValue()) : entry.getValue());
+                } catch (IllegalArgumentException malformed) { throw invalid(); }
             }
             where = sql.toString();
         }
 
         PreparedStatement query(Connection db, String columns, String suffix, Object... extra) throws SQLException {
-            var p = db.prepareStatement("SELECT " + columns + " FROM usage_calls" + where + suffix);
+            var p = db.prepareStatement("SELECT " + columns + " FROM llm.usage_calls" + where + suffix);
             bind(p,args.toArray());
             for (int i=0;i<extra.length;i++) p.setObject(1+args.size()+i,extra[i]);
             return p;
@@ -143,7 +145,7 @@ public final class UsageQueries {
 
     private Boundary range(Connection db, Map<String,String> p) throws SQLException {
         long high;
-        try (var s = db.createStatement()) { high = number(s,"SELECT coalesce(max(seq),0) FROM usage_calls"); }
+        try (var s = db.createStatement()) { high = number(s,"SELECT coalesce(max(seq),0) FROM llm.usage_calls"); }
         if ((p.containsKey("messageId") || p.containsKey("callId")) &&
                 Collections.disjoint(p.keySet(),Set.of("from","to","period")))
             return new Boundary(high,0,ALL_HISTORY_END,0,0);
@@ -210,20 +212,6 @@ public final class UsageQueries {
         return new Portion(lng(r,field),r.getLong(field+"_samples"),usd(lng(r,value)));
     }
 
-    private static Double percentile(Connection db, Filter f, boolean first, long count) throws SQLException {
-        if (count == 0) return null;
-        String expr = first ? "first_text/1e6" : "1e9*output/duration";
-        String suffix = " AND "+SUCCESS+" AND "+(first ? FIRST : SPEED)+" ORDER BY 1 "+
-                (first ? "DESC " : "")+"LIMIT ? OFFSET ?";
-        long offset = first ? count/10 : (count-1)/2;
-        try (var query = f.query(db,expr,suffix,first || count%2!=0 ? 1 : 2,offset);
-             var r = query.executeQuery()) {
-            if (!r.next()) throw new SQLException("Missing percentile sample");
-            double n = r.getDouble(1);
-            return !first && count%2==0 && r.next() ? (n+r.getDouble(1))/2 : n;
-        }
-    }
-
     private static Totals totals(Connection db, Filter f) throws SQLException {
         var sql = COLUMNS + """
                 ,count(DISTINCT user_id) FILTER(WHERE outcome='completed') AS active_users,
@@ -236,6 +224,10 @@ public final class UsageQueries {
                 count(amount) FILTER(WHERE outcome!='completed') AS failed_valued,
                 count(input+cache_read+cache_write) FILTER(WHERE outcome='completed') AS cache_samples,
                 sum(cache_read) FILTER(WHERE outcome='completed' AND input IS NOT NULL AND cache_write IS NOT NULL) AS reads,
+                percentile_disc(0.90) WITHIN GROUP (ORDER BY first_text) FILTER
+                    (WHERE outcome='completed' AND streaming AND first_text IS NOT NULL) AS p90,
+                percentile_cont(0.50) WITHIN GROUP (ORDER BY 1e9::double precision*output/duration) FILTER
+                    (WHERE outcome='completed' AND duration>0 AND output IS NOT NULL) AS p50,
                 sum(input+cache_read+cache_write) FILTER(WHERE outcome='completed') AS inputs
                 """ + ",count(*) FILTER(WHERE "+SUCCESS+" AND "+FIRST+") AS firsts"+
                 ",count(*) FILTER(WHERE "+SUCCESS+" AND "+SPEED+") AS speeds"+
@@ -244,6 +236,7 @@ public final class UsageQueries {
                 portion("input","input_value")+portion("output","output_value")+
                 portion("cache_read","read_value")+portion("cache_write","write_value");
         try (var query = f.query(db,sql,""); var r = query.executeQuery()) {
+            if (!r.next()) throw new SQLException("Missing totals");
             long firsts=r.getLong("firsts"), speeds=r.getLong("speeds"), inputs=r.getLong("inputs");
             return new Totals(r.getLong("requests"),r.getLong("completed"),r.getLong("active_users"),
                     r.getLong("priced"),r.getLong("estimated"),r.getLong("unpriced"),r.getLong("incomplete"),
@@ -251,7 +244,7 @@ public final class UsageQueries {
                     portion(r,"output","output_value"),portion(r,"cache_read","read_value"),portion(r,"cache_write","write_value"),
                     lng(r,"failed_tokens"),usd(lng(r,"failed_usd")),r.getLong("failed_samples"),r.getLong("failed_valued"),
                     inputs > 0 ? (double)r.getLong("reads")/inputs : null,r.getLong("cache_samples"),
-                    percentile(db,f,true,firsts),firsts,percentile(db,f,false,speeds),speeds);
+                    firsts==0 ? null : r.getLong("p90")/1e6,firsts,speeds==0 ? null : r.getDouble("p50"),speeds);
         }
     }
 
@@ -271,19 +264,24 @@ public final class UsageQueries {
         boolean hourly = date.toLocalDate().plusDays(1).atStartOfDay(store.zone).toInstant().toEpochMilli() == b.to;
         // Boundaries come solely from the reporting zone, including 23/25 hour days.
         var bins = new ArrayList<Bucket>();
-        // Use the bucket as the index range. Two ranges on finished let SQLite
-        // use the outer range for every bin, reading the report N times.
-        try (var q = f.query(db,COLUMNS,"")) {
+        // All boundaries are application-generated epoch milliseconds. One scan, including DST transitions.
+        var starts = new ArrayList<Long>();
         while (date.toInstant().toEpochMilli() < b.to) {
-            long start = date.toInstant().toEpochMilli();
+            starts.add(date.toInstant().toEpochMilli());
             date = hourly ? date.plusHours(1) : date.toLocalDate().plusDays(1).atStartOfDay(store.zone);
-            q.setLong(1,start);
-            q.setLong(2,Math.min(b.to,date.toInstant().toEpochMilli()));
-            try (var r=q.executeQuery()) {
-                bins.add(new Bucket(Long.toString(start),null,r.getLong(1),r.getLong(2),lng(r,"tokens"),usd(lng(r,"dollars"))));
+        }
+        var bounds = starts.stream().map(Object::toString).collect(java.util.stream.Collectors.joining(","));
+        String bucket = "width_bucket(finished,ARRAY[" + bounds + "]::bigint[])";
+        var grouped = new java.util.HashMap<Integer,Bucket>();
+        try (var q = f.query(db,bucket+" AS bin,"+COLUMNS," GROUP BY bin"); var r = q.executeQuery()) {
+            while (r.next()) {
+                int bin = r.getInt("bin") - 1;
+                grouped.put(bin,new Bucket(starts.get(bin).toString(),null,r.getLong("requests"),
+                        r.getLong("completed"),lng(r,"tokens"),usd(lng(r,"dollars"))));
             }
         }
-        }
+        for (int i=0; i<starts.size(); i++)
+            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null)));
         return bins;
     }
 
@@ -303,7 +301,7 @@ public final class UsageQueries {
             String label = by.equals("key") ? "max(key_name)" :
                     by.equals("channel") ? "max(CASE WHEN requested_channel=channel THEN channel_name END)" : "null";
             var totals = totals(db,f);
-            var rows = buckets(db,f,FIELDS.get(by),label," GROUP BY group_id ORDER BY "+sort+" DESC,group_id LIMIT 101");
+            var rows = buckets(db,f,FIELDS.get(by),label," GROUP BY group_id ORDER BY "+sort+" DESC NULLS LAST,group_id LIMIT 101");
             return new Report(f.snapshot,b.from,b.to,store.zone.getId(),store.created(),store.uncertain(b.from,b.to),
                     totals,trend(db,f),rows.subList(0,Math.min(rows.size(),100)),rows.size()>100);
         });
