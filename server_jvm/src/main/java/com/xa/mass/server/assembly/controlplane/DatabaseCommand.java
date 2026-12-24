@@ -14,10 +14,18 @@ import tools.jackson.databind.ObjectMapper;
 public final class DatabaseCommand {
     private DatabaseCommand() {}
 
-    public static void run(String[] args) throws Exception {
+    @FunctionalInterface
+    public interface Seed {
+        void apply(Connection connection) throws Exception;
+    }
+
+    public static void run(String[] args, Seed seed) throws Exception {
+        run(args,seed,System.getenv());
+    }
+
+    static void run(String[] args, Seed seed, java.util.Map<String,String> env) throws Exception {
         if (args.length < 2 || !Set.of("init", "migrate", "verify", "release").contains(args[1]))
-            throw new IllegalArgumentException("Use db init <user-seed> | migrate | verify | release <stopped-run-id>");
-        var env = System.getenv();
+            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
                 env.containsKey("XA_MASS_DATABASE_ROOT_CERTIFICATE") ? Path.of(env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE")) : null);
@@ -28,7 +36,7 @@ public final class DatabaseCommand {
             var flyway = RuntimeDatabase.migrations(pool);
             String action = args[1];
             if (action.equals("init")) {
-                if (args.length != 3) throw new IllegalArgumentException("Explicit user seed required");
+                if (args.length < 3 || args.length > 4) throw new IllegalArgumentException("Explicit user seed required");
                 try (var check = connection.createStatement();
                      var row = check.executeQuery("""
                             SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -45,6 +53,7 @@ public final class DatabaseCommand {
                     insert.executeUpdate();
                 }
                 UserDirectory.initialize(connection, new ObjectMapper(), Files.readAllBytes(Path.of(args[2])));
+                seed.apply(connection);
                 grant(connection);
                 connection.commit();
             } else {
@@ -80,7 +89,7 @@ public final class DatabaseCommand {
         }
     }
 
-    private static void grant(Connection connection) throws SQLException {
+    static void grant(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
             statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");

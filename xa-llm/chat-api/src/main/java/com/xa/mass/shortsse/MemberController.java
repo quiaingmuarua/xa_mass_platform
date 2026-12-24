@@ -34,7 +34,7 @@ public final class MemberController {
     public record NewMember(@Schema(pattern = "^[1-9a-z][0-9a-z]{3,8}$", requiredMode = Schema.RequiredMode.REQUIRED)
                             String userId, @Schema(maxLength = 80, requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
                             String groupId, String authorization) {}
-    public record CreatedMember(String userId, String displayName, String accessKey, String groupId, boolean pending) {
+    public record CreatedMember(String userId, String displayName, String accessKey, String groupId) {
         @Override public String toString() { return "CreatedMember[" + userId + "]"; }
     }
 
@@ -112,9 +112,9 @@ public final class MemberController {
         } catch (tools.jackson.core.JacksonException malformed) {
             throw invalid();
         }
-        var issued = group.isEmpty() ? new Consumption.Enrollment(directory.createMember(caller, id, name).accessKey(), "", false)
+        var issued = group.isEmpty() ? new Consumption.Enrollment(directory.createMember(caller, id, name, connection -> null, () -> {}).accessKey(), "")
                 : consumption.enroll(caller, id, name, group, version);
-        return ResponseEntity.status(201).body(new CreatedMember(id, name, issued.accessKey(), issued.groupId(), issued.pending()));
+        return ResponseEntity.status(201).body(new CreatedMember(id, name, issued.accessKey(), issued.groupId()));
     }
 
     private static ServerException invalid() {

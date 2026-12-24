@@ -184,6 +184,11 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     }
 
     void createUser(UserDirectory.User user, @Nullable String accessKeySha256) throws IOException {
+        createMember(user,accessKeySha256,connection -> null);
+    }
+
+    void createMember(UserDirectory.User user, String accessKeySha256, RuntimeDatabase.SqlTransaction<Void> membership)
+            throws IOException {
         run("create control-plane user", () -> database.inTransaction(connection -> {
             int nextOrdinal;
             try (var query = connection.createStatement();
@@ -211,7 +216,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                     insertUserProjects(insertProject, user.userId(), user.projectIds());
                 }
             }
-            return null;
+            return membership.execute(connection);
         }));
     }
 

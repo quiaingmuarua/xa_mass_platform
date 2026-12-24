@@ -164,6 +164,9 @@ public final class TaskHistoryStore {
     public Page<Row> rows(String scope, String historyId, @Nullable String cursor, int limit,
             boolean resultsOnly, long now, Consumer<Saved> authorize) throws SQLException {
         try (var connection = database.connection()) {
+            // Authorization and content must see the same published archive even across expiry.
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            connection.setReadOnly(true);
             connection.setAutoCommit(false);
             authorize.accept(get(connection, scope, historyId, now));
             long after = cursor == null ? 0 : decode(cursor, Long.class);
@@ -189,6 +192,9 @@ public final class TaskHistoryStore {
     public void forEachResult(String scope, String historyId, long now, Consumer<Saved> authorize,
             Consumer<Row> consumer) throws SQLException {
         try (var connection = database.connection()) {
+            // Authorization and content must see the same published archive even across expiry.
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            connection.setReadOnly(true);
             connection.setAutoCommit(false);
             authorize.accept(get(connection, scope, historyId, now));
             try (var query = connection.prepareStatement("SELECT message_id,item,item_state,result FROM history.task_history_rows WHERE history_id=? AND result IS NOT NULL ORDER BY message_id")) {

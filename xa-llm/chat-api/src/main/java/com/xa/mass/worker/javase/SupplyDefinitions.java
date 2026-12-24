@@ -2,11 +2,9 @@ package com.xa.mass.worker.javase;
 
 import static com.xa.mass.worker.javase.ProviderConfig.*;
 
-import com.google.gson.Gson;
 import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.util.*;
 import java.util.function.Consumer;
 import com.xa.mass.kernel.assignment.WorkerQuery;
@@ -68,36 +66,15 @@ public final class SupplyDefinitions implements AutoCloseable {
         @Override public String toString() { return "Directory[revision=" + revision + "]"; }
     }
 
-    private static final Gson JSON = new Gson();
-    private final ManagedSupplyStore store;
+    private final RuntimeDatabase database;
     private Consumer<WorkerQuery> queryValidator = ignored -> {};
     private volatile Catalog saved = Catalog.build(new Directory(3, 0, Map.of(), Map.of(), Map.of(), false, Map.of(), ""), queryValidator);
     private volatile boolean healthy;
 
-    private final boolean strict;
-
-    public SupplyDefinitions(Path directory) {
-        this(directory, false);
-    }
-
-    public SupplyDefinitions(Path directory, boolean strict) {
-        this.strict = strict;
-        ManagedSupplyStore opened = null;
-        try {
-            opened = ManagedSupplyStore.definitions(directory, encode(saved.directory()));
-            var loaded = JSON.fromJson(new String(opened.load(), StandardCharsets.UTF_8), Directory.class);
-            saved = Catalog.build(loaded, queryValidator);
-            healthy = true;
-        } catch (Exception failure) {
-            if (opened != null) opened.close();
-            opened = null;
-            unavailable();
-        }
-        store = opened;
-    }
-
-    private static byte[] encode(Directory directory) {
-        return JSON.toJson(directory).getBytes(StandardCharsets.UTF_8);
+    public SupplyDefinitions(RuntimeDatabase database) throws java.sql.SQLException {
+        this.database = database;
+        saved = Catalog.build(database.inTransaction(DefinitionRows::load), queryValidator);
+        healthy = true;
     }
 
     private static String label(Object raw) {
@@ -144,22 +121,10 @@ public final class SupplyDefinitions implements AutoCloseable {
         });
     }
 
-    private void unavailable() {
-        healthy = false;
-        System.getLogger(SupplyDefinitions.class.getName()).log(System.Logger.Level.WARNING,
-                "XA LLM definitions unavailable. Check protected storage and restore the matching files.");
-    }
-
     /** Catalog presentation only. Never consult storage on the inference path. */
     public Directory presentation() { return saved.directory(); }
 
-    public synchronized Directory read() {
-        if (healthy) try {
-            store.verify();
-            return saved.directory();
-        } catch (Exception failure) { unavailable(); }
-        throw new Failure(503, "definitions_unavailable");
-    }
+    public Directory read() { return routing(); }
 
     public Directory routing() {
         if (!healthy) throw new Failure(503, "definitions_unavailable");
@@ -250,7 +215,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                 var old = channels.get(id);
                 if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
                         || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
-                if (strict && old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
+                if (old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
                     throw new Failure(409, "append_only");
                 long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
                 channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
@@ -284,7 +249,12 @@ public final class SupplyDefinitions implements AutoCloseable {
 
     private Directory save(Directory next) {
         var catalog = Catalog.build(next, queryValidator);
-        try { store.write(encode(next)); }
+        try {
+            database.inTransaction(connection -> {
+                DefinitionRows.save(connection, saved.directory(), next);
+                return null;
+            });
+        }
         catch (Exception error) {
             read();
             throw new Failure(503, "save_failed");
@@ -295,6 +265,5 @@ public final class SupplyDefinitions implements AutoCloseable {
 
     @Override public synchronized void close() {
         healthy = false;
-        if (store != null) store.close();
     }
 }

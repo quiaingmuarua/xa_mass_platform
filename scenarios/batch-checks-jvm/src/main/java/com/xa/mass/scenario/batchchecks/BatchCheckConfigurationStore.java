@@ -10,7 +10,6 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /** Saved configuration is durable. Activation remains a separate application decision. */
 final class BatchCheckConfigurationStore {
@@ -22,25 +21,20 @@ final class BatchCheckConfigurationStore {
     private volatile Snapshot effective;
     private final BatchCheckContracts contracts;
 
-    BatchCheckConfigurationStore(RuntimeDatabase database, Supplier<String> seed, BatchCheckContracts contracts) {
+    BatchCheckConfigurationStore(RuntimeDatabase database, BatchCheckContracts contracts) throws SQLException {
         this.database = database;
         this.contracts = contracts;
-        try {
-            effective = database.inTransaction(connection -> {
-                var existing = load(connection);
-                if (existing != null) return existing;
-                if (seed == null) throw new SQLException("Initialize Batch Checks configuration before starting");
-                var initial = new Snapshot(BatchCheckSettings.parse(Jsons.parseObject(seed.get()), contracts));
-                try (var insert = connection.prepareStatement(
-                        "INSERT INTO batch_checks.configuration(document, fingerprint, revision) VALUES (?, ?, 1)")) {
-                    insert.setString(1, Jsons.toJson(initial.configuration().toMap()));
-                    insert.setString(2, initial.fingerprint());
-                    insert.executeUpdate();
-                }
-                return initial;
-            });
-        } catch (SQLException | RuntimeException failure) {
-            throw BatchCheckConfigurationException.unavailable("open", failure);
+        effective = read();
+    }
+
+    static void initialize(java.sql.Connection connection, String document, BatchCheckContracts contracts)
+            throws SQLException {
+        var initial = new Snapshot(BatchCheckSettings.parse(Jsons.parseObject(document), contracts));
+        try (var insert = connection.prepareStatement(
+                "INSERT INTO batch_checks.configuration(document, fingerprint, revision) VALUES (?, ?, 1)")) {
+            insert.setString(1, Jsons.toJson(initial.configuration().toMap()));
+            insert.setString(2, initial.fingerprint());
+            insert.executeUpdate();
         }
     }
 

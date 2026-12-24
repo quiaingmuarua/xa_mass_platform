@@ -90,6 +90,7 @@ final class UsageDatabase {
     void append(List<UsageStore.Item> batch, Long last, Long from, Long to) throws SQLException {
         try (var db = database.connection()) {
             db.setAutoCommit(false);
+            try (var timeout = db.createStatement()) { timeout.execute("SET LOCAL lock_timeout='350ms'"); }
             try (var p = db.prepareStatement("INSERT INTO llm.usage_calls VALUES(DEFAULT," + "?,".repeat(55)
                     + "?) ON CONFLICT(call_id) DO NOTHING")) {
                 for (var item : batch) {

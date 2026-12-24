@@ -30,7 +30,9 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private final AtomicBoolean discovering = new AtomicBoolean();
     private final AtomicBoolean writing = new AtomicBoolean();
     private final Set<String> verifying = ConcurrentHashMap.newKeySet();
-    private final ManagedSupplyStore store;
+    private final com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
+    private final InstanceRows store;
+    private final boolean readOnly;
     private volatile Routes routes;
     private volatile Snapshot saved;
     private volatile boolean available;
@@ -70,7 +72,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         }
     }
 
-    private record Snapshot(long revision, Map<String, ApiProviderConfig> channels,
+    record Snapshot(long revision, Map<String, ApiProviderConfig> channels,
                             Map<String, Map<String, Object>> specs, Map<String, ProviderConfig> providers, Set<String> retired,
                             String capturedAt) {
         @Override public String toString() { return "Supply[revision=" + revision + "]"; }
@@ -81,69 +83,31 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private final boolean strict;
     private final OfficialQuotas quotas;
 
-    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory) {
-        this(resources, host, directory, null, new OfficialQuotas(null));
+    public ManagedBuiltInChatHost(ChatResources resources, String host,
+            com.xa.mass.server.assembly.controlplane.RuntimeDatabase database, Path keyFile, String deployment,
+            Consumption consumption, OfficialQuotas quotas, UpstreamAccess access) throws IOException, java.sql.SQLException {
+        this(resources,host,database,keyFile,deployment,consumption,quotas,
+                new ManagedOrigin(Objects.requireNonNullElse(access,UpstreamAccess.PUBLIC_ONLY),Dns.SYSTEM));
     }
 
-    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption, OfficialQuotas quotas) {
-        this(resources, host, directory, consumption, quotas, UpstreamAccess.PUBLIC_ONLY);
-    }
-
-    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption,
-                                  OfficialQuotas quotas, UpstreamAccess access) {
-        this(resources, host, directory, consumption, quotas,
-                new ManagedOrigin(Objects.requireNonNullElse(access, UpstreamAccess.PUBLIC_ONLY), Dns.SYSTEM));
-    }
-
-    ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption,
-                           OfficialQuotas quotas, ManagedOrigin origin) {
+    ManagedBuiltInChatHost(ChatResources resources,String host,
+            com.xa.mass.server.assembly.controlplane.RuntimeDatabase database, Path keyFile, String deployment,
+            Consumption consumption, OfficialQuotas quotas, ManagedOrigin origin) throws IOException, java.sql.SQLException {
         this.origin = origin;
         this.quotas = quotas;
-        this.consumption = consumption;
-        strict = consumption != null;
+        this.consumption = Objects.requireNonNull(consumption);
+        strict = true;
         if (host == null || host.length() > 128 || host.contains("/") || host.isBlank()
-                || host.chars().anyMatch(Character::isISOControl) || directory == null || directory.isBlank())
-            throw new IllegalArgumentException("Expected managed-supply host-key and private directory");
+                || host.chars().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Expected managed-supply host-key");
         this.resources = resources;
         this.host = host;
-        ManagedSupplyStore opened = null;
-        try {
-            opened = new ManagedSupplyStore(Path.of(directory), host, encode(0, Map.of(), Map.of(), Set.of()));
-            var raw = object(new String(opened.load(), StandardCharsets.UTF_8));
-            boolean v3 = Long.valueOf(3).equals(raw.get("schemaVersion"));
-            var retired = new TreeSet<String>();
-            if (v3) {
-                fields(raw, "schemaVersion", "hostKey", "revision", "apiProviders", "providers", "retiredIds");
-                if (!strict || !(raw.get("retiredIds") instanceof List<?> ids)) throw invalid("strict document");
-                for (var item : ids)
-                    if (!ApiProviderConfig.validId(text(item)) || !retired.add(text(item))) throw invalid("retiredIds");
-            } else fields(raw, "schemaVersion", "hostKey", "revision", "apiProviders", "providers");
-            boolean scoped = Long.valueOf(2).equals(raw.get("schemaVersion"));
-            if (!host.equals(raw.get("hostKey")) || !v3 && !scoped && !Long.valueOf(1).equals(raw.get("schemaVersion"))
-                    || !(raw.get("revision") instanceof Long version) || version < 0
-                    || !(raw.get("providers") instanceof Map<?, ?> providers) || !raw.containsKey("apiProviders"))
-                throw invalid("document");
-            var specs = new LinkedHashMap<String, Map<String, Object>>();
-            providers.forEach((k, v) -> {
-                if (!(v instanceof Map<?, ?> spec)) throw invalid("provider");
-                var copy = new LinkedHashMap<String, Object>();
-                spec.forEach((name, value) -> copy.put(text(name), value));
-                specs.put(text(k), Map.copyOf(copy));
-            });
-            var channels = ApiProviderConfig.read(raw, scoped || v3);
-            if (!v3 && scoped != scoped(channels)) throw invalid("addressMode");
-            saved = snapshot(version, channels, specs, Set.copyOf(retired));
-            if (strict && !v3) {
-                opened.backup("pre-qualified");
-                opened.write(encode(version, channels, specs, Set.of()));
-            }
-            available = true;
-        } catch (Exception failure) {
-            if (opened != null) opened.close();
-            opened = null;
-            warn("open");
-        }
-        store = opened;
+        this.database = database;
+        store = new InstanceRows(host,deployment,keyFile);
+        var loaded = database.inTransaction(store::load);
+        saved = snapshot(loaded.revision(),loaded.channels(),loaded.specs(),Set.copyOf(loaded.retired()));
+        readOnly = loaded.readOnly();
+        available = true;
     }
 
     private static void warn(String operation) {
@@ -156,19 +120,6 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication,
                 c.modelMapping, c.definitionId, c.definitionRevision, c.hostAddress ? "host" : null)));
         return result;
-    }
-
-    private static boolean scoped(Map<String, ApiProviderConfig> channels) {
-        return channels.values().stream().anyMatch(c -> c.hostAddress);
-    }
-
-    private byte[] encode(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs,
-                          Set<String> retired) {
-        if (strict) return new Gson().toJson(Map.of("schemaVersion", 3, "hostKey", host, "revision", version,
-                "apiProviders", channels(channels), "providers", specs, "retiredIds", new TreeSet<>(retired)))
-                .getBytes(StandardCharsets.UTF_8);
-        return new Gson().toJson(Map.of("schemaVersion", scoped(channels) ? 2 : 1, "hostKey", host, "revision", version,
-                "apiProviders", channels(channels), "providers", specs)).getBytes(StandardCharsets.UTF_8);
     }
 
     private Snapshot snapshot(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs) {
@@ -270,24 +221,10 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     }
 
     private void checkStore() {
-        if (!available) throw new Failure(503, "storage_unavailable");
-        try { store.verify(); }
-        catch (Exception error) {
-            failClosed();
-            throw new Failure(503, "storage_unavailable");
-        }
-    }
-
-    private void inspectStore() {
-        if (available && writing.compareAndSet(false, true)) {
-            try { checkStore(); }
-            catch (Failure unavailable) { /* management views expose the disabled state */ }
-            finally { writing.set(false); }
-        }
+        if (!available || !database.admitting()) throw new Failure(503, "storage_unavailable");
     }
 
     public View view() {
-        inspectStore();
         if (!available) return new View(host, 0, false, "", Map.of(), Map.of(), false, Map.of(), List.of(), origin.access().setting(), strict, Set.of());
         var current = saved;
         var instances = new TreeMap<String, Instance>();
@@ -313,7 +250,6 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     }
 
     public Optional<SupplySummary> effective() {
-        inspectStore();
         if (!available) return Optional.empty();
         var current = saved;
         var providers = new LinkedHashMap<String, SupplySummary.SupplyInstance>();
@@ -326,7 +262,6 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     }
 
     public MagpieCatalog discoverMagpie(Map<String, Object> input) {
-        inspectStore();
         if (!available) throw new Failure(503, "storage_unavailable");
         if (!discovering.compareAndSet(false, true)) throw new Failure(409, "discovery_busy");
         try {
@@ -351,6 +286,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         ProviderConfig verifyingProvider;
         try {
             checkStore();
+            if (readOnly) throw new Failure(409,"immutable_instance");
             if (routes == null) throw new Failure(503, "host_unavailable");
             if (!(input.get("revision") instanceof Long revision)) throw invalid("revision");
             if (revision != saved.revision) throw new Failure(409, "revision_conflict");
@@ -560,8 +496,10 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private void save(Snapshot next, String restore) {
         try {
-            if (!strict && !scoped(saved.channels) && scoped(next.channels)) store.backupLegacy();
-            store.write(encode(next.revision, next.channels, next.specs, next.retired));
+            database.inTransaction(connection -> {
+                store.save(connection,saved,next);
+                return null;
+            });
             // Invalidate the old reader before publishing a changed credential or mode.
             quotas.retireChanged(host, next.providers);
             saved = next;
@@ -620,6 +558,5 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     @Override public void close() {
         available = false;
         publishQuotas();
-        if (store != null) store.close();
     }
 }

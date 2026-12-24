@@ -11,8 +11,6 @@ xa:
           - id: preview-chat
       batch-checks:
         enabled: true
-        configuration:
-          seed: ${XA_MASS_BATCH_CHECKS_SEED:classpath:batch-checks/preview-configuration.json}
       messages:
         enabled: true
         applications:

@@ -289,7 +289,8 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** A delegate can only enroll a new account with the application's fixed member grant. */
-    public synchronized IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName) {
+    public synchronized IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName,
+            RuntimeDatabase.SqlTransaction<Void> membership, Runnable publishMembership) {
         if (!canCreateMember(caller))
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
         caller.requireProject(members.project());
@@ -301,7 +302,13 @@ public final class UserDirectory implements AutoCloseable {
         String keyHash = hash(key);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(user.userId(), new Entry(user, keyHash));
-        persist("createMember", next, seed -> store.createUser(user, keyHash, seed));
+        if (!(store instanceof PostgresUserDirectoryStore accounts))
+            throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE, "userDirectory.createMember", null, null);
+        persist("createMember", next, seed -> {
+            accounts.createMember(user, keyHash, membership);
+            // A new identity cannot authenticate until both the group and the directory are published.
+            publishMembership.run();
+        });
         return new IssuedAccessKey(user.userId(), key);
     }
 
