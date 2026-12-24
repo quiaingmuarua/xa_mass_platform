@@ -50,7 +50,7 @@ class RpcTaskItemRetentionTest {
     }
     private static TaskRetentionProperties properties(boolean parent, boolean rpc) {
         return new TaskRetentionProperties(parent, Duration.ofHours(1), Duration.ofDays(7), Duration.ofDays(30),
-                Duration.ofHours(1), Path.of("build/rpc-policy-test.sqlite"), rpc, Duration.ofHours(1), Duration.ofHours(24));
+                Duration.ofHours(1), rpc, Duration.ofHours(1), Duration.ofHours(24));
     }
     private RpcTaskItemRetention policy(int rows, int tasks, Duration duration) {
         return new RpcTaskItemRetention(runtime, catalog, scores, items, new OperationGuard(), properties(true, true),
@@ -273,7 +273,7 @@ class RpcTaskItemRetentionTest {
     @Test void invalidRpcDurationsAreRejectedEvenWhenTheFeatureIsOff() {
         for (var duration : List.of(Duration.ZERO, Duration.ofNanos(1), Duration.ofHours(24)))
             assertThatThrownBy(() -> new TaskRetentionProperties(true, Duration.ofHours(1), Duration.ofDays(7), Duration.ofDays(30),
-                    Duration.ofHours(1), Path.of("build/invalid-rpc.sqlite"), false, duration, Duration.ofHours(24)))
+                    Duration.ofHours(1), false, duration, Duration.ofHours(24)))
                     .isInstanceOf(IllegalArgumentException.class);
     }
 

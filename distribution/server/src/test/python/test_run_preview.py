@@ -53,7 +53,7 @@ class PreviewLifecycleTest(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 run_preview.parse_local_arguments(arguments, preview=True)
         with tempfile.TemporaryDirectory() as directory:
-            args = ["--no-java-workers", "--server-port", "19400", "--adapter-port", "19403", "--work-dir", directory]
+            args = ["--redis-scope", "test_proof", "--no-java-workers", "--server-port", "19400", "--adapter-port", "19403", "--work-dir", directory]
             settings = run_preview.resolve(run_preview.parse_local_arguments(args, preview=True))
             self.assertEqual((19400, 19403), (settings["port"], settings["adapter_port"]))
             self.assertIsNone(settings["java_config"])
@@ -199,14 +199,12 @@ class PreviewLifecycleTest(unittest.TestCase):
                 with patch("run_preview.redis.Redis.from_url", return_value=client), \
                      patch("run_preview.socket.socket"), patch("run_preview.shutil.which", return_value="java"), \
                      patch("run_preview.subprocess.run", return_value=version), \
-                     patch.object(run, "launch") as launch, patch.object(run, "wait_for"):
+                     patch.object(run, "initialize_proof_database"), patch.object(run, "launch") as launch, patch.object(run, "wait_for"):
                     run.start()
                     self.assertEqual(["server", "host"], [item.args[0] for item in launch.call_args_list])
                     server, host = launch.call_args_list
                     self.assertIn("--spring.profiles.active=preview", server.args[1])
-                    self.assertEqual(str(run.sandbox_root.parent / "batch-checks" / "configuration.json"),
-                                     next(x.split("=", 1)[1] for x in server.args[1] if x.startswith("--xa.mass.scenarios.batch-checks.configuration.path=")))
-                    self.assertEqual(str(run.output / "task-history.sqlite"), next(x.split("=", 1)[1] for x in server.args[1] if x.startswith("--xa.mass.task-retention.database-path=")))
+                    self.assertFalse(any("database-path" in a or "configuration.path" in a for a in server.args[1]))
                     self.assertIn("--spring.config.additional-location=" + (root / ("config" if packaged else "build/preview/config") / "application-preview.yaml").as_uri(), server.args[1])
                     self.assertIn(str(run.output / "artifacts/xa-mass-server-jvm-test.jar"), server.args[1])
                     self.assertIn("--server.tomcat.accesslog.pattern=%m %U %s", server.args[1])
@@ -321,15 +319,12 @@ class PreviewLifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             run = Preview(root=root, output=root / "run")
-            run.task_history.parent.mkdir(parents=True)
-            run.task_history.write_text("fixture", encoding="utf-8")
-            Path(str(run.task_history) + "-wal").write_text("wal", encoding="utf-8")
+            run.proof_database = Mock()
             retained = root / "data" / "keep.txt"
             retained.parent.mkdir()
             retained.write_text("configuration", encoding="utf-8")
             run.close()
-            self.assertFalse(run.task_history.exists())
-            self.assertFalse(Path(str(run.task_history) + "-wal").exists())
+            run.proof_database.close.assert_called_once()
             self.assertEqual("configuration", retained.read_text(encoding="utf-8"))
 
     def test_explicit_history_path_is_retained_even_inside_temporary_run_output(self):

@@ -59,6 +59,12 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     }
 
     private final UserDirectory directory;
+    private java.util.function.BooleanSupplier admitting = () -> true;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void admission(com.xa.mass.server.assembly.controlplane.RuntimeDatabase database) {
+        admitting = database::admitting;
+    }
     private final ObjectMapper mapper;
     private final WorkerProviderAdmission providers;
     private volatile ApiErrorObserver errorObserver = ApiErrorObserver.NOOP;
@@ -115,6 +121,10 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (!admitting.getAsBoolean()) {
+            reject(request,response,ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,503);
+            return;
+        }
         final TaskCaller caller;
         try {
             String token = bearer(request);

@@ -6,9 +6,7 @@ from pathlib import Path
 import tempfile
 import json
 from decimal import Decimal
-import sqlite3
 from collections import Counter
-from contextlib import closing
 
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
@@ -31,6 +29,13 @@ def verify(args, root):
     (work / "hosts").write_text("127.0.0.1 localhost\n")
     options = Namespace(gateway_fixture=Path("distribution/server").resolve(), redis_image=None,
                         remote_management=True, managed=True, provider_affinity=True)
+    if args.import_from:
+        prior = Namespace(runtime_zip=args.import_from.resolve(),
+                          candidate=local_receipt(args.import_from,root/"previous.json"))
+        _, options.import_from, identity = verified_runtime(prior,root/"prior-runtime")
+        require(identity["serverJarSha256"] == "1254c756776ab2ca95f55db17cb90ad3875c829af2b7e22a973fc1c3e42ee06f",
+                "Expected the verified #345 merge candidate")
+        options.importer = args.importer or runtime[0] / "tools/xa-mass-import.jar"
     catalog = {"enabled": True, "candidate-count": 16, "member-creation-enabled": True}
     markers = {name: "sk-fake-" + name for name in ("pro-a", "pro-b", "max")}
     with ExitStack() as stack:
@@ -200,12 +205,9 @@ def verify(args, root):
         click(page,"应用筛选")
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()
         page.locator(".usage-detail.trace").get_by_text("首字前后耗时").wait_for()
-        db = work / "usage/xa-llm-usage.sqlite"
-        require(db.exists(), "Missing private database")
-        for f in db.parent.glob("*.sqlite*"):
-            raw = f.read_bytes()
-            for marker in (alice,bob,secret,other,"xa-usage-private-marker",*markers.values()):
-                require(marker.encode() not in raw, "Private marker in Usage")
+        raw = run.postgres.sql("COPY llm.usage_calls TO STDOUT")
+        for marker in (alice,bob,secret,other,"xa-usage-private-marker",*markers.values()):
+            require(marker not in raw, "Private marker in Usage")
         print("PASS cancellation, controlled failure, successful totals, restart, trace and privacy", flush=True)
         ids = [r["call"]["workerId"] for r in persisted if r["call"]["model"] == "reasoning"]
         run.wait_for(lambda: run.network_connected(ids), 45, "supplier reconnected")
@@ -213,8 +215,7 @@ def verify(args, root):
         run.wait_for(lambda: all(run.observe("/worker-groups/chat-workers/workers:scheduling-observe",
                    ids).get(i) == "hot-score-overdue" for i in ids), 90, "eligible reconnected supplier")
         sim.control("behavior",account="max",firstMs=20,intervalMs=10,chunks=3)
-        with closing(sqlite3.connect(db)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
+        with run.postgres.lock_usage():
             with client(run.url,other) as sdk:
                 with sdk.messages.create(model="reasoning",stream=True,max_tokens=32,
                         messages=[dict(role="user",content="xa-usage-private-marker")]) as stream:
@@ -224,14 +225,15 @@ def verify(args, root):
             run.wait_for(live,5,"live receipt")
             require(live()[0]["receiptVerified"] and live()[0]["terminalWritten"], "Missing live evidence")
             run.wait_for(lambda: http(API+"/usage/storage")["dropped"] >= 1,6,"storage failure reporting")
-            lock.rollback()
         require(totals() == expected and http(STATS,key=bob)["gap"], "Lost write not disclosed")
-        print("PASS SQLite locked, real terminal delivered and coverage gap reported",flush=True)
+        print("PASS PostgreSQL locked, real terminal delivered and coverage gap reported",flush=True)
 
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-zip", required=True, type=Path)
+    parser.add_argument("--import-from", type=Path)
+    parser.add_argument("--importer", type=Path)
     parser.add_argument("--host-jar", required=True, type=Path)
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as directory:

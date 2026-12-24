@@ -156,7 +156,7 @@ public final class TaskRetentionService implements SmartLifecycle {
         });
     }
 
-    /** Closed PARK_WHEN_IDLE Tasks undergo purge-only Redis cleanup without writing SQLite history. */
+    /** Closed PARK_WHEN_IDLE Tasks undergo purge-only Redis cleanup without writing PostgreSQL history. */
     private Result maintainClosedRpcTask(TaskDescriptor task, TaskScoreState score, long now, boolean immediate) {
         Long ended = score.terminatedAtMillis();
         if (ended == null) return new Result(ActionOutcome.unchanged(), null);

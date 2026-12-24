@@ -1,11 +1,9 @@
 """Unit tests for distribution/server/verify_upgrade.py (offline, mocked HTTP)."""
 from __future__ import annotations
 
-from contextlib import closing
 import importlib.util
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -61,18 +59,15 @@ class VerifyUpgradeTest(unittest.TestCase):
 
         return requester
 
+    @patch.object(mod.xa_mass_db,"check",lambda: {"ready":True, "running":True})
     def test_verify_upgrade_passes_when_all_contracts_hold(self):
         with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / "control-plane.sqlite"
-            with closing(sqlite3.connect(db)) as conn:
-                conn.execute("CREATE TABLE x (id INT)")
-                conn.commit()
             report = mod.verify_upgrade(
                 public_base_url="https://staging.xamass.net",
                 loopback_base_url="http://127.0.0.1:18182",
                 admin_key="admin-key",
                 operator_key="op-key",
-                sqlite_paths=[db],
+
                 expected_groups={"persistent-workers": 1000, "staging-java-workers": 200},
                 check_nginx=False,
                 requester=self._fake_requester(),
@@ -81,7 +76,7 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertEqual([], report["failures"])
             self.assertEqual(200, report["public"]["adminWorkerPoolsSummary"]["status"])
             self.assertEqual(403, report["public"]["operatorWorkerPoolsSummary"])
-            self.assertEqual("ok", report["sqlite"]["control-plane.sqlite"]["quickCheck"])
+            self.assertTrue(report["postgresql"]["running"])
 
     def test_two_sites_and_private_llm_reads(self):
         console = '<title>XA Mass · Worker Runtime</title><script src="/static/js/main-a.js"></script>'
@@ -172,11 +167,11 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertTrue(remote["reviewedSupply"])
             check(features=required)
         with patch.dict(approval, dict(review=None)):
-            for mode in ("managed-supply", "built-in-file"):
-                local = check(True, features=[mode])
-                self.assertNotIn("/llm/supply/approvals", local["reads"])
-                self.assertNotIn("/llm/supply/hosts", local["reads"])
-                self.assertEqual("/llm/supply" in local["reads"], mode == "managed-supply")
+            local = check(True, features=["managed-supply"])
+            self.assertNotIn("/llm/supply/approvals", local["reads"])
+            self.assertNotIn("/llm/supply/hosts", local["reads"])
+            self.assertIn("/llm/supply", local["reads"])
+            check(features=["built-in-file"])
         with patch.dict(config, dict(builtInSupply=None)):
             check(features=["built-in-file"])
             check(True, features=["remote-supply"])
@@ -203,13 +198,14 @@ class VerifyUpgradeTest(unittest.TestCase):
         del catalog["consumptionEnabled"]
         check()
 
+    @patch.object(mod.xa_mass_db,"check",lambda: {"ready":True, "running":True})
     def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
         report = mod.verify_upgrade(
             public_base_url="https://staging.xamass.net",
             loopback_base_url="http://127.0.0.1:18182",
             admin_key="admin-key",
             operator_key="op-key",
-            sqlite_paths=[],
+
             expected_groups={"persistent-workers": 1000},
             check_nginx=False,
             requester=self._fake_requester(pool_status=404, hot_count=950),

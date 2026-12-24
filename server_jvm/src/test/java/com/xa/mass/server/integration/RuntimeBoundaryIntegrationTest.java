@@ -317,7 +317,7 @@ class RuntimeBoundaryIntegrationTest {
             registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> group);
         }
         registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-pool-boundary");
-        registry.add("xa.mass.control-plane.database-path", () -> "./build/control-plane-fixtures/" + REDIS_TEST_SCOPE.scope() + ".sqlite");
+        registry.add("xa.test.platform-identity", () -> "./build/control-plane-fixtures/" + REDIS_TEST_SCOPE.scope() + ".sqlite");
         registry.add("xa.mass.redis.url", () -> REDIS_URL);
         for(String group:List.of("group-refill-b",SERVICEABILITY_WORKER_GROUP_ID)) {
             registry.add("xa.mass.worker-matching.groups["+group+"].pools[0]",()->"any");

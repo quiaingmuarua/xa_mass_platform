@@ -14,11 +14,10 @@ flowchart TD
     W["外部 Java / Android Worker Host"] -->|"按组认证 / WSS"| G["Worker HTTPS 入口"]
     G --> R
     R --> D["Redis：运行状态与结果"]
-    R --> H["SQLite：有限 Task 历史"]
-    R --> C["可选控制面 SQLite：用户、授权、可管理 Project"]
+    R --> H["PostgreSQL 17：平台与应用业务数据、有限 Task 历史和用量"]
 ```
 
-Server 与 Worker Host 独立运行；Redis 由环境提供，Runtime 不会启动 Worker。
+Server 与 Worker Host 独立运行。环境提供 PostgreSQL 和 Redis，独立 Worker Host 无需数据库连接。
 同一 Redis scope 只允许一个 Server 启用 Pacer。网关、Runtime 与 Host 的进程恢复各有自己的服务管理。
 
 | 形态 | 用途 | 操作前提 |
@@ -113,7 +112,7 @@ staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 
 管理员和普通用户在 Console 输入自己的访问密钥，程序调用传 `Authorization: Bearer <access key>`。
 Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM 的推理组和管理组都使用 Provider 接入。其他业务的 Basic 组保持独立。内置 `xak_dev_*` 密钥仅供本地体验。
 
-通过 Console／API 管理用户、授权与密钥。启用控制面 SQLite 时，Server 将用户目录变更写入数据库；使用可写文件目录时，由 Server 持锁更新文件。
+通过 Console／API 管理用户、授权与密钥。Server 将用户目录变更写入 PostgreSQL。旧用户目录仅作为离线迁移输入。
 首次管理员初始化、文件权限与密钥保管见[公网接入](#公网接入)和
 [用户目录 Owner](../../../server_jvm/README.md#user-directory-and-access-keys)。
 
@@ -159,7 +158,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 在单独的子进程中以 `umask 022` 运行制品升级命令，让服务账户能进入新版目录并读取已发布的 JAR。
 
 主机改动遵守既有单操作者记录：开始、结束各记一行，精确格式以 `OPERATIONS.txt` 为准。
-准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 SQLite；
+准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 PostgreSQL；
 数据库一致性及恢复条件按目标 Release。二进制回退不能恢复已经删除的数据。
 不得自动清 Redis、重放未知业务请求或维护本次范围之外的旧 scope。
 
@@ -175,7 +174,7 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 
 ### 从含 SMS Reception 的 Preview 升级
 
-从外置配置移除 `sms` Project、`sms-reception` Pool、`worker.sms.available`、相应 refill 目标、`extension.worker.sms.number.lease`、`xa.mass.sms` 缓存配置，以及网关和 Simulator 的收码入口。保留其他业务的 `demo-sim` Group 和 Worker 身份。停止旧 Runtime 后再在同一 scope 启动新版本，每个 scope 同时只运行一个 Pacer。已提交的号码请求不迁移、不重放。历史服务自有 Task 不转为 raw；升级不清理 Redis、SQLite、用户目录或 Worker 文件。已发布版本沿用各自的安装合同。
+从外置配置移除 `sms` Project、`sms-reception` Pool、`worker.sms.available`、相应 refill 目标、`extension.worker.sms.number.lease`、`xa.mass.sms` 缓存配置，以及网关和 Simulator 的收码入口。保留其他业务的 `demo-sim` Group 和 Worker 身份。停止旧 Runtime 后再在同一 scope 启动新版本，每个 scope 同时只运行一个 Pacer。已提交的号码请求不迁移、不重放。历史服务自有 Task 不转为 raw；升级不清理 Redis、PostgreSQL、用户目录或 Worker 文件。已发布版本沿用各自的安装合同。
 
 ### RPC 终态数据保留
 
@@ -185,41 +184,41 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 
 默认时间配置为终态 1h 后释放输入、24h 后清理输入／Result／Score，包含尚未消费的 Result。
 只处理有合法 raw 归属、OPEN 且观察为 parked 的 RPC Task；ACTIVE、有限 Task、服务自有 RPC 和其他 scope 不适用。
-维护受预算与空闲机会限制，不是到点立即删除，也不生成 SQLite 历史。
+维护受预算与空闲机会限制，不是到点立即删除，也不生成 PostgreSQL 历史。
 旧调用过期后不自动重放，新业务使用新 messageId；停用只停止未来删除，不能恢复数据。
 观察扫描、匹配、删除、跳过与错误，以及实际内存，不以 key 数或 RSS 必须归零判断通过。
 
 ## 从源码启动
 
-第一次本地体验见[快速启动](../quick-start.md)。默认 Preview 使用临时 scope，正常退出会删除
-该 scope 的任务、结果、积分及本次私有历史。需要跨重启保留时，从首次启动指定目录和 scope：
+第一次本地体验见[快速启动](../quick-start.md)。在[数据库初始化](../../../distribution/server/POSTGRESQL.md)时绑定 Redis scope，
+日常启动复用已配置的 PostgreSQL 和 Redis。下面的示例使用 `guide_preview`。
 
 ```powershell
 python run_local_runtime.py --profile preview --work-dir .runtime/guide-preview --redis-scope guide_preview
 ```
 
-复用目录与 scope 不等于永久保留，Task 自身到期规则仍生效。仅指定 `--work-dir` 不关闭临时 scope 清理。
+退出后数据库与 scope 保留。Task 自身的到期规则仍生效。
 Redis、端口、工具与全部参数由[源码启动 Owner](../../../distribution/server/README.md#source-launch)维护。
 
 ## 从发行包启动
 
+Runtime 和 Preview 均需 PostgreSQL 17 与 Redis。首次安装按[数据库指南](../../../distribution/server/POSTGRESQL.md#provisioning)配置部署标识、数据库角色和绑定的 scope。
+已有安装按[升级与恢复合同](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)核对版本和恢复点。
 | 交付物 | 如何使用 |
 | --- | --- |
 | Runtime ZIP | Server、Adapter 与前端；按 manifest 取得 JAR／入口，提供 Redis 与宿主配置，见 [Runtime archive](../../../distribution/server/README.md#runtime-archive) |
 | Preview ZIP | 额外包含独立 Java Host 与有限启动器；新目录安装 requirements，运行 `python run_preview.py`，不使用源码 `--build`，见 [Preview delivery](../../../distribution/server/PREVIEW.md#archive-delivery) |
 | Worker Simulator kit | 外部 Java Host 与独立有限验收命令，固定发布版本；见 [kit](../../../distribution/worker-simulator/README.md) |
 
-需要持久 Preview 时同样传固定 scope 并复用 work directory。
+本地 Preview 复用已初始化的部署和工作目录。
 真实 consumer 使用[两业务配置样例](../../../distribution/server/src/main/dist/examples/consumer-business/README.md)；
 只启用一种业务或普通平台时显式关闭不需要的 Scenario。
 
 ### 公网接入
 
 用 Runtime ZIP 的[staging ingress 示例](../../../distribution/server/src/main/dist/examples/staging-ingress/README.md)
-准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、Redis 不公开，Runtime／Adapter 继续监听本机。
-先准备证书、私有 Worker 凭据、用户文件和宿主 Group／Pool 配置，按所选 renderer 生成并校验入口配置。
-
-consumer 必须显式设置 `xa.mass.users.seed`，指向自己的可写用户文件；运行中由 Server 独占写入。
+准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、PostgreSQL 和 Redis 不对公网开放。
+先准备证书、私有 Worker 凭据和宿主 Group／Pool 配置，再按所选 renderer 生成并校验入口配置。
 全新环境的首个管理员在停止 Server 时初始化，密钥只私下交付，存储 SHA256 而不把明文写进仓库／日志。
 具体文件格式和签发流程见[用户目录](../../../server_jvm/README.md#user-directory-and-access-keys)。
 
@@ -268,6 +267,6 @@ Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己�
 本地启动器使用 Ctrl+C 并等待自有进程退出、ADB 映射恢复；不按进程名批量结束其他服务。
 异常退出依据本次运行目录中的 PID、端口与 scope 核对残留。
 
-配置、Worker inventory、Redis 运行数据和 SQLite 历史各有生命周期，见
-[数据目录](../../../distribution/server/README.md#finite-task-history)。
+保留部署身份、Redis scope、独立密钥和 Worker inventory。更换程序与恢复数据库分别核对，
+见[升级和恢复边界](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)。
 只清理明确拥有的临时 `test_*` scope；正常运维不以清空数据库或更换请求 ID 处理故障。

@@ -5,7 +5,7 @@ import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.score.TaskScoreBandCore;
 import com.xa.mass.kernel.task.TaskResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -34,12 +34,12 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Control-plane Pool Instance directory backed by {@code control-plane.sqlite}
+ * Control-plane Pool Instance directory backed by {@code PostgreSQL}
  * and served from an immutable volatile snapshot synchronized with {@link MatchingComposition}.
  *
  * <p>Supports runtime registration and deletion of pure in-memory {@code ANY}, {@code WINDOW},
  * {@code TARGET}, and {@code QUALITY} Pool Instances with atomic {@link WorkerMatchingCatalog} snapshot hot-swap
- * and zero SQLite I/O on request or scheduling hot paths.</p>
+ * and zero PostgreSQL I/O on request or scheduling hot paths.</p>
  */
 @Service
 public final class PoolInstanceDirectory {
@@ -48,7 +48,7 @@ public final class PoolInstanceDirectory {
     private static final int MAX_TASK_SCAN_PAGES = 20;
 
     private final MatchingComposition matching;
-    private final SqlitePoolDirectoryStore store;
+    private final PostgresPoolDirectoryStore store;
     private final WorkerGroupVerifier groupVerifier;
     private final DeleteGuard deleteGuard;
     private volatile Snapshot snapshot;
@@ -66,7 +66,7 @@ public final class PoolInstanceDirectory {
     @Autowired
     public PoolInstanceDirectory(
             MatchingComposition matching,
-            ObjectProvider<ControlPlaneDatabase> controlPlaneProvider,
+            ObjectProvider<RuntimeDatabase> controlPlaneProvider,
             ObjectProvider<ObjectMapper> mapperProvider,
             ObjectProvider<WorkerResourceCatalog> workerCatalogProvider,
             ObjectProvider<ProjectDirectory> projectDirectoryProvider,
@@ -83,7 +83,7 @@ public final class PoolInstanceDirectory {
 
     public PoolInstanceDirectory(
             MatchingComposition matching,
-            ControlPlaneDatabase controlPlane,
+            RuntimeDatabase controlPlane,
             ObjectMapper mapper,
             WorkerGroupVerifier groupVerifier,
             DeleteGuard deleteGuard
@@ -93,7 +93,7 @@ public final class PoolInstanceDirectory {
 
     PoolInstanceDirectory(
             MatchingComposition matching,
-            SqlitePoolDirectoryStore store,
+            PostgresPoolDirectoryStore store,
             WorkerGroupVerifier groupVerifier,
             DeleteGuard deleteGuard
     ) {
@@ -108,7 +108,7 @@ public final class PoolInstanceDirectory {
         return store.isWritable();
     }
 
-    /** Pure in-memory listing of startup and control-plane Pool Instances (zero SQLite/Redis I/O). */
+    /** Pure in-memory listing of startup and control-plane Pool Instances (zero PostgreSQL/Redis I/O). */
     public PoolDirectoryResponse list(TaskCaller caller) {
         Objects.requireNonNull(caller, "caller").requirePermission("runtime.view");
         Snapshot current = snapshot;
@@ -150,14 +150,14 @@ public final class PoolInstanceDirectory {
         );
     }
 
-    /** Registers a new declarative Pool Instance in control-plane SQLite and hot-swaps Matching snapshot. */
+    /** Registers a new declarative Pool Instance in control-plane PostgreSQL and hot-swaps Matching snapshot. */
     public synchronized PoolInstanceView create(TaskCaller caller, @Nullable CreatePoolRequest request) {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,
                     "pool.create",
-                    "Pool directory is read-only; enable control-plane.sqlite to manage Pools",
+                    "Pool directory is read-only",
                     null
             );
         }
@@ -218,7 +218,7 @@ public final class PoolInstanceDirectory {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_UNAVAILABLE,
                     "pool.create",
-                    "Failed to persist Pool in control-plane SQLite",
+                    "Failed to persist Pool in control-plane PostgreSQL",
                     failure
             );
         }
@@ -252,7 +252,7 @@ public final class PoolInstanceDirectory {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,
                     "pool.delete",
-                    "Pool directory is read-only; enable control-plane.sqlite to manage Pools",
+                    "Pool directory is read-only",
                     null
             );
         }
@@ -281,7 +281,7 @@ public final class PoolInstanceDirectory {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_UNAVAILABLE,
                     "pool.delete",
-                    "Failed to delete Pool from control-plane SQLite",
+                    "Failed to delete Pool from control-plane PostgreSQL",
                     failure
             );
         }
@@ -318,7 +318,7 @@ public final class PoolInstanceDirectory {
         try {
             loaded = store.loadAll();
         } catch (IOException failure) {
-            throw new UncheckedIOException("Failed to load control-plane pools from SQLite", failure);
+            throw new UncheckedIOException("Failed to load control-plane pools from PostgreSQL", failure);
         }
         var defs = new LinkedHashMap<String, PoolInstanceDefinition>();
         for (PoolInstanceDefinition def : loaded) {
@@ -394,14 +394,14 @@ public final class PoolInstanceDirectory {
         );
     }
 
-    private static SqlitePoolDirectoryStore selectStore(
-            @Nullable ControlPlaneDatabase database,
+    private static PostgresPoolDirectoryStore selectStore(
+            @Nullable RuntimeDatabase database,
             @Nullable ObjectMapper mapper
     ) {
-        if (database == null || !database.isEnabled()) {
-            return SqlitePoolDirectoryStore.readOnly();
+        if (database == null) {
+            return PostgresPoolDirectoryStore.readOnly();
         }
-        return SqlitePoolDirectoryStore.backedBy(database, mapper != null ? mapper : new ObjectMapper());
+        return PostgresPoolDirectoryStore.backedBy(database, mapper != null ? mapper : new ObjectMapper());
     }
 
     private static WorkerGroupVerifier defaultGroupVerifier(ObjectProvider<WorkerResourceCatalog> provider) {

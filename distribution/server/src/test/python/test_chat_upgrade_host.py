@@ -37,13 +37,13 @@ class ChatUpgradeTest(unittest.TestCase):
             groups[0]: {"eventCodes": ["extension.worker.chat.turn"]},
             groups[1]: {"eventCodes": ["extension.worker.llm.host.manage"]},
         })
-        llm = {k: dict(enabled=True, directory=str(self.root / k))
-               for k in ("consumption", "definitions", "managed-supply")}
-        for name in ("consumption", "definitions"):
-            directory = self.root / name
-            directory.mkdir()
-            for suffix in (".key", ".enc", ".lock"):
-                (directory / (name + suffix)).write_bytes(b"fixture")
+        self.enterContext(patch.object(mod.xa_mass_db, "check", return_value={"running": True, "ready": True}))
+        self.backup = self.enterContext(patch.object(mod.xa_mass_db, "backup", return_value={"running": False}))
+        master = self.root / "llm-master.key"
+        master.write_bytes(os.urandom(32))
+        master.chmod(0o600)
+        llm = {k: dict(enabled=True) for k in ("consumption", "definitions", "managed-supply")}
+        llm["encryption"] = {"key-file": str(master)}
         llm.update({"enabled": True, "remote-management-enabled": True,
                     "channel-id": "project-rpc-llm-personal", "candidate-count": 512})
         pool = {"dimensions": [
@@ -164,11 +164,15 @@ class ChatUpgradeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "supply"):
             preview()
         llm["built-in-host-file"] = str(self.root / "builtin.json")
-        self.assertEqual(preview(), ["built-in-file"])
-        llm["managed-supply"] = dict(enabled=True, directory=str(self.root / "managed"))
+        with self.assertRaisesRegex(ValueError, "supply"):
+            preview()
+        llm["managed-supply"] = dict(enabled=True)
         with self.assertRaisesRegex(ValueError, "supply"):
             preview()
         del llm["built-in-host-file"]
+        with patch.dict(llm["encryption"], {"key-file": str(self.root / "absent")}):
+            with self.assertRaisesRegex(ValueError, "master key"):
+                preview()
         self.assertEqual(preview(), ["managed-supply"])
         self.assertFalse(paths.backup_parent.exists())
 

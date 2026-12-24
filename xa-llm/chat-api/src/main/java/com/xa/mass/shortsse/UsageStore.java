@@ -2,9 +2,7 @@ package com.xa.mass.shortsse;
 
 import static com.xa.mass.shortsse.UsagePricing.*;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.ZoneId;
@@ -19,7 +17,6 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
-import org.sqlite.ProgressHandler;
 
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
@@ -29,7 +26,6 @@ public final class UsageStore implements AutoCloseable {
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone) {}
     private record Gap(Long from, Long to) {}
 
-    private final Path path;
     final ZoneId zone;
     private final UsageDatabase db;
     private final ArrayBlockingQueue<Object> queue;
@@ -42,18 +38,16 @@ public final class UsageStore implements AutoCloseable {
     private volatile int writing;
     private final Thread writer;
 
-    public UsageStore(Path file, ZoneId zone) {
-        this(file, zone, 8192);
+    public UsageStore(RuntimeDatabase database, ZoneId zone) {
+        this(database, zone, 8192);
     }
 
-    UsageStore(Path file, ZoneId zone, int capacity) {
+    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity) {
         this.zone = zone;
-        path = file.toAbsolutePath().normalize();
         queue = new ArrayBlockingQueue<>(capacity);
-        db = new UsageDatabase(path);
+        db = new UsageDatabase(database);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {
-            db.open();
             prices = db.prices();
             var state = db.start(System.currentTimeMillis());
             created = state.created();
@@ -61,9 +55,8 @@ public final class UsageStore implements AutoCloseable {
             gap = new Gap(state.from(),state.to());
             ready = true;
             writer.start();
-        } catch (SQLException | RuntimeException | IOException unavailable) {
-            db.close();
-            warn("Storage unavailable, check private path, ownership and schema");
+        } catch (SQLException | RuntimeException unavailable) {
+            warn("Storage unavailable, check database connectivity and schema");
         }
     }
 
@@ -112,16 +105,17 @@ public final class UsageStore implements AutoCloseable {
         if (ready) {
             try {
                 oldest = read(c -> {
-                    try (var s = c.createStatement(); var r = s.executeQuery("SELECT min(finished) AS oldest FROM usage_calls")) {
+                    try (var s = c.createStatement(); var r = s.executeQuery("SELECT min(finished) AS oldest FROM llm.usage_calls")) {
+                        if (!r.next()) throw new SQLException("Missing Usage observation");
                         return UsageDatabase.lng(r,"oldest");
                     }
                 });
-                bytes = Files.size(path);
-                for (String suffix : List.of("-wal","-shm")) {
-                    var file = Path.of(path + suffix);
-                    if (Files.exists(file)) bytes += Files.size(file);
-                }
-            } catch (IOException | Failure failure) { error = true; }
+                bytes = read(c -> {
+                    try (var s = c.createStatement()) {
+                        return UsageDatabase.number(s, "SELECT pg_total_relation_size('llm.usage_calls')");
+                    }
+                });
+            } catch (Failure failure) { error = true; }
         }
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
@@ -209,12 +203,11 @@ public final class UsageStore implements AutoCloseable {
                 if (entry == this) break;
             }
             var g = gap;
-            db.state(last,g.from,g.to,true);
+            db.finish(last,g.from,g.to);
         } catch (SQLException | RuntimeException | InterruptedException failure) {
             warn("Writer stopped without confirming a clean shutdown");
         } finally {
             ready = false;
-            db.close();
         }
     }
 
@@ -222,22 +215,16 @@ public final class UsageStore implements AutoCloseable {
 
     <T> T read(Read<T> action) {
         if (!ready || !readers.tryAcquire()) throw unavailable();
-        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         try (var connection = db.reader()) {
-            // Bound the temp pager used by ORDER BY (median/P90) but allow
-            // larger periods to spill to disk instead of unbounded heap growth.
+            connection.setReadOnly(true);
+            connection.setAutoCommit(false);
             try (var settings = connection.createStatement()) {
-                settings.execute("PRAGMA temp.cache_size=-16384");
-                settings.execute("PRAGMA cache_size=-8192");
+                settings.execute("SET LOCAL statement_timeout = '10s'");
+                settings.execute("SET LOCAL work_mem = '16MB'");
             }
-            ProgressHandler.setHandler(connection, 8192, new ProgressHandler() {
-                @Override protected int progress() {
-                    return Thread.currentThread().isInterrupted() || System.nanoTime() - until >= 0 ? 1 : 0;
-                }
-            });
             return action.run(connection);
         } catch (SQLException failure) {
-            if (failure.getMessage() != null && failure.getMessage().contains("integer overflow"))
+            if ("22003".equals(failure.getSQLState()))
                 throw new Failure(422,"usage_sum_overflow");
             throw unavailable();
         } finally {

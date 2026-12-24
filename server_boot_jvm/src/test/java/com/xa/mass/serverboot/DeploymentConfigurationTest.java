@@ -2,7 +2,6 @@ package com.xa.mass.serverboot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.xa.mass.server.assembly.controlplane.ControlPlaneProperties;
 import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
 import com.xa.mass.server.assembly.redis.XaMassRedisProperties;
 import com.xa.mass.server.assembly.runtime.ServerWorkerAssemblyProperties;
@@ -32,7 +31,7 @@ class DeploymentConfigurationTest {
     @TempDir Path temporary;
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties({ControlPlaneProperties.class, KernelPacerProperties.class, XaMassRedisProperties.class,
+    @EnableConfigurationProperties({KernelPacerProperties.class, XaMassRedisProperties.class,
             ServerWorkerAssemblyProperties.class, ServerWorkerDeliveryAdapterProperties.class,
             WorkerEndpointDirectory.class, TaskRpcProperties.class, DirectCallProperties.class,
             TaskItemOutcomeProperties.class, TaskRetentionProperties.class, com.xa.mass.server.project.ProjectAssemblyProperties.class})
@@ -89,13 +88,11 @@ class DeploymentConfigurationTest {
         var managed = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_access"))
                 .withUserConfiguration(LlmSettings.class)
                 .withPropertyValues("xa.mass.scenarios.llm.enabled=true", prefix + "enabled=true", prefix + "host-key=local",
-                        prefix + "directory=" + temporary.resolve("managed"));
+                        "xa.mass.scenarios.llm.encryption.key-file=" + temporary.resolve("master.key"));
         managed.run(ctx -> assertThat(ctx).hasFailed());
         var runner = managed.withPropertyValues(
                 "xa.mass.scenarios.llm.definitions.enabled=true",
-                "xa.mass.scenarios.llm.definitions.directory=" + temporary.resolve("definitions"),
-                "xa.mass.scenarios.llm.consumption.enabled=true",
-                "xa.mass.scenarios.llm.consumption.directory=" + temporary.resolve("personal"));
+                "xa.mass.scenarios.llm.consumption.enabled=true");
         runner.withPropertyValues("xa.mass.scenarios.llm.preview-models[0].id=demo").run(ctx -> assertThat(ctx).hasFailed());
         runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).models()).isEmpty());
         runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).managedSupply().upstreamAccess())
@@ -108,31 +105,16 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues(prefix + "upstream-access=any").run(ctx -> assertThat(ctx).hasFailed());
     }
 
-    @Test void usageStorageIsPrivateAndIndependentOfServerState() {
-        String prefix = "xa.mass.scenarios.llm.";
-        var runner = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_usage"))
+    @Test void usageRetainsZoneAndRejectsLegacyStorage() {
+        var runner = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_usage"))
                 .withUserConfiguration(LlmSettings.class);
-        var db = temporary.resolve("usage/usage.sqlite");
-        var boot = new ChatConfiguration();
-        runner.withPropertyValues(prefix+"usage.database-path="+db, prefix+"usage-enabled=false").run(ctx -> {
-            assertThat(boot.llmUsageStore(ctx.getBean(ChatConfiguration.Settings.class), ctx.getEnvironment())).isNull();
-            assertThat(db.getParent()).doesNotExist();
-        });
-        runner.withPropertyValues(prefix+"usage.database-path="+db).run(ctx -> {
+        runner.withPropertyValues("xa.mass.scenarios.llm.usage-enabled=false").run(ctx -> {
             var settings = ctx.getBean(ChatConfiguration.Settings.class);
             assertThat(settings.usage().reportingZone()).isEqualTo("Asia/Shanghai");
-            try (var usage = boot.llmUsageStore(settings, ctx.getEnvironment())) {
-                assertThat(usage).isNotNull();
-                assertThat(db).isRegularFile();
-            }
-            for (var reserved : List.of("task-retention","control-plane")) {
-                var env = new org.springframework.mock.env.MockEnvironment()
-                        .withProperty("xa.mass."+reserved+".database-path",db.toString());
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> boot.llmUsageStore(settings,env))
-                        .isInstanceOf(IllegalArgumentException.class);
-            }
+            assertThat(new ChatConfiguration().llmUsageStore(settings,null)).isNull();
         });
-        runner.withPropertyValues(prefix+"usage.extra=unexpected").run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues("xa.mass.scenarios.llm.usage.database-path=old.sqlite")
+                .run(ctx -> assertThat(ctx).hasFailed());
     }
 
     @Test void bindsIndependentLlmSessionQuota() {
@@ -150,10 +132,10 @@ class DeploymentConfigurationTest {
         runner.run(ctx -> {
             var settings = ctx.getBean(ChatConfiguration.Settings.class);
             assertThat(settings.memberCreationEnabled()).isFalse();
-            assertThat(settings.builtInHostFile()).isNull();
+            assertThat(settings.encryption()).isNull();
         });
         var privatePath = java.nio.file.Path.of("private-llm").toAbsolutePath();
-        runner.withPropertyValues(prefix + "definitions.enabled=true", prefix + "definitions.directory=" + privatePath)
+        runner.withPropertyValues(prefix + "definitions.enabled=true")
                 .run(ctx -> {
                     var settings = ctx.getBean(ChatConfiguration.Settings.class);
                     assertThat(settings.definitions().enabled()).isTrue();
@@ -167,7 +149,7 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues(prefix + "built-in-host-file=host.json",
                 prefix + "definitions.enabled=true", prefix + "definitions.directory=" + temporary.resolve("definitions"),
                 prefix + "consumption.enabled=true", prefix + "consumption.directory=" + temporary.resolve("personal")).run(ctx ->
-                assertThat(ctx.getBean(ChatConfiguration.Settings.class).builtInHostFile()).isEqualTo("host.json"));
+                assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "built-in-host-files=typo").run(ctx -> assertThat(ctx).hasFailed());
         new ApplicationContextRunner().withUserConfiguration(ChatConfiguration.class)
                 .withPropertyValues(prefix + "enabled=false", prefix + "built-in-host-file=missing.json")
@@ -272,12 +254,8 @@ class DeploymentConfigurationTest {
                         case "preview" -> "test_preview_config";
                         default -> "profile_default";
                     });
-                    // Only external consumer hosts must name a users file; local profiles keep the public dev seed.
-                    assertThat(environment.getProperty("xa.mass.users.require-configured-seed", Boolean.class, false))
-                            .isEqualTo(profile.equals("consumer"));
-                    assertThat(environment.getProperty("xa.mass.users.seed", "")).isEmpty();
-                    assertThat(context.getBean(ControlPlaneProperties.class).enabled()).isFalse();
-                    assertThat(context.getBean(ControlPlaneProperties.class).resolvedDatabasePath()).isNull();
+                    assertThat(environment.containsProperty("xa.mass.users.seed")).isFalse();
+                    assertThat(environment.containsProperty("xa.mass.users.require-configured-seed")).isFalse();
                     assertThat(environment.getProperty("spring.jackson.deserialization.fail-on-unknown-properties", Boolean.class)).isTrue();
                     assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health,prometheus");
                     assertThat(environment.getProperty("springdoc.paths-to-match")).isEqualTo("/api/v1/**");
@@ -289,7 +267,6 @@ class DeploymentConfigurationTest {
                     assertThat(retention.retention()).isEqualTo(Duration.ofDays(7));
                     assertThat(retention.historyRetention()).isEqualTo(Duration.ofDays(30));
                     assertThat(retention.interval()).isEqualTo(Duration.ofHours(1));
-                    assertThat(retention.databasePath()).isEqualTo(Path.of("./data/task-history.sqlite").toAbsolutePath().normalize());
                     assertThat(retention.rpcItemRetentionEnabled()).isFalse();
                     assertThat(retention.rpcInputRetention()).isEqualTo(Duration.ofHours(1));
                     assertThat(retention.rpcTerminalRetention()).isEqualTo(Duration.ofHours(24));
@@ -335,7 +312,6 @@ class DeploymentConfigurationTest {
             assertThat(context.getBean(KernelPacerProperties.class).enabled()).isFalse();
             var retention = context.getBean(TaskRetentionProperties.class);
             assertThat(retention.enabled()).isTrue();
-            assertThat(retention.databasePath()).isEqualTo(database.toAbsolutePath().normalize());
         });
     }
 
@@ -439,22 +415,11 @@ class DeploymentConfigurationTest {
                 });
     }
 
-    @Test void controlPlaneDatabasePathBindsFromEnvironmentAndYaml() {
-        var database = temporary.resolve("control-plane.sqlite");
-        configuration("consumer", Map.of("XA_MASS_CONTROL_PLANE_DATABASE", database.toString()))
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    var controlPlane = context.getBean(ControlPlaneProperties.class);
-                    assertThat(controlPlane.enabled()).isTrue();
-                    assertThat(controlPlane.resolvedDatabasePath()).isEqualTo(database.toAbsolutePath().normalize());
-                });
-        configuration("default", Map.of())
-                .withPropertyValues("xa.mass.control-plane.database-path=" + database)
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context.getBean(ControlPlaneProperties.class).resolvedDatabasePath())
-                            .isEqualTo(database.toAbsolutePath().normalize());
-                });
+    @Test void refusesRemoteDatabaseWithoutServerIdentityVerification() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                new com.xa.mass.server.assembly.controlplane.DatabaseProperties(
+                        "jdbc:postgresql://remote/test","app",temporary.resolve("secret"),"test",12,null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void rpcItemRetentionRequiresAnExplicitOptInAndRetainsParentEnablement() {

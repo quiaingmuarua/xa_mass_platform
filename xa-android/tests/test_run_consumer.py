@@ -195,8 +195,7 @@ class ConsumerArchiveTest(unittest.TestCase):
         state.write_text('{}')
         self.assertEqual(receipt, self.prepare())
         command = consumer.server_command(receipt, "profile_example")
-        self.assertIn("--xa.mass.task-retention.database-path=" + str(self.root / "installation/data/task-history.sqlite"),
-                      command)
+        self.assertFalse(any("database-path=" in arg for arg in command))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ package com.xa.mass.server.user;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -14,8 +14,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -33,9 +31,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -44,10 +40,7 @@ import tools.jackson.databind.ObjectMapper;
  * One Server-process directory of roles, users, Project grants and access-key hashes.
  *
  * <p>All request authentication and directory reads are served from an immutable in-memory snapshot with
- * zero persistence I/O on the request hot path. Durable storage is delegated to a package-local
- * {@link UserDirectoryStore} ({@link SqliteUserDirectoryStore} when {@code xa.mass.control-plane.database-path}
- * is enabled, {@link FileUserDirectoryStore} for legacy writable {@code file:} seeds, or read-only
- * {@link UserDirectoryStore.ReadOnlyResourceStore} for built-in/classpath seeds).
+ * zero persistence I/O. Runtime writes use PostgreSQL. Seed imports are explicit offline operations.
  */
 @Service
 public final class UserDirectory implements AutoCloseable {
@@ -84,44 +77,38 @@ public final class UserDirectory implements AutoCloseable {
     private boolean closed;
 
     @Autowired
-    public UserDirectory(ObjectMapper mapper, ResourceLoader resources,
-            @Value("${xa.mass.users.seed:}") String seed,
-            @Value("${xa.mass.users.require-configured-seed:false}") boolean requireConfiguredSeed,
-            ProjectDirectory projects,
-            @Autowired(required = false) @Nullable ControlPlaneDatabase controlPlane,
+    public UserDirectory(ObjectMapper mapper, ProjectDirectory projects, RuntimeDatabase database,
             @Value("${xa.mass.users.role-permission-grants-json:}") String deploymentGrants,
             @Autowired(required = false) @Nullable ApplicationRoles members) throws IOException {
-        this(projects, selectStore(mapper, resources, seed, requireConfiguredSeed, controlPlane),
+        this(projects, new PostgresUserDirectoryStore(database, mapper),
                 deploymentGrants.isBlank() ? Map.of()
                         : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}), members);
     }
 
-    public UserDirectory(ObjectMapper mapper, ResourceLoader resources, String seed,
-            boolean requireConfiguredSeed, ProjectDirectory projects, @Nullable ControlPlaneDatabase controlPlane)
-            throws IOException {
-        this(projects, selectStore(mapper, resources, seed, requireConfiguredSeed, controlPlane));
+    public static void initialize(java.sql.Connection connection, ObjectMapper mapper, byte[] input)
+            throws java.sql.SQLException {
+        var seed = UserDirectoryStore.parseSeed(mapper, input);
+        if (seed.users().isEmpty() || seed.roles().isEmpty()) throw new IllegalArgumentException("Empty user directory");
+        PostgresUserDirectoryStore.bootstrap(connection, mapper, seed);
     }
 
-    public UserDirectory(ObjectMapper mapper, ResourceLoader resources, String seed,
-            boolean requireConfiguredSeed, ProjectDirectory projects) throws IOException {
-        this(mapper, resources, seed, requireConfiguredSeed, projects, null);
-    }
-
-    /** Control-plane SQLite persisted directory, bootstrapping once from {@code bootstrapSeed} when empty. */
-    public UserDirectory(ObjectMapper mapper, ControlPlaneDatabase controlPlane,
-            @Nullable Resource bootstrapSeed, boolean requireConfiguredSeed,
-            ProjectDirectory projects) throws IOException {
-        this(projects, sqliteStore(controlPlane, mapper, () -> readResourceSeed(bootstrapSeed, requireConfiguredSeed)));
+    /** Compare persisted fields, without publishing a directory or adding deployment grants. */
+    public static int transferSeed(java.sql.@Nullable Connection target, ObjectMapper mapper, byte[] input,
+                                   ApplicationRoles roles, boolean verify) throws java.sql.SQLException {
+        var seed = UserDirectoryStore.parseSeed(mapper, input);
+        var validated = validateSeed(seed, roles, Map.of());
+        var expected = toSeed(validated.roles().values(), validated.users().values());
+        if (target != null) {
+            if (!verify) PostgresUserDirectoryStore.bootstrap(target, mapper, expected);
+            if (!expected.equals(PostgresUserDirectoryStore.readSeed(target, mapper)))
+                throw new java.sql.SQLException("Platform user directory differs");
+        }
+        return expected.users().size();
     }
 
     /** Read-only directory, used for built-in and test seeds. */
     public UserDirectory(ObjectMapper mapper, Resource seed, ProjectDirectory projects) throws IOException {
         this(projects, UserDirectoryStore.readOnly(mapper, seed));
-    }
-
-    /** Persisted file directory owned by this process. */
-    public UserDirectory(ObjectMapper mapper, Path file, ProjectDirectory projects) throws IOException {
-        this(projects, new FileUserDirectoryStore(mapper, file));
     }
 
     /** Package-local primary constructor used by public factories and persistence fault proofs. */
@@ -172,7 +159,7 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
 
-    private Map<String, Role> applyDeploymentGrants(Map<String, Role> roles,
+    private static Map<String, Role> applyDeploymentGrants(@Nullable ApplicationRoles members, Map<String, Role> roles,
             Map<String, List<String>> grants) {
 
         var effective = new LinkedHashMap<>(roles);
@@ -194,7 +181,7 @@ public final class UserDirectory implements AutoCloseable {
             Role role = effective.get(id);
             var permissions = new LinkedHashSet<>(role.permissions());
             permissions.add("platform.use");
-            if ("admin".equals(id) && memberCreationEnabled() && permissions.contains("users.manage")
+            if ("admin".equals(id) && members != null && members.enabled() && permissions.contains("users.manage")
                     && permissions.contains(members.use())) permissions.add(members.delegate());
             effective.put(id, new Role(id, role.label(), List.copyOf(permissions),
                     role.taskScope(), role.projectScope(), role.home()));
@@ -202,11 +189,11 @@ public final class UserDirectory implements AutoCloseable {
         return Collections.unmodifiableMap(effective);
     }
 
-    public synchronized List<Role> roles() {
+    public List<Role> roles() {
         return List.copyOf(snapshot.effectiveRoles().values());
     }
 
-    public synchronized List<UserView> users() {
+    public List<UserView> users() {
         return snapshot.users().values().stream().map(Entry::view).toList();
     }
 
@@ -215,12 +202,13 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** Point lookup only; account I/O must not hold the directory monitor. */
-    public synchronized boolean containsUser(String userId) {
+    public boolean containsUser(String userId) {
         return snapshot.users().containsKey(userId);
     }
 
     /** Resolves an existing directory user as an immutable TaskCaller from the in-memory snapshot. */
-    public synchronized @Nullable TaskCaller findCaller(String userId) {
+    public @Nullable TaskCaller findCaller(String userId) {
+        var snapshot = this.snapshot;
         var entry = snapshot.users().get(userId);
         if (entry == null) {
             return null;
@@ -229,7 +217,8 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** Resolve the current owner of an application credential. Clearing platform access suspends it. */
-    public synchronized TaskCaller applicationCaller(String userId) {
+    public TaskCaller applicationCaller(String userId) {
+        var snapshot = this.snapshot;
         var entry = snapshot.users().get(userId);
         if (entry == null || entry.accessKeySha256() == null) throw unauthenticated();
         return TaskCaller.fromDirectory(entry.user(), snapshot.effectiveRoles().get(entry.user().role()));
@@ -241,8 +230,9 @@ public final class UserDirectory implements AutoCloseable {
         return entry != null && entry.user().workerProvider() && entry.accessKeySha256() != null;
     }
 
-    /** One request's immutable identity and grants, resolved from its access key under the same gate as writes. */
-    public synchronized TaskCaller authenticate(@Nullable String accessKey) {
+    /** One request's immutable identity and grants, resolved from its access key from one snapshot. */
+    public TaskCaller authenticate(@Nullable String accessKey) {
+        var snapshot = this.snapshot;
         if (accessKey == null || !ACCESS_KEY.matcher(accessKey).matches()) {
             throw unauthenticated();
         }
@@ -255,7 +245,8 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** The authenticated caller's current directory record and role grants. */
-    public synchronized CurrentUser current(TaskCaller caller) {
+    public CurrentUser current(TaskCaller caller) {
+        var snapshot = this.snapshot;
         var entry = caller.userId() == null ? null : snapshot.users().get(caller.userId());
         if (entry == null) {
             throw unauthenticated();
@@ -312,7 +303,8 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** A delegate can only enroll a new account with the application's fixed member grant. */
-    public synchronized IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName) {
+    public synchronized IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName,
+            RuntimeDatabase.SqlTransaction<Void> membership, Runnable publishMembership) {
         if (!canCreateMember(caller))
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
         caller.requireProject(members.project());
@@ -324,7 +316,13 @@ public final class UserDirectory implements AutoCloseable {
         String keyHash = hash(key);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(user.userId(), new Entry(user, keyHash));
-        persist("createMember", next, seed -> store.createUser(user, keyHash, seed));
+        if (!(store instanceof PostgresUserDirectoryStore accounts))
+            throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE, "userDirectory.createMember", null, null);
+        persist("createMember", next, seed -> {
+            accounts.createMember(user, keyHash, membership);
+            // A new identity cannot authenticate until both the group and the directory are published.
+            publishMembership.run();
+        });
         return new IssuedAccessKey(user.userId(), key);
     }
 
@@ -407,79 +405,10 @@ public final class UserDirectory implements AutoCloseable {
 
     private User normalize(User input) {
         try {
-            return validate(input, snapshot.roles());
+            return validate(members, input, snapshot.roles());
         } catch (IllegalArgumentException | NullPointerException invalid) {
             throw new ServerException(ServerErrorCode.INVALID_USER_REQUEST, "userDirectory.validate", null, invalid);
         }
-    }
-
-    private static UserDirectoryStore selectStore(ObjectMapper mapper, ResourceLoader resources, String seed,
-            boolean requireConfiguredSeed, @Nullable ControlPlaneDatabase controlPlane) throws IOException {
-        Objects.requireNonNull(mapper, "mapper");
-        if (controlPlane != null && controlPlane.isEnabled()) {
-            return new SqliteUserDirectoryStore(controlPlane, mapper,
-                    () -> readSeedBytes(resources, seed, requireConfiguredSeed));
-        }
-        var location = resolveLocation(resources, seed, requireConfiguredSeed);
-        if (location.file() != null) {
-            return new FileUserDirectoryStore(mapper, location.file());
-        }
-        return UserDirectoryStore.readOnly(mapper, Objects.requireNonNull(location.resource()));
-    }
-
-    private static SqliteUserDirectoryStore sqliteStore(ControlPlaneDatabase controlPlane, ObjectMapper mapper,
-            UserDirectoryStore.SeedSource bootstrapSeed) {
-        Objects.requireNonNull(controlPlane, "controlPlane");
-        if (!controlPlane.isEnabled()) {
-            throw new IllegalArgumentException("Control-plane database must be enabled for SQLite UserDirectory");
-        }
-        return new SqliteUserDirectoryStore(controlPlane, mapper, bootstrapSeed);
-    }
-
-    private static byte[] readSeedBytes(ResourceLoader resources, String seed, boolean requireConfiguredSeed)
-            throws IOException {
-        var resolved = resolveLocation(resources, seed, requireConfiguredSeed);
-        if (resolved.file() != null) {
-            return Files.readAllBytes(resolved.file().toAbsolutePath().normalize());
-        }
-        try (var stream = Objects.requireNonNull(resolved.resource()).getInputStream()) {
-            return stream.readAllBytes();
-        }
-    }
-
-    static byte[] readResourceSeed(@Nullable Resource bootstrapSeed, boolean requireConfiguredSeed)
-            throws IOException {
-        if (bootstrapSeed == null) {
-            if (requireConfiguredSeed) {
-                throw new IllegalStateException("xa.mass.users.seed must be configured explicitly for this profile");
-            }
-            LOG.log(System.Logger.Level.WARNING, "Built-in development users with public access keys are active; use only for local runs");
-            var defaultResource = new ClassPathResource("users/development-directory.json");
-            try (var stream = defaultResource.getInputStream()) {
-                return stream.readAllBytes();
-            }
-        }
-        try (var stream = bootstrapSeed.getInputStream()) {
-            return stream.readAllBytes();
-        }
-    }
-
-    private static Location resolveLocation(ResourceLoader resources, String seed, boolean requireConfiguredSeed)
-            throws IOException {
-        String configured = seed == null ? "" : seed.strip();
-        if (configured.isEmpty()) {
-            if (requireConfiguredSeed) {
-                throw new IllegalStateException("xa.mass.users.seed must be configured explicitly for this profile");
-            }
-            configured = DEFAULT_SEED;
-        }
-        if (configured.equals(DEFAULT_SEED)) {
-            LOG.log(System.Logger.Level.WARNING, "Built-in development users with public access keys are active; use only for local runs");
-        }
-        if (configured.startsWith("file:")) {
-            return new Location(resources.getResource(configured).getFile().toPath(), null);
-        }
-        return new Location(null, resources.getResource(configured));
     }
 
     public record NewRole(@NotBlank @jakarta.validation.constraints.Pattern(regexp = ROLE_ID) String id,
@@ -498,7 +427,7 @@ public final class UserDirectory implements AutoCloseable {
         try {
             if (input.permissions() == null || input.permissions().contains("console.view"))
                 throw new IllegalArgumentException("Choose observation to enable Console access");
-            role = customRole(id, input.label(), input.permissions(), input.home());
+            role = customRole(members, id, input.label(), input.permissions(), input.home());
         } catch (IllegalArgumentException e) {
             throw rejected(e.getMessage());
         }
@@ -510,7 +439,7 @@ public final class UserDirectory implements AutoCloseable {
         return role;
     }
 
-    private Role customRole(String id, String label, List<String> requested, @Nullable String home) {
+    private static Role customRole(@Nullable ApplicationRoles members, String id, String label, List<String> requested, @Nullable String home) {
         var grants = new LinkedHashSet<>(requested);
         boolean model = members != null && grants.contains(members.use());
         boolean observe = grants.contains("runtime.view");
@@ -535,6 +464,11 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     private Snapshot validateSeed(Seed seed) {
+        return validateSeed(seed, members, deploymentGrants);
+    }
+
+    private static Snapshot validateSeed(Seed seed, @Nullable ApplicationRoles members,
+                                         Map<String, List<String>> deploymentGrants) {
         var roles = new LinkedHashMap<String, Role>();
         for (var role : seed.roles()) {
             if (role.id() == null || roles.putIfAbsent(role.id(), role) != null)
@@ -543,7 +477,7 @@ public final class UserDirectory implements AutoCloseable {
                 if (role.permissions().contains("platform.use")
                         || members != null && role.permissions().contains(members.delegate()))
                     throw new IllegalArgumentException("Reserved permission");
-            } else if (!role.equals(customRole(role.id(), role.label(), role.permissions(), role.home()))) {
+            } else if (!role.equals(customRole(members, role.id(), role.label(), role.permissions(), role.home()))) {
                 throw new IllegalArgumentException("Invalid restricted role");
             }
         }
@@ -555,7 +489,7 @@ public final class UserDirectory implements AutoCloseable {
         var users = new LinkedHashMap<String, Entry>();
         var keyIndex = new LinkedHashMap<String, String>();
         for (var input : Objects.requireNonNull(seed.users(), "users")) {
-            var user = validate(new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
+            var user = validate(members, new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
                     input.workerProvider()), roles);
             if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256())) != null) {
                 throw new IllegalArgumentException("Duplicate user");
@@ -572,7 +506,7 @@ public final class UserDirectory implements AutoCloseable {
         if (users.values().stream().noneMatch(entry -> entry.user().role().equals("admin"))) {
             throw new IllegalArgumentException("An admin is required");
         }
-        return new Snapshot(Collections.unmodifiableMap(roles), applyDeploymentGrants(roles, deploymentGrants),
+        return new Snapshot(Collections.unmodifiableMap(roles), applyDeploymentGrants(members, roles, deploymentGrants),
                 Collections.unmodifiableMap(users), Map.copyOf(keyIndex));
     }
 
@@ -586,7 +520,7 @@ public final class UserDirectory implements AutoCloseable {
         return new Seed(List.copyOf(roles), entries);
     }
 
-    private User validate(User input, Map<String, Role> roles) {
+    private static User validate(@Nullable ApplicationRoles members, User input, Map<String, Role> roles) {
         String id = TaskUserId.normalize(input.userId());
         String name = Objects.requireNonNull(input.displayName()).strip();
         if (name.isEmpty() || name.length() > 80 || !roles.containsKey(input.role())) {
@@ -638,7 +572,6 @@ public final class UserDirectory implements AutoCloseable {
         void execute(Seed nextSeed) throws IOException;
     }
 
-    private record Location(@Nullable Path file, @Nullable Resource resource) {}
     private record Snapshot(Map<String, Role> roles, Map<String, Role> effectiveRoles, Map<String, Entry> users, Map<String, String> userByKeyHash) {}
     private record Entry(User user, @Nullable String accessKeySha256) {
         UserView view() {

@@ -72,7 +72,6 @@ async function loadGroups() {
 onMounted(loadGroups);
 const issued = shallowRef<{
   groupId?: string;
-  pending?: boolean;
   userId: string;
   displayName: string;
   accessKey: string;
@@ -117,7 +116,6 @@ async function create() {
       displayName?: string;
       accessKey?: string;
       groupId?: string;
-      pending?: boolean;
     };
     if (
       !lifetime.signal.aborted &&
@@ -193,10 +191,7 @@ onBeforeUnmount(() => {
     </header>
     <div class="llm-panel">
       <template v-if="issued">
-        <p v-if="issued.pending" role="alert">
-          账号已创建，请先保存初始登录凭据，再请管理员核对并完成分组。无需重新创建账号。
-        </p>
-        <p v-else>
+        <p>
           用户组 · {{ options.find((g) => g.id === issued?.groupId)?.name ?? "未分配" }}
         </p>
         <div class="member-title">

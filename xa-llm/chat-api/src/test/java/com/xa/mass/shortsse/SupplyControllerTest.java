@@ -62,8 +62,8 @@ class SupplyControllerTest {
     }
 
     @Test void networkPolicyIsNotAnOnlineSetting(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
-        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(root.resolve("global"));
-             var managed = new ManagedBuiltInChatHost(resources, "local", root.resolve("managed").toString())) {
+        try (var pg = new com.xa.mass.worker.javase.LlmTestDatabase(root.resolve("global")); var defs = pg.definitions();
+             var managed = pg.local(resources,defs)) {
             var api = new SupplyController(Optional.of(managed), resources, Optional.of(defs));
             String target = "http://127.0.0.1:20128";
             String key = "synthetic-gateway-key";
@@ -141,7 +141,7 @@ class SupplyControllerTest {
     @Test void definitionsOnlyWithoutManagedHost(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
         var dir = root.resolve("global");
         for (int i = 0; i < 2; i++) {
-            try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(dir)) {
+            try (var pg = new com.xa.mass.worker.javase.LlmTestDatabase(dir); var defs = pg.definitions()) {
                 var api = new SupplyController(Optional.empty(), resources, Optional.of(defs));
                 if (i == 0) {
                     var input = request("""

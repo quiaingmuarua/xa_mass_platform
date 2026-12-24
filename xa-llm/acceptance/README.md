@@ -230,7 +230,7 @@ rotate the key and change the model subset. On restart check enabled and
 stopped intents, including zero automatic supplier calls. Remove the test
 master key and verify fail-closed behavior while a remote Host and other
 applications remain available. Check for synthetic secret markers and
-clean the isolated scope. These local checks supplement the file-based CI lane.
+clean the isolated scope. These local checks supplement the Chat Provider CI lane.
 
 The channel check also verifies the administrator's startup declaration,
 restricted access and isolation of origin credentials and addresses. For a
@@ -245,7 +245,7 @@ Check old IDs after restart and compare a stale summary against a reduced
 deployment with retained registrations. Keep this interactive check separate
 from the automated channel fixture.
 
-The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/BuiltInChatHostTest.java)
+The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/ManagedSupplyTest.java)
 cover supply declarations and channel mapping. The [mixed Nightly](capacity/README.md#mixed-delivery-nightly)
 exercises sustained delivery on both local and remote slots.
 
@@ -1510,17 +1510,19 @@ python -B -u xa-llm/acceptance/usage_proof.py \
 The packaged model library writes a standard price. Two supplier processes
 and two members exercise Native, Desktop and Playground. Match six successful
 Token vectors against the simulator, separate cancellation and upstream
-failure, then stop both suppliers and restart the Runtime and suppliers with
-the same files. Compare all historical totals, the initial unpriced record,
-a priced record, member scope and administrator trace. A socket connection
-does not establish scheduling eligibility. Wait for the previous recovery
-deadline before locking only the disposable Usage database. Verify a ninth
+failure, then restart the Runtime and suppliers with the same PostgreSQL
+database, Redis scope and supplier inputs. Compare all historical totals, the
+initial unpriced record, a priced record, member scope and administrator trace.
+Wait for the previous recovery deadline and scheduling eligibility before
+locking `llm.usage_calls` in the disposable deployment. Verify a ninth
 request still completes with a verified live receipt, a failed history write
 is visible and neither the locked write nor its retry changes totals.
 
-For a separate opt-in local SQLite study, set `XA_USAGE_SCALE=1` and run
+For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
+available to the [test fixture](../../distribution/server/test_postgres.py),
+set `XA_USAGE_SCALE=1` and run
 `./gradlew :scenarios:chat-jvm:test --tests '*UsageScaleTest' --rerun-tasks`.
-Use a local temporary directory with at least 2 GB free. The test creates
+Allow space for tables, indexes, WAL and temporary sorts. The test creates
 one million synthetic calls over 90 days across 100 users. The seed uses
 2,000 rows per transaction. The measured application writer still uses at
 most 100 rows per commit. Submit 200/s then 1,000/s for 30 seconds each.

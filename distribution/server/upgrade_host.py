@@ -4,7 +4,7 @@
 Standardizes the manual SSH checklist into one auditable, pure-stdlib Python CLI:
   1. Single-operator lock check on /etc/xa-mass/operations.log
   2. Immutable ZIP SHA256 + manifest.json verification (schemaVersion=6)
-  3. WAL-safe online SQLite backup (sqlite3.Connection.backup) + config snapshot
+  3. PostgreSQL dump and deployment configuration recovery point
   4. Immutable extraction into /opt/xa-mass/releases/<tag>/
   5. Default Nginx staging-ingress re-render from the new archive + unified diff + nginx -t
   6. Stop xa-mass.service -> switch symlink & start-runtime -> reload Nginx -> start service
@@ -15,7 +15,6 @@ Never logs or copies secret contents to stdout, and never clears Redis or delete
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import difflib
@@ -25,7 +24,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sqlite3
+import xa_mass_db
 import subprocess
 import sys
 import tempfile
@@ -153,15 +152,6 @@ def verify_archive(zip_path: Path, tag: str, expected_sha256: str) -> dict:
     return manifest
 
 
-def backup_sqlite_database(source: Path, destination: Path) -> None:
-    """Create a WAL-safe consistent snapshot using SQLite online backup API."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    src_uri = source.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(src_uri, uri=True)) as src_conn:
-        with closing(sqlite3.connect(str(destination))) as dst_conn:
-            src_conn.backup(dst_conn)
-
-
 def preserve_file_metadata(source: Path, destination: Path) -> None:
     if os.name == "posix":
         original, copied = source.stat(), destination.stat()
@@ -170,7 +160,7 @@ def preserve_file_metadata(source: Path, destination: Path) -> None:
     shutil.copystat(source, destination)
 
 
-def backup_host_files(paths: HostPaths, directory: Path, batch_config: Path | None) -> None:
+def backup_host_files(paths: HostPaths, directory: Path) -> None:
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     files = [
         (paths.release_json, "release.json"),
@@ -181,30 +171,13 @@ def backup_host_files(paths: HostPaths, directory: Path, batch_config: Path | No
         (paths.nginx_conf, "nginx.conf"),
         (paths.start_runtime, "start-runtime"),
     ]
-    if batch_config is not None:
-        files.append((batch_config, "batch-checks/configuration.json"))
     for source, relative in files:
-        if source != batch_config and not source.is_file():
+        if not source.is_file():
             continue
         destination = directory / relative
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         preserve_file_metadata(source, destination)
-    for name in ("control-plane.sqlite", "task-history-4.4.sqlite"):
-        database = paths.var_lib_dir / name
-        if database.is_file():
-            snapshot = directory / name
-            backup_sqlite_database(database, snapshot)
-            if quick_check_sqlite(snapshot) != "ok":
-                raise RuntimeError(f"Recovery point quick_check failed for {name}")
-            preserve_file_metadata(database, snapshot)
-
-
-def quick_check_sqlite(path: Path) -> str:
-    src_uri = path.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(src_uri, uri=True)) as conn:
-        row = conn.execute("PRAGMA quick_check").fetchone()
-    return str(row[0]) if row else "empty"
 
 
 def rewrite_start_runtime_script(content: str, new_jar_path: Path) -> str:
@@ -416,8 +389,8 @@ def preflight(paths: HostPaths, deployment: dict, open_ops: list[str]) -> dict:
                 if any(marker in line and line.split(" | ")[0] >= deployment.get("activation", {}).get("activatedAt", "~")
                        for line in paths.operations_log.read_text().splitlines()):
                     recovery = "cleaned"
-    databases = {str(p): quick_check_sqlite(p) for p in paths.var_lib_dir.glob("*.sqlite") if p.is_file()}
-    clear = not open_ops and not summary["differences"] and all(v == "ok" for v in databases.values())
+    postgres = xa_mass_db.check()
+    clear = not open_ops and not summary["differences"] and postgres["ready"]
     if has_llm(paths, deployment):
         try:
             summary["llmChecks"] = external_plan(paths, deployment)
@@ -425,7 +398,7 @@ def preflight(paths: HostPaths, deployment: dict, open_ops: list[str]) -> dict:
             summary["llmUpgradeBlocker"] = str(error)
     ready = not host or (state == "passed" and recovery in ("cleaned", "none"))
     summary.update(checkedAt=utc_now(), openOperations=open_ops, lockClear=not open_ops,
-                   sqliteQuickCheck=databases, authenticationMode=host.get("authenticationMode"),
+                   postgresql=postgres, authenticationMode=host.get("authenticationMode"),
                    llm={k: llm[k] for k in ("modelCount", "aliasCount", "providerAffinity", "channelId",
                                             "candidateCount", "executionLeaseSeconds") if k in llm},
                    publicAcceptance=state, recoveryPoint=name, recoveryStatus=recovery,
@@ -440,7 +413,7 @@ def cmd_preflight(paths: HostPaths) -> dict:
     summary = preflight(paths, deployment, find_open_operations(paths.operations_log))
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     if (not summary["lockClear"] or summary["differences"] or summary["recoveryStatus"] in ("invalid", "missing")
-            or any(v != "ok" for v in summary["sqliteQuickCheck"].values())):
+            or not summary["postgresql"]["ready"]):
         raise RuntimeError("Resolve open operations, installation drift or missing recovery point before proceeding")
     return summary
 
@@ -506,19 +479,19 @@ def provider_contract(paths: HostPaths, prior: dict) -> list[str]:
                 "llm-host-managers" not in public
                 or "extension.worker.llm.host.manage" not in groups["llm-host-managers"]["eventCodes"]):
             raise ValueError
-        check = "llm managed supply or built-in Host file"
+        check = "llm managed supply backed by PostgreSQL"
         managed = llm.get("managed-supply", {}).get("enabled", False)
         builtin = llm.get("built-in-host-file")
-        if type(managed) is not bool or builtin is not None and (managed or not Path(builtin).is_absolute()):
+        if type(managed) is not bool or builtin is not None:
             raise ValueError
-        if not (remote or managed or builtin):
+        if not (remote or managed):
             raise ValueError
         stores = ["definitions", "consumption"]
         if managed:
             stores.append("managed-supply")
         for feature in stores:
-            check = f"llm.{feature}.enabled and absolute storage directory"
-            if llm[feature]["enabled"] is not True or not Path(llm[feature]["directory"]).is_absolute():
+            check = f"llm.{feature}.enabled and PostgreSQL ownership"
+            if llm[feature]["enabled"] is not True or "directory" in llm[feature]:
                 raise ValueError
         for flag in ("enabled", "usage-enabled"):
             check = "llm." + flag
@@ -527,23 +500,18 @@ def provider_contract(paths: HostPaths, prior: dict) -> list[str]:
         check = "XA LLM dynamic catalog migration (remove static models only after an offline review)"
         if {"models", "default-model", "preview-models"} & llm.keys() or "retire-legacy-access" in llm["consumption"]:
             raise ValueError
-        # Never initialize empty stores over a previously active installation.
-        for feature in ("definitions", "consumption"):
-            directory = Path(llm[feature]["directory"])
-            check = "migrated XA LLM " + feature + " store"
-            if directory.resolve() != directory:
+        if managed:
+            check = "separately held XA LLM master key"
+            key = Path(llm["encryption"]["key-file"])
+            if not key.is_absolute() or key.is_symlink() or not key.is_file() or key.stat().st_size != 32:
                 raise ValueError
-            for suffix in (".key", ".enc", ".lock"):
-                file = directory / (feature + suffix)
-                if file.is_symlink() or not file.is_file() or suffix != ".lock" and not file.stat().st_size:
-                    raise ValueError
         for name, prop, multi in (("model", "chat.models", True), ("apiProvider", "llm.qualifiedApiProvider", False)):
             check = f"required TARGET {name} dimension from {prop}"
             dim, = (d for d in pool["dimensions"] if d["name"] == name)
             if (dim["source"] != "worker" or dim["property-key"] != prop
                     or dim["required"] is not True or dim.get("multi-value", False) is not multi):
                 raise ValueError
-        return [name for name, enabled in (("managed-supply", managed), ("built-in-file", builtin),
+        return [name for name, enabled in (("managed-supply", managed),
                                             ("remote-supply", remote), ("remote-management", management)) if enabled]
     except (ValueError, OSError, TypeError, KeyError, AttributeError):
         raise ValueError(f"Check {check} before upgrading XA LLM") from None
@@ -565,10 +533,13 @@ def external_backup(paths: HostPaths, backup: Path, tag: str) -> None:
     # point without changing persistence settings or restoring it on rollback.
     run_cmd(["redis-cli", "--rdb", str(backup / "redis.rdb")])
     run_cmd(["redis-check-rdb", str(backup / "redis.rdb")])
-    shutil.copytree(paths.etc_dir, backup / "etc", copy_function=shutil.copy2, symlinks=True)
-    users = paths.var_lib_dir / "users.json"
-    if users.is_file():
-        shutil.copy2(users, backup / "users.json")
+    # Secrets (notably the LLM master key) remain in their own custody.
+    # Snapshot only explicit deployment inputs, never the entire secret directory.
+    for name in ("runtime.yaml","worker-groups.json"):
+        source = paths.etc_dir / name
+        if source.is_file():
+            (backup/"etc").mkdir(mode=0o700, exist_ok=True)
+            shutil.copy2(source,backup/"etc"/name)
     record = dict(tag=tag, previous=str(paths.current_link.resolve()),
                   files=[sha256_file(p) if p else None for _, p in snapshots])
     atomic_write_text(backup / "switch.json", json.dumps(record), 0o600)
@@ -672,14 +643,7 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         raise ValueError("Proof attempt and job count require --proof-run-id")
     if any(value is not None and value < 1 for value in (args.proof_run_id, args.proof_attempt, args.proof_job_count)):
         raise ValueError("Proof run ID, attempt and job count must be positive")
-    batch_config = args.batch_checks_config
-    if batch_config is None:
-        standard = paths.var_lib_dir / "batch-checks" / "configuration.json"
-        if standard.exists():
-            batch_config = standard
-    if batch_config is not None and not batch_config.is_file():
-        raise FileNotFoundError(f"Active Batch Checks configuration is missing: {batch_config}")
-
+    xa_mass_db.check()
     manifest = verify_archive(args.zip, args.tag, args.sha256)
     prior = chat_reference.read_json(paths.deployment_json) if paths.deployment_json.is_file() else {}
     external = has_llm(paths, prior)
@@ -760,8 +724,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     switched = False
     owns_installation = False
     try:
-        # 1. Create recovery point (configs + WAL-safe SQLite backups)
-        backup_host_files(paths, backup_dir, batch_config)
+        # 1. Create recovery point (deployment files)
+        backup_host_files(paths, backup_dir)
         if external:
             external_backup(paths, backup_dir, args.tag)
         elif previous_target and previous_target.is_dir():
@@ -792,6 +756,10 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         # 4. Stop Runtime -> switch symlink & start-runtime -> update Nginx -> start Runtime
         switched = True
         run_cmd(["systemctl", "stop", paths.service_name])
+        recovery = xa_mass_db.backup(backup_dir / "postgresql")
+        if recovery["running"]:
+            raise RuntimeError("Previous Runtime shutdown must be reconciled")
+        run_cmd(["java", "-jar", str(jar_path), "db", "migrate"])
         switch_current(paths, extracted_root)
         atomic_write_text(paths.start_runtime, new_start_content, mode=0o755)
 
@@ -976,7 +944,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--systemd-dir", type=Path, default=Path("/etc/systemd/system"))
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("preflight", help="Check operations.log lock, active release, and SQLite quick_check")
+    sub.add_parser("preflight", help="Check operations.log lock, active release, and PostgreSQL deployment binding")
 
     up = sub.add_parser("upgrade", help="Verify, back up, extract, re-render Nginx, and activate a Runtime Release")
     up.add_argument("--tag", required=True, help="Release tag v<major>.<minor>.<patch>")
@@ -988,7 +956,6 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--proof-run-id", type=int, default=None)
     up.add_argument("--proof-attempt", type=int, help="Observed attempt of the completed manual Proof CI run")
     up.add_argument("--proof-job-count", type=int, help="Observed count of successful jobs in the complete Proof CI run")
-    up.add_argument("--batch-checks-config", type=Path, help="Active configuration to back up (defaults to batch-checks/configuration.json under --var-lib-dir when present)")
     up.add_argument("--actor", default="antigravity")
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)

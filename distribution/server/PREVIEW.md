@@ -13,12 +13,9 @@ argument resolution and process lifecycle. The
 
 From the checkout root:
 
-> **Data retention warning:** the default launch uses a temporary Redis scope.
-> Normal shutdown deletes its Tasks, Results, credit data and other scoped Redis
-> state, plus this run's private Task archives. To retain runtime data, supply
-> `--redis-scope <stable-name>` and reuse the same `--work-dir` from the first launch.
-> A work directory alone does not disable cleanup. See the
-> [retained launch example](../../doc/guide/operations/deploy.md#从源码启动).
+Before starting, [initialize PostgreSQL 17](POSTGRESQL.md) with the same Redis scope
+as the launcher. Reuse the configured services and work directory across restarts.
+See the [launch example](../../doc/guide/operations/deploy.md#从源码启动).
 
 ```powershell
 python -m pip install -r distribution/server/requirements-preview.txt
@@ -61,12 +58,11 @@ quotas. Quantity inventory growth and subset selection belong to the
 
 Default inventory is `<preview-root>/data/scenario-workers`. An explicit
 `--work-dir` selects `<work-dir>/data/scenario-workers`; without it, an explicit
-Java configuration may retain its file-relative inventory. Batch Checks defaults to
-`<work-dir>/data/batch-checks/configuration.json`, with the Preview directory as
-the default work directory. An external Runtime YAML's absolute configuration
-path takes precedence. Choosing a separate Java inventory does not move this
-Scenario file. The launcher preserves configuration and inventory on shutdown;
-the Scenario owns [configuration storage and hot/restart activation](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
+Java configuration may retain its file-relative inventory. Batch Checks reads
+the saved PostgreSQL configuration independently of the work directory.
+For a fresh local Preview, follow [database setup](POSTGRESQL.md#provisioning)
+with `init development preview`. Existing deployments retain their configured
+scope and [saved checks](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 
 `<run-output>/run.json` records `profile`, `scope`, `temporaryScope`, Server `url`,
 Host `host`, `adapter`, `adapterPort`, `javaCounts`, `androidCount`, `seed`, process
@@ -93,11 +89,8 @@ reuses its private inventory/configuration paths for restart. The coexistence fi
 separate Preview acceptance.
 
 Ctrl+C stops only owned processes. A child exit ends the run without automatic
-recovery. After successful process cleanup, a generated `test_products_<UUID>`
-scope is removed with SCAN/UNLINK of that exact scope; explicit scopes remain.
-Both public entries print the temporary-scope warning before build/start and
-describe retention in `--help`. A hard-killed launcher may leave owned processes
-and data requiring explicit cleanup.
+recovery. Local development keeps the deployment database and Redis scope on exit.
+A hard-killed launcher may leave owned processes requiring explicit cleanup.
 
 ## Console Chat
 
@@ -163,9 +156,8 @@ python run_preview.py --chat-reference-config .\chat-reference.json
 `--chat-reference-config`, the Preview launcher waits up to 30 seconds for all three Worker
 connections during startup. The [independent Host](../../xa-llm/README.md#standalone-worker-host)
 waits for each Provider separately, so a healthy Provider can serve while the other starts.
-The default temporary Preview scope keeps this workload independent. When preserving data across runs, use
-a scope dedicated to the two-model profile so its Channel and the single-model Channel draw
-from independent scheduling state.
+Keep the configured scope and its deployment identity together across restarts.
+Running a second incompatible topology requires a separate deployment.
 
 ## Archive delivery
 
@@ -181,9 +173,7 @@ and its credential-free `worker.example.json`, the fake `chat_upstream.py`, unif
 `distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip`.
 After extraction, run from its root:
 
-> **The packaged default also deletes runtime data on normal exit.** Supply
-> `--redis-scope <stable-name>` and reuse `--work-dir` to retain it. Server retention
-> still applies to retained scopes.
+The packaged launcher also uses configured PostgreSQL and Redis. Task retention still applies.
 
 ```text
 python -m pip install -r requirements.txt
@@ -236,15 +226,10 @@ that selects Preview must use its verified Host even when rerun.
 
 ## Task result history
 
-For a generated temporary scope, the launcher supplies
-`--xa.mass.task-retention.database-path=<run-output>/task-history.sqlite`.
-An explicit scope defaults to `<work-dir>/data/task-history.sqlite`; external
-Runtime YAML may supply its own absolute database path.
+Local Preview uses a previously initialized PostgreSQL database and its fixed Redis scope.
+The proof runner owns temporary infrastructure for isolation, restart and failure tests.
 [Server retention](../../server_jvm/README.md#finite-task-retention) owns expiry,
 history and Runtime/Storage semantics; the
 [workbench guide](../../doc/guide/usage/workbench.md) explains user operations.
 
-After successful owned-process shutdown, cleanup removes only the generated
-scope's private database and its `-wal`/`-shm` sidecars. Explicit scopes and
-external database paths remain. Worker inventory and Scenario configuration are
-independent retained inputs.
+Worker inventory and Scenario configuration are independent retained inputs.

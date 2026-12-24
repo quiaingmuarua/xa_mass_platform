@@ -48,11 +48,11 @@ class BatchCheckScenarioConfigurationTest {
     }
 
     @Test @SuppressWarnings("unchecked")
-    void hotActivationUpdatesProjectGroupsCatalogAndTaskCreationWithoutRestart() {
+    void hotActivationUpdatesProjectGroupsCatalogAndTaskCreationWithoutRestart() throws Exception {
         var configuration = new BatchCheckScenarioConfiguration();
         var contracts = BatchCheckTestSettings.contracts();
-        try (var store = new BatchCheckConfigurationStore(
-                tempDir.resolve("configuration.json"), BatchCheckTestSettings::seed, contracts)) {
+        try (var db = com.xa.mass.server.assembly.controlplane.PgFixture.open(tempDir)) {
+            var store = BatchCheckConfigurationStoreTest.initialized(db);
             var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
                     List.of(configuration.batchCheckProject(store.effective())));
             var verifier = mock(ProjectWorkerRequirementsVerifier.class);

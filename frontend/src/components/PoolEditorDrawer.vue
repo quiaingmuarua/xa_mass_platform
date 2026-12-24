@@ -416,7 +416,7 @@ function handleSubmit(): void {
         type="info"
         :closable="false"
         show-icon
-        title="Pool Type 是平台提供的调度机制，此表单用于实例化一个具名 Pool 并绑定 WorkerGroup（持久化至 control-plane.sqlite 并无锁热切换，零代码、零重启）。"
+        title="Pool Type 是平台提供的调度机制，此表单用于实例化一个具名 Pool 并绑定 WorkerGroup（持久化至 PostgreSQL 并无锁热切换，零代码、零重启）。"
       />
 
       <el-alert

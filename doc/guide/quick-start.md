@@ -12,9 +12,8 @@ Status: current source and packaged entry guide.
 启动器不会安装、启动或停止 Redis。完整要求由
 [Preview delivery](../../distribution/server/PREVIEW.md#source-launch)维护。
 
-> **数据保留提醒：下面的默认 Preview 命令启动临时环境。正常退出会删除该 scope 的任务、结果、积分等 Redis 数据，以及本次私有任务归档。**
-> 配置文件和 Worker inventory 会保留，它们不包含上述运行数据。
-> 需要跨重启保留数据，请在启动前使用[部署指南中的固定 scope 命令](operations/deploy.md#从源码启动)，并持续复用同一工作目录。
+启动前按[数据库操作指南](../../distribution/server/POSTGRESQL.md)初始化 PostgreSQL 17，
+配置 Runtime 连接和对应的 `XA_MASS_REDIS_SCOPE`。首次体验用 `init development preview` 一次性导入开发账号和 Preview 检查配置。已有部署直接复用。
 
 ```powershell
 python -m pip install -r distribution/server/requirements-preview.txt
@@ -48,10 +47,8 @@ Preview 默认启动 60 个 Demo Worker、App A/B 各 20 个 Worker；配置和�
 启动成功首先证明身份与连接，不等于所有 Worker 已满足某个 Pool 的资格，也不等于
 业务 Handler 已执行成功。
 
-默认 Preview 使用本次启动拥有的临时测试 scope，正常退出会清理该 scope 的运行数据。
-想观察跨重启保留的数据，请按[部署指南](operations/deploy.md)明确使用独立 scope、
-work directory 和保留目录，不能把默认临时环境当成持久部署。
-已保存的 Batch Checks 配置文件不会因普通重启自动恢复为新 seed。
+默认 Preview 复用已配置的 PostgreSQL 与 Redis。跨重启使用同一个部署和 scope。
+Batch Checks 的已保存配置保存在 PostgreSQL，重启不会用 seed 覆盖。
 
 在启动终端按 Ctrl+C 正常退出。启动器关闭自己拥有的进程；明确指定的 scope、
 Worker inventory 和业务配置仍按各自 Owner 的规则保留。不要通过删除整个 Redis

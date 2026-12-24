@@ -21,15 +21,18 @@ xa:
   mass:
     worker-provider:
       group-id: ${XA_MASS_WORKER_PROVIDER_GROUP_ID:}
-    control-plane:
-      database-path: ${XA_MASS_CONTROL_PLANE_DATABASE:}
+    database:
+      url: ${XA_MASS_DATABASE_URL:}
+      username: ${XA_MASS_DATABASE_USERNAME:}
+      password-file: ${XA_MASS_DATABASE_PASSWORD_FILE:}
+      deployment-id: ${XA_MASS_DATABASE_DEPLOYMENT_ID:}
+      root-certificate: ${XA_MASS_DATABASE_ROOT_CERTIFICATE:}
     task-retention:
       enabled: ${XA_MASS_TASK_RETENTION_ENABLED:${xa.mass.kernel-pacer.enabled}}
       grace: 1h
       retention: 7d
       history-retention: 30d
       interval: 1h
-      database-path: ${XA_MASS_TASK_HISTORY_DATABASE:./data/task-history.sqlite}
       rpc-item-retention-enabled: false
       rpc-input-retention: 1h
       rpc-terminal-retention: 24h

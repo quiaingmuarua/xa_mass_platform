@@ -140,6 +140,7 @@ tasks.register('stageWorkerSdk', Sync) {
     from('src/main/dist/LICENSE')
     from('src/main/dist/THIRD_PARTY_NOTICES.md')
     into('examples/independent-runtime') {
+        from(rootProject.file('distribution/server/test_postgres.py'))
         from(rootProject.file('integrations/independent-runtime/consumer')) {
             include 'settings.gradle', 'build.gradle', 'README.md',
                     'caller/build.gradle', 'worker/build.gradle',

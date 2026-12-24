@@ -34,6 +34,12 @@ class OfficialQuotaTest {
                   "monthly":{"status":"ok","percent":33,"resetsAt":"2026-02-01T00:00:00Z"}}}
         """;
     @TempDir Path dir;
+    private LlmTestDatabase fixture;
+    private LlmTestDatabase pg() {
+        if (fixture==null) fixture = new LlmTestDatabase(dir);
+        return fixture;
+    }
+    @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
 
     static ProviderConfig provider(String endpoint, String mode, String token) {
         return ProviderConfig.configured("test", "seat", Map.of("endpoint", endpoint, "authentication", "bearer",
@@ -126,9 +132,9 @@ class OfficialQuotaTest {
                 {"schemaVersion":1,"hostKey":"test","revision":1,"providers":{},
                  "apiProviders":{"go":{"endpoint":"%s","authentication":"bearer","modelMapping":{"actual":"actual"}}}}
                 """.formatted(GO);
-        try (var store = new ManagedSupplyStore(dir.resolve("managed"), "test", initial.getBytes())) {}
+        pg().seed(initial);
         try (var quotas = new OfficialQuotas(ENABLED);
-             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas,ManagedSupplyTest.network())) {
+             var host = pg().host(resources,"test",pg().consumption(pg().definitions(),null),quotas,ManagedSupplyTest.network())) {
             host.started(routes);
             host.apply(CREATE,null,Map.of("revision",1L,"id","a","apiProvider","go","models",List.of("actual"),
                     "apiKey","fake-test","maxParallel",1L,"quota",Map.of("mode","observe")));

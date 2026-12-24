@@ -32,8 +32,6 @@ def preview(root, workspace, url, *, controls=None, reference_config=None, gatew
     arguments = ["--work-dir", str(workspace), "--server-port", str(port), "--adapter-port", str(adapter), "--redis-url", url]
     runtime = workspace / "external-runtime.yaml"
     config = {}
-    if client_proof:
-        config["xa.mass.control-plane.database-path"] = str((workspace / "control-plane.sqlite").resolve())
     if gateway is None:
         arguments.extend(("--java-count", "demo-sim=1", "--java-count", "app-a-sim=1", "--java-count", "app-b-sim=1"))
     else:
@@ -48,7 +46,10 @@ def preview(root, workspace, url, *, controls=None, reference_config=None, gatew
         arguments.extend(("--runtime-config", str(runtime)))
     if reference_config is not None:
         arguments.extend(("--chat-reference-config", str(reference_config)))
+    import secrets
+    arguments.extend(("--redis-scope","test_preview_"+secrets.token_hex(12)))
     settings = module.resolve(module.parse_local_arguments(arguments, preview=True), product=root)
+    settings["temporary_scope"] = True
     if controls is not None:
         settings["chat_proof_dir"] = controls
     run = module.LocalRun(settings, output=workspace / "run")

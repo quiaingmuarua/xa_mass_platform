@@ -50,12 +50,8 @@ with Batch Checks and Messages enabled, requiring external business and resource
 configuration; it starts no Worker by default. `default` starts the plain platform.
 Selecting a profile never installs Worker Handlers.
 
-> **Data retention warning:** the default Preview command below uses a temporary
-> Redis scope. Normal shutdown deletes its Tasks, Results, credit balances and
-> transactions, other scoped Redis state, and this run's private Task archives.
-> Configuration files and Worker inventory remain; they do not preserve that runtime data.
-> For retained development data, supply `--redis-scope <stable-name>` and reuse
-> the same `--work-dir` from the first launch. A work directory alone does not disable cleanup.
+First [initialize PostgreSQL 17](POSTGRESQL.md) and export the Runtime connection
+settings and matching Redis scope. Reuse these services for local development.
 
 ```powershell
 python run_local_runtime.py --profile preview
@@ -64,9 +60,8 @@ python run_local_runtime.py --profile preview
 For a local consumer demonstration, first copy
 `xa-android/config/messages-runtime.yaml` or
 `distribution/server/examples/mixed-runtime.yaml` to your input directory. These
-samples omit the required `xa.mass.users.seed`. Set it explicitly in the copy;
-the Worker launch examples below use `classpath:users/development-directory.json`
-with the public local development keys. For example, after preparing the copies:
+samples require a previously [initialized PostgreSQL deployment](POSTGRESQL.md).
+The local Worker examples assume development identities.
 
 ```powershell
 python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/messages-runtime.yaml --groups xa-android/config/worker-groups.json --android-count 1
@@ -75,8 +70,8 @@ python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/
 
 The launcher's Worker connection check currently uses the public development
 administrator key and has no private-key option. A directory containing only
-private keys cannot pass that check when local Java or Android Workers are selected.
-For private-user deployment, prepare an explicit `file:` users seed using the
+Initialize private deployments with operator-supplied user and Batch Checks inputs.
+See the
 [combined consumer example](src/main/dist/examples/consumer-business/README.md),
 start the Runtime without local Worker options, and connect Workers independently.
 API user keys, Worker gateway credentials and Worker identities have separate roles;
@@ -119,12 +114,10 @@ Unset CLI options do not overwrite file values. Local coordinates must be
 literal values; the local YAML must not hide them behind imports or profile
 switches. Runtime YAML still belongs to Spring for resource and Scenario
 validation; the launcher reads only process coordinates. Files are captured
-before launch, CLI paths become absolute, Java relative paths resolve against
-the Java file, and external business storage paths/seed file URIs are absolute.
-An explicit work directory supplies `data/scenario-workers`, default scenario
-configuration and archives; explicitly configured business file paths remain
-owned by that configuration. `--groups` supplies a complete registration object,
-not a merge with demonstration resources.
+before launch, CLI paths become absolute and Java relative paths resolve against
+the Java file. An explicit work directory supplies `data/scenario-workers`.
+PostgreSQL retains application configuration and history across work directory
+changes. `--groups` supplies the complete registration object.
 
 The Server command, readiness, Java Runtime URL, APK Runtime URL and ADB mappings
 use one resolved coordinate set. Resource initialization and dependency validation
@@ -141,12 +134,9 @@ API mode and do not write `.env.local`; distribution output is staged separately
 from developer `frontend/dist` and each running instance gets private artifacts.
 
 Exit stops owned Workers before Server and restores touched ADB mappings. APKs,
-configuration and inventory remain. Explicit scopes remain; only Preview's own
-fresh `test_products_*` scope and private archives are removed. Cleanup failure
-identifies remaining resources. There is no automatic restart or task submission.
-Both source and packaged Preview entries print the temporary-scope data warning
-before building or starting processes; `--help` explains how to retain the scope.
-Task retention still applies when the launcher preserves the scope.
+configuration, inventory, PostgreSQL and Redis data remain. Task retention still
+applies. Cleanup failure identifies remaining resources. There is no automatic
+restart or task submission.
 The [Preview delivery](PREVIEW.md) and portable [Android consumer](../../xa-android/README.md)
 retain their artifact-specific entrypoints and use these existing owner boundaries.
 
@@ -185,8 +175,8 @@ the canonical Android sample files under `examples/messages`. It uses the existi
 consumer launch parameters and requires neither a Scenario store nor Simulator.
 The archive verifier checks this example set without loading it as default config.
 
-Batch Checks-only deployments explicitly disable Messages and use external host
-configuration and a separate writable Scenario document. See the
+Batch Checks-only deployments explicitly disable Messages. Initialize the
+database with the users seed and check configuration. See the
 [Android Pool example](../../xa-android/README.md#batch-checks-through-an-android-pool).
 Use new candidate bytes containing this addition; do not modify released archives.
 
@@ -194,9 +184,9 @@ The [three-file deployment guide](src/main/dist/examples/batch-checks/README.md)
 provides source and extracted-ZIP commands. Runtime ZIPs ship that guide and the
 three canonical Android configuration inputs under `examples/batch-checks`.
 They are opt-in examples, never automatically loaded profiles or writable state.
-Copy them to a deployment directory; retain actual Scenario configuration and Task
-archives outside the immutable installation. The Scenario's check configuration
-derives its `batch-checks` Project membership; host Pool bindings remain independent.
+Copy them to a deployment directory. PostgreSQL holds saved checks and finite
+Task archives. The effective checks determine `batch-checks` Project membership.
+Host Pool bindings remain independent.
 The unchanged Preview entry is the built-in multi-Scenario demonstration.
 
 
@@ -210,7 +200,7 @@ ID and flat `worker-group-ids` key are retired). The name need not equal the pro
 Project, including an environment whose only Project is `agentforge`.
 
 Use an existing Project with the appropriate bindings and grant the intended caller access.
-With a writable control-plane database, an administrator can manage host Project bindings
+A platform administrator can manage host Project bindings
 in `/runtime/projects`; configuration-only deployments load them at startup.
 Register the Group descriptors through Runtime `group-config-json` or `/api/v1/worker-groups/{id}:register`,
 connect Workers with the required Handlers, then prepare/call RPC Tasks or create/import/
@@ -372,7 +362,7 @@ owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
 For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
 standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,
-WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
+PostgreSQL deployment backups, default Nginx staging-ingress re-rendering with diff and
 `nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
 `release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
 `cleanup`).
@@ -450,7 +440,7 @@ and an explicit call budget. Record only sanitized results.
   and receipts in Usage and tracing. Revoke the temporary key even on failure
   and confirm discovery rejects it.
 - Run the read-only verifier before the two recent Usage records expire.
-  Use the actual standing groups and database paths. The verifier uses the
+   Use the actual standing groups and PostgreSQL deployment binding. The verifier uses the
   administrator login file and the two IDs. It never issues a key or calls
   a model. The page checks alone cannot establish menu visibility or live
   Manager execution.
@@ -459,14 +449,14 @@ and an explicit call budget. Record only sanitized results.
 python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json \
   --llm-calls "$native_id" "$playground_id" --check-nginx --admin-key-file "$key_file" \
   --expect-group "$group1=$minimum1" --expect-group "$group2=$minimum2" \
-  --sqlite "$control_db" --sqlite "$history_db" > "$backup/verify.json"
+  > "$backup/verify.json"
 ```
 
-**4. Accept or recover.** Missing features, missing approval or insufficient
-evidence leave the operation pending. Retain the backup and resume, or run
-`python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
-and reconcile the protected stores, Hosts, users and Workers separately.
-Rollback restores the switch files. It does not rewind application data.
+**4. Accept or recover.** Missing features, approvals or evidence leave the
+operation pending. Keep the recovery point. Only switch back to a compatible
+installation after [reconciling changes](POSTGRESQL.md#upgrades-and-recovery)
+to authorizations, supply, consumption and Redis state. The `rollback` command
+restores switch files. It cannot rewind application data.
 
 Use `--business-verified` only after the browser, applicable Worker checks and canary.
 Acceptance binds the report to this activation. Repeating it requires identical
@@ -524,16 +514,11 @@ matching its existing channel and installed Worker kit.
 
 ## Finite Task history
 
-Runtime carries the SQLite JDBC implementation used by Server's finite history Owner.
-The database, WAL and SHM files belong outside immutable installations and are never
-packaged. `xa.mass.task-retention.database-path` selects the local database; the old
-archive-directory property has no alias. API history queries are explicitly separate
-from Runtime reads.
+Runtime carries pgJDBC and validates the existing Flyway history without running DDL.
+The separate offline importer contains SQLite JDBC. See [PostgreSQL operations](POSTGRESQL.md)
+for setup, backup, import and rollback. API history reads remain separate from Runtime reads.
 
-A fixed local environment preserves its database across restarts. Generated temporary
-Preview scopes instead own a database under their run output and remove only that file
-and its sidecars after the owned Server has stopped successfully. Explicit external
-paths are not temporary cleanup targets. See
+Local environments reuse the initialized deployment and scope. See
 [Preview history](PREVIEW.md#task-result-history) and
 [Server retention](../../server_jvm/README.md#finite-task-retention) for 1h/7d/30d policy,
 backup, and independent historical expiry. Packaging adds no maintenance process.

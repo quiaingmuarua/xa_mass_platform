@@ -303,7 +303,7 @@ class BatchChecksIntegrationTest {
                     savedCsv.put(taskId, world.post("/api/v1/batch-checks/tasks/" + taskId + "/results:export", "", "application/json").body());
                 Path archives = root.resolve("archives");
                 world.restart("--xa.mass.task-retention.enabled=true", "--xa.mass.task-retention.grace=0ms",
-                        "--xa.mass.task-retention.database-path=" + archives.resolve("history.sqlite").toAbsolutePath());
+                        "--xa.test.database=" + archives.resolve("history.sqlite").toAbsolutePath());
                 for (String taskId : List.of(id, primeId)) {
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
                     Object phase;
@@ -366,9 +366,9 @@ class BatchChecksIntegrationTest {
             var bindings = world.context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class);
             assertThat(bindings.projections()).allSatisfy(p -> assertThat(p.projectionsByGroup()).doesNotContainKey("app-c-sim"));
             assertThat(bindings.targetPoolDefinitions().getFirst().fixedWindow().limitsByGroup()).doesNotContainKey("app-c-sim");
-            // A real file failure affects configuration reads, not the already captured execution configuration.
-            java.nio.file.Files.delete(Path.of(world.context.getEnvironment()
-                    .getRequiredProperty("xa.mass.scenarios.batch-checks.configuration.path")));
+            // Losing the saved configuration must not invalidate an already activated snapshot.
+            world.context.getBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class)
+                    .inTransaction(c -> c.createStatement().executeUpdate("DELETE FROM batch_checks.configuration"));
             assertThat(world.http.send(world.request("/api/v1/batch-checks/configuration", "proof", "admin").build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(503);
             try (var workers = world.registrationWorkers("app-c-sim")) {
@@ -907,7 +907,7 @@ class BatchChecksIntegrationTest {
             }
             var archives = java.nio.file.Files.createTempDirectory(Path.of("build"), "carrier-archives-");
             world.restart("--xa.mass.task-retention.enabled=true", "--xa.mass.task-retention.grace=0ms",
-                    "--xa.mass.task-retention.database-path=" + archives.resolve("history.sqlite").toAbsolutePath());
+                    "--xa.test.database=" + archives.resolve("history.sqlite").toAbsolutePath());
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
             Object phase;
             do {
@@ -1024,8 +1024,8 @@ class BatchChecksIntegrationTest {
                 java.nio.file.Files.write(users.resolve("users.json"), seed.readAllBytes());
             }
             arguments = new String[] { "--spring.profiles.active=preview", "--server.port=" + ports.http(),
-                    "--xa.mass.users.seed=" + users.resolve("users.json").toUri(), "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
-                    "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
+                    "--xa.test.users=" + users.resolve("users.json").toUri(), "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
+                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                     "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
                     "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + ports.adapter(),
                     "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket",

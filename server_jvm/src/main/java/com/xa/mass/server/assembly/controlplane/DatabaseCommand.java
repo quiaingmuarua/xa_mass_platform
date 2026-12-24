@@ -1,0 +1,135 @@
+package com.xa.mass.server.assembly.controlplane;
+
+import com.xa.mass.kernel.redis.RedisKeyspace;
+import com.xa.mass.server.user.UserDirectory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Set;
+import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
+
+/** Explicit offline operations. No Spring application, transport, Pacer or Redis client. */
+public final class DatabaseCommand {
+    private DatabaseCommand() {}
+
+    @FunctionalInterface
+    public interface Seed {
+        void apply(Connection connection) throws Exception;
+    }
+
+    public static void run(String[] args, Seed seed) throws Exception {
+        run(args,seed,System.getenv());
+    }
+
+    static void run(String[] args, Seed seed, java.util.Map<String,String> env) throws Exception {
+        if (args.length < 2 || !Set.of("init", "migrate", "verify", "verify-restore", "release").contains(args[1]))
+            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
+        var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
+                Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
+                env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
+        String scope = env.get("XA_MASS_REDIS_SCOPE");
+        new RedisKeyspace(scope);
+        try (var pool = config.pool(true); var connection = pool.getConnection()) {
+            RuntimeDatabase.lock(connection);
+            var flyway = RuntimeDatabase.migrations(pool);
+            String action = args[1];
+            // An online dump can carry the previous process marker. Verify it without claiming or clearing it.
+            boolean recovery = action.equals("verify-restore");
+            if (action.equals("init")) {
+                if (args.length < 3 || args.length > 4) throw new IllegalArgumentException("Explicit user seed required");
+                try (var check = connection.createStatement();
+                     var row = check.executeQuery("""
+                            SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                            WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' LIMIT 1
+                            """)) {
+                    if (row.next()) throw new SQLException("Initialization requires an empty database");
+                }
+                flyway.migrate();
+                flyway.validate();
+                connection.setAutoCommit(false);
+                try (var insert = connection.prepareStatement(
+                        "INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES (?,?,true)")) {
+                    insert.setString(1, config.deploymentId());
+                    insert.setString(2, scope);
+                    insert.executeUpdate();
+                }
+                byte[] users;
+                if ("development".equals(args[2])) {
+                    try (var stream = UserDirectory.class.getResourceAsStream("/users/development-directory.json")) {
+                        users = stream.readAllBytes();
+                    }
+                } else users = Files.readAllBytes(Path.of(args[2]));
+                UserDirectory.initialize(connection, new ObjectMapper(), users);
+                seed.apply(connection);
+                grant(connection);
+                connection.commit();
+            } else {
+                checkDeployment(connection, config.deploymentId(), scope, recovery || action.equals("release"));
+                if (action.equals("release")) {
+                    if (args.length != 3) throw new IllegalArgumentException("Confirm previous stopped run ID");
+                    try (var update = connection.prepareStatement("UPDATE platform.deployment SET run_id=NULL WHERE run_id=?")) {
+                        update.setObject(1, UUID.fromString(args[2]));
+                        if (update.executeUpdate() != 1) throw new SQLException("Stopped run ID mismatch");
+                    }
+                } else if (action.equals("migrate")) {
+                    flyway.migrate();
+                    flyway.validate();
+                    connection.setAutoCommit(false);
+                    grant(connection);
+                    connection.commit();
+                }
+            }
+            flyway.validate();
+            checkDeployment(connection, config.deploymentId(), scope, recovery);
+            try (var statement = connection.createStatement();
+                 var rows = statement.executeQuery("""
+                         SELECT minimum_runtime_contract, validated_rank =
+                             (SELECT max(installed_rank) FROM platform.flyway_schema_history)
+                         FROM platform.deployment WHERE singleton
+                         """)) {
+                if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
+                    throw new SQLException("Unconfirmed or incompatible deployment schema");
+            }
+            System.out.println("Verified PostgreSQL 17 schema and deployment binding.");
+        }
+    }
+
+    private static void checkDeployment(Connection connection, String id, String scope, boolean allowStopped)
+            throws SQLException {
+        try (var query = connection.prepareStatement(
+                "SELECT run_id FROM platform.deployment WHERE ready AND deployment_id=? AND redis_scope=?")) {
+            query.setString(1, id);
+            query.setString(2, scope);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) throw new SQLException("Deployment identity, Redis scope or import status mismatch");
+                if (!allowStopped && row.getObject(1) != null)
+                    throw new SQLException("Previous process must be reconciled: " + row.getObject(1));
+            }
+        }
+    }
+
+    static void grant(Connection connection) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            try (var mark = connection.prepareStatement("""
+                    UPDATE platform.deployment
+                    SET validated_rank=(SELECT max(installed_rank) FROM platform.flyway_schema_history)
+                    WHERE singleton AND minimum_runtime_contract <= ?
+                    """)) {
+                mark.setInt(1, RuntimeDatabase.CONTRACT);
+                if (mark.executeUpdate() != 1) throw new SQLException("Database requires a newer Runtime contract");
+            }
+            statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
+            statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");
+            statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA llm TO xa_mass_runtime");
+            statement.execute("GRANT SELECT ON platform.flyway_schema_history, platform.deployment TO xa_mass_runtime");
+            statement.execute("GRANT UPDATE(run_id) ON platform.deployment TO xa_mass_runtime");
+            statement.execute("""
+                    GRANT SELECT,INSERT,UPDATE,DELETE ON platform.roles, platform.users, platform.user_projects,
+                        platform.projects, platform.project_bootstrap, platform.pools, platform.pool_refill_policies
+                    TO xa_mass_runtime
+                    """);
+        }
+    }
+}

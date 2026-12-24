@@ -5,8 +5,16 @@ import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Isolated test files, reused by a fixture's Server restarts; never a Preview configuration. */
+/** Per-deployment seed inputs and a direct check of the saved PostgreSQL document. */
 public final class BatchCheckConfigurationFixture {
+    static String saved(org.springframework.context.ApplicationContext context) throws java.sql.SQLException {
+        var database = context.getBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class);
+        try (var connection = database.connection(); var statement = connection.createStatement();
+             var row = statement.executeQuery("SELECT document FROM batch_checks.configuration WHERE singleton")) {
+            return row.next() ? row.getString(1) : null;
+        }
+    }
+
     public static Map<String, Object> properties(long maxCount) {
         return properties(maxCount, Map.of());
     }
@@ -24,8 +32,8 @@ public final class BatchCheckConfigurationFixture {
             });
             Path file = root.resolve("seed.json"); Files.writeString(file, Jsons.toJson(seed));
             var props = new LinkedHashMap<String, Object>();
-            props.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("configuration.json").toString());
-            props.put("xa.mass.scenarios.batch-checks.configuration.seed", file.toUri().toString());
+            props.put("xa.test.batch-identity", root.resolve("configuration.json").toString());
+            props.put("xa.test.batch", file.toUri().toString());
             props.put("xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.max-count", maxCount);
             if (maxCount >= 100) {
                 for (String group : List.of("app-a-sim", "app-b-sim")) {

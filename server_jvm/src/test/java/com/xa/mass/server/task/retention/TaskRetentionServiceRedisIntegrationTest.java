@@ -54,6 +54,7 @@ class TaskRetentionServiceRedisIntegrationTest {
     private WorkerMatchingCatalog matching;
     private TaskCreationService creator;
     private TaskHistoryPublisher archive;
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
     private TaskHistoryStore historyStore;
     private TaskHistoryService history;
     private TaskRetentionProperties properties;
@@ -78,15 +79,16 @@ class TaskRetentionServiceRedisIntegrationTest {
         when(matching.normalizeRefill(anyString(), anyList())).thenAnswer(call -> call.getArgument(1));
         directory = new TaskDirectory(client, scope.keyspace(), projects, catalog, scores, groups, guard, runtime);
         creator = new TaskCreationService(groups, matching, runtime, projects, catalog, scores, guard, directory, creations);
-        properties = new TaskRetentionProperties(true, Duration.ofHours(1), Duration.ofDays(7), Duration.ofDays(30), Duration.ofHours(1), files.resolve("history.sqlite"),
+        properties = new TaskRetentionProperties(true, Duration.ofHours(1), Duration.ofDays(7), Duration.ofDays(30), Duration.ofHours(1),
                 false, Duration.ofHours(1), Duration.ofHours(24));
-        historyStore = new TaskHistoryStore(JsonMapper.builder().build(), properties);
+        database = com.xa.mass.server.assembly.controlplane.PgFixture.open(files);
+        historyStore = new TaskHistoryStore(JsonMapper.builder().build(), database);
         archive = new TaskHistoryPublisher(runtime, items, historyStore, scope.keyspace(), properties);
         history = new TaskHistoryService(historyStore, scope.keyspace(), JsonMapper.builder().build(), guard, clock::get);
         exports = new TaskResultsExportService(catalog, scores, runtime, JsonMapper.builder().build(), guard);
     }
     @AfterEach void stop() throws Exception {
-        if (historyStore != null) historyStore.close();
+        if (database != null) database.close();
         if (connection != null) scope.cleanup(connection.sync());
         if (directory != null) directory.close();
         if (creations != null) creations.close();
@@ -179,8 +181,7 @@ class TaskRetentionServiceRedisIntegrationTest {
         clock.addAndGet(Duration.ofHours(1).toMillis());
         maintenance(archive, creations).maintain(id, clock.get());
         String historyId = historyId(id);
-        historyStore.close();
-        Files.writeString(properties.databasePath(), "corrupt");
+        database.close();
         assertThatThrownBy(() -> history.preview(CALLER, historyId)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThatThrownBy(() -> exports.preview(CALLER, id)).isInstanceOfSatisfying(com.xa.mass.server.error.ServerException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(com.xa.mass.server.error.ServerErrorCode.TASK_RESULTS_ARCHIVED));

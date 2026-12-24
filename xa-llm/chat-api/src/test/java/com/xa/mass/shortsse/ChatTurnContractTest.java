@@ -312,8 +312,8 @@ class ChatTurnContractTest {
     @Test void definitionLabelsOnlyEnrichAuthorizedModels(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
         var r = ChatResources.declare("",List.of(),32,64,60000);
         var users = org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class);
-        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(root.resolve("definitions"));
-             var c = new com.xa.mass.worker.javase.Consumption(root.resolve("credentials"),defs,()->users)) {
+        try (var pg = new com.xa.mass.worker.javase.LlmTestDatabase(root.resolve("definitions")); var defs = pg.definitions();
+             var c = pg.consumption(defs,users)) {
             var channel = new ChatChannel(null,new ChatScenarioConfiguration(r).chatProject(),r,false,c);
             var api = new ModelController(channel,users,Optional::empty,Optional.of(defs));
             var user = caller("1000",List.of("chat.use"),List.of("chat"));

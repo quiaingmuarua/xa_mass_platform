@@ -115,7 +115,7 @@ exercising real `assignment-window` saturation/rollover, mixed `demo-sim` batch
 capabilities, mid-batch Worker stop/restart perturbation, and continuous
 resource sampling) and `batch-checks-retention`
 (`python integrations/scenario-coexistence/run_retention_proof.py`).
-Changes to the retention runner select its local SQLite evidence test in JVM Contracts.
+Changes to the retention runner select its local PostgreSQL evidence test in JVM Contracts.
 The [RPC Result memory workload](integrations/scenario-coexistence/README.md#rpc-result-memory-proof)
 in the same directory runs manually.
 
@@ -206,7 +206,7 @@ Worker Proof owns actual disconnect, process restart, early release and executio
 No hour-long wait, keepalive claim, GCP deployment or extra CI lane is required.
 
 For Project topology and startup assembly, select the affected Server/Boot contracts.
-For Project binding edits or deletion, run [SqliteProjectDirectoryTest](server_jvm/src/test/java/com/xa/mass/server/project/SqliteProjectDirectoryTest.java)
+For Project binding edits or deletion, run [PostgresProjectDirectoryTest](server_jvm/src/test/java/com/xa/mass/server/project/PostgresProjectDirectoryTest.java)
 with `:server_jvm:test`. It checks administrator permissions, preserves the current snapshot
 on write failure and restarts with an empty directory after the last Project is deleted.
 For the hot Task directory that blocks Project deletion, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
@@ -566,14 +566,14 @@ shared JVM fixture. Its full scenario remains owned by [Android Worker Proof](in
 
 ### Finite Task history
 
-Server focused tests include real SQLite files: pending/confirmed publication, interrupted
+Server focused tests include isolated PostgreSQL 17 databases: pending/confirmed publication, interrupted
 writes, read snapshots during expiry, busy writer failure, scoped authorization and cursor
 pagination. The existing Redis retention proofs own freeze/release/purge fences and
-conditional identity cleanup; their SQLite handoff preserves all inputs and observed
+conditional identity cleanup; their PostgreSQL handoff preserves all inputs and observed
 Results. Scenario Composition owns HTTP business history/CSV after Runtime purge.
 Use controlled clocks for the 1h/7d/30d boundaries. The existing 10k/100k finite-storage
 runner retains its workload, comparing full exports without assuming row order and
-recording SQLite/WAL size separately from Redis memory. No new lane or PostgreSQL matrix.
+recording PostgreSQL relation size separately from Redis memory. No new lane or PostgreSQL matrix.
 
 ### RPC terminal Item retention
 

@@ -37,7 +37,7 @@ contracts and architecture guards.
 | [Desktop client and keys](../../xa-llm/acceptance/README.md#desktop-gateway) | DesktopTest checks eligibility before pagination and submission. ConsumptionTest protects ordered migration, target confirmation, withdrawal and restart. The workspace checks client, actual and outbound names in one form, explicit maker registration, recovery after partial saves, preservation of unrelated aliases, shared entry confirmation, legacy links, key selection and revocation. Verify real Desktop separately from SDK and proxy tests. |
 | [Personal consumption](../../xa-llm/acceptance/README.md#personal-consumption) | ConsumptionTest checks whole and selected grants, independent key routes per maker, single membership, reviewed updates, stale private delivery, offline cutover (CatalogMigrationTest), secret lifetime and withdrawn approvals. AccessKeyFilterTest and PrivateStreamTest fence operation and route scope. Workspace tests check selection, projection and reset. Run the controlled two-channel check for physical delivery claims. |
 | [Qualified channel cutover](../../xa-llm/acceptance/README.md#qualified-channel-cutover) | QualifiedChannelsTest checks append-only mappings, approvals, fingerprints and durable retirement. Distribution tests check reviewed candidate files. The isolated ZIP and two-Host exercise covers rejection of platform inference, personal credentials, exact HTTPS destinations, withheld delivery, Manager resize, capacity installation and Basic rollback. It does not establish real gateway routing or provider throughput. |
-| [XA LLM supply configuration](../../xa-llm/acceptance/README.md#built-in-supply) | ProviderChannelTest checks file parsers and disclosure. ManagedSupplyTest and SupplyControllerTest cover storage, destination policy, permissions and one-shot verification. Boot checks OpenAPI. Workspace tests cover access, exports, fragments, import, management and sample differences. BuiltInWorkerDeliveryAdapterTest and StreamSessionsTest exercise withdrawal, late binding and terminal sends. The local Runtime Boundary checks 200 identities and manual pause. Chat Provider checks file-based supply. Separate browser checks cover real downloads and managed HTTPS execution. The [definition checks](../../xa-llm/acceptance/README.md#global-definitions) cover independent storage, per-instance authentication, disjoint mapping adoption and mixed Host versions. |
+| [XA LLM supply configuration](../../xa-llm/acceptance/README.md#built-in-supply) | ProviderChannelTest checks file parsers and disclosure. ManagedSupplyTest and SupplyControllerTest cover storage, destination policy, permissions and one-shot verification. Boot checks OpenAPI. Workspace tests cover access, exports, fragments, import, management and sample differences. BuiltInWorkerDeliveryAdapterTest and StreamSessionsTest exercise withdrawal, late binding and terminal sends. The local Runtime Boundary checks 200 identities and manual pause. Chat Provider checks managed channels and independent supplier Hosts. Separate browser checks cover real downloads and managed HTTPS execution. The [definition checks](../../xa-llm/acceptance/README.md#global-definitions) cover independent storage, per-instance authentication, disjoint mapping adoption and mixed Host versions. |
 | [XA LLM remote instance management](../../xa-llm/acceptance/README.md#remote-instance-management) | RemoteHostTest covers source drift, credential boundaries and repeated edits. WorkerStreamsTest checks drain through terminal delivery. The local two-Host check covers targeted operations, restart and stale revisions. Its browser option verifies the persisted model subset after two editors conflict. The optional 100-slot Host check includes the additional Manager connection. StreamSessionsTest checks the aggregate delivery budget and the per-stream bound. JavaWorkerPlatformTest checks bounded virtual starts and shutdown. |
 | Staging Canary configuration and verdicts | The Distribution Canary suite reads the deployed configuration template and uses controlled replies to check restricted routing, executor identity, result correlation, CSV contents and the original debit. The hourly run supplies the live fleet and ledger evidence. |
 | Matching admission and correlation | Complete Catalog admission precedes resource access; immutable queries are normalized once and correlated in input order. Unsupported inputs fail, IDs remain call-local, and address/exclusion filtering does not trigger replacement takes. |
@@ -49,7 +49,7 @@ contracts and architecture guards.
 | RPC consumption and timeout handoff | Controlled races prove timeout-first skips consumption and take-first includes obtained entries before completing timeout, including partial/empty/failing probes. Unrelated Registry admission and timeout remain independent of the blocked take. Real servlet callbacks cover platform and virtual threads; Redis atomicity and client receipt are separate claims. |
 | Host window bindings and projection | Strict named windows with required paired feedback, explicit Group enablement, Group overrides, duplicate selection/output rejection, and the union of known dependency reads. Window arithmetic, invalid values, older observations and restart continuation retain a lossy projection, not execution counting or an admission quota. |
 | Group window scope | Project Task admission and Pool Group enablement are independent. A/B/C real Host fixtures change each scope separately, check the allowed intersection, paired activation and directed-event feedback. No Project stock, quota or pool-consumption accounting is claimed. |
-| Batch Checks configuration | Scenario-local JSON file persistence, process-exclusive ownership, checkId-keyed checks and serialized content-fingerprint comparison, seed-once initialization, failed atomic publication and unknown-save readback; named check types/seed types, parameter replacement and immutable Task snapshot interpretation. Shared Groups merge Scenario requirements; host declarations separately select feedback events. Configured seed grouping preserves ordered group replay identity, Item counts and per-seed answers/CSV; real batch carrier/MD5 witnesses, malformed-group exclusion and archive readback retain separate evidence. Runtime identities and execution state remain in Redis; this is not a historical Task store. |
+| Batch Checks configuration | PostgreSQL configuration ownership, checkId-keyed checks, content-fingerprint comparison, one-time initialization, transaction rollback and readback after uncertain saves. Named check types/seed types, parameter replacement and immutable Task snapshot interpretation. Shared Groups merge Scenario requirements; host declarations separately select feedback events. Configured seed grouping preserves ordered group replay identity, Item counts and per-seed answers/CSV; real batch carrier/MD5 witnesses, malformed-group exclusion and archive readback retain separate evidence. Runtime identities and execution state remain in Redis; this is not a historical Task store. |
 
 **Evidence:** [Matching proof](../../worker_matching_jvm/README.md#cost-failure-and-proof),
 [Pacer assembly](../../kernel_pacer_jvm/doc/application-assembly.md#proof-boundary),
@@ -115,9 +115,9 @@ FiniteTaskRetentionRedisIntegrationTest proves immutable first terminal time,
 keyset progress after previous-page deletion and corrupt rows, atomic write seals,
 retained Item counts, exact purge fences, RPC exclusion from finite freeze/release,
 and terminal RPC purge-only admission. TaskRetentionServiceRedisIntegrationTest
-proves SQLite publication/reuse, complete input retention, explicit Runtime read refusal,
+proves PostgreSQL publication/reuse, complete input retention, explicit Runtime read refusal,
 expiry with and without still-retained history, resumed cleanup and fresh execution identity
-after conditional creation-association removal. TaskHistoryStoreTest uses real SQLite files
+after conditional creation-association removal. TaskHistoryStoreTest uses isolated PostgreSQL 17 databases
 for pending visibility, transaction rollback, busy-writer failure, reopen, permission-filtered
 pagination, cross-scope isolation and independent expiry. Tests use unique Redis scopes and
 private databases. Partial SQL batches and lost publication/release/directory/final-purge
@@ -131,12 +131,12 @@ no released Runtime Result fallback, stale reads, late responses, grouped seed i
 Mock history after Runtime purge and expiry. BatchChecksIntegrationTest reads Scenario history
 and CSV both before and after actual Runtime purge. The
 [explicit 10k/100k acceptance](../../integrations/scenario-coexistence/README.md#finite-storage-acceptance)
-retains its workload and reports Redis memory, SQLite/WAL size, publication latency and
+retains its workload and reports Redis memory, PostgreSQL relation size, publication latency and
 process memory separately; RSS/file-size reduction is not required. Export equality preserves
 all rows and multiplicities without assuming traversal order. Controlled clocks own 30d expiry;
 the real workload proves independent history survives the Runtime purge.
 Closed raw RPC channel coverage additionally proves immediate conditional slot
-release, a fresh channel identity, purge-only Redis cleanup without SQLite rows,
+release, a fresh channel identity, purge-only Redis cleanup without PostgreSQL rows,
 and old-channel purge preserving the replacement slot. This does not establish
 active RPC Item reclamation (covered below), historical file migration, database
 replication or credit refund.
@@ -407,7 +407,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
-- **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves with a temporary users file that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
+- **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves using an explicitly seeded PostgreSQL test database that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
 - **Staging nonclaims:** The Runtime authenticates administrator access keys.
   Trusted gateway credentials alone cannot prove which Worker executed a call.
   Android SDK and App changes use their local/CI proofs. The
@@ -428,7 +428,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## docs_contract
 
 - **Primary Owner:** [Docs checker](../../.github/scripts/check_docs.py) for repository contracts and [Frontend](../../frontend/README.md#documentation-site) for the static site.
-- **Boundary:** current entrypoints, local files/anchors, documentation navigation, selected retired vocabulary and generated pages/assets at `/docs/`.
+- **Boundary:** current entrypoints, local files/anchors, documentation navigation, retired startup settings in current guides and runnable examples, selected retired vocabulary and generated pages/assets at `/docs/`.
 - **Required evidence:** checker plus [checker unit tests](../../.github/scripts/test_check_docs.py), VitePress production build and documentation output checks. Current Owner Markdown supplies the site; build identity, internal references and excluded historical/tool content are checked. Semantic agreement still needs Owner/caller and assertion review.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
@@ -451,18 +451,51 @@ and verdict tests on PRs.
 
 Pacer tests pin declaration ownership, a rotating pair, a concurrent policy
 change and independent Task demand. Matching covers full inventories, overlap
-and expired entries. Server PoolController tests use real SQLite, HTTP
+and expired entries. Server PoolController tests use real PostgreSQL, HTTP
 binding, conflict and restart. The [isolated refill exercise](../../xa-llm/acceptance/README.md#managed-refill)
 checks the packaged operator workflow, two Hosts, private member requests
 and recovery. These checks do not assert a discovery deadline. The existing
 Chat Provider lane retains its independent cross-channel and receipt checks.
 
+## PostgreSQL migrations
+
+The [compatibility contract](../../distribution/server/POSTGRESQL.md#migration-compatibility)
+separates the initial storage cutover from subsequent schema changes.
+
+| Proof | Trigger and evidence |
+| --- | --- |
+| Migration Integrity | SQL changes select [immutable Git history checks](../../.github/scripts/check_migrations.py). Flyway validates the migration history against a real PostgreSQL 17 database in JVM Contracts. |
+| Migration Safety | Proof selection runs pinned Squawk on added SQL. The reviewed empty-database exceptions apply only to initial V1–V4. |
+| [Operator Journey](#xa-llm-operator-journey) | Existing Nightly uses the latest checkout and its Runtime. |
+| Backward Compatibility | Today `RuntimeDatabaseTest` applies a future migration, tests unconfirmed and incompatible starts, and verifies a compatible restart and write. A full previous-release journey remains pending the first deployed PostgreSQL baseline. |
+
+After the first PostgreSQL deployment, the intended migration PR check uses
+the actual Production Runtime and its matching Journey on an upgraded test
+database. Include a new-version write followed by an old-version update and
+verify that new data survives. No CI result establishes which compatibility
+release Production has installed. Destructive cleanup needs that evidence
+separately.
+
+The [offline import proof](../../distribution/server/postgres_import_proof.py) runs in Runtime Distribution using
+the two packaged JARs. It changes grants, a credential hash, Worker Provider status,
+check contents, local endpoints and model mapping without changing user or channel
+IDs. It also rejects invalid seeds, mismatched migration ranks and changed checksums,
+and restores both stopped and online snapshots without clearing the run marker.
+
 ## chat_provider
+
+The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)
+checks a second process, scope mismatch, control-session loss, operator
+reconciliation and login after restore. The [v4.29.0 proof](../../xa-llm/acceptance/postgres_legacy_proof.py)
+uses the original personal key and requires approval review after cutover.
+The Usage proof accepts --import-from for the verified #345 archive. Run these
+in an isolated test network. They supplement the existing managed Host,
+cancellation and transfer assertions.
 
 Focused [usage proof](../../xa-llm/acceptance/usage_proof.py) exercises
 the packaged workspace, two Hosts, synthetic Messages, pricing, personal and
 global access, immutable historical values and restart. `UsageStoreTest`
-covers SQLite isolation and faults. `UsageScaleTest` is an opt-in storage
+covers PostgreSQL isolation and faults. `UsageScaleTest` is an opt-in storage
 study, independent of inference capacity. Neither replaces the consumer
 repair or live evaluation evidence.
 
@@ -616,7 +649,7 @@ the actual SDK request, Worker binding and verified receipt.
 | Batch Checks execution | Python starts the source or extracted Preview and invokes the external Java harness. The harness calls the Runtime SDK, correlates Workers across App A/B registration and independently recomputes hashes and delays. Demo executes carrier, uint32-prime and MD5-prefix capabilities via Any. Fixed carrier vectors, a sieve with boundary cases and JDK message digests check raw Results, Item states, bounded previews and the complete CSV. [Boot integration proof](../../server_boot_jvm/src/test/java/com/xa/mass/serverboot/BatchChecksIntegrationTest.java) covers custom protocol/configuration activation, witnessed failures, late success, creator access and carrier/text verdicts and CSV through finite archival. |
 | Batch Checks authenticated callers | Boot HTTP/Redis proof checks access-key directory admission, Project revocation/restoration, role changes, creator-based operator reads/actions, admin access and creator retention after restart. Focused scenario tests prove refusal before file/results/storage effects and user-range directory reads. The source and extracted-ZIP runners use seeded directory users. These assertions cover Runtime access-key authentication and authorization in the fixture. |
 | Projection before Results | Handler barriers establish actual allocation identities/times and Platform Properties before success/failure/late Reports; properties survive restart. This is evidence of projection, not reliable execution counting. |
-| Configuration persistence and reload | Boot HTTP/Redis/Worker proof saves App C without changing the running Catalog, rejects missing host resources, then restarts from the same JSON file and executes C using its saved binding. External deployment proof also deletes a check and changes one checkId's Group and contract across new-scope restarts, verifying raw Items/Results, business answers and CSV. Removing the configuration file does not stop the existing runtime flow. |
+| Configuration persistence and reload | Boot saves App C in PostgreSQL without changing the running Catalog, rejects missing host resources, then executes C using the saved binding after restart. The external deployment proof deletes a check and changes a check ID’s Group and protocol across restarts with the same database and Redis scope. It verifies raw Items/Results, business answers and CSV. The consumer test replaces the seed with an invalid document and verifies the stored configuration still loads. |
 | New check on an installed contract | The Java workload saves a fresh check through the administrator API. Stale activation and unsatisfied host dependencies leave the current Catalog in service. Explicit activation of the valid fingerprint makes the new check usable immediately and the operator executes it before restart. The same Preview sends a text message before the configuration change. After restart it must preserve the original message on replay and deliver a new one. With the same configuration, Host and Redis scope, old-check controls execute on country-only and device-only Workers while the new task remains pending. Restoring one Worker property lets its original Items reach matched, unmatched and failed outcomes. The proof checks their IDs, raw Results, debit and three CSV exports. [Workload and limits](../../scenarios/batch-checks-jvm/README.md#配置新增检查项的端到端验收) |
 | Host binding independence | WorkerGroupBindingsIntegrationTest uses config-only Group C, custom Pool/function/field names and existing Simulator MD5 handlers through real HTTP/Redis/Worker. With no Batch Checks it runs raw finite Items and observes only selected events; with the Scenario it imports 23 seeds into three Items and exports 23 answers. Source observation/Item/Result witnesses remain independent; it does not claim exactly-once execution. |
 | Assignment-window qualification | A real nonempty qualification rejection must precede execution after a window transition and candidate recycling. Empty stock or a busy Worker is insufficient evidence. Deterministic functions own exact/delayed/missing-projection cases; Redis Owner owns refill snapshot budgets, read-failure non-admission and take without Facts reads. |

@@ -124,6 +124,8 @@ class ProofRunner(EmulatorFreezer):
         self.mappings: list[tuple[str, int]] = []
         self.touched_apps: set[str] = set()
         self.scopes: set[str] = set()
+        self.pg = None
+        self.databases = {}
         self.freezer_original: str | None = None
         self.consumption = None
         self.apk_provenance = None
@@ -240,6 +242,7 @@ class ProofRunner(EmulatorFreezer):
         stream = (self.logs / f"server-{label}.log").open("w", encoding="utf-8")
         self.streams.append(stream)
         environment = consumer.consumer_environment(self.options.redis_url)
+        seed = None
         runtime_config = ROOT / "xa-android/config" / (configuration or "platform-runtime.yaml")
         groups = ROOT / "xa-android/config/worker-groups.json"
         example = Path(self.consumption["runtimeRoot"]) / "examples/batch-checks"
@@ -265,13 +268,18 @@ class ProofRunner(EmulatorFreezer):
                 runtime = yaml.safe_load((ROOT / "xa-android/config/window-pool-runtime.yaml").read_text(encoding="utf-8"))
                 runtime["xa"]["mass"]["scenarios"]["batch-checks"] = {
                     "enabled": True,
-                    "configuration": {"path": "${XA_MASS_BATCH_CHECKS_CONFIG_PATH}", "seed": "${XA_MASS_BATCH_CHECKS_SEED}"},
                 }
                 runtime_config.write_text(yaml.safe_dump(runtime, allow_unicode=True, sort_keys=False), encoding="utf-8")
                 state_name = "batch-checks-window"
-            environment.update(
-                XA_MASS_BATCH_CHECKS_CONFIG_PATH=str(self.proof_root / "data" / state_name / "configuration.json"),
-                XA_MASS_BATCH_CHECKS_SEED=seed.as_uri())
+        if scope not in self.databases:
+            if self.pg is None:
+                sys.path.insert(0, str(ROOT / "distribution/server"))
+                from test_postgres import TestPostgres
+                self.pg = TestPostgres().__enter__()
+            else:
+                self.pg.new_database()
+            self.databases[scope] = self.pg.initialize(Path(self.consumption["serverJar"]),scope,batch=seed)
+        environment.update(self.databases[scope])
         self.consumption.setdefault("runtimeInputs", {})[label] = {
             "groupsSha256": consumer.digest(groups),
             "runtimeSha256": consumer.digest(runtime_config) if runtime_config else None,
@@ -477,6 +485,8 @@ class ProofRunner(EmulatorFreezer):
         if self.proof is not None:
             actions.append(lambda: stop_process(self.proof))
         actions.append(self.stop_server)
+        if self.pg is not None:
+            actions.append(self.pg.close)
         for package in sorted(self.touched_apps):
             actions.append(lambda package=package: self.stop_app(package))
         if self.ui_touched:

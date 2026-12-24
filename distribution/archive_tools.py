@@ -136,7 +136,7 @@ def verify_runtime(archive: Path, version: str) -> None:
         )
         _runtime_require(
             not any(
-                (name.endswith(".py") and name not in {
+                (name.endswith(".py") and name != f"{root}/tools/xa_mass_db.py" and name not in {
                     f"{root}/examples/staging-ingress/{entry}"
                     for entry in STAGING_INGRESS_EXAMPLES if entry.endswith(".py")
                 })
@@ -147,6 +147,8 @@ def verify_runtime(archive: Path, version: str) -> None:
             "runtime archive contains a Python production artifact",
         )
         required = {
+            f"{root}/tools/xa_mass_db.py",
+            f"{root}/tools/xa-mass-import.jar",
             f"{root}/lib/xa-mass-server-jvm-{version}.jar",
             f"{root}/frontend/dist/index.html",
             f"{root}/frontend/dist/reference/"
@@ -316,6 +318,9 @@ def verify_runtime(archive: Path, version: str) -> None:
             "OpenAPI tag order mismatch",
         )
 
+        with zipfile.ZipFile(io.BytesIO(runtime.read(f"{root}/tools/xa-mass-import.jar"))) as importer:
+            _runtime_require(any(name.startswith("BOOT-INF/lib/sqlite-jdbc-") for name in importer.namelist()),
+                             "The offline importer requires the legacy SQLite reader")
         server_jar_name = f"{root}/lib/xa-mass-server-jvm-{version}.jar"
         server_jar_path = archive.parent / f".{archive.name}.server-jar.tmp"
         try:
@@ -323,6 +328,11 @@ def verify_runtime(archive: Path, version: str) -> None:
             with zipfile.ZipFile(server_jar_path) as server_jar:
                 verify_server_configuration(server_jar)
                 server_entries = server_jar.namelist()
+                _runtime_require(not any("sqlite-jdbc" in name or name.endswith("/LegacyImport.class")
+                                         for name in server_entries), "Runtime must exclude legacy persistence")
+                for driver in ("postgresql-", "flyway-core-", "flyway-database-postgresql-", "HikariCP-"):
+                    _runtime_require(any(name.startswith("BOOT-INF/lib/" + driver) for name in server_entries),
+                                     "Missing PostgreSQL dependency " + driver)
                 _runtime_require(
                     not any(name.startswith("BOOT-INF/classes/sms-frontend/")
                             for name in server_entries),
@@ -455,6 +465,8 @@ def verify_sdk(archive_path: Path, version: str, *, expected_schema: int | None 
                 expected_example = expected_example | PROVIDER_GATEWAY_FILES
             if files & MIXED_PROVIDER_FILES or tuple(map(int, version.split("."))) >= (4, 17, 0):
                 expected_example = expected_example | MIXED_PROVIDER_FILES
+            if "test_postgres.py" in files:
+                expected_example = expected_example | {"test_postgres.py"}
             _sdk_require(expected_example <= files, "SDK is missing independent Runtime example files")
             for name in files - expected_example:
                 _sdk_require(name.startswith(("caller/src/main/java/", "worker/src/main/java/")) and name.endswith(".java"),

@@ -1,0 +1,164 @@
+# XA Mass PostgreSQL operations
+
+Full Runtime deployments use PostgreSQL 17 and Redis. SDKs, independent Worker Hosts and offline Worker configuration checks require neither PostgreSQL access nor a database password. The [storage decision table](../../server_jvm/README.md#storage-and-runtime-data-ownership) identifies the writer for each domain.
+
+## Provisioning
+
+Use one deployment per database. Have the database administrator provision the roles once per cluster. Set login secrets outside command history. Keep the owner non-login. Grant only the two designated login roles access to this database. An example for a dedicated installation follows.
+
+```sql
+CREATE ROLE xa_mass_owner NOLOGIN;
+CREATE ROLE xa_mass_migrator LOGIN;
+GRANT xa_mass_owner TO xa_mass_migrator;
+CREATE ROLE xa_mass_runtime LOGIN;
+CREATE DATABASE xa_mass OWNER xa_mass_owner;
+REVOKE ALL ON DATABASE xa_mass FROM PUBLIC;
+GRANT CONNECT ON DATABASE xa_mass TO xa_mass_migrator, xa_mass_runtime;
+```
+
+From the extracted Runtime root, configure the migrator in a private shell. Use a CA file for remote servers. The JDBC URL accepts a single host, port and database without query parameters. The password file contains one password. Never put a password in a URL, argument or manifest.
+
+```sh
+export XA_MASS_DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/xa_mass
+export XA_MASS_DATABASE_DEPLOYMENT_ID=example
+export XA_MASS_REDIS_SCOPE=example
+export XA_MASS_DATABASE_USERNAME=xa_mass_migrator
+export XA_MASS_DATABASE_PASSWORD_FILE=/run/secrets/migration-password
+# Remote deployments also set XA_MASS_DATABASE_ROOT_CERTIFICATE.
+python3 tools/xa_mass_db.py init /private/users.json /private/batch-checks.json
+python3 tools/xa_mass_db.py verify
+```
+
+Omit the last input for a deployment without Batch Checks. Only an explicitly local installation should use `init development preview`, which installs publicly known development accounts and Preview checks. In a checkout, the equivalent operation is `java -jar <server-jar> db init development preview`. Never run initialization over existing data. The normal launcher connects to an existing deployment and does not start another PostgreSQL or Redis service.
+
+Switch to the restricted login for the Server process. Do not pass the migrator password to Runtime, Worker or SDK processes.
+
+```sh
+export XA_MASS_DATABASE_USERNAME=xa_mass_runtime
+export XA_MASS_DATABASE_PASSWORD_FILE=/run/secrets/runtime-password
+export XA_MASS_REDIS_URL=redis://127.0.0.1:6379/15
+java -jar "$(python3 -c 'import json; print(json.load(open("manifest.json"))["serverJar"])')"
+```
+
+For XA LLM managed supply, set `xa.mass.scenarios.llm.encryption.key-file` to an absolute, private, independently backed-up file with 32 random bytes. Keep key version 1 outside the database. The offline importer reads the same key from `XA_MASS_LLM_MASTER_KEY_FILE`. Back up the key separately. Loss of this key prevents recovery of upstream credentials.
+
+## Offline import
+
+Stop admissions, drain in-flight calls, the Usage writer and history publication, stop the previous process, and checkpoint the sources. Keep a private recovery point. Work on verified copies. Treat SQLite WAL and journal sidecars as part of the source until checkpointed. Check which user directory and built-in supply were actually active. Do not combine overlapping sources. Use absolute paths in a private JSON manifest. Explicit nulls mean the source was absent.
+
+```json
+{
+  "deployment": "example",
+  "scope": "example",
+  "controlPlane": "/offline/control-plane.sqlite",
+  "users": null,
+  "history": "/offline/task-history.sqlite",
+  "batch": "/offline/batch-checks/configuration.json",
+  "usage": "/offline/usage/xa-llm-usage.sqlite",
+  "llm": {
+    "definitions": "/offline/definitions",
+    "consumption": "/offline/consumption",
+    "hostKey": "builtin",
+    "supply": "/offline/managed"
+  }
+}
+```
+
+For file-backed users supply the active JSON path in `users`. For file-managed built-ins replace `supply` with `fileSupply` pointing to the old declaration. The imported configuration stays read-only. Require explicit global channel references. The import accepts no Remote Host directory. Remote Hosts keep their local secrets.
+
+For v4.29.0 set `usage` to null and add `llm.legacy` with the complete original `models` array, including aliases, user restrictions and coding flags, and the old `default-model`. A reviewed `policy` may be supplied to express the same scope. An unprovable assignment blocks the operation. Resolve discrepancies on the source copy and repeat review. No missing approval fingerprint is invented. Remove the pending approval and explicitly approve the checked Host declaration before restoring trust.
+
+```sh
+python3 tools/xa_mass_db.py inspect-source /private/migration.json
+python3 tools/xa_mass_db.py plan-import /private/migration.json
+python3 tools/xa_mass_db.py import /private/migration.json "$REVIEWED_DIGEST"
+python3 tools/xa_mass_db.py verify-import /private/migration.json "$REVIEWED_DIGEST"
+```
+
+Review version and inventory before supplying the digest. Both import and verify-import compare the user and authorization fields, canonical checks and fingerprint, and the complete local channel definition including its adopted revision, endpoint, authentication, address mode and model exits. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
+
+## Migration compatibility
+
+The SQLite and file cutover is an explicit storage boundary. It requires offline
+import. From the PostgreSQL baseline onward, preserve the running Production
+release by default. Append a versioned SQL file for every change. Never edit,
+rename, delete or repair an applied migration. The PR check also protects
+all versions already on the target branch, including unreleased ones.
+
+Use separate expansion and cleanup releases. Add structures that previous
+readers and writers can tolerate, migrate data, then deploy code that no longer
+uses the old structure. Before a destructive migration record the minimum
+compatible release, actual Production upgrade evidence and recovery point.
+Only after Production has crossed that release may a new migration raise
+`minimum_runtime_contract` and remove the obsolete structure. Raise the binary
+contract in the earlier compatible release. A release tag alone provides no
+evidence of deployment.
+
+The offline migrator validates every migration with Flyway before recording
+`validated_rank`. Runtime validates its known prefix and permits later successful
+versions only with a matching confirmed rank and compatible minimum contract.
+A failed migration or an unconfirmed rank blocks restart. Treat any anomaly as
+an upgrade failure. Keep admissions closed until the operator verifies recovery.
+
+For changed SQL the existing Proof Gate compares committed file names and Git
+blob identities, then runs Squawk 2.75.0 against PostgreSQL 17. Initial V1–V4
+created on an empty database produced 68 findings in five categories. The
+bootstrap exception covers 42 fail-on-existing-object statements, 12 bounded
+integer fields, 6 indexes built before traffic and 8 timeout warnings covered
+by the migrator connection settings. These exceptions do not extend to later
+SQL. Static inspection cannot prove that old business operations remain valid.
+
+For the first PostgreSQL release use the offline cutover proofs. For later
+upgrades use the deployed Runtime and its corresponding journey against a
+disposable upgraded copy. Include an old write, a new write, an old read and
+update, and a cold restart. Check that new fields survive. Never point a proof
+at Production. The latest nightly journey covers the current checkout only.
+
+## Upgrades and recovery
+
+Use the migrator with the intended deployment identity and scope. Record the release, schema, database identity, Redis scope, access changes, external key version and the corresponding Worker and ingress settings. Close admissions and stop the previous process for a cutover. Check that the current run marker was cleared.
+
+```sh
+python3 tools/xa_mass_db.py check
+python3 tools/xa_mass_db.py backup /private/recovery-001
+python3 tools/xa_mass_db.py migrate
+python3 tools/xa_mass_db.py verify
+```
+
+The backup command takes a PostgreSQL custom dump, checks its archive directory and records a checksum. The recovery manifest includes the ordered Flyway history and checksums, validated rank, minimum Runtime contract, deployment and scope. Restore compares these fields and runs the packaged Java verifier against the restored database. A retained run marker remains subject to explicit reconciliation. A verification failure leaves the target closed to traffic for inspection. A dump alone covers only PostgreSQL. Test recovery against a separate empty target using the same logical deployment identity and key version. Set the target URL before running `python3 tools/xa_mass_db.py restore /private/recovery-001`. Never connect the restore rehearsal to the original live Redis scope. Verify access revocations and real business operations before opening ingress.
+
+A dedicated session holds the deployment advisory lock alongside a durable run ID. A normal close clears the ID. Uncertain ownership closes new admissions and initiates shutdown. A crash or an online backup can leave a marker. Confirm that the original process cannot resume, check the stored ID and verify all bindings before using `python3 tools/xa_mass_db.py release <stopped-run-id>`. Never use this to force a live takeover. This is single-process protection with bounded detection time, without cross-host fencing.
+
+Before admitting real traffic a stopped installation may return to its verified original recovery point. Once traffic or configuration changes have been accepted, prioritize forward repair. Keep ingress closed if returning to a previous program or backup would resurrect revoked credentials, lose usage or invalidate current Redis or supply identities.
+
+## Reproducible checks
+
+Run `python3 distribution/server/postgres_proof.py <server-jar> <private-log-dir>` in a Linux test environment with PG 17 tools and local Redis. The proof owns an ephemeral PG cluster to terminate a session and restore into an empty database. Its only Redis writes use a unique test scope. The standard XA LLM proof accepts `--import-from` with the verified #345 Runtime archive. `postgres_legacy_proof.py` accepts `--release` with the published v4.29.0 archive. Both run inside the existing private network proof with synthetic upstreams.
+
+## Development evidence
+
+The first PG 17.12 rehearsal on WSL Ubuntu used Java 21, a local Linux temporary
+data directory and the migration branch under development. The tested ZIP preceded
+the final packaging and documentation edits. These component results do not attest
+to the final PR artifact or to a live deployment.
+
+| Workload | Observation |
+| --- | --- |
+| One million synthetic calls over 90 days, 100 users | 709,574,656 bytes including indexes |
+| 200 calls/s for 30 s then 1,000 calls/s for 30 s | 36,000 observed, no drops, 429 ms visibility P99 |
+| Per-user 7 / 30 days, 20 queries each | 10 / 24 ms P95 |
+| Global 7 / 30 days, 20 queries each | 437 / 1,910 ms P95 |
+| Global 90 days | 4,491 and 5,082 ms |
+
+The call table occupied 455,114,752 bytes. The message and user/time indexes
+were the two largest at 88,596,480 and 72,146,944 bytes. Keep their point
+lookup and scope filters in view when considering another index. This study
+used the application writer and query code. It does not measure model throughput.
+
+The initial concurrent expiry proof found a missing row after authorization
+under read committed. The repeatable-read fix passed the original counterexample.
+The v4.29.0 proof rejected an ambiguous additional channel. The first reapproval
+attempt conflicted with an existing pending approval. After explicit removal
+and review, a request issued immediately at reconnection returned 504. The
+successful run waited for the original Worker IDs, connection and observed
+scheduling eligibility. This does not establish an immediate recovery deadline.

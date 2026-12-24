@@ -73,6 +73,24 @@ jobs:
             proof_base="$(git rev-parse HEAD^)"
           fi
           python3 .github/scripts/explain_proof_selection.py --base "$proof_base" --github-outputs
+          migrations=server_jvm/src/main/resources/db/migration
+          if ! git diff --quiet "$proof_base" HEAD -- "$migrations"; then
+            python3 .github/scripts/check_migrations.py "$proof_base" "$RUNNER_TEMP/migrations"
+            curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/squawk" \
+              https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-x64
+            echo "def514307e277cb4cd3a9de2c5c7b8eb1b600d02466afe45266b55737a2d6cc0  $RUNNER_TEMP/squawk" | sha256sum -c -
+            chmod +x "$RUNNER_TEMP/squawk"
+            for mode in bootstrap incremental; do
+              directory="$RUNNER_TEMP/migrations/$mode"
+              [[ -d "$directory" ]] || continue
+              flags=()
+              if [[ "$mode" == bootstrap ]]; then
+                # Empty-database baseline only. See PostgreSQL operations for the reviewed findings.
+                flags+=(--exclude=prefer-robust-stmts,prefer-bigint-over-int,require-concurrent-index-creation,require-lock-timeout,require-statement-timeout)
+              fi
+              "$RUNNER_TEMP/squawk" --pg-version 17 "${flags[@]}" "$directory"/*.sql
+            done
+          fi
       - uses: actions/setup-python@v7.0.0
         if: steps.jobs.outputs.capacity_checks_owner == 'changes'
         with:
@@ -113,6 +131,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Verify JVM contracts and owner boundaries
         run: >-
@@ -211,6 +230,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Verify Redis owner contracts
         run: >-
@@ -255,6 +275,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Prepare the short SSE caller
         run: |
@@ -315,6 +336,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Prove Worker dynamic matching and Host restart identity retention
         run: >-
@@ -408,6 +430,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - uses: ./.github/actions/setup-node-pnpm
       - name: Build the single candidate ZIP set
@@ -545,6 +568,7 @@ jobs:
       XA_MASS_REDIS_SCOPE: test_android_emulator_${{ github.run_id }}_${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Download Android Worker Demo APK
         uses: actions/download-artifact@v8.0.0
@@ -683,6 +707,7 @@ jobs:
           --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
         with:
           gradle: 'false'
@@ -709,6 +734,12 @@ jobs:
           python3 .github/scripts/test_finite_round.py -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_staging*.py' -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py' -v
+      - name: Verify offline import and backup identity with the packaged PostgreSQL tools
+        run: |
+          version="$XA_MASS_DISTRIBUTION_VERSION"
+          unzip -q "build/consumer-inputs/xa-mass-server-runtime-$version.zip" '*/lib/xa-mass-server-jvm-*.jar' '*/tools/xa-mass-import.jar' -d build/import-proof
+          root="build/import-proof/xa-mass-server-runtime-$version"
+          python3 distribution/server/postgres_import_proof.py "$root/lib/xa-mass-server-jvm-$version.jar" "$root/tools/xa-mass-import.jar"
       - name: Extract the candidate Worker Simulator kit as the external Java Host
         run: >-
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -739,6 +770,7 @@ jobs:
           --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
         with:
           gradle: 'false'
@@ -821,6 +853,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - uses: actions/setup-python@v7.0.0
         with:
@@ -1011,6 +1044,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
         with:
           gradle: 'false'

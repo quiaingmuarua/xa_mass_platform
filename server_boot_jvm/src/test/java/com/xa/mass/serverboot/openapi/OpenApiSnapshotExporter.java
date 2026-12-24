@@ -38,8 +38,8 @@ public final class OpenApiSnapshotExporter {
                                      "--xa.mass.kernel-pacer.enabled=false", "--xa.mass.task-retention.enabled=false",
                                      "--xa.mass.redis.url=redis://127.0.0.1:1/15",
                                      "--xa.mass.redis.scope=test_openapi_export",
-                                     "--xa.mass.control-plane.database-path=",
-                                     "--xa.mass.task-retention.database-path=./build/openapi/task-history-${random.uuid}.sqlite")) {
+                                     "--xa.test.platform-identity=",
+                                     "--xa.test.database=./build/openapi/task-history-${random.uuid}.sqlite")) {
             int port = ((WebServerApplicationContext) context)
                     .getWebServer()
                     .getPort();

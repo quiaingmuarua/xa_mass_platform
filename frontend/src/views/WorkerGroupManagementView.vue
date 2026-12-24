@@ -301,7 +301,7 @@ async function submitDelete() {
         <h1>WorkerGroup 资源管理</h1>
         <p>
           分页浏览完整注册目录，执行注册、元数据编辑与安全移除（要求零活跃 Worker
-          且无非终态 Task；SQLite 历史记录不受影响）。
+          且无非终态 Task；PostgreSQL 历史记录不受影响）。
         </p>
       </div>
       <div v-if="isAdmin" class="wgm-header__actions">
@@ -590,7 +590,7 @@ async function submitDelete() {
           type="warning"
           :closable="false"
           show-icon
-          title="将清除该 Group 的全部 Runtime Key（Catalog、Bindings、Score、Identity、接入控制、Matching 索引），并级联清理历史离线 Worker。SQLite Task 历史记录保持不变。"
+          title="将清除该 Group 的全部 Runtime Key（Catalog、Bindings、Score、Identity、接入控制、Matching 索引），并级联清理历史离线 Worker。PostgreSQL Task 历史记录保持不变。"
         />
 
         <dl class="wgm-precheck">

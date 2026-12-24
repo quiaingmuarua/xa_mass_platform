@@ -693,6 +693,7 @@ def run_lane(root, output, deadline, plan, attribution=True, warmup_case=None, c
         path.mkdir(parents=True)
     scope = "test_worker_call_performance_" + uuid.uuid4().hex[:16]
     container = client = sampler = None
+    pg = None
     processes = {}
     cleanup_errors = []
     records = []
@@ -756,8 +757,11 @@ def run_lane(root, output, deadline, plan, attribution=True, warmup_case=None, c
             "configurationSourceSha256": fingerprint(root), "configurationSources": configuration_sources(root),
             "sourceHead": command(["git", "rev-parse", "HEAD"], cwd=root), "redisImage": REDIS_IMAGE})
         write_json(evidence / "artifact-fingerprints.json", artifact_fingerprints(root, jar))
+        from distribution.server.test_postgres import TestPostgres
+        pg = TestPostgres().__enter__()
+        runtime_env = {**env, **pg.initialize(jar,scope)}
         processes["server"] = start_process(["java", *JVM, *recording, "-jar", jar,
-                                             *(f"--{key}={value}" for key, value in flags.items())], private / "server.log", env)
+                                             *(f"--{key}={value}" for key, value in flags.items())], private / "server.log", runtime_env)
         sampler.register("server", processes["server"])
         wait_http("http://127.0.0.1:18082/actuator/health/readiness", processes["server"], sampler, min(deadline, time.monotonic() + 180))
         timings["serverReady"] = elapsed()
@@ -796,6 +800,8 @@ def run_lane(root, output, deadline, plan, attribution=True, warmup_case=None, c
                 stop_process(process)
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
+        if pg:
+            pg.close()
         if client and diagnostics == "jfr":
             write_redis_latency(client, evidence / "diagnostics/redis-latency.json")
         if client:

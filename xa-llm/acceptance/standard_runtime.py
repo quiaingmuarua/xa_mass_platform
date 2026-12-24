@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "distribution/server"))
+from test_postgres import TestPostgres
 from archives import require
 from candidate_host import stop_process, worker_gateway
 from preview_runtime import independent_ports
@@ -77,8 +79,7 @@ def configure(root, work, admin_key, remote_management=False, high_concurrency=F
     if high_concurrency:
         locations.append(llm / "high-concurrency.yaml")
     return ["--spring.config.additional-location=" + ",".join(p.as_uri() for p in locations),
-            "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups),
-            "--xa.mass.task-retention.database-path=" + str(work / "data/task-history.sqlite")]
+            "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups)]
 
 
 def render_ingress(gate, root, environment):
@@ -249,8 +250,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 if getattr(args, "channel_cutover", False) and feature == "consumption":
                     settings.append(f"--xa.mass.scenarios.llm.consumption.directory={work / feature}")
                     continue
-                settings.extend([f"--xa.mass.scenarios.llm.{feature}.enabled=true",
-                                 f"--xa.mass.scenarios.llm.{feature}.directory={work / feature}"])
+                settings.append(f"--xa.mass.scenarios.llm.{feature}.enabled=true")
         if affinity:
             pools = overlay["xa"]["mass"]["worker-assembly"]["target-pools"]["pools"]
             for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
@@ -332,7 +332,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         gate.configuration.write_text(config.replace(anchor, extra + anchor))
     scope = "test_llm_" + secrets.token_hex(10)
     budget = getattr(experiment, "budget", None)
-    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url), gate:
+    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url), TestPostgres() as pg, gate:
         with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"],
                           collect_only=collect_redis_only) as witness:
             if experiment:
@@ -359,7 +359,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 if not built_in:
                     settings.extend(["--xa.mass.scenarios.llm.managed-supply.enabled=true",
                                      "--xa.mass.scenarios.llm.managed-supply.host-key=" + getattr(args, "managed_host_key", "quota-local"),
-                                     f"--xa.mass.scenarios.llm.managed-supply.directory={work / 'managed'}"])
+                                     f"--xa.mass.scenarios.llm.encryption.key-file={work / 'master.key'}"])
             frontend_dist = getattr(args, "frontend_dist", None)
             static_dir = Path(frontend_dist).resolve() if frontend_dist else (root / "frontend/dist")
             if frontend_dist:
@@ -376,10 +376,23 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 budget.verify("nginx", gate.process.pid)
             server_env = dict(env, XA_MASS_REDIS_URL=url, XA_MASS_REDIS_SCOPE=scope,
                               XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
+            key_file = work / "master.key"
+            key_file.write_bytes(secrets.token_bytes(32))
+            key_file.chmod(0o600)
+            cutover = None
+            if getattr(args, "import_from", None):
+                from postgres_cutover import Cutover
+                cutover = Cutover(args.import_from, args.importer, work, getattr(args,"managed_host_key","quota-local"),
+                                  scope, pg, env, getattr(args,"v429",False))
+            else:
+                subprocess.run(["java", "-jar", str(jar), "db", "init", str(work / "users.json"),
+                                str(work / "inputs/batch-checks-configuration.json")], check=True, cwd=work,
+                               timeout=60, env={**env, **pg.environment(scope, "migrator")})
+            server_env.update(pg.environment(scope))
             proof["stage"] = "consumer-start"
             with (work / "server.log").open("wb") as log:
                 def start_runtime():
-                    launch = command
+                    launch = cutover.before(command,jar) if cutover and not cutover.complete else command
                     if getattr(args, "channel_cutover", False) and gate.config != strict_gateway:
                         prior_root, prior_jar, _ = args.prior_runtime
                         launch = [str(prior_jar) if part == str(jar) else part.replace(root.as_uri(), prior_root.as_uri())
@@ -391,10 +404,13 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
+                    run.postgres = pg
                     if managed:
                         def restart():
                             nonlocal process
                             stop_process(process)
+                            if cutover and not cutover.complete:
+                                cutover.migrate()
                             run.process = process = start_runtime()
                             run.wait_for(run.ready, 90, "restored supply")
                         run.restart = restart

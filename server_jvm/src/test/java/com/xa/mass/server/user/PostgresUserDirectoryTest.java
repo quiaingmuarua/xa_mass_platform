@@ -15,7 +15,7 @@ import com.xa.mass.server.api.AccessKeyFilter;
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration;
 import com.xa.mass.server.api.v1.controller.UserController;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectAssemblyProperties;
@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
-class SqliteUserDirectoryTest {
+class PostgresUserDirectoryTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     @TempDir Path temp;
 
@@ -69,11 +69,11 @@ class SqliteUserDirectoryTest {
         Path seedFile = temp.resolve("users.json");
         byte[] devBytes = new ClassPathResource("users/development-directory.json").getInputStream().readAllBytes();
         Files.write(seedFile, devBytes);
-        Path dbPath = temp.resolve("control-plane.sqlite");
+        Path dbPath = temp.resolve("control-plane-pg");
         var loader = new DefaultResourceLoader();
 
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var directory = new UserDirectory(MAPPER, loader, seedFile.toUri().toString(), true, projects(), db)) {
+        try (var db = PgFixture.open(dbPath,seedFile);
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
             assertThat(Files.exists(temp.resolve("users.json.lock"))).isFalse();
             assertThat(Files.readAllBytes(seedFile)).isEqualTo(devBytes);
             assertThat(directory.users()).hasSize(3);
@@ -81,14 +81,14 @@ class SqliteUserDirectoryTest {
 
             var admin = directory.authenticate(devKey("1000"));
             directory.create(admin, new UserDirectory.User("userc", "User C", "operator", List.of("messages")));
-            // SQLite mode never mutates the original users.json seed file.
+            // PostgreSQL mode never mutates the original users.json seed file.
             assertThat(Files.readAllBytes(seedFile)).isEqualTo(devBytes);
         }
 
-        // Remove the original seed file; subsequent consumer restart loads directly from SQLite even with blank seed.
+        // Remove the original seed file; subsequent consumer restart loads directly from PostgreSQL even with blank seed.
         Files.delete(seedFile);
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var restarted = new UserDirectory(MAPPER, loader, "", true, projects(), db)) {
+        try (var db = PgFixture.open(dbPath);
+             var restarted = new UserDirectory(MAPPER,projects(),db,"",null)) {
             assertThat(restarted.users()).extracting(UserDirectory.UserView::userId)
                     .containsExactly("1000", "1001", "1002", "userc");
             assertThat(restarted.authenticate(devKey("1001")).userId()).isEqualTo("1001");
@@ -96,29 +96,11 @@ class SqliteUserDirectoryTest {
     }
 
     @Test
-    void emptyDatabaseStillRequiresConfiguredSeedOnConsumerProfile() throws Exception {
-        Path dbPath = temp.resolve("empty-consumer.sqlite");
-        var loader = new DefaultResourceLoader();
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
-            assertThatThrownBy(() -> new UserDirectory(MAPPER, loader, " ", true, projects(), db))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("xa.mass.users.seed");
-        }
-        // When requireConfiguredSeed=false, blank seed falls back to development seed and populates SQLite.
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var dev = new UserDirectory(MAPPER, loader, "", false, projects(), db)) {
-            assertThat(dev.users()).hasSize(3);
-            assertThat(dev.authenticate(devKey("1000")).userId()).isEqualTo("1000");
-        }
-    }
-
-    @Test
     void httpCrudAndAccessKeyRotationPersistAcrossRestartWithoutStoringPlaintextKeys() throws Exception {
-        Path dbPath = temp.resolve("crud.sqlite");
+        Path dbPath = temp.resolve("crud-pg");
         String issuedKey;
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var directory = new UserDirectory(MAPPER, db,
-                     new ClassPathResource("users/development-directory.json"), false, projects())) {
+        try (var db = PgFixture.open(dbPath);
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
             var mvc = client(directory);
             mvc.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
@@ -157,9 +139,9 @@ class SqliteUserDirectoryTest {
             mvc.perform(delete("/api/v1/users/1000/access-key").header("Authorization", bearer("1000")))
                     .andExpect(status().isBadRequest());
 
-            // Verify raw SQLite contains only the SHA-256 hash, never the plaintext key.
+            // Verify raw PostgreSQL contains only the SHA-256 hash, never the plaintext key.
             String storedHash = db.inTransaction(connection -> {
-                try (var stmt = connection.prepareStatement("SELECT access_key_sha256 FROM cp_users WHERE user_id = ?")) {
+                try (var stmt = connection.prepareStatement("SELECT access_key_sha256 FROM platform.users WHERE user_id = ?")) {
                     stmt.setString(1, "userc");
                     try (var rows = stmt.executeQuery()) {
                         rows.next();
@@ -170,8 +152,8 @@ class SqliteUserDirectoryTest {
             assertThat(storedHash).isEqualTo(UserDirectory.hash(issuedKey)).isNotEqualTo(issuedKey);
         }
 
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var restarted = new UserDirectory(MAPPER, db, null, true, projects())) {
+        try (var db = PgFixture.open(dbPath);
+             var restarted = new UserDirectory(MAPPER,projects(),db,"",null)) {
             assertThat(restarted.authenticate(issuedKey).userId()).isEqualTo("userc");
             assertThat(restarted.users()).filteredOn(u -> u.userId().equals("userc")).singleElement()
                     .satisfies(user -> {
@@ -188,14 +170,13 @@ class SqliteUserDirectoryTest {
     }
 
     @Test
-    void hotPathReadsUseInMemorySnapshotWithoutSqliteIoAndFailedWritesKeepSnapshotIntact() throws Exception {
-        Path dbPath = temp.resolve("snapshot-reads.sqlite");
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var directory = new UserDirectory(MAPPER, db,
-                     new ClassPathResource("users/development-directory.json"), false, projects())) {
-            // Close the underlying SQLite connection while UserDirectory remains active.
+    void hotPathReadsUseInMemorySnapshotWithoutPostgresIoAndFailedWritesKeepSnapshotIntact() throws Exception {
+        Path dbPath = temp.resolve("snapshot-reads-pg");
+        try (var db = PgFixture.open(dbPath);
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
+            // Close the underlying PostgreSQL connection while UserDirectory remains active.
             db.close();
-            // Hot-path reads and authentication still succeed with zero SQLite I/O.
+            // Hot-path reads and authentication still succeed with zero PostgreSQL I/O.
             assertThat(directory.authenticate(devKey("1000")).userId()).isEqualTo("1000");
             assertThat(directory.containsUser("1001")).isTrue();
             assertThat(directory.users()).hasSize(3);
@@ -208,11 +189,10 @@ class SqliteUserDirectoryTest {
     }
 
     @Test
-    void injectedSqliteFailureLeavesDatabaseAndInMemorySnapshotUnchanged() throws Exception {
-        Path dbPath = temp.resolve("fault.sqlite");
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
-            var failingStore = new SqliteUserDirectoryStore(db, MAPPER,
-                    () -> UserDirectory.readResourceSeed(new ClassPathResource("users/development-directory.json"), false)) {
+    void injectedPostgresFailureLeavesDatabaseAndInMemorySnapshotUnchanged() throws Exception {
+        Path dbPath = temp.resolve("fault-pg");
+        try (var db = PgFixture.open(dbPath)) {
+            var failingStore = new PostgresUserDirectoryStore(db,MAPPER) {
                 @Override
                 void updateUser(UserDirectory.User user) throws IOException {
                     throw new IOException("injected sqlite write failure");
@@ -231,22 +211,9 @@ class SqliteUserDirectoryTest {
 
     @Test
     void concurrentDuplicateCreatesHaveOneWinnerAndMalformedSeedLeavesDatabaseEmpty() throws Exception {
-        Path badDbPath = temp.resolve("malformed-seed.sqlite");
-        String invalidSeed = new String(
-                new ClassPathResource("users/development-directory.json").getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8).replace(UserDirectory.hash(devKey("1000")), "not-a-sha256");
-        Path badSeedFile = Files.writeString(temp.resolve("bad-users.json"), invalidSeed, StandardCharsets.UTF_8);
-        try (var db = ControlPlaneDatabase.open(badDbPath)) {
-            assertThatThrownBy(() -> new UserDirectory(MAPPER, new DefaultResourceLoader(),
-                    badSeedFile.toUri().toString(), true, projects(), db))
-                    .isInstanceOf(IllegalArgumentException.class);
-            assertThat(new SqliteUserDirectoryStore(db, MAPPER).isEmpty()).isTrue();
-        }
-
-        Path dbPath = temp.resolve("concurrent.sqlite");
-        try (var db = ControlPlaneDatabase.open(dbPath);
-             var directory = new UserDirectory(MAPPER, db,
-                     new ClassPathResource("users/development-directory.json"), false, projects());
+        Path dbPath = temp.resolve("concurrent-pg");
+        try (var db = PgFixture.open(dbPath);
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null);
              var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var admin = directory.authenticate(devKey("1000"));
             var results = executor.invokeAll(IntStream.range(0, 8)

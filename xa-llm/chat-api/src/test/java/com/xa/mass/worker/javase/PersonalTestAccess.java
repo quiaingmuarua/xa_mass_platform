@@ -7,15 +7,17 @@ import java.nio.file.Path;
 import java.util.*;
 import static org.mockito.Mockito.*;
 
-/** Real, temp-file authorization for the controller contracts. */
+/** PostgreSQL-backed authorization for the controller contracts. */
 public final class PersonalTestAccess implements AutoCloseable {
     public final Consumption consumption;
     private final SupplyDefinitions directory;
     private final String id;
+    private final LlmTestDatabase pg;
 
     public PersonalTestAccess(Path path, ChatResources resources, String owner, String... models) {
         var users = mock(UserDirectory.class);
-        directory = new SupplyDefinitions(path.resolve("definitions"), true);
+        pg = new LlmTestDatabase(path,owner);
+        directory = pg.definitions();
         directory.change(SupplyDefinitions.Kind.MAKER, Map.of("operation", "create", "revision", 0L,
                 "id", "maker", "displayName", "Maker"));
         var mapping = new HashMap<String, String>();
@@ -28,7 +30,7 @@ public final class PersonalTestAccess implements AutoCloseable {
         directory.change(SupplyDefinitions.Kind.CHANNEL, Map.of("operation", "create",
                 "revision", directory.read().revision(), "id", "fixture", "displayName", "Fixture",
                 "addressMode", "host", "authentication", "none", "modelMapping", mapping));
-        consumption = new Consumption(path.resolve("keys"), directory, () -> users);
+        consumption = pg.consumption(directory,users);
         id = assign(consumption, users, owner, "fixture", List.of(models));
     }
 
@@ -57,5 +59,6 @@ public final class PersonalTestAccess implements AutoCloseable {
     @Override public void close() {
         consumption.close();
         directory.close();
+        pg.close();
     }
 }

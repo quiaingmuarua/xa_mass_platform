@@ -24,10 +24,20 @@ class UsageStoreTest {
     static final Tokens TOKENS = new Tokens(10000L,2000L,90000L,0L);
     static final String USER = "1001";
     @TempDir Path dir;
-    Path path() { return dir.resolve("private/usage.sqlite"); }
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database() {
+        if (database == null) database = com.xa.mass.server.assembly.controlplane.PgFixture.open(dir);
+        return database;
+    }
+
+    @org.junit.jupiter.api.AfterEach void release() throws Exception { if (database != null) database.close(); }
+
+    static String callId(String id) {
+        return java.util.UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
 
     static UsageStore.Item item(String id, String user, long time, long seconds) {
-        return new UsageStore.Item(id,new Finished(user,time-500,time,seconds*1_000_000_000L,seconds*100_000_000L,
+        return new UsageStore.Item(callId(id),new Finished(user,time-500,time,seconds*1_000_000_000L,seconds*100_000_000L,
                 "alias","model",true,128,"msg-"+id,"task",true,"worker","initial",
                 new ProviderAffinity.Provider("home","p1"),null,200,"up","up","local","subscription",
                 "end_turn",200,true,true,true,false,Outcome.completed,null,TOKENS,"key-"+user,"Key","lab",
@@ -54,7 +64,7 @@ class UsageStoreTest {
 
     @Test void priceIsFrozenOnAdmissionAndSuccessfulUsageIsSeparate() throws Exception {
         var json = new ObjectMapper();
-        try (var store = new UsageStore(path(),ZONE)) {
+        try (var store = new UsageStore(database(),ZONE)) {
             var observer = store.observing(new InMemoryCallObserver());
             var pending = new MessageObservation(observer,USER);
             pending.resolved("model");
@@ -79,9 +89,9 @@ class UsageStoreTest {
             rejected.finish(400);
             assertThatThrownBy(() -> store.change("model",1,null)).isInstanceOf(Failure.class);
         }
-        var backup = dir.resolve("private/backup.sqlite");
-        Files.copy(path(),backup);
-        try (var store = new UsageStore(backup,ZONE)) {
+        database.close();
+        database = null;
+        try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.prices().get("model").revision()).isEqualTo(2);
             var q = new UsageQueries(store);
             var caller = UsageTest.user(USER,false,"chat.use");
@@ -105,7 +115,7 @@ class UsageStoreTest {
         var me = UsageTest.user(USER,false,"chat.use");
         var bob = UsageTest.user("1002",false,"chat.use","runtime.view");
         var admin = UsageTest.user("1000",true,"chat.use","runtime.view");
-        try (var store = new UsageStore(path(),ZONE)) {
+        try (var store = new UsageStore(database(),ZONE)) {
             var same = item("1",USER,midnight,1);
             store.offer(same);
             store.offer(same);
@@ -149,7 +159,7 @@ class UsageStoreTest {
             var global = q.statistics(admin,Map.of("scope","global","groupBy","user","from","2026-02-01","to","2026-02-02"));
             assertThat(global.ranking()).hasSize(2);
             assertThat(global.totals().requests()).isEqualTo(4);
-            assertThat(q.history(admin,Map.of("scope","global","callId","4")).rows().getFirst().call().provider())
+            assertThat(q.history(admin,Map.of("scope","global","callId",callId("4"))).rows().getFirst().call().provider())
                     .isEqualTo("home/p1");
             assertThatThrownBy(() -> q.statistics(admin,Map.of("from","2025-01-01","to","2026-01-01")))
                     .isInstanceOf(Failure.class);
@@ -157,28 +167,29 @@ class UsageStoreTest {
     }
 
     @Test void databaseBusyDoesNotBlockObservationOrOverwritePrices() throws Exception {
-        try (var store = new UsageStore(path(),ZONE,2)) {
+        try (var store = new UsageStore(database(),ZONE,2)) {
             store.change("model",0,RATES);
-            try (var lock = DriverManager.getConnection("jdbc:sqlite:"+path()); var stmt=lock.createStatement()) {
-                stmt.execute("BEGIN IMMEDIATE");
+            try (var lock = database().connection(); var stmt=lock.createStatement()) {
+                lock.setAutoCommit(false);
+                stmt.execute("LOCK TABLE llm.usage_calls, llm.model_prices IN SHARE MODE");
                 long now = System.currentTimeMillis();
                 for(int i=0;i<200;i++) store.offer(item("id"+i,USER,now,1));
                 assertThat(System.currentTimeMillis()-now).isLessThan(500);
                 assertThat(store.health().dropped()).isPositive();
                 assertThatThrownBy(() -> store.change("model",1,null)).isInstanceOf(Failure.class);
-                stmt.execute("ROLLBACK");
+                lock.rollback();
             }
             assertThat(store.prices().get("model")).isEqualTo(PRICE);
         }
-        try (var store = new UsageStore(path(),ZONE)) {
+        try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.health().gapFrom()).isNotNull();
         }
     }
 
     @Test void durableFactsOutliveBothHistoryLimitsAndNeverAccumulateRoundedDollars() throws Exception {
         long now = System.currentTimeMillis();
-        try (var db = new UsageDatabase(path())) {
-            db.open();
+        {
+            var db = new UsageDatabase(database());
             db.start(now);
             var rows = new java.util.ArrayList<UsageStore.Item>();
             var tiny = new Price(1, new Rates("0.000001","0","0","0"));
@@ -188,9 +199,9 @@ class UsageStoreTest {
             }
             db.append(rows,now,null,null);
             db.append(rows.subList(0,100),now,null,null);
-            db.state(now,null,null,true);
+            db.finish(now,null,null);
         }
-        try (var store = new UsageStore(path(),ZONE)) {
+        try (var store = new UsageStore(database(),ZONE)) {
             var q = new UsageQueries(store);
             var me = UsageTest.user(USER,false,"chat.use");
             var r = q.statistics(me,Map.of("model","model","channel","channel","key","key-"+USER));
@@ -202,10 +213,10 @@ class UsageStoreTest {
     }
 
     @Test void dirtyReopenAndDamagedDatabaseAreVisible() throws Exception {
-        try (var db = new UsageDatabase(path())) { db.open(); db.start(System.currentTimeMillis()-1000); }
-        try (var store = new UsageStore(path(),ZONE)) { assertThat(store.health().gapFrom()).isNotNull(); }
-        Files.writeString(path(),"damaged");
-        try (var store = new UsageStore(path(),ZONE)) {
+        new UsageDatabase(database()).start(System.currentTimeMillis()-1000);
+        try (var store = new UsageStore(database(),ZONE)) { assertThat(store.health().gapFrom()).isNotNull(); }
+        database.close();
+        try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.health().status()).isEqualTo("error");
             assertThatThrownBy(store::prices).isInstanceOf(Failure.class);
             var request = new MockHttpServletRequest();
@@ -213,6 +224,5 @@ class UsageStoreTest {
             assertThatThrownBy(() -> api.storage(UsageTest.user(USER,false,"chat.use"),request,
                     new MockHttpServletResponse())).isInstanceOf(RuntimeException.class);
         }
-        assertThat(Files.readString(path())).isEqualTo("damaged");
     }
 }

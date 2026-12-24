@@ -45,7 +45,7 @@ import org.springframework.stereotype.Service;
  * Admin-owned WorkerGroup lifecycle management and single offline Worker cleanup.
  *
  * <p>Coordinates bounded Kernel, Matching and Server Runtime keys without modifying
- * SQLite Task history or bypassing startup configuration protections.</p>
+ * PostgreSQL Task history or bypassing startup configuration protections.</p>
  */
 @Service
 public final class WorkerGroupManagementService {

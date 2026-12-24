@@ -1,13 +1,12 @@
 """Unit tests for distribution/server/upgrade_host.py (offline, isolated tmpdir)."""
 from __future__ import annotations
 
-from contextlib import closing
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
-import sqlite3
+from unittest.mock import patch
 import stat
 import sys
 import tempfile
@@ -67,22 +66,17 @@ class UpgradeHostTest(unittest.TestCase):
             batch = root / "external" / "installed.json"
             expected = ((paths.deployment_json, "deployment.json", "runtime"),
                         (paths.ingress_deployment_json, "ingress/deployment.json", "ingress"),
-                        (batch, "batch-checks/configuration.json", "current checks"))
+                        )
             for source, _, content in expected:
                 source.parent.mkdir(parents=True)
                 source.write_text(content, encoding="utf-8")
                 source.chmod(0o640)
-            if os.name == "posix" and os.geteuid() == 0:
-                os.chown(batch, 65534, 65534)
             paths.var_lib_dir.mkdir()
-            database = paths.var_lib_dir / "control-plane.sqlite"
+            secret = paths.var_lib_dir / "llm-master.key"
+            secret.write_bytes(os.urandom(32))
             backup = root / "recovery"
-            with closing(sqlite3.connect(database)) as writer:
-                writer.execute("PRAGMA journal_mode=WAL")
-                writer.execute("CREATE TABLE settings (value TEXT)")
-                writer.execute("INSERT INTO settings VALUES ('committed')")
-                writer.commit()
-                mod.backup_host_files(paths, backup, batch)
+            mod.backup_host_files(paths, backup)
+            self.assertFalse((backup / secret.name).exists())
             if os.name == "posix":
                 self.assertEqual(0o700, stat.S_IMODE(backup.stat().st_mode))
             for source, relative, content in expected:
@@ -92,8 +86,6 @@ class UpgradeHostTest(unittest.TestCase):
                     original, copied = source.stat(), saved.stat()
                     self.assertEqual((original.st_uid, original.st_gid, 0o640),
                                      (copied.st_uid, copied.st_gid, stat.S_IMODE(copied.st_mode)))
-            with closing(sqlite3.connect(backup / database.name)) as restored:
-                self.assertEqual(("committed",), restored.execute("SELECT value FROM settings").fetchone())
 
     def test_deployment_records_only_supplied_proof_facts_for_new_commit(self):
         prior = {"proof": {"commit": "b" * 40, "allJobs": "18 successful"}}
@@ -130,19 +122,13 @@ class UpgradeHostTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing"):
                 mod.verify_archive(zip_path, "v4.9.1", sha)
 
-    def test_sqlite_wal_online_backup_and_quick_check(self):
+    def test_restore_rejects_a_changed_backup_before_opening_a_connection(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "control-plane.sqlite"
-            dst = Path(tmp) / "backup" / "control-plane.sqlite"
-            with closing(sqlite3.connect(src)) as conn:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")
-                conn.execute("INSERT INTO t VALUES (1, 'canary')")
-                conn.commit()
-            mod.backup_sqlite_database(src, dst)
-            self.assertEqual("ok", mod.quick_check_sqlite(dst))
-            with closing(sqlite3.connect(dst)) as conn:
-                self.assertEqual([(1, "canary")], conn.execute("SELECT id, name FROM t").fetchall())
+            root = Path(tmp)
+            (root / "backup.json").write_text('{"sha256":"wrong"}')
+            (root / "xa-mass.dump").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError,"identity or digest"):
+                mod.xa_mass_db.restore(root)
 
     def test_rewrite_start_runtime_script(self):
         original = (
@@ -157,6 +143,7 @@ class UpgradeHostTest(unittest.TestCase):
         self.assertIn("xa-mass-server-jvm-4.9.0.jar", rewritten)
         self.assertNotIn("4.8.1", rewritten)
 
+    @patch.object(mod.xa_mass_db,"check",lambda: {"ready": True})
     def test_dry_run_validates_archive_and_ingress_diff_without_mutating_host(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -200,7 +187,7 @@ class UpgradeHostTest(unittest.TestCase):
             self.assertEqual("# rendered-v4.8.1\n", nginx_conf.read_text(encoding="utf-8"))
             self.assertFalse((opt / "releases" / "v4.9.0").exists())
             self.assertEqual("", (etc / "operations.log").read_text(encoding="utf-8"))
-            with self.assertRaisesRegex(FileNotFoundError, "Active Batch Checks configuration"):
+            with self.assertRaises(SystemExit):
                 mod.main(["--etc-dir", str(etc), "upgrade", "--tag", "v4.9.0", "--zip", str(zip_path),
                           "--sha256", sha, "--reason", "dry run", "--dry-run",
                           "--batch-checks-config", str(var_lib / "missing.json")])

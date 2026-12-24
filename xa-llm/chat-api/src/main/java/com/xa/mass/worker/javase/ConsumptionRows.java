@@ -1,0 +1,111 @@
+package com.xa.mass.worker.javase;
+
+import java.sql.*;
+import java.util.*;
+import static com.xa.mass.worker.javase.Consumption.*;
+import static com.xa.mass.worker.javase.LlmRows.*;
+import static com.xa.mass.worker.javase.DefinitionRows.JSON;
+
+final class ConsumptionRows {
+    private ConsumptionRows() {}
+
+    static State load(Connection c) throws SQLException {
+        var groups = new HashMap<String,ModelGroups.Group>();
+        var defaults = new HashMap<String,Map<String,String>>();
+        var grants = new HashMap<String,Map<String,ModelGroups.Grant>>();
+        var selected = new HashMap<List<String>,Set<String>>();
+        var members = new HashMap<String,String>();
+        var keys = new HashMap<String,Credential>();
+        var choices = new HashMap<String,Map<String,String>>();
+        var unavailable = new HashMap<String,Set<String>>();
+        var approvals = new ArrayList<Approval>();
+        read(c,"SELECT group_id,provider,model FROM llm.group_channel_models",r ->
+                selected.computeIfAbsent(List.of(r.getString(1),r.getString(2)), x -> new TreeSet<>()).add(r.getString(3)));
+        read(c,"SELECT group_id,provider,scope FROM llm.group_channels",r ->
+                grants.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),
+                        new ModelGroups.Grant(r.getString(3),selected.getOrDefault(
+                                List.of(r.getString(1),r.getString(2)),Set.of()))));
+        read(c,"SELECT group_id,maker,provider FROM llm.group_defaults",r ->
+                defaults.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),r.getString(3)));
+        read(c,"SELECT id,name,description,enabled,revision FROM llm.user_groups",r ->
+                groups.put(r.getString(1),new ModelGroups.Group(r.getString(1),r.getString(2),r.getString(3),
+                        r.getBoolean(4),r.getLong(5),grants.getOrDefault(r.getString(1),Map.of()),
+                        defaults.getOrDefault(r.getString(1),Map.of()))));
+        read(c,"SELECT user_id,group_id FROM llm.group_members",r -> members.put(r.getString(1),r.getString(2)));
+        read(c,"SELECT key_id,maker,provider FROM llm.key_assignments",r -> {
+            if (r.getString(3) == null)
+                unavailable.computeIfAbsent(r.getString(1),x -> new TreeSet<>()).add(r.getString(2));
+            else choices.computeIfAbsent(r.getString(1),x -> new HashMap<>()).put(r.getString(2),r.getString(3));
+        });
+        read(c,"SELECT id,user_id,credential_hash,name,revision,created_at FROM llm.personal_keys",r -> {
+            var id = r.getString(1);
+            keys.put(id,new Credential(r.getString(2),r.getString(3),new PersonalKey(id,r.getString(4),
+                    r.getLong(5),r.getString(6),choices.getOrDefault(id,Map.of()),unavailable.getOrDefault(id,Set.of()))));
+        });
+        read(c,"SELECT user_id,host,local_id,definition,review FROM llm.remote_approvals ORDER BY 1,2,3",r ->
+                approvals.add(new Approval(r.getString(1),r.getString(2),r.getString(3),r.getString(4),
+                        JSON.fromJson(r.getString(5),ChannelReview.class))));
+        try (var q = c.createStatement();
+             var r = q.executeQuery("SELECT consumption_revision,recommended,approval_revision FROM llm.settings")) {
+            if (!r.next()) throw new SQLException("Missing consumption settings");
+            return new State(4,r.getLong(1),new ModelGroups(groups,members,r.getString(2)),keys,
+                    new Approvals(r.getLong(3),approvals));
+        }
+    }
+
+    static void save(Connection c, State old, State next) throws SQLException {
+        var policy = next.policy();
+        revision(update(c,"""
+                UPDATE llm.settings SET consumption_revision=?,recommended=?,approval_revision=?
+                WHERE consumption_revision=?
+                """,next.revision(),policy.recommended(),next.remote().revision(),old.revision()));
+        if (policy != old.policy()) {
+            for (var id : old.policy().groups().keySet())
+                if (!policy.groups().containsKey(id)) update(c,"DELETE FROM llm.user_groups WHERE id=?",id);
+            changed(old.policy().groups(),policy.groups(),(id,g) -> {
+                update(c,"""
+                        INSERT INTO llm.user_groups VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                        name=excluded.name,description=excluded.description,enabled=excluded.enabled,revision=excluded.revision
+                        """,id,g.name(),g.description(),g.enabled(),g.revision());
+                update(c,"DELETE FROM llm.group_channels WHERE group_id=?",id);
+                for (var grant : g.channels().entrySet()) {
+                    update(c,"INSERT INTO llm.group_channels VALUES(?,?,?)",id,grant.getKey(),grant.getValue().scope());
+                    for (var model : grant.getValue().models())
+                        update(c,"INSERT INTO llm.group_channel_models VALUES(?,?,?)",id,grant.getKey(),model);
+                }
+                for (var d : g.defaults().entrySet())
+                    update(c,"INSERT INTO llm.group_defaults VALUES(?,?,?)",id,d.getKey(),d.getValue());
+            });
+            for (var id : old.policy().members().keySet())
+                if (!policy.members().containsKey(id)) update(c,"DELETE FROM llm.group_members WHERE user_id=?",id);
+            changed(old.policy().members(),policy.members(),(id,g) -> update(c,"""
+                    INSERT INTO llm.group_members VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id
+                    """,id,g));
+        }
+        for (var id : old.keys().keySet())
+            if (!next.keys().containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
+        changed(old.keys(),next.keys(),(id,credential) -> {
+            var key = credential.key();
+            revision(update(c,"""
+                    INSERT INTO llm.personal_keys VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                    name=excluded.name,revision=excluded.revision
+                    WHERE personal_keys.user_id=excluded.user_id AND personal_keys.credential_hash=excluded.credential_hash
+                    """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt()));
+            update(c,"DELETE FROM llm.key_assignments WHERE key_id=?",id);
+            for (var entry : key.assignments().entrySet())
+                update(c,"INSERT INTO llm.key_assignments VALUES(?,?,?)",id,entry.getKey(),entry.getValue());
+            for (var maker : key.unavailable())
+                update(c,"INSERT INTO llm.key_assignments VALUES(?,?,NULL)",id,maker);
+        });
+        if (old.remote() != next.remote()) {
+            var before = Set.copyOf(old.remote().approvals());
+            var after = Set.copyOf(next.remote().approvals());
+            for (var a : before) if (!after.contains(a))
+                update(c,"DELETE FROM llm.remote_approvals WHERE user_id=? AND host=? AND local_id=?",
+                        a.providerUserId(),a.hostKey(),a.apiProvider());
+            for (var a : after) if (!before.contains(a))
+                update(c,"INSERT INTO llm.remote_approvals VALUES(?,?,?,?,?)",a.providerUserId(),a.hostKey(),
+                        a.apiProvider(),a.definitionId(),a.review() == null ? null : JSON.toJson(a.review()));
+        }
+    }
+}

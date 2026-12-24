@@ -54,6 +54,12 @@ The App's own version remains independent of the Runtime/SDK version.
 
 ## Normal Runtime and App startup
 
+The App and SDK have no PostgreSQL dependency. Before starting their companion
+Server, [initialize its database](../distribution/server/POSTGRESQL.md#provisioning)
+and export the restricted Runtime connection settings. Use the same deployment
+and bound Redis scope at each restart. The sample scope names below represent
+different deployments.
+
 Use the same archive arguments without `--prepare-only`, adding
 `--redis-url redis://127.0.0.1:6379/15 --redis-scope profile_consumer_example
 --runtime-config ./config/platform-runtime.yaml` for the raw RPC example.
@@ -64,9 +70,9 @@ Project `android-demo` with Any Pool and unpooled Targeted access on `android-de
 and starts the extracted JAR with its extracted frontend. It uses DEFAULT Pacer.
 It neither provisions RPC Tasks nor controls Android/freezer/Redis cleanup.
 A different archive pair requires a new installation directory.
-Immutable ZIP contents are checked again on reuse. Runtime-owned finite Task
-archives use the installation's separate `data/task-archives` directory; they
-remain Server-owned state and do not change the accepted binary identity.
+Immutable ZIP contents are checked again on reuse. Server retains finite Task
+archives in the deployment's PostgreSQL `history` schema independently of
+the installation directory.
 
 Server and Adapter default to `18182` and `18183`. Build with
 `-PxaMassRuntimeApiBaseUrl=http://127.0.0.1:18082` when using the Proof's `18082/18083`
@@ -177,23 +183,21 @@ Messages; consumer otherwise enables both businesses. Use a new candidate contai
 composition and `string-digest-md5-prefix-v1`; published 3.0.0 predates this feature.
 Never modify an extracted JAR to add it.
 
-From this directory, after preparing the absolute `$installation` path above:
+For a new checks-only deployment, bind `profile_android_checks` and pass the
+private users seed and `config/batch-checks-configuration.json` to the database
+initialization command. Switch to the restricted Runtime login. From this
+directory, after preparing the absolute `$installation` path above, run
 
 ```powershell
-$env:XA_MASS_BATCH_CHECKS_CONFIG_PATH = Join-Path $installation 'data/batch-checks/configuration.json'
-$env:XA_MASS_BATCH_CHECKS_SEED = ([System.Uri](Resolve-Path './config/batch-checks-configuration.json').Path).AbsoluteUri
 python .\run_consumer.py --runtime-archive $runtime --sdk-archive $sdk --version $candidate.version --commit $candidate.gitCommit --runtime-sha256 $candidate.archives.runtime.sha256 --sdk-sha256 $candidate.archives.sdk.sha256 --work-dir $installation --redis-url redis://127.0.0.1:6379/15 --redis-scope profile_android_checks --runtime-config ./config/batch-checks-runtime.yaml --groups ./config/worker-groups.json
 ```
 
-`--runtime-config` resolves the host YAML to an absolute file URI. The two
-variables explicitly select the writable configuration and seed addresses.
-Omitting the option does not disable the consumer's business defaults: absent
-business configuration then fails startup. Use `config/platform-runtime.yaml`
-explicitly for raw-only operation. The launcher does not parse
-business configuration, fund accounts or infer Pool enablement.
-With `--runtime-config`, the launcher takes the host Project declarations from that file.
-If the optional control-plane SQLite database is enabled, Server uses them for the initial
-import and reads the persisted host Projects on subsequent starts.
+`--runtime-config` resolves the host YAML to an absolute file URI. Batch Checks
+loads its saved configuration from PostgreSQL. Missing configuration for an
+enabled Scenario prevents startup. Use `config/platform-runtime.yaml` explicitly
+for raw-only operation. The launcher does not fund accounts or infer Pool
+enablement. Server imports host Project declarations once and reads the
+persisted directory on subsequent starts.
 The Batch Checks Scenario contributes its own Project from the effective check configuration.
 
 Group JSON declares events; host YAML enables `any` and `worker.any`; check JSON
@@ -268,11 +272,10 @@ Other protocols require a pure Scenario contract, not a Group-specific branch.
 
 ## Explicit RPC consumption
 
-The reference uses administrator `1000` of the local built-in users directory, like the
-existing Proof. It grants no internal API privilege. Every Task request below supplies
-`Authorization: Bearer xak_dev_1000`, that user's public development key; the local
-consumer launcher selects the built-in directory unless its Runtime configuration names
-a users file. Consumer Project/User declarations obey normal admission.
+The local RPC example assumes administrator `1000` from the explicit development
+initialization. Every Task request below supplies `Authorization: Bearer xak_dev_1000`,
+that user's public development key. For other deployments use an authorized
+account's issued key. Normal Project and user admission applies.
 
 1. After Runtime readiness and Group registration, an administrator sends one
    `POST /api/v1/tasks/rpc` with

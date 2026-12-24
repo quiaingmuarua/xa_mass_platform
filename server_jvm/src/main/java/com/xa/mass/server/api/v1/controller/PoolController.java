@@ -38,7 +38,7 @@ public final class PoolController {
     }
 
     @GetMapping
-    @Operation(summary = "List startup and control-plane Pool Instances from in-memory snapshots without SQLite or Redis I/O")
+    @Operation(summary = "List startup and control-plane Pool Instances from in-memory snapshots without PostgreSQL or Redis I/O")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Current Pool directory",
                     content = @Content(schema = @Schema(implementation = PoolInstanceDirectory.PoolDirectoryResponse.class))),

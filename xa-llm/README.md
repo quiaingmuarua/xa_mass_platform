@@ -522,7 +522,7 @@ No observation creates the RPC Task. See [local preview](../frontend/README.md#x
 From **Provider 管理**, administrators with `chat.use`, chat Project access
 and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
 locally and compare declarations with observed Workers. The explicit configuration
-read returns `builtInSupply` from the startup file or installed managed instances,
+read returns `builtInSupply` from imported read-only supply or installed managed instances,
 and JSON null when no supply is installed. The default
 response omits this field. Unsupported include values return 400 and insufficient
 access returns 403. Detailed reads use `Cache-Control: no-store`. Remote summaries
@@ -801,13 +801,18 @@ grants the issuer no access to that member's call history.
 
 ## Usage
 
+The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM
+business data in its own schema. Inference uses verified configuration and price snapshots.
+Enrollment commits the platform user and application membership together. Only built-in
+credentials use the platform master key. Remote Host secrets stay with the supplier.
+
 ### Historical usage and standard value
 
 The workspace opens durable history by default. **本次运行与近期样本**
 selects the separate process-local endpoint below. Both observe the same
 Messages finish, including rejections observed before a Message ID exists.
 There is one append-only call table. Model prices and a recovery marker
-are the only other application tables. No daily rollups, automatic history
+complete the Usage storage contract. No daily rollups, automatic history
 deletion, upstream billing, credits, or historical repricing.
 
 In **模型库** set USD per million ordinary input, output, cache read and
@@ -1128,9 +1133,9 @@ The Runtime can serve its application catalogs before that machine comes online.
 
 ## Built-in Host
 
-Choose a [startup file](deployment/README.md#built-in-host) or
-[managed supply](deployment/README.md#managed-supply) for one trusted Host in
-the Runtime JVM. Use a distinct stable Host key for each local and external
+Use [managed supply](deployment/README.md#managed-supply) for a trusted Host in
+the Runtime JVM. An existing [built-in declaration](deployment/README.md#built-in-host)
+can be imported once as read-only supply. Both load from PostgreSQL on restart. Use a distinct stable Host key for each local and external
 installation. Both deliver the same private inference event through the same
 pool. Model queries and affinity have no Adapter preference. A local Provider
 shares one HTTP client and streaming Handler across its Workers, even for

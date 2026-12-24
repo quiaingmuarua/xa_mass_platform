@@ -34,7 +34,7 @@ class PrometheusMetricsEndpointTest {
 
     @DynamicPropertySource
     static void registerHistoryDatabase(DynamicPropertyRegistry registry) {
-        registry.add("xa.mass.task-retention.database-path", () -> tempDir.resolve("task-history.sqlite").toString());
+        registry.add("xa.test.database", () -> tempDir.resolve("task-history.sqlite").toString());
     }
 
     @LocalServerPort

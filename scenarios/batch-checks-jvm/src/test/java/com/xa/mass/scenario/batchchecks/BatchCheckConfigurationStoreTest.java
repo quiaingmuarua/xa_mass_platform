@@ -29,14 +29,45 @@ class BatchCheckConfigurationStoreTest {
         var single = (Map<String,Object>) checks.get("uint32-prime").get("execution");
         single.put("seedsPerItem", 2);
         assertThatThrownBy(() -> BatchCheckSettings.parse(input, BatchCheckTestSettings.contracts())).hasMessageContaining("seedsPerItem");
-        try (var store = open()) {
+        { var store = open();
             assertThatThrownBy(() -> store.save(initialFingerprint(), input)).isInstanceOf(BatchCheckConfigurationException.class);
             assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint());
         }
     }
     @TempDir Path directory;
-    Path path() { return directory.resolve("configuration.json"); }
-    BatchCheckConfigurationStore open() { return new BatchCheckConfigurationStore(path(), BatchCheckTestSettings::seed, BatchCheckTestSettings.contracts()); }
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
+
+    static BatchCheckConfigurationStore initialized(com.xa.mass.server.assembly.controlplane.RuntimeDatabase db) {
+        try {
+            db.inTransaction(c -> {
+                BatchCheckConfigurationStore.initialize(c,BatchCheckTestSettings.seed(),BatchCheckTestSettings.contracts());
+                return null;
+            });
+            return new BatchCheckConfigurationStore(db,BatchCheckTestSettings.contracts());
+        } catch (java.sql.SQLException failure) { throw new AssertionError(failure); }
+    }
+
+    BatchCheckConfigurationStore open() {
+        if (database == null) {
+            database = com.xa.mass.server.assembly.controlplane.PgFixture.open(directory);
+            return initialized(database);
+        }
+        try { return new BatchCheckConfigurationStore(database,BatchCheckTestSettings.contracts()); }
+        catch (java.sql.SQLException failure) { throw new AssertionError(failure); }
+    }
+
+    @org.junit.jupiter.api.AfterEach void release() throws Exception {
+        if (database != null) database.close();
+    }
+
+    private String saved() throws Exception {
+        try (var connection = database.connection(); var s = connection.createStatement();
+             var r = s.executeQuery("SELECT document,revision FROM batch_checks.configuration")) {
+            assertThat(r.next()).isTrue();
+            return r.getString(1)+r.getLong(2);
+        }
+    }
+
     BatchCheckSettings changed(String label) {
         var original = BatchCheckTestSettings.settings();
         var apps = new HashMap<>(original.checks());
@@ -47,32 +78,9 @@ class BatchCheckConfigurationStoreTest {
     String fingerprint(BatchCheckSettings settings) { return new BatchCheckConfigurationStore.Snapshot(settings).fingerprint(); }
     String initialFingerprint() { return fingerprint(BatchCheckTestSettings.settings()); }
 
-    @Test void lostPublicationAcknowledgmentIsUnknownAndReadbackConfirmsTheWholeDocument() throws Exception {
-        try (var initial = open()) { assertThat(initial.view()).containsEntry("restartRequired", false); }
-        var publications = new java.util.concurrent.atomic.AtomicInteger();
-        var files = new BatchCheckConfigurationStore.FilePublication() {
-            @Override void replace(Path pending, Path target) throws IOException {
-                super.replace(pending, target);
-                publications.incrementAndGet();
-                throw new IOException("publication acknowledgement lost");
-            }
-        };
-        try (var store = new BatchCheckConfigurationStore(path(), BatchCheckTestSettings::seed, BatchCheckTestSettings.contracts(), files)) {
-            var target = changed("Committed");
-            assertThatThrownBy(() -> store.save(initialFingerprint(), target.toMap())).isInstanceOfSatisfying(BatchCheckConfigurationException.class,
-                    failure -> assertThat(failure.status).isEqualTo(503));
-            var view = store.view();
-            assertThat(fingerprint(view)).isEqualTo(fingerprint(target));
-            assertThat(((Map<?, ?>) view.get("saved")).get("configuration")).isEqualTo(target.toMap());
-            assertThat(store.effective().fingerprint()).isEqualTo(initialFingerprint());
-            assertThat(publications.get()).isEqualTo(1);
-            assertNoPendingFiles();
-        }
-    }
-
-    @Test void filePersistsAndSeedIsNotReadAgainWhileEffectiveSnapshotStaysFrozen() throws Exception {
+    @Test void databasePersistsAndSeedIsNotReadAgainWhileEffectiveSnapshotStaysFrozen() throws Exception {
         var target = changed("Renamed A");
-        try (var store = open()) {
+        { var store = open();
             assertThat(fingerprint(store.save(initialFingerprint(), BatchCheckTestSettings.settings().toMap()))).isEqualTo(initialFingerprint());
             var updated = store.save(initialFingerprint(), target.toMap());
             assertThat(updated).containsEntry("restartRequired", true);
@@ -82,17 +90,15 @@ class BatchCheckConfigurationStoreTest {
             assertThatThrownBy(() -> store.save(initialFingerprint(), target.toMap())).isInstanceOfSatisfying(BatchCheckConfigurationException.class,
                     failure -> assertThat(failure.status).isEqualTo(409));
         }
-        try (var restored = new BatchCheckConfigurationStore(path(), () -> { throw new AssertionError("seed must not be read"); }, BatchCheckTestSettings.contracts())) {
+        { var restored = open();
             assertThat(restored.effective().configuration()).isEqualTo(target);
             assertThat(restored.view()).containsEntry("restartRequired", false);
-            assertThat(Files.readString(path())).contains("\n  ").doesNotContain("fingerprint", "revision");
-            assertThat(BatchCheckSettings.parse(Jsons.parseObject(Files.readString(path())), BatchCheckTestSettings.contracts())).isEqualTo(target);
-            assertNoPendingFiles();
         }
     }
 
     @Test void concurrentWholeConfigurationWritesHaveOneWinnerAndNoPartialMerge() throws Exception {
-        try (var store = open(); var executor = Executors.newFixedThreadPool(2)) {
+        var store = open();
+        try (var executor = Executors.newFixedThreadPool(2)) {
             var gate = new CountDownLatch(1);
             var targets = List.of(changed("first"), changed("second"));
             var results = new ArrayList<Future<Integer>>();
@@ -108,7 +114,6 @@ class BatchCheckConfigurationStoreTest {
             assertThat(List.of(results.get(0).get(5, TimeUnit.SECONDS), results.get(1).get(5, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(200, 409);
             assertThat(fingerprint(store.view())).isIn(fingerprint(targets.get(0)), fingerprint(targets.get(1)));
-            assertNoPendingFiles();
         }
     }
 
@@ -121,13 +126,13 @@ class BatchCheckConfigurationStoreTest {
         checks.put("app-a-registration", new BatchCheckSettings.Check("New registration", "external-group",
                 original.execution(), BatchCheckContracts.REGISTRATION, Map.of(), 1L));
         var replacement = new BatchCheckSettings(initial.typeDefaults(), checks);
-        try (var store = open()) {
+        { var store = open();
             var update = store.save(initialFingerprint(), replacement.toMap());
             assertThat(update).containsEntry("restartRequired", true);
             assertThat(store.effective().configuration()).isEqualTo(initial);
             assertThat(((Map<?, ?>) update.get("saved")).get("configuration")).isEqualTo(replacement.toMap());
         }
-        try (var restored = open()) {
+        { var restored = open();
             assertThat(restored.effective().configuration()).isEqualTo(replacement);
             assertThat(restored.view()).containsEntry("restartRequired", false);
             assertThat(restored.effective().configuration().checks()).doesNotContainKeys("app-b-registration", "md5-prefix");
@@ -135,9 +140,9 @@ class BatchCheckConfigurationStoreTest {
     }
 
     @Test @SuppressWarnings("unchecked")
-    void invalidReplacementNeverChangesTheSavedFile() throws Exception {
-        try (var store = open()) {
-            byte[] original = Files.readAllBytes(path());
+    void invalidReplacementNeverChangesTheSavedDocument() throws Exception {
+        { var store = open();
+            String original = saved();
             for (String kind : List.of("empty", "unknown", "parameters", "grouping")) {
                 var document = Jsons.parseObject(BatchCheckTestSettings.seed());
                 var checks = (Map<String, Map<String,Object>>) document.get("checks");
@@ -151,154 +156,36 @@ class BatchCheckConfigurationStoreTest {
                 }
                 assertThatThrownBy(() -> store.save(initialFingerprint(), document))
                         .isInstanceOfSatisfying(BatchCheckConfigurationException.class, failure -> assertThat(failure.status).isEqualTo(400));
-                assertThat(Files.readAllBytes(path())).isEqualTo(original);
+                assertThat(saved()).isEqualTo(original);
                 assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint());
-                assertNoPendingFiles();
             }
         }
     }
 
-    @Test void badStoredDocumentDoesNotFallBackToSeed() throws Exception {
-        try (var store = open()) { assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint()); }
-        for (String bad : List.of("", "{", "{}", "[]")) {
-            Files.writeString(path(), bad);
-            assertThatThrownBy(() -> new BatchCheckConfigurationStore(path(), () -> {
-                throw new AssertionError("existing files must never read seed");
-            }, BatchCheckTestSettings.contracts())).isInstanceOf(BatchCheckConfigurationException.class);
-            assertThat(Files.readString(path())).isEqualTo(bad);
+    @Test void corruptedDocumentDoesNotChangeTheEffectiveSnapshotOrReseed() throws Exception {
+        var store = open();
+        var before = store.effective();
+        database.inTransaction(c -> c.createStatement().executeUpdate("UPDATE batch_checks.configuration SET document='{}'"));
+        assertThatThrownBy(store::view).isInstanceOf(BatchCheckConfigurationException.class);
+        assertThat(store.effective()).isSameAs(before);
+        assertThatThrownBy(() -> new BatchCheckConfigurationStore(database,BatchCheckTestSettings.contracts()))
+                .isInstanceOfAny(IllegalArgumentException.class,java.sql.SQLException.class);
+        assertThat(saved()).startsWith("{}");
+    }
+
+    @Test void identicalContentDoesNotAdvanceRevisionAndFailedCommitLeavesState() throws Exception {
+        var store = open();
+        var before = saved();
+        store.save(initialFingerprint(),BatchCheckTestSettings.settings().toMap());
+        assertThat(saved()).isEqualTo(before);
+        try (var blocker = database.connection(); var lock = blocker.createStatement()) {
+            blocker.setAutoCommit(false);
+            lock.execute("LOCK TABLE batch_checks.configuration IN SHARE MODE");
+            assertThatThrownBy(() -> store.save(initialFingerprint(),changed("X").toMap()))
+                    .isInstanceOf(BatchCheckConfigurationException.class);
+            blocker.rollback();
         }
-        Files.write(path(), new byte[]{(byte) 0xC3, 0x28});
-        assertThatThrownBy(this::open).isInstanceOf(BatchCheckConfigurationException.class);
-        Files.writeString(path(), BatchCheckTestSettings.seed());
-        try (var reopened = open()) { assertThat(fingerprint(reopened.view())).isEqualTo(initialFingerprint()); }
-    }
-
-    @Test void sameContentDoesNotRewriteTheFile() throws Exception {
-        try (var store = open()) {
-            byte[] before = Files.readAllBytes(path());
-            var oldTime = java.nio.file.attribute.FileTime.fromMillis(1_500_000_000_000L);
-            Files.setLastModifiedTime(path(), oldTime);
-            store.save(initialFingerprint(), BatchCheckTestSettings.settings().toMap());
-            assertThat(Files.readAllBytes(path())).isEqualTo(before);
-            assertThat(Files.getLastModifiedTime(path())).isEqualTo(oldTime);
-        }
-    }
-
-    @Test void anotherOwnerAndAnotherProcessCannotOpenTheFileUntilClose() throws Exception {
-        try (var store = open()) {
-            assertThat(probe()).isEqualTo(2);
-            for (int attempt = 0; attempt < 2; attempt++) {
-                assertThatThrownBy(this::open).isInstanceOf(BatchCheckConfigurationException.class);
-                assertThat(probe()).as("rejected local open must preserve the OS lock").isEqualTo(2);
-            }
-            assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint());
-            store.save(initialFingerprint(), changed("Saved while locked").toMap());
-            assertThat(probe()).as("atomic document replacement must preserve the lock").isEqualTo(2);
-        }
-        assertThat(probe()).isZero();
-        try (var reopened = open()) {
-            assertThat(fingerprint(reopened.view())).isEqualTo(fingerprint(changed("Saved while locked")));
-        }
-    }
-
-    @Test void concurrentOpenHasOneOwnerAndKeepsTheCrossProcessLock() throws Exception {
-        var owners = new ConcurrentLinkedQueue<BatchCheckConfigurationStore>();
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            var gate = new CountDownLatch(1);
-            var attempts = new ArrayList<Future<Boolean>>();
-            for (int i = 0; i < 2; i++) {
-                attempts.add(executor.submit(() -> {
-                    gate.await();
-                    try { owners.add(open()); return true; }
-                    catch (BatchCheckConfigurationException failure) {
-                        assertThat(failure.getCause()).isInstanceOf(IOException.class).hasMessageContaining("already owned");
-                        return false;
-                    }
-                }));
-            }
-            gate.countDown();
-            assertThat(List.of(attempts.get(0).get(5, TimeUnit.SECONDS), attempts.get(1).get(5, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(true, false);
-            assertThat(owners).hasSize(1);
-            assertThat(probe()).isEqualTo(2);
-        } finally { owners.forEach(BatchCheckConfigurationStore::close); }
-        assertThat(probe()).isZero();
-    }
-
-    @Test void failedInitializationReleasesItsLockWithoutLeavingAPartialDocument() throws Exception {
-        assertThatThrownBy(() -> new BatchCheckConfigurationStore(path(), () -> "{}", BatchCheckTestSettings.contracts()))
-                .isInstanceOf(BatchCheckConfigurationException.class);
-        assertThat(path()).doesNotExist();
-        assertThatThrownBy(() -> new BatchCheckConfigurationStore(path(), () -> {
-            throw new AssertionError("seed initialization failed");
-        }, BatchCheckTestSettings.contracts())).isInstanceOf(AssertionError.class);
-        try (var store = open()) { assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint()); }
-        assertNoPendingFiles();
-    }
-
-    @Test void partialWriteAndUnavailableAtomicReplacementPreserveTheOriginal() throws Exception {
-        try (var initial = open()) { assertThat(initial.effective().fingerprint()).isEqualTo(initialFingerprint()); }
-        byte[] before = Files.readAllBytes(path());
-        var failures = List.of(new BatchCheckConfigurationStore.FilePublication() {
-            @Override void write(Path pending, byte[] document) throws IOException {
-                Files.writeString(pending, "{partial");
-                throw new IOException("write failed");
-            }
-        }, new BatchCheckConfigurationStore.FilePublication() {
-            @Override void replace(Path pending, Path target) throws IOException {
-                throw new AtomicMoveNotSupportedException(pending.toString(), target.toString(), "unsupported");
-            }
-        });
-        for (var files : failures) {
-            try (var store = new BatchCheckConfigurationStore(path(), BatchCheckTestSettings::seed, BatchCheckTestSettings.contracts(), files)) {
-                assertThatThrownBy(() -> store.save(initialFingerprint(), changed("Unconfirmed").toMap()))
-                        .isInstanceOfSatisfying(BatchCheckConfigurationException.class, failure -> assertThat(failure.status).isEqualTo(503));
-                assertThat(Files.readAllBytes(path())).isEqualTo(before);
-                assertThat(fingerprint(store.view())).isEqualTo(initialFingerprint());
-                assertNoPendingFiles();
-            }
-        }
-    }
-
-    @Test void runtimeDeletionOrCorruptionNeverReseedsOrChangesTheEffectiveSnapshot() throws Exception {
-        try (var store = open()) {
-            Files.delete(path());
-            assertUnavailable(store);
-            assertThat(path()).doesNotExist();
-            Files.writeString(path(), "{");
-            assertUnavailable(store);
-            assertThat(Files.readString(path())).isEqualTo("{");
-            assertThat(store.effective().fingerprint()).isEqualTo(initialFingerprint());
-        }
-    }
-
-    private void assertUnavailable(BatchCheckConfigurationStore store) {
-        assertThatThrownBy(store::view).isInstanceOfSatisfying(BatchCheckConfigurationException.class,
-                failure -> assertThat(failure.status).isEqualTo(503));
-        assertThatThrownBy(() -> store.save(initialFingerprint(), changed("Not saved").toMap()))
-                .isInstanceOfSatisfying(BatchCheckConfigurationException.class, failure -> assertThat(failure.status).isEqualTo(503));
-    }
-
-    private void assertNoPendingFiles() throws IOException {
-        try (var files = Files.list(directory)) {
-            assertThat(files.map(file -> file.getFileName().toString()).toList())
-                    .containsExactlyInAnyOrder("configuration.json", "configuration.json.lock");
-        }
-    }
-
-    private int probe() throws Exception {
-        Path arguments = directory.resolve("probe.args");
-        String classpath = System.getProperty("xa.mass.batchchecks.test.classpath");
-        Files.writeString(arguments, "-cp\n\"" + classpath.replace("\\", "\\\\") + "\"\n"
-                + BatchCheckConfigurationLockProbe.class.getName() + "\n\"" + path().toString().replace("\\", "\\\\") + "\"\n");
-        String executable = Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString();
-        var process = new ProcessBuilder(executable, "@" + arguments).redirectErrorStream(true).start();
-        try {
-            assertThat(process.waitFor(15, TimeUnit.SECONDS)).as("file owner probe completes").isTrue();
-            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertThat(output).containsAnyOf("ACQUIRED", "BUSY");
-            return process.exitValue();
-        } finally { process.destroyForcibly(); Files.deleteIfExists(arguments); }
+        assertThat(saved()).isEqualTo(before);
     }
 
     @Test void strictModelRejectsOldResourceConfigurationAndAllowsSharedGroups() {
@@ -322,7 +209,7 @@ class BatchCheckConfigurationStoreTest {
         var checks = new LinkedHashMap<String,Object>(); entries.forEach(entry -> checks.put(entry.getKey(), entry.getValue().toMap()));
         reordered.put("checks", checks);
         String json = Jsons.toJson(reordered).replace("1000", "1000.0").replace(",", ",\n");
-        try (var store = open()) {
+        { var store = open();
             var view = store.save(initialFingerprint(), Jsons.parseObject(json));
             assertThat(fingerprint(view)).matches("[0-9a-f]{64}").isEqualTo(initialFingerprint());
             assertThat(view).containsEntry("restartRequired", false);
@@ -350,10 +237,10 @@ class BatchCheckConfigurationStoreTest {
         assertThatThrownBy(() -> BatchCheckSettings.parse(document, BatchCheckTestSettings.contracts())).hasMessageContaining("checks: 无效键");
     }
 
-    @Test void storageClosureCannotInvalidateTheIndependentEffectiveSettings() {
+    @Test void storageClosureCannotInvalidateTheIndependentEffectiveSettings() throws Exception {
         var store = open();
         var snapshot = store.effective();
-        store.close();
+        release();
         assertThatThrownBy(store::view).isInstanceOfSatisfying(BatchCheckConfigurationException.class,
                 failure -> assertThat(failure.status).isEqualTo(503));
         assertThat(snapshot.configuration().requireCheck("app-a-registration").workerGroupId()).isEqualTo("app-a-sim");
@@ -362,7 +249,7 @@ class BatchCheckConfigurationStoreTest {
     @Test void activateSwapsEffectiveAtomicallyOnMatchingFingerprintAndRejectsStaleOrUnsatisfiedDependencies() throws Exception {
         var updated = changed("Hot Activated A");
         var updatedGroups = new ArrayList<List<String>>();
-        try (var store = open()) {
+        { var store = open();
             var savedView = store.save(initialFingerprint(), updated.toMap());
             String newFp = fingerprint(savedView);
             assertThat(savedView).containsEntry("restartRequired", true);

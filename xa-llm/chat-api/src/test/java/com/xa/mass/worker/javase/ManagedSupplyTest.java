@@ -19,6 +19,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ManagedSupplyTest {
     @TempDir Path root;
+    private LlmTestDatabase fixture;
+    private LlmTestDatabase pg() {
+        if (fixture==null) fixture = new LlmTestDatabase(root);
+        return fixture;
+    }
+    @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
     private static final String HOST = "test";
     private static final String SECRET = "synthetic-test-private-token";
     private static final String EMPTY = """
@@ -36,7 +42,7 @@ class ManagedSupplyTest {
     private ManagedBuiltInChatHost open(ManagedOrigin origin) {
         var resources = ChatResources.declare("actual", List.of(
                 new ChatResources.Declaration("actual", false, null)), 32, 64, 60000);
-        return new ManagedBuiltInChatHost(resources, HOST, dir().toString(), null, new OfficialQuotas(null), origin);
+        return pg().host(resources,HOST,pg().consumption(pg().definitions(),null),new OfficialQuotas(null),origin);
     }
 
     static ManagedOrigin network() {
@@ -100,104 +106,30 @@ class ManagedSupplyTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test void localAdoptionAndPolicyRestoreAreScopedToEachAccount() throws Exception {
-        var resources = ChatResources.declare("actual", List.of(
-                new ChatResources.Declaration("actual", false, null)), 32, 64, 60000);
-        var local = new ManagedOrigin(PRIVATE, network().dns());
+    @Test void credentialsAreBoundToDeploymentHostAndInstance() throws Exception {
+        pg().seed(EMPTY);
+        var db = pg().database;
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
-        doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(), any());
-        String endpoint = "http://127.0.0.1:8123/v1/messages";
-        try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
-        try (var defs = new SupplyDefinitions(root.resolve("definitions")); var host = open(local)) {
-            host.started(routes);
-            defs.change(SupplyDefinitions.Kind.MAKER,Map.of("id","maker","displayName","Maker","revision",0L,"operation","create"));
-            defs.change(SupplyDefinitions.Kind.MODEL, Map.of("modelProvider","maker","id", "actual", "revision", 1L, "operation", "create"));
-            defs.change(SupplyDefinitions.Kind.CHANNEL, Map.of("id","svc","displayName","Internal",
-                    "addressMode","host","authentication","none","revision",2L,"operation","create",
-                    "modelMapping",Map.of("actual","v/name")));
-            var ref = Map.<String,Object>of("id","local","definitionId","svc","definitionRevision",1L,
-                    "revision",0L,"endpoint",endpoint);
-            var original = Files.readAllBytes(dir().resolve("supply.enc"));
-            host.apply(REFERENCE, null, ref, defs);
-            assertThat(Files.readAllBytes(dir().resolve("supply.v1.enc"))).isEqualTo(original);
-            host.apply(CREATE, null, Map.of("revision",1L,"id","cloud","apiProvider","direct",
-                    "apiKey",SECRET,"maxParallel",1L,"models",List.of("actual")));
-            assertThatThrownBy(() -> host.apply(CREATE, null, Map.of("revision",2L,"id","local-1","apiProvider","local",
-                    "apiKey",SECRET,"maxParallel",1L,"models",List.of("actual")))).isInstanceOf(IllegalArgumentException.class);
-            for (var id : List.of("local-1", "local-2")) {
-                host.apply(CREATE, null, Map.of("revision",host.view().revision(),"id",id,
-                        "apiProvider","local","maxParallel",1L,"models",List.of("actual")));
-                assertThat(host.view().providers().get(id).credentialConfigured()).isFalse();
-            }
-            for (var id : List.of("cloud", "local-1", "local-2"))
-                host.apply(ENABLE, id, Map.of("revision",host.view().revision()));
-            assertThat(host.view().apiProviders().get("local").endpoint()).isEqualTo(endpoint);
-            assertThat(host.view().upstreamAccess()).isEqualTo("private");
-            verify(routes, times(3)).install(any(), any());
-        }
         try (var host = open()) {
             host.started(routes);
-            assertThat(host.view().available()).isTrue();
-            verify(routes, times(4)).install(any(), any());
-            var denied = host.view().providers().get("local-1");
-            assertThat(denied.enabled()).isTrue();
-            assertThat(denied.restriction()).isEqualTo("private_disabled");
-            assertThatThrownBy(() -> host.apply(ENABLE, "local-1", Map.of("revision",host.view().revision())))
-                    .hasMessageContaining("private_disabled");
-            host.apply(DISABLE, "local-2", Map.of("revision",host.view().revision()));
+            for (int i=0;i<2;i++) host.apply(CREATE,null,Map.of("revision",(long)i,"id","one"+i,
+                    "apiProvider","direct","apiKey",SECRET+i,"maxParallel",1L,"models",List.of("actual")));
         }
-        try (var host = open(local)) {
-            host.started(routes);
-            verify(routes, times(6)).install(any(), any());
-            assertThat(host.view().providers().get("local-2").enabled()).isFalse();
-            assertThat(host.view().providers().get("local-1").restriction()).isNull();
-            assertThat(host.view().apiProviders().get("local").endpoint()).isEqualTo(endpoint);
-        }
-    }
-
-    @Test void emptyStartupPersistsAcrossProcessAndLosingEitherFileNeverReinitializes() throws Exception {
-        try (var first = open(); var second = open()) {
-            assertThat(first.view().available()).isTrue();
-            assertThat(first.view().providers()).isEmpty();
-            assertThat(second.view().available()).isFalse();
-        }
-        var file = dir().resolve("supply.enc");
-        var initial = Files.readAllBytes(file);
-        try (var next = open()) { assertThat(next.view().available()).isTrue(); }
-        Files.delete(dir().resolve("supply.key"));
-        try (var broken = open()) {
-            assertThat(broken.view().available()).isFalse();
-            assertThatThrownBy(() -> broken.apply(CREATE, null, Map.of("revision", 0L)))
-                    .hasMessageContaining("storage_unavailable");
-        }
-        assertThat(Files.exists(dir().resolve("supply.key"))).isFalse();
-        assertThat(Files.readAllBytes(file)).isEqualTo(initial);
-    }
-
-    @Test void authenticatedStorageBindsHostAndRejectsCorruptionOrMissingDocument() throws Exception {
-        var data = EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        try (var store = new ManagedSupplyStore(dir(), HOST, data)) {
-            var original = Files.readAllBytes(dir().resolve("supply.enc"));
-            store.write(data);
-            assertThat(Files.readAllBytes(dir().resolve("supply.enc"))).isNotEqualTo(original);
-            assertThat(store.load()).isEqualTo(data);
-        }
-        try (var other = new ManagedSupplyStore(dir(), "different", data)) {
-            assertThatThrownBy(other::load).isInstanceOf(java.security.GeneralSecurityException.class);
-        }
-        var file = dir().resolve("supply.enc");
-        byte[] bytes = Files.readAllBytes(file);
-        bytes[bytes.length - 1] ^= 1;
-        Files.write(file, bytes);
-        try (var corrupt = open()) { assertThat(corrupt.view().available()).isFalse(); }
-        Files.delete(file);
-        try (var missing = open()) { assertThat(missing.view().available()).isFalse(); }
-        assertThat(file).doesNotExist();
+        assertThat(pg().count("instance_credentials")).isEqualTo(2);
+        var foreign = new InstanceRows(HOST,"other",pg().master);
+        assertThatThrownBy(() -> db.inTransaction(foreign::load)).isInstanceOf(java.sql.SQLException.class);
+        db.inTransaction(c -> LlmRows.update(c,"""
+                UPDATE llm.instance_credentials SET ciphertext=(
+                    SELECT ciphertext FROM llm.instance_credentials WHERE instance='one0') WHERE instance='one1'
+                """));
+        assertThatThrownBy(this::open).hasRootCauseInstanceOf(javax.crypto.AEADBadTagException.class);
+        Files.delete(pg().master);
+        assertThatThrownBy(this::open).hasRootCauseInstanceOf(java.io.IOException.class);
     }
 
     @Test void busyIsNonMutatingAndDisabledEditsDoNotActivateOrLeakCredentials() throws Exception {
-        try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
+        pg().seed(EMPTY);
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
         try (var host = open()) {
@@ -209,10 +141,13 @@ class ManagedSupplyTest {
             assertThat(host.view().providers().get("one").enabled()).isFalse();
             assertThat(host.effective()).isEmpty();
             assertThat(host.view().toString()).doesNotContain(SECRET, "managed.example.test");
-            assertThat(new String(Files.readAllBytes(dir().resolve("supply.enc")),
-                    java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain(SECRET, "managed.example.test");
+            try (var c=pg().database.connection(); var s=c.createStatement();
+                 var r=s.executeQuery("SELECT ciphertext FROM llm.instance_credentials")) {
+                assertThat(r.next()).isTrue();
+                assertThat(new String(r.getBytes(1),java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain(SECRET);
+            }
             assertThatThrownBy(() -> host.apply(CONFIGURE, "one", Map.of("revision", 1L, "models", List.of("no"))))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .hasMessageContaining("immutable_instance");
             host.apply(CONFIGURE, "one", Map.of("revision", 1L, "maxParallel", 2L));
             verify(routes, never()).install(any(), any());
             doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(routes).install(any(), any());
@@ -227,81 +162,8 @@ class ManagedSupplyTest {
         try (var host = open()) {
             host.started(routes);
             verify(routes, times(2)).install(any(), any());
-            Files.delete(dir().resolve("supply.key"));
-            assertThat(host.view().available()).isFalse();
-            verify(routes).withdraw("xa-llm/test/one", false);
-        }
-    }
-
-    @Test void disjointAdoptionIsOneStoppedSnapshotAndCannotRetargetSecrets() throws Exception {
-        var r = ChatResources.declare("actual", List.of(new ChatResources.Declaration("actual", false,
-                List.of("alias"))), 32, 64, 60000);
-        var path = root.resolve("definitions");
-        var routes = mock(BuiltInWorkerHost.Routes.class);
-        when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
-        try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
-        try (var defs = new SupplyDefinitions(path); var host = open()) {
-            host.started(routes);
-            var model = SupplyDefinitions.Kind.MODEL;
-            var channel = SupplyDefinitions.Kind.CHANNEL;
-            defs.change(SupplyDefinitions.Kind.MAKER,Map.of("id","maker","displayName","Maker","revision",0L,"operation","create"));
-            for (String id : List.of("actual", "future", "pro"))
-                defs.change(model, Map.of("modelProvider","maker","aliases",id.equals("actual")?List.of("alias"):List.of(),"id", id, "revision", defs.read().revision(), "operation", "create"));
-            assertThatThrownBy(() -> defs.change(model, Map.of("modelProvider","maker","id", "alias", "revision", 4L, "operation", "create")))
-                    .hasMessageContaining("alias_conflict");
-            var input = new java.util.HashMap<>(Map.<String,Object>of("displayName", "Gateway", "operation", "create",
-                    "id", "global", "addressMode", "fixed", "authentication", "bearer", "revision", 4L,
-                    "endpoint", "https://managed.example.test/v1/messages",
-                    "modelMapping", Map.of("actual", "v/name", "future", "v/future")));
-            defs.change(channel, input);
-            assertThatThrownBy(() -> defs.change(channel, input)).hasMessageContaining("revision_conflict");
-            for (long i = 0; i < 2; i++) host.apply(CREATE, null, Map.of("revision", i, "id", "p"+i,
-                    "apiProvider", "direct", "apiKey", SECRET+i, "maxParallel", 2L, "models", List.of("actual")));
-            host.apply(LINK, "direct", Map.of("definitionId", "global", "revision", 2L, "definitionRevision", 1L), defs);
-            input.put("operation", "update");
-            input.put("revision", 5L);
-            input.put("displayName", "New name");
-            assertThat(defs.change(channel, input).apiProviders().get("global").definitionRevision()).isOne();
-            input.put("revision", 6L);
-            input.put("endpoint", "https://different.example.test/v1/messages");
-            assertThatThrownBy(() -> defs.change(channel, input)).hasMessageContaining("fixed_target");
-            input.put("endpoint", "https://managed.example.test/v1/messages");
-            input.put("modelMapping", Map.of("pro", "new/pro"));
-            defs.change(channel, input);
-            var changes = new java.util.HashMap<>(Map.<String,Object>of("revision", 3L, "definitionId", "global",
-                    "currentDefinitionRevision", 1L, "definitionRevision", 2L));
-            for (var invalid : List.of(Map.of(), Map.of("p0", List.of("pro")), Map.of("missing", List.of("pro")),
-                    Map.of("p0", List.of("pro"), "p1", List.of("actual")))) {
-                changes.put("modelsByProvider", invalid);
-                assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).isInstanceOf(IllegalArgumentException.class);
-                assertThat(host.view().revision()).isEqualTo(3);
-                assertThat(host.view().providers().get("p0").models()).containsExactly("actual");
-            }
-            changes.put("modelsByProvider", Map.of("p0", List.of("pro"), "p1", List.of("pro")));
-            for (var busy : List.of(new BuiltInWorkerHost.Observation(0, 0, true),
-                    new BuiltInWorkerHost.Observation(0, 1, false), new BuiltInWorkerHost.Observation(1, 0, false))) {
-                when(routes.observe(anyString())).thenReturn(busy);
-                assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).hasMessageContaining("busy");
-            }
-            when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
-            host.apply(ADOPT, "direct", changes, defs);
-            assertThat(host.view().revision()).isEqualTo(4);
-            assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).hasMessageContaining("revision_conflict");
-            verify(routes, never()).install(any(), any());
-        }
-        try (var defs = new SupplyDefinitions(path); var host = open()) {
-            host.started(routes);
-            assertThat(defs.read().apiProviders().get("global").definitionRevision()).isEqualTo(2);
-            assertThat(host.view().apiProviders().get("direct").definitionRevision()).isEqualTo(2);
-            assertThat(host.view().providers().values()).hasSize(2).allSatisfy(p -> {
-                assertThat(p.models()).containsExactly("pro");
-                assertThat(p.maxParallel()).isEqualTo(2);
-                assertThat(p.enabled()).isFalse();
-            });
-            Files.delete(path.resolve("definitions.key"));
-            assertThatThrownBy(defs::read).hasMessageContaining("definitions_unavailable");
-            assertThat(defs.presentation().actualModels()).containsKey("pro");
-            assertThat(host.view().available()).isTrue();
+            Files.write(pg().master,new byte[32]);
+            assertThatThrownBy(this::open).hasRootCauseInstanceOf(javax.crypto.AEADBadTagException.class);
         }
     }
 

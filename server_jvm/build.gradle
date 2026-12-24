@@ -28,7 +28,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.1.0'
-    implementation 'org.xerial:sqlite-jdbc:3.54.1.0'
+    implementation 'org.postgresql:postgresql'
+    implementation 'com.zaxxer:HikariCP'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     implementation 'com.scalar.maven:scalar-webmvc:0.6.60'
     implementation project(':kernel_jvm')
     implementation project(':kernel_pacer_jvm')
@@ -42,7 +45,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testFixturesImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    testFixturesImplementation 'org.springframework:spring-core'
+    testFixturesImplementation 'org.springframework:spring-context'
     testFixturesImplementation 'tools.jackson.core:jackson-databind'
     testImplementation project(':transport:java-worker')
 }
@@ -114,4 +117,9 @@ tasks.named('runtimeBoundaryIntegrationTest') {
         args.text = '-cp\n"' + sourceSets.test.runtimeClasspath.asPath.replace('\\', '/') + '"\n'
         systemProperty 'xa.test.serverArgs', args.absolutePath
     }
+}
+
+// Execute the same bounded PG proof lifecycle in Gradle workers and child-JVM Runtime tests.
+tasks.named('processTestFixturesResources') {
+    from(rootProject.file('distribution/server/test_postgres.py')) { into 'proof' }
 }

@@ -1,5 +1,9 @@
 # XA Mass
 
+Full Server deployments require PostgreSQL 17 and Redis. Follow the
+[database setup and migration guide](distribution/server/POSTGRESQL.md) before first launch.
+Workers and SDKs retain their existing transport and authentication contracts.
+
 Status: current cross-module architecture and repository entrypoint.
 
 XA Mass runs business Tasks on fleets of Java and Android Workers. A **Project**
@@ -74,7 +78,7 @@ supports raw RPC, the Batch Checks workflow and selected Task and Result reads.
 | What does the requirement change? | Where to make the change |
 | --- | --- |
 | Who owns the work or may use a resource | Grant the user access to the appropriate Project. Change its bindings when the business should gain or lose resource access. Create a separate Project when distinct business attribution or access must persist. |
-| Which Workers qualify | Pass new criteria to an enabled query when it supports them. **Platform-level instantiation (no code):** instantiate an existing Pool Type (`ANY`, `WINDOW`, `TARGET`, `QUALITY`) as a named Pool bound to Groups via `POST /api/v1/pools` (hot-swapped in Matching and persisted in `control-plane.sqlite`), then authorize it in a Project—`/api/v1/pools` instantiates existing mechanisms, not a dynamic rule engine. **Mechanism-level extension (Java + TCK):** add a new Pool Type in `worker_matching_jvm` via `PoolRegistration` and `PoolStrategyContractTest`. [Matching composition](worker_matching_jvm/README.md#fixed-resource-composition) |
+| Which Workers qualify | Pass new criteria to an enabled query when it supports them. **Platform-level instantiation (no code):** instantiate an existing Pool Type (`ANY`, `WINDOW`, `TARGET`, `QUALITY`) as a named Pool bound to Groups via `POST /api/v1/pools` (hot-swapped in Matching and persisted in PostgreSQL), then authorize it in a Project—`/api/v1/pools` instantiates existing mechanisms, not a dynamic rule engine. **Mechanism-level extension (Java + TCK):** add a new Pool Type in `worker_matching_jvm` via `PoolRegistration` and `PoolStrategyContractTest`. [Matching composition](worker_matching_jvm/README.md#fixed-resource-composition) |
 | What the Worker does | Install or extend a Handler on the Worker Host. A remote Host or an [in-process Adapter](server_jvm/README.md#built-in-adapter) registers a short name such as `string.md5.batch`. The Group declaration and Item use the full event name `extension.worker.string.md5.batch`. [Capability walkthrough](doc/guide/development/walkthrough.md) |
 | How people submit or interpret work | Extend the relevant Scenario, or add one when users need a repeatable business workflow such as quoting an import and exporting classified results. |
 | What execution must guarantee | If the existing contract falls short, name the operation, the condition and the required outcome (for example, what must survive a retry). Take that specific gap to its [Owner](#authority-and-dispatch). |
@@ -100,6 +104,29 @@ Worker and Item can be assigned. Server routes an
 already-owned command or result; Transport delivers it and invokes a local
 handler. Neither Server nor Transport selects replacement Workers or decides
 scheduling eligibility.
+
+## Storage Principles
+
+Classify data by the fact it represents and the operations that keep it
+consistent. Access frequency and survival across restarts alone do not
+determine ownership.
+
+- **Storage Data.** PostgreSQL is the default for business records the platform
+  or its applications maintain across processes and versions. Each Owner defines
+  its schema, constraints, transaction boundaries and access logic. The platform
+  coordinates [migrations, backups and recovery](distribution/server/POSTGRESQL.md).
+- **Runtime Data.** Redis Owners retain their state transitions and atomic
+  operations, including long-lived Worker registrations and the credit ledger.
+  Matching keeps bounded candidate stock in memory. A saved Pool target and
+  the candidates that currently satisfy it have different lifecycles.
+- **Deployment and external data.** Deployment settings, independent secrets,
+  supplier resources and temporary files follow their own lifecycle and trust
+  boundaries. Remote Host credentials stay with the supplier.
+
+Use the [Server ownership table](server_jvm/README.md#storage-and-runtime-data-ownership)
+to place new state. Preserve compatibility with Production by default. Append
+migrations and verify the [upgrade boundary](distribution/server/POSTGRESQL.md#migration-compatibility)
+before retiring old structures.
 
 ## Main Paths
 
@@ -174,7 +201,7 @@ an independent [Worker Host](xa-llm/README.md#standalone-worker-host) or both in
 The [Worker Simulator](worker_simulator_jvm/README.md) supplies additional test capabilities.
 
 [Server](server_jvm/README.md#projects-and-explicit-rpc-tasks) rejects the retired `default` Project ID. Administrators
-can manage non-exclusive host Projects when the control-plane database is enabled.
+can manage non-exclusive host Projects in the PostgreSQL control plane.
 RPC channels require explicit preparation. Projects do not partition Kernel
 scheduling or Matching stock. For an overall handoff, read Scenario workloads
 after the platform mainline to distinguish business state from scheduling and

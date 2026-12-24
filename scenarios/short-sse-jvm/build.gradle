@@ -13,6 +13,7 @@ dependencies {
     runtimeOnly files(rootProject.file('server_boot_jvm/src/main/resources'))
     implementation project(':server_jvm')
     implementation project(':kernel_jvm')
+    testImplementation testFixtures(project(':server_jvm'))
     testImplementation project(':transport:netty-adapter')
     testImplementation project(':transport:worker-delivery-contract')
     workerImplementation project(':transport:java-worker')

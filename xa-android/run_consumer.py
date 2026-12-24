@@ -191,15 +191,8 @@ def prepare_archives(runtime_archive: Path, sdk_archive: Path, version: str, com
     return receipt
 
 
-# Local loopback consumers use the built-in public development directory unless their own
-# Runtime configuration names a users file; that configuration file takes precedence over this default.
-LOCAL_USERS_SEED = "classpath:users/development-directory.json"
-
-
 def consumer_environment(redis_url: str) -> dict[str, str]:
-    environment = dict(os.environ, XA_MASS_CONSUMER_REDIS_URL=redis_url)
-    environment.setdefault("XA_MASS_USERS_SEED", LOCAL_USERS_SEED)
-    return environment
+    return dict(os.environ, XA_MASS_CONSUMER_REDIS_URL=redis_url)
 
 
 def server_command(receipt: dict, redis_scope: str, server_port: int = 18182,
@@ -227,7 +220,6 @@ def server_command(receipt: dict, redis_scope: str, server_port: int = 18182,
             f"--server.port={server_port}", "--server.address=127.0.0.1",
             "--xa.mass.redis.url=${XA_MASS_CONSUMER_REDIS_URL}",
             f"--xa.mass.redis.scope={redis_scope}", "--xa.mass.kernel-pacer.preset=DEFAULT",
-            "--xa.mass.task-retention.database-path=" + str(jar.parents[2] / "data/task-history.sqlite"),
             *projects,
             "--xa.mass.worker-assembly.group-config-json=" + json.dumps(group_document, separators=(",", ":")),
             f"--xa.mass.worker-delivery.adapter.instances.{ADAPTER_ID}.listen-port={adapter_port}",

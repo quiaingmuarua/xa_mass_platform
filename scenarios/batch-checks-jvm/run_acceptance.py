@@ -102,9 +102,10 @@ def restart_server(preview, run):
     host = run.processes["host"]
     identities = worker_identities(preview, run)
     args = first.args
-    if f"--xa.mass.redis.scope={run.scope}" not in args or (
-            f"--xa.mass.scenarios.batch-checks.configuration.path={run.batch_checks_config}" not in args):
-        raise RuntimeError("Server arguments do not identify this run's scope and configuration")
+    env = run.server_process_environment()
+    if (f"--xa.mass.redis.scope={run.scope}" not in args or
+            env.get("XA_MASS_DATABASE_DEPLOYMENT_ID") != run.proof_database.name):
+        raise RuntimeError("Server arguments do not identify the proof scope and PostgreSQL deployment")
     run.check()
     preview.local_runtime.stop_process(first)
     # Keep it registered for cleanup until the owned process has actually stopped.
@@ -133,20 +134,20 @@ def configuration_proof(preview, run, attempt, handoff, timeout, summary):
     messages = load_module(REPOSITORY / "integrations/scenario-coexistence/run_proof.py")
     messages.use_preview(preview)
     original = messages.send_text(run, "before-configuration")
-    initial_hash = preview.local_runtime.digest(run.batch_checks_config)
+    initial_hash = run.proof_database.sql("SELECT fingerprint FROM batch_checks.configuration").strip()
     summary["stage"] = "configure"
     configured = phase(preview, run, "configure", attempt, handoff, timeout)
     configured_id = configured.get("checkId")
     if (not isinstance(configured_id, str) or not configured_id
             or json.loads(handoff.read_text(encoding="utf-8")).get("checkId") != configured_id):
         raise RuntimeError("Configure evidence and handoff do not identify the same check")
-    saved_hash = preview.local_runtime.digest(run.batch_checks_config)
+    saved_hash = run.proof_database.sql("SELECT fingerprint FROM batch_checks.configuration").strip()
     if saved_hash == initial_hash:
         raise RuntimeError("Configure phase left the persisted configuration unchanged")
     summary["phases"]["configure"] = configured
     summary["stage"] = "restart"
     retained = restart_server(preview, run)
-    if preview.local_runtime.digest(run.batch_checks_config) != saved_hash:
+    if run.proof_database.sql("SELECT fingerprint FROM batch_checks.configuration").strip() != saved_hash:
         raise RuntimeError("Persisted configuration changed during Server restart")
     summary.update(scope=run.scope, configurationSha256=saved_hash, retainedWorkerIdentities=retained,
                    sameHostProcess=True, artifacts=run.artifacts, hostReconnectPolicy=RECONNECT_POLICY)

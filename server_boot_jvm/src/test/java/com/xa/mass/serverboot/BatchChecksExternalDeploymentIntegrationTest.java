@@ -31,8 +31,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
     private static final Map<String,String> GOLDENS = Map.of("a", "0cc175b9c0f1b6a831c399e269772661",
             "abc", "900150983cd24fb0d6963f7d28e17f72", "中文", "a7bac2239fcdcb3a067903d8077c4a07");
     @TempDir Path root;
-    private String scope = "test_external_checks_" + UUID.randomUUID().toString().replace("-", "");
-    private final Set<String> scopes = new LinkedHashSet<>(List.of(scope));
+    private final String scope = "test_external_checks_" + UUID.randomUUID().toString().replace("-", "");
     private final String redis = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
     private final HttpClient http = HttpClient.newHttpClient();
     private URI base;
@@ -90,7 +89,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat(call("GET", "/api/v1/projects/batch-checks/tasks/" + originalId, null).get("task")).isEqualTo(original.get("task"));
             assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
         }
-        newScope(); writeHost(List.of(A, B));
+        writeHost(List.of(A, B));
         var changedProtocol = new LinkedHashMap<>(check(B));
         changedProtocol.put("checkType", "md5-prefix-demo-v1");
         var execution = new LinkedHashMap<>((Map<String,Object>) changedProtocol.get("execution"));
@@ -106,7 +105,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).getFirst())
                     .containsEntry("checkType", "string-digest-md5-prefix-v1");
         }
-        newScope(); writeHost(List.of(A, B));
+        writeHost(List.of(A, B));
         try (var server = start(); var worker = worker(B)) {
             assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).getFirst())
                     .containsEntry("checkType", "md5-prefix-demo-v1");
@@ -127,7 +126,6 @@ class BatchChecksExternalDeploymentIntegrationTest {
     private void fund() throws Exception {
         call("POST", "/api/v1/users/1000/credits/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "delta", 20, "reason", "Configuration replacement proof"));
     }
-    private void newScope() { scope = "test_external_checks_" + UUID.randomUUID().toString().replace("-", ""); scopes.add(scope); }
 
     private Map<String,Object> check(String group) {
         return Map.of("label", "External digest " + group, "checkType", "string-digest-md5-prefix-v1", "workerGroupId", group,
@@ -147,17 +145,17 @@ class BatchChecksExternalDeploymentIntegrationTest {
         var ports = ScenarioPorts.allocate();
         var host = new LinkedHashMap<String,Object>();
         host.put("server.port", ports.http()); host.put("logging.level.root", "ERROR");
-        // An external host owns a writable users file instead of the built-in public development keys.
+        // Explicitly seed the external deployment once. Restart reads the same PostgreSQL users.
         try (var users = new org.springframework.core.io.ClassPathResource("users/development-directory.json").getInputStream()) {
             Files.write(root.resolve("users.json"), users.readAllBytes());
         }
-        host.put("xa.mass.users.seed", root.resolve("users.json").toUri().toString());
+        host.put("xa.test.users", root.resolve("users.json").toUri().toString());
         host.put("xa.mass.redis.url", redis); host.put("xa.mass.redis.scope", scope);
-        host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
+        host.put("xa.test.database", scope);
         host.put("xa.mass.task-retention.enabled", false); host.put("xa.mass.kernel-pacer.enabled", true);
         host.put("xa.mass.scenarios.messages.enabled", false);
-        host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
-        host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("seed.json").toUri().toString());
+        host.put("xa.test.batch-identity", root.resolve("data/configuration.json").toString());
+        host.put("xa.test.batch", root.resolve("seed.json").toUri().toString());
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", ports.adapter());
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         host.put("xa.mass.worker-assembly.fixed-window", Map.of("groups", bindings, "pools", Map.of(POOL,
@@ -267,12 +265,10 @@ class BatchChecksExternalDeploymentIntegrationTest {
     @AfterEach void cleanup() {
         var client = RedisClient.create(redis);
         try (var connection = client.connect()) {
-            for (String ownedScope : scopes) {
-                ScanCursor cursor = ScanCursor.INITIAL;
-                do { var page = connection.sync().scan(cursor, ScanArgs.Builder.matches("xa_mass:" + ownedScope + ":*").limit(100));
-                    if (!page.getKeys().isEmpty()) connection.sync().unlink(page.getKeys().toArray(String[]::new)); cursor = page;
-                } while (!cursor.isFinished());
-            }
+            ScanCursor cursor = ScanCursor.INITIAL;
+            do { var page = connection.sync().scan(cursor, ScanArgs.Builder.matches("xa_mass:" + scope + ":*").limit(100));
+                if (!page.getKeys().isEmpty()) connection.sync().unlink(page.getKeys().toArray(String[]::new)); cursor = page;
+            } while (!cursor.isFinished());
         } finally { client.shutdown(); }
     }
 }

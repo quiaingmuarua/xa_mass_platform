@@ -49,6 +49,7 @@ class RpcTaskRetentionServiceRedisIntegrationTest {
     private RedisTaskItemScoreBandCore items;
     private RedisTaskRuntime runtime;
     private RedisTaskResourceCatalog catalog;
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
     private TaskHistoryStore historyStore;
     private TaskHistoryPublisher history;
 
@@ -59,11 +60,12 @@ class RpcTaskRetentionServiceRedisIntegrationTest {
         items = spy(new RedisTaskItemScoreBandCore(client, scope.keyspace(), clock::get));
         runtime = spy(new RedisTaskRuntime(client, scores, items, scope.keyspace(), Duration.ofDays(7).toMillis(), clock::get));
         catalog = new RedisTaskResourceCatalog(client, scope.keyspace());
-        historyStore = new TaskHistoryStore(JsonMapper.builder().build(), properties(true));
+        database = com.xa.mass.server.assembly.controlplane.PgFixture.open(files);
+        historyStore = new TaskHistoryStore(JsonMapper.builder().build(), database);
         history = new TaskHistoryPublisher(runtime, items, historyStore, scope.keyspace(), properties(true));
     }
     @AfterEach void stop() throws Exception {
-        if (historyStore != null) historyStore.close();
+        if (database != null) database.close();
         if (connection != null) scope.cleanup(connection.sync());
         if (runtime != null) runtime.close();
         if (catalog != null) catalog.close();
@@ -74,7 +76,7 @@ class RpcTaskRetentionServiceRedisIntegrationTest {
     }
     private TaskRetentionProperties properties(boolean enabled) {
         return new TaskRetentionProperties(true, Duration.ofHours(1), Duration.ofDays(7), Duration.ofDays(30),
-                Duration.ofHours(1), files.resolve("history.sqlite"), enabled, Duration.ofHours(1), Duration.ofHours(24));
+                Duration.ofHours(1), enabled, Duration.ofHours(1), Duration.ofHours(24));
     }
     private TaskRetentionService maintenance(boolean enabled) {
         return new TaskRetentionService(runtime, catalog, scores, items, mock(TaskDirectory.class), mock(TaskCreationRegistry.class),

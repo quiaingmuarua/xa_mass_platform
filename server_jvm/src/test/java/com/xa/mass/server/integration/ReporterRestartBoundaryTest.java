@@ -132,7 +132,7 @@ class ReporterRestartBoundaryTest {
         var p = new Properties();
         p.setProperty("xa.mass.redis.url", REDIS_URL);
         p.setProperty("xa.mass.redis.scope", scope.scope());
-        p.setProperty("xa.mass.users.seed", "classpath:users/proof-directory.json");
+        p.setProperty("xa.test.users", "classpath:users/proof-directory.json");
         p.setProperty("xa.mass.worker-endpoints.defaults.WEBSOCKET", ADAPTER);
         p.setProperty("xa.mass.worker-endpoints.endpoints." + ADAPTER + ".transport-type", "WEBSOCKET");
         p.setProperty("xa.mass.worker-endpoints.endpoints." + ADAPTER + ".public-uri", endpoint);

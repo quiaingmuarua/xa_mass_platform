@@ -20,7 +20,7 @@ HOSTS = API + "/supply/hosts"
 MODELS = {"flash": "fake-flash", "pro": "fake-pro", "reasoning": "fake-reasoning"}
 
 
-def install(api, run, witness, gate, sim, root, jar, stack, slots):
+def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False):
     def post(path, expected=200, **body):
         return api.http(run.url, API + path, body, expected=expected)
 
@@ -59,7 +59,11 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots):
         command = ["java", "-XX:ActiveProcessorCount=2", "-Xmx256m", f"-Djavax.net.ssl.trustStore={root / 'origins.p12'}",
                    "-Djavax.net.ssl.trustStorePassword=changeit", "-jar", str(jar), "--config", "worker.json"]
         subprocess.run(command + ["--check", "--supply-summary"], cwd=path, check=True, capture_output=True)
-        approve_file(api, run, user, command, path)
+        if v429:
+            post("/supply/approvals", revision=i, providerUserId=user, hostKey=name,
+                 apiProvider=name, definitionId=name)
+        else:
+            approve_file(api, run, user, command, path)
         def start(command=command, path=path):
             with (path / "host.log").open("ab") as out:
                 process = subprocess.Popen(command, cwd=path, stdout=out, stderr=subprocess.STDOUT)
@@ -73,12 +77,19 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots):
         review = post("/consumption/groups/review", **body)
         post("/consumption/groups", **body, confirmation=review["confirmation"])
 
-    policy(group=dict(id="lab", name="Lab", revision=0, enabled=True, description="", recommended=False,
-                      defaults={}, channels={"remote-a": dict(scope="selected", models=["flash", "pro"]),
-                                            "remote-b": dict(scope="selected", models=["reasoning"])}))
-    policy(userId="root1", groupId="lab")
-    token = post("/keys", 200, name="Remote Lab", assignments={"general": "remote-a", "reason": "remote-b"},
-                 authorization=api.http(run.url, API+"/consumption")["authorization"])["token"]
+    if v429:
+        policy(group=dict(id="lab",name="Lab",revision=0,enabled=True,description="",recommended=False,
+                          routes={"general":dict(channel="remote-a",models=["flash","pro"]),
+                                  "reason":dict(channel="remote-b",models=["reasoning"])}))
+        policy(userId="root1", groupId="lab")
+        token = post("/keys",200,name="Remote Lab")["token"]
+    else:
+        policy(group=dict(id="lab", name="Lab", revision=0, enabled=True, description="", recommended=False,
+                          defaults={}, channels={"remote-a": dict(scope="selected", models=["flash", "pro"]),
+                                                "remote-b": dict(scope="selected", models=["reasoning"])}))
+        policy(userId="root1", groupId="lab")
+        token = post("/keys", 200, name="Remote Lab", assignments={"general": "remote-a", "reason": "remote-b"},
+                     authorization=api.http(run.url, API+"/consumption")["authorization"])["token"]
     witness.add_credentials({"personal": token})
     return children, token
 

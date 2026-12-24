@@ -147,16 +147,21 @@ and proof surfaces retain their [existing Owners](README.md#authority-and-dispat
   + cause`. Put context in safe logs/traces; never log opaque Worker payload or
   result content. JVM-only modules use `System.Logger`; Android-consumed Java 11
   modules use `java.util.logging`.
-- Keep Redis, SQLite and YAML strictly separated by hot/cold role using the
-  single [Storage Split](server_jvm/README.md#storage-split-hot-vs-cold)
-  decision table: Redis owns all hot scheduling, Matching, active
-  Task/Item/Result, delivery, Worker/Group runtime, cooldown and credit state;
-  `task-history.sqlite` owns finite Task history archives; optional
-  `control-plane.sqlite` owns only low-frequency Server control-plane metadata
-  served from immutable in-memory snapshots (zero SQLite I/O on request hot
-  paths). Never dual-write/mirror Redis state into SQLite, never let Scenarios
-  or Kernel/Pacer/Matching access `control-plane.sqlite`, and update the
-  architecture allowlist tests whenever adding a new control-plane owner.
+- Apply the [storage principles](README.md#storage-principles) and the
+  [ownership table](server_jvm/README.md#storage-and-runtime-data-ownership).
+  Default to PostgreSQL for long-lived platform and application business data.
+  Each Owner controls its schema, constraints, transactions and access logic.
+  Use platform migrations, backups and recovery. Justify a different store
+  against the existing facilities and its ongoing operating cost.
+- Preserve Production compatibility by default. Append new migrations only.
+  Destructive cleanup requires evidence of a completed compatibility release
+  under [migration compatibility](distribution/server/POSTGRESQL.md#migration-compatibility).
+- Preserve Redis Runtime Data ownership and atomic operations across restarts.
+  Never mirror Redis state or introduce SQL in Kernel, Pacer, Matching or Transport.
+  Use immutable snapshots for hot authorization, routing, pricing and refill.
+  Keep independent master keys outside PostgreSQL and remote credentials on the Host.
+  Update architecture allowlists and database proofs when ownership changes.
+  SQLite and legacy platform business files are offline migration inputs only.
 - Update the owning mechanism document in the same change as behavior.
 
 ## Applicable Owner Contracts

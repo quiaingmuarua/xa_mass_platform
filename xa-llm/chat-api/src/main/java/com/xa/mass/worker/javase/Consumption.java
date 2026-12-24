@@ -9,14 +9,14 @@ import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;
 
-/** One deployment's consumer authorizations. Only management operations verify or mutate disk. */
+/** One deployment's consumer authorizations. Only management operations write to PostgreSQL. */
 public final class Consumption implements ApplicationKey, TaskRpcStreamService.RoutePolicy, AutoCloseable {
     private static final String KEY_PREFIX = "xllm_";
     public static final String PROPERTY = "llm.qualifiedApiProvider";
@@ -46,10 +46,10 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public record Approvals(long revision, List<Approval> approvals) {
         public Approvals { approvals = List.copyOf(approvals); }
     }
-    private record Credential(String owner, String hash, PersonalKey key) {
+    record Credential(String owner, String hash, PersonalKey key) {
         @Override public String toString() { return "Credential[redacted]"; }
     }
-    private record State(int schemaVersion, long revision, ModelGroups policy, Map<String, Credential> keys,
+    record State(int schemaVersion, long revision, ModelGroups policy, Map<String, Credential> keys,
                          Approvals remote) {
         State {
             keys = Map.copyOf(keys);
@@ -86,51 +86,31 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         if (result == null) accounts = result = users.get();
         return result;
     }
-    private final ManagedSupplyStore store;
+    private final RuntimeDatabase database;
     private volatile Snapshot current;
 
-    public Consumption(Path path, SupplyDefinitions definitions, Supplier<UserDirectory> users) {
+    public Consumption(RuntimeDatabase database, SupplyDefinitions definitions, Supplier<UserDirectory> users)
+            throws java.sql.SQLException {
         this.definitions = definitions;
+        this.database = database;
         this.users = users;
-        ManagedSupplyStore opened = null;
-        try {
-            definitions.lockMakers();
-            opened = ManagedSupplyStore.consumption(path, encode(empty(new Approvals(0, List.of()))));
-            String document = new String(opened.load(), StandardCharsets.UTF_8);
-            var state = JSON.fromJson(document, State.class);
-            var d = definitions.routing();
-            state.policy.groups().values().forEach(g -> g.validate(d));
-            for (var credential : state.keys.values()) {
-                var group = state.policy.forUser(credential.owner);
-                for (var selection : credential.key.assignments.entrySet()) {
-                    String id = selection.getValue();
-                    var provider = d.apiProviders().get(id);
-                    if (group == null || provider == null || provider.modelMapping().keySet().stream().noneMatch(model ->
-                            group.covers(id, model, d) && selection.getKey().equals(d.actualModels().get(model).modelProvider())))
-                        throw invalid("assignments");
-                }
+        definitions.lockMakers();
+        var state = database.inTransaction(ConsumptionRows::load);
+        var d = definitions.routing();
+        state.policy.groups().values().forEach(g -> g.validate(d));
+        for (var credential : state.keys.values()) {
+            var group = state.policy.forUser(credential.owner);
+            for (var selection : credential.key.assignments.entrySet()) {
+                String id = selection.getValue();
+                var provider = d.apiProviders().get(id);
+                if (group == null || provider == null || provider.modelMapping().keySet().stream().noneMatch(model ->
+                        group.covers(id, model, d) && selection.getKey().equals(d.actualModels().get(model).modelProvider())))
+                    throw invalid("assignments");
             }
-            current = Snapshot.of(state);
-            for (var a : state.remote.approvals)
-                if (a.review != null) validateReview(a.definitionId, a.review);
-        } catch (Exception failure) {
-            if (opened != null) opened.close();
-            opened = null;
-            unavailable();
         }
-        store = opened;
-    }
-
-    private State empty(Approvals approvals) {
-        return new State(4, 0, ModelGroups.EMPTY, Map.of(), approvals);
-    }
-
-    private static byte[] encode(State state) { return JSON.toJson(state).getBytes(StandardCharsets.UTF_8); }
-
-    private void unavailable() {
-        current = null;
-        System.getLogger(Consumption.class.getName()).log(System.Logger.Level.WARNING,
-                "XA LLM consumption unavailable. Check definitions and restore matching protected files.");
+        current = Snapshot.of(state);
+        for (var a : state.remote.approvals)
+            if (a.review != null) validateReview(a.definitionId, a.review);
     }
 
     private Snapshot snapshot() {
@@ -139,16 +119,19 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         return value;
     }
 
-    private synchronized State read() {
+    private State read() {
         definitions.read();
-        if (current != null) try { store.verify(); }
-        catch (Exception failure) { unavailable(); }
         return snapshot().state;
     }
 
     private void save(State state) {
         var next = Snapshot.of(state);
-        try { store.write(encode(state)); }
+        try {
+            database.inTransaction(connection -> {
+                ConsumptionRows.save(connection, snapshot().state, state);
+                return null;
+            });
+        }
         catch (Exception failure) {
             read();
             throw new Failure(503, "save_failed");
@@ -158,7 +141,6 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
 
     @Override public synchronized void close() {
         current = null;
-        if (store != null) store.close();
     }
 
     @Override public String prefix() { return KEY_PREFIX; }
@@ -301,7 +283,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     }
 
     public record EnrollmentGroup(String id, String name, int models, int channels, boolean recommended, String authorization) {}
-    public record Enrollment(String accessKey, String groupId, boolean pending) {
+    public record Enrollment(String accessKey, String groupId) {
         @Override public String toString() { return "Enrollment[redacted]"; }
     }
 
@@ -326,16 +308,13 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 if (!option.authorization.equals(version)) throw new Failure(409, "revision_conflict");
             }
             var next = state.policy.assign(id, groupId);
-            var issued = accounts().createMember(caller, id, name);
-            if (!groupId.isEmpty()) {
-                try {
-                    save(new State(4, state.revision + 1, next, state.keys, state.remote));
-                } catch (RuntimeException failure) {
-                    // Account creation already committed. Return its only plaintext, never reissue it.
-                    return new Enrollment(issued.accessKey(), "", true);
-                }
-            }
-            return new Enrollment(issued.accessKey(), groupId, false);
+            var publication = groupId.isEmpty() ? current :
+                    Snapshot.of(new State(4, state.revision + 1, next, state.keys, state.remote));
+            var issued = accounts().createMember(caller, id, name, connection -> {
+                if (!groupId.isEmpty()) ConsumptionRows.save(connection, state, publication.state);
+                return null;
+            }, () -> current = publication);
+            return new Enrollment(issued.accessKey(), groupId);
         }
     }
 

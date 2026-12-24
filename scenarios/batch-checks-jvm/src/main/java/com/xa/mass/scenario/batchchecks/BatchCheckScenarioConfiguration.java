@@ -14,10 +14,7 @@ import com.xa.mass.workerdelivery.json.Jsons;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
-import org.springframework.core.io.ResourceLoader;
-import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
-import java.io.UncheckedIOException;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.time.Clock;
 import java.util.*;
 
@@ -35,13 +32,28 @@ public class BatchCheckScenarioConfiguration {
     @Bean BatchCheckContract md5PrefixBatchContract() { return BatchCheckContracts.md5PrefixBatch(); }
     @Bean BatchCheckContracts batchCheckContracts(List<BatchCheckContract> definitions) { return new BatchCheckContracts(definitions); }
 
-    @Bean(destroyMethod = "close")
-    BatchCheckConfigurationStore batchCheckConfigurationStore(BatchCheckConfigurationProperties properties, ResourceLoader resources, BatchCheckContracts contracts) {
-        return new BatchCheckConfigurationStore(Path.of(properties.configuration().path()), () -> {
-            try (var input = resources.getResource(properties.configuration().seed()).getInputStream()) {
-                return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            } catch (java.io.IOException failure) { throw new UncheckedIOException(failure); }
-        }, contracts);
+    @Bean
+    BatchCheckConfigurationStore batchCheckConfigurationStore(RuntimeDatabase database, BatchCheckContracts contracts)
+            throws java.sql.SQLException {
+        return new BatchCheckConfigurationStore(database, contracts);
+    }
+
+    public static void initialize(java.sql.Connection connection, String document) throws java.sql.SQLException {
+        BatchCheckConfigurationStore.initialize(connection, document, standardContracts());
+    }
+
+    public static void transfer(java.sql.Connection connection, String document, boolean verify)
+            throws java.sql.SQLException {
+        BatchCheckConfigurationStore.transfer(connection, document, standardContracts(), verify);
+    }
+
+    private static BatchCheckContracts standardContracts() {
+        var standard = new BatchCheckScenarioConfiguration();
+        return new BatchCheckContracts(List.of(
+                standard.registrationContract(), standard.simulatedRegistrationContract(),
+                standard.originalCarrierContract(), standard.uint32PrimeContract(), standard.md5PrefixContract(),
+                standard.stringDigestMd5PrefixContract(), standard.originalCarrierBatchContract(),
+                standard.md5PrefixBatchContract()));
     }
 
     @Bean

@@ -135,10 +135,17 @@ def _run_scenario(
     environment = os.environ.copy()
     environment["XA_MASS_REDIS_URL"] = options.redis_url
     environment["XA_MASS_REDIS_SCOPE"] = scope
+    from distribution.server.test_postgres import TestPostgres
+    pg = TestPostgres()
+    runtime_env = dict(environment)
     server: subprocess.Popen[str] | None = None
     host: subprocess.Popen[str] | None = None
     try:
-        server = _start_server(scenario_root, environment)
+        pg.__enter__()
+        jars = (REPOSITORY_ROOT / "server_boot_jvm/build/libs").glob("xa-mass-server-jvm-*.jar")
+        jar = max((p for p in jars if not p.name.endswith("-plain.jar")),key=lambda p:p.stat().st_mtime_ns)
+        runtime_env.update(pg.initialize(jar,scope))
+        server = _start_server(scenario_root, runtime_env)
         wait_http(
             f"{RUNTIME_API}/actuator/health/readiness",
             server,
@@ -165,7 +172,7 @@ def _run_scenario(
             stop_process(server, force=False)
             server = _start_server(
                 scenario_root,
-                environment,
+                runtime_env,
                 log_name="runtime-server-restarted.log",
             )
             wait_http(
@@ -248,6 +255,7 @@ def _run_scenario(
             stop_process(host, force=False)
         if server is not None:
             stop_process(server, force=False)
+        pg.close()
         try:
             _cleanup_scope(options.redis_url, scope)
         except BaseException as cleanup_error:

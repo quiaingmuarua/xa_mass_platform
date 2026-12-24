@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.RequestIdFilter;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.project.ProjectAssemblyProperties;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectDefinition.PoolBinding;
@@ -76,7 +76,7 @@ class ProjectControllerTest {
                 List.of(new WorkerMatchingCatalog.FunctionCapability("workerId", null),
                         new WorkerMatchingCatalog.FunctionCapability("worker.any", "any"))));
 
-        try (var db = ControlPlaneDatabase.open(temp.resolve("projects-http.sqlite"))) {
+        try (var db = PgFixture.open(temp.resolve("projects-http-pg"))) {
             var module = ProjectDefinition.pooled("batch-checks", List.of(PoolBinding.forGroups("any", List.of("g1"))), "batch-checks");
             var directory = new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of(module), matching, db, MAPPER);
             var adminMvc = mvc(directory, ADMIN);

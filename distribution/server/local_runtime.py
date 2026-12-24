@@ -30,7 +30,7 @@ import yaml
 PRODUCT = Path(__file__).resolve().parent
 REPOSITORY = PRODUCT.parents[1]
 PROFILES = {
-    "preview": (18500, 18503, "products-websocket", None),
+    "preview": (18500, 18503, "products-websocket", "profile_preview"),
     "consumer": (18182, 18183, "runtime-websocket", "profile_consumer"),
     "default": (18082, None, None, "profile_default"),
 }
@@ -156,8 +156,7 @@ def load_chat_reference(path):
 def parse_arguments(arguments=None, *, preview=False):
     parser = argparse.ArgumentParser(
         description="Start one local Server/Adapter with optional Java and Android Workers.",
-        epilog="注意：默认 Preview 使用临时 scope，正常退出会删除本次任务、结果、积分等 Redis 数据及本次私有任务归档。"
-               "需要保留数据，请在启动时指定 --redis-scope，并复用同一 --work-dir。",
+        epilog="本地开发使用已初始化的 PostgreSQL 和已绑定的 Redis Scope。",
     )
     parser.add_argument("--profile", choices=tuple(PROFILES), default="preview")
     for name in ("runtime-config", "groups", "work-dir", "java-config"):
@@ -170,7 +169,7 @@ def parse_arguments(arguments=None, *, preview=False):
     for name in ("server-port", "adapter-port"):
         parser.add_argument("--" + name, type=int)
     parser.add_argument("--redis-url")
-    parser.add_argument("--redis-scope", help="保留运行数据的固定 scope；Preview 未指定且配置文件未设置时使用退出即清理的临时 scope")
+    parser.add_argument("--redis-scope", help="与 PostgreSQL 部署一致的固定 scope")
     parser.add_argument("--java-count", action="append", default=[], metavar="GROUP=COUNT")
     parser.add_argument("--no-java-workers", action="store_true")
     parser.add_argument("--android-count", type=int, default=0, choices=range(4))
@@ -209,20 +208,9 @@ def resolve(args, *, product=PRODUCT):
         raise ValueError("Local Runtime YAML must not import hidden coordinates or select another profile")
     http_default, adapter_default, adapter_id, scope_default = PROFILES[args.profile]
     mass = at(runtime, "xa", "mass", default={})
-    for name, value in (
-        ("Task history database", at(mass, "task-retention", "database-path")),
-        ("Batch Checks configuration path", at(mass, "scenarios", "batch-checks", "configuration", "path")),
-    ):
-        if value is not None and not Path(literal(value, name)).is_absolute():
-            raise ValueError(f"{name} must be absolute")
-    seed = at(mass, "scenarios", "batch-checks", "configuration", "seed")
-    if seed is not None:
-        seed = literal(seed, "Batch Checks seed")
-        if not seed.startswith("classpath:"):
-            uri = urllib.parse.urlsplit(seed)
-            path = Path(urllib.request.url2pathname(uri.path))
-            if uri.scheme != "file" or not path.is_absolute() or not path.is_file():
-                raise ValueError("Batch Checks seed requires an existing absolute file URI or classpath resource")
+    if any(at(mass,*key.split(".")) is not None for key in
+           ("control-plane.database-path","task-retention.database-path","users.seed","scenarios.batch-checks.configuration")):
+        raise ValueError("Legacy database paths and seeds require offline import before launching the Runtime")
     server_port = port(args.server_port if args.server_port is not None else at(runtime, "server", "port", default=http_default), "server.port")
     adapter_id = at(mass, "worker-endpoints", "defaults", "WEBSOCKET", default=adapter_id)
     if adapter_id is not None:
@@ -240,11 +228,13 @@ def resolve(args, *, product=PRODUCT):
         if value not in (None, "127.0.0.1"):
             raise ValueError(f"{name}: local launch uses 127.0.0.1")
     redis_url = literal(args.redis_url if args.redis_url is not None else at(mass, "redis", "url", default=REDIS_DEFAULT), "Redis URL")
-    scope = args.redis_scope if args.redis_scope is not None else at(mass, "redis", "scope", default=scope_default)
+    scope = args.redis_scope if args.redis_scope is not None else at(mass, "redis", "scope", default=os.environ.get("XA_MASS_REDIS_SCOPE") or scope_default)
     if args.redis_scope is not None or "scope" in at(mass, "redis", default={}):
         literal(scope, "Redis scope")
-    temporary_scope = scope is None
-    scope = scope or "test_products_" + uuid.uuid4().hex
+    scope = scope or os.environ.get("XA_MASS_REDIS_SCOPE")
+    if not scope:
+        raise ValueError("Supply the stable Redis scope bound to your initialized PostgreSQL deployment")
+    temporary_scope = False
     if not re.fullmatch(r"[A-Za-z0-9_-]+", literal(scope, "Redis scope")):
         raise ValueError("Redis scope must contain only letters, digits, underscore and hyphen")
     work = (args.work_dir or (product if args.profile == "preview" else REPOSITORY)).resolve()
@@ -471,15 +461,10 @@ class LocalRun(Processes):
         self.url = f"http://127.0.0.1:{self.port}"
         self.host = f"http://127.0.0.1:{settings['java_config']['controlPort']}" if settings["java_config"] else None
         self.sandbox_root = Path(settings["java_config"]["sandboxRoot"]) if settings["java_config"] else None
-        self.batch_checks_config = settings["work"] / "data/batch-checks/configuration.json"
         super().__init__(output or settings["work"] / "build/runs" / uuid.uuid4().hex, settings["work"])
-        self.task_history = (self.output / "task-history.sqlite" if settings["temporary_scope"]
-                              else settings["work"] / "data/task-history.sqlite")
-        configured_history = at(settings["runtime"], "xa", "mass", "task-retention", "database-path")
-        self.owns_history = settings["temporary_scope"] and configured_history is None
-        if configured_history is not None:
-            self.task_history = Path(literal(configured_history, "Task history database")).resolve()
         self.redis, self.android, self.closed, self.artifacts = None, None, False, {}
+        self.proof_database = None
+        self.database_environment = {}
         self.chat_workers = {}
         self.chat_private = None
 
@@ -583,13 +568,6 @@ class LocalRun(Processes):
             command += [f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-port={s['adapter_port']}",
                         f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-host=127.0.0.1",
                         f"--xa.mass.worker-endpoints.endpoints.{self.adapter}.public-uri={public}"]
-        database = at(mass, "task-retention", "database-path")
-        if database is None:
-            command.append("--xa.mass.task-retention.database-path=" + str(self.task_history))
-        elif not Path(literal(database, "Task history database")).is_absolute():
-            raise ValueError("External Task history database must be absolute")
-        if s["profile"] == "preview" and at(mass, "scenarios", "batch-checks", "configuration", "path") is None:
-            command.append("--xa.mass.scenarios.batch-checks.configuration.path=" + str(self.batch_checks_config))
         if s["profile"] == "preview":
             models = (CHAT_REFERENCE_MODELS if s.get("chat_reference") else
                       [s["chat_upstream"]["model"]] if s.get("chat_upstream") else [])
@@ -606,6 +584,9 @@ class LocalRun(Processes):
         if int(self.redis.info("server")["redis_version"].split(".")[0]) < 7:
             raise RuntimeError("Redis 7 or later is required")
         self.stage()
+        # Only a proof takes ownership of temporary infrastructure. Local launch uses the configured deployment.
+        if self.settings.get("temporary_scope"):
+            self.initialize_proof_database()
         self.launch("server", self.server_arguments(), self.server_process_environment())
         self.wait_for(lambda: http(self.url, "/actuator/health/readiness").get("status") == "UP", 90, "Server readiness")
         if s["java_config"]:
@@ -680,10 +661,26 @@ class LocalRun(Processes):
             return True
         self.wait_for(connected, 30, "Chat Worker identities and WebSocket routes")
 
+    def initialize_proof_database(self):
+        s = self.settings
+        import importlib.util
+        script = Path(__file__).with_name("test_postgres.py")
+        spec = importlib.util.spec_from_file_location("xa_proof_pg", script)
+        fixture = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixture)
+        self.proof_database = fixture.TestPostgres().__enter__()
+        self.database_environment = self.proof_database.initialize(
+            self.server_jar,self.scope,batch="preview" if s["profile"] == "preview" else None)
+
     def server_process_environment(self):
         env = dict(self.environment)
         # Explicit parent-to-child secret transport, never read from the invoking shell.
         env["XA_MASS_LOCAL_REDIS_URL"] = self.redis_url
+        for field in ("URL","USERNAME","PASSWORD_FILE","DEPLOYMENT_ID","ROOT_CERTIFICATE"):
+            key = "XA_MASS_DATABASE_" + field
+            if key in os.environ:
+                env[key] = os.environ[key]
+        env.update(self.database_environment)
         return env
 
     def host_ready(self):
@@ -718,7 +715,7 @@ class LocalRun(Processes):
                       seed=s["java_config"].get("seed", 0) if s["java_config"] else None,
                       androidCount=s["android_count"], chatWorkers=self.chat_workers, pids={name: p.pid for name, p in self.processes.items()},
                       workDir=str(s["work"]), sandboxRoot=str(self.sandbox_root) if self.sandbox_root else None,
-                      batchChecksConfiguration=str(self.batch_checks_config), temporaryScope=s["temporary_scope"],
+                      temporaryScope=s["temporary_scope"],
                       runtimeConfig=str(s["runtime_config"]) if s["runtime_config"] else None,
                       groupsFile=str(s["groups_file"]) if s["groups_file"] else None)
         (self.output / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -756,15 +753,8 @@ class LocalRun(Processes):
                 failures.append(f"Redis scope {self.scope}: {type(error).__name__}")
             finally:
                 self.redis.close()
-        if self.owns_history and not failures and any(Path(str(self.task_history) + suffix).exists() for suffix in ("", "-wal", "-shm")):
-            if self.task_history.resolve().parent != self.output.resolve():
-                failures.append("Task history database path is outside this run")
-            else:
-                try:
-                    for suffix in ("", "-wal", "-shm"):
-                        Path(str(self.task_history) + suffix).unlink(missing_ok=True)
-                except OSError as error:
-                    failures.append(f"Task history {self.task_history}: {error}")
+        if self.proof_database:
+            self.proof_database.close()
         if failures:
             raise RuntimeError("Cleanup incomplete: " + "; ".join(failures))
 

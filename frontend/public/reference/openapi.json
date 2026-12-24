@@ -761,9 +761,6 @@
           "groupId" : {
             "type" : "string"
           },
-          "pending" : {
-            "type" : "boolean"
-          },
           "userId" : {
             "type" : "string"
           }
@@ -9753,7 +9750,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List startup and control-plane Pool Instances from in-memory snapshots without SQLite or Redis I/O",
+        "summary" : "List startup and control-plane Pool Instances from in-memory snapshots without PostgreSQL or Redis I/O",
         "tags" : [ "Worker Resources" ]
       },
       "post" : {
@@ -10143,7 +10140,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read the current in-memory Project directory without Runtime or SQLite reads",
+        "summary" : "Read the current in-memory Project directory without Runtime or PostgreSQL reads",
         "tags" : [ "Tasks" ]
       },
       "post" : {
@@ -10223,7 +10220,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite)",
+        "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13020,7 +13017,7 @@
     },
     "/api/v1/tasks/{taskId}/retention:run" : {
       "post" : {
-        "description" : "Administrator maintenance permission required. Finite Tasks follow configured grace and retention periods; closed TERMINAL PARK_WHEN_IDLE Tasks perform immediate purge-only Redis cleanup without SQLite archival.",
+        "description" : "Administrator maintenance permission required. Finite Tasks follow configured grace and retention periods; closed TERMINAL PARK_WHEN_IDLE Tasks perform immediate purge-only Redis cleanup without PostgreSQL archival.",
         "operationId" : "run",
         "parameters" : [ {
           "in" : "path",

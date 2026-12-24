@@ -16,9 +16,9 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:5.3.0'
     implementation 'com.google.code.gson:gson:2.14.0'
     implementation 'tools.jackson.core:jackson-core'
-    implementation 'org.xerial:sqlite-jdbc:3.54.1.0'
     implementation project(':server_jvm')
     implementation project(':kernel_jvm')
+    testImplementation testFixtures(project(':server_jvm'))
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

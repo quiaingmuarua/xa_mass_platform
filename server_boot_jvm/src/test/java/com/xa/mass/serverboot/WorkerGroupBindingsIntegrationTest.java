@@ -48,7 +48,7 @@ class WorkerGroupBindingsIntegrationTest {
         var args = new ArrayList<>(List.of("--spring.profiles.active=" + (scenario ? "preview" : "default"),
                 "--server.port=" + ports.http(), "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
                 "--xa.mass.redis.scope=" + scope,
-                    "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.mass.users.seed=classpath:users/proof-directory.json",
+                    "--xa.test.database=" + scope, "--xa.test.users=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(groups),
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
@@ -79,8 +79,7 @@ class WorkerGroupBindingsIntegrationTest {
                 prefix + "pools." + POOL + ".feedback.message-events[0]=" + EVENT,
                 prefix + "groups." + GROUP + ".pools." + POOL + ".window-millis=120000"));
         Path configurationFile = root.resolve("configuration.json");
-        args.add("--xa.mass.scenarios.batch-checks.configuration.path=" + configurationFile);
-        args.add("--xa.mass.scenarios.batch-checks.configuration.seed=classpath:batch-checks/preview-configuration.json");
+        args.add("--xa.test.batch-identity=" + configurationFile);
         if (scenario) {
             Map<String,Object> document;
             try (var input = getClass().getResourceAsStream("/batch-checks/preview-configuration.json")) {
@@ -91,6 +90,7 @@ class WorkerGroupBindingsIntegrationTest {
                     "execution", Map.of("eventCode", EVENT, "refill", supply(), "seedsPerItem", 10,
                             "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of()))));
             Files.writeString(configurationFile, Jsons.toJson(document));
+            args.add("--xa.test.batch=" + configurationFile.toUri());
         }
         var observations = new WorkerObservationWitness();
         var application = new SpringApplication(ServerBootConfiguration.class);
@@ -99,7 +99,10 @@ class WorkerGroupBindingsIntegrationTest {
         try (var context = application.run(args.toArray(String[]::new)); var http = HttpClient.newHttpClient()) {
             assertThat(context.getBeansOfType(com.xa.mass.scenario.batchchecks.BatchCheckTaskService.class)).hasSize(scenario ? 1 : 0);
             assertThat(Files.exists(configurationFile)).isEqualTo(scenario);
-            assertThat(Files.exists(root.resolve("configuration.json.lock"))).isEqualTo(scenario);
+            assertThat(root.resolve("configuration.json.lock")).doesNotExist();
+            String saved = BatchCheckConfigurationFixture.saved(context);
+            if (scenario) assertThat(saved).contains("group-c-md5");
+            else assertThat(saved).isNull();
             var binding = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/" + GROUP + "/bindings", null);
             assertThat(binding.get("workerGroup")).isNotNull();
             assertThat((List<Map<String,Object>>) binding.get("fixedWindowPools")).singleElement().satisfies(row ->
