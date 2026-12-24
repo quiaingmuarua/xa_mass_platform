@@ -54,7 +54,8 @@ with a single private definition for `chat-workers`. Set the optional startup pa
 `xa.mass.scenarios.llm.built-in-host-file` to install [built-in Providers](../xa-llm/deployment/README.md#built-in-host)
 with the same private definition. Only the enabled application reads this file.
 A Spring BeanRegistrar supplies one [Worker declaration](../server_jvm/README.md#built-in-adapter)
-per Provider. Invalid file credentials fail startup. Supply may precede catalog publication.
+per Provider. Invalid file credentials fail startup. The instance must
+reference a registered channel with a compatible mapping.
 Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-supply)
 with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
 The two modes are mutually exclusive. A managed Host can start empty.
@@ -64,15 +65,14 @@ also requires the global definitions directory. It adds no startup calls.
 is separately opt-in under `xa.mass.scenarios.llm.supply-policy`. File bindings read local observations. Built-in official reads additionally
 require `official-enabled: true`, an interval of at least 60 seconds and
 an explicitly opted-in instance. Credentials stay with the Host.
-The optional [global definitions directory](../xa-llm/deployment/README.md#global-definitions)
-uses `xa.mass.scenarios.llm.definitions.enabled` and an independent absolute
-`definitions.directory` outside the managed storage tree. It works with
-either mode and with zero Hosts. Its failure leaves installed execution intact. Failed
-storage checks disable managed operations and admission independently of other applications.
-[Personal consumption](../xa-llm/deployment/README.md#personal-consumption)
-is separately opt-in. It requires definitions, an independent absolute directory
-and the required scalar global channel dimension. Failure of either protected
-directory blocks scoped access even if supply remains installed.
+For inference, enable [global definitions](../xa-llm/deployment/README.md#global-definitions)
+and [personal consumption](../xa-llm/deployment/README.md#personal-consumption)
+with separate absolute private directories and the required `apiProvider`
+dimension. The model library can start empty. Administrators register models,
+makers and aliases online. The `preview-models` setting is limited to a
+catalog-only preview. Boot rejects it with personal consumption, built-in
+supply or remote management. If either protected store fails verification,
+installed Workers alone cannot authorize delivery.
 No shipped profile enables built-in supply by default. The independent Short SSE proof imports the same
 Server configuration in its own process. Base Boot does not install either
 definition or scan for optional applications.
@@ -82,13 +82,14 @@ Chat and its model TargetPool on the consumer profile. It uses the shared
 `runtime-websocket` Adapter and the same Console and user directory as the
 other Projects. No external Host is needed for Boot readiness. Registration
 and dispatch are exercised separately through the standard Runtime archive.
-The optional XA LLM `channel-id` is a startup setting for a planned
-[inventory cutover](../xa-llm/deployment/README.md#existing-basic-hosts).
-It selects one service-owned inference Task for the deployment.
+XA LLM's `channel-id` identifies the logical inference channel. See
+[inference Task rotation](../xa-llm/deployment/README.md#inference-task-rotation)
+for the lifecycle of its physical Tasks.
 The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
 The independent `xa.mass.scenarios.llm.member-creation-enabled` defaults to
-false. Boot supplies Server with the opt-in and explicitly reserved model
-user IDs. See [member creation](../xa-llm/deployment/README.md#member-creation).
+false. Boot supplies the XA LLM role presets and the enrollment setting.
+Model access comes from [user group membership and personal key selections](../xa-llm/README.md#personal-api-keys).
+See [member creation](../xa-llm/deployment/README.md#member-creation).
 The [application observer](../xa-llm/README.md#usage) and its read endpoint
 share one instance. Disabling collection keeps the authorized endpoint.
 

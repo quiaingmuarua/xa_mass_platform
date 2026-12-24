@@ -44,15 +44,18 @@ Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规�
 从发布 SDK 构建设备端应用。[XA LLM](../../xa-llm/README.md) 的 API 由 Boot 同进程装配，
 子站独立登录和导航，与 Console 共用构建、当前标签页密钥和主题。[成员开通](../../xa-llm/README.md#member-access)复用平台用户目录。资源提供者可独立部署 Java Worker Host。
 
-Anthropic Messages 是 XA LLM 当前唯一的推理业务协议。入口解析请求和精确别名，按实际模型检查准入。
-一次模型请求对应共享 RPC 通道上的一个 Item。应用把模型能力和可选偏好表达为通用查询，
-Matching 选候选，Pacer 组织派发，Kernel 精确领取。消息内容、工具、缓存字段和原生终态由应用解释。
+XA LLM 目前提供 Anthropic Messages 接口。用户组限定可用渠道和型号，个人 Key 在组内为每个厂商选择至多一条渠道。Gateway 将请求名称解析为实际模型 ID，核对用途和授权后提交一个 Item。Matching 按实际模型和已核验的全局渠道筛选候选，Pacer 组织派发，Kernel 精确领取。启用[亲和](../../xa-llm/README.md#session-provider-affinity)时可以优先复用合格实例，客户端执行工具期间不占用 Worker。
 
-Host 是部署单元。一个 Provider 的身份由 Host Key 和 Provider ID 共同确定，
-其 Worker 各提供一个执行通道。两个 Worker 都支持 A、B 时，两种模型合计仍只有两个通道。
-平台的 Worker Provider 资格另管接入权限。没有 Session 标识也能调度；
-启用[亲和](../../xa-llm/README.md#session-provider-affinity)后可优先复用同一 Provider，
-并行请求可借用其他合格供给。客户端执行工具时无需保留 Worker。
+Host 是部署环境，保管本机配置和上游凭据。一个 Provider 实例用 `(hostKey, providerId)` 标识，所有型号共享这份实例的并发。假设两个副本都支持 A 和 B，两种型号合计仍只有两个执行槽。
+
+[Worker 的生命周期和任务交付](../../xa-llm/README.md#worker-ownership-and-lifecycle)有两条路径。以启用远程管理的 XA LLM 为例，管理和推理 Worker 由同一进程启动，使用同一供给账号。
+
+| 操作 | 如何执行 |
+| --- | --- |
+| 调用模型 | XA Mass 选择合格的推理 Worker，Adapter 直接向它交付命令。 |
+| 停用实例 | Server 通过 Task RPC 定向到 Manager Worker。它的 Handler 调用本机管理能力，停止接单、排空在途请求并关闭相应副本。 |
+
+WorkerManager 对一组明确的 Worker 具备实际启停和恢复能力。能查询状态或发送普通业务指令，本身不足以说明具有这种控制权。管理操作仍遵守平台的调度和租约规则。
 
 ## 先认识运行对象
 
@@ -121,9 +124,10 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 
 ## 身份与数据边界
 
-用户通过 Bearer access key 进入 API；Server 用户目录为每次请求生成角色与 Project
-权限快照。Worker 网关凭据只负责连接入口准入，Worker ID/Group/绑定则标识执行端。
-这三者分别成立：更换用户密钥不更换 Worker 身份，网关放行也不代表某个用户拥有 Task。
+平台用户通过 Access Key 登录，Server 按当前角色与 Project 授权决定可用操作。
+采用 [Provider 接入](../../server_jvm/README.md#external-worker-providers)时，Server 在 Worker 注册时记录供给用户，连接时核对归属。同一供给用户在原 scope 和组内轮换密钥，保留原注册坐标即可复用 Worker 身份。供给用户与 Task 的提交者可以不同。
+
+`hostKey` 用于关联部署和注册坐标，不授予接入或管理权限。内置 Worker 和历史受信接入可能没有关联的平台用户。归属、当前供给资格、连接状态和执行回执需要分别核对。
 细节见 [API 认证](../../server_jvm/README.md#access-key-front-door)和
 [Worker 准备](../../server_jvm/README.md#workergroup-and-worker-preparation)。
 

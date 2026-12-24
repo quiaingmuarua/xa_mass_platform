@@ -113,8 +113,8 @@ The experiment builds a private HTTPS entry and a test supplier. The
 example names below describe that isolated installation.
 
 1. **Prepare the installation.** Configure a private administrator seed,
-   an isolated Redis scope, the chat Worker Group and TARGET, a published
-   catalog with a default model, and the two web entries. Enable
+   an isolated Redis scope, the chat Worker Group and TARGET, and both
+   web entries. Enable
    [global definitions](#global-definitions), [personal consumption](#personal-consumption),
    [managed supply](#managed-supply), [member creation](#member-creation)
    and [cooldown](#instance-scheduling-cooldown) with their documented
@@ -130,9 +130,10 @@ example names below describe that isolated installation.
    leaves supply disabled. Explicit verification submits one potentially
    billable request. Enable separately and check installed capacity.
 3. **Invite a member.** In Console grant the trusted manager
-   `llm-admin` and issue a login key. Create Developer under 用户组, select
-   Subscription, review and confirm. Use 成员管理 to create Alice and select
-   Developer. A delegated creator can only assign their own enabled group.
+   `llm-admin` and issue a login key. As platform administrator, create
+   Developer under 用户组, select Subscription, review and confirm. Assign
+   the delegated creator to Developer. That creator can then open 成员管理,
+   create Alice and assign her to the same enabled group.
    Deliver the initial login key privately. The administrator can also assign
    an existing member under 成员分组.
 4. **Try the service as Alice.** Sign in separately at `/llm/`. Create
@@ -141,9 +142,10 @@ example names below describe that isolated installation.
    Usage. Keep the platform key for login and the personal token for
    external inference. Check the model and Message ID.
 5. **Operate.** Add another subscription to the existing channel with
-   its own credential and shared capacity. To move a member between
-   channels review the new destination before saving. Existing keys
-   follow that change. Start a fresh conversation. When replacing a
+   its own credential and shared capacity. When changing membership, check
+   which selections each key will lose. A group default only preselects a
+   choice. Alice must select a replacement for a removed channel on her
+   own key. Start a fresh conversation after switching. When replacing a
    supplier key, stop intake, wait for drain, update and enable again.
    Check the next model call. For unclear writes reread the directory
    before any new attempt. Use [quota-driven supply](#quota-driven-supply)
@@ -166,8 +168,9 @@ whether the gateway can route outside that source. If it can, register the
 gateway itself. Discovery cannot verify an upstream account or its billing.
 Manual Messages configuration follows the same rules.
 
-Enable the following in the Runtime overlay. Keep the existing model
-catalog and configured private storage paths when upgrading.
+Enable both stores in the Runtime overlay. For a deployment with a static
+catalog or older protected stores, follow the [offline migration](#retiring-legacy-personal-access)
+before switching to the new paths.
 
 ```yaml
 xa:
@@ -253,8 +256,9 @@ lock. The independent Manager Worker does not require a channel.
    to link an exact unassociated target while stopped or replace an instance.
    Never edit the encrypted document.
 3. Close public inference, drain, stop all affected Hosts, switch the
-   ingress and Runtime from Basic to [Provider access](#remote-instance-management)
-   and enable personal consumption and channel qualification. Start with the application closed to users.
+   ingress and Runtime to [Provider access](../../server_jvm/README.md#external-worker-providers)
+   for external Workers, and enable personal consumption and channel qualification.
+   Include the [management group](#remote-instance-management) only where configured. Start with the application closed to users.
    Convert legacy definitions and consumption together using the
    [offline retirement procedure](#retiring-legacy-personal-access).
    Review old approvals that have no fingerprint before admitting remote supply.
@@ -345,10 +349,10 @@ Keep the existing model dimension and any affinity pair.
 ```
 
 1. Restart with matching Runtime, Host and [HTTPS ingress](../../distribution/server/src/main/dist/examples/staging-ingress/README.md).
-   Personal mode replaces platform credentials on the two external inference
-   operations. It leaves workspace login unchanged. The first activation
+   Members use personal keys for Native and Desktop discovery and inference.
+   They keep their platform key for workspace login. The first activation
    locks the maker of every registered model. Use a new actual ID for
-   a different maker. Aliases and usage type are edited in the library.
+   a different maker. Edit aliases and coding restrictions in the library. Instance `usageType` only describes the resource.
 2. Under **管理 → 用户组**, authorize whole API channels or fixed model subsets.
    Select optional defaults for makers with several channels. Each member can
    choose one of those channels per maker on each key. Removing authorization
@@ -433,12 +437,10 @@ and withdrawn approvals before reopening. Never reactivate retired keys.
 
 ## Desktop mappings
 
-Use a matched Gateway, ingress and workspace version. Back up the definitions
-directory before the first edit. A v1 document starts with no mappings. Saving
-the first one upgrades it to v2. Even clearing the last mapping keeps v2.
-Older Runtimes reject v2. For rollback stop the Runtime and restore matching
-definition files. Check changed authorizations and revoked keys before
-restoring any old consumption snapshot.
+Use a matched Gateway, ingress and workspace version. Desktop mappings live
+in the current definitions snapshot. For older documents follow the
+[offline migration](#retiring-legacy-personal-access). Keep a matched
+backup and reconcile grants and revocations before rollback.
 
 1. Enable [personal consumption](#personal-consumption) for public access to
    the maker paths. Open **全局定义 → API 渠道** as a platform administrator
@@ -463,8 +465,8 @@ restoring any old consumption snapshot.
 3. Check shared changes before confirming. The workbench saves a changed
    channel first, then each changed maker in sequence. If a write fails,
    **重新核对已保存内容** reads the directory back before the next explicit
-   save. Already saved entries remain in the directory. Changing just the
-   upstream name leaves shared entries alone. The API uses the current
+   save. Already saved entries remain in the directory. To change an existing
+   upstream name, use a new API channel. The Desktop API uses the current
    directory `revision`, `enabled` and the complete
    ordered `models` object for this maker. For example, under `deepseek` the
    object could be `{"claude-sonnet-5":"deepseek-flash"}`. Set `confirmChange`
@@ -480,8 +482,8 @@ restoring any old consumption snapshot.
 ## Global definitions
 
 For a single Runtime, enable a separate, private, persistent directory.
-Keep the usual valid Gateway catalog, default model, group and Streaming
-assembly. No Host, managed supply or online Worker is required.
+Keep the Worker Group and streaming setup. A fresh library needs no models,
+default selection or connected supply.
 
 ```yaml
 xa:
@@ -499,16 +501,17 @@ Keep this path disjoint from the managed Host directory. Follow the same
 `definitions.key`, `definitions.enc` and `definitions.lock`. The encryption
 context is independent of any Host. Back up the matching files while stopped.
 If verification fails, restore this directory separately. Do not delete it
-to force initialization. Editing and new references stop. Existing installations retain their configuration. Qualified delivery stops
-while the definition snapshot is unavailable. Catalog display uses the last trusted
-in-memory definition or the startup declaration when none was loaded.
+to force initialization. Once the store reports a failure, the live catalog,
+definition writes and qualified delivery are unavailable. Hosts retain
+their local files. Restore the matching protected directory and restart.
 
 Sign in through the protected HTTPS workspace as a platform administrator
 with chat Project access, `chat.use` and `runtime.view`.
 
-1. Under **全局定义**, register makers and actual models. Select legacy
-   catalog entries or enter new IDs. Registration grants no access. Stable
-   IDs are permanent. This release allows additions and edits only.
+1. Open **模型库** and register each actual ID with its maker. Set coding
+   restrictions, Native aliases and the optional default online. Stable IDs
+   and the maker binding survive later edits. Registering a model alone
+   grants no access and starts no Workers.
 2. Create an API channel with a display name, authentication and 1–100
    explicit actual-to-upstream names. Register missing models first.
    For **固定公网** choose one trusted public HTTPS Messages URL on port 443.
@@ -531,11 +534,17 @@ with chat Project access, `chat.use` and `runtime.view`.
 
 ### Adopting new mappings
 
-Use a new local name for the new reference. Select the latest global
-definition and confirm the endpoint and exact mapping. Existing local
-references remain immutable. A replacement account gets its own key,
-instance identity and capacity. Keep the old account disabled until its
-replacement is verified. See [qualified instances](#maintain-qualified-instances).
+A channel can add mappings for new models. Review whole-channel grants
+before confirming. For example, adding Pro to a Flash channel expands a
+whole-channel grant for keys already using that channel for the maker.
+A group limited to Flash retains only Flash. Existing Workers still serve
+their original models.
+
+To serve Pro, create a new local reference at the new revision and a new
+instance that includes Pro. Check the target and approve the remote
+reference when applicable. An unchanged Flash instance can keep running.
+For a different outlet on Flash, create a new global channel. See
+[qualified instances](#maintain-qualified-instances).
 
 ## Provider setup presets
 
@@ -569,10 +578,9 @@ Confirm the upstream name for each actual ID and check the resource's
 permitted users, data handling and use. Prefer an existing definition and
 Host reference when appropriate. A matching display name alone proves nothing.
 
-The Go preset accepts published coding-only IDs and unpublished supply.
-Use dedicated coding IDs, retain the original coding client's session and
-review [subscription conditions and balance settings](https://opencode.ai/docs/console/go/).
-Before publishing staged supply, enforce the intended use in Gateway settings.
+Use dedicated coding-only IDs for Go. Review the restriction in the model
+library before granting the channel. Retain the original client's session
+and review [subscription conditions and balance settings](https://opencode.ai/docs/console/go/).
 The preset does not add a Server policy. Skip the ordinary verification
 request for coding-only service. For local Magpie or Qwen use the existing
 Host-address definition and file deployment flow. Never move a local secret
@@ -611,7 +619,7 @@ and billing terms before connecting.
    the wizard with the same selection to reuse confirmed definitions and
    references. Review any incompatible mapping in **API 渠道**. To withdraw
    supply, disable the affected instance and let its executions drain.
-5. Enable each intended instance explicitly. Review catalog publication,
+5. Enable each intended instance explicitly. Review model registration,
    coding restrictions and group grants separately. Original users,
    aliases, quotas and other channels are unchanged by discovery.
 
@@ -985,16 +993,16 @@ normal resolution. Do not publish internal names to external resolvers.
    entering a fresh upstream key when required, select its model subset and set one budget
    shared across those models. The Host limit of 15,000 counts all configured
    slots, including stopped instances. Save starts the instance disabled.
-   The installed mapping stays fixed until explicit adoption. Use
-   a new channel and instance to change the destination.
+   The installed mapping stays fixed. Use a new channel and instance to
+   change the destination.
 4. Optionally confirm one potentially billable check of this disabled
    instance. Choose an authorized ordinary catalog model. The Host sends a
    fixed non-streaming Messages request with a budget of eight output tokens,
    a 15 s call timeout and a 64 KiB response limit. Only the check result and
    model evidence are shown. This direct check bypasses Task creation and
    Usage. It does not enable the instance. Do not repeat an uncertain request
-   without checking with the supplier. Unlisted and coding-only supply can
-   still be configured and enabled.
+   without checking with the supplier. Coding-only supply requires an eligible
+   coding client for inference.
 5. Confirm the address and enable. Compare installed routes, Worker samples
    and scheduling observations separately. Try Playground and follow the
    Message ID into Usage to identify the selected instance. Other instances
@@ -1053,8 +1061,8 @@ From **Provider 管理**, use **内置供给 → 生成供给配置** for file-b
 supply or **远程 Host → 生成远程配置** for an independent Host. Choose a new Host or additions to a known
 Host. Platform administrators need chat Project access, `chat.use` and
 `runtime.view`. For a new Host choose the deployment, set the Host key and
-add native Messages channels. Enter each actual model and its exact upstream
-name, including identical names. Unlisted IDs are valid. Each instance selects
+select a registered API channel for each local reference. Check the complete
+mapping, adoption revision and target. Each instance selects
 a subset and shares one budget across those models. Confirm equivalent terms
 for all instances serving the same ID. Review the JSON and deployment notes
 before downloading. Treat private addresses and model maps as sensitive.
@@ -1108,14 +1116,28 @@ Leave it absent to keep external-only operation.
 built-in-host-file: /etc/xa-mass/llm/builtin.json
 ```
 
-For a model listening locally, a minimal private `builtin.json` is
+For a local model, first register the actual model and a Host-addressed
+channel with explicit `none` authentication. In this example the reviewed
+channel is `qwen-host` at revision 1. Copy the complete mapping from that
+revision. The instance chooses the subset served by the local process.
 
 ```json
 {
   "hostKey": "runtime-main",
-  "providers": {
+  "requireQualifiedChannels": true,
+  "apiProviders": {
     "local": {
+      "definitionId": "qwen-host",
+      "definitionRevision": 1,
+      "addressMode": "host",
       "endpoint": "http://127.0.0.1:18090/v1/messages",
+      "authentication": "none",
+      "modelMapping": {"qwen3-0.6b": "qwen3-0.6b"}
+    }
+  },
+  "providers": {
+    "qwen-01": {
+      "apiProvider": "local",
       "models": ["qwen3-0.6b"],
       "maxParallel": 2
     }
@@ -1123,20 +1145,7 @@ For a model listening locally, a minimal private `builtin.json` is
 }
 ```
 
-For a remote API, declare the models this instance supplies inside `providers`.
-Publish the desired subset separately in the Gateway catalog.
-
-```json
-{
-  "direct": {
-    "endpoint": "https://provider.example.com/v1/messages",
-    "models": ["model-a", "model-b"],
-    "authentication": "bearer",
-    "apiKeyFile": "secrets/direct.key",
-    "maxParallel": 4
-  }
-}
-```
+For HTTPS origins see the [multi-instance example](#api-channels-and-resource-instances).
 
 Use a unique, stable Host key (1–128 characters without slash or control
 characters) and Provider IDs matching `[a-zA-Z0-9_-]{1,64}`. Declare 1–100
@@ -1160,19 +1169,25 @@ A bad declaration fails startup. Startup sends no inference or health probes.
 
 Both Host types accept the following fields alongside their existing Host settings.
 A channel ID is local to this file. A Provider ID still identifies an instance
-within the Host. This example uses synthetic endpoints and three separately
-provisioned keys.
+within the Host. The two fixed global definitions below use synthetic
+endpoints. Replace the definition IDs, revisions, targets and mappings with
+the reviewed values from your deployment. Supply three separate key files.
 
 ```json
 {
   "hostKey": "local-supply",
+  "requireQualifiedChannels": true,
   "apiProviders": {
     "direct": {
+      "definitionId": "example-direct",
+      "definitionRevision": 1,
       "endpoint": "https://direct.example.com/anthropic/v1/messages",
       "authentication": "bearer",
       "modelMapping": {"model-a": "origin-a", "model-b": "model-b"}
     },
     "gateway": {
+      "definitionId": "example-relay",
+      "definitionRevision": 1,
       "endpoint": "https://gateway.example.com/v1/messages",
       "authentication": "x-api-key",
       "modelMapping": {"model-a": "vendor/origin-a"}
@@ -1189,25 +1204,21 @@ provisioned keys.
 }
 ```
 
-Use this as a private built-in file, or copy both maps into the [external Host configuration](../worker-host/packaging/chat_host_assets/README.md)
-while retaining its Runtime origin, registration credentials and status settings.
-Stop admission, drain work and stop the affected process before changing files.
-Retain the original Host and instance IDs, replica order and registration mode.
-Changing to a channel reference alone preserves registration identity.
+Use the file for built-in supply or copy the two maps into a
+[remote configuration](../worker-host/packaging/chat_host_assets/README.md)
+with `requireQualifiedChannels: true`. Retain the remote Worker origin,
+Provider credential file and status path. Keep unchanged instances' IDs
+and replica order. Approve each new remote reference before use.
 
 - Set at most 100 exact entries per channel. Every actual model needs an explicit
   upstream spelling, including identical names. Keys and values follow the
   [model ID rules](../README.md#shared-model-capacity). Lookup happens once,
   without wildcard matching, chaining or a default model.
 - Each instance opts into a nonempty subset of its channel mapping through
-  `models`. Missing mappings fail startup on both Host types. A valid model
-  outside the Gateway catalog can register on either. Verify intended overlap
-  by actual ID when registering a model. Aliases apply only to client requests.
-  A typo can leave the intended model without supply. Workers serving only
-  unlisted IDs can still fill shared inventory, so check matching candidates
-  for each registered model. Keep Provider and Worker identities when changing
-  only the catalog. Apply static configuration changes by restarting the
-  affected process.
+  `models`. Missing mappings fail startup on both Host types. Use the
+  actual IDs registered in the model library. An offline check can validate
+  local consistency. The Server verifies the reference against the current
+  global definition. Client aliases belong at the Gateway.
 - Keep credentials on instances. Each HTTPS instance needs its own
   `apiKeyFile`. Additional keys use separate instances. Assigning the same
   key twice can overcommit a supplier budget. A reference and inline
@@ -1256,6 +1267,8 @@ outside the extraction. The commands below run from the extracted Runtime root.
    paths, and supply the existing Messages and Batch Checks configuration.
    Keep the existing Redis scope, data paths and other groups on upgrades.
 2. Copy the XA LLM overlay and add the Chat group to the group initializer.
+   Configure the private stores and required `apiProvider` dimension from
+   [personal consumption](#personal-consumption) before starting inference.
    The overlay owns `scenarios.llm`, `chat-model-target`, the `chat-workers`
    target binding and the Provider group. Stop if your base already defines any of
    these with conflicting values. For external model Workers the public URI must point to the shared
@@ -1309,8 +1322,10 @@ java -jar "$runtime/$jar" --spring.profiles.active=consumer \
 The sample uses the consumer ports 18182 and 18183. Supply the deployment's
 Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
-Give the consumer `chat.use` and Project `chat`. For external Workers grant the supply user
-`workerProvider` without Project grants. Issue separate keys using XA Mass.
+Give the member `chat.use`, Project `chat` and an enabled user group with
+the intended channel grants. The member issues a personal API key. For
+external Workers grant a dedicated supply user `workerProvider` without
+Project grants. Use that user's Access Key for Worker registration.
 Open `/llm` for the personal model catalog or `/chat` for Playground.
 Management observations additionally require `runtime.view`. Verify the
 consumer's model access before checking actual supply. Use the release's exact
@@ -1354,6 +1369,7 @@ the reported Group, function and Pool with [runtime.yaml](runtime.yaml).
 | --- | --- |
 | Missing or different TARGET | Enable `chat-model-target` in `groups.chat-workers.pools` and bind `worker.chat.model` to that Pool through its `function-name`. |
 | Incorrect `model` dimension | Under `pools.chat-model-target.dimensions`, set `source: worker`, `property-key: chat.models`, `required: true` and `multi-value: true`. A scalar cannot represent the Host's model array. |
+| Missing qualified channel | Add the required scalar `apiProvider` from `llm.qualifiedApiProvider` for personal consumption. The Host-local channel label cannot qualify a Worker. |
 | Incomplete affinity | Supply both [Worker scalars](#optional-provider-affinity) or omit both. |
 | Rejected model query | Leave `$order` available for weighted selection. A literal dimension of that name expects a list and conflicts with the application's ordering object. |
 | Rejected refill | Verify that the Group enables the declared Pool and its shared empty-target refill. Check the application's `candidate-count` (1–1,000). |
@@ -1436,8 +1452,8 @@ inference channel ID, Provider account and Worker registration coordinates.
    requires readback. A successful save can precede successful installation.
 
 Use file-backed credentials or explicit no-auth channels and default
-replica IDs for editable instances. Inline providers and custom replica IDs
-are read-only. Legacy inline keys make the entire document read-only.
+replica IDs for editable instances. Custom registration coordinates keep an
+instance read-only. Migrate legacy inline configurations offline before launch.
 Remote writes are limited to `enabled` and `maxParallel`. Change a model set
 by replacing the instance locally. The endpoint, authentication, credentials
 and mapping stay local. A sibling lock excludes
@@ -1453,19 +1469,17 @@ the management entry. Do not delete Redis keys or hand-edit service records.
 
 ## Resource machine
 
-Pair the current overlay with a Host using `models` for every Provider. Before
-upgrading, replace each legacy `model` field with a singleton array under
-`models`. Keep Host keys and Provider IDs unchanged. The reference installer
-checks the two pinned singleton sets. A standalone JAR can instead use multiple
-admitted models per upstream as described under [shared capacity](../README.md#shared-model-capacity).
-
+Configure each instance with a reviewed local reference, a nonempty
+`models` subset and one shared capacity. For an older file, follow the
+[offline Host cutover](#cut-over-a-host) before launching the Worker JAR.
 
 For an existing Messages gateway, download only the Host ZIP and SHA-256
 sidecar. Verify the ZIP, unpack it and follow its root README. Check the
-configuration with `java -jar llm-worker.jar --config worker.json --check`.
+configuration with `java -jar llm-worker.jar --config worker.json --check --channel-review`.
+Have an administrator approve the reviewed reference for the supply user.
 A gateway on the same machine can use `http://127.0.0.1:3425/v1/messages`
 with a separate Gateway key file and `awaitHealth: false`. Use the exact
-actual IDs in the Runtime model list and the chosen Worker subset. Map each
+actual IDs from the model library in the instance subset. Map each
 one to the exact gateway spelling in `apiProviders.<channel>.modelMapping`.
 The model directory alone cannot confirm inference access.
 
@@ -1483,7 +1497,7 @@ channel mappings and the inventory on every affected Host. Register the new
 model, prepare replacement instances and approvals, drain old work and switch
 the catalog and clients together. Compare real Worker identities, upstream
 names and receipts. Restore the previous compatible snapshots and binaries
-together on failure. The Release upgrader retains the installed catalog.
+together on failure. Keep model changes separate from binary activation.
 
 ### Optional Qwen reference installation
 
@@ -1585,28 +1599,12 @@ At the Console origin check discovery with `GET /api/v1/llm/v1/models`.
 Inference uses `POST /api/v1/llm/v1/messages`. Check the resolved model and
 the [delivered result](../README.md#turn-evidence) separately from discovery.
 
-Run the same candidate JAR on a separate machine with
-`java -jar llm-worker.jar --config worker.json`. Use the real Worker origin
-and keep the two single-line secrets in separate private files next to the
-configuration. No model container or upstream health endpoint is required.
-
-```json
-{
-  "hostKey": "llm-host-go-01",
-  "runtimeApiBaseUrl": "https://workers.example.com",
-  "providerAccessKeyFile": "./provider.key",
-  "statusFile": "./worker-status.json",
-  "providers": {
-    "opencode-go": {
-      "endpoint": "https://opencode.ai/inference/go/anthropic/v1/messages",
-      "models": ["claude-haiku-5-5"],
-      "apiKeyFile": "./upstream.key",
-      "authentication": "bearer",
-      "maxParallel": 1
-    }
-  }
-}
-```
+For a separate resource machine, start from the
+[standalone Worker example](../worker-host/packaging/chat_host_assets/worker.example.json).
+For OpenCode Go, export your reviewed fixed channel, including its exact
+mapping and revision. Choose the authorized coding models for this instance.
+Keep the Worker Provider key and upstream key in separate private files.
+Run [channel review](#cut-over-a-host), obtain approval and start the Host.
 
 Use `bearer` for the OpenCode Go origin or `x-api-key` for an upstream
 requiring that header. Only the Host sets it. For personal Go coding tasks,

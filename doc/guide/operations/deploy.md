@@ -59,12 +59,12 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 
 ### 接管 XA LLM
 
-**当前验收要求**　平台账号负责登录和管理，普通成员凭个人 API Key 使用所属模型组，远程推理 Worker 使用供给用户的 Provider 凭据接入，渠道需经审批。登录用户和分组必须保留。
+**当前验收要求**　平台账号用于登录和管理。成员通过个人 API Key 在所属用户组的授权范围内选择渠道。远程 Worker 使用供给用户的 Access Key 接入，推理渠道另行核准。保留登录用户和用户组，旧授权和旧个人 Key 按[目标版本的离线迁移约定](../../../xa-llm/deployment/README.md#retiring-legacy-personal-access)核对。
 
 | 阶段 | 判断依据 |
 | --- | --- |
 | 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `llmChecks` 与实际部署目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
-| 切换后 | 管理员能查看模型组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
+| 切换后 | 管理员能查看用户组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
 | 结束 | 任一功能无法操作、证据不足或缺少实际调用授权，均保留待验收状态及恢复点。验收通过后再归档和清理。 |
 
 | 部署单元 | 核对范围 |
@@ -78,8 +78,8 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 先汇总各机副本 ID，再比对 Runtime 已核验连接、`chat.models` 和本轮执行回执。
 脱敏记录用 Worker UUID 文本的 UTF-8 字节计算 SHA-256，不带换行。
 
-更改角色、Project 或模型名单时，一起核对既有调用者和[受限 Hourly 身份](../../../xa-llm/acceptance/README.md#operating-hourly)。
-角色上的 `chat.use`、用户的 `chat` Project 授权及各模型准入共同决定可用范围。
+更改角色、Project、用户组或渠道授权时，一起核对既有调用者和[受限 Hourly 身份](../../../xa-llm/acceptance/README.md#operating-hourly)。
+核对 `chat.use`、`chat` Project、启用的用户组和个人 Key 的实际渠道选择。模型发现、Worker 在线和请求成功分别取证。
 检查定时作业不需要向 CI 提供主机、管理员或供应商凭据。
 
 [历次公网验收](../../../xa-llm/acceptance/README.md#public-deployment-evidence)记录当次结果。以上部署单元以现场清单为准。推理供给和管理能力分别验收，不从渠道审批推算 Manager 的数量或管辖范围。
@@ -94,10 +94,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
-从 4.24 升级到 [4.25](../../../distribution/server/RELEASE-4.25.md#upgrade-from-424) 可保留 Host 与推理 Channel。staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 `nginx -t -g 'user www-data;'`。省略用户会改变临时目录属主，使需要落盘的请求返回 500。
-从 4.23 扩大共享候选库存，按 [4.24 切换约定](../../../distribution/server/RELEASE-4.24.md#upgrade-from-423) 更换本部署的推理 Channel，保留原停泊 Task、模型权限、接入凭据和 Worker 身份。
-
-从 4.22 升级请按 [4.23 迁移约定](../../../distribution/server/RELEASE-4.23.md#upgrade-from-422) 使用共享候选目标，保留已核验的 4.22 Host。
+staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 `nginx -t -g 'user www-data;'`。省略用户会改变临时目录属主，使需要落盘的请求返回 500。
 
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。

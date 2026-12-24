@@ -21,13 +21,15 @@ one eligible Worker. The client keeps its history and runs its tools.
 
 ## Business architecture
 
-XA LLM connects consumer demand to distributed model supply. A Gateway
-catalog entry can exist before a Worker is available. A Host can provide a
-model before publication. Both sides use the actual model ID. The diagram
-shows relationships and responsibilities. Green nodes identify shared
-definitions. Group routing applies only in [personal key mode](#personal-api-keys).
-The diagram shows configured relationships. A request uses in-memory
-snapshots and the selected Host executes its installed mapping.
+XA LLM connects consumer demand to distributed model supply. The Gateway
+catalog and Provider instances share the actual model ID. A catalog entry
+can exist before a Worker is available. Supplying a model gives no user
+permission to call it. A [user group](#personal-api-keys) limits the available
+models and channels. A key selects at most one channel per maker.
+Members sign in with their platform account and use a personal key for inference.
+
+The diagram shows how XA Mass dispatches inference and management tasks.
+Green nodes are shared definitions. Dotted lines show local relationships.
 
 ```mermaid
 ---
@@ -59,59 +61,82 @@ flowchart TB
         I -. optional binding .-> V["Instance quota observation"]
         V --> L["XA LLM supply policy"]
         L --> CD["Worker cooldown deadline"]
-        H -. opt-in remote control .-> Manager["Manager Worker"]
+        H -. remote process .-> WM["WorkerManager"]
+        Manager["Manager Worker"] -. invokes when enabled .-> WM
     end
     C -->|authorized model| M
     M -->|selected actual IDs| F
     MP -->|lookup by maker| F
-    F -->|one per selected maker| AP
+    F -->|allowed channels| AP
     R -->|references| AP
     I -->|declared model subset| M
     M -->|required model| Q["XA LLM · WorkerQuery"]
-    F -->|required global channel| Q
+    K -->|selected global channel| Q
     A["Session affinity"] -->|preferred instance| Q
     Q --> X["XA Mass · Matching, Pacer and Kernel"]
     CD -->|TARGET eligibility| X
-    Admin["Supply administrator"] -->|Targeted management RPC| Manager
+    Admin["Supply administrator"] -->|Task RPC by Manager workerId| X
     X -->|exact claim| T["Adapter"]
-    T -->|dispatch| W["Selected Worker"]
+    T -->|management command| Manager
+    T -->|inference command| W["Inference Worker"]
+    WM -. starts and stops .-> W
     I -->|shared capacity| W
 ```
 
-Administrators maintain [global definitions](#global-definitions) once per
-deployment. Each Host explicitly adopts a snapshot. File Hosts control access
-to local services such as Magpie and Qwen and hold their own upstream keys.
-A global `definitionId`, a Host-local `llm.apiProvider`, an instance
-`(hostKey, providerId)` and a Worker ID identify different things.
-Unlinked instances are ineligible. Only personal keys can consume models.
+### Worker ownership and lifecycle
 
-Configuration establishes these relationships. Each request resolves an
-authorized model and may express a [preferred instance](#session-provider-affinity).
-XA Mass selects an eligible Worker at execution time. It needs no knowledge
-of makers, subscriptions, credentials or client-specific conventions.
-[Execution](#data-path-and-execution) uses the installed mapping with no
-file or network lookup for definitions. [Turn evidence](#turn-evidence) describes one
-call. Neither a self-reported property nor an imported offline summary can
-establish a trusted channel restriction.
+A Host is the deployment environment for the process, configuration and
+upstream credentials. For external supply, the Server identifies the user through
+[Worker registration and connection checks](../server_jvm/README.md#external-worker-providers).
+The Host label `hostKey` helps identify registration coordinates, local
+instances and reviewed channels. It grants no access and needs no separate
+login. Several deployments can use the same supply account.
+
+| Role | Responsibility in XA LLM |
+| --- | --- |
+| WorkerManager | Controls a defined set of replicas. The application uses the [Java Worker SDK](../transport/java-worker/README.md#managed-java-host) to create, start, stop and recover them. |
+| Manager Worker | An ordinary Worker in `llm-host-managers`. Its Handler exposes the allowed lifecycle operations through [management RPCs](#remote-host-management). Reading status alone grants no control. |
+| Inference Worker | Registers in `chat-workers` and receives its own Worker ID. XA Mass selects it for an eligible request and the Adapter delivers the command directly to its Handler. |
+
+**Lifecycle control and task delivery are separate relationships.** A
+WorkerManager needs actual control of the Workers it manages, wherever they
+run. Inference requests bypass the Manager Worker.
+
+In XA LLM, [RemoteHost](worker-host/src/main/java/com/xa/mass/worker/javase/RemoteHost.java)
+starts the optional Manager Worker in the same process as the inference
+replicas, using the same supply user's key. Disabling an instance stops new
+intake. [ManagedChatHost](worker-host/src/main/java/com/xa/mass/worker/javase/ManagedChatHost.java)
+stops idle replicas and lets active calls drain. The Manager can enable the
+instance again even after all its replicas have stopped. XA Mass retains
+authority over matching, leases and task completion throughout.
+
+An internal **Federated TokenHub** is an architectural reference only.
+Teams can share capacity through a common gateway while retaining their
+upstream credentials and control of their Workers. XA LLM's current focus
+is reliable gateway operation.
 
 ### Qualified supply
 
-Each inference instance uses a [qualified channel](deployment/README.md#qualified-channels).
-The Host is the deployment environment for local configuration, credentials
-and Worker processes. The Server identifies the supply user at Worker
-registration and verifies the connection. The deployment label `hostKey`
-is part of registration coordinates and channel review. It grants no access.
-Register a
-direct service and a named Magpie source separately. Several Hosts can
-adopt one Host-addressed definition. An ambiguous gateway needs its own
-aggregate definition. Channel identity does not relax model usage limits.
+The [global API Provider](#global-definitions) (`definitionId`) specifies
+the upstream spelling of each model. A Host adopts a snapshot under a local
+channel ID (`llm.apiProvider`). Only linked instances qualify for inference.
+An instance `(hostKey, providerId)` supplies a fixed subset of that mapping
+under one shared concurrency budget. Register direct access and a named
+Magpie source separately. Several Hosts can adopt one Host-addressed
+definition. An ambiguous gateway needs its own aggregate definition.
 
-The Server derives `llm.qualifiedApiProvider` from complete properties
-and trusted local configuration or an active Provider approval bound to
-the reviewed configuration. Delivery checks the current grant again.
-Platform credentials are for workspace login and administration.
-Clients use personal keys and their group's global channel for that maker.
-The management Worker needs no inference channel. Pool refill policy is unchanged.
+Worker authentication establishes who supplies a remote Worker. To derive
+`llm.qualifiedApiProvider`, the Server also checks complete Worker properties
+against trusted built-in configuration or an active [remote channel approval](deployment/README.md#qualified-channels)
+bound to the reviewed configuration. Self-reported labels and offline
+summaries alone confer no channel rights. The Manager Worker needs no inference channel.
+
+For each call the Gateway checks the member's model access and the channel
+selected by the key. [Instance affinity](#session-provider-affinity) is a
+preference among eligible Workers. Delivery rechecks access and the current
+channel grant before sending private input. The [Handler](#data-path-and-execution)
+uses the installed mapping without looking up definitions on disk or over the
+network. [Turn evidence](#turn-evidence) describes the actual execution.
 
 In **API 渠道** append a new model and preserve every old mapping. In
 **Provider 管理** choose the registered channel, check the local target,
@@ -176,8 +201,7 @@ In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
 model discovery and Messages on the Native or enabled Desktop paths. Keep the platform `xak_`
 key for the workspace, and keep supplier credentials on the Host. The SDK
-example below uses the environment variable `XA_MASS_API_KEY` for whichever
-consumer credential this deployment accepts. Leave other SDK credentials
+example below reads the personal `xllm_` token from `XA_MASS_API_KEY`. Leave other SDK credentials
 unset. The gateway rejects mixed credentials.
 
 | Operation under `/api/v1/llm` with platform login | Effect |
@@ -206,9 +230,8 @@ an older authorization backup can undo withdrawals. Reconcile revocations
 before reopening traffic.
 
 Discovery and admission resolve the exact alias to an authorized actual ID,
-check workload restrictions and use its registered maker. The startup maker
-label alone confers no route. Check the explicit group subset and the maker's
-channel mapping for that actual ID. Discovery needs no Worker.
+check workload restrictions and use its registered maker. The key's channel
+for that maker must cover the actual ID within the current group grant. Discovery needs no Worker.
 Unknown model names return 400. An invalid credential returns 401. A denied
 route returns 403 before submission. A failed protected store returns 503.
 Missing capacity can reach the 504 binding deadline. There is no cross-channel
@@ -315,7 +338,7 @@ return 403 and inactive profiles return 404 for authenticated requests.
 #### Existing Native setup
 
 In [Claude Desktop's Gateway setup](https://claude.com/docs/third-party/claude-desktop/gateway)
-select Static API key, use the XA Mass Consumer key with Bearer authentication,
+select Static API key, use the personal API key with Bearer authentication,
 and enter the HTTPS application base URL ending in `/api/v1/llm`. Enable discovery
 and leave the manual model list empty. Test connection can make a billable one-token
 inference. Apply and restart, then check the selected model before sending data.
@@ -403,12 +426,10 @@ For general-purpose models use the [standard SDK example](#standard-sdk-without-
 ## Console workspace
 
 Open `/llm/` directly or from the application switcher or Scenarios. The model catalog
-shows the Gateway Base URL, model IDs, optional model makers, exact aliases and client restrictions.
-The Runtime catalog accepts `model-provider` on a model, for example
-`{id: model-a, model-provider: ExampleMaker}`. Use 1–64 ASCII letters,
-digits, underscores or hyphens. The workspace returns declared makers for visible
-actual IDs in the optional `modelProviders` map. Native discovery keeps its
-existing response and ordering. Missing makers stay unknown.
+shows the Gateway Base URL, model IDs, makers, aliases and client restrictions.
+Administrators can inspect the entire library. Members see the models covered
+by their enabled user group. Check the selected personal key for the subset
+available to a particular client. All callers need an eligible key to use a model.
 Select a model to open the Playground or its integration guide. The guide
 uses credential placeholders and only offers eligible examples. The Console
 and XA LLM share a build, theme and current-tab key. The site has its own
@@ -426,7 +447,7 @@ SDK and HTTP examples list models before offering an optional Messages example.
 Filtering by maker changes local lists and examples. Native discovery still uses
 the full credential scope and the caller's actual headers.
 
-In personal consumption mode the guide and Playground check the user's
+The guide and Playground check the user's
 keys and authorized channels for the selected scope. A single eligible
 key is preselected. With multiple matches the user chooses. A targeted
 issuance checks coverage again before saving and returns to the chosen
@@ -438,8 +459,8 @@ starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 | Destination | Link | Additional reads |
 | --- | --- | --- |
 | Models | `/llm/` | Catalog, plus configuration and a Worker sample for observers |
-| Integration guide | `/llm/guide?model=…` | Catalog and, in personal mode, keys and authorized channels |
-| Playground | `/llm/playground` | Keys and authorized channels in personal mode, Messages on explicit send |
+| Integration guide | `/llm/guide?model=…` | Catalog, keys and authorized channels |
+| Playground | `/llm/playground` | Keys and authorized channels, Messages on explicit send |
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
 | Providers | `/llm/providers` | Host declarations, accounts and observed model supply |
@@ -479,9 +500,9 @@ their detail selectors and resolve to the corresponding list.
 | Query | Scope and optional detail |
 | --- | --- |
 | `tab=actual-models` | Model library grouped by maker, with optional `definition` detail. |
-| `tab=model-groups` | Manage groups and review changes before saving in personal mode. |
+| `tab=model-groups` | Manage user groups and review changes before saving. |
 | `tab=consumer-grants` | Review and replace single-group membership. |
-| `tab=remote-approvals` | Remote channel approvals in personal mode. |
+| `tab=remote-approvals` | Review remote inference channels for authenticated suppliers. |
 | `tab=api-providers` | Global API channels. Select a `definition` to compare client, actual and outbound names. |
 | `tab=api-providers&action=desktop` | Shared Messages compatibility settings. An optional channel `definition` limits editable targets. Earlier `tab=desktop` links open the full editor. |
 | `tab=overview` | Published model coverage and observed Hosts |
@@ -492,8 +513,8 @@ their detail selectors and resolve to the corresponding list.
 
 Production resource views reuse one observation across tabs
 and refresh on entry or explicit request. A missing row can be outside the
-sample. A reported capability outside the catalog is unlisted. Unknown inline
-channels retain their original instance identities. Actual channel mappings,
+sample. A reported model or local channel name alone cannot prove
+that the Worker currently qualifies for a request. Actual channel mappings,
 credential configuration and concurrency budgets cannot be inferred from the
 sample or Usage. Only explicit demo modes provide simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
@@ -512,32 +533,32 @@ execution evidence intact.
 
 ### Global definitions
 
-The optional [definitions directory](deployment/README.md#global-definitions)
-holds model makers, actual model IDs and API channel rules. Administrators
-can maintain it before connecting a Host. Publication, aliases, access lists
-and coding restrictions remain startup settings. The catalog exposes names
-only for authorized models. A registered model supplies the effective maker,
-including an explicitly unknown one. Unregistered models retain the startup
-value for display. Only a registered maker can participate in personal key routing. The administrator's configuration view flags differences.
+The [model library](deployment/README.md#global-definitions) owns actual IDs,
+makers, display names, coding restrictions, Native aliases and the optional
+default model. A successful save publishes the validated snapshot immediately.
+The library may start empty. Adding a model alone creates no group grant,
+Worker or capacity. A running Host keeps its installed channel mapping.
 
 The following operations under `/api/v1/llm/supply` require the same
 administrator and HTTPS checks as managed instances. They can run with zero
-Workers. The first four need only the definitions directory.
+Workers. Operations on Host references require managed built-in supply.
 
 | Operation | Effect |
 | --- | --- |
 | GET `/definitions` | Read the administrator snapshot and directory revision. |
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
-| POST `/definitions/models` | Register or edit the display name and optional maker of an actual model. |
-| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. Strict updates can only append pairs. |
+| POST `/definitions/models` | Register a model with its maker. Edit its name, aliases, coding restriction or default selection. The maker is locked for personal consumption. |
+| POST `/definitions/channels/review` | Review the models added to whole-channel grants and the affected groups, members and keys. |
+| POST `/definitions/channels` | Create a channel, rename it or append mappings. Existing pairs, target and authentication stay fixed. |
 | POST `/channels/reference` | Install the selected definition. Supply `endpoint` only for the first adoption of a Host-addressed channel under this local name. |
 | POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
 | POST `/channels/{id}/adopt` | Rejected. Create a new reference and instance for a new mapping. |
 
 Definition edits send `operation` (`create` or `update`), stable `id`,
-the directory `revision` and complete editable fields. Channel operations
-send the Host revision, `definitionId` and target `definitionRevision`.
-Adoption adds `currentDefinitionRevision` and optional `modelsByProvider`.
+the directory `revision` and complete editable fields. If an extension affects
+whole-channel groups, include the reviewed `confirmation`. A stale review
+requires another read and review. Fixed subsets stay unchanged. Creating
+a Host reference uses the Host revision, `definitionId` and `definitionRevision`.
 Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
 for the individual bodies. A conflict requires a fresh read and confirmation.
 
@@ -546,8 +567,7 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 **模型库** lists the deployment's registrations. An empty library is valid.
 **添加模型** and the custom API channel form share a picker backed by a
 bundled subset of [models.dev](https://models.dev/). Select a maker and
-search the full list. The form starts without a model selection. Confirm ownership
-for published IDs that lack a registered maker. A channel's full upstream
+search the full list. Confirm the maker before registering a new actual ID. A channel's full upstream
 name and the deployment's actual ID remain separate. Review missing links,
 variants, coding restrictions and ambiguous local IDs explicitly. The
 reference never authorizes consumption or changes installed routes.
@@ -627,7 +647,7 @@ The instance starts disabled. An optional
 check can incur a charge. Enable separately and inspect the installed routes.
 Use **筛选** to find disabled accounts and open an account to inspect or edit it.
 
-In personal mode, choose a matching group or use the account subset to
+Choose a matching group or use the account subset to
 create one. Review the full scope before assigning membership. Open the guide
 with an eligible key or issue a new key. Save its one-time secret before leaving. In Playground, start an ordinary
 turn and use the Message ID in Usage to check the actual channel and model.
@@ -755,15 +775,15 @@ is performed. See the [two-Host proof](acceptance/README.md#quota-driven-supply)
 After [activation](deployment/README.md#member-creation), a platform administrator
 assigns `llm-admin` or a custom role with `chat.use` and `chat.members.create`
 in Console user management, then issues its key.
-The manager signs in at `/llm/` and opens **成员开通**. Enter a unique 4–9
+The delegated creator signs in at `/llm/` and opens **成员管理**. Enter a unique 4–9
 character lowercase base36 ID without a leading zero and a display name of
 up to 80 characters. The initial key appears once, masked until revealed.
 Privately deliver the login URL, the API Base URL ending in `/api/v1/llm`
-and the key. The manager can retain a copy. Use this flow only with trusted
+and the key. The creator can retain a copy. Use this flow only with trusted
 issuers. If delivery is uncertain, ask the platform administrator to check the
 account and rotate the key. Do not retry automatically.
 
-`POST /api/v1/llm/members` accepts only `userId` and `displayName`.
+`POST /api/v1/llm/members` requires `userId` and `displayName`.
 In addition to chat access, it requires the effective `chat.members.create`
 permission. GET `/members/groups` lists enabled groups the caller can assign.
 An administrator can select any enabled group. A delegated creator can assign
@@ -774,10 +794,10 @@ it and have an administrator complete membership separately. After a lost
 response check the account first. Never retry account or key creation blindly.
 See [Server role rules](../server_jvm/README.md#llm-roles).
 
-Members use their own key for login, [SDK calls](#standard-sdk-without-session-headers)
-and [personal usage](#usage). Membership cannot grant a restricted model.
-Managers can open accounts but cannot see another user's calls with their
-own key. The platform administrator retains responsibility for account changes.
+The initial key signs the member into the workspace and authorizes
+[personal Usage](#usage) reads. Members issue a separate personal key for
+[SDK calls](#standard-sdk-without-session-headers). Creating an account
+grants the issuer no access to that member's call history.
 
 ## Usage
 
@@ -873,16 +893,11 @@ subsequent history, even when the next request selects a different model.
 
 [Channel configuration](deployment/README.md#api-channels-and-resource-instances)
 separates a Host's reusable API endpoint, authentication mode and model spelling
-from each instance's key, model subset and parallelism. The effective model maker comes
-from actual model registration or the legacy catalog. All three can differ. The execution identity remains
-`(hostKey, providerId)`, even when two accounts use the same channel.
-
-The global model library owns actual IDs, locked makers, display names,
-coding-only use, native aliases and an optional default. Saving publishes a
-validated immutable catalog immediately, even without Workers. Host registration
-does not grant access. A key can discover an authorized model without supply,
-in which case a call can reach its binding deadline. Aliases resolve before
-scheduling. Supply capacity and adoption of new mappings remain independent.
+from each instance's key, model subset and parallelism. The model library
+owns the [actual model identity](#actual-model-identity). Two accounts
+using the same channel retain distinct `(hostKey, providerId)` coordinates.
+An eligible personal key can discover a model while all its Workers are
+busy or absent. A call may then reach the binding deadline.
 
 Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
 1–4,096). It limits reservations across all models and callers on one Runtime.
@@ -908,31 +923,28 @@ and alias-resolved input before private handoff. A different name reported by an
 Playground and does not establish model equivalence.
 
 Each Provider declares a nonempty `models` array of up to 100 distinct model IDs.
-Replace the old Host field `"model": "id"` with `"models": ["id"]` even for a
-single model. Every replica advertises the same canonical JSON array string in
+Every replica of that instance advertises the same JSON array in
 `chat.models`. The Host checks the actual request model before invoking the origin.
-The Runtime overlay enables [TARGET collection matching](../worker_matching_jvm/README.md#target-collection-dimensions)
-for the `model` dimension. Upgrade both configurations together.
-
-At startup XA LLM checks the [actual query binding](deployment/README.md#resource-admission)
-through Server and submits each declared model's selector and the shared refill
-for normalization only. Discovery and configuration reads leave the RPC Task
+[TARGET collection matching](../worker_matching_jvm/README.md#target-collection-dimensions)
+checks membership in `chat.models`. The required `apiProvider` dimension
+matches the Server-qualified channel. At startup XA LLM validates the
+[query binding](deployment/README.md#resource-admission) and shared refill
+target. The model library also validates queries on catalog updates.
+Discovery and configuration reads leave the RPC Task
 unprepared. A Host can register later. Registration advertises capabilities,
 Matching qualifies candidates against the active constraints, and a verified
 receipt provides evidence for one execution.
 
-For example, two Workers supporting A and B plus one supporting B and C give A
-two eligible Workers, B three and C one. There are three slots in total. The shared empty-target refill maintains one inventory goal. No model has a reserved share.
-Count distinct Workers once across capabilities. A full candidate inventory can
-still omit a rare model. Workers offering only unpublished IDs can also occupy
-this inventory. A request still requires its exact actual model. The Providers
-page is a separate, bounded Worker sample.
+For example, suppose two Workers offer A and B and one offers B and C,
+all on the same qualified channel. A can use two slots, B three and C one.
+There are only three slots altogether. The shared refill target reserves
+no slots for a model or channel. A full inventory can still omit a rare
+model. The Providers page shows a separate, bounded Worker sample.
 
-Use one Provider for a shared budget. When splitting the same upstream across
-Hosts or Providers, allocate parallelism explicitly. Change the model set and
-restart the Host without changing registration coordinates. Within the existing
-catalog, this requires no Runtime or Channel reconfiguration. The Host must
-remain trusted with consumer input.
+Use one instance for a shared budget. When several instances draw on the
+same subscription, allocate parallelism explicitly. To change the supported
+models, create a replacement instance. Restarting an unchanged instance
+preserves its registration coordinates.
 
 ## Session Provider affinity
 
@@ -949,7 +961,7 @@ models through its existing TARGET declaration. Verify equivalent usage, billing
 and data access terms for each interchangeable supply. The application still
 checks Project, user and coding-client restrictions first.
 
-| Request | Choice among model-qualified candidates |
+| Request | Choice among candidates matching the model and channel |
 | --- | --- |
 | No affinity or no session | Weighted draw without saving a preference (`independent`) |
 | First request for a session and model | Random by ready candidate count (`initial`) |
@@ -1059,12 +1071,12 @@ A sample can include older registrations. See the [controlled proof](acceptance/
 
 ## Remote Host management
 
-With [online management](deployment/README.md#remote-instance-management) enabled,
-the same XA LLM process starts a Manager Worker alongside the inference
-replicas. They use the same supply user's access key. The Manager handles
-management RPCs in `llm-host-managers` and remains available while inference
-instances in `chat-workers` are stopped. `JavaWorkerManager` is the SDK class
-that runs inference replicas. No additional Host registration is needed.
+Enable [online management](deployment/README.md#remote-instance-management)
+to expose the [local lifecycle controls](#worker-ownership-and-lifecycle).
+[HostController](chat-api/src/main/java/com/xa/mass/shortsse/HostController.java)
+checks the registered supplier, `hostKey` and client coordinate before
+targeting the Manager's `workerId`. A matching deployment name cannot
+redirect a command to another Worker.
 
 Open **Provider 管理 → 远程 Host**. Expand the intended Host under its supplier
 and Manager Worker ID. Registration and the latest scheduling observation
@@ -1088,8 +1100,8 @@ Download only the versioned Host ZIP and checksum for a Java 21 machine with
 an existing Messages origin. Follow the [kit instructions](worker-host/packaging/chat_host_assets/README.md)
 and copy the [remote example](worker-host/packaging/chat_host_assets/worker.example.json)
 to a private `worker.json`. Choose a stable unique `hostKey` and supply the
-Worker Provider access key by file. Keep the [two-Provider example](worker-host/worker.example.json) for the optional
-Qwen deployment under `reference/`.
+Worker Provider access key by file. Keep the [two-image installer](worker-host/packaging/chat_host_assets/reference/README.md)
+for the optional Qwen deployment.
 
 ```sh
 java -jar llm-worker.jar --config worker.json --check --channel-review
