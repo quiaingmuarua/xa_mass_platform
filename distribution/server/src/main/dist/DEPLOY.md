@@ -1,0 +1,46 @@
+# XA Mass single-host deployment
+
+This guide travels with the Runtime. No checkout or package registry access is needed at deploy time. The target is one dedicated Linux installation with systemd, Java 21 at /usr/bin/java, Python 3.10+, PostgreSQL 17 client tools, Redis CLI, unzip, and Nginx with HTTP/2, TLS, geo and auth_request support. Basic Worker Groups additionally require the www-data system user. Provide a dedicated non-root Runtime user, a PostgreSQL 17 database, Redis, available ports, real DNS names and certificates. The installer does not provision cloud infrastructure.
+
+## Get the target
+
+Obtain the Runtime ZIP and trusted SHA-256 from the selected Release. Check its checksum before extracting as root into a new root-owned directory. Use unzip to preserve the executable bit. Work from that directory. Keep the package separate from installed releases and outside temporary directories. Check the full version and commit in manifest.json. Never mix tools from different releases.
+
+## Prepare one environment
+
+Use templates/deployment.yaml as the starting point. Replace all examples. Provision the database and logins following tools/POSTGRESQL.md. The runtime and migrator password files each contain one password. For a remote PG server set database.root-certificate. Supply one Redis URL including the database number in redis.url-file. Bind the database to exactly one profile_ scope. Set a unique, stable deployment ID. The Runtime uses a dedicated systemd account. Give the administrator a private directory for secrets. Use restrictive permissions (0600), separate backups and a 32-byte random master key for managed LLM supply.
+
+For a new installation create the initial administrator once. The parent directory must already exist. This creates a private directory with users.json and administrator.key and refuses to overwrite it.
+
+    ./xa-mass admin-seed --output /etc/xa-mass/bootstrap
+
+Set initialization.administrator-seed and acceptance.administrator-key-file to those files. For an existing installation use an authorized existing administrator key. Never put secret values in the YAML. The deployer passes only runtime credentials to the service.
+
+## Install or upgrade
+
+Set the exact target tag from the verified package and run as administrator.
+
+    VERSION=v5.2.0  # example only
+    ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml --dry-run
+    ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml
+    ./xa-mass status --config /etc/xa-mass/deployment.yaml
+
+For an upgrade run these commands from the newly verified package with your existing configuration. Preserve the database, service name, roots, master key and scope. An unchanged deployment retains its PID, live grants, usage and recovery points. The host owns one Runtime unit and a dedicated service-name-ingress unit. Keep other listeners off these ports.
+
+## Accept
+
+Until the requested checks pass, the console is limited to loopback and configured trusted source networks. Keep 127.0.0.2 free for the admission probe. Reach the configured hostname over a trusted local tunnel with its original TLS name. Worker endpoints keep their own authentication. The normal member origin returns 503 during maintenance.
+
+Install supply through the workspace, approve the required channels, set up groups and issue a member key. For an LLM activation, use an authorized member to complete one Native request and one streaming Playground request on the same key. No deploy command issues inference. Put their Message IDs and the pending operation ID in a private calls.json in acceptance.evidence-directory.
+
+    {"operationId":"...","native":"...","playground":"..."}
+
+Run the same deploy command to verify the actual receipts and PG historical Usage, then open normal traffic. Keep the evidence private. Do not repeat paid requests on an uncertain response.
+
+## Recover
+
+Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates pending business evidence, 3 a blocked operation, 4 a failure. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
+
+For a legacy deployment stop writes and follow the explicit offline import and verification procedure in the packaged PostgreSQL guide first. Supply initialization.import-manifest and initialization.confirmation from that reviewed operation. Use clean installation paths and stop conflicting legacy units. No deploy command performs legacy conversion. Keep source recovery copies private and inaccessible to the Runtime.
+
+Use tools/xa_mass_db.py backup and restore for separate operational backups. A restore requires a new empty database and review of all bindings and revocations. A compatible program downgrade uses its matching verified package against the current PG state. No automatic downgrade, restore or rollback occurs.

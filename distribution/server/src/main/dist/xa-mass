@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -IB
+"""Run only the tools shipped alongside this verified Release."""
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parent
+sys.path[:0] = [str(root / "tools"), str(root / "examples/staging-ingress")]
+from deployment.cli import main
+
+raise SystemExit(main(root, sys.argv[1:]))

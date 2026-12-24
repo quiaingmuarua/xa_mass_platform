@@ -1,0 +1,494 @@
+"""One local deploy operation. Record intent before changes and verify the effect on re-entry."""
+
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import shutil
+import uuid
+
+import xa_mass_db as db
+from . import database
+from .common import (
+    Problem,
+    absolute,
+    atomic,
+    canonical,
+    checksum,
+    digest,
+    execute,
+    install,
+    need,
+    package,
+    private,
+    read_json,
+    sync_dir,
+    wait_for,
+)
+from .host import Services, ctl, directory, ready, service_state
+from .verify import verify
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_file(path, expected):
+    return path.is_file() and not path.is_symlink() and checksum(path) == expected
+
+
+def match_runner(state, release, binary):
+    pid = int(state["MainPID"])
+    if not pid:
+        return False
+    cmd = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    return os.fsencode(release / binary) in cmd
+
+
+def switch(home, release):
+    temporary = home / ".current.next"
+    if temporary.is_symlink():
+        temporary.unlink()
+    temporary.symlink_to(release, target_is_directory=True)
+    os.replace(temporary, home / "current")
+    sync_dir(home)
+
+
+def audit(cfg, op, phase):
+    with cfg.audit.open("a", encoding="utf-8") as f:
+        f.write(f"{now()} | {phase} | {op['operationId']} | {op['stage']} | {op['target']['tag']}\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+class Pipeline:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.services = Services(cfg)
+        self.stage = "Probe"
+        self.changes = []
+        self.op = None
+        self.previous = None
+        self.desired = dict(
+            binding=cfg.binding,
+            target=cfg.identity,
+            runtime=cfg.runtime_id,
+            ingress=self.services.nginx_id,
+            listener=self.services.listener,
+            files=self.services.fingerprints(),
+        )
+        self.fingerprint = digest(canonical(self.desired))
+        self.schema = database.packaged_migrations(cfg.jar)
+        self.db = None
+        self.live = None
+
+    def report(self, status, **fields):
+        current = self.op or self.previous or {}
+        return dict(
+            operationId=current.get("operationId"),
+            deploymentId=self.cfg.id,
+            targetVersion=self.cfg.identity["tag"],
+            installedVersion=(self.previous or {}).get("target", {}).get("tag"),
+            stage=self.stage,
+            status=status,
+            changes=self.changes,
+            recoveryPoint=current.get("recoveryPoint"),
+            traffic=self.traffic(),
+            databaseRank=(self.db or {}).get("validatedRank"),
+            runtimePid=int((self.live or {}).get("MainPID", 0)),
+            **fields,
+        )
+
+    def traffic(self):
+        if not self.cfg.tls:
+            return "loopback"
+        return "open" if self.services.gate.is_file() else "restricted"
+
+    def save(self):
+        atomic(self.cfg.op, self.op)
+
+    def step(self, name):
+        self.stage = name
+        self.op["stage"] = name
+        self.save()
+
+    def probe(self):
+        c, svc = self.cfg, self.services
+        self.previous = read_json(c.state) if c.state.exists() else None
+        self.op = read_json(c.op) if c.op.exists() else None
+        for record in (self.op, self.previous):
+            if record:
+                need(
+                    record.get("binding") == c.binding,
+                    "DEPLOYMENT_IDENTITY",
+                    "Reconcile the installation, database, Redis scope and service identity.",
+                )
+        if self.op:
+            need(
+                self.op.get("fingerprint") == self.fingerprint,
+                "UNFINISHED_DEPLOYMENT",
+                "Re-run the original verified package and configuration first.",
+            )
+        if self.op:
+            need(
+                self.op.get("kind") in ("install", "update", "takeover")
+                and all(self.op.get(k) == v for k, v in self.desired.items())
+                and self.op.get("operationId")
+                and len(uuid.UUID(self.op["operationId"]).hex) == 32
+                and uuid.UUID(self.op["operationId"]).hex == self.op["operationId"]
+                and type(self.op.get("restart")) is bool
+                and type(self.op.get("reload")) is bool,
+                "OPERATION_DRIFT",
+                "Check the complete operation record and original target.",
+            )
+        self.db = database.inspect(c)
+        self.action = database.compare(self.db, self.schema, c.contract)
+        self.live = service_state(svc.name)
+        web = service_state(svc.web) if c.tls else None
+        active = self.live["ActiveState"] == "active"
+        need(
+            bool((self.db or {}).get("running")) == active,
+            "PROCESS_DATABASE_MISMATCH",
+            "Confirm the service PID and database owner before retrying.",
+        )
+        if c.release.exists():
+            need(
+                not c.release.is_symlink() and package(c.release) == c.identity,
+                "TARGET_CONFLICT",
+                "The target release directory belongs to different bytes.",
+            )
+        if self.previous:
+            need(
+                isinstance(self.previous.get("target", {}).get("tag"), str)
+                and re.fullmatch(r"v\d+\.\d+\.\d+", self.previous["target"]["tag"]),
+                "INSTALLATION_DRIFT",
+                "Reconcile the previous version.",
+            )
+            self.kind = "update"
+            prior = self.previous
+            old = c.home / "releases" / prior["target"]["tag"]
+            need(
+                self.db
+                and c.current.is_symlink()
+                and c.current.resolve() in ([old, c.release] if self.op else [old])
+                and package(old) == prior["target"],
+                "INSTALLATION_DRIFT",
+                "Check current, previous payload and PG binding.",
+            )
+            if self.op:
+                need(
+                    self.op.get("source") == prior["operationId"]
+                    or prior["operationId"] == self.op["operationId"],
+                    "OPERATION_DRIFT",
+                    "Check the operation against the original installation.",
+                )
+            if not self.op:
+                need(
+                    read_json(c.receipt) == prior["target"],
+                    "RECEIPT_DRIFT",
+                    "Reconcile the installed release record.",
+                )
+            need(
+                prior["files"].keys() == self.desired["files"].keys(),
+                "CONFIGURATION_DRIFT",
+                "Check installed service paths.",
+            )
+            for file, expected in prior["files"].items():
+                need(
+                    check_file(Path(file), expected)
+                    or self.op
+                    and file in self.desired["files"]
+                    and check_file(Path(file), self.desired["files"][file]),
+                    "CONFIGURATION_DRIFT",
+                    "Reconcile changes outside deployment.yaml.",
+                    actual=Path(file).name,
+                )
+        elif self.op:
+            self.kind = self.op["kind"]
+        else:
+            self.kind = "takeover" if self.db else "install"
+            need(
+                not active
+                and not self.live["FragmentPath"]
+                and (not web or not web["FragmentPath"])
+                and not c.current.exists()
+                and not c.current.is_symlink()
+                and not c.receipt.exists()
+                and not (c.home / "releases").exists()
+                and not svc.gate.exists()
+                and not any(p.exists() or p.is_symlink() for p in svc.units),
+                "UNMANAGED_INSTALLATION",
+                "Reconcile the previous installation. Keep its recovery point and use clean managed paths.",
+            )
+            if self.db:
+                need(
+                    "import-manifest" in c.bootstrap and "confirmation" in c.bootstrap,
+                    "UNPROVEN_TAKEOVER",
+                    "Supply the reviewed, stopped import manifest and confirmation.",
+                )
+            else:
+                need(
+                    "import-manifest" not in c.bootstrap
+                    and "confirmation" not in c.bootstrap
+                    and not any(
+                        any(p.rglob(mask))
+                        for p in (c.home, c.etc)
+                        for mask in ("*.sqlite", "*.enc", "configuration.json")
+                    ),
+                    "LEGACY_STORAGE",
+                    "Complete the explicit offline migration before deploying.",
+                )
+        if self.op and (self.op.get("kind") in ("takeover", "update") or self.op.get("initialized")):
+            need(self.db, "DATABASE_LOST", "Reconcile the original database. Never reseed it.")
+        if active:
+            need(
+                not self.op
+                or self.op.get("startIntent")
+                or not (c.home / "recovery" / self.op["operationId"]).exists(),
+                "RECOVERY_STALE",
+                "The previous process is active again. Reconcile writes before using any recovery point.",
+            )
+            need(
+                self.live["FragmentPath"] == str(svc.unit)
+                and c.current.is_symlink()
+                and match_runner(
+                    self.live,
+                    c.current.resolve(),
+                    (c.identity if c.current.resolve() == c.release else self.previous["target"])["jar"],
+                ),
+                "RUNNING_JAR",
+                "Check the systemd unit and the actual running JAR.",
+            )
+        if web and web["ActiveState"] == "active":
+            need(web["FragmentPath"] == str(svc.webunit), "INGRESS_DRIFT", "Check the installed ingress unit.")
+        database.redis(c, not self.db)
+        if not self.db:
+            private(absolute(c.bootstrap["administrator-seed"]))
+            if c.apps["batch-checks"]:
+                need(
+                    absolute(c.bootstrap["batch-seed"]).is_file(),
+                    "BATCH_SEED",
+                    "Supply the initial Batch Checks document.",
+                )
+        if self.kind == "takeover" and not active and not (self.op and self.op.get("importVerified")):
+            database.takeover(c)
+        self.same = bool(self.previous and self.previous["fingerprint"] == self.fingerprint)
+        self.runtime_change = (
+            not self.previous or self.previous["runtime"] != c.runtime_id or self.action == "migrate"
+        )
+        self.gateway_change = c.tls and (not self.previous or self.previous["ingress"] != svc.nginx_id)
+        self.healthy = bool(
+            active
+            and self.same
+            and not self.op
+            and ready(c.port)
+            and self.live["NeedDaemonReload"] == "no"
+            and (
+                not web
+                or web["ActiveState"] == "active"
+                and web["NeedDaemonReload"] == "no"
+                and svc.gate.is_file()
+                and svc.public_status() == 200
+            )
+        )
+
+    def prepare(self):
+        c = self.cfg
+        self.stage = "Prepare"
+        if not self.healthy:
+            required = sum(p.stat().st_size for p in c.root.rglob("*") if p.is_file())
+            if self.previous and self.runtime_change:
+                required += int(database.sql("SELECT pg_database_size(current_database())"))
+            parent = next(p for p in [c.home, *c.home.parents] if p.is_dir())
+            need(
+                shutil.disk_usage(parent).free > required,
+                "DISK_SPACE",
+                "Free space for the installation and recovery point.",
+            )
+        if self.cfg.tls:
+            self.services.validate_ingress()
+        for target in (c.home, c.etc, c.evidence):
+            need(
+                target.resolve() == target
+                and not target.is_relative_to(c.root)
+                and not target.is_relative_to(c.home / "releases"),
+                "UNSAFE_DESTINATION",
+                "Keep release bytes and state in distinct absolute paths.",
+            )
+
+    def run(self, read_only=False, dry_run=False):
+        c, svc = self.cfg, self.services
+        self.probe()
+        self.prepare()
+        if self.healthy:
+            self.stage = "Verify"
+            try:
+                verify(svc, self.previous, self.previous["acceptance"])
+            except Exception:
+                if not read_only:
+                    svc.admission(False)
+                raise
+            self.stage = "Complete"
+            return self.report("completed", code="NO_CHANGE")
+        if read_only:
+            state = (
+                "pending_acceptance"
+                if self.op and self.op["stage"] in ("Verify", "Complete")
+                else "prepared" if dry_run else "installed" if self.previous else "uninstalled"
+            )
+            return self.report(
+                state,
+                code="PLAN",
+                kind=self.kind,
+                databaseAction=self.action,
+                runtimeChange=self.runtime_change,
+                ingressChange=self.gateway_change,
+                unfinishedStage=self.op and self.op["stage"],
+            )
+        for folder in (c.home, c.etc):
+            directory(folder)
+        directory(c.evidence, 0o700)
+        if not self.op:
+            self.op = {
+                **self.desired,
+                "kind": self.kind,
+                "fingerprint": self.fingerprint,
+                "operationId": uuid.uuid4().hex,
+                "stage": "Prepare",
+                "createdAt": now(),
+                "source": (self.previous or {}).get("operationId"),
+                "restart": self.runtime_change,
+                "reload": self.gateway_change,
+                "importVerified": self.kind == "takeover",
+            }
+            self.save()
+            audit(c, self.op, "start")
+        op = self.op
+        # A process killed after committing the deployment record only needs final reconciliation.
+        if self.previous and self.previous["operationId"] == op["operationId"]:
+            need(self.same and ready(c.port), "ACTIVATION_UNCERTAIN", "Reconcile the installed process.")
+            verify(svc, op, self.previous["acceptance"])
+            return self.complete(self.previous["acceptance"])
+
+        self.step("Drain")
+        if c.tls:
+            svc.restrict((self.previous or {}).get("listener"))
+        if self.live["ActiveState"] == "active" and op["restart"] and not op.get("startIntent"):
+            svc.stop()
+            self.changes.append("runtime-stopped")
+            self.db = database.inspect(c)
+        if not op.get("startIntent"):
+            self.step("Backup")
+            if self.previous and op["restart"]:
+                self.recovery()
+            self.step("Database")
+            if op["restart"]:
+                self.db = database.initialize(c, self.action)
+                if self.action in ("init", "migrate"):
+                    self.changes.append(self.action)
+            op["initialized"] = True
+            self.step("Install")
+            if not c.release.exists():
+                self.changes.append("installed")
+            install(c.root, c.release, c.identity)
+            if c.current.resolve() != c.release:
+                switch(c.home, c.release)
+            self.step("Configure")
+            svc.configure()
+            op["startIntent"] = True
+            self.save()
+        need(
+            c.current.resolve() == c.release
+            and all(check_file(Path(path), h) for path, h in op["files"].items()),
+            "INSTALLATION_DRIFT",
+            "Inspect files before starting.",
+        )
+        self.step("Start")
+        if service_state(svc.name)["ActiveState"] != "active":
+            ctl("start", svc.name)
+            self.changes.append("runtime-started")
+        need(wait_for(lambda: ready(c.port), 90), "NOT_READY", "Inspect the Runtime journal.", status="failed")
+        self.live = service_state(svc.name)
+        need(match_runner(self.live, c.release, c.identity["jar"]), "RUNNING_JAR", "Verify running binary.")
+        self.db = database.inspect(c)
+        need(self.db and self.db["running"], "RUNTIME_OWNERSHIP", "Verify the deployment lock.")
+        if not op.get("activatedAt"):
+            op["activatedAt"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            self.save()
+        svc.activate_ingress(op["reload"] and not op.get("ingressApplied"))
+        op["ingressApplied"] = True
+        self.step("Verify")
+        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None))
+        op["acceptance"] = evidence
+        self.save()
+        return self.complete(evidence)
+
+    def complete(self, evidence):
+        self.step("Complete")
+        c = self.cfg
+        record = {**self.op, "runtimePid": int(self.live["MainPID"]), "acceptance": evidence}
+        atomic(c.receipt, c.identity)
+        atomic(c.state, record)
+        if c.tls:
+            self.services.admission(True)
+        audit(c, self.op, "done")
+        c.op.unlink()
+        sync_dir(c.etc)
+        self.previous = record
+        return self.report("completed", code="ACCEPTED")
+
+    def recovery(self):
+        c, op, svc = self.cfg, self.op, self.services
+        root = c.home / "recovery"
+        directory(root, 0o700)
+        target = root / op["operationId"]
+        need(not self.db["running"], "DATABASE_BUSY", "Confirm old process exit.")
+        if not target.exists():
+            import tempfile
+
+            with tempfile.TemporaryDirectory(dir=root) as temp:
+                folder = Path(temp) / "data"
+                folder.mkdir(mode=0o700)
+                archive = database.archive_state()
+                need(
+                    not archive["usageWriterOpen"],
+                    "WRITER_UNCONFIRMED",
+                    "Inspect Usage shutdown before migration.",
+                )
+                info = db.backup(folder / "postgresql")
+                files = {}
+                for index, path in enumerate([c.state, c.receipt, *svc.units]):
+                    if path.exists():
+                        copy = folder / str(index)
+                        shutil.copyfile(path, copy)
+                        files[str(path)] = [copy.name, checksum(copy)]
+                atomic(
+                    folder / "recovery.json",
+                    dict(
+                        operationId=op["operationId"],
+                        binding=c.binding,
+                        source=self.previous["target"],
+                        files=files,
+                        database=info,
+                        redisScope=c.scope,
+                        archive=archive,
+                        masterKeyVersion=1 if "master" in c.credentials else None,
+                    ),
+                )
+                folder.rename(target)
+                sync_dir(root)
+            self.changes.append("backup")
+        point = read_json(target / "recovery.json")
+        pg = target / "postgresql"
+        need(
+            point["operationId"] == op["operationId"]
+            and point["binding"] == c.binding
+            and point["source"] == self.previous["target"]
+            and point["database"] == read_json(pg / "backup.json")
+            and check_file(pg / "xa-mass.dump", point["database"]["sha256"])
+            and all(check_file(target / name, h) for name, h in point["files"].values()),
+            "RECOVERY_DRIFT",
+            "Do not reuse an unverified recovery point.",
+        )
+        op["recoveryPoint"] = str(target)
+        self.save()

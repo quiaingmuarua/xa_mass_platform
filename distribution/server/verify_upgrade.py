@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only post-upgrade verification smoke tool for XA Mass Release Preview.
 
-Checks loopback health/metrics, SQLite quick_check, public HTTPS page/auth boundaries,
+Checks loopback health/metrics, PostgreSQL identity, public HTTPS page/auth boundaries,
 WorkerPool observation endpoint, Nginx config warnings, and standing WorkerGroup readiness,
 emitting one structured JSON evidence report without ever printing access keys.
 """
@@ -78,15 +78,16 @@ def _one(rows, **expected):
     return matches[0]
 
 
-def _journey(calls, reads, fetch, activated_at):
+def _journey(calls, reads, fetch, activated_at, *, persistent=False):
     """Check two user-provided Message IDs using only administrator reads. Never copy the rows."""
     definitions = reads["/llm/supply/definitions"]
     if not calls or len(calls) != 2 or len(set(calls)) != 2:
         raise ValueError("Expected distinct Native and Playground Message IDs")
-    since = datetime.strptime(activated_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() * 1000
+    since = round(datetime.fromisoformat(activated_at.replace("Z","+00:00")).timestamp() * 1000)
     policy = reads["/llm/consumption/groups"]
     owner = None
     selected = {}
+    identities = []
     for entry, mid in zip(("native", "playground"), calls):
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", mid):
             raise ValueError("Invalid Message ID")
@@ -95,6 +96,25 @@ def _journey(calls, reads, fetch, activated_at):
             raise ValueError("Missing Usage")
         row = _one(page["recent"], messageId=mid, entrypoint=entry, outcome="completed",
                    gatewayStatus=200, upstreamStatus=200)
+        if persistent:
+            from uuid import UUID
+            stored = fetch("/llm/usage/history?scope=global&messageId=" + mid, "Persistent Usage " + entry)
+            records = stored["rows"]
+            if len(records) != 1 or stored.get("nextCursor"):
+                raise ValueError("Expected exactly one historical call")
+            line = records[0]
+            actual = line["call"]
+            for field in ("messageId","entrypoint","outcome","userId","consumptionKeyId","model","workerId",
+                          "provider","requestedApiProvider","actualApiProvider","appliedDefinitionRevision",
+                          "startedAt","finishedAt","tokens","receiptVerified","terminalWritten","writeFailed"):
+                if row[field] != actual[field]:
+                    raise ValueError("Live and persisted evidence differ")
+            usage = actual["tokens"]
+            if (any(type(usage.get(k)) is not int or usage[k] < 0 for k in ("input","output"))
+                    or line["pricing"] not in ("priced","estimated","unpriced","incomplete")
+                    or (line["pricing"] in ("priced","estimated")) != (line.get("valueUsd") is not None)):
+                raise ValueError("Incomplete historical evidence")
+            identities.append(str(UUID(line["callId"])))
         user, key = row["userId"], row["consumptionKeyId"]
         if not user or not key or owner and owner != (user, key):
             raise ValueError("Different personal credentials")
@@ -124,10 +144,11 @@ def _journey(calls, reads, fetch, activated_at):
                 or any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
             raise ValueError("Incomplete or mismatched delivery")
     return {"verifiedCalls": ["native", "playground"],
+            **({"callIds":identities} if persistent else {}),
             "journeySha256": hashlib.sha256(json.dumps(calls).encode()).hexdigest()}
 
 
-def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, activated_at=None):
+def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, activated_at=None, persistent=False):
     """Read application boundaries without submitting an Item or returning user data."""
     initial = len(failures)
     if (not isinstance(llm_checks, list) or not all(isinstance(c, str) for c in llm_checks)
@@ -240,7 +261,7 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
         if "remote-supply" in llm_checks:
             evidence["reviewedSupply"] = True
         try:
-            evidence.update(_journey(calls, reads, fetch, activated_at))
+            evidence.update(_journey(calls, reads, fetch, activated_at, persistent=persistent))
         except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
             failures.append("Missing or inconsistent membership or activated Usage evidence")
     return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks),

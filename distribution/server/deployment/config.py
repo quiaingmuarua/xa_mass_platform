@@ -1,0 +1,304 @@
+"""Validate deployment intent. Business rows never enter the configuration fingerprint."""
+
+import json
+from pathlib import Path
+import pwd
+import re
+from urllib.parse import urlsplit
+
+from .common import ENV, absolute, canonical, checksum, digest, execute, need, private, read_json, secret
+
+
+def section(obj, name, allowed, required=True):
+    data = obj.get(name, None if required else {})
+    need(
+        isinstance(data, dict) and set(data) <= set(allowed.split()),
+        "CONFIG_FIELDS",
+        f"Check required section {name} and its allowed fields.",
+    )
+    return data
+
+
+def flag(data, field, default=False):
+    value = data.get(field, default)
+    need(type(value) is bool, "CONFIG_TYPE", "Use true or false for " + field)
+    return value
+
+
+def name(value):
+    need(
+        isinstance(value, str) and re.fullmatch("[a-zA-Z0-9_-]{1,63}", value),
+        "CONFIG_ID",
+        "Use a simple deployment, account or service name.",
+    )
+    return value
+
+
+def yaml(jar, path):
+    need(path.is_file() and path.stat().st_size <= 2**20, "CONFIG_FILE", "Supply a YAML object up to 1 MiB.")
+    result = execute(["java", "-jar", jar, "deployment-input"], data=path.read_bytes(), code="INVALID_YAML")
+    return json.loads(result.stdout)
+
+
+def combine(target, source):
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            combine(target[key], value)
+        else:
+            need(
+                key not in target or target[key] == value,
+                "CONFLICTING_OVERRIDE",
+                "Remove duplicate owners for host or application configuration.",
+            )
+            target[key] = value
+
+
+class Config:
+    def __init__(self, root, identity, path):
+        self.root, self.identity = root, identity
+        self.jar = root / identity["jar"]
+        parsed = yaml(self.jar, path)
+        self.contract = parsed["runtimeContract"]
+        raw = parsed["config"]
+        section(
+            {"config": raw},
+            "config",
+            "deployment runtime database redis ingress applications initialization acceptance",
+        )
+        self.id = name(section(raw, "deployment", "id")["id"])
+        rt = section(
+            raw,
+            "runtime",
+            "profile service user install-root configuration-root http-port adapter-port "
+            "host-config groups-file",
+        )
+        need(rt.get("profile", "consumer") == "consumer", "PROFILE", "Use the production consumer profile.")
+        self.service = name(rt.get("service", "xa-mass"))
+        self.user = name(rt.get("user", "xa-mass"))
+        need(pwd.getpwnam(self.user).pw_uid > 0, "RUNTIME_USER", "Provision a non-root Runtime account.")
+        self.home = absolute(rt.get("install-root", "/opt/xa-mass"))
+        self.etc = absolute(rt.get("configuration-root", "/etc/xa-mass"))
+        self.port, self.adapter = rt.get("http-port", 18182), rt.get("adapter-port", 18183)
+        need(
+            all(type(p) is int and 1024 <= p <= 65535 for p in (self.port, self.adapter))
+            and self.port != self.adapter,
+            "PORTS",
+            "Use two distinct unprivileged ports.",
+        )
+        self.release = self.home / "releases" / identity["tag"]
+        self.current = self.home / "current"
+        self.runtime = self.etc / "runtime.yaml"
+        self.state = self.etc / "deployment.json"
+        self.op = self.etc / "deployment-operation.json"
+        self.audit = self.etc / "operations.log"
+        self.receipt = self.etc / "release.json"
+        self.bootstrap = section(
+            raw, "initialization", "administrator-seed batch-seed import-manifest confirmation", False
+        )
+        accept = section(raw, "acceptance", "administrator-key-file evidence-directory")
+        self.admin = private(absolute(accept["administrator-key-file"]))
+        self.evidence = absolute(accept["evidence-directory"])
+        self.db = section(raw, "database", "url runtime migrator root-certificate")
+        self.pg = {}
+        for purpose in ("runtime", "migrator"):
+            login = section(self.db, purpose, "username password-file")
+            self.pg[purpose] = {
+                "XA_MASS_DATABASE_URL": self.db["url"],
+                "XA_MASS_DATABASE_USERNAME": name(login["username"]),
+                "XA_MASS_DATABASE_PASSWORD_FILE": str(private(absolute(login["password-file"]))),
+                "XA_MASS_DATABASE_DEPLOYMENT_ID": self.id,
+            }
+            if "root-certificate" in self.db:
+                self.pg[purpose]["XA_MASS_DATABASE_ROOT_CERTIFICATE"] = str(
+                    absolute(self.db["root-certificate"])
+                )
+        need(
+            self.pg["runtime"]["XA_MASS_DATABASE_USERNAME"] != self.pg["migrator"]["XA_MASS_DATABASE_USERNAME"],
+            "ROLE_SEPARATION",
+            "Provide separate Runtime and migration logins.",
+        )
+        redis = section(raw, "redis", "scope url-file")
+        self.scope = redis["scope"]
+        need(
+            re.fullmatch("(?:profile|test)_[a-z0-9_]+", self.scope),
+            "REDIS_SCOPE",
+            "Use the bound profile_ or test_ scope.",
+        )
+        self.redis = private(absolute(redis["url-file"]))
+        url = urlsplit(secret(self.redis))
+        need(
+            url.scheme in ("redis", "rediss")
+            and url.hostname
+            and re.fullmatch(r"/\d+|", url.path)
+            and not url.query
+            and not url.fragment,
+            "REDIS_URL",
+            "Use one explicit Redis service and DB.",
+        )
+        self.binding = dict(
+            deployment=self.id,
+            scope=self.scope,
+            service=self.service,
+            database=self.db["url"],
+            redis=[url.scheme, url.hostname, url.port or 6379, url.path or "/0"],
+            install=str(self.home),
+            configuration=str(self.etc),
+        )
+        self.credentials = {
+            "redis": self.redis,
+            "postgres": Path(self.pg["runtime"]["XA_MASS_DATABASE_PASSWORD_FILE"]),
+        }
+        if "root-certificate" in self.db:
+            self.credentials["root-ca"] = absolute(self.db["root-certificate"])
+        self.ingress = section(
+            raw,
+            "ingress",
+            "enabled console-host worker-host certificate-file private-key-file "
+            "trust-file http-port https-port basic-groups basic-password-file trusted-sources",
+        )
+        self.tls = flag(self.ingress, "enabled", True)
+        apps = section(raw, "applications", "llm messages batch-checks")
+        self.apps = {
+            k: flag(section(apps, k, "enabled", False), "enabled") for k in ("batch-checks", "messages")
+        }
+        llm = section(
+            apps,
+            "llm",
+            "enabled personal-consumption managed-supply remote-supply remote-management usage "
+            "host-key master-key-file candidate-count channel-id member-creation-enabled",
+            False,
+        )
+        self.apps["llm"] = flag(llm, "enabled")
+        self.checks = [k for k in ("managed-supply", "remote-supply", "remote-management") if flag(llm, k)]
+        need(
+            (not self.apps["llm"] and not self.checks)
+            or self.apps["llm"]
+            and self.tls
+            and flag(llm, "usage", True)
+            and flag(llm, "personal-consumption", True)
+            and ("managed-supply" in self.checks or "remote-supply" in self.checks)
+            and ("remote-management" not in self.checks or "remote-supply" in self.checks),
+            "LLM_REQUIREMENTS",
+            "Enable HTTPS, personal consumption, Usage and the required supply modes.",
+        )
+        self.providers = []
+        self.groups = read_json(absolute(rt["groups-file"])) if "groups-file" in rt else {}
+        need(isinstance(self.groups, dict), "GROUPS", "Provide a JSON Group registration object.")
+        mass = {"scenarios": {key: {"enabled": value} for key, value in self.apps.items()}}
+        if "host-config" in rt:
+            overlay = yaml(self.jar, absolute(rt["host-config"]))["config"]
+            section({"document": overlay}, "document", "xa")
+            host = section(
+                section(overlay, "xa", "mass"),
+                "mass",
+                "worker-assembly worker-matching project-assembly " "kernel-pacer scenarios",
+            )
+            if "scenarios" in host:
+                section(host, "scenarios", "messages batch-checks llm")
+            need(b"\x24{" not in canonical(host), "PLACEHOLDER", "Use literal host topology parameters.")
+            combine(mass, host)
+        self.endpoint = None
+        if self.tls:
+            self.endpoint = self.ingress["console-host"]
+            worker = self.ingress["worker-host"]
+            port = self.ingress.get("https-port", 443)
+            origin = worker if port == 443 else f"{worker}:{port}"
+            mass["worker-endpoints"] = {
+                "endpoints": {
+                    "runtime-websocket": {"public-uri": f"wss://{origin}/api/v1/worker-delivery/websocket"}
+                }
+            }
+        if self.apps["llm"]:
+            cfg = {
+                "consumption": {"enabled": True},
+                "definitions": {"enabled": True},
+                "usage-enabled": True,
+                "candidate-count": llm.get("candidate-count", 32),
+                "remote-management-enabled": "remote-management" in self.checks,
+                "member-creation-enabled": flag(llm, "member-creation-enabled", True),
+            }
+            if llm.get("channel-id"):
+                cfg["channel-id"] = llm["channel-id"]
+            if "managed-supply" in self.checks:
+                self.credentials["master"] = private(absolute(llm["master-key-file"]), 32)
+                cfg["managed-supply"] = {"enabled": True, "host-key": name(llm["host-key"])}
+            else:
+                cfg["managed-supply"] = {"enabled": False}
+            combine(mass["scenarios"]["llm"], cfg)
+            combine(self.groups, read_json(root / "examples/xa-llm/worker-groups.json"))
+            if "remote-supply" in self.checks:
+                self.providers.append("chat-workers")
+            if "remote-management" in self.checks:
+                self.providers.append("llm-host-managers")
+                combine(
+                    self.groups,
+                    {
+                        "llm-host-managers": {
+                            "attributes": {},
+                            "eventCodes": ["extension.worker.llm.host.manage"],
+                        }
+                    },
+                )
+            if self.providers:
+                mass["worker-provider"] = {"group-ids": self.providers}
+            if "chat-model-target" not in mass.get("worker-assembly", {}).get("target-pools", {}).get(
+                "pools", {}
+            ):
+                pool = {
+                    "function-name": "worker.chat.model",
+                    "cooldown-until-property": "llm.cooldownUntil",
+                    "dimensions": [
+                        {
+                            "name": "model",
+                            "property-key": "chat.models",
+                            "source": "worker",
+                            "required": True,
+                            "multi-value": True,
+                        },
+                        {
+                            "name": "apiProvider",
+                            "source": "worker",
+                            "property-key": "llm.qualifiedApiProvider",
+                            "required": True,
+                        },
+                    ],
+                }
+                combine(
+                    mass,
+                    {
+                        "worker-assembly": {
+                            "target-pools": {
+                                "pools": {"chat-model-target": pool},
+                                "groups": {"chat-workers": {"pools": {"chat-model-target": {}}}},
+                            }
+                        }
+                    },
+                )
+        if self.groups:
+            combine(mass, {"worker-assembly": {"group-config-json": canonical(self.groups).decode()}})
+        self.settings = canonical({"xa": {"mass": mass}})
+        need(
+            not any(
+                token in self.settings for token in (b"password", b"apiKey", b"api-key", b"key-file", b"\x24{")
+            ),
+            "CONFIG_SECRET",
+            "Use only dedicated secret file inputs.",
+        )
+        self.binding["ingress"] = self.tls
+        self.runtime_id = digest(
+            canonical(
+                [
+                    identity,
+                    self.binding,
+                    self.port,
+                    self.adapter,
+                    self.user,
+                    digest(self.settings),
+                    self.pg["runtime"],
+                    {k: [str(v), checksum(v)] for k, v in self.credentials.items()},
+                ]
+            )
+        )
+
+    def env(self, role="migrator"):
+        return {**ENV, **self.pg[role], "XA_MASS_REDIS_SCOPE": self.scope}

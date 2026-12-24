@@ -24,6 +24,12 @@ def _runtime_require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+DEPLOYMENT_TOOLS = {"tools/xa_mass_db.py", "tools/verify_upgrade.py"} | {
+    f"tools/deployment/{name}.py" for name in ("cli", "common", "config", "database", "host", "pipeline", "verify")
+}
+DEPLOYMENT_FILES = DEPLOYMENT_TOOLS | {"tools/POSTGRESQL.md", "xa-mass", "DEPLOY.md", "templates/deployment.yaml"}
+
+
 HOST_CONFIGURATIONS = {"application.yaml",
                        "application-consumer.yaml", "application-preview.yaml"}
 BATCH_CHECK_EXAMPLES = {"README.md", "batch-checks-runtime.yaml", "worker-groups.json", "batch-checks-configuration.json"}
@@ -134,9 +140,10 @@ def verify_runtime(archive: Path, version: str) -> None:
             ),
             "runtime archive contains Python build cache",
         )
+        allowed_tools = {f"{root}/{entry}" for entry in DEPLOYMENT_TOOLS}
         _runtime_require(
             not any(
-                (name.endswith(".py") and name != f"{root}/tools/xa_mass_db.py" and name not in {
+                (name.endswith(".py") and name not in allowed_tools and name not in {
                     f"{root}/examples/staging-ingress/{entry}"
                     for entry in STAGING_INGRESS_EXAMPLES if entry.endswith(".py")
                 })
@@ -147,7 +154,8 @@ def verify_runtime(archive: Path, version: str) -> None:
             "runtime archive contains a Python production artifact",
         )
         required = {
-            f"{root}/tools/xa_mass_db.py",
+            *(f"{root}/{entry}" for entry in DEPLOYMENT_FILES),
+            f"{root}/payload.sha256",
             f"{root}/tools/xa-mass-import.jar",
             f"{root}/lib/xa-mass-server-jvm-{version}.jar",
             f"{root}/frontend/dist/index.html",
@@ -351,6 +359,20 @@ def verify_runtime(archive: Path, version: str) -> None:
                 )
         finally:
             server_jar_path.unlink(missing_ok=True)
+
+        _runtime_require(runtime.getinfo(f"{root}/xa-mass").external_attr >> 16 & 0o111,
+                         "Missing executable deployment entrypoint")
+        index = f"{root}/payload.sha256"
+        expected = runtime.read(index).decode().splitlines()
+        actual = []
+        for entry in runtime.infolist():
+            if not entry.is_dir() and entry.filename != index:
+                with runtime.open(entry) as stream:
+                    h = hashlib.sha256()
+                    for part in iter(lambda: stream.read(1024*1024), b""):
+                        h.update(part)
+                actual.append(h.hexdigest() + "  " + entry.filename.removeprefix(root + "/"))
+        _runtime_require(sorted(expected) == sorted(actual), "Deployment payload index mismatch")
 
 
 SDK_V1_ARTIFACTS = {

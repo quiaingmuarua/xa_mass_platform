@@ -134,10 +134,10 @@ class VerifyUpgradeTest(unittest.TestCase):
 
         required = ["managed-supply", "remote-supply", "remote-management"]
 
-        def check(passed=False, ids=calls, features=required):
+        def check(passed=False, ids=calls, features=required, persistent=False):
             failures = []
             report = mod.verify_llm("", "private-login", get, failures, calls=ids, llm_checks=features,
-                                    activated_at="2025-01-01T00:00:00Z")
+                                    activated_at="2025-01-01T00:00:00Z", persistent=persistent)
             self.assertNotIn("private", json.dumps([report, failures]))
             self.assertEqual(report["passed"], passed, failures)
             self.assertEqual(not failures, passed)
@@ -156,6 +156,22 @@ class VerifyUpgradeTest(unittest.TestCase):
         self.assertEqual(report["verifiedCalls"], ["native", "playground"])
         self.assertEqual(report["registeredManagers"], 1)
         self.assertTrue(report["reviewedSupply"])
+        # In-memory evidence alone cannot satisfy the deployment command.
+        for i,mid in enumerate(calls):
+            call, = replies["/llm/usage?scope=global&messageId="+mid]["recent"]
+            call["tokens"] = dict(input=31,output=47)
+            stored = dict(callId=f"11111111-2222-4333-8444-00000000000{i}",call=call.copy(),
+                          pricing="estimated",valueUsd="0.0001")
+            history = replies["/llm/usage/history?scope=global&messageId="+mid] = dict(rows=[stored])
+        self.assertEqual(len(check(True,persistent=True)["callIds"]),2)
+        with patch.dict(history,rows=[]):
+            check(persistent=True)
+        with patch.dict(stored["call"],workerId="other"):
+            check(persistent=True)
+        with patch.dict(stored,pricing="unpriced"):
+            check(persistent=True)
+        with patch.dict(stored,callId="invalid"):
+            check(persistent=True)
         # Only a separately deployed Manager is registered. No per-Host ACL or join.
         with patch.dict(manager["managers"][0], dict(hostKey="another", providerUserId="other")):
             check(True)
