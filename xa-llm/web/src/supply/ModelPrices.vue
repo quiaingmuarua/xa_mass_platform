@@ -128,17 +128,17 @@ async function reload() {
 </script>
 <template>
   <button
+    v-if="phase === 'unavailable'"
     type="button"
     class="llm-text"
-    v-if="phase === 'unavailable'"
     @click="refresh"
   >
     价格不可用 · 重新读取
   </button>
   <button
+    v-else
     type="button"
     class="llm-text"
-    v-else
     :disabled="phase !== 'ready'"
     @click="open()"
   >
@@ -164,7 +164,7 @@ async function reload() {
       <template v-if="id">
         <h3>{{ directory.actualModels[id]?.displayName || id }}</h3>
         <code>{{ id }}</code>
-        <p>当前价格　{{ label(current?.rates) }}</p>
+        <p>当前价格 {{ label(current?.rates) }}</p>
         <PriceFields v-model="form" :offers="offers" :date="snapshot?.date" />
         <button
           v-if="current?.rates"
@@ -180,7 +180,7 @@ async function reload() {
           models.dev · {{ snapshot?.date ?? "正在读取" }}。默认仅勾选可补齐的模型。带 *
           的报价可能存在其他条件，请按固定基础价核对。
         </p>
-        <label class="rate-row" v-for="r of rows" :key="r.model">
+        <label v-for="r of rows" :key="r.model" class="rate-row">
           <input
             v-model="selected"
             type="checkbox"
@@ -189,9 +189,9 @@ async function reload() {
           />
           <span
             ><b>{{ r.model }}</b
-            ><small>当前　{{ label(r.old) }}</small>
+            ><small>当前 {{ label(r.old) }}</small>
             <small v-if="r.r"
-              >参考　{{ label(r.r) }} {{ r.condition ? "*" : "" }}</small
+              >参考 {{ label(r.r) }} {{ r.condition ? "*" : "" }}</small
             ></span
           ><span>{{ r.state }}</span>
         </label>
@@ -209,18 +209,18 @@ async function reload() {
           取消
         </button>
         <button
+          v-if="phase !== 'ready'"
           type="button"
           class="solid-action"
-          v-if="phase !== 'ready'"
           :disabled="phase === 'loading'"
           @click="reload"
         >
           重新读取
         </button>
         <button
+          v-else
           type="button"
           class="solid-action"
-          v-else
           :disabled="busy || (!id && !selected.length)"
           @click="save()"
         >

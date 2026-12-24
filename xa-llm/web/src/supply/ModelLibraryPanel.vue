@@ -283,7 +283,7 @@ async function save() {
       />
     </div>
     <p v-if="!emptyLibrary" class="llm-muted">
-      标准价格 · USD / 1M Tokens　普通输入 / 输出 / 缓存读 / 缓存写
+      标准价格 · USD / 1M Tokens 普通输入 / 输出 / 缓存读 / 缓存写
     </p>
     <ModelGroups
       v-if="!emptyLibrary"
@@ -291,11 +291,11 @@ async function save() {
       :inventory="inventory"
       :prices="prices"
       :price-filter="priceFilter"
-      @price="pricing?.open($event)"
       :by-maker="byMaker"
       :search="search"
       :filter="filter"
       :default-id="directory.defaultModel"
+      @price="pricing?.open($event)"
       @add="batch = { maker: $event }"
     />
 

@@ -181,7 +181,7 @@ const reasons: Record<string, string> = {
         </div>
         <p>
           首字前 {{ duration(call.firstTextMs) }} ·
-          {{ percent(call.firstTextMs / call.durationMs) }}　首字后
+          {{ percent(call.firstTextMs / call.durationMs) }} 首字后
           {{ duration(call.durationMs - call.firstTextMs) }}
         </p>
         <small>首字前包含等待、上游处理和交付，无法据此确定单个阶段耗时。</small>

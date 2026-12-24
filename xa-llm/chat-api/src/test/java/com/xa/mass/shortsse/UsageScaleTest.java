@@ -57,15 +57,27 @@ class UsageScaleTest {
                     }
                 }
             });
-            var delays=new ArrayList<Long>();
-            var observer=Thread.ofPlatform().start(() -> {
-                while(worker.isAlive()) {
-                    long t=System.currentTimeMillis();
-                    long latest=store.read(c -> {
-                        try(var s=c.createStatement()) {return UsageDatabase.number(s,"SELECT max(finished) FROM usage_calls");}
+            var delays = new ArrayList<Long>();
+            var observer = java.util.concurrent.CompletableFuture.runAsync(() -> {
+                long next=1000000L;
+                long deadline = System.nanoTime() + 80_000_000_000L;
+                while(next<1036000L && System.nanoTime()<deadline) {
+                    long floor = next;
+                    next=store.read(c -> {
+                        long seq=floor;
+                        try(var p=c.prepareStatement("SELECT seq,finished FROM usage_calls WHERE seq>? ORDER BY seq")) {
+                            p.setLong(1,floor);
+                            try(var r=p.executeQuery()) {
+                                long observed=System.currentTimeMillis();
+                                while(r.next()) {
+                                    seq=r.getLong(1);
+                                    delays.add(observed-r.getLong(2));
+                                }
+                            }
+                        }
+                        return seq;
                     });
-                    if(latest>t-60000) delays.add(t-latest);
-                    LockSupport.parkNanos(100_000_000);
+                    LockSupport.parkNanos(50_000_000);
                 }
             });
             for (var scope : List.of("me","global")) for (int days : List.of(7,30,90)) {
@@ -91,6 +103,7 @@ class UsageScaleTest {
             }
             worker.join();
             observer.join();
+            assertThat(delays).hasSize(36000);
             Collections.sort(delays);
             System.out.println("usage visible age P99 ms "+delays.get((int)(delays.size()*.99))+" samples "+delays.size());
             assertThat(store.health().dropped()).isZero();

@@ -17,8 +17,8 @@ const value = defineModel<Draft>({ required: true });
           :placeholder="k === 'input' || k === 'output' ? '必填' : '可选'"
         />
         <button
-          type="button"
           v-if="k === 'cacheRead' || k === 'cacheWrite'"
+          type="button"
           class="llm-text"
           @click="value[k] = value.input"
         >

@@ -224,6 +224,12 @@ public final class UsageStore implements AutoCloseable {
         if (!ready || !readers.tryAcquire()) throw unavailable();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         try (var connection = db.reader()) {
+            // Bound the temp pager used by ORDER BY (median/P90) but allow
+            // larger periods to spill to disk instead of unbounded heap growth.
+            try (var settings = connection.createStatement()) {
+                settings.execute("PRAGMA temp.cache_size=-16384");
+                settings.execute("PRAGMA cache_size=-8192");
+            }
             ProgressHandler.setHandler(connection, 8192, new ProgressHandler() {
                 @Override protected int progress() {
                     return Thread.currentThread().isInterrupted() || System.nanoTime() - until >= 0 ? 1 : 0;

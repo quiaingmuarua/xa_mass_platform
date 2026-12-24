@@ -143,6 +143,9 @@ class UsageStoreTest {
             assertThatThrownBy(() -> q.statistics(me,Map.of("host","home"))).isInstanceOf(Failure.class);
             assertThatThrownBy(() -> q.statistics(bob,Map.of("scope","global"))).isInstanceOf(RuntimeException.class);
             assertThat(q.history(me,Map.of("messageId","msg-4")).rows()).isEmpty();
+            var exact = q.statistics(me,Map.of("messageId","msg-1"));
+            assertThat(exact.to()).isLessThan(9_007_199_254_740_991L);
+            assertThat(exact.totals().completed()).isOne();
             var global = q.statistics(admin,Map.of("scope","global","groupBy","user","from","2026-02-01","to","2026-02-02"));
             assertThat(global.ranking()).hasSize(2);
             assertThat(global.totals().requests()).isEqualTo(4);
@@ -169,6 +172,32 @@ class UsageStoreTest {
         }
         try (var store = new UsageStore(path(),ZONE)) {
             assertThat(store.health().gapFrom()).isNotNull();
+        }
+    }
+
+    @Test void durableFactsOutliveBothHistoryLimitsAndNeverAccumulateRoundedDollars() throws Exception {
+        long now = System.currentTimeMillis();
+        try (var db = new UsageDatabase(path())) {
+            db.open();
+            db.start(now);
+            var rows = new java.util.ArrayList<UsageStore.Item>();
+            var tiny = new Price(1, new Rates("0.000001","0","0","0"));
+            for (int i=0;i<10001;i++) {
+                var row = item(String.valueOf(i), USER, now,1);
+                rows.add(new UsageStore.Item(row.id(),row.call(),tiny));
+            }
+            db.append(rows,now,null,null);
+            db.append(rows.subList(0,100),now,null,null);
+            db.state(now,null,null,true);
+        }
+        try (var store = new UsageStore(path(),ZONE)) {
+            var q = new UsageQueries(store);
+            var me = UsageTest.user(USER,false,"chat.use");
+            var r = q.statistics(me,Map.of("model","model","channel","channel","key","key-"+USER));
+            assertThat(r.totals().completed()).isEqualTo(10001);
+            assertThat(r.totals().valueUsd()).isEqualTo("0.00010001");
+            assertThat(r.totals().input().valueUsd()).isEqualTo(r.totals().valueUsd());
+            assertThat(q.history(me,Map.of("messageId","msg-0")).rows()).hasSize(1);
         }
     }
 

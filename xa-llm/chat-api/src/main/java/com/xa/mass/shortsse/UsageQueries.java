@@ -38,6 +38,8 @@ public final class UsageQueries {
             Map.entry("instance","instance"), Map.entry("worker","worker"), Map.entry("messageId","message_id"),
             Map.entry("callId","call_id"), Map.entry("pricing","pricing"));
     private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user");
+    // Exclusive end of 9999-12-31. Keep the exact-ID projection safe as a JS epoch.
+    private static final long ALL_HISTORY_END = 253402300800000L;
     private static final String TOKENS = "(coalesce(input,0)+coalesce(output,0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
     private static final String HAS_TOKENS = "coalesce(input,output,cache_read,cache_write) IS NOT NULL";
     private static final String SPEED = "duration>0 AND output IS NOT NULL";
@@ -144,7 +146,7 @@ public final class UsageQueries {
         try (var s = db.createStatement()) { high = number(s,"SELECT coalesce(max(seq),0) FROM usage_calls"); }
         if ((p.containsKey("messageId") || p.containsKey("callId")) &&
                 Collections.disjoint(p.keySet(),Set.of("from","to","period")))
-            return new Boundary(high,0,Long.MAX_VALUE,0,0);
+            return new Boundary(high,0,ALL_HISTORY_END,0,0);
         var today = LocalDate.now(store.zone);
         LocalDate start = today, end = today.plusDays(1);
         try {
@@ -264,7 +266,7 @@ public final class UsageQueries {
 
     private List<Bucket> trend(Connection db, Filter f) throws SQLException {
         var b = f.boundary;
-        if (b.to == Long.MAX_VALUE) return List.of();
+        if (b.to == ALL_HISTORY_END) return List.of();
         var date = Instant.ofEpochMilli(b.from).atZone(store.zone);
         boolean hourly = date.toLocalDate().plusDays(1).atStartOfDay(store.zone).toInstant().toEpochMilli() == b.to;
         // Boundaries come solely from the reporting zone, including 23/25 hour days.

@@ -57,6 +57,9 @@ decision source whenever classifying existing or newly requested state:
 Hard boundaries enforced by `ServerArchitectureBoundaryTest` and `ScenarioArchitectureTest`:
 - **Never touch SQLite on hot paths**: Kernel, Pacer, Matching, Delivery, Worker scheduling, Runtime View and per-request HTTP admission/authentication must never perform SQLite I/O.
 - **Never dual-write or mirror Redis into SQLite**: Worker, WorkerGroup, active Task, cooldown and credit truth stay exclusively in Redis; do not cache or mirror them into `control-plane.sqlite`.
+- [XA LLM usage](../xa-llm/README.md#historical-usage-and-standard-value)
+  is application-local SQLite for call observations and standard prices,
+  outside both Server databases. Server makes no writes to it.
 - **Keep Scenarios out of `control-plane.sqlite`**: business Scenarios consume only approved Server application services and own their own configuration/storage.
 - **Control-plane storage allowlist.** References to `ControlPlaneDatabase` are limited to `assembly/controlplane`, `user`, `project` and `pool`. JDBC access is limited to `assembly/controlplane`, `task/history` and the three directory stores (`SqliteUserDirectoryStore`, `SqliteProjectDirectoryStore`, `SqlitePoolDirectoryStore`). Adding a control-plane table requires updating this table, the schema migration in `ControlPlaneDatabase` and both architecture boundary tests in the same change.
 

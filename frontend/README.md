@@ -588,13 +588,15 @@ Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
-**使用情况** calculates quality metrics across the filtered recent records.
-Paging within that result keeps the same sample. Expand a call to copy its
+**使用情况** defaults to [persistent reports](../xa-llm/README.md#historical-usage-and-standard-value).
+Time filters, value, Token totals, rankings, and service metrics cover the
+same committed records as the paged details. **本次运行与近期样本** retains
+the bounded, process-local measurements used for recent diagnostics. Expand a call to copy its
 Message ID or compare model names. **运行观测 → 调用追踪** is an independent
 view at `/llm/scheduling?tab=traces` for readers with `runtime.view`.
 It starts with personal calls. Only platform administrators can select
 global calls. Search by exact Message ID or filter by Host and instance.
-Expand **按 Provider 对比** to compare instances within the current sample.
+In the current-process view expand **按 Provider 对比** to compare instances within the current sample.
 Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
 
 ### Magpie onboarding

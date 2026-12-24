@@ -170,6 +170,14 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
   try {
     if (mode === "all") query.value = filterString();
     const shared = query.value;
+    if (mode === "all" && props.admin && props.observe)
+      void get("/usage/storage")
+        .then((v) => {
+          if (!signal.aborted) health.value = healthSchema.parse(v);
+        })
+        .catch(() => {
+          if (!signal.aborted) storageError.value = true;
+        });
     if (mode !== "page") {
       const token =
         mode === "group" && report.value ? "&snapshot=" + report.value.snapshot : "";
@@ -187,14 +195,6 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
       if (signal.aborted) return;
       report.value = r;
       if (mode === "group") return;
-      if (props.admin && props.observe)
-        void get("/usage/storage")
-          .then((v) => {
-            if (!signal.aborted) health.value = healthSchema.parse(v);
-          })
-          .catch(() => {
-            if (!signal.aborted) storageError.value = true;
-          });
     }
     const cursor = stack.at(-1);
     const q = cursor ? "&cursor=" + cursor : "&snapshot=" + report.value!.snapshot;
@@ -248,7 +248,7 @@ onBeforeUnmount(() => controller?.abort());
 <template>
   <div class="usage ledger" :aria-busy="busy">
     <header class="llm-heading">
-      <div class="switch" v-if="admin">
+      <div v-if="admin" class="switch">
         <button :aria-pressed="!global" @click="scope(false)">
           {{ trace ? "我的调用" : "我的使用" }}
         </button>
@@ -283,8 +283,8 @@ onBeforeUnmount(() => controller?.abort());
       @submit.prevent="load()"
     >
       <template v-if="range === 'custom'">
-        <label>开始日期<input type="date" v-model="from" /></label
-        ><label>结束日期<input type="date" v-model="to" /></label>
+        <label>开始日期<input v-model="from" type="date" /></label
+        ><label>结束日期<input v-model="to" type="date" /></label>
       </template>
       <template v-if="opened">
         <label v-if="global">用户 ID<input v-model.trim="filters.user" /></label>
@@ -394,7 +394,7 @@ onBeforeUnmount(() => controller?.abort());
           部分成功调用未计入金额 · 未计价 {{ stats.unpriced }} 次，计价不完整
           {{ stats.incomplete }} 次。
         </p>
-        <section class="llm-panel chart" v-if="bins.length">
+        <section v-if="bins.length" class="llm-panel chart">
           <div class="row">
             <h3>消费趋势</h3>
             <small>{{
@@ -465,9 +465,8 @@ onBeforeUnmount(() => controller?.abort());
             <p>
               <small
                 >标准计价 {{ stats.priced }} 次 ·
-                {{
-                  percent(stats.completed ? stats.priced / stats.completed : null)
-                }}　简化估值 {{ stats.estimated }} 次 ·
+                {{ percent(stats.completed ? stats.priced / stats.completed : null) }}
+                简化估值 {{ stats.estimated }} 次 ·
                 {{
                   percent(stats.completed ? stats.estimated / stats.completed : null)
                 }}</small
@@ -551,7 +550,7 @@ onBeforeUnmount(() => controller?.abort());
           ><small>{{ stats.cacheSamples }} 个完整输入样本</small>
         </div>
       </section>
-      <details class="llm-panel exceptions" v-if="stats.requests > stats.completed">
+      <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
         <summary>
           失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察价值
           {{ usd(stats.failedUsd) }}（未计入成功金额）
@@ -563,7 +562,7 @@ onBeforeUnmount(() => controller?.abort());
         </p>
       </details>
     </template>
-    <section class="llm-panel" v-if="page">
+    <section v-if="page" class="llm-panel">
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
         <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
@@ -575,7 +574,7 @@ onBeforeUnmount(() => controller?.abort());
             : "当前范围没有调用记录。"
         }}
       </p>
-      <div class="overflow" v-else>
+      <div v-else class="overflow">
         <table class="calls" :class="{ 'route-table': trace }">
           <thead>
             <tr>
@@ -595,8 +594,8 @@ onBeforeUnmount(() => controller?.abort());
             <tr
               v-for="s in page.rows"
               :key="s.callId"
-              @click="focused = s"
               tabindex="0"
+              @click="focused = s"
               @keydown.enter="focused = s"
             >
               <td>
@@ -653,7 +652,7 @@ onBeforeUnmount(() => controller?.abort());
         </button>
       </footer>
     </section>
-    <details class="llm-panel exceptions" v-if="health">
+    <details v-if="health" class="llm-panel exceptions">
       <summary>
         统计存储 ·
         {{ { ready: "正常", delayed: "延迟", error: "异常" }[health.status] }} · 待写

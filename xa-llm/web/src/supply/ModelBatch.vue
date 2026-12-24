@@ -531,7 +531,7 @@ async function recheck() {
       </section>
       <section v-if="single && (pending.length || pricePending)" class="pricing-draft">
         <label v-if="!pricePending"
-          ><input type="checkbox" v-model="withPrice" :disabled="busy" /> 保存此标准价格
+          ><input v-model="withPrice" type="checkbox" :disabled="busy" /> 保存此标准价格
           {{ offers.length ? "· 可用参考报价" : "" }}</label
         >
         <PriceFields
