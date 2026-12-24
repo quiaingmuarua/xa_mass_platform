@@ -15,7 +15,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
 import org.springframework.core.io.ResourceLoader;
-import java.nio.file.Path;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
 import java.time.Clock;
@@ -36,8 +36,8 @@ public class BatchCheckScenarioConfiguration {
     @Bean BatchCheckContracts batchCheckContracts(List<BatchCheckContract> definitions) { return new BatchCheckContracts(definitions); }
 
     @Bean(destroyMethod = "close")
-    BatchCheckConfigurationStore batchCheckConfigurationStore(BatchCheckConfigurationProperties properties, ResourceLoader resources, BatchCheckContracts contracts) {
-        return new BatchCheckConfigurationStore(Path.of(properties.configuration().path()), () -> {
+    BatchCheckConfigurationStore batchCheckConfigurationStore(RuntimeDatabase database, BatchCheckConfigurationProperties properties, ResourceLoader resources, BatchCheckContracts contracts) {
+        return new BatchCheckConfigurationStore(database, properties.configuration() == null ? null : () -> {
             try (var input = resources.getResource(properties.configuration().seed()).getInputStream()) {
                 return new String(input.readAllBytes(), StandardCharsets.UTF_8);
             } catch (java.io.IOException failure) { throw new UncheckedIOException(failure); }

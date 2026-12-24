@@ -7,7 +7,11 @@ import org.springframework.boot.SpringApplication;
 public final class XaMassServerApplication {
     private XaMassServerApplication() {}
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("db")) {
+            com.xa.mass.server.assembly.controlplane.DatabaseCommand.run(args);
+            return;
+        }
         SpringApplication.run(ServerBootConfiguration.class, args);
     }
 }

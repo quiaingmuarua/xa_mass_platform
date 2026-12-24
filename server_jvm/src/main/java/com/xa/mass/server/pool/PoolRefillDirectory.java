@@ -3,7 +3,7 @@ package com.xa.mass.server.pool;
 import com.xa.mass.kernel.assignment.EligibilityQuery;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-/** One startup-owned TARGET service. Cold writes publish only after the SQLite transaction commits. */
+/** One startup-owned TARGET service. Cold writes publish only after the PostgreSQL transaction commits. */
 @Service
 public final class PoolRefillDirectory {
     @io.swagger.v3.oas.annotations.media.Schema(name = "PoolRefillRule")
@@ -55,19 +55,18 @@ public final class PoolRefillDirectory {
                        @Nullable String modifiedBy, long modifiedAt) {}
 
     private final @Nullable ManagedRefillService service;
-    private final SqlitePoolDirectoryStore store;
+    private final PostgresPoolDirectoryStore store;
     private final MatchingComposition matching;
     private final KernelPacerRuntime.RefillControl control;
     private volatile Saved saved;
     private volatile boolean compatible = true;
 
     public PoolRefillDirectory(Optional<ManagedRefillService> registration, MatchingComposition matching,
-                               ControlPlaneDatabase database, ObjectMapper mapper, KernelPacerRuntime.RefillControl control) throws IOException {
+                               RuntimeDatabase database, ObjectMapper mapper, KernelPacerRuntime.RefillControl control) throws IOException {
         this.service = registration.orElse(null);
         this.matching = matching;
         this.control = control;
-        this.store = database.isEnabled() ? SqlitePoolDirectoryStore.backedBy(database, mapper)
-                : SqlitePoolDirectoryStore.readOnly();
+        this.store = PostgresPoolDirectoryStore.backedBy(database, mapper);
         if (service == null) return;
         saved = store.loadPolicy(service);
         if (saved == null) saved = new Saved(new Policy(0L, false, service.original().count(), List.of()), null, 0);

@@ -1,7 +1,7 @@
 package com.xa.mass.server.project;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.pool.PoolInstanceDirectory;
@@ -36,7 +36,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Resolves Pool-first bindings ({@code poolBindings}) and unpooled Targeted scheduling bindings
  * ({@code targetedBindings}) against the current {@link WorkerMatchingCatalog} with zero Redis
- * or SQLite I/O on request hot paths. When {@code xa.mass.control-plane.database-path} is enabled,
+ * or PostgreSQL I/O on request hot paths. When {@code xa.mass.control-plane.database-path} is enabled,
  * non-exclusive host Projects are bootstrapped once into {@code control-plane.sqlite} and can be
  * created, updated, or deleted by administrators at runtime; module-contributed Scenario Beans
  * remain read-only on HTTP APIs.</p>
@@ -90,7 +90,7 @@ public final class ProjectDirectory {
             ObjectProvider<WorkerMatchingCatalog> matchingProvider,
             ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider,
             ObjectProvider<ConfigurableEnvironment> environmentProvider,
-            ObjectProvider<ControlPlaneDatabase> controlPlaneProvider,
+            ObjectProvider<RuntimeDatabase> controlPlaneProvider,
             ObjectProvider<ObjectMapper> mapperProvider,
             ObjectProvider<UserDirectory> usersProvider,
             ObjectProvider<TaskDirectory> tasksProvider) {
@@ -121,25 +121,25 @@ public final class ProjectDirectory {
         this(properties, declarations, matching, ProjectDirectoryStore.readOnly(), id -> {});
     }
 
-    /** Control-plane SQLite persisted directory, bootstrapping once from host declarations. */
+    /** Control-plane PostgreSQL persisted directory, bootstrapping once from host declarations. */
     public ProjectDirectory(
             ProjectAssemblyProperties properties,
             List<ProjectDefinition> declarations,
             @Nullable WorkerMatchingCatalog matching,
-            ControlPlaneDatabase controlPlane,
+            RuntimeDatabase controlPlane,
             ObjectMapper mapper) {
-        this(properties, declarations, matching, sqliteStore(controlPlane, mapper), id -> {});
+        this(properties, declarations, matching, postgresStore(controlPlane, mapper), id -> {});
     }
 
-    /** Control-plane SQLite persisted directory with explicit pre-delete verification guard. */
+    /** Control-plane PostgreSQL persisted directory with explicit pre-delete verification guard. */
     public ProjectDirectory(
             ProjectAssemblyProperties properties,
             List<ProjectDefinition> declarations,
             @Nullable WorkerMatchingCatalog matching,
-            ControlPlaneDatabase controlPlane,
+            RuntimeDatabase controlPlane,
             ObjectMapper mapper,
             DeleteGuard deleteGuard) {
-        this(properties, declarations, matching, sqliteStore(controlPlane, mapper), deleteGuard);
+        this(properties, declarations, matching, postgresStore(controlPlane, mapper), deleteGuard);
     }
 
     /** Package-local primary constructor used by public factories and persistence fault proofs. */
@@ -257,7 +257,7 @@ public final class ProjectDirectory {
         }
     }
 
-    /** Creates a new non-exclusive control-plane Project (admin only, SQLite-backed). */
+    /** Creates a new non-exclusive control-plane Project (admin only, PostgreSQL-backed). */
     public synchronized ProjectView create(TaskCaller caller, @Nullable CreateProjectRequest request) {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
@@ -279,7 +279,7 @@ public final class ProjectDirectory {
             store.createProject(definition);
         } catch (IOException failure) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE,
-                    "project.create", "Failed to persist Project in control-plane SQLite", failure);
+                    "project.create", "Failed to persist Project in control-plane PostgreSQL", failure);
         }
         var nextProjects = new LinkedHashMap<>(current.projects());
         nextProjects.put(projectId, resolved);
@@ -316,7 +316,7 @@ public final class ProjectDirectory {
             store.updateProject(definition);
         } catch (IOException failure) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE,
-                    "project.update", "Failed to update Project in control-plane SQLite", failure);
+                    "project.update", "Failed to update Project in control-plane PostgreSQL", failure);
         }
         var nextProjects = new LinkedHashMap<>(current.projects());
         nextProjects.put(projectId, resolved);
@@ -350,7 +350,7 @@ public final class ProjectDirectory {
             store.deleteProject(projectId);
         } catch (IOException failure) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE,
-                    "project.delete", "Failed to delete Project from control-plane SQLite", failure);
+                    "project.delete", "Failed to delete Project from control-plane PostgreSQL", failure);
         }
         var nextProjects = new LinkedHashMap<>(current.projects());
         nextProjects.remove(projectId);
@@ -401,21 +401,18 @@ public final class ProjectDirectory {
 
     private static ProjectDirectoryStore validateKeysAndSelectStore(
             @Nullable ConfigurableEnvironment environment,
-            @Nullable ControlPlaneDatabase controlPlane,
+            @Nullable RuntimeDatabase controlPlane,
             @Nullable ObjectMapper mapper) {
         validatePropertyKeys(environment);
-        if (controlPlane != null && controlPlane.isEnabled()) {
-            return new SqliteProjectDirectoryStore(controlPlane, mapper != null ? mapper : new ObjectMapper());
+        if (controlPlane != null) {
+            return new PostgresProjectDirectoryStore(controlPlane, mapper != null ? mapper : new ObjectMapper());
         }
         return ProjectDirectoryStore.readOnly();
     }
 
-    private static ProjectDirectoryStore sqliteStore(ControlPlaneDatabase controlPlane, ObjectMapper mapper) {
+    private static ProjectDirectoryStore postgresStore(RuntimeDatabase controlPlane, ObjectMapper mapper) {
         Objects.requireNonNull(controlPlane, "controlPlane");
-        if (!controlPlane.isEnabled()) {
-            throw new IllegalArgumentException("Control-plane database must be enabled for SQLite ProjectDirectory");
-        }
-        return new SqliteProjectDirectoryStore(controlPlane, Objects.requireNonNull(mapper, "mapper"));
+        return new PostgresProjectDirectoryStore(controlPlane, Objects.requireNonNull(mapper, "mapper"));
     }
 
     private static Snapshot buildSnapshot(

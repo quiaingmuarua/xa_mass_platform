@@ -1,6 +1,6 @@
 package com.xa.mass.server.pool;
 
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -13,33 +13,33 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectReader;
 
 /**
- * Package-local SQLite persistence adapter for {@link PoolInstanceDirectory}.
+ * Package-local PostgreSQL persistence adapter for {@link PoolInstanceDirectory}.
  *
  * <p>Used only during startup load and infrequent admin Pool Instance mutations. All runtime reads
- * and scheduling operations are served from immutable in-memory snapshots with zero SQLite I/O.</p>
+ * and scheduling operations are served from immutable in-memory snapshots with zero PostgreSQL I/O.</p>
  */
-class SqlitePoolDirectoryStore {
-    private static final System.Logger LOG = System.getLogger(SqlitePoolDirectoryStore.class.getName());
+class PostgresPoolDirectoryStore {
+    private static final System.Logger LOG = System.getLogger(PostgresPoolDirectoryStore.class.getName());
 
-    private final @Nullable ControlPlaneDatabase database;
+    private final @Nullable RuntimeDatabase database;
     private final @Nullable ObjectMapper mapper;
     private final @Nullable ObjectReader reader;
 
-    private SqlitePoolDirectoryStore(@Nullable ControlPlaneDatabase database, @Nullable ObjectMapper mapper) {
+    private PostgresPoolDirectoryStore(@Nullable RuntimeDatabase database, @Nullable ObjectMapper mapper) {
         this.database = database;
         this.mapper = mapper;
         this.reader = mapper == null ? null : mapper.readerFor(StoredPoolDefinition.class)
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
-    static SqlitePoolDirectoryStore readOnly() {
-        return new SqlitePoolDirectoryStore(null, null);
+    static PostgresPoolDirectoryStore readOnly() {
+        return new PostgresPoolDirectoryStore(null, null);
     }
 
-    static SqlitePoolDirectoryStore backedBy(ControlPlaneDatabase database, ObjectMapper mapper) {
+    static PostgresPoolDirectoryStore backedBy(RuntimeDatabase database, ObjectMapper mapper) {
         Objects.requireNonNull(database, "database");
         Objects.requireNonNull(mapper, "mapper");
-        return new SqlitePoolDirectoryStore(database, mapper);
+        return new PostgresPoolDirectoryStore(database, mapper);
     }
 
     boolean isWritable() {
@@ -54,7 +54,7 @@ class SqlitePoolDirectoryStore {
             var rows = new ArrayList<String[]>();
             try (var statement = connection.createStatement();
                  var rs = statement.executeQuery(
-                         "SELECT pool_name, definition_json FROM cp_pools ORDER BY ordinal ASC")) {
+                         "SELECT pool_name, definition_json FROM platform.pools ORDER BY ordinal ASC")) {
                 while (rs.next()) {
                     rows.add(new String[]{rs.getString(1), rs.getString(2)});
                 }
@@ -65,7 +65,7 @@ class SqlitePoolDirectoryStore {
         for (String[] row : rawRows) {
             loaded.add(deserialize(row[0], row[1]));
         }
-        LOG.log(System.Logger.Level.INFO, "Loaded pool directory from control-plane SQLite ({0} dynamic pools)",
+        LOG.log(System.Logger.Level.INFO, "Loaded pool directory from control-plane PostgreSQL ({0} dynamic pools)",
                 loaded.size());
         return List.copyOf(loaded);
     }
@@ -74,7 +74,7 @@ class SqlitePoolDirectoryStore {
         if (database == null) return null;
         return run("load refill policy", () -> database.inTransaction(connection -> {
             try (var query = connection.prepareStatement("""
-                    SELECT revision, policy_json, modified_by, modified_at FROM cp_pool_refill_policies
+                    SELECT revision, policy_json, modified_by, modified_at FROM platform.pool_refill_policies
                     WHERE service = ? AND worker_group = ? AND pool = ?
                     """)) {
                 query.setString(1, service.project());
@@ -96,11 +96,11 @@ class SqlitePoolDirectoryStore {
         String json = mapper.writeValueAsString(next.policy());
         return run("store refill policy", () -> database.inTransaction(connection -> {
             try (var save = connection.prepareStatement("""
-                    INSERT INTO cp_pool_refill_policies(service, worker_group, pool, revision, policy_json, modified_by, modified_at)
+                    INSERT INTO platform.pool_refill_policies(service, worker_group, pool, revision, policy_json, modified_by, modified_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(service, worker_group, pool) DO UPDATE SET revision=excluded.revision,
                       policy_json=excluded.policy_json, modified_by=excluded.modified_by, modified_at=excluded.modified_at
-                    WHERE cp_pool_refill_policies.revision = excluded.revision - 1
+                    WHERE platform.pool_refill_policies.revision = excluded.revision - 1
                     """)) {
                 save.setString(1, service.project());
                 save.setString(2, service.group());
@@ -123,12 +123,12 @@ class SqlitePoolDirectoryStore {
         run("create control-plane pool", () -> database.inTransaction(connection -> {
             int nextOrdinal;
             try (var statement = connection.createStatement();
-                 var rows = statement.executeQuery("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM cp_pools")) {
+                 var rows = statement.executeQuery("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM platform.pools")) {
                 rows.next();
                 nextOrdinal = rows.getInt(1);
             }
             try (var insert = connection.prepareStatement("""
-                    INSERT INTO cp_pools(pool_name, ordinal, definition_json)
+                    INSERT INTO platform.pools(pool_name, ordinal, definition_json)
                     VALUES (?, ?, ?)
                     """)) {
                 insert.setString(1, definition.poolName());
@@ -146,7 +146,7 @@ class SqlitePoolDirectoryStore {
             throw new IllegalStateException("Pool directory store is read-only");
         }
         run("delete control-plane pool", () -> database.inTransaction(connection -> {
-            try (var delete = connection.prepareStatement("DELETE FROM cp_pools WHERE pool_name = ?")) {
+            try (var delete = connection.prepareStatement("DELETE FROM platform.pools WHERE pool_name = ?")) {
                 delete.setString(1, poolName);
                 if (delete.executeUpdate() != 1) {
                     throw new SQLException("Control-plane pool not found: " + poolName);
@@ -197,7 +197,7 @@ class SqlitePoolDirectoryStore {
         try {
             return work.execute();
         } catch (SQLException failure) {
-            throw new IOException("SQLite error during " + operation, failure);
+            throw new IOException("PostgreSQL error during " + operation, failure);
         }
     }
 
