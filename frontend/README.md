@@ -1041,6 +1041,19 @@ axis refreshes independently and preserves only its own last successful value
 as stale evidence. Neither Group nor Worker preview promises totals,
 completeness, stable ordering, history, or complete matching.
 
+With both `platform.use` and `runtime.view`, the list and detail drawer show
+[registered supply identities](../server_jvm/README.md#runtime-views-and-scheduling-control).
+The supplier selector matches the exact User ID in the loaded Group sample.
+Text search intersects that selection and includes the ID and any name from
+the already authorized directory. Built-in, unassociated and unknown rows
+are separate filters. Unknown rows are counted even when filtering by user.
+
+User management links to `/runtime/workers?view=workers&providerUserId=…`
+even for former suppliers. Switching Groups or finding zero rows preserves
+the user selection until cleared. Refresh or adjust the sample limit to
+check again. There is no pagination, cross-Group scan or extra owner fetch
+when opening a row.
+
 The Worker table and detail drawer expose a single-target `Direct Debug` action
 in API mode. Its searchable Event selector opens the current WorkerGroup Event
 catalog while still accepting a custom full Event Name; the catalog remains an
