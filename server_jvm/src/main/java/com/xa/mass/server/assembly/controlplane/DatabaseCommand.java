@@ -52,7 +52,13 @@ public final class DatabaseCommand {
                     insert.setString(2, scope);
                     insert.executeUpdate();
                 }
-                UserDirectory.initialize(connection, new ObjectMapper(), Files.readAllBytes(Path.of(args[2])));
+                byte[] users;
+                if ("development".equals(args[2])) {
+                    try (var stream = UserDirectory.class.getResourceAsStream("/users/development-directory.json")) {
+                        users = stream.readAllBytes();
+                    }
+                } else users = Files.readAllBytes(Path.of(args[2]));
+                UserDirectory.initialize(connection, new ObjectMapper(), users);
                 seed.apply(connection);
                 grant(connection);
                 connection.commit();

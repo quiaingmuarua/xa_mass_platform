@@ -1,4 +1,5 @@
 """Private PG 17 cluster for Runtime proofs. Start inside the proof network namespace."""
+import contextlib
 import os
 from pathlib import Path
 import secrets
@@ -60,6 +61,16 @@ class TestPostgres:
             self.close()
             raise
 
+    def initialize(self, jar, scope, *, seed=None, batch=None, java="java", env=None):
+        if not scope.startswith("test_"):
+            raise ValueError("A test Redis scope is required")
+        args = [java, "-jar", str(jar), "db", "init", str(seed or "development")]
+        if batch is not None:
+            args.append(str(batch))
+        subprocess.run(args, env={**(env or os.environ), **self.environment(scope, "migrator")},
+                       check=True, timeout=90)
+        return self.environment(scope)
+
     def environment(self, scope, purpose="runtime"):
         return {
             "XA_MASS_DATABASE_URL": f"jdbc:postgresql://127.0.0.1:{self.port}/{self.name}",
@@ -68,6 +79,21 @@ class TestPostgres:
             "XA_MASS_DATABASE_DEPLOYMENT_ID": self.name,
             "XA_MASS_REDIS_SCOPE": scope,
         }
+
+    @contextlib.contextmanager
+    def lock_usage(self):
+        cmd = [*self.prefix, self.bin / "psql", "-XAtq", "-h", self.root, "-p", str(self.port),
+               "-U", "postgres", "-d", self.name, "-v", "ON_ERROR_STOP=1"]
+        with subprocess.Popen(cmd, cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={"PATH": os.environ["PATH"]}, text=True) as lock:
+            lock.stdin.write("BEGIN; LOCK TABLE llm.usage_calls IN SHARE MODE; SELECT 42;\n")
+            lock.stdin.flush()
+            if lock.stdout.readline().strip() != "42":
+                raise RuntimeError("Failed to hold Usage writer lock")
+            try:
+                yield
+            finally:
+                lock.communicate("ROLLBACK;\n",timeout=5)
 
     def close(self):
         if self._started:
@@ -82,6 +108,13 @@ class TestPostgres:
 if __name__ == "__main__":
     import sys
     with TestPostgres() as cluster:
+        cluster.sql("ALTER ROLE xa_mass_migrator CREATEDB;")
         env = {**os.environ, **cluster.environment(cluster.name),
                "XA_TEST_PG_MIGRATOR_FILE": str(cluster.root / "migrator.password")}
-        sys.exit(subprocess.run(sys.argv[1:], env=env).returncode)
+        if sys.argv[1:] == ["--serve"]:
+            for key in ("XA_MASS_DATABASE_URL","XA_MASS_DATABASE_PASSWORD_FILE","XA_TEST_PG_MIGRATOR_FILE"):
+                print(key+"="+env[key])
+            print("", flush=True)
+            sys.stdin.buffer.read()
+        else:
+            sys.exit(subprocess.run(sys.argv[1:], env=env).returncode)

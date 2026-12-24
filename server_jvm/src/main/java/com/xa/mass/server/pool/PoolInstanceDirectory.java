@@ -34,7 +34,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Control-plane Pool Instance directory backed by {@code control-plane.sqlite}
+ * Control-plane Pool Instance directory backed by {@code PostgreSQL}
  * and served from an immutable volatile snapshot synchronized with {@link MatchingComposition}.
  *
  * <p>Supports runtime registration and deletion of pure in-memory {@code ANY}, {@code WINDOW},
@@ -157,7 +157,7 @@ public final class PoolInstanceDirectory {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,
                     "pool.create",
-                    "Pool directory is read-only; enable control-plane.sqlite to manage Pools",
+                    "Pool directory is read-only",
                     null
             );
         }
@@ -252,7 +252,7 @@ public final class PoolInstanceDirectory {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,
                     "pool.delete",
-                    "Pool directory is read-only; enable control-plane.sqlite to manage Pools",
+                    "Pool directory is read-only",
                     null
             );
         }

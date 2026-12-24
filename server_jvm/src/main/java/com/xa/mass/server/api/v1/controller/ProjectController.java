@@ -49,14 +49,14 @@ public final class ProjectController {
         this.groups = groups;
     }
 
-    @Operation(summary = "Read the current in-memory Project directory without Runtime or SQLite reads")
+    @Operation(summary = "Read the current in-memory Project directory without Runtime or PostgreSQL reads")
     @GetMapping
     @ApiResponse(responseCode = "200", description = "Configured Project directory")
     public List<ProjectDirectory.ProjectView> list(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller) {
         return List.copyOf(projects.projects().values());
     }
 
-    @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite)")
+    @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)")
     @PostMapping
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Created Project",

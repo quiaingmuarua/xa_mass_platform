@@ -74,3 +74,26 @@ tasks.register('exportOpenApiSnapshot', JavaExec) {
     ))
     outputs.upToDateWhen { false }
 }
+
+// Legacy decoders and the SQLite driver are never on the Server runtime classpath.
+sourceSets {
+    migration {
+        java.srcDir rootProject.file('xa-llm/chat-api/src/migration/java')
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations.migrationImplementation.extendsFrom(configurations.implementation)
+dependencies {
+    migrationImplementation 'com.google.code.gson:gson:2.14.0'
+    migrationImplementation 'com.zaxxer:HikariCP'
+    migrationImplementation 'org.flywaydb:flyway-core'
+    migrationImplementation 'org.xerial:sqlite-jdbc:3.54.1.0'
+}
+tasks.register('migrationJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    targetJavaVersion = JavaVersion.VERSION_21
+    archiveFileName = 'xa-mass-import.jar'
+    mainClass = 'com.xa.mass.server.assembly.controlplane.LegacyImport'
+    classpath sourceSets.migration.runtimeClasspath
+    dependsOn tasks.named('migrationClasses')
+}

@@ -190,6 +190,8 @@ tasks.register('stageRuntime', Sync) {
             tasks.named('generatePlatformDiagnosticCodes')
     )
     into stagedDirectory
+    from('xa_mass_db.py','test_postgres.py') { into 'tools' }
+    from(project(':server_boot_jvm').tasks.named('migrationJar')) { into 'tools' }
     from(serverBootJar.flatMap { it.archiveFile }) {
         into 'lib'
     }
@@ -411,6 +413,7 @@ tasks.register('previewZip', Zip) {
         from('run_preview.py')
         from(previewDirectory.map { it.file('chat_upstream.py') })
         from('local_runtime.py')
+        from('test_postgres.py')
         from('requirements-preview.txt') { rename { 'requirements.txt' } }
         from('PREVIEW.md') { rename { 'README.md' } }
         from(previewDirectory.map { it.dir('config') }) { into 'config' }

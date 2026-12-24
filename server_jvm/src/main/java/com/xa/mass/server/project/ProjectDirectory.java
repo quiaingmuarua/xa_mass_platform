@@ -36,8 +36,8 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Resolves Pool-first bindings ({@code poolBindings}) and unpooled Targeted scheduling bindings
  * ({@code targetedBindings}) against the current {@link WorkerMatchingCatalog} with zero Redis
- * or PostgreSQL I/O on request hot paths. When {@code xa.mass.control-plane.database-path} is enabled,
- * non-exclusive host Projects are bootstrapped once into {@code control-plane.sqlite} and can be
+ * or PostgreSQL I/O on request hot paths. At first initialization,
+ * non-exclusive host Projects are bootstrapped once into {@code PostgreSQL} and can be
  * created, updated, or deleted by administrators at runtime; module-contributed Scenario Beans
  * remain read-only on HTTP APIs.</p>
  */
@@ -262,7 +262,7 @@ public final class ProjectDirectory {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
-                    "project.create", "Project directory is read-only; enable control-plane.sqlite to manage Projects", null);
+                    "project.create", "Project directory is read-only", null);
         }
         if (request == null) {
             throw invalidProject("project.create", "Project creation request is required", null);
@@ -297,7 +297,7 @@ public final class ProjectDirectory {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
-                    "project.update", "Project directory is read-only; enable control-plane.sqlite to manage Projects", null);
+                    "project.update", "Project directory is read-only", null);
         }
         if (projectId == null || projectId.isBlank() || request == null) {
             throw invalidProject("project.update", "Project ID and binding update request are required", null);
@@ -332,7 +332,7 @@ public final class ProjectDirectory {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
-                    "project.delete", "Project directory is read-only; enable control-plane.sqlite to manage Projects", null);
+                    "project.delete", "Project directory is read-only", null);
         }
         if (projectId == null || projectId.isBlank()) {
             throw invalidProject("project.delete", "Project ID is required", null);

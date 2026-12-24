@@ -160,7 +160,7 @@ public final class TaskHistoryStore {
         }
     }
 
-    /** One SQLite read snapshot spans header authorization and rows, including a concurrent expiry deletion. */
+    /** One PostgreSQL read snapshot spans header authorization and rows, including a concurrent expiry deletion. */
     public Page<Row> rows(String scope, String historyId, @Nullable String cursor, int limit,
             boolean resultsOnly, long now, Consumer<Saved> authorize) throws SQLException {
         try (var connection = database.connection()) {

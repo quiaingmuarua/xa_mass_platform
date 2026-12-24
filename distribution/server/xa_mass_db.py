@@ -1,0 +1,129 @@
+"""Deployment-side PostgreSQL 17 operations. Never pass a secret in process arguments."""
+from contextlib import contextmanager
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+DB_ENV = ("URL", "USERNAME", "PASSWORD_FILE", "DEPLOYMENT_ID", "ROOT_CERTIFICATE")
+
+
+def runtime_environment():
+    return {"XA_MASS_DATABASE_"+k: os.environ["XA_MASS_DATABASE_"+k] for k in DB_ENV
+            if "XA_MASS_DATABASE_"+k in os.environ}
+
+
+def identity():
+    return {"deployment": os.environ["XA_MASS_DATABASE_DEPLOYMENT_ID"], "scope": os.environ["XA_MASS_REDIS_SCOPE"]}
+
+
+@contextmanager
+def native():
+    values = runtime_environment()
+    address = re.fullmatch(r"jdbc:postgresql://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?/([A-Za-z0-9_-]+)",
+                           values["XA_MASS_DATABASE_URL"])
+    if not address:
+        raise ValueError("Expected a single PostgreSQL host and database")
+    host, port, database = address.groups()
+    env = {k:v for k,v in os.environ.items() if not k.startswith("PG")}
+    env.update(PGHOST=host, PGPORT=port or "5432", PGDATABASE=database,
+               PGUSER=values["XA_MASS_DATABASE_USERNAME"], PGCONNECT_TIMEOUT="5")
+    ca = values.get("XA_MASS_DATABASE_ROOT_CERTIFICATE")
+    if ca:
+        env.update(PGSSLMODE="verify-full", PGSSLROOTCERT=ca)
+    elif host == "127.0.0.1":
+        env["PGSSLMODE"] = "disable"
+    else:
+        raise ValueError("PostgreSQL requires a trusted server certificate")
+    with tempfile.TemporaryDirectory() as folder:
+        secret = Path(values["XA_MASS_DATABASE_PASSWORD_FILE"]).read_text().rstrip("\r\n")
+        if not secret or any(c in secret for c in "\r\n"):
+            raise ValueError("Expect one PostgreSQL password")
+        password = Path(folder)/"pgpass"
+        escaped = secret.replace("\\","\\\\").replace(":","\\:")
+        password.write_text("*:*:*:*:"+escaped+"\n")
+        password.chmod(0o600)
+        env["PGPASSFILE"] = str(password)
+        yield env
+
+
+def query(env, sql):
+    return subprocess.check_output(["psql","-XAtq","-v","ON_ERROR_STOP=1","-c",sql],
+                                   env=env, text=True, timeout=15).strip()
+
+
+def check():
+    with native() as env:
+        result = json.loads(query(env,"""
+            SELECT json_build_object('deployment',deployment_id,'scope',redis_scope,'ready',ready,
+                'version',current_setting('server_version_num')::integer,
+                'running',run_id IS NOT NULL,
+                'migration',(SELECT max(installed_rank) FROM platform.flyway_schema_history WHERE success))
+            FROM platform.deployment WHERE singleton
+            """))
+        if not (170000 <= result["version"] < 180000 and result["ready"]
+                and all(result[k]==v for k,v in identity().items()) and result["migration"]):
+            raise ValueError("Deployment binding, schema or version mismatch")
+        return result
+
+
+def checksum(path):
+    with path.open("rb") as src:
+        return hashlib.file_digest(src,"sha256").hexdigest()
+
+
+def backup(directory):
+    state = check()
+    directory.mkdir(mode=0o700,parents=True,exist_ok=False)
+    dump = directory/"xa-mass.dump"
+    with native() as env:
+        subprocess.run(["pg_dump","-Fc","--role=xa_mass_owner","--file",dump],check=True,env=env)
+        subprocess.run(["pg_restore","--list",dump],check=True,env=env,stdout=subprocess.DEVNULL)
+    dump.chmod(0o600)
+    info = {**state,"sha256":checksum(dump)}
+    (directory/"backup.json").write_text(json.dumps(info))
+    return info
+
+
+def restore(directory):
+    dump = directory/"xa-mass.dump"
+    info = json.loads((directory/"backup.json").read_text())
+    if info["sha256"] != checksum(dump) or any(info[k]!=v for k,v in identity().items()):
+        raise ValueError("Backup identity or digest mismatch")
+    with native() as env:
+        if query(env, "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                      "WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'") != "0":
+            raise ValueError("Restore requires an empty target database")
+        subprocess.run(["pg_restore","--exit-on-error","--single-transaction","--role=xa_mass_owner",
+                        "--no-owner","--dbname",env["PGDATABASE"],dump],check=True,env=env)
+    return check()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action",choices=("check","backup","restore","init","migrate","verify","release",
+                                          "inspect-source","plan-import","import","verify-import"))
+    parser.add_argument("args",nargs="*")
+    args = parser.parse_args()
+    os.umask(0o077)
+    if args.action in ("check","backup","restore"):
+        fn = {"check":check,"backup":backup,"restore":restore}[args.action]
+        print(json.dumps(fn(*map(Path,args.args))))
+        return
+    tools = Path(__file__).resolve().parent
+    if args.action in ("inspect-source","plan-import","import","verify-import"):
+        action = "verify" if args.action=="verify-import" else args.action
+        cmd = ["java","-jar",tools/"xa-mass-import.jar",action,*args.args]
+    else:
+        root = tools.parent
+        jar = root/json.loads((root/"manifest.json").read_text())["serverJar"]
+        cmd = ["java","-jar",jar,"db",args.action,*args.args]
+    subprocess.run(cmd,check=True)
+
+
+if __name__ == "__main__":
+    main()
