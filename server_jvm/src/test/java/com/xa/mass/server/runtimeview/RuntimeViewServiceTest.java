@@ -109,6 +109,21 @@ class RuntimeViewServiceTest {
     }
 
     @Test
+    void platformFleetReadinessKeepsItsFactsButDoesNotReadSuppliersWithoutRuntimeView() {
+        var caller = TaskCaller.fromDirectory(new UserDirectory.User("ops1", "Ops", "operator", List.of()),
+                new UserDirectory.Role("operator", "Ops", List.of("platform.use"), "own", "assigned", "/"));
+        sample(1);
+        when(facts.loadWorkerFacts("g", List.of("w0"))).thenReturn(Map.of("w0",
+                new WorkerFacts("w0", "g", Map.of("checkProfile", "ordinary"), Map.of("resource", "internal"))));
+        var row = service.previewWorkers(caller, "g", 1000, "req").workers().getFirst();
+        assertThat(row.workerProperties()).containsEntry("checkProfile", "ordinary");
+        assertThat(row.platformProperties()).containsEntry("resource", "internal");
+        assertThat(row.providerOwnerStatus()).isNull();
+        assertThat(row.providerUserId()).isNull();
+        verifyNoInteractions(identities);
+    }
+
+    @Test
     void observersReceiveOnlyExplicitlyPublishedStringFactsForTheSelectedGroup() {
         var observer = TaskCaller.fromDirectory(new UserDirectory.User("view1", "Viewer", "viewer", List.of()),
                 new UserDirectory.Role("viewer", "Viewer", List.of("runtime.view", "console.view"),

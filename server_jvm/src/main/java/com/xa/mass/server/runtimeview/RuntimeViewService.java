@@ -135,21 +135,23 @@ public final class RuntimeViewService {
     }
 
     public WorkerPreviewResponse previewWorkers(TaskCaller caller, String workerGroupId, int sampleLimit, String requestId) {
-        caller.requirePermission("runtime.view");
+        // Platform callers already use the base preview for fleet readiness.
+        // Registration attribution is narrower than access to Worker facts.
+        boolean platform = caller.hasPermission("platform.use");
+        boolean showOwners = platform && caller.hasPermission("runtime.view");
         return withRuntimeView(PREVIEW_OPERATION, workerGroupId, requestId, true, () -> {
             WorkerGroupDescriptor group = workerCatalog.getWorkerGroupDescriptors(List.of(workerGroupId)).get(workerGroupId);
             if (group == null) {
                 throw new ServerException(ServerErrorCode.WORKER_GROUP_NOT_FOUND, PREVIEW_OPERATION, null, null);
             }
             Map<String, WorkerDescriptor> sampled = workerCatalog.sampleWorkerDescriptors(workerGroupId, sampleLimit);
-            boolean platform = caller.hasPermission("platform.use");
             var sampledIds = List.copyOf(sampled.keySet());
             var remote = new ArrayList<String>();
             sampled.forEach((id, descriptor) -> {
                 if (descriptor == null) return;
                 if (!workerGroupId.equals(descriptor.workerGroupId()) || !id.equals(descriptor.workerId()))
                     throw new IllegalStateException("Worker sample identity mismatch");
-                if (platform && !WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId()))
+                if (showOwners && !WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId()))
                     remote.add(id);
             });
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
@@ -172,7 +174,7 @@ public final class RuntimeViewService {
                 }
                 WorkerFacts workerFacts = facts.get(entry.getKey());
                 if (workerFacts != null) validateWorkerFacts(descriptor, workerFacts);
-                var owner = !platform ? null : WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId())
+                var owner = !showOwners ? null : WorkerEndpointDirectory.BUILT_IN.equals(descriptor.endpointManagerId())
                         ? Owner.BUILT_IN : owners.getOrDefault(descriptor.workerId(), Owner.UNKNOWN);
                 workers.add(toView(descriptor, workerFacts, platform, owner));
             }

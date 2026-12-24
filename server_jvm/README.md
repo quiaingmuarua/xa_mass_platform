@@ -620,8 +620,10 @@ Individual property PATCH and all lease semantics remain unchanged.
 | Scheduling observe | Bounded IDs; complete Owner result | Return decoded states + shared read time (no raw Score) | Owner failure `503`, never synthetic state | [WorkerSchedulingService](src/main/java/com/xa/mass/server/worker/scheduling/WorkerSchedulingService.java) |
 | Pause / resume | Kernel-owned resource/state admission | Map `APPLIED`/`UNCHANGED` to `ActionOutcome` | `MISSING`/`CONFLICT` use `15008..15010`; Owner failure `503/15004` | [Pause/resume Owner](../kernel_jvm/doc/score/worker-hot-acquire-lease-protocol.md#pause-and-recovery) |
 
-Worker Preview requires `runtime.view`. Only callers with `platform.use` also
-receive `providerOwnerStatus`. For other callers the Server skips supplier
+Worker Preview preserves existing platform access to Worker facts, including
+fleet readiness for `platform.use` callers. Delegated observers with only
+`runtime.view` receive the limited projection. Only callers with **both**
+permissions receive `providerOwnerStatus`. For other callers the Server skips supplier
 lookups and omits both supplier fields. The registered built-in endpoint
 yields `built-in` directly. For other readable descriptors,
 `WorkerIdentityService.providerOwners` joins by Group and Worker ID in
