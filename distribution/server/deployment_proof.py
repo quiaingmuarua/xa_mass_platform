@@ -33,7 +33,9 @@ def write(path, content):
 def unpack(archive, root):
     run("unzip", "-q", archive, "-d", root)
     (package,) = root.glob("xa-mass-server-runtime-*")
-    assert os.access(package / "xa-mass", os.X_OK)
+    entry = package / "xa-mass"
+    assert entry.stat().st_mode & 0o111, "Extracted launcher has no executable mode"
+    assert os.access(entry, os.X_OK), "The proof installation filesystem must permit direct execution"
     return package
 
 
@@ -85,7 +87,7 @@ def certificate(d):
 def takeover(stack, release, pg, scope, redis_url, gate, admin, master, host, manifest, confirmation):
     """Use a stopped v4.29.0 source, the existing proof gateway and its private namespace."""
     assert os.getuid() == 0 and not os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
-    d = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/run", prefix="xa-takeover-")))
+    d = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/opt", prefix="xa-takeover-")))
     d.chmod(0o755)
     stack.enter_context(namespace_units(d.name, d))
     gate.stop()
@@ -263,7 +265,7 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
     assert os.getuid() == 0 and not os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
     run("ip", "link", "set", "lo", "up")
     with ExitStack() as stack:
-        d = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/run", prefix="xa-proof-")))
+        d = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/opt", prefix="xa-proof-")))
         d.chmod(0o755)
         name = d.name
         pg = stack.enter_context(TestPostgres())

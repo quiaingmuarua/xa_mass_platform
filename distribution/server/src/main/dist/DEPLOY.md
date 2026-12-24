@@ -4,7 +4,7 @@ This guide travels with the Runtime. No checkout or package registry access is n
 
 ## Get the target
 
-Obtain the Runtime ZIP and trusted SHA-256 from the selected Release. Check its checksum before extracting as root into a new root-owned directory. Use unzip to preserve the executable bit. Work from that directory. Keep the package separate from installed releases and outside temporary directories. Check the full version and commit in manifest.json. Never mix tools from different releases.
+Obtain the Runtime ZIP and trusted SHA-256 from the selected Release. Check its checksum before extracting as root into a new root-owned directory. Use unzip to preserve the executable bit. Place the package and installed releases on a filesystem that permits execution, typically under /opt. Work from that directory. Keep the package separate from installed releases and outside temporary directories. Check the full version and commit in manifest.json. Never mix tools from different releases.
 
 ## Prepare one environment
 
