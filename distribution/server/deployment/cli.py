@@ -70,6 +70,11 @@ def handle(root, options):
             actual=type(error).__name__,
         ).fields
     if pipeline:
+        if not options.dry_run and options.command == "deploy":
+            try:
+                pipeline.remember_failure(fields)
+            except OSError:
+                fields["nextAction"] = "Check writable operation storage. " + fields["nextAction"]
         return pipeline.report(**fields)
     return dict(stage="Probe", targetVersion=options.version, **fields)
 

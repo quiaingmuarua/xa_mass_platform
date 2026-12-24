@@ -85,6 +85,12 @@ class InterruptedDeployment(unittest.TestCase):
             def fingerprints(self):
                 return {}
 
+            def ports(self):
+                return {"loopback": [4567], "public": []}
+
+            def check_ports(self, *args):
+                pass
+
             def validate_ingress(self):
                 pass
 
@@ -229,7 +235,7 @@ class InterruptedDeployment(unittest.TestCase):
                 with self.assertRaises(Problem):
                     flow.Pipeline(cfg).run()
                 self.assertFalse(flags["open"])
-            atomic(cfg.op, dict(binding=cfg.binding, fingerprint="other"))
+            atomic(cfg.op, dict(read_json(cfg.state), fingerprint="other"))
             with self.assertRaisesRegex(Problem, "UNFINISHED_DEPLOYMENT"):
                 flow.Pipeline(cfg).run()
             self.assertEqual(calls.count("init"), 1)

@@ -417,14 +417,31 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
             million(pg)
         print("PASS offline bootstrap, live TLS, platform login and issued access key", flush=True)
         write(conf, "# reordered input\n" + json.dumps(config, sort_keys=True, indent=2))
+        web = pid(name + "-ingress")
+
+        def nginx_children():
+            return Path(f"/proc/{web}/task/{web}/children").read_text().split()
+
+        children = nginx_children()
+        user_count = pg.sql("select count(*) from platform.users")
+        rank = pg.sql("select validated_rank from platform.deployment")
         durations = []
         for _ in range(repeats):
             result, duration = cli()
             assert result["code"] == "NO_CHANGE" and not result["changes"] and before == pid()
+            assert pid(name + "-ingress") == web and children == nginx_children() and children
+            assert pg.sql("select validated_rank from platform.deployment") == rank
+            assert pg.sql("select count(*) from platform.users") == user_count
             durations.append(round(duration, 3))
         assert not (d / "installed/recovery").exists()
         print("PASS idempotent", durations, flush=True)
         assert max(durations) < 10
+        assert cli(status=True)[0]["code"] == "NO_CHANGE"
+        config["redis"]["scope"] = "test_wrong"
+        write(conf, json.dumps(config))
+        assert cli(code=3)[0]["code"] == "DEPLOYMENT_IDENTITY" and before == pid()
+        config["redis"]["scope"] = pg.name
+        write(conf, json.dumps(config))
         newer = compatible_fixture(package, d)
         # Kill only the synthetic operation, after schema commit and before publishing the new process.
         args = [newer, "deploy", "--config", conf, "--version", "v995.1.1"]
@@ -485,6 +502,10 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         print("PASS certificate replacement without Runtime restart", flush=True)
         config["runtime"]["http-port"] = 18189
         write(conf, json.dumps(config))
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", 18189))
+            busy.listen(1)
+            assert cli(code=3)[0]["code"] == "PORT_IN_USE" and before == pid()
         assert cli()[0]["status"] == "completed" and before != pid()
         assert http("me", issued)["userId"] == "1321"
         print("PASS changed port, restart and preserved identity", flush=True)
@@ -492,6 +513,8 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         write(conf, json.dumps(config))
         result, _ = cli(code=2)
         assert result["status"] == "pending_acceptance"
+        state, _ = cli(status=True, code=2)
+        assert state["operationId"] == result["operationId"] and state["nextAction"] == result["nextAction"]
         assert http("me")["userId"] == "1000"
         http("me", issued, source="127.0.0.2", expected=503)
         assert http("llm/usage/storage")["status"] == "ready"

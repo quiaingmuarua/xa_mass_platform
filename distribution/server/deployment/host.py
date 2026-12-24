@@ -367,6 +367,40 @@ WantedBy=multi-user.target
         for unit in [self.name, self.web] if self.cfg.tls else [self.name]:
             ctl("enable", unit)
 
+    def check_ports(self, previous, active, web):
+        # Reading the live namespace avoids temporarily binding ports on a dry run.
+        local = {self.cfg.port, self.cfg.adapter}
+        public = {self.port, self.web_config.http_port} if self.cfg.tls else set()
+        need(local.isdisjoint(public), "PORT_CONFLICT", "Use separate ingress and loopback ports.")
+        expected = set()
+        if active:
+            expected.update(previous.get("loopback", []))
+        if web:
+            expected.update(previous.get("public", []))
+        check = (local | public) - expected
+        if not check:
+            return
+        for table in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+            if not table.exists():
+                continue
+            with table.open() as listing:
+                for line in listing:
+                    row = line.split()
+                    if len(row) > 3 and row[3] == "0A":
+                        port = int(row[1].split(":")[-1], 16)
+                        need(
+                            port not in check,
+                            "PORT_IN_USE",
+                            "Resolve the conflicting listener before deployment.",
+                            actual=port,
+                        )
+
+    def ports(self):
+        return dict(
+            loopback=[self.cfg.port, self.cfg.adapter],
+            public=[self.port, self.web_config.http_port] if self.cfg.tls else [],
+        )
+
     def validate_ingress(self):
         import tempfile
 

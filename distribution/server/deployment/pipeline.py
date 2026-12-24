@@ -76,6 +76,7 @@ class Pipeline:
             ingress=self.services.nginx_id,
             listener=self.services.listener,
             files=self.services.fingerprints(),
+            ports=self.services.ports(),
         )
         self.fingerprint = digest(canonical(self.desired))
         self.schema = database.packaged_migrations(cfg.jar)
@@ -84,6 +85,8 @@ class Pipeline:
 
     def report(self, status, **fields):
         current = self.op or self.previous or {}
+        if not isinstance(current, dict):
+            current = {}
         return dict(
             operationId=current.get("operationId"),
             deploymentId=self.cfg.id,
@@ -110,12 +113,37 @@ class Pipeline:
     def step(self, name):
         self.stage = name
         self.op["stage"] = name
+        self.op.pop("lastResult", None)
         self.save()
+
+    def remember_failure(self, fields):
+        # A detached client may never receive stdout. Retain only sanitized
+        # contract fields for the next operator, never process output.
+        if self.op and self.stage not in ("Probe", "Prepare"):
+            self.op["lastResult"] = dict(**fields, at=now())
+            self.save()
+            audit(self.cfg, self.op, fields["code"])
 
     def probe(self):
         c, svc = self.cfg, self.services
-        self.previous = read_json(c.state) if c.state.exists() else None
-        self.op = read_json(c.op) if c.op.exists() else None
+
+        def record_at(path):
+            if not path.exists() and not path.is_symlink():
+                return None
+            need(path.is_file() and not path.is_symlink(), "INVALID_RECORD", "Check the deployment records.")
+            record = read_json(path)
+            need(
+                isinstance(record, dict)
+                and record
+                and isinstance(record.get("target"), dict)
+                and isinstance(record.get("operationId"), str),
+                "INVALID_RECORD",
+                "Retain and reconcile the existing deployment record.",
+            )
+            return record
+
+        self.previous = record_at(c.state)
+        self.op = record_at(c.op)
         for record in (self.op, self.previous):
             if record:
                 need(
@@ -129,12 +157,10 @@ class Pipeline:
                 "UNFINISHED_DEPLOYMENT",
                 "Re-run the original verified package and configuration first.",
             )
-        if self.op:
             need(
                 self.op.get("kind") in ("install", "update", "takeover")
                 and all(self.op.get(k) == v for k, v in self.desired.items())
                 and self.op.get("operationId")
-                and len(uuid.UUID(self.op["operationId"]).hex) == 32
                 and uuid.UUID(self.op["operationId"]).hex == self.op["operationId"]
                 and type(self.op.get("restart")) is bool
                 and type(self.op.get("reload")) is bool,
@@ -151,9 +177,11 @@ class Pipeline:
             "PROCESS_DATABASE_MISMATCH",
             "Confirm the service PID and database owner before retrying.",
         )
+        installed = None
         if c.release.exists():
+            installed = package(c.release) if not c.release.is_symlink() else None
             need(
-                not c.release.is_symlink() and package(c.release) == c.identity,
+                installed == c.identity,
                 "TARGET_CONFLICT",
                 "The target release directory belongs to different bytes.",
             )
@@ -171,7 +199,7 @@ class Pipeline:
                 self.db
                 and c.current.is_symlink()
                 and c.current.resolve() in ([old, c.release] if self.op else [old])
-                and package(old) == prior["target"],
+                and (installed if old == c.release else package(old)) == prior["target"],
                 "INSTALLATION_DRIFT",
                 "Check current, previous payload and PG binding.",
             )
@@ -216,6 +244,7 @@ class Pipeline:
                 and not c.receipt.exists()
                 and not (c.home / "releases").exists()
                 and not svc.gate.exists()
+                and not c.audit.exists()
                 and not any(p.exists() or p.is_symlink() for p in svc.units),
                 "UNMANAGED_INSTALLATION",
                 "Reconcile the previous installation. Keep its recovery point and use clean managed paths.",
@@ -231,9 +260,13 @@ class Pipeline:
                     "import-manifest" not in c.bootstrap
                     and "confirmation" not in c.bootstrap
                     and not any(
-                        any(p.rglob(mask))
+                        any(
+                            str(file) != c.bootstrap.get("administrator-seed")
+                            and not file.is_relative_to(c.root)
+                            for file in p.rglob(mask)
+                        )
                         for p in (c.home, c.etc)
-                        for mask in ("*.sqlite", "*.enc", "configuration.json")
+                        for mask in ("*.sqlite", "*.enc", "configuration.json", "users.json")
                     ),
                     "LEGACY_STORAGE",
                     "Complete the explicit offline migration before deploying.",
@@ -261,6 +294,12 @@ class Pipeline:
             )
         if web and web["ActiveState"] == "active":
             need(web["FragmentPath"] == str(svc.webunit), "INGRESS_DRIFT", "Check the installed ingress unit.")
+        prior = (self.previous or {}).get("ports", {})
+        if self.op and self.op.get("startIntent"):
+            prior = (
+                {key: old + self.op["ports"][key] for key, old in prior.items()} if prior else self.op["ports"]
+            )
+        svc.check_ports(prior, active, web and web["ActiveState"] == "active")
         database.redis(c, not self.db)
         if not self.db:
             private(absolute(c.bootstrap["administrator-seed"]))
@@ -280,6 +319,7 @@ class Pipeline:
         self.healthy = bool(
             active
             and self.same
+            and not self.runtime_change
             and not self.op
             and ready(c.port)
             and self.live["NeedDaemonReload"] == "no"
@@ -331,6 +371,9 @@ class Pipeline:
             self.stage = "Complete"
             return self.report("completed", code="NO_CHANGE")
         if read_only:
+            if self.op and self.op.get("lastResult") and not dry_run:
+                self.stage = self.op["stage"]
+                return self.report(**self.op["lastResult"])
             state = (
                 "pending_acceptance"
                 if self.op and self.op["stage"] in ("Verify", "Complete")

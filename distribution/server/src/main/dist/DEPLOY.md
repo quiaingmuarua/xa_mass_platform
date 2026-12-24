@@ -45,7 +45,7 @@ Run the same deploy command to verify the actual receipts and PG historical Usag
 
 ## Recover
 
-Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates pending business evidence, 3 a blocked operation, 4 a failure. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
+Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
 
 For a legacy deployment stop writes and follow the explicit offline import and verification procedure in the packaged PostgreSQL guide first. Supply initialization.import-manifest and initialization.confirmation from that reviewed operation. Use clean installation paths and stop conflicting legacy units. No deploy command performs legacy conversion. Keep source recovery copies private and inaccessible to the Runtime.
 

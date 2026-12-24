@@ -74,6 +74,11 @@ class Config:
         )
         need(rt.get("profile", "consumer") == "consumer", "PROFILE", "Use the production consumer profile.")
         self.service = name(rt.get("service", "xa-mass"))
+        need(
+            not self.service.startswith("-") and self.service != "xa-mass-deploy",
+            "SERVICE_NAME",
+            "Choose a dedicated Runtime unit name.",
+        )
         self.user = name(rt.get("user", "xa-mass"))
         need(pwd.getpwnam(self.user).pw_uid > 0, "RUNTIME_USER", "Provision a non-root Runtime account.")
         self.home = absolute(rt.get("install-root", "/opt/xa-mass"))
