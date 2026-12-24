@@ -23,11 +23,10 @@ Provider user authenticates each Worker. The Host key identifies a deployment.
 
 ## Usage storage
 
-With XA LLM enabled, `usage-enabled` defaults to true. A qualified deployment
-defaults to `usage/xa-llm-usage.sqlite` next to the consumption directory.
-The bare Preview defaults to `./data/xa-llm/usage/xa-llm-usage.sqlite`.
-Use a stable, private local path outside the unpacked Release, for example:
-
+The llm schema stores the active price for each actual model, immutable per-call
+facts and a recovery marker. The bounded writer submits batches asynchronously.
+[PostgreSQL operations](../../distribution/server/POSTGRESQL.md) describes initialization,
+role separation and restoration. Keep the original deployment identity and master key.
 ```yaml
 xa:
   mass:
@@ -35,16 +34,11 @@ xa:
       llm:
         usage-enabled: true
         usage:
-          database-path: /var/lib/xa-llm/usage/xa-llm-usage.sqlite
           reporting-zone: Asia/Shanghai
 ```
 
-Give the Runtime account exclusive access. On POSIX use mode 0700 for the
-dedicated directory and 0600 for the database. Restrict Windows ACLs to the
-service account and backup operators. Keep the WAL, SHM and lock files
-private. Do not share across processes or network mounts. This file includes
-user identifiers, Key labels, execution evidence and prices. Do not publish
-it or package live data with a Release. Use non-sensitive Key labels.
+Do not expose the database login to a client or provider. Protect all backups as
+private consumption data. Keep the master key in independent secret storage.
 
 Check **使用情况 → 统计存储** for delays and incomplete periods. The writer
 queues up to 8,192 records, batches up to 100 over 100 ms and retries a
@@ -57,16 +51,10 @@ A timestamp range does not measure the number of lost calls. Visible statistics
 may lag a response. Refresh after commit. Monitor growth and free space.
 There is no automatic purge.
 
-Before upgrade stop ingress, drain requests, stop the Runtime cleanly and
-verify completion. Back up the entire closed directory to private storage,
-or use an SQLite consistent backup of the live database. Copying only an
-active WAL database file may lose committed changes. Restore with matching
-application and schema in a separate private directory. Check the price
-revision, oldest call, counts, and exact value of known records before
-reopening ingress. On rollback retain the newer file and record the period
-spent on older software as a coverage gap. Older in-memory history cannot
-be recovered by an upgrade. With `usage-enabled: false` the Runtime opens
-no history store or writer. The old Usage endpoint reports disabled.
+Stop new admissions and drain the writer for an upgrade recovery point.
+Verify row counts, original price snapshots, call IDs and existing gaps after restoration.
+A release without durable Usage contributes no historical facts. Disabling Usage
+suppresses collection and leaves existing rows alone.
 
 ## High concurrency
 
@@ -231,10 +219,8 @@ xa:
       llm:
         definitions:
           enabled: true
-          directory: /var/lib/xa-llm/definitions
         consumption:
           enabled: true
-          directory: /var/lib/xa-llm/consumption
 ```
 
 Add the required single-valued Worker dimension `apiProvider` backed by
@@ -383,10 +369,8 @@ xa:
       llm:
         definitions:
           enabled: true
-          directory: /var/lib/xa-mass/llm-definitions
         consumption:
           enabled: true
-          directory: /var/lib/xa-mass/llm-consumption
 ```
 
 Append this scalar to
@@ -428,64 +412,15 @@ Keep the existing model dimension and any affinity pair.
    fail delivery, but the Server checks the current approval and group route
    again before handing over input. It never retries on a different channel.
 
-Keep `consumption.key` and `consumption.enc` together in a protected backup.
-The lock enforces one local writer. The document holds token hashes, ownership,
-user groups, memberships, key assignments and remote approvals. Keep matching definitions and platform
-accounts. Management verifies file integrity. Inference reads immutable memory
-only. Loss or corruption detected at startup or during management closes
-consumption until recovery and restart. Never restore a stale authorization
-snapshot without reconciling withdrawn grants. Roll back using the original binaries and pre-change directories together. Other applications continue independently.
+The membership, grant, approval and personal key tables share the deployment database.
+Revocation removes the credential and the corresponding in-memory authentication entry.
+Reconcile every subsequent revocation before restoring an older recovery point.
 
 ### Retiring legacy personal access
 
-New installations start with empty stores. Existing definitions (schema 1 or 2)
-and consumption (schema 2 or 3) require offline review. Close public inference,
-drain and stop the old Runtime. Back up both directories including their keys,
-platform accounts, Host configuration, approval evidence, login identities and
-deployment inputs. Keep backups private. Do not clear shared Redis.
-
-Prepare a private JSON file containing only the old effective `models` array
-and optional `default-model`. Preserve exact `id`, `coding-only`, `aliases`,
-`model-provider` and `allowed-user-ids` fields. An absent user list used to
-mean everyone. An empty list granted nobody. Supply missing identities via
-`makers` (new maker ID to label) and `model-providers` (actual ID to maker).
-Review literal IDs with a channel prefix against adopted Host mappings.
-The tool preserves them verbatim. A rename requires separate reviewed definitions.
-
-Run the target Runtime JAR offline with absolute paths and a private working directory.
-
-```sh
-umask 077
-migrate() {
-  java -Dloader.main=com.xa.mass.worker.javase.CatalogMigration -cp "$RUNTIME_JAR" \
-    org.springframework.boot.loader.launch.PropertiesLauncher "$DEFINITIONS" "$CONSUMPTION" "$MANIFEST" "$@"
-}
-migrate > review.json
-migrate "$NEW_DIRECTORY" "$REVIEWED_CONFIRMATION" > applied.json
-```
-
-Include the sanitized `supply` array from the reviewed Host inventory. Each
-entry contains exactly `hostKey`, `providerId`, `definitionId`, `definitionRevision`,
-`models` and `workerIds`. Both lists contain IDs only. Never include access keys,
-targets or environment variables. The tool checks duplicate identities, known
-definitions, revision bounds and model subsets. It flags missing inventory.
-An older adopted version still requires manual comparison with its Host snapshot.
-
-Review each member's previous and proposed channel/model sets, particularly
-Hourly's fixed subset. Empty scopes are left unassigned. Identical effective
-scopes share a suggested group with fixed subsets. To merge, rename or change
-grants, include an explicit `policy` object in the manifest using the report's
-shape and run review again. Check the actual Host adoption revisions, instance
-subsets and Worker IDs separately against the supply export. Keep approval
-entries lacking a fingerprint disabled pending review. The confirmation binds
-both protected documents and the exact manifest. The destination must be new.
-
-Switch the two storage paths together, remove old static model settings and
-install the matching ingress. Verify login, issue new personal keys, confirm
-all old tokens fail, then check Native and Playground receipts as an ordinary
-member. On failure keep ingress closed and restore the previous binaries,
-configuration and private directories together. Reconcile revoked credentials
-and withdrawn approvals before reopening. Never reactivate retired keys.
+Use the [offline importer](../../distribution/server/POSTGRESQL.md#offline-import).
+Review each prior key against the complete model and channel policy. Ambiguity blocks
+conversion. Approvals without fingerprints remain pending until checked again.
 
 ## Desktop mappings
 
@@ -544,18 +479,10 @@ xa:
       llm:
         definitions:
           enabled: true
-          directory: /var/lib/xa-mass/llm-definitions
 ```
 
-Default off. Use an absolute local path with a pre-existing private parent.
-Keep this path disjoint from the managed Host directory. Follow the same
-[local storage protections](#protect-and-recover-local-storage) for
-`definitions.key`, `definitions.enc` and `definitions.lock`. The encryption
-context is independent of any Host. Back up the matching files while stopped.
-If verification fails, restore this directory separately. Do not delete it
-to force initialization. Once the store reports a failure, the live catalog,
-definition writes and qualified delivery are unavailable. Hosts retain
-their local files. Restore the matching protected directory and restart.
+The catalog stores models, aliases and provider mappings in relational tables.
+Save definitions separately from prices. Workers receive existing business properties only.
 
 Sign in through the protected HTTPS workspace as a platform administrator
 with chat Project access, `chat.use` and `runtime.view`.
@@ -978,13 +905,12 @@ xa:
         managed-supply:
           enabled: true
           host-key: runtime-main
-          directory: /var/lib/xa-mass/llm-managed
+        encryption:
+          key-file: /run/secrets/llm-master.key
 ```
 
-Use a stable, unique Host key. Keep the directory outside the distribution,
-static assets and log collection. Use owner-only permissions (0700 for the
-directory and 0600 for files on POSIX). Do not share the directory across
-Runtimes. No access key or initial Provider file is required for this Host.
+Use a stable, unique Host key. Keep the independent 32-byte master key private.
+Remote Hosts retain their own configuration and credentials.
 Keep access to the Runtime listener local to the trusted gateway.
 
 ### Managed upstream access
@@ -1079,33 +1005,13 @@ calls. No background reconciler modifies the stored configuration.
 
 ### Protect and recover local storage
 
-Before first local adoption take a protected backup of the complete
-directory. The first Host-addressed reference switches the encrypted
-document to schema 2 and preserves the preceding ciphertext as
-`supply.v1.enc`. Retain its matching key. To downgrade, stop the Host,
-preserve the new state separately, restore the matching earlier directory
-and Runtime together and check the original routes before reopening.
-Never hand-edit the ciphertext or overwrite a different recovery point.
-Policy changes leave the saved enable intent intact. On restart only
-eligible instances install. Disable an affected instance explicitly if it
-must stay stopped after the policy is restored.
-
-An empty directory initializes an independent random key in `supply.key`,
-an authenticated AES-256-GCM document in `supply.enc` and a file lock
-`supply.lock`. The encrypted document binds the configured `hostKey` and format version to the local store.
-Transactions replace the encrypted file atomically. Protect the entire
-directory. Anyone able to read both files or the running process may recover
-credentials. Stop the Runtime to take a consistent protected backup, and
-protect the key separately from the encrypted configuration.
-
-Startup and management access check storage integrity. Ordinary inference
-does no file polling. On detecting an invalid pair, permissions or ownership,
-the Host stops accepting new work and rejects edits. Remote supply and other
-applications can continue. Stop the Runtime, preserve the damaged directory,
-restore the matching files and lock path under the original Host key and
-owner, then restart and check enabled instances. A lost master key cannot be
-reconstructed. If no backup exists, revoke affected credentials and provision
-a fresh empty directory deliberately. Never clear a directory as a repair step.
+The platform encrypts built-in API credentials using JCA AES-GCM with fresh 96-bit nonces.
+Authenticated context binds the deployment, usage, Host, instance, credential ID and key version.
+Updates to concurrency leave unrelated instances and credential rows alone.
+During a key change, persist the new ciphertext and quota binding changes together.
+A failed post-commit Worker installation leaves the committed desired state available for repair.
+Preserve permanent retirement IDs. Restore the deployment and the independently held
+master key before admitting requests. Never derive historical authorization from a current Worker sample.
 
 ## Supply configuration
 
@@ -1367,8 +1273,7 @@ export XA_MASS_REDIS_SCOPE=shared_business_example
 java -jar "$runtime/$jar" --spring.profiles.active=consumer \
   --spring.config.additional-location="file:$inputs/runtime.yaml,file:$inputs/llm.yaml" \
   --spring.web.resources.static-locations="file:$runtime/frontend/dist/" \
-  --xa.mass.worker-assembly.group-config-json="$groups" \
-  --xa.mass.task-retention.database-path="$data/task-history.sqlite"
+  --xa.mass.worker-assembly.group-config-json="$groups"
 ```
 
 The sample uses the consumer ports 18182 and 18183. Supply the deployment's
@@ -1395,12 +1300,7 @@ Before creating a [custom role](../../server_jvm/README.md#capability-roles),
 take the same backup even on installations that already have both presets.
 v4.26.0 cannot load a directory with additional roles.
 
-1. Stop the instance and take a consistent backup of the user directory
-   file or the entire control-plane SQLite database including any WAL state.
-   Keep the backup private. A read-only classpath directory cannot enroll.
-2. Start the upgraded Runtime. The Server validates old users and adds the
-   [two fixed roles](../../server_jvm/README.md#llm-roles) together on first
-   opt-in. An initialized SQLite directory is authoritative over its seed.
+1. Stop admissions and follow the [offline migration procedure](../../distribution/server/POSTGRESQL.md#offline-import).
    Verify existing keys and grants before issuing any new credentials.
 3. A platform administrator with user management assigns the application
    manager in Console. Disabling onboarding later keeps existing identities

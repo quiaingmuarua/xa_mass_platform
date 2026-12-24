@@ -64,9 +64,8 @@ python run_local_runtime.py --profile preview
 For a local consumer demonstration, first copy
 `xa-android/config/messages-runtime.yaml` or
 `distribution/server/examples/mixed-runtime.yaml` to your input directory. These
-samples omit the required `xa.mass.users.seed`. Set it explicitly in the copy;
-the Worker launch examples below use `classpath:users/development-directory.json`
-with the public local development keys. For example, after preparing the copies:
+samples require a previously [initialized PostgreSQL deployment](POSTGRESQL.md).
+The local Worker examples assume development identities.
 
 ```powershell
 python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/messages-runtime.yaml --groups xa-android/config/worker-groups.json --android-count 1
@@ -75,8 +74,8 @@ python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/
 
 The launcher's Worker connection check currently uses the public development
 administrator key and has no private-key option. A directory containing only
-private keys cannot pass that check when local Java or Android Workers are selected.
-For private-user deployment, prepare an explicit `file:` users seed using the
+Initialize private deployments with operator-supplied user and Batch Checks inputs.
+See the
 [combined consumer example](src/main/dist/examples/consumer-business/README.md),
 start the Runtime without local Worker options, and connect Workers independently.
 API user keys, Worker gateway credentials and Worker identities have separate roles;
@@ -210,7 +209,7 @@ ID and flat `worker-group-ids` key are retired). The name need not equal the pro
 Project, including an environment whose only Project is `agentforge`.
 
 Use an existing Project with the appropriate bindings and grant the intended caller access.
-With a writable control-plane database, an administrator can manage host Project bindings
+A platform administrator can manage host Project bindings
 in `/runtime/projects`; configuration-only deployments load them at startup.
 Register the Group descriptors through Runtime `group-config-json` or `/api/v1/worker-groups/{id}:register`,
 connect Workers with the required Handlers, then prepare/call RPC Tasks or create/import/
@@ -372,7 +371,7 @@ owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
 For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
 standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,
-WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
+PostgreSQL deployment backups, default Nginx staging-ingress re-rendering with diff and
 `nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
 `release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
 `cleanup`).
@@ -459,7 +458,7 @@ and an explicit call budget. Record only sanitized results.
 python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json \
   --llm-calls "$native_id" "$playground_id" --check-nginx --admin-key-file "$key_file" \
   --expect-group "$group1=$minimum1" --expect-group "$group2=$minimum2" \
-  --sqlite "$control_db" --sqlite "$history_db" > "$backup/verify.json"
+  > "$backup/verify.json"
 ```
 
 **4. Accept or recover.** Missing features, missing approval or insufficient
@@ -524,11 +523,9 @@ matching its existing channel and installed Worker kit.
 
 ## Finite Task history
 
-Runtime carries the SQLite JDBC implementation used by Server's finite history Owner.
-The database, WAL and SHM files belong outside immutable installations and are never
-packaged. `xa.mass.task-retention.database-path` selects the local database; the old
-archive-directory property has no alias. API history queries are explicitly separate
-from Runtime reads.
+Runtime carries pgJDBC and validates the existing Flyway history without running DDL.
+The separate offline importer contains SQLite JDBC. See [PostgreSQL operations](POSTGRESQL.md)
+for setup, backup, import and rollback. API history reads remain separate from Runtime reads.
 
 A fixed local environment preserves its database across restarts. Generated temporary
 Preview scopes instead own a database under their run output and remove only that file

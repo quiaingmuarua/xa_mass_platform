@@ -14,8 +14,8 @@ flowchart TD
     W["外部 Java / Android Worker Host"] -->|"按组认证 / WSS"| G["Worker HTTPS 入口"]
     G --> R
     R --> D["Redis：运行状态与结果"]
-    R --> H["SQLite：有限 Task 历史"]
-    R --> C["可选控制面 SQLite：用户、授权、可管理 Project"]
+    R --> H["PostgreSQL：有限 Task 历史"]
+    R --> C["PostgreSQL 控制面：用户、授权、可管理 Project"]
 ```
 
 Server 与 Worker Host 独立运行；Redis 由环境提供，Runtime 不会启动 Worker。
@@ -113,7 +113,7 @@ staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 
 管理员和普通用户在 Console 输入自己的访问密钥，程序调用传 `Authorization: Bearer <access key>`。
 Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM 的推理组和管理组都使用 Provider 接入。其他业务的 Basic 组保持独立。内置 `xak_dev_*` 密钥仅供本地体验。
 
-通过 Console／API 管理用户、授权与密钥。启用控制面 SQLite 时，Server 将用户目录变更写入数据库；使用可写文件目录时，由 Server 持锁更新文件。
+通过 Console／API 管理用户、授权与密钥。Server 将用户目录变更写入 PostgreSQL。旧用户目录仅作为离线迁移输入。
 首次管理员初始化、文件权限与密钥保管见[公网接入](#公网接入)和
 [用户目录 Owner](../../../server_jvm/README.md#user-directory-and-access-keys)。
 
@@ -159,7 +159,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 在单独的子进程中以 `umask 022` 运行制品升级命令，让服务账户能进入新版目录并读取已发布的 JAR。
 
 主机改动遵守既有单操作者记录：开始、结束各记一行，精确格式以 `OPERATIONS.txt` 为准。
-准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 SQLite；
+准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 PostgreSQL；
 数据库一致性及恢复条件按目标 Release。二进制回退不能恢复已经删除的数据。
 不得自动清 Redis、重放未知业务请求或维护本次范围之外的旧 scope。
 
@@ -175,7 +175,7 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 
 ### 从含 SMS Reception 的 Preview 升级
 
-从外置配置移除 `sms` Project、`sms-reception` Pool、`worker.sms.available`、相应 refill 目标、`extension.worker.sms.number.lease`、`xa.mass.sms` 缓存配置，以及网关和 Simulator 的收码入口。保留其他业务的 `demo-sim` Group 和 Worker 身份。停止旧 Runtime 后再在同一 scope 启动新版本，每个 scope 同时只运行一个 Pacer。已提交的号码请求不迁移、不重放。历史服务自有 Task 不转为 raw；升级不清理 Redis、SQLite、用户目录或 Worker 文件。已发布版本沿用各自的安装合同。
+从外置配置移除 `sms` Project、`sms-reception` Pool、`worker.sms.available`、相应 refill 目标、`extension.worker.sms.number.lease`、`xa.mass.sms` 缓存配置，以及网关和 Simulator 的收码入口。保留其他业务的 `demo-sim` Group 和 Worker 身份。停止旧 Runtime 后再在同一 scope 启动新版本，每个 scope 同时只运行一个 Pacer。已提交的号码请求不迁移、不重放。历史服务自有 Task 不转为 raw；升级不清理 Redis、PostgreSQL、用户目录或 Worker 文件。已发布版本沿用各自的安装合同。
 
 ### RPC 终态数据保留
 
@@ -185,7 +185,7 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 
 默认时间配置为终态 1h 后释放输入、24h 后清理输入／Result／Score，包含尚未消费的 Result。
 只处理有合法 raw 归属、OPEN 且观察为 parked 的 RPC Task；ACTIVE、有限 Task、服务自有 RPC 和其他 scope 不适用。
-维护受预算与空闲机会限制，不是到点立即删除，也不生成 SQLite 历史。
+维护受预算与空闲机会限制，不是到点立即删除，也不生成 PostgreSQL 历史。
 旧调用过期后不自动重放，新业务使用新 messageId；停用只停止未来删除，不能恢复数据。
 观察扫描、匹配、删除、跳过与错误，以及实际内存，不以 key 数或 RSS 必须归零判断通过。
 
@@ -268,6 +268,6 @@ Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己�
 本地启动器使用 Ctrl+C 并等待自有进程退出、ADB 映射恢复；不按进程名批量结束其他服务。
 异常退出依据本次运行目录中的 PID、端口与 scope 核对残留。
 
-配置、Worker inventory、Redis 运行数据和 SQLite 历史各有生命周期，见
+配置、Worker inventory、Redis 运行数据和 PostgreSQL 历史各有生命周期，见
 [数据目录](../../../distribution/server/README.md#finite-task-history)。
 只清理明确拥有的临时 `test_*` scope；正常运维不以清空数据库或更换请求 ID 处理故障。

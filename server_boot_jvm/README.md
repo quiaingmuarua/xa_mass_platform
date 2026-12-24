@@ -23,9 +23,8 @@ See [Messages deployment](../distribution/server/src/main/dist/examples/messages
 
 Batch Checks is independently selected by the strict Boolean
 `xa.mass.scenarios.batch-checks.enabled` (enabled by consumer and Preview; off in the base/default profile). Boot binds its properties
-but imports the Scenario only when enabled. It requires explicit
-`configuration.path` and `configuration.seed`. Consumer supplies these through
-external YAML and may explicitly disable Messages for a checks-only composition.
+and imports the Scenario only when enabled. An enabled deployment needs a saved
+Batch Checks configuration. Install the input with the explicit database initialization command.
 Neither Scenario starts a Worker process. No profile is added. See the
 [Android Pool example](../xa-android/README.md#batch-checks-through-an-android-pool).
 
@@ -126,10 +125,8 @@ and Batch Checks, with explicit nonoverlapping phone ranges and country Properti
 The Preview checks use the `batch-check-target` Pool on each App Group. Batch Checks loads
 its initial Project bindings, resource requirements and Catalog from its saved configuration.
 Host bindings own the Pool's dimensions and window and the associated feedback projections.
-Boot passes `xa.mass.scenarios.batch-checks.configuration.path` through
-`XA_MASS_BATCH_CHECKS_CONFIG_PATH`, and `configuration.seed` through `XA_MASS_BATCH_CHECKS_SEED`
-(default `classpath:batch-checks/preview-configuration.json`). The seed contains App
-A/B plus Demo checks and is used only for a missing configuration file. Host window bindings own the 60000 ms/10 limits.
+Boot loads the previously validated PostgreSQL configuration. The explicit
+development initializer can install the Preview checks for App A/B and Demo.
 Generic Matching Group binding still holds only enablement. Boot does not read or write the scenario file;
 ordinary platform composition does not instantiate the scenario store.
 Batch Checks derives and unions event/refill/query dependencies per Group from the JSON document keyed by checkId.
@@ -199,24 +196,18 @@ so existing directories remain readable. Only explicit enrollment initializes
 a missing pair. Server validates [custom roles](../server_jvm/README.md#capability-roles)
 and publishes effective permissions from the current directory.
 
-`xa.mass.users.seed` selects the Server user directory seed, and optional
-`xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
-enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=6`, upgrading `v1` through `v5` in place). Users bootstrap from
-`xa.mass.users.seed` and host Projects from `xa.mass.project-assembly.projects`.
-The Project import records `cp_project_bootstrap` so deleting the last Project
-preserves an empty directory across restarts. Server replays dynamic Pool definitions
-from `cp_pools` into Matching before resolving the stored Project bindings.
-Directory reads use in-memory snapshots.
+Provide `xa.mass.database.url`, username, password-file and deployment-id.
+The database must already be initialized and bound to the configured Redis scope.
+[PostgreSQL operations](../distribution/server/POSTGRESQL.md) describes login grants,
+schema validation, migration, recovery and stale process markers. Deployments
+restore dynamic Pools before dependent Project bindings. Directory reads use immutable snapshots.
 Before scheduling starts, Server restores the [managed refill policy](../server_jvm/README.md#managed-refill)
 for the explicitly enrolled inference service. Without a database the startup
 declaration is read-only. Preserve a compatible database backup before upgrade.
 Administrators create non-exclusive control-plane Projects with `POST /api/v1/projects`,
 edit bindings with `PUT /api/v1/projects/{projectId}`, and remove unused Projects with
 `DELETE /api/v1/projects/{projectId}`. Module Beans and Projects with an exclusive input
-owner are read-only through these APIs. Without the control-plane database configured, host Projects and
-classpath user directories remain read-only and a `file:` user directory persists
-successful edits across restarts with process-exclusive locking; see the
+owner are read-only through these APIs. See the
 [user-directory contract](../server_jvm/README.md#user-directory-and-access-keys) and
 [Projects contract](../server_jvm/README.md#projects-and-explicit-rpc-tasks).
 Catalog observation controls feature
@@ -403,7 +394,7 @@ Changing the list does not disable an imported module. Module selection remains
 explicit static Configuration assembly, with no new production profile or switch.
 
 Change host Project bindings at their source: the startup configuration in
-read-only mode, or the Project management API for editable SQLite-backed Projects.
+the Project management API for editable PostgreSQL-backed Projects.
 Each enabled Scenario owns its declared bindings. Its dependencies may use an
 already registered Group whose capabilities satisfy its requirements.
 To reuse a raw RPC channel, prepare the same Project, owner, Worker Group and Pool
@@ -441,14 +432,10 @@ Host configuration, not Boot YAML, Kernel Item retention or Messages input versi
 
 ## Finite Task retention configuration
 
-The base `application.yaml` provides inherited `xa.mass.task-retention` defaults: 1h grace, 7d
-Runtime retention, 30d history retention, 1h maintenance interval, and `./data/task-history.sqlite`. Enablement defaults
-to the resolved Pacer enablement and can be overridden with
-`XA_MASS_TASK_RETENTION_ENABLED`; `XA_MASS_TASK_HISTORY_DATABASE` selects the SQLite history file. The separate history-retention default is 30d; Runtime retention remains 7d.
-Only one instance per scope runs maintenance. The implementation belongs to Server,
-not Boot; Kernel continues to own Task finality and mutation fences. The local database
-must survive restarts for retained history. The first SQLite deployment has one Runtime writer.
-Preview assigns a private database per generated scope. No old scope is migrated.
+The base configuration enables retention with Pacer unless explicitly overridden.
+The default grace is 1 hour, Runtime retention is 7 days and archive retention is
+30 days. A single maintenance instance checks eligibility hourly. Server owns
+PostgreSQL publication. Kernel retains Task finality and release authority.
 
 ### RPC terminal Item retention configuration
 

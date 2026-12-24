@@ -245,7 +245,7 @@ Check old IDs after restart and compare a stale summary against a reduced
 deployment with retained registrations. Keep this interactive check separate
 from the automated channel fixture.
 
-The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/BuiltInChatHostTest.java)
+The [built-in Host tests](../chat-api/src/test/java/com/xa/mass/worker/javase/ManagedSupplyTest.java)
 cover supply declarations and channel mapping. The [mixed Nightly](capacity/README.md#mixed-delivery-nightly)
 exercises sustained delivery on both local and remote slots.
 

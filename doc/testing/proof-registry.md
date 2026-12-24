@@ -115,9 +115,9 @@ FiniteTaskRetentionRedisIntegrationTest proves immutable first terminal time,
 keyset progress after previous-page deletion and corrupt rows, atomic write seals,
 retained Item counts, exact purge fences, RPC exclusion from finite freeze/release,
 and terminal RPC purge-only admission. TaskRetentionServiceRedisIntegrationTest
-proves SQLite publication/reuse, complete input retention, explicit Runtime read refusal,
+proves PostgreSQL publication/reuse, complete input retention, explicit Runtime read refusal,
 expiry with and without still-retained history, resumed cleanup and fresh execution identity
-after conditional creation-association removal. TaskHistoryStoreTest uses real SQLite files
+after conditional creation-association removal. TaskHistoryStoreTest uses isolated PostgreSQL 17 databases
 for pending visibility, transaction rollback, busy-writer failure, reopen, permission-filtered
 pagination, cross-scope isolation and independent expiry. Tests use unique Redis scopes and
 private databases. Partial SQL batches and lost publication/release/directory/final-purge
@@ -131,12 +131,12 @@ no released Runtime Result fallback, stale reads, late responses, grouped seed i
 Mock history after Runtime purge and expiry. BatchChecksIntegrationTest reads Scenario history
 and CSV both before and after actual Runtime purge. The
 [explicit 10k/100k acceptance](../../integrations/scenario-coexistence/README.md#finite-storage-acceptance)
-retains its workload and reports Redis memory, SQLite/WAL size, publication latency and
+retains its workload and reports Redis memory, PostgreSQL relation size, publication latency and
 process memory separately; RSS/file-size reduction is not required. Export equality preserves
 all rows and multiplicities without assuming traversal order. Controlled clocks own 30d expiry;
 the real workload proves independent history survives the Runtime purge.
 Closed raw RPC channel coverage additionally proves immediate conditional slot
-release, a fresh channel identity, purge-only Redis cleanup without SQLite rows,
+release, a fresh channel identity, purge-only Redis cleanup without PostgreSQL rows,
 and old-channel purge preserving the replacement slot. This does not establish
 active RPC Item reclamation (covered below), historical file migration, database
 replication or credit refund.
@@ -451,7 +451,7 @@ and verdict tests on PRs.
 
 Pacer tests pin declaration ownership, a rotating pair, a concurrent policy
 change and independent Task demand. Matching covers full inventories, overlap
-and expired entries. Server PoolController tests use real SQLite, HTTP
+and expired entries. Server PoolController tests use real PostgreSQL, HTTP
 binding, conflict and restart. The [isolated refill exercise](../../xa-llm/acceptance/README.md#managed-refill)
 checks the packaged operator workflow, two Hosts, private member requests
 and recovery. These checks do not assert a discovery deadline. The existing
@@ -459,10 +459,18 @@ Chat Provider lane retains its independent cross-channel and receipt checks.
 
 ## chat_provider
 
+The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)
+checks a second process, scope mismatch, control-session loss, operator
+reconciliation and login after restore. The [v4.29.0 proof](../../xa-llm/acceptance/postgres_legacy_proof.py)
+uses the original personal key and requires approval review after cutover.
+The Usage proof accepts --import-from for the verified #345 archive. Run these
+in an isolated test network. They supplement the existing managed Host,
+cancellation and transfer assertions.
+
 Focused [usage proof](../../xa-llm/acceptance/usage_proof.py) exercises
 the packaged workspace, two Hosts, synthetic Messages, pricing, personal and
 global access, immutable historical values and restart. `UsageStoreTest`
-covers SQLite isolation and faults. `UsageScaleTest` is an opt-in storage
+covers PostgreSQL isolation and faults. `UsageScaleTest` is an opt-in storage
 study, independent of inference capacity. Neither replaces the consumer
 repair or live evaluation evidence.
 

@@ -801,13 +801,18 @@ grants the issuer no access to that member's call history.
 
 ## Usage
 
+The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM
+business data in its own schema. Inference uses verified configuration and price snapshots.
+Enrollment commits the platform user and application membership together. Only built-in
+credentials use the platform master key. Remote Host secrets stay with the supplier.
+
 ### Historical usage and standard value
 
 The workspace opens durable history by default. **本次运行与近期样本**
 selects the separate process-local endpoint below. Both observe the same
 Messages finish, including rejections observed before a Message ID exists.
 There is one append-only call table. Model prices and a recovery marker
-are the only other application tables. No daily rollups, automatic history
+complete the Usage storage contract. No daily rollups, automatic history
 deletion, upstream billing, credits, or historical repricing.
 
 In **模型库** set USD per million ordinary input, output, cache read and

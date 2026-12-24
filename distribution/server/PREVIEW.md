@@ -236,10 +236,8 @@ that selects Preview must use its verified Host even when rerun.
 
 ## Task result history
 
-For a generated temporary scope, the launcher supplies
-`--xa.mass.task-retention.database-path=<run-output>/task-history.sqlite`.
-An explicit scope defaults to `<work-dir>/data/task-history.sqlite`; external
-Runtime YAML may supply its own absolute database path.
+Local Preview uses a previously initialized PostgreSQL database and its fixed Redis scope.
+The proof runner owns temporary infrastructure for isolation, restart and failure tests.
 [Server retention](../../server_jvm/README.md#finite-task-retention) owns expiry,
 history and Runtime/Storage semantics; the
 [workbench guide](../../doc/guide/usage/workbench.md) explains user operations.
