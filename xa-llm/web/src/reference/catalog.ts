@@ -17,7 +17,14 @@ const labs: Record<string, keyof typeof makers> = {
   xai: "xAI",
   mistral: "Mistral"
 };
+export type PriceOffer = {
+  provider: string;
+  upstream: string;
+  conditional: boolean;
+  rates: { input: string; output: string; cacheRead?: string; cacheWrite?: string };
+};
 export type Facts = {
+  prices?: PriceOffer[];
   name: string;
   family?: string;
   released?: string;

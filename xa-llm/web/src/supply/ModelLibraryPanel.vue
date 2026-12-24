@@ -16,11 +16,16 @@ import { useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
 import type { Model } from "../shared/observations";
 import ModelGroups from "./ModelGroups.vue";
+import ModelPrices from "./ModelPrices.vue";
+import type { Price } from "./pricing";
 import "./definitions.css";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
 import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 
+const prices = ref<Record<string, Price>>({});
+const priceFilter = ref("");
+const pricing = ref<InstanceType<typeof ModelPrices>>();
 const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
 
 const props = defineProps<{
@@ -265,11 +270,28 @@ async function save() {
           {{ v.displayName }}
         </option>
       </select>
+      <select v-model="priceFilter" aria-label="价格状态">
+        <option value="">全部价格状态</option>
+        <option value="missing">未配置标准价格</option>
+        <option value="priced">已配置标准价格</option>
+      </select>
+      <ModelPrices
+        ref="pricing"
+        v-model:prices="prices"
+        :base="base"
+        :directory="directory"
+      />
     </div>
+    <p v-if="!emptyLibrary" class="llm-muted">
+      标准价格 · USD / 1M Tokens　普通输入 / 输出 / 缓存读 / 缓存写
+    </p>
     <ModelGroups
       v-if="!emptyLibrary"
       :directory="directory"
       :inventory="inventory"
+      :prices="prices"
+      :price-filter="priceFilter"
+      @price="pricing?.open($event)"
       :by-maker="byMaker"
       :search="search"
       :filter="filter"
@@ -288,6 +310,7 @@ async function save() {
       @changed="emit('changed', $event)"
       @close="batch = undefined"
       @done="finishBatch"
+      @priced="pricing?.refresh()"
     />
     <ElDrawer
       v-else-if="editing || target"

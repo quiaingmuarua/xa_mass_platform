@@ -58,7 +58,7 @@ import { useWorkspaceJourney } from "./shared/useWorkspaceJourney";
 import "./shared/workspace.css";
 import RemoteApprovalsView from "./supply/RemoteApprovalsView.vue";
 import { supplyKey, type Declaration } from "./supply/summary";
-import UsageView from "./usage/UsageView.vue";
+import UsageView from "./usage/UsageWorkspace.vue";
 import WorkspaceSidebar, { type WorkspaceNavItem } from "./WorkspaceSidebar.vue";
 import WorkspaceTopbar from "./WorkspaceTopbar.vue";
 

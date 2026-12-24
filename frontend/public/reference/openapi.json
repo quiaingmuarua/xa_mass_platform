@@ -167,6 +167,32 @@
         },
         "type" : "object"
       },
+      "Bucket" : {
+        "properties" : {
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "valueUsd" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "BusinessCharge" : {
         "properties" : {
           "checkId" : {
@@ -1400,6 +1426,72 @@
         },
         "type" : "object"
       },
+      "Health" : {
+        "properties" : {
+          "bytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "dropped" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "gapFrom" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gapTo" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "lastWrite" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "oldestAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pending" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "History" : {
+        "properties" : {
+          "gap" : {
+            "type" : "boolean"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Line"
+            },
+            "type" : "array"
+          },
+          "snapshot" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Info" : {
         "properties" : {
           "expiresAtMillis" : {
@@ -1640,6 +1732,27 @@
           "switchedAt" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Line" : {
+        "properties" : {
+          "call" : {
+            "$ref" : "#/components/schemas/RecentCall"
+          },
+          "callId" : {
+            "type" : "string"
+          },
+          "price" : {
+            "$ref" : "#/components/schemas/Price"
+          },
+          "pricing" : {
+            "enum" : [ "priced", "estimated", "unpriced", "incomplete", "not_applicable" ],
+            "type" : "string"
+          },
+          "valueUsd" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2088,6 +2201,17 @@
           },
           "last_id" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelPrices" : {
+        "properties" : {
+          "prices" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Price"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -2574,6 +2698,34 @@
         },
         "type" : "object"
       },
+      "Portion" : {
+        "properties" : {
+          "samples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "valueUsd" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Price" : {
+        "properties" : {
+          "rates" : {
+            "$ref" : "#/components/schemas/Rates"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Project" : {
         "properties" : {
           "projectId" : {
@@ -2745,6 +2897,23 @@
             "type" : "number"
           },
           "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Rates" : {
+        "properties" : {
+          "cacheRead" : {
+            "type" : "string"
+          },
+          "cacheWrite" : {
+            "type" : "string"
+          },
+          "input" : {
+            "type" : "string"
+          },
+          "output" : {
             "type" : "string"
           }
         },
@@ -3066,6 +3235,50 @@
         },
         "type" : "object"
       },
+      "Report" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "ranking" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Bucket"
+            },
+            "type" : "array"
+          },
+          "snapshot" : {
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/Totals"
+          },
+          "trend" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Bucket"
+            },
+            "type" : "array"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Result" : {
         "properties" : {
           "outcome" : {
@@ -3199,6 +3412,24 @@
           },
           "taskScope" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SetPrice" : {
+        "properties" : {
+          "clear" : {
+            "type" : "boolean"
+          },
+          "modelId" : {
+            "type" : "string"
+          },
+          "rates" : {
+            "$ref" : "#/components/schemas/Rates"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -3892,6 +4123,96 @@
           "output" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Totals" : {
+        "properties" : {
+          "activeUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheRatio" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cacheRead" : {
+            "$ref" : "#/components/schemas/Portion"
+          },
+          "cacheSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheWrite" : {
+            "$ref" : "#/components/schemas/Portion"
+          },
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "estimated" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "estimatedUsd" : {
+            "type" : "string"
+          },
+          "failedSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failedTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failedUsd" : {
+            "type" : "string"
+          },
+          "failedValued" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "firstP90" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "firstSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "incomplete" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "input" : {
+            "$ref" : "#/components/schemas/Portion"
+          },
+          "output" : {
+            "$ref" : "#/components/schemas/Portion"
+          },
+          "priced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "speedP50" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "speedSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unpriced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "valueUsd" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -7158,7 +7479,7 @@
     },
     "/api/v1/llm/supply/cooldowns" : {
       "post" : {
-        "operationId" : "change_1",
+        "operationId" : "change_2",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7939,7 +8260,7 @@
     },
     "/api/v1/llm/supply/hosts/instances" : {
       "post" : {
-        "operationId" : "change",
+        "operationId" : "change_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8762,6 +9083,99 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/supply/model-prices" : {
+      "get" : {
+        "operationId" : "prices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPrices"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read confirmed standard prices per million Tokens (USD)",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "Same HTTPS admin admission as supply definitions. Decimal strings (up to six decimals), revision zero for a new price. Send rates or clear=true.",
+        "operationId" : "change",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SetPrice"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Price"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Set or clear a standard price for future requests",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/usage" : {
       "get" : {
         "description" : "Requires chat.use and chat Project. Global reads require admin. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
@@ -8872,6 +9286,163 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Read XA LLM runtime-local usage since startup",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/history" : {
+      "get" : {
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "operationId" : "history",
+        "parameters" : [ {
+          "description" : "Use nextCursor instead of snapshot for later pages",
+          "in" : "query",
+          "name" : "cursor"
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/History"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read persisted XA LLM calls",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/statistics" : {
+      "get" : {
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "operationId" : "statistics",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "groupBy",
+          "schema" : {
+            "enum" : [ "user", "model", "maker", "key", "channel" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "sort",
+          "schema" : {
+            "enum" : [ "value", "tokens", "requests" ],
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Report"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Aggregate persisted calls by completion time",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/storage" : {
+      "get" : {
+        "operationId" : "storage",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Health"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Inspect administrator-only Usage write health over HTTPS",
         "tags" : [ "Tasks" ]
       }
     },

@@ -7,6 +7,7 @@ import { llmIdentity } from "@/llm/identity";
 import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
+import { usagePreview } from "@/llm/preview/usageHistory";
 import { previewUsage, sampleCalls } from "@/llm/usage/preview";
 import { SupplyFailure } from "@/llm/supply/managed";
 import { previewObservations } from "@/llm/preview";
@@ -1502,13 +1503,41 @@ it("shows a new member key once without replacing the issuer or fetching the dir
   expect(host.querySelector(".members form")).not.toBeNull();
 });
 
+it("queries history by default, shares the snapshot and keeps raw evidence out of member detail", async () => {
+  const rows = sampleCalls(models).filter((r) => r.userId === "alice");
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const parsed = new URL(String(url));
+    const path = parsed.pathname.replace("/api/v1/llm", "");
+    return Response.json(
+      usagePreview(path, parsed.searchParams, "alice", false, false, models, rows)
+    );
+  });
+  const { host, router } = await mount("/usage", false);
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  expect(host.textContent).toContain("标准消费价值");
+  expect(calls.mock.calls[0][0]).toContain("/usage/statistics?scope=me");
+  expect(calls.mock.calls[1][0]).toContain("snapshot=preview");
+  host.querySelector<HTMLElement>(".calls tbody tr")!.click();
+  await nextTick();
+  expect(host.querySelector(".usage-detail")!.textContent).not.toMatch(
+    /Worker ID|实际 Provider/
+  );
+  await router.push("/llm/usage?scope=global&messageId=" + rows[0].messageId);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".usage-detail")?.textContent).toContain(
+      rows[0].messageId!
+    )
+  );
+  expect(calls.mock.calls.at(-1)?.[0]).toContain("scope=me&messageId=");
+});
+
 it("loads personal usage only on entry and aborts a pending page on departure", async () => {
   const calls = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValueOnce(Response.json({ enabled: false }));
   const { host, router } = await mount("", false);
   expect(calls).not.toHaveBeenCalled();
-  await router.push("/llm?view=usage");
+  await router.push("/llm/usage?window=runtime");
   await vi.waitFor(() => expect(host.textContent).toContain("未启用用量观测"));
   expect(host.textContent).not.toContain("全局使用");
   expect(calls.mock.calls[0][0]).toContain("/api/v1/llm/usage?scope=me&view=recent");
@@ -1535,7 +1564,7 @@ it("opens only the exact personal Usage record from a shared call link", async (
       )
     );
   const { host, api, router } = await mount(
-    "/usage?messageId=" + id + "&scope=global",
+    "/usage?window=runtime&messageId=" + id + "&scope=global",
     false
   );
   await vi.waitFor(() =>
@@ -1548,7 +1577,7 @@ it("opens only the exact personal Usage record from a shared call link", async (
   expect(String(calls.mock.calls[0][0])).toContain(
     "scope=me&view=recent&messageId=" + id
   );
-  await router.push("/llm/usage?messageId=missing");
+  await router.push("/llm/usage?window=runtime&messageId=missing");
   await vi.waitFor(() => expect(host.textContent).toContain("未找到匹配调用"));
   expect(host.querySelector(".usage-detail")).toBeNull();
   expect(api.preview).not.toHaveBeenCalled();
@@ -1586,7 +1615,7 @@ it("keeps usage free of technical links and isolates trace by runtime permission
     params.set("limit", "12");
     return Response.json(previewUsage(params, false, models, rows, "alice", true));
   });
-  const { host, router, api } = await mount("/usage", "restricted");
+  const { host, router, api } = await mount("/usage?window=runtime", "restricted");
   await vi.waitFor(() =>
     expect(host.querySelectorAll(".recent tbody tr")).toHaveLength(12)
   );
@@ -1601,7 +1630,7 @@ it("keeps usage free of technical links and isolates trace by runtime permission
     '.gateway-side a[href="/llm/scheduling?tab=traces"]'
   )!;
   expect(trace.textContent).toContain("调用追踪");
-  await router.push(trace.getAttribute("href")!);
+  await router.push(trace.getAttribute("href")! + "&window=runtime");
   await vi.waitFor(() =>
     expect(host.querySelector(".trace-summary")?.textContent).toContain("匹配 15 次")
   );
@@ -1646,7 +1675,9 @@ it("keeps usage free of technical links and isolates trace by runtime permission
   expect(host.querySelector(".trace-summary")?.textContent).toContain("匹配 13 次");
   expect(calls).toHaveBeenCalledTimes(4);
   await router.push(
-    "/llm/scheduling?tab=traces&messageId=" + rows[14].messageId + "&scope=global"
+    "/llm/scheduling?tab=traces&window=runtime&messageId=" +
+      rows[14].messageId +
+      "&scope=global"
   );
   await vi.waitFor(() =>
     expect(host.querySelector(".usage-detail.trace")?.textContent).toContain(
@@ -1682,7 +1713,7 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
     return Response.json(previewUsage(params, true, models));
   });
   const { host, api } = await mount(
-    "?view=usage",
+    "/usage?window=runtime",
     true,
     source(),
     vi.fn(),

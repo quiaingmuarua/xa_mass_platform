@@ -3,6 +3,7 @@ import { supplyKey, origin } from "../supply/summary";
 import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
+import { type Line, usd, pricingLabels } from "./history";
 import { ElDrawer } from "element-plus";
 import CopyValue from "../shared/CopyValue.vue";
 import { usageTypeLabel } from "../shared/observations";
@@ -27,6 +28,7 @@ const names = {
 } as const;
 const props = defineProps<{
   call: Call;
+  line?: Line;
   global: boolean;
   trace: boolean;
   preview: boolean;
@@ -115,6 +117,75 @@ const reasons: Record<string, string> = {
         <dt>结束时间</dt>
         <dd>{{ stamp(call.finishedAt, true) }}</dd>
       </dl>
+      <section v-if="line">
+        <h3>
+          {{ call.outcome === "completed" ? "标准消费价值" : "失败或中断已观察价值" }} ·
+          {{ usd(line.valueUsd, true) }}
+        </h3>
+        <p>{{ pricingLabels[line.pricing] }} · 按当次价格折算，不产生扣款</p>
+        <dl v-if="line.price.rates">
+          <dt>USD / 1M Tokens</dt>
+          <dd>价格修订 {{ line.price.revision }}</dd>
+          <dt>普通输入</dt>
+          <dd>
+            {{ number(call.tokens.input) }} × {{ usd(line.price.rates.input, true) }}
+          </dd>
+          <dt>输出</dt>
+          <dd>
+            {{ number(call.tokens.output) }} × {{ usd(line.price.rates.output, true) }}
+          </dd>
+          <dt>缓存读取</dt>
+          <dd>
+            {{ number(call.tokens.cacheRead) }} ×
+            {{ usd(line.price.rates.cacheRead, true) }}
+          </dd>
+          <dt>缓存写入</dt>
+          <dd>
+            {{ number(call.tokens.cacheCreation) }} ×
+            {{ usd(line.price.rates.cacheWrite, true) }}
+          </dd>
+        </dl>
+        <small v-if="line.pricing === 'estimated'"
+          >只按已报告字段估值。缺失的缓存信息保持未知。</small
+        >
+        <small v-if="line.pricing === 'incomplete'"
+          >用量不完整或缺少适用单价，请核对上游回执和当前价格。</small
+        >
+      </section>
+      <section
+        v-if="
+          trace &&
+          call.outcome === 'completed' &&
+          call.streaming &&
+          call.firstTextMs != null &&
+          call.durationMs >= call.firstTextMs &&
+          call.durationMs > 0
+        "
+      >
+        <h3>首字前后耗时</h3>
+        <div
+          style="
+            height: 8px;
+            border-radius: 4px;
+            background: var(--rv-primary-soft);
+            overflow: hidden;
+          "
+        >
+          <div
+            :style="{
+              height: '100%',
+              width: (100 * call.firstTextMs) / call.durationMs + '%',
+              background: 'var(--rv-primary)'
+            }"
+          ></div>
+        </div>
+        <p>
+          首字前 {{ duration(call.firstTextMs) }} ·
+          {{ percent(call.firstTextMs / call.durationMs) }}　首字后
+          {{ duration(call.durationMs - call.firstTextMs) }}
+        </p>
+        <small>首字前包含等待、上游处理和交付，无法据此确定单个阶段耗时。</small>
+      </section>
       <section>
         <h3>{{ trace ? "请求与模型解析" : "本次使用" }}</h3>
         <dl>
