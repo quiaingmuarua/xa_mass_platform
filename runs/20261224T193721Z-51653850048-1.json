@@ -1,0 +1,63 @@
+{
+  "attempt": "1",
+  "calibration": {
+    "rate-1000": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 16956928.0,
+      "cpuSingleOpsPerSecond": 6081792.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 73.54654700000083,
+      "workload": "md5-64-bytes"
+    },
+    "rate-2000": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 16478592.0,
+      "cpuSingleOpsPerSecond": 5589888.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 108.05292720001489,
+      "workload": "md5-64-bytes"
+    },
+    "rate-500": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 14211584.0,
+      "cpuSingleOpsPerSecond": 4789760.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 174.47821820000087,
+      "workload": "md5-64-bytes"
+    },
+    "saturation": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 14061568.0,
+      "cpuSingleOpsPerSecond": 4662528.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 176.80430979999926,
+      "workload": "md5-64-bytes"
+    }
+  },
+  "cases": {
+    "sat-task-any": {
+      "job": "saturation",
+      "metrics": {
+        "completedPerSecond": null
+      },
+      "mode": "saturation",
+      "statuses": {
+        "invalid": 1
+      }
+    }
+  },
+  "configurations": {
+    "rate-1000": null,
+    "rate-2000": null,
+    "rate-500": null,
+    "saturation": "8e4487590fdcf2e0998093d7f82f09d8ef4ce57b353d857131f0688bd80532fc"
+  },
+  "createdAt": "2026-12-24T19:37:21Z",
+  "event": "schedule",
+  "laneConfigVersion": 3,
+  "ref": "main",
+  "referenceHost": true,
+  "runId": "51653850048",
+  "sha": "b0184ffdaf10c7498b28435b351bce33642cbabc",
+  "status": "failed"
+}
