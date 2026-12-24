@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { ElDrawer } from "element-plus";
-import { demoKey } from "../preview/key";
 import { resourceLink } from "../pages";
+import { useWorkspaceApi } from "../shared/api";
 import {
   compare,
   applyReference,
@@ -25,7 +25,7 @@ const emit = defineEmits<{
   close: [];
   saved: [Management, string, string];
 }>();
-const demo = inject(demoKey, null);
+const { transport } = useWorkspaceApi();
 const live = computed(() =>
   props.managed?.hostKey === props.target.host ? props.managed : undefined
 );
@@ -131,7 +131,7 @@ async function confirm() {
     const result = await applyReference(
       props.base,
       signal.signal,
-      demo,
+      transport,
       props.source.hostKey,
       hostRevision,
       local,

@@ -9,20 +9,21 @@ import {
   Key,
   CopyDocument
 } from "@element-plus/icons-vue";
-import { callerHeaders, TaskApiError } from "@/task-caller";
+import { TaskApiError } from "@/task-caller";
 import { isAccessKey } from "@/access-session";
-import { captureTaskCaller, expireLogin } from "../identity";
-
-import CopyValue from "../resources/CopyValue.vue";
+import { captureTaskCaller } from "../identity";
+import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
+import { previewModeKey } from "../shared/context";
+import CopyValue from "../shared/CopyValue.vue";
 import type { ChatCatalog } from "../chat/source";
-import { demoKey } from "../preview/key";
 const props = defineProps<{
   base: string;
   catalog?: ChatCatalog;
   canGrant?: boolean;
 }>();
 const emit = defineEmits<{ grant: [user: string] }>();
-const preview = inject(demoKey, null);
+const { request } = useWorkspaceApi();
+const preview = inject(previewModeKey, false);
 function deliver() {
   const user = issued.value?.userId;
   if (!user || !props.canGrant) return;
@@ -51,37 +52,14 @@ async function loadGroups() {
   if (!props.catalog?.consumptionEnabled && !preview) return;
   pendingGroups.value = true;
   try {
-    if (preview)
-      options.value = preview.keyGroups
-        .filter(
-          (g) =>
-            g.enabled &&
-            (props.canGrant ||
-              g.id === preview.groups.groupFor(captureTaskCaller().userId)?.id)
-        )
-        .map((g) => ({
-          id: g.id,
-          name: g.name,
-          models: new Set(
-            Object.values(preview.choicesFor("", g)).flatMap((c) =>
-              Object.keys(c.models)
-            )
-          ).size,
-          channels: Object.keys(g.channels).length,
-          recommended: g.id === preview.groups.recommended.value,
-          authorization: "preview"
-        }));
-    else {
-      const caller = captureTaskCaller();
-      const response = await fetch(props.base + "/members/groups", {
-        headers: callerHeaders(caller),
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
-      });
-      if (!response.ok) throw new Error();
-      options.value = await response.json();
-    }
+    const caller = captureTaskCaller();
+    options.value = (await request(
+      props.base,
+      lifetime.signal,
+      "/members/groups",
+      undefined,
+      caller
+    )) as Enrollment[];
     groupId.value =
       options.value.find((g) => g.recommended)?.id ??
       (!props.canGrant && options.value.length === 1 ? options.value[0].id : "");
@@ -118,26 +96,11 @@ async function create() {
   error.value = "";
   try {
     const caller = captureTaskCaller();
-    if (__LLM_DEMO__) {
-      const result = await (
-        await import("../preview")
-      ).previewCreate(userId, displayName);
-      preview?.groups.addMember(userId, displayName);
-      if (preview && groupId.value)
-        preview.groups.assign(
-          userId,
-          groupId.value,
-          preview.groups.version,
-          preview.data.value
-        );
-      if (!lifetime.signal.aborted)
-        issued.value = { ...result, groupId: groupId.value };
-      return;
-    }
-    const response = await fetch(props.base + "/members", {
-      method: "POST",
-      headers: { ...callerHeaders(caller), "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const result = (await request(
+      props.base,
+      lifetime.signal,
+      "/members",
+      {
         userId,
         displayName,
         ...(groupId.value
@@ -147,14 +110,15 @@ async function create() {
                 ?.authorization
             }
           : {})
-      }),
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
-    });
-    if (response.status === 401) expireLogin(caller.accessKey);
-    if (response.status !== 201) throw new TaskApiError(response.status, "");
-    const result = await response.json();
+      },
+      caller
+    )) as {
+      userId?: string;
+      displayName?: string;
+      accessKey?: string;
+      groupId?: string;
+      pending?: boolean;
+    };
     if (
       !lifetime.signal.aborted &&
       result.userId === userId &&
@@ -162,10 +126,20 @@ async function create() {
       typeof result.accessKey === "string" &&
       isAccessKey(result.accessKey)
     )
-      issued.value = result;
+      issued.value = {
+        ...result,
+        userId: result.userId,
+        displayName: result.displayName,
+        accessKey: result.accessKey
+      };
     else throw new Error(unknown);
   } catch (e) {
-    const status = e instanceof TaskApiError ? e.status : 0;
+    const status =
+      e instanceof TaskApiError
+        ? e.status
+        : e instanceof WorkspaceApiError
+          ? (e.status ?? 0)
+          : 0;
     const failures: Record<number, string> = {
       400: "请检查用户 ID 和显示名称。",
       401: "登录已失效。",

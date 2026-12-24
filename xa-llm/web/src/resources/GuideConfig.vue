@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { Link, VideoPlay } from "@element-plus/icons-vue";
 import type { Client, GuideModel } from "../consumption/access";
-import CopyValue from "./CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 import { claudeConfig, discovery, messagesExample, piConfig } from "./integration";
 const props = defineProps<{
   base: string;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, onBeforeUnmount } from "vue";
+import { computed, ref, onBeforeUnmount } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { Plus, Close } from "@element-plus/icons-vue";
@@ -7,8 +7,8 @@ import type { Directory } from "./definitions";
 import { desktopChange, saveDesktop } from "./desktop";
 import { validModel } from "./summary";
 import { SupplyFailure } from "./managed";
-import { demoKey } from "../preview/key";
-import CopyValue from "../resources/CopyValue.vue";
+import { useWorkspaceApi } from "../shared/api";
+import CopyValue from "../shared/CopyValue.vue";
 
 const props = defineProps<{
   directory: Directory;
@@ -18,8 +18,8 @@ const props = defineProps<{
   published?: string[];
 }>();
 const emit = defineEmits<{ saved: [value: Directory]; close: [] }>();
-const demo = inject(demoKey, null),
-  abort = new AbortController();
+const { transport } = useWorkspaceApi();
+const abort = new AbortController();
 onBeforeUnmount(() => abort.abort());
 
 // One revision per edit. The server replaces the maker's full, ordered map.
@@ -140,7 +140,7 @@ async function save() {
     const next = await saveDesktop(
       props.base,
       abort.signal,
-      demo,
+      transport,
       snapshot,
       impact.value
     );

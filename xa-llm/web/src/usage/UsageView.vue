@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from "vue-router";
-import { demoKey } from "../preview/key";
 import {
   computed,
   inject,
@@ -12,6 +11,8 @@ import {
 } from "vue";
 import { RefreshRight, Search, ArrowRight } from "@element-plus/icons-vue";
 import { captureTaskCaller } from "../identity";
+import { useWorkspaceApi } from "../shared/api";
+import { previewModeKey } from "../shared/context";
 import TraceSummary from "./TraceSummary.vue";
 import CallDetail from "./CallDetail.vue";
 import {
@@ -21,7 +22,6 @@ import {
   recentMetrics,
   readRecent
 } from "./metrics";
-import { previewUsage } from "./preview";
 import {
   type Call,
   type UsageResult,
@@ -48,7 +48,8 @@ const props = defineProps<{
   models: string[];
   consumption?: boolean;
 }>();
-const demo = inject(demoKey, null);
+const { transport } = useWorkspaceApi();
+const isPreview = inject(previewModeKey, false);
 const route = useRoute(),
   router = useRouter();
 const trace = computed(() => props.tracing && props.observe);
@@ -174,17 +175,8 @@ async function read(stack: string[] = []) {
   if (stack.length) query.set("cursor", stack[stack.length - 1]);
   try {
     const caller = captureTaskCaller();
-    const load = async (params: URLSearchParams) =>
-      __LLM_DEMO__ && props.preview && demo
-        ? previewUsage(
-            params,
-            props.admin,
-            props.models,
-            demo.records.value,
-            caller.userId,
-            props.observe
-          )
-        : fetchUsage(props.base, caller, params, signal);
+    const load = (params: URLSearchParams) =>
+      fetchUsage(props.base, caller, params, signal, transport);
     const value =
       view.value === "recent"
         ? await readRecent(query, signal, load)
@@ -259,7 +251,7 @@ onBeforeUnmount(() => active?.abort());
         <option value="">全部模型</option>
         <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
       </select>
-      <small v-if="demo" class="sample-label">模拟调用 · 仅用于本地演示</small>
+      <small v-if="isPreview" class="sample-label">模拟调用 · 仅用于本地演示</small>
       <button class="llm-button refresh" :disabled="busy" @click="read()">
         <RefreshRight />刷新
       </button>
@@ -755,7 +747,7 @@ onBeforeUnmount(() => active?.abort());
         :call="focused"
         :global="global"
         :trace="trace"
-        :preview="!!demo"
+        :preview="isPreview"
         @close="close"
       />
     </template>

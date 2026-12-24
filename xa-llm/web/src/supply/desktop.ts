@@ -1,4 +1,4 @@
-import type { Demo } from "../preview/data";
+import type { WorkspaceTransport } from "../shared/api";
 import { directorySchema, type Directory } from "./definitions";
 import { supplyRequest } from "./managed";
 import { validModel } from "./summary";
@@ -126,29 +126,24 @@ export function channelDesktop(
 export async function saveDesktop(
   base: string,
   signal: AbortSignal,
-  demo: Demo | null,
+  transport: WorkspaceTransport | undefined,
   directory: Directory,
   change: ReturnType<typeof desktopChange>
 ) {
   const { maker, enabled, models, confirmChange } = change;
-  if (!demo)
-    return directorySchema.parse(
-      await supplyRequest(base, signal, "/definitions/desktop/" + maker, {
+  return directorySchema.parse(
+    await supplyRequest(
+      base,
+      signal,
+      "/definitions/desktop/" + maker,
+      {
         revision: directory.revision,
         enabled,
         models,
         confirmChange
-      })
-    );
-  const desktopMappings = { ...directory.desktopMappings };
-  if (Object.keys(models).length) desktopMappings[maker] = { enabled, models };
-  else delete desktopMappings[maker];
-  const next = directorySchema.parse({
-    ...directory,
-    desktopMappings,
-    schemaVersion: 2,
-    revision: directory.revision + 1
-  });
-  demo.desktop(next);
-  return next;
+      },
+      undefined,
+      transport
+    )
+  );
 }

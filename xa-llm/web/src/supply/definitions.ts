@@ -7,7 +7,7 @@ import {
   SupplyFailure,
   type Management
 } from "./managed";
-import type { Demo } from "../preview/data";
+import type { WorkspaceTransport } from "../shared/api";
 import type { DefinitionTab } from "../pages";
 import type { Registration } from "./onboarding";
 
@@ -189,7 +189,11 @@ export function downloadJSON(file: string, json: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function definitionWriter(base: string, signal: AbortSignal, demo: Demo | null) {
+export function definitionWriter(
+  base: string,
+  signal: AbortSignal,
+  transport?: WorkspaceTransport
+) {
   return async (
     tab: DefinitionTab,
     id: string,
@@ -210,7 +214,6 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
       !Object.hasOwn(data, "codingOnly")
     )
       data = { ...data, codingOnly };
-    if (demo) return demo.define(key, id, data, revision, !!data.codingOnly);
     if (!create && key === "apiProviders") {
       const impact = z
         .object({
@@ -221,12 +224,19 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
           confirmation: z.string()
         })
         .parse(
-          await supplyRequest(base, signal, "/definitions/channels/review", {
-            operation: "update",
-            id,
-            revision,
-            ...data
-          })
+          await supplyRequest(
+            base,
+            signal,
+            "/definitions/channels/review",
+            {
+              operation: "update",
+              id,
+              revision,
+              ...data
+            },
+            undefined,
+            transport
+          )
         );
       if (
         impact.groups.length &&
@@ -246,12 +256,19 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
       if (impact.confirmation) data = { ...data, confirmation: impact.confirmation };
     }
     return directorySchema.parse(
-      await supplyRequest(base, signal, "/definitions/" + paths[tab], {
-        operation: create ? "create" : "update",
-        id,
-        revision,
-        ...data
-      })
+      await supplyRequest(
+        base,
+        signal,
+        "/definitions/" + paths[tab],
+        {
+          operation: create ? "create" : "update",
+          id,
+          revision,
+          ...data
+        },
+        undefined,
+        transport
+      )
     );
   };
 }
@@ -302,7 +319,7 @@ export async function registerModels(
 export async function prepareAccountChannel(
   base: string,
   signal: AbortSignal,
-  demo: Demo | null,
+  transport: WorkspaceTransport | undefined,
   host: Management,
   local: string,
   definition: string,
@@ -315,7 +332,7 @@ export async function prepareAccountChannel(
   const result = await applyReference(
     base,
     signal,
-    demo,
+    transport,
     host.hostKey,
     host.revision,
     local,
@@ -343,8 +360,8 @@ export async function prepareAccountChannel(
 export async function applyReference(
   base: string,
   signal: AbortSignal,
-  demo: Demo | null,
-  host: string,
+  transport: WorkspaceTransport | undefined,
+  _host: string,
   revision: number | undefined,
   local: string,
   definition: string,
@@ -372,7 +389,7 @@ export async function applyReference(
   };
   if (new TextEncoder().encode(JSON.stringify(body)).length > 131072)
     throw new SupplyFailure("request_too_large");
-  return demo
-    ? demo.useDefinition(host, local, definition, endpoint, updates)
-    : managementSchema.parse(await supplyRequest(base, signal, suffix, body));
+  return managementSchema.parse(
+    await supplyRequest(base, signal, suffix, body, undefined, transport)
+  );
 }

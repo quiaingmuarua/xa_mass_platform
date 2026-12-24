@@ -3,34 +3,31 @@ import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { coversService, type GroupStart } from "../consumption/groups";
 import type { KeySeed } from "../consumption/keys";
-import { demoKey } from "../preview/key";
 import { routeChanges, grants, groupModels } from "./groups";
 import { policyError, type LivePolicy } from "./policy";
 import { journeyKey } from "../shared/journey";
 import type { ChatCatalog } from "../chat/source";
 import { llmIdentity } from "../identity";
 
-const demo = inject(demoKey)!;
 const props = defineProps<{
   start?: GroupStart;
-  live?: LivePolicy;
+  live: LivePolicy;
   catalog?: ChatCatalog;
 }>();
 const journey = inject(journeyKey, null);
-const groupUsers = props.live?.members ?? demo.groupUsers;
-const byUser = new Map(props.live?.members.map((member) => [member.id, member]));
-const keyGroups = computed(() => props.live?.groups ?? demo.keyGroups);
-const recommended = computed(
-  () => props.live?.recommended ?? demo.groups.recommended.value
+const groupUsers = computed(() => props.live.members);
+const byUser = computed(
+  () => new Map(props.live.members.map((member) => [member.id, member]))
 );
-const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
+const keyGroups = computed(() => props.live.groups);
+const recommended = computed(() => props.live.recommended);
+const directory = computed(() => props.live.directory);
 function groupFor(id: string) {
-  if (!props.live) return demo.groups.groupFor(id);
-  const assigned = byUser.get(id)?.groupId;
+  const assigned = byUser.value.get(id)?.groupId;
   return keyGroups.value.find((g) => g.id === assigned);
 }
 function keyCount(id: string) {
-  return byUser.get(id)?.keys ?? demo?.groups.keyCount(id) ?? 0;
+  return byUser.value.get(id)?.keys ?? 0;
 }
 const busy = ref(false);
 const reviewed = shallowRef<Awaited<ReturnType<LivePolicy["inspect"]>>>();
@@ -43,9 +40,9 @@ const emit = defineEmits<{
 const start = props.start,
   service = start?.service;
 const user = ref(
-  groupUsers.find((u) => u.id === start?.user) ??
-    groupUsers.find((u) => u.id === llmIdentity.current.value?.userId) ??
-    groupUsers[0]
+  groupUsers.value.find((u) => u.id === start?.user) ??
+    groupUsers.value.find((u) => u.id === llmIdentity.current.value?.userId) ??
+    groupUsers.value[0]
 );
 const original = shallowRef(groupFor(user.value.id));
 const draft = ref("");
@@ -57,11 +54,7 @@ const self = computed(() => user.value.id === llmIdentity.current.value?.userId)
 const selectedChannels = computed(() => grants(selected.value, directory.value));
 const effective = computed(() => new Set(groupModels(selected.value, directory.value)));
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
-let version = demo?.groups.version,
-  data = demo?.data.value;
 function restore(suggest = false) {
-  version = demo?.groups.version;
-  data = demo?.data.value;
   original.value = groupFor(user.value.id);
   const target = start?.group ?? (!original.value ? recommended.value : undefined);
   draft.value =
@@ -111,18 +104,14 @@ const changes = computed(
     reviewed.value?.changes ??
     routeChanges(original.value, selected.value, directory.value)
 );
-const active = computed(() =>
-  props.live ? null : demo.choicesFor(user.value.id, selected.value ?? null)
-);
 const count = computed(() => effective.value.size);
 const canIssue = computed(
   () =>
     service &&
     user.value.id === llmIdentity.current.value?.userId &&
     !dirty.value &&
-    (active.value
-      ? service.models.some((m) => active.value?.[service.channel]?.models[m])
-      : selected.value && coversService(selected.value, service, directory.value))
+    selected.value &&
+    coversService(selected.value, service, directory.value)
 );
 async function check() {
   if (busy.value) return;
@@ -130,7 +119,7 @@ async function check() {
   const userId = user.value.id,
     groupId = draft.value;
   try {
-    reviewed.value = await props.live?.inspect({ userId, groupId });
+    reviewed.value = await props.live.inspect({ userId, groupId });
     if (userId === user.value.id && groupId === draft.value) review.value = true;
   } catch (e) {
     message.value = policyError(e);
@@ -139,31 +128,16 @@ async function check() {
   }
 }
 async function save() {
-  if (busy.value) return;
-  if (props.live) {
-    if (!reviewed.value) return;
-    busy.value = true;
-    try {
-      await reviewed.value.commit();
-      emit("saved", user.value.id, reviewed.value.available > 0);
-    } catch (e) {
-      message.value = policyError(e);
-    } finally {
-      busy.value = false;
-      review.value = false;
-    }
-    return;
-  }
-  review.value = false;
+  if (busy.value || !reviewed.value) return;
+  busy.value = true;
   try {
-    demo.groups.assign(user.value.id, draft.value, version!, data!);
-    restore();
-    emit("saved", user.value.id, !!count.value);
-    message.value =
-      user.value.name + " · " + (original.value?.name ?? "未分配") + "，已保存";
-  } catch {
-    restore();
-    message.value = "分组、模型或 Key 已变化，请重新核对。";
+    await reviewed.value.commit();
+    emit("saved", user.value.id, reviewed.value.available > 0);
+  } catch (e) {
+    message.value = policyError(e);
+  } finally {
+    busy.value = false;
+    review.value = false;
   }
 }
 </script>

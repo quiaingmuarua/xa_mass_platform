@@ -20,7 +20,7 @@ import {
   type Configuration,
   type Observation
 } from "../shared/observations";
-import CopyValue from "./CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 
 const props = defineProps<{
   base: string;

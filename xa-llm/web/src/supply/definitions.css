@@ -1,0 +1,67 @@
+.definition-form .form-actions {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  background: var(--rv-surface);
+  padding-block: 12px;
+}
+.definitions,
+.definition-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.definitions .def-head,
+.definitions .def-tools,
+.definitions .def-tools label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.definitions .def-head {
+  justify-content: space-between;
+  padding: 22px;
+}
+.definitions .def-head h2 {
+  margin: 6px 0;
+  font-size: 23px;
+}
+.definitions .def-head span,
+.definitions small,
+.definition-form small {
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.definitions .def-head svg,
+.definitions .def-tools svg {
+  width: 16px;
+}
+.definitions .def-tools label {
+  flex: 1;
+  gap: 6px;
+  border: 1px solid var(--rv-border);
+  background: var(--rv-surface);
+  padding: 0 12px;
+  border-radius: 9px;
+}
+.definitions .def-tools label:focus-within {
+  border-color: var(--rv-primary);
+}
+.definitions .def-tools input {
+  outline: none;
+  border: none;
+  height: 36px;
+  background: transparent;
+  color: var(--rv-text);
+  flex: 1;
+  min-width: 120px;
+}
+.definition-form a {
+  color: var(--rv-primary);
+}
+.definition-form .solid-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

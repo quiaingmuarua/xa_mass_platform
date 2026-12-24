@@ -1,0 +1,379 @@
+import { routeChanges, type GroupDraft } from "../consumption/groups";
+import { llmIdentity } from "../identity";
+import { previewCreate } from "../preview";
+import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
+import { directorySchema } from "../supply/definitions";
+import type { Action } from "../supply/managed";
+import { previewUsage } from "../usage/preview";
+import type { Demo } from "./data";
+
+function cloneJson<T>(value: T): T {
+  return value === undefined ? value : JSON.parse(JSON.stringify(value));
+}
+
+function confirmationToken(payload: unknown): string {
+  return "preview:" + JSON.stringify(payload);
+}
+
+export function createPreviewTransport(demo: Demo): WorkspaceTransport {
+  return async (_base, signal, suffix, body, caller) => {
+    if (signal.aborted) throw new WorkspaceApiError("expired");
+    const current = llmIdentity.current.value;
+    const userId = caller?.userId ?? current?.userId ?? "";
+    const role = caller?.role ?? current?.role ?? "admin";
+    const [pathname, queryString] = suffix.split("?", 2);
+
+    // Consumption keys
+    if (pathname === "/keys" || pathname.startsWith("/keys/")) {
+      return cloneJson(demo.consumer(userId, pathname, body));
+    }
+
+    // Personal consumption access
+    if (pathname === "/consumption" && !body) {
+      const group = demo.groups.groupFor(userId);
+      return cloneJson({
+        groupName: group?.name ?? "",
+        enabled: group?.enabled ?? false,
+        channels: demo.choicesFor(userId),
+        defaults: { ...(group?.defaults ?? {}) },
+        authorization: `preview:${demo.groups.version}:${demo.data.value.directory.revision}`
+      });
+    }
+
+    // Consumption groups policy & review/commit
+    if (pathname === "/consumption/groups" && !body) {
+      return cloneJson({
+        revision: demo.groups.version,
+        definitionRevision: demo.data.value.directory.revision,
+        recommended: demo.groups.recommended.value,
+        groups: demo.keyGroups,
+        members: demo.groupUsers.map((u) => ({
+          id: u.id,
+          name: u.name,
+          groupId: demo.groups.groupFor(u.id)?.id ?? "",
+          keys: demo.groups.keyCount(u.id)
+        }))
+      });
+    }
+
+    if (
+      (pathname === "/consumption/groups/review" ||
+        pathname === "/consumption/groups") &&
+      body
+    ) {
+      const expectedRev = Number(body.revision);
+      const expectedDefRev = Number(body.definitionRevision);
+      if (
+        expectedRev !== demo.groups.version ||
+        expectedDefRev !== demo.data.value.directory.revision
+      ) {
+        throw new WorkspaceApiError("revision_conflict");
+      }
+      const isCommit = pathname === "/consumption/groups";
+
+      if (body.group && typeof body.group === "object") {
+        const draft = body.group as GroupDraft;
+        const reviewed = demo.groups.reviewGroup(draft);
+        const proposed = {
+          id: draft.id,
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          enabled: draft.enabled,
+          revision: draft.revision + 1,
+          channels: draft.channels,
+          defaults: draft.defaults
+        };
+        const available = new Set(
+          Object.values(demo.choicesFor("", proposed)).flatMap((c) =>
+            Object.keys(c.models)
+          )
+        ).size;
+        const confirmation = confirmationToken({
+          kind: "group",
+          revision: expectedRev,
+          definitionRevision: expectedDefRev,
+          id: draft.id,
+          defaultId: reviewed.defaultId,
+          changes: reviewed.changes
+        });
+        if (isCommit) {
+          if (body.confirmation !== confirmation)
+            throw new WorkspaceApiError("revision_conflict");
+          reviewed.commit();
+        }
+        return cloneJson({
+          confirmation,
+          changes: reviewed.changes,
+          bound: reviewed.impact.bound,
+          boundKeys: reviewed.impact.boundKeys,
+          users: reviewed.impact.users,
+          keys: reviewed.impact.keys,
+          recommended: reviewed.defaultId,
+          available
+        });
+      }
+
+      if (typeof body.userId === "string") {
+        const targetUserId = body.userId;
+        const targetGroupId = String(body.groupId ?? "");
+        const prior = demo.groups.groupFor(targetUserId);
+        const next = demo.keyGroups.find((g) => g.id === targetGroupId);
+        const changes = routeChanges(prior, next, demo.data.value.directory);
+        const available = new Set(
+          Object.values(demo.choicesFor(targetUserId, next ?? null)).flatMap((c) =>
+            Object.keys(c.models)
+          )
+        ).size;
+        const keyCount = demo.groups.keyCount(targetUserId);
+        const confirmation = confirmationToken({
+          kind: "member",
+          revision: expectedRev,
+          definitionRevision: expectedDefRev,
+          userId: targetUserId,
+          groupId: targetGroupId,
+          changes
+        });
+        if (isCommit) {
+          if (body.confirmation !== confirmation)
+            throw new WorkspaceApiError("revision_conflict");
+          demo.groups.assign(
+            targetUserId,
+            targetGroupId,
+            demo.groups.version,
+            demo.data.value
+          );
+        }
+        return cloneJson({
+          confirmation,
+          changes,
+          bound: 1,
+          boundKeys: keyCount,
+          users: [targetUserId],
+          keys: keyCount,
+          recommended: demo.groups.recommended.value,
+          available
+        });
+      }
+
+      throw new WorkspaceApiError("invalid_request");
+    }
+
+    // Member enrollment
+    if (pathname === "/members/groups" && !body) {
+      const canGrant = role === "admin";
+      return cloneJson(
+        demo.keyGroups
+          .filter(
+            (g) => g.enabled && (canGrant || g.id === demo.groups.groupFor(userId)?.id)
+          )
+          .map((g) => ({
+            id: g.id,
+            name: g.name,
+            models: new Set(
+              Object.values(demo.choicesFor("", g)).flatMap((c) =>
+                Object.keys(c.models)
+              )
+            ).size,
+            channels: Object.keys(g.channels).length,
+            recommended: g.id === demo.groups.recommended.value,
+            authorization: "preview"
+          }))
+      );
+    }
+
+    if (pathname === "/members" && body) {
+      const newUserId = String(body.userId ?? "");
+      const displayName = String(body.displayName ?? "");
+      const groupId = body.groupId ? String(body.groupId) : "";
+      const result = await previewCreate(newUserId, displayName);
+      demo.groups.addMember(newUserId, displayName);
+      if (groupId) {
+        demo.groups.assign(newUserId, groupId, demo.groups.version, demo.data.value);
+      }
+      return cloneJson({
+        ...result,
+        ...(groupId ? { groupId } : {})
+      });
+    }
+
+    // Usage
+    if (pathname === "/usage" && !body) {
+      const params = new URLSearchParams(queryString ?? "");
+      const isAdmin = role === "admin";
+      const canObserve = isAdmin || role === "viewer";
+      const models = demo.data.value.models.map((m) => m.id);
+      return cloneJson(
+        previewUsage(params, isAdmin, models, demo.records.value, userId, canObserve)
+      );
+    }
+
+    // Supply managed view
+    if (pathname === "/supply" && !body) {
+      return cloneJson(demo.managed());
+    }
+
+    // Supply definitions
+    if (pathname === "/supply/definitions" && !body) {
+      return cloneJson(demo.data.value.directory);
+    }
+
+    if (pathname === "/supply/definitions/channels/review" && body) {
+      return {
+        groups: [],
+        added: [],
+        members: 0,
+        keys: 0,
+        confirmation: ""
+      };
+    }
+
+    if (
+      (pathname === "/supply/definitions/model-providers" ||
+        pathname === "/supply/definitions/models" ||
+        pathname === "/supply/definitions/channels") &&
+      body
+    ) {
+      const kind = pathname.endsWith("/model-providers")
+        ? "modelProviders"
+        : pathname.endsWith("/models")
+          ? "actualModels"
+          : "apiProviders";
+      const id = String(body.id ?? "");
+      const rev = Number(body.revision);
+      const values = { ...body };
+      delete values.operation;
+      delete values.id;
+      delete values.revision;
+      delete values.confirmation;
+      return cloneJson(demo.define(kind, id, values, rev, !!values.codingOnly));
+    }
+
+    if (pathname.startsWith("/supply/definitions/desktop/") && body) {
+      const maker = decodeURIComponent(
+        pathname.slice("/supply/definitions/desktop/".length)
+      );
+      const directory = demo.data.value.directory;
+      const rev = Number(body.revision);
+      if (rev !== directory.revision) throw new WorkspaceApiError("revision_conflict");
+      const models = (body.models ?? {}) as Record<string, string>;
+      const desktopMappings = { ...directory.desktopMappings };
+      if (Object.keys(models).length) {
+        desktopMappings[maker] = { enabled: !!body.enabled, models };
+      } else {
+        delete desktopMappings[maker];
+      }
+      const next = directorySchema.parse({
+        ...directory,
+        desktopMappings,
+        schemaVersion: 2,
+        revision: directory.revision + 1
+      });
+      demo.desktop(next);
+      return cloneJson(next);
+    }
+
+    // Supply approvals
+    if (pathname === "/supply/approvals" || pathname === "/supply/approvals/remove") {
+      return cloneJson(demo.consumer(userId, pathname, body));
+    }
+
+    // Supply channels & references
+    if (pathname === "/supply/channels" && body) {
+      return cloneJson(demo.modify({ action: "channel" }, body));
+    }
+
+    if (pathname === "/supply/channels/reference" && body) {
+      const host = demo.managed().hostKey;
+      const local = String(body.id ?? "");
+      const defId = String(body.definitionId ?? "");
+      const def = demo.data.value.directory.apiProviders[defId];
+      const endpoint = String(body.endpoint ?? def?.endpoint ?? "");
+      return cloneJson(demo.useDefinition(host, local, defId, endpoint, {}));
+    }
+
+    const channelOp = pathname.match(/^\/supply\/channels\/([^/]+)\/(link|adopt)$/);
+    if (channelOp && body) {
+      const host = demo.managed().hostKey;
+      const local = decodeURIComponent(channelOp[1]);
+      const defId = String(body.definitionId ?? "");
+      const def = demo.data.value.directory.apiProviders[defId];
+      const prior = demo.data.value.channels.find(
+        (c) => c.host === host && c.id === local
+      );
+      const endpoint = String(body.endpoint ?? def?.endpoint ?? prior?.endpoint ?? "");
+      const updates = (body.modelsByProvider ?? {}) as Record<string, string[]>;
+      return cloneJson(demo.useDefinition(host, local, defId, endpoint, updates));
+    }
+
+    // Supply instances
+    if (pathname === "/supply/instances" && body) {
+      return cloneJson(demo.modify({ action: "create" }, body));
+    }
+
+    const instanceOp = pathname.match(
+      /^\/supply\/instances\/([^/]+)\/(configure|enable|disable|retire|verify)$/
+    );
+    if (instanceOp && body) {
+      const id = decodeURIComponent(instanceOp[1]);
+      const action = instanceOp[2] as Action;
+      const quotaOnly =
+        action === "configure" &&
+        !!body.quota &&
+        !body.maxParallel &&
+        !body.models &&
+        !Object.hasOwn(body, "usageType");
+      return cloneJson(demo.modify({ action, id, quotaOnly }, body));
+    }
+
+    // Magpie discovery
+    if (pathname === "/supply/magpie/discover" && body) {
+      return cloneJson(demo.discoverMagpie(String(body.gatewayUrl ?? "")));
+    }
+
+    // Cooldowns observe & apply
+    if (
+      (pathname === "/supply/cooldowns/observe" || pathname === "/supply/cooldowns") &&
+      body
+    ) {
+      const host = String(body.hostKey ?? "");
+      const id = String(body.providerId ?? "");
+      const row = demo.data.value.instances.find((p) => p.host === host && p.id === id);
+      const n = row && !row.disabled ? row.count : 0;
+      if (pathname === "/supply/cooldowns") {
+        const until = body.cooldownUntil as number | null | undefined;
+        if (until !== undefined && row && n) {
+          row.cooldownUntil = until ?? undefined;
+          if (row.quota) row.quota.automatic = 0;
+        }
+        return {
+          matched: n,
+          applied: n,
+          unchanged: 0,
+          failed: 0,
+          unconfirmed: 0,
+          complete: true
+        };
+      }
+      const active =
+        row?.cooldownUntil && row.cooldownUntil > Date.now() ? row.cooldownUntil : null;
+      const isManager = role === "admin";
+      const summary = isManager ? demo.quotaDemo(host, id) : undefined;
+      const automatic = row?.quota?.automatic ?? 0;
+      const deadline =
+        active ??
+        (automatic && row?.quota ? Date.now() + row.quota.until - row.quota.now : null);
+      return cloneJson({
+        matched: n,
+        protection: summary,
+        cooling: active ? n : automatic,
+        earliest: deadline,
+        latest: deadline,
+        observedAt: Date.now(),
+        complete: true,
+        selection: "demo"
+      });
+    }
+
+    throw new Error(`Unhandled preview API route: ${body ? "POST" : "GET"} ${suffix}`);
+  };
+}

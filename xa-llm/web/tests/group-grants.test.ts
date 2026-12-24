@@ -1,7 +1,8 @@
 import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
-import { demoKey } from "@/llm/preview/key";
+import { createPreviewTransport } from "@/llm/preview/transport";
+import { loadPolicy } from "@/llm/consumption/policy";
 import GroupGrants from "@/llm/consumption/GroupMembers.vue";
 import {
   optionsFor,
@@ -15,7 +16,12 @@ import { issued, type PersonalKey } from "@/llm/consumption/keys";
 it("previews a reduced scope, requires confirmation, and preserves another user's grants", async () => {
   const demo = createDemo();
   const host = document.createElement("div");
-  const app = createApp(GroupGrants).provide(demoKey, demo);
+  const live = await loadPolicy(
+    "/api/v1/llm",
+    new AbortController().signal,
+    createPreviewTransport(demo)
+  );
+  const app = createApp(GroupGrants, { live });
   const requests = vi.spyOn(globalThis, "fetch");
   app.mount(host);
   try {
@@ -39,8 +45,7 @@ it("previews a reduced scope, requires confirmation, and preserves another user'
     expect(host.querySelector(".review")?.textContent).toContain("→ aggregator");
     expect(demo.groups.groupFor("first")?.id).toBe("default");
     click("确认保存");
-    await nextTick();
-    expect(demo.groups.groupFor("first")?.id).toBe("light");
+    await vi.waitFor(() => expect(demo.groups.groupFor("first")?.id).toBe("light"));
     expect(demo.groups.groupFor("1000")?.id).toBe("default");
     expect(requests).not.toHaveBeenCalled();
   } finally {

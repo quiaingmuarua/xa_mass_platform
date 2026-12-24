@@ -1,0 +1,499 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { accessSchema, issued, personal } from "@/llm/consumption/keys";
+import { createDemo } from "@/llm/preview/data";
+import { createPreviewTransport } from "@/llm/preview/transport";
+import { parsePolicy } from "@/llm/consumption/policy";
+import { lifecycleSchema } from "@/llm/shared/observations";
+import { approvals } from "@/llm/supply/approvals";
+import { directorySchema } from "@/llm/supply/definitions";
+import { magpieReading, managementSchema, quotaSettings } from "@/llm/supply/managed";
+import { channel, provider } from "@/llm/supply/summary";
+
+interface OpenApiSchema {
+  $ref?: string;
+  type?: string;
+  properties?: Record<string, OpenApiSchema>;
+  additionalProperties?: boolean | OpenApiSchema;
+  items?: OpenApiSchema;
+  enum?: unknown[];
+  required?: string[];
+  nullable?: boolean;
+  oneOf?: OpenApiSchema[];
+  anyOf?: OpenApiSchema[];
+}
+
+interface OpenApiDocument {
+  paths: Record<string, Record<string, unknown>>;
+  components: {
+    schemas: Record<string, OpenApiSchema>;
+  };
+}
+
+const repoRoot = fs.existsSync(path.resolve(process.cwd(), "xa-llm/web/src"))
+  ? process.cwd()
+  : path.resolve(process.cwd(), "..");
+const srcRoot = path.join(repoRoot, "xa-llm/web/src");
+const openapiPath = path.join(repoRoot, "frontend/public/reference/openapi.json");
+const openapi = JSON.parse(fs.readFileSync(openapiPath, "utf8")) as OpenApiDocument;
+
+function resolveSchema(schema: OpenApiSchema): OpenApiSchema {
+  if (!schema.$ref) return schema;
+  const prefix = "#/components/schemas/";
+  if (!schema.$ref.startsWith(prefix)) {
+    throw new Error(`Unsupported $ref: ${schema.$ref}`);
+  }
+  const name = schema.$ref.slice(prefix.length);
+  const resolved = openapi.components.schemas[name];
+  if (!resolved) throw new Error(`Missing OpenAPI schema: ${name}`);
+  return resolved;
+}
+
+function validateAgainstOpenApi(
+  schemaRef: OpenApiSchema,
+  value: unknown,
+  at = "$"
+): string[] {
+  const schema = resolveSchema(schemaRef);
+
+  if (value === null) {
+    // Backend DTO fields serialized as null or omitted are common in Java/Jackson OpenAPI exports.
+    return [];
+  }
+  if (value === undefined) return [];
+
+  if (schema.oneOf) {
+    const matched = schema.oneOf.some(
+      (candidate) => validateAgainstOpenApi(candidate, value, at).length === 0
+    );
+    return matched ? [] : [`${at}: did not match any oneOf schema`];
+  }
+  if (schema.anyOf) {
+    const matched = schema.anyOf.some(
+      (candidate) => validateAgainstOpenApi(candidate, value, at).length === 0
+    );
+    return matched ? [] : [`${at}: did not match any anyOf schema`];
+  }
+
+  if (schema.enum && !schema.enum.includes(value)) {
+    return [
+      `${at}: expected one of ${JSON.stringify(schema.enum)}, got ${JSON.stringify(value)}`
+    ];
+  }
+
+  switch (schema.type) {
+    case "string":
+      return typeof value === "string"
+        ? []
+        : [`${at}: expected string, got ${typeof value}`];
+    case "boolean":
+      return typeof value === "boolean"
+        ? []
+        : [`${at}: expected boolean, got ${typeof value}`];
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value)
+        ? []
+        : [`${at}: expected integer, got ${JSON.stringify(value)}`];
+    case "number":
+      return typeof value === "number" && Number.isFinite(value)
+        ? []
+        : [`${at}: expected number, got ${JSON.stringify(value)}`];
+    case "array": {
+      if (!Array.isArray(value)) return [`${at}: expected array, got ${typeof value}`];
+      if (!schema.items) return [];
+      const errors: string[] = [];
+      for (let i = 0; i < value.length; i++) {
+        errors.push(...validateAgainstOpenApi(schema.items, value[i], `${at}[${i}]`));
+      }
+      return errors;
+    }
+    case "object": {
+      if (typeof value !== "object" || Array.isArray(value)) {
+        return [`${at}: expected object, got ${typeof value}`];
+      }
+      const record = value as Record<string, unknown>;
+      const errors: string[] = [];
+      const props = schema.properties ?? {};
+      for (const req of schema.required ?? []) {
+        if (!(req in record) || record[req] === undefined) {
+          errors.push(`${at}.${req}: missing required property`);
+        }
+      }
+      for (const [key, entry] of Object.entries(record)) {
+        if (Object.hasOwn(props, key)) {
+          errors.push(...validateAgainstOpenApi(props[key], entry, `${at}.${key}`));
+        } else if (
+          schema.additionalProperties &&
+          typeof schema.additionalProperties === "object"
+        ) {
+          errors.push(
+            ...validateAgainstOpenApi(
+              schema.additionalProperties,
+              entry,
+              `${at}.${key}`
+            )
+          );
+        } else if (
+          Object.keys(props).length > 0 &&
+          schema.additionalProperties !== true
+        ) {
+          errors.push(
+            `${at}.${key}: unexpected property not declared in OpenAPI schema`
+          );
+        }
+      }
+      return errors;
+    }
+    default:
+      return [];
+  }
+}
+
+function walkSourceFiles(dir: string, acc: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkSourceFiles(full, acc);
+    else if (/\.(ts|vue)$/.test(entry.name)) acc.push(full);
+  }
+  return acc;
+}
+
+function matchesOpenApiPath(literalPath: string): boolean {
+  if (Object.hasOwn(openapi.paths, literalPath)) return true;
+  const segments = literalPath.split("/");
+  return Object.keys(openapi.paths).some((template) => {
+    const tpl = template.split("/");
+    if (tpl.length !== segments.length) return false;
+    return tpl.every(
+      (part, i) => (part.startsWith("{") && part.endsWith("}")) || part === segments[i]
+    );
+  });
+}
+
+function zodObjectKeys(schema: z.ZodObject<z.ZodRawShape>): string[] {
+  return Object.keys(schema.shape).sort();
+}
+
+describe("xa-llm/web OpenAPI contract proof", () => {
+  it("declares every /api/v1/llm endpoint consumed by xa-llm/web in openapi.json", () => {
+    const consumed: Array<[string, "get" | "post"]> = [
+      ["/api/v1/llm/catalog", "get"],
+      ["/api/v1/llm/configuration", "get"],
+      ["/api/v1/llm/consumption", "get"],
+      ["/api/v1/llm/consumption/groups", "get"],
+      ["/api/v1/llm/consumption/groups", "post"],
+      ["/api/v1/llm/consumption/groups/review", "post"],
+      ["/api/v1/llm/desktop/{modelProvider}/v1/messages", "post"],
+      ["/api/v1/llm/desktop/{modelProvider}/v1/models", "get"],
+      ["/api/v1/llm/keys", "get"],
+      ["/api/v1/llm/keys", "post"],
+      ["/api/v1/llm/keys/{keyId}/configure", "post"],
+      ["/api/v1/llm/keys/{keyId}/revoke", "post"],
+      ["/api/v1/llm/members", "post"],
+      ["/api/v1/llm/members/groups", "get"],
+      ["/api/v1/llm/playground/messages", "post"],
+      ["/api/v1/llm/supply", "get"],
+      ["/api/v1/llm/supply/approvals", "get"],
+      ["/api/v1/llm/supply/approvals", "post"],
+      ["/api/v1/llm/supply/approvals/remove", "post"],
+      ["/api/v1/llm/supply/channels", "post"],
+      ["/api/v1/llm/supply/channels/reference", "post"],
+      ["/api/v1/llm/supply/channels/{id}/adopt", "post"],
+      ["/api/v1/llm/supply/channels/{id}/link", "post"],
+      ["/api/v1/llm/supply/cooldowns", "post"],
+      ["/api/v1/llm/supply/cooldowns/observe", "post"],
+      ["/api/v1/llm/supply/definitions", "get"],
+      ["/api/v1/llm/supply/definitions/channels", "post"],
+      ["/api/v1/llm/supply/definitions/channels/review", "post"],
+      ["/api/v1/llm/supply/definitions/desktop/{modelProvider}", "post"],
+      ["/api/v1/llm/supply/definitions/model-providers", "post"],
+      ["/api/v1/llm/supply/definitions/models", "post"],
+      ["/api/v1/llm/supply/hosts", "get"],
+      ["/api/v1/llm/supply/hosts/instances", "post"],
+      ["/api/v1/llm/supply/hosts/observe", "post"],
+      ["/api/v1/llm/supply/instances", "post"],
+      ["/api/v1/llm/supply/instances/{id}/configure", "post"],
+      ["/api/v1/llm/supply/instances/{id}/disable", "post"],
+      ["/api/v1/llm/supply/instances/{id}/enable", "post"],
+      ["/api/v1/llm/supply/instances/{id}/retire", "post"],
+      ["/api/v1/llm/supply/instances/{id}/verify", "post"],
+      ["/api/v1/llm/supply/magpie/discover", "post"],
+      ["/api/v1/llm/usage", "get"],
+      ["/api/v1/llm/v1/messages", "post"],
+      ["/api/v1/llm/v1/models", "get"]
+    ];
+
+    const missing = consumed
+      .filter(([p, method]) => !openapi.paths[p]?.[method])
+      .map(([p, method]) => `${method.toUpperCase()} ${p}`);
+
+    expect(
+      missing,
+      "Every consumed xa-llm HTTP endpoint must exist in frontend/public/reference/openapi.json."
+    ).toEqual([]);
+  });
+
+  it("ensures literal workspaceRequest/supplyRequest paths in xa-llm/web/src exist in openapi.json", () => {
+    const unknown: string[] = [];
+    for (const file of walkSourceFiles(srcRoot)) {
+      const rel = path.relative(srcRoot, file).replace(/\\/g, "/");
+      const content = fs.readFileSync(file, "utf8");
+      for (const m of content.matchAll(
+        /\b(workspaceRequest|supplyRequest)\s*\([^)]*?,\s*["'](\/[^"'?$]+)["']\s*[,)]/g
+      )) {
+        const fn = m[1];
+        const suffix = m[2];
+        const fullPath =
+          fn === "supplyRequest"
+            ? `/api/v1/llm/supply${suffix}`
+            : `/api/v1/llm${suffix}`;
+        if (!matchesOpenApiPath(fullPath)) {
+          unknown.push(`${rel}: ${fn}(..., "${suffix}") -> ${fullPath}`);
+        }
+      }
+    }
+    expect(
+      unknown,
+      "All literal workspaceRequest/supplyRequest paths must correspond to an OpenAPI /api/v1/llm/* route."
+    ).toEqual([]);
+  });
+
+  it("keeps frontend Zod schemas bidirectionally aligned with OpenAPI component schemas", () => {
+    const pairs: Array<{
+      name: string;
+      zodSchema: z.ZodObject<z.ZodRawShape>;
+      openapiName: string;
+      strict: boolean;
+    }> = [
+      {
+        name: "consumption/keys.ts#personal",
+        zodSchema: personal,
+        openapiName: "KeyAccess",
+        strict: true
+      },
+      {
+        name: "consumption/keys.ts#issued",
+        zodSchema: issued,
+        openapiName: "Issued",
+        strict: true
+      },
+      {
+        name: "supply/approvals.ts#approvals",
+        zodSchema: approvals,
+        openapiName: "Approvals",
+        strict: true
+      },
+      {
+        name: "supply/definitions.ts#directorySchema",
+        zodSchema: directorySchema,
+        openapiName: "Directory",
+        strict: true
+      },
+      {
+        name: "supply/managed.ts#managementSchema",
+        zodSchema: managementSchema,
+        openapiName: "View",
+        strict: true
+      },
+      {
+        name: "supply/managed.ts#quotaSettings",
+        zodSchema: quotaSettings,
+        openapiName: "QuotaSettings",
+        strict: true
+      },
+      {
+        name: "supply/managed.ts#magpieReading",
+        zodSchema: magpieReading,
+        openapiName: "LlmMagpieDetails",
+        strict: false
+      },
+      {
+        name: "shared/observations.ts#lifecycleSchema",
+        zodSchema: lifecycleSchema,
+        openapiName: "Lifecycle",
+        strict: true
+      },
+      {
+        name: "supply/summary.ts#channel",
+        zodSchema: channel,
+        openapiName: "SupplyChannel",
+        strict: true
+      },
+      {
+        name: "supply/summary.ts#provider",
+        zodSchema: provider,
+        openapiName: "SupplyInstance",
+        strict: true
+      }
+    ];
+
+    const mismatches: string[] = [];
+    for (const pair of pairs) {
+      const apiSchema = openapi.components.schemas[pair.openapiName];
+      expect(apiSchema, `Missing OpenAPI schema ${pair.openapiName}`).toBeDefined();
+      const apiKeys = new Set(Object.keys(apiSchema.properties ?? {}));
+      const zodKeys = new Set(zodObjectKeys(pair.zodSchema));
+
+      const phantomInFrontend = [...zodKeys].filter((k) => !apiKeys.has(k));
+      if (phantomInFrontend.length) {
+        mismatches.push(
+          `${pair.name} declares keys missing from OpenAPI ${pair.openapiName}: ${phantomInFrontend.join(", ")}`
+        );
+      }
+
+      if (pair.strict) {
+        const missingFromStrictZod = [...apiKeys].filter((k) => !zodKeys.has(k));
+        if (missingFromStrictZod.length) {
+          mismatches.push(
+            `OpenAPI ${pair.openapiName} declares keys not accepted by strict Zod ${pair.name}: ${missingFromStrictZod.join(", ")}`
+          );
+        }
+      }
+    }
+
+    expect(
+      mismatches,
+      `Frontend Zod schemas and OpenAPI schemas diverged:\n${mismatches.join("\n")}`
+    ).toEqual([]);
+  });
+
+  it("validates preview/demo payloads against both OpenAPI schemas and frontend Zod schemas", async () => {
+    const demo = createDemo();
+
+    const dir = demo.data.value.directory;
+    expect(() => directorySchema.parse(dir)).not.toThrow();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/Directory" }, dir)
+    ).toEqual([]);
+
+    const managed = demo.managed();
+    expect(() => managementSchema.parse(managed)).not.toThrow();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/View" }, managed)
+    ).toEqual([]);
+
+    const keys = await demo.consumer("first", "/keys");
+    expect(() => z.array(personal).parse(keys)).not.toThrow();
+    expect(
+      validateAgainstOpenApi(
+        { type: "array", items: { $ref: "#/components/schemas/KeyAccess" } },
+        keys
+      )
+    ).toEqual([]);
+
+    const approvalSnapshot = await demo.consumer("first", "/supply/approvals");
+    expect(() => approvals.parse(approvalSnapshot)).not.toThrow();
+    expect(
+      validateAgainstOpenApi(
+        { $ref: "#/components/schemas/Approvals" },
+        approvalSnapshot
+      )
+    ).toEqual([]);
+
+    const catalog = await demo
+      .source("admin", true, true)
+      .catalog(new AbortController().signal);
+    expect(catalog).toBeTruthy();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/Catalog" }, catalog)
+    ).toEqual([]);
+
+    const strictDemo = createDemo({ strict: true });
+    expect(() => managementSchema.parse(strictDemo.managed())).not.toThrow();
+    expect(
+      validateAgainstOpenApi(
+        { $ref: "#/components/schemas/View" },
+        strictDemo.managed()
+      )
+    ).toEqual([]);
+
+    const transport = createPreviewTransport(strictDemo);
+    const signal = new AbortController().signal;
+    const adminCaller = {
+      userId: "1000",
+      role: "admin",
+      accessKey: "xak_preview_test"
+    };
+    const memberCaller = {
+      userId: "first",
+      role: "llm-member",
+      accessKey: "xak_preview_test"
+    };
+
+    const access = (await transport(
+      "/api/v1/llm",
+      signal,
+      "/consumption",
+      undefined,
+      memberCaller
+    )) as Record<string, unknown>;
+    expect(() => accessSchema.parse(access)).not.toThrow();
+    const openApiAccessKeys = Object.keys(
+      openapi.components.schemas.Access.properties ?? {}
+    ).sort();
+    expect(Object.keys(access).sort()).toEqual(openApiAccessKeys);
+
+    const policy = await transport(
+      "/api/v1/llm",
+      signal,
+      "/consumption/groups",
+      undefined,
+      adminCaller
+    );
+    expect(() => parsePolicy(policy)).not.toThrow();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/Policy" }, policy)
+    ).toEqual([]);
+
+    const enrollment = await transport(
+      "/api/v1/llm",
+      signal,
+      "/members/groups",
+      undefined,
+      adminCaller
+    );
+    expect(
+      validateAgainstOpenApi(
+        { type: "array", items: { $ref: "#/components/schemas/EnrollmentGroup" } },
+        enrollment
+      )
+    ).toEqual([]);
+
+    const usage = await transport(
+      "/api/v1/llm",
+      signal,
+      "/usage?scope=global&view=recent",
+      undefined,
+      adminCaller
+    );
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/UsagePage" }, usage)
+    ).toEqual([]);
+
+    const supply = await transport(
+      "/api/v1/llm",
+      signal,
+      "/supply",
+      undefined,
+      adminCaller
+    );
+    expect(() => managementSchema.parse(supply)).not.toThrow();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/View" }, supply)
+    ).toEqual([]);
+
+    const definitions = await transport(
+      "/api/v1/llm",
+      signal,
+      "/supply/definitions",
+      undefined,
+      adminCaller
+    );
+    expect(() => directorySchema.parse(definitions)).not.toThrow();
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/Directory" }, definitions)
+    ).toEqual([]);
+  });
+});

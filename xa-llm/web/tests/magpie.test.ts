@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
+import { createPreviewTransport } from "@/llm/preview/transport";
 import { gatewayOrigin, review, saveMagpie, type Selection } from "@/llm/supply/magpie";
 import { SupplyFailure } from "@/llm/supply/managed";
 import { hostTargetIssue, quotaPreset } from "@/llm/supply/managed";
@@ -21,6 +22,7 @@ function setup() {
       }
     ]
   }));
+  const transport = createPreviewTransport(demo);
   function request() {
     const host = demo.managed(),
       directory = demo.data.value.directory;
@@ -28,7 +30,7 @@ function setup() {
     const ctx = {
       base: "",
       signal: new AbortController().signal,
-      demo,
+      transport,
       directory,
       host,
       progress: vi.fn(),

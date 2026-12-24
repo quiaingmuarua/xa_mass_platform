@@ -11,8 +11,9 @@ import {
 } from "vue";
 import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
-import { demoKey } from "../preview/key";
-import { supplyRequest, SupplyFailure } from "./managed";
+import { useWorkspaceApi } from "../shared/api";
+import { qualifiedChannelsKey } from "../shared/context";
+import { SupplyFailure } from "./managed";
 import { desktopNames as indexNames, channelDesktop, saveDesktop } from "./desktop";
 import {
   definitionWriter,
@@ -47,8 +48,11 @@ const emit = defineEmits<{
   close: [];
   magpie: [];
 }>();
-const demo = inject(demoKey, null);
-const strict = inject("requireQualifiedChannels", ref(false));
+const { transport, supply } = useWorkspaceApi();
+const strict = inject(
+  qualifiedChannelsKey,
+  computed(() => false)
+);
 const saving = ref(false),
   error = ref(""),
   dirty = ref(false);
@@ -312,11 +316,9 @@ async function recheck() {
   if (saving.value) return;
   saving.value = true;
   try {
-    const next =
-      demo?.data.value.directory ??
-      directorySchema.parse(
-        await supplyRequest(props.base, signal.signal, "/definitions")
-      );
+    const next = directorySchema.parse(
+      await supply(props.base, signal.signal, "/definitions")
+    );
     if (signal.signal.aborted) return;
     const prior = next.apiProviders[id.value];
     if (prior && matchesChannel(next)) creating.value = false;
@@ -357,7 +359,7 @@ async function recheck() {
     saving.value = false;
   }
 }
-const write = definitionWriter(props.base, signal.signal, demo);
+const write = definitionWriter(props.base, signal.signal, transport);
 async function save(extraId?: string) {
   if (
     saving.value ||
@@ -450,7 +452,13 @@ async function save(extraId?: string) {
         initialChannel.value = result.apiProviders[id.value];
       }
       for (const change of changes) {
-        result = await saveDesktop(props.base, signal.signal, demo, result, change);
+        result = await saveDesktop(
+          props.base,
+          signal.signal,
+          transport,
+          result,
+          change
+        );
         if (signal.signal.aborted) return;
         confirmedSteps.value.push(change.maker + " 入口已保存");
       }

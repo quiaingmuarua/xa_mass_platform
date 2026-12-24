@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, provide } from "vue";
+import { inject, onBeforeUnmount, provide } from "vue";
 import { can } from "@/access-policy";
-import { captureTaskCaller } from "../identity";
 import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
-import { chatApi } from "./source";
-import { inject } from "vue";
+import { captureTaskCaller } from "../identity";
 import { demoKey } from "../preview/key";
+import { chatSessionKey, createChatSession } from "./session";
+import { chatApi } from "./source";
+
 const demo = inject(demoKey, null);
-import { createChatSession, chatSessionKey } from "./session";
 
 const config = parseRuntimeViewerConfig(import.meta.env);
 const session = createChatSession(

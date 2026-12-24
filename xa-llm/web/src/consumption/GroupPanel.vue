@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef } from "vue";
 import { Plus, Search, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
 import { llmIdentity } from "../identity";
 import { useJourney } from "../shared/journey";
-import { demoKey } from "../preview/key";
 import {
   makerRoutes,
   grants,
@@ -15,14 +14,13 @@ import type { LivePolicy } from "./policy";
 import type { ChatCatalog } from "../chat/source";
 import GroupEditor from "./GroupEditor.vue";
 
-const demo = inject(demoKey)!;
 const journey = useJourney();
 const props = defineProps<{
   start?: GroupStart;
-  live?: LivePolicy;
+  live: LivePolicy;
   catalog: ChatCatalog;
 }>();
-const groups = computed(() => props.live?.groups ?? demo.keyGroups);
+const groups = computed(() => props.live.groups);
 const emit = defineEmits<{ consumed: []; saved: [] }>();
 const start = props.start;
 const query = ref("");
@@ -31,11 +29,9 @@ const expanded = ref("");
 const saved = ref("");
 const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
-const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
+const directory = computed(() => props.live.directory);
 const routes = computed(() => makerRoutes(directory.value));
-const recommended = computed(
-  () => props.live?.recommended ?? demo.groups.recommended.value
-);
+const recommended = computed(() => props.live.recommended);
 const cards = computed(() => {
   const term = query.value.trim().toLowerCase();
   return groups.value
@@ -80,10 +76,7 @@ const cards = computed(() => {
           pairs,
           count,
           makers: makers.length,
-          members:
-            props.live?.members.filter((m) => m.groupId === g.id).length ??
-            demo.groupUsers.filter((m) => demo.groups.groupFor(m.id)?.id === g.id)
-              .length
+          members: props.live.members.filter((m) => m.groupId === g.id).length
         }
       ];
     })

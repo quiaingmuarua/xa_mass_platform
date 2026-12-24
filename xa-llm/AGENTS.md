@@ -110,6 +110,7 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 | 调度或权限是否正确 | 查实际模型、硬查询、Worker 声明和上游调用，用 [SDK 对照](acceptance/README.md#session-routing-and-pi)验证无标识调用、复用及借用。通用查询表达或执行有缺口时，带具体反例交给对应 Owner。 |
 | 执行是否闭合 | 关联 Worker ID、Runtime 绑定与回执、上游计数及[消费终态](README.md#turn-evidence)。Stop 只说明停止接收，另查绑定路由、Handler 取消、上游结束和后续接单。排查接入依次核对认证、Group、Prepare、WSS 和属性。 |
 | 哪种客户端需要实测 | 标准协议用固定 SDK，编码任务按[客户端与证据](acceptance/README.md#client-evidence)选 CLI 或实际 Harness。Desktop 验证其特有行为。区分验收方使用 Pi 客户端和让 Claude Code 修改 Pi 源码。 |
+| 工作台边界与前后端契约 | 业务域统一通过 `shared/api.ts`（`useWorkspaceApi` / `apiTransportKey`）消费 `/api/v1/llm/*`，Preview 仅在传输层与外壳装配，禁止在业务域新增 `if (demo)` 双轨；用 [architecture.test.ts](web/tests/architecture.test.ts) 守住领域依赖、无环、类型化 DI 与 `preview/` 隔离，用 [openapi-contract.test.ts](web/tests/openapi-contract.test.ts) 对齐 [openapi.json](../frontend/public/reference/openapi.json) 与前端路径、Zod Schema 及 Preview Transport。 |
 | 交付、效率和业务价值 | 发布用标准 ZIP 与独立 Host，保留 Preview 开发回归，分开核对 Server 和 Host 的制品来源。[性能工作负载](acceptance/capacity/README.md)看执行效率，保留失败、无效和冷启动结果。[业务评估](acceptance/README.md#quality-and-cost)按独立判题、用量和单位成功成本解释。 |
 
 [Provider Simulator](provider-simulator/README.md) 是独立的开发上游，负责模拟账号、扣减、虚拟窗口与执行记录。快照导出在验收端完成，保留真实观测时刻。用[双 Host 实验](acceptance/README.md#provider-simulator)分别核对上游执行、平台回执与消费者交付。模拟时间不得进入生产时钟、冷却或调度逻辑。
