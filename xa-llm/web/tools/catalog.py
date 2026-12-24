@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 from pathlib import Path
+from decimal import Decimal
 import re
 import sys
 
@@ -55,6 +56,30 @@ def chat(entry):
     return "text" in modes["input"] and "text" in modes["output"]
 
 
+def references(data):
+    """Only the lab's direct offering, never an aggregator or a cheapest-price match."""
+    found = {}
+    for lab in LABS:
+        for key, entry in data["providers"].get(lab, {}).get("models", {}).items():
+            model = entry.get("canonical_model_id") or lab + "/" + key
+            if not model.startswith(lab + "/") or model not in data["models"] or entry.get("id") != key:
+                continue
+            cost = entry.get("cost") or {}
+            rates = {}
+            for field, name in [("input", "input"), ("output", "output"), ("cache_read", "cacheRead"),
+                                ("cache_write", "cacheWrite")]:
+                v = cost.get(field)
+                if type(v) in (int, float):
+                    value = Decimal(str(v))
+                    if value.is_finite() and 0 <= value < 10**12 and value.as_tuple().exponent >= -6:
+                        rates[name] = format(value, ".6f")
+            if "input" in rates and "output" in rates:
+                found.setdefault(model, []).append(dict(provider=lab, upstream=label(key, 256), rates=rates,
+                    conditional=bool(cost.keys() - {"input", "output", "cache_read", "cache_write"})
+                                or lab in ("anthropic", "deepseek")))
+    return {k: sorted(v, key=lambda r: r["upstream"]) for k, v in found.items()}
+
+
 def validate(doc):
     require(set(doc) == {"format", "source", "date", "sha256", "labs", "models", "providers", "counts"}, "Format")
     require(doc["source"] == SOURCE and doc["format"] == 1 and doc["labs"] == LABS, "Unknown source or rules")
@@ -70,6 +95,17 @@ def validate(doc):
         for field, v in m.items():
             if field in ("name", "family"):
                 label(v)
+            elif field == "prices":
+                require(isinstance(v, list) and v, "Missing offers")
+                for offer in v:
+                    require(set(offer) == {"provider", "upstream", "rates", "conditional"}
+                            and offer["provider"] == key.split("/")[0] and offer["provider"] in LABS
+                            and isinstance(offer["conditional"], bool), "Invalid official source")
+                    label(offer["upstream"], 256)
+                    rates = offer["rates"]
+                    require({"input", "output"} <= rates.keys() <= {"input", "output", "cacheRead", "cacheWrite"}
+                            and all(re.fullmatch(r"(0|[1-9][0-9]{0,11})\.[0-9]{6}", p) for p in rates.values()),
+                            "Invalid reference rates")
             elif field in ("context", "output"):
                 require(type(v) is int and 0 <= v <= 2**53 - 1, "Invalid limit")
             elif field in ("tools", "reasoning", "images"):
@@ -92,6 +128,7 @@ def counts(models, providers):
 
 def convert(raw, stamp):
     data = decode(raw)
+    prices = references(data)
     providers, extra, models = {}, set(), {}
     for p in SOURCES:
         entries = providers[p] = {}
@@ -111,7 +148,7 @@ def convert(raw, stamp):
             continue
         require(key == m["id"], "Standard ID mismatch")
         limits = m.get("limit", {})
-        fields = dict(name=label(m["name"]), family=m.get("family"), context=limits.get("context"),
+        fields = dict(name=label(m["name"]), prices=prices.get(key), family=m.get("family"), context=limits.get("context"),
                       output=limits.get("output"), images="image" in m["modalities"]["input"],
                       tools=m.get("tool_call"), reasoning=m.get("reasoning"),
                       released=m.get("release_date"), updated=m.get("last_updated"))

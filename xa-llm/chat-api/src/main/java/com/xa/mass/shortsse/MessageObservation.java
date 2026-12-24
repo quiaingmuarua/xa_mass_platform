@@ -11,6 +11,14 @@ final class MessageObservation {
     private final long start = System.nanoTime();
     private final long startedAt = System.currentTimeMillis();
     private final String userId;
+    private final String callId = java.util.UUID.randomUUID().toString();
+    private UsagePricing.Price price = UsagePricing.NONE;
+
+    void resolved(String actual) {
+        model = actual;
+        try { price = observer.price(actual); }
+        catch (RuntimeException ignored) { warn(); }
+    }
     private final CallObserver observer;
     Integer inputBytes, upstreamStatus;
     Boolean streaming;
@@ -128,7 +136,7 @@ final class MessageObservation {
         try {
             if (outcome == null && receiptVerified && terminalWritten) outcome = Outcome.completed;
             if (outcome == null) fail(Outcome.unknown, submitted ? "result" : "submission");
-            observer.onFinished(new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
+            observer.finished(callId, new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
                     System.nanoTime() - start, firstText, requestedModel, model, streaming, inputBytes,
                     messageId, taskId, submitted, workerId, selection, provider, preferred, upstreamStatus,
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
@@ -138,7 +146,7 @@ final class MessageObservation {
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),
-                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider));
+                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider), price);
         } catch (RuntimeException ignored) {
             warn();
         }

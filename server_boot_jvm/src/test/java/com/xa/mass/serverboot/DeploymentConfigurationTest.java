@@ -108,6 +108,33 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues(prefix + "upstream-access=any").run(ctx -> assertThat(ctx).hasFailed());
     }
 
+    @Test void usageStorageIsPrivateAndIndependentOfServerState() {
+        String prefix = "xa.mass.scenarios.llm.";
+        var runner = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_usage"))
+                .withUserConfiguration(LlmSettings.class);
+        var db = temporary.resolve("usage/usage.sqlite");
+        var boot = new ChatConfiguration();
+        runner.withPropertyValues(prefix+"usage.database-path="+db, prefix+"usage-enabled=false").run(ctx -> {
+            assertThat(boot.llmUsageStore(ctx.getBean(ChatConfiguration.Settings.class), ctx.getEnvironment())).isNull();
+            assertThat(db.getParent()).doesNotExist();
+        });
+        runner.withPropertyValues(prefix+"usage.database-path="+db).run(ctx -> {
+            var settings = ctx.getBean(ChatConfiguration.Settings.class);
+            assertThat(settings.usage().reportingZone()).isEqualTo("Asia/Shanghai");
+            try (var usage = boot.llmUsageStore(settings, ctx.getEnvironment())) {
+                assertThat(usage).isNotNull();
+                assertThat(db).isRegularFile();
+            }
+            for (var reserved : List.of("task-retention","control-plane")) {
+                var env = new org.springframework.mock.env.MockEnvironment()
+                        .withProperty("xa.mass."+reserved+".database-path",db.toString());
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> boot.llmUsageStore(settings,env))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+        });
+        runner.withPropertyValues(prefix+"usage.extra=unexpected").run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @Test void bindsIndependentLlmSessionQuota() {
         var runner = configuration("consumer", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);

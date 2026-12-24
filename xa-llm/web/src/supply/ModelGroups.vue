@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
+import { label, type Price } from "./pricing";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
 import type { Directory } from "./definitions";
@@ -12,8 +13,10 @@ const props = defineProps<{
   search: string;
   filter: string;
   defaultId?: string;
+  prices?: Record<string, Price>;
+  priceFilter?: string;
 }>();
-defineEmits<{ add: [maker: string] }>();
+defineEmits<{ price: [id: string]; add: [maker: string] }>();
 const folded = ref(new Set<string>());
 watch(
   () => [props.search, props.filter],
@@ -35,6 +38,11 @@ const groups = computed(() => {
     const groupMatch = matches(id, title);
     const all = props.byMaker.get(id) ?? [];
     const models = all.filter((key) => {
+      if (
+        props.priceFilter &&
+        (props.priceFilter === "priced") !== !!props.prices?.[key]?.rates
+      )
+        return false;
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
         return false;
       return true;
@@ -109,6 +117,15 @@ const groups = computed(() => {
             >
             <ArrowRight />
           </router-link>
+          <button
+            v-if="prices"
+            class="llm-text price-cell"
+            type="button"
+            :aria-label="'设置价格 ' + key"
+            @click="$emit('price', key)"
+          >
+            {{ label(prices[key]?.rates) }}
+          </button>
         </div>
       </template>
     </section>
@@ -171,6 +188,21 @@ svg {
   display: flex;
   align-items: center;
   padding-right: 18px;
+}
+.price-cell {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  text-align: end;
+}
+@media (max-width: 760px) {
+  .model-row {
+    flex-wrap: wrap;
+  }
+  .price-cell {
+    padding: 0 12px 12px;
+    text-align: left;
+  }
 }
 .model-switch {
   flex: none;

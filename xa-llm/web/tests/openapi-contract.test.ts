@@ -1,3 +1,5 @@
+import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
+import { priceList } from "@/llm/supply/pricing";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -221,6 +223,11 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/supply/instances/{id}/verify", "post"],
       ["/api/v1/llm/supply/magpie/discover", "post"],
       ["/api/v1/llm/usage", "get"],
+      ["/api/v1/llm/usage/history", "get"],
+      ["/api/v1/llm/usage/statistics", "get"],
+      ["/api/v1/llm/usage/storage", "get"],
+      ["/api/v1/llm/supply/model-prices", "get"],
+      ["/api/v1/llm/supply/model-prices", "post"],
       ["/api/v1/llm/v1/messages", "post"],
       ["/api/v1/llm/v1/models", "get"]
     ];
@@ -460,6 +467,19 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         enrollment
       )
     ).toEqual([]);
+
+    for (const [path, name, contract] of [
+      ["/usage/history?scope=global", "History", historySchema],
+      ["/usage/statistics?scope=global", "Report", reportSchema],
+      ["/usage/storage", "Health", healthSchema],
+      ["/supply/model-prices", "ModelPrices", priceList]
+    ] as const) {
+      const raw = await transport("/api/v1/llm", signal, path, undefined, adminCaller);
+      expect(() => contract.parse(raw)).not.toThrow();
+      expect(
+        validateAgainstOpenApi({ $ref: "#/components/schemas/" + name }, raw)
+      ).toEqual([]);
+    }
 
     const usage = await transport(
       "/api/v1/llm",

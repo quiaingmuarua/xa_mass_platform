@@ -72,7 +72,7 @@ public final class UsageController {
         return provider == null ? null : provider.hostKey() + "/" + provider.providerId();
     }
 
-    private static RecentCall project(Entry entry, boolean global, boolean details) {
+    static RecentCall project(Entry entry, boolean global, boolean details) {
         var c = entry.call();
         return new RecentCall(global ? entry.sequence() : entry.personalSequence(), c.userId(),
                 c.startedAt(), c.finishedAt(), c.durationNanos() / 1e6,

@@ -91,7 +91,10 @@ false. Boot supplies the XA LLM role presets and the enrollment setting.
 Model access comes from [user group membership and personal key selections](../xa-llm/README.md#personal-api-keys).
 See [member creation](../xa-llm/deployment/README.md#member-creation).
 The [application observer](../xa-llm/README.md#usage) and its read endpoint
-share one instance. Disabling collection keeps the authorized endpoint.
+share one instance. Disabling collection keeps the authorized endpoint and
+opens no historical database. With collection enabled Boot separately
+assembles the [XA LLM usage store](../xa-llm/deployment/README.md#usage-storage)
+with its own path, lock and reporting zone.
 
 The [combined consumer example](../distribution/server/src/main/dist/examples/consumer-business/README.md)
 supplies both businesses without repeating their enabled defaults. Existing raw

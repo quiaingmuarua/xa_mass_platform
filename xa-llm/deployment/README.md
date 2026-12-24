@@ -21,6 +21,53 @@ The catalog alone cannot serve requests. Configure [personal consumption](#perso
 [remote management](#remote-instance-management) only where needed. The
 Provider user authenticates each Worker. The Host key identifies a deployment.
 
+## Usage storage
+
+With XA LLM enabled, `usage-enabled` defaults to true. A qualified deployment
+defaults to `usage/xa-llm-usage.sqlite` next to the consumption directory.
+The bare Preview defaults to `./data/xa-llm/usage/xa-llm-usage.sqlite`.
+Use a stable, private local path outside the unpacked Release, for example:
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        usage-enabled: true
+        usage:
+          database-path: /var/lib/xa-llm/usage/xa-llm-usage.sqlite
+          reporting-zone: Asia/Shanghai
+```
+
+Give the Runtime account exclusive access. On POSIX use mode 0700 for the
+dedicated directory and 0600 for the database. Restrict Windows ACLs to the
+service account and backup operators. Keep the WAL, SHM and lock files
+private. Do not share across processes or network mounts. This file includes
+user identifiers, Key labels, execution evidence and prices. Do not publish
+it or package live data with a Release. Use non-sensitive Key labels.
+
+Check **使用情况 → 统计存储** for delays and incomplete periods. The writer
+queues up to 8,192 records, batches up to 100 over 100 ms and retries a
+batch by call ID. Queue exhaustion or a failed batch loses observations.
+The in-memory observer and inference continue independently. Stop and inspect
+storage ownership, free space and schema on failure. Never replace a damaged
+database with an empty file as a recovery shortcut. If the last stop was not
+confirmed, the next open conservatively marks the potentially affected window.
+A timestamp range does not measure the number of lost calls. Visible statistics
+may lag a response. Refresh after commit. Monitor growth and free space.
+There is no automatic purge.
+
+Before upgrade stop ingress, drain requests, stop the Runtime cleanly and
+verify completion. Back up the entire closed directory to private storage,
+or use an SQLite consistent backup of the live database. Copying only an
+active WAL database file may lose committed changes. Restore with matching
+application and schema in a separate private directory. Check the price
+revision, oldest call, counts, and exact value of known records before
+reopening ingress. On rollback retain the newer file and record the period
+spent on older software as a coverage gap. Older in-memory history cannot
+be recovered by an upgrade. With `usage-enabled: false` the Runtime opens
+no history store or writer. The old Usage endpoint reports disabled.
+
 ## High concurrency
 
 For a dedicated XA LLM Runtime the optional `high-concurrency.yaml` overlay

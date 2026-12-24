@@ -91,6 +91,13 @@ class StagingIngressTest(unittest.TestCase):
         self.assertNotIn(("POST", "/api/v1/llm/consumption/grants/{userId}"), ADMIN_OPERATIONS)
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"), ADMIN_OPERATIONS)
 
+    def test_history_and_price_routes_are_explicit(self):
+        for tail in ("usage/statistics", "usage/history", "usage/storage", "supply/model-prices"):
+            path = "/api/v1/llm/" + tail
+            self.assertIn(("GET", path), ADMIN_OPERATIONS)
+            self.assertEqual(("POST", path) in ADMIN_OPERATIONS, tail == "supply/model-prices")
+            self.assertNotIn(("DELETE", path), ADMIN_OPERATIONS)
+
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
         text = render(configuration())
         self.assertIn(("GET", "/api/v1/llm/supply"), ADMIN_OPERATIONS)

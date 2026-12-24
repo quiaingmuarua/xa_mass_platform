@@ -4,6 +4,7 @@ import { previewCreate } from "../preview";
 import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
 import { directorySchema } from "../supply/definitions";
 import type { Action } from "../supply/managed";
+import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
 import type { Demo } from "./data";
 
@@ -16,6 +17,7 @@ function confirmationToken(payload: unknown): string {
 }
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
+  const prices = new Map<string, { revision: number; rates: unknown }>();
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
@@ -197,6 +199,32 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
 
     // Usage
+    if (pathname === "/supply/model-prices") {
+      if (!body) return cloneJson({ prices: Object.fromEntries(prices) });
+      const model = String(body.modelId),
+        revision = prices.get(model)?.revision ?? 0;
+      if (body.revision !== revision)
+        throw new WorkspaceApiError("revision_conflict", 409);
+      const next = { revision: revision + 1, rates: body.rates ?? null };
+      prices.set(model, next);
+      return cloneJson(next);
+    }
+    if (
+      ["/usage/storage", "/usage/history", "/usage/statistics"].includes(pathname) &&
+      !body
+    ) {
+      return cloneJson(
+        usagePreview(
+          pathname,
+          new URLSearchParams(queryString),
+          userId,
+          role === "admin",
+          role === "admin" || role === "viewer",
+          demo.data.value.models.map((m) => m.id),
+          demo.records.value
+        )
+      );
+    }
     if (pathname === "/usage" && !body) {
       const params = new URLSearchParams(queryString ?? "");
       const isAdmin = role === "admin";

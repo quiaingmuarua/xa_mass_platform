@@ -34,6 +34,18 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(catalog.render(first), catalog.render(reordered))
         self.assertEqual(first, catalog.decode(catalog.render(first)))
 
+    def test_official_prices_only(self):
+        data = self.source()
+        for k in ("anthropic", "opencode-go"):
+            row = data["providers"][k]["models"]["abc"]
+            row.update(canonical_model_id="anthropic/a",cost={"input":1, "output":5, "cache_read":0,
+                       "cache_write":1.25, "tiers":[{}]})
+        offers = self.convert(data)["models"]["anthropic/a"]["prices"]
+        self.assertEqual(1, len(offers))
+        self.assertEqual("anthropic", offers[0]["provider"])
+        self.assertEqual("0.000000", offers[0]["rates"]["cacheRead"])
+        self.assertTrue(offers[0]["conditional"])
+
     def test_reject_corruption(self):
         for invalid in [b'{"a":1,"a":2}', b'{"models":', b'']:
             with self.assertRaises(ValueError):

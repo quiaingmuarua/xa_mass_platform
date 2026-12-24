@@ -235,8 +235,15 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper, consumption);
     }
 
-    @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper) {
-        return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP : usage);
+    @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper,
+            java.util.Optional<UsageStore> store) {
+        return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP :
+                store.<CallObserver>map(s -> s.observing(usage)).orElse(usage));
+    }
+
+    @Bean UsageHistoryController usageHistoryController(java.util.Optional<UsageStore> store,
+            java.util.Optional<SupplyDefinitions> definitions) {
+        return new UsageHistoryController(store.orElse(null),definitions.orElse(null));
     }
 
     @Bean UsageController usageController(ChatChannel channel) {

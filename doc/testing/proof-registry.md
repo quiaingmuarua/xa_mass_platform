@@ -459,6 +459,13 @@ Chat Provider lane retains its independent cross-channel and receipt checks.
 
 ## chat_provider
 
+Focused [usage proof](../../xa-llm/acceptance/usage_proof.py) exercises
+the packaged workspace, two Hosts, synthetic Messages, pricing, personal and
+global access, immutable historical values and restart. `UsageStoreTest`
+covers SQLite isolation and faults. `UsageScaleTest` is an opt-in storage
+study, independent of inference capacity. Neither replaces the consumer
+repair or live evaluation evidence.
+
 **PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
 on a candidate Runtime with two independently registered Java Hosts.
 An ordinary member obtains two keys and changes groups X → Y → X. The official Java

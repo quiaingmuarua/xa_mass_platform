@@ -801,6 +801,64 @@ grants the issuer no access to that member's call history.
 
 ## Usage
 
+### Historical usage and standard value
+
+The workspace opens durable history by default. **本次运行与近期样本**
+selects the separate process-local endpoint below. Both observe the same
+Messages finish, including rejections observed before a Message ID exists.
+There is one append-only call table. Model prices and a recovery marker
+are the only other application tables. No daily rollups, automatic history
+deletion, upstream billing, credits, or historical repricing.
+
+In **模型库** set USD per million ordinary input, output, cache read and
+cache write Tokens. Input and output are mandatory for a price. Use decimal
+strings with up to six places. Zero is a price. An empty optional field
+does not grant free cache usage. A model may be used without a price.
+The [standard reference](#standard-model-reference) offers base text rates
+only from an exact official lab offering. Confirm conditional and ambiguous
+offers against public prices. Reference changes never update existing prices.
+The bulk review suggests only unpriced, unambiguous matches. A saved model
+survives a failed price edit. Re-read the price before retrying any uncertain
+write. Prices have their own revision independent of Key and channel changes.
+
+A call captures the current price when admitted under its actual model.
+The final observed values of the four disjoint Messages counters are
+multiplied by their respective millionths of USD per million Tokens.
+Sum those products as integer trillionths of USD. No per-call cent rounding.
+Successful value includes `priced` and `estimated` calls. Without some cache
+counters, price only reported fields and exclude incomplete inputs from the
+cache ratio. `unpriced` means no applicable card. `incomplete` identifies
+missing essential counters, missing prices for nonzero usage or overflow.
+`not_applicable` covers unsuccessful attempts without usage evidence.
+Failed and interrupted observations have separate amounts and counts.
+Neither missing nor failed evidence implies zero supplier charges.
+The reference amount is informational. It does not debit a user.
+
+Under `/api/v1/llm` the new endpoints are:
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /usage/statistics` | Personal by default. Global requires admin. Totals, hourly or daily buckets, top 100 by value, Tokens or requests. Group by actual model, maker, applied channel, Key, or user (global only). |
+| `GET /usage/history` | Same filters. Pass the statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
+| `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
+| `GET /supply/model-prices`, `POST /supply/model-prices` | Secure definition administrator. Save modelId, revision (initially zero) and rates, or clear=true. Clearing preserves the revision fence. Stale edits return 409. |
+
+Both reports require current chat.use and chat Project access. Only runtime.view
+readers can query Host, instance or Worker evidence. Exact messageId or callId
+without a period searches across dates within that scope. Model and Key filters
+use historical identities even after revocation. Explicit from and to are ISO
+local dates, end exclusive, up to 93 days. Default 7 days. Filter scope, role
+or time changes require a new boundary. Counts are by completion time. The
+same projected snapshot underlies usage and independent call tracing.
+First-text time includes waiting and delivery. Its split against total elapsed
+time cannot identify network or upstream causes.
+
+The application writes bounded scalar evidence only. It never persists
+prompts, outputs, tools, session IDs, credentials or raw errors. See
+[storage setup and recovery](deployment/README.md#usage-storage).
+
+### Current process observations
+
 `GET /api/v1/llm/usage` reads one Runtime since observer initialization.
 Set `xa.mass.scenarios.llm.usage-enabled: false` to install the no-op observer.
 The authorized endpoint then returns `enabled=false`. Restart clears counts,
@@ -856,7 +914,7 @@ value, sum and sample count. Partial calls have separate totals. Missing
 values stay unknown. Counters skip unsafe additions and report lost coverage.
 Neither cache savings nor billing can be derived from these fields alone.
 
-The workspace keeps Runtime counters separate from recent measurements.
+The current-process view keeps Runtime counters separate from recent measurements.
 For a recent query it follows the bounded cursors and pages the result locally.
 Success rate counts completed calls over all matching retained calls. Three
 measurements use completed calls with the corresponding evidence.

@@ -1,0 +1,886 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { Refresh, Filter, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
+import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
+import {
+  type Report,
+  type Page,
+  type Line,
+  reportSchema,
+  historySchema,
+  healthSchema,
+  totalTokens,
+  pricingLabels,
+  usd,
+  until
+} from "./history";
+import {
+  number,
+  stamp,
+  percent,
+  duration,
+  entryNames,
+  deliveredChannel,
+  results
+} from "./usage";
+import { outputSpeed, speedLabel, cacheInput } from "./metrics";
+import CallDetail from "./CallDetail.vue";
+
+const props = defineProps<{
+  base: string;
+  admin: boolean;
+  observe: boolean;
+  tracing: boolean;
+  preview: boolean;
+  models: string[];
+  consumption?: boolean;
+}>();
+const route = useRoute(),
+  router = useRouter();
+const { request } = useWorkspaceApi();
+const trace = props.tracing && props.observe;
+const global = ref(false);
+const tokenNames = {
+  input: "普通输入",
+  output: "输出",
+  cacheRead: "缓存读取",
+  cacheWrite: "缓存写入"
+} as const;
+const periods = {
+  today: "今天",
+  yesterday: "昨天",
+  "7d": "近7天",
+  "30d": "近30天",
+  month: "本月",
+  previous: "上月",
+  custom: "自定义"
+};
+const groupNames = {
+  model: "模型",
+  maker: "模型厂商",
+  key: "个人 Key",
+  channel: "实际渠道",
+  user: "用户"
+};
+const series = { value: "金额", tokens: "Token", requests: "请求数" };
+const range = ref("7d"),
+  from = ref(""),
+  to = ref("");
+const group = ref<keyof typeof groupNames>("model"),
+  sort = ref("value"),
+  metric = ref<keyof typeof series>("value");
+const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
+const filters = ref<Record<string, string>>({
+  messageId: target,
+  model: typeof route.query.model === "string" ? route.query.model : ""
+});
+const opened = ref(!!target || trace),
+  busy = ref(false),
+  error = ref(""),
+  focused = shallowRef<Line>();
+const report = shallowRef<Report>(),
+  health = shallowRef<ReturnType<typeof healthSchema.parse>>(),
+  page = shallowRef<Page>();
+const stats = computed(() => report.value?.totals);
+const previous = ref<string[]>([]);
+let controller: AbortController | undefined;
+const storageError = ref(false);
+const query = ref("");
+const coverage = computed(() => {
+  const t = stats.value;
+  return t && t.completed ? (t.priced + t.estimated) / t.completed : null;
+});
+const bins = computed(() => {
+  const r = report.value;
+  if (!r) return [];
+  const fmt = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: r.zone,
+    ...(r.to - r.from <= 25 * 3600000
+      ? { hour: "2-digit", minute: "2-digit", hour12: false as const }
+      : { month: "numeric", day: "numeric" })
+  });
+  return r.trend.map((row) => {
+    const time = fmt.format(Number(row.id));
+    const v =
+      metric.value === "value"
+        ? row.valueUsd
+        : metric.value === "tokens"
+          ? row.tokens
+          : row.requests;
+    return {
+      time,
+      amount: v == null ? null : Number(v),
+      display:
+        metric.value === "value" ? usd(row.valueUsd, true) : number(Number(v ?? 0))
+    };
+  });
+});
+const peak = computed(() =>
+  Math.max(...bins.value.map((b) => b.amount ?? 0), 0.000000000001)
+);
+const hover = ref<number>();
+const selected = computed(() =>
+  hover.value != null ? bins.value[hover.value] : undefined
+);
+const day = (n: number) =>
+  new Date(n).toLocaleDateString("zh-CN", { timeZone: report.value?.zone });
+function filterString() {
+  const params = new URLSearchParams({ scope: global.value ? "global" : "me" });
+  if (!filters.value.messageId) {
+    if (range.value === "custom") {
+      if (
+        !from.value ||
+        !to.value ||
+        from.value > to.value ||
+        Date.parse(to.value) - Date.parse(from.value) > 92 * 86400000
+      )
+        throw new RangeError();
+      params.set("from", from.value);
+      params.set("to", until(to.value));
+    } else params.set("period", range.value);
+  }
+  for (const [k, v] of Object.entries(filters.value))
+    if (v?.trim()) params.set(k, v.trim());
+  return params.toString();
+}
+const changed = computed(() => {
+  try {
+    return query.value !== filterString();
+  } catch {
+    return true;
+  }
+});
+async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []) {
+  controller?.abort();
+  controller = new AbortController();
+  const { signal } = controller;
+  const get = (suffix: string) => request(props.base, signal, suffix);
+  busy.value = true;
+  error.value = "";
+  focused.value = undefined;
+  hover.value = undefined;
+  if (mode === "all") {
+    report.value = undefined;
+    page.value = undefined;
+    previous.value = [];
+    health.value = undefined;
+    storageError.value = false;
+  }
+  try {
+    if (mode === "all") query.value = filterString();
+    const shared = query.value;
+    if (mode === "all" && props.admin && props.observe)
+      void get("/usage/storage")
+        .then((v) => {
+          if (!signal.aborted) health.value = healthSchema.parse(v);
+        })
+        .catch(() => {
+          if (!signal.aborted) storageError.value = true;
+        });
+    if (mode !== "page") {
+      const token =
+        mode === "group" && report.value ? "&snapshot=" + report.value.snapshot : "";
+      const r = reportSchema.parse(
+        await get(
+          "/usage/statistics?" +
+            shared +
+            "&groupBy=" +
+            group.value +
+            "&sort=" +
+            sort.value +
+            token
+        )
+      );
+      if (signal.aborted) return;
+      report.value = r;
+      if (mode === "group") return;
+    }
+    const cursor = stack.at(-1);
+    const q = cursor ? "&cursor=" + cursor : "&snapshot=" + report.value!.snapshot;
+    const data = historySchema.parse(await get("/usage/history?" + shared + q));
+    if (signal.aborted) return;
+    previous.value = stack;
+    page.value = data;
+    if (target && filters.value.messageId === target && data.rows.length === 1)
+      focused.value = data.rows[0];
+  } catch (e) {
+    if (signal.aborted) return;
+    if (mode === "group") report.value = undefined;
+    error.value =
+      e instanceof RangeError
+        ? "请选择最多 93 天的有效日期范围。"
+        : e instanceof WorkspaceApiError && e.code === "usage_disabled"
+          ? "未启用用量观测"
+          : e instanceof WorkspaceApiError && e.code === "usage_sum_overflow"
+            ? "累计数值超出范围，请缩小查询区间。"
+            : "历史统计暂时不可用，数据可能不完整。请重新读取或缩小时间范围。";
+  } finally {
+    if (!signal.aborted) busy.value = false;
+  }
+}
+function reset() {
+  filters.value = {};
+  void load();
+}
+function scope(all: boolean) {
+  if (global.value === all) return;
+  global.value = all;
+  group.value = all ? "user" : "model";
+  sort.value = "value";
+  reset();
+}
+function drill(id?: string | null) {
+  if (!id) return;
+  filters.value[group.value] = id;
+  opened.value = true;
+  void load();
+}
+function close() {
+  focused.value = undefined;
+  if (target)
+    void router.replace({ path: route.path, query: trace ? { tab: "traces" } : {} });
+}
+onMounted(() => void load());
+onBeforeUnmount(() => controller?.abort());
+</script>
+
+<template>
+  <div class="usage ledger" :aria-busy="busy">
+    <header class="llm-heading">
+      <div v-if="admin" class="switch">
+        <button :aria-pressed="!global" @click="scope(false)">
+          {{ trace ? "我的调用" : "我的使用" }}
+        </button>
+        <button :aria-pressed="global" @click="scope(true)">
+          {{ trace ? "全局调用" : "全局使用" }}
+        </button>
+      </div>
+      <div class="periods">
+        <button
+          v-for="(title, id) in periods"
+          :key="id"
+          :aria-pressed="range === id && !filters.messageId"
+          @click="
+            range = id;
+            filters.messageId = '';
+            if (id !== 'custom') load();
+          "
+        >
+          {{ title }}
+        </button>
+      </div>
+      <button class="llm-button" @click="opened = !opened">
+        <Filter />筛选 {{ Object.values(filters).filter(Boolean).length || "" }}
+      </button>
+      <button class="llm-button refresh" :disabled="busy" @click="load()">
+        <Refresh />刷新
+      </button>
+    </header>
+    <form
+      v-if="range === 'custom' || opened"
+      class="llm-panel fieldset"
+      @submit.prevent="load()"
+    >
+      <template v-if="range === 'custom'">
+        <label>开始日期<input v-model="from" type="date" /></label
+        ><label>结束日期<input v-model="to" type="date" /></label>
+      </template>
+      <template v-if="opened">
+        <label v-if="global">用户 ID<input v-model.trim="filters.user" /></label>
+        <label
+          >实际模型<input
+            v-model.trim="filters.model"
+            list="history-models"
+            placeholder="全部模型"
+        /></label>
+        <datalist id="history-models">
+          <option v-for="id in models" :key="id" :value="id" />
+        </datalist>
+        <label
+          >模型厂商<input v-model.trim="filters.maker" placeholder="厂商 ID"
+        /></label>
+        <label
+          >个人 Key<input v-model.trim="filters.key" placeholder="Key ID，非密钥"
+        /></label>
+        <label
+          >实际渠道<input v-model.trim="filters.channel" placeholder="渠道 ID"
+        /></label>
+        <label
+          >入口<select v-model="filters.entrypoint">
+            <option value="">全部</option>
+            <option v-for="(name, id) in entryNames" :key="id" :value="id">
+              {{ name }}
+            </option>
+          </select></label
+        >
+        <label
+          >结果<select v-model="filters.outcome">
+            <option value="">全部</option>
+            <option v-for="(name, id) in results" :key="id" :value="id">
+              {{ name }}
+            </option>
+          </select></label
+        >
+        <label
+          >计价状态<select v-model="filters.pricing">
+            <option value="">全部</option>
+            <option v-for="(name, id) in pricingLabels" :key="id" :value="id">
+              {{ name }}
+            </option>
+          </select></label
+        >
+        <label
+          >Message ID<input
+            v-model.trim="filters.messageId"
+            placeholder="精确查询全部历史"
+        /></label>
+        <template v-if="trace">
+          <label>请求渠道<input v-model.trim="filters.requestedChannel" /></label>
+          <label>Host<input v-model.trim="filters.host" /></label>
+          <label>Provider 实例<input v-model.trim="filters.instance" /></label>
+          <label>Worker ID<input v-model.trim="filters.worker" /></label>
+        </template>
+      </template>
+      <button class="solid-action" type="submit" :disabled="busy">应用筛选</button>
+      <button type="button" class="llm-text" @click="reset">清空筛选</button>
+    </form>
+    <p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
+    <p v-if="busy" role="status">正在读取已提交的用量记录…</p>
+    <p v-if="changed && report" role="status">筛选尚未应用，当前显示上次查询结果。</p>
+    <template v-if="report && stats">
+      <div class="stamp">
+        <span
+          >{{
+            report.trend.length
+              ? day(report.from) + " – " + day(report.to - 1)
+              : "精确调用查询 · 全部历史"
+          }}
+          · {{ report.zone }}</span
+        >
+        <span
+          >历史起始 {{ day(report.createdAt) }} ·
+          {{ number(stats.requests) }} 次请求</span
+        >
+      </div>
+      <p
+        v-if="report.gap || page?.gap || storageError || health?.status === 'error'"
+        role="alert"
+        class="llm-warning"
+      >
+        统计存储曾中断或暂时不可用，查询结果可能不完整。
+      </p>
+      <template v-if="!trace">
+        <section class="summary llm-panel">
+          <div>
+            <small>标准消费价值</small
+            ><strong :title="stats.valueUsd ?? ''">{{ usd(stats.valueUsd) }}</strong
+            ><small>含简化估值 {{ usd(stats.estimatedUsd) }} · 不产生扣款</small>
+          </div>
+          <div>
+            <small>已报告 Token</small><strong>{{ number(totalTokens(stats)) }}</strong
+            ><small>仅计完整成功请求</small>
+          </div>
+          <div v-if="global">
+            <small>活跃用户</small><strong>{{ number(stats.activeUsers) }}</strong
+            ><small>至少一次成功调用</small>
+          </div>
+          <div>
+            <small>成功调用</small><strong>{{ number(stats.completed) }}</strong
+            ><small>可计价覆盖率 {{ percent(coverage) }}</small>
+          </div>
+        </section>
+        <p v-if="coverage != null && coverage < 1" role="status" class="llm-warning">
+          部分成功调用未计入金额 · 未计价 {{ stats.unpriced }} 次，计价不完整
+          {{ stats.incomplete }} 次。
+        </p>
+        <section v-if="bins.length" class="llm-panel chart">
+          <div class="row">
+            <h3>消费趋势</h3>
+            <small>{{
+              selected
+                ? selected.time +
+                  " · " +
+                  (selected.amount === null ? "—" : selected.display)
+                : "按完成时间 · 悬停查看明细"
+            }}</small>
+            <div class="switch">
+              <button
+                v-for="(name, id) of series"
+                :key="id"
+                :aria-pressed="metric === id"
+                @click="metric = id"
+              >
+                {{ name }}
+              </button>
+            </div>
+          </div>
+          <div class="plot" @mouseleave="hover = undefined">
+            <button
+              v-for="(bin, i) in bins"
+              :key="i"
+              type="button"
+              :aria-label="bin.time + ' ' + (bin.amount === null ? '—' : bin.display)"
+              @focus="hover = i"
+              @mouseenter="hover = i"
+              @click="hover = i"
+            >
+              <i
+                :class="{ positive: bin.amount != null && bin.amount > 0 }"
+                :style="{ height: ((bin.amount ?? 0) / peak) * 100 + '%' }"
+              ></i>
+            </button>
+          </div>
+          <footer>
+            <small
+              v-for="i of [
+                ...new Set([0, Math.floor(bins.length / 2), bins.length - 1])
+              ]"
+              :key="i"
+              >{{ bins[i].time }}</small
+            >
+          </footer>
+        </section>
+        <div class="distribution">
+          <section class="llm-panel">
+            <h3>Token 构成</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>成功调用</th>
+                  <th>Token</th>
+                  <th>金额</th>
+                  <th>样本</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(caption, k) in tokenNames" :key="k">
+                  <td>{{ caption }}</td>
+                  <td>{{ number(stats[k].tokens) }}</td>
+                  <td>{{ usd(stats[k].valueUsd) }}</td>
+                  <td>{{ stats[k].samples }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>
+              <small
+                >标准计价 {{ stats.priced }} 次 ·
+                {{ percent(stats.completed ? stats.priced / stats.completed : null) }}
+                简化估值 {{ stats.estimated }} 次 ·
+                {{
+                  percent(stats.completed ? stats.estimated / stats.completed : null)
+                }}</small
+              >
+            </p>
+          </section>
+          <section class="llm-panel">
+            <div class="row">
+              <h3>消费排行</h3>
+              <select
+                v-model="group"
+                aria-label="排行维度"
+                :disabled="busy"
+                @change="load('group')"
+              >
+                <template v-for="(name, id) in groupNames" :key="id"
+                  ><option v-if="id !== 'user' || global" :value="id">
+                    按{{ name }}
+                  </option></template
+                >
+              </select>
+              <select
+                v-model="sort"
+                aria-label="排行排序"
+                :disabled="busy"
+                @change="load('group')"
+              >
+                <option v-for="(name, id) of series" :key="id" :value="id">
+                  {{ name }}
+                </option>
+              </select>
+            </div>
+            <div class="rank">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ groupNames[group] }}</th>
+                    <th>请求</th>
+                    <th>Token</th>
+                    <th>金额</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="r in report.ranking" :key="r.id ?? ''">
+                    <td>
+                      <button :disabled="!r.id" class="llm-text" @click="drill(r.id)">
+                        {{ r.name || r.id || "未归属" }}</button
+                      ><small v-if="r.name && r.name !== r.id">{{ r.id }}</small>
+                    </td>
+                    <td>{{ number(r.requests) }}</td>
+                    <td>{{ number(r.tokens) }}</td>
+                    <td>{{ usd(r.valueUsd) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-if="!report.ranking.length">所选范围没有记录</p>
+            <small v-if="report.truncated">显示前 100 名</small>
+          </section>
+        </div>
+      </template>
+      <section class="metrics llm-panel">
+        <div>
+          <span>成功率</span
+          ><b>{{ percent(stats.requests ? stats.completed / stats.requests : null) }}</b
+          ><small
+            >{{ number(stats.completed) }} / {{ number(stats.requests) }} 次</small
+          >
+        </div>
+        <div>
+          <span>首字 P90</span><b>{{ duration(stats.firstP90) }}</b
+          ><small>{{ stats.firstSamples }} 个流式正文样本</small>
+        </div>
+        <div>
+          <span>输出速度 P50</span
+          ><b>{{ stats.speedP50 == null ? "—" : speedLabel(stats.speedP50) }}</b
+          ><small>{{ stats.speedSamples }} 次 · 含等待和交付</small>
+        </div>
+        <div>
+          <span>缓存读取占比</span><b>{{ percent(stats.cacheRatio) }}</b
+          ><small>{{ stats.cacheSamples }} 个完整输入样本</small>
+        </div>
+      </section>
+      <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
+        <summary>
+          失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察价值
+          {{ usd(stats.failedUsd) }}（未计入成功金额）
+        </summary>
+        <p>
+          已报告 {{ number(stats.failedTokens) }} Token ·
+          {{ stats.failedSamples }} 次有用量，{{ stats.failedValued }}
+          次可折算。未报告的消耗未知。
+        </p>
+      </details>
+    </template>
+    <section v-if="page" class="llm-panel">
+      <div class="row">
+        <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
+        <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
+      </div>
+      <p v-if="!page.rows.length">
+        {{
+          filters.messageId
+            ? "未找到匹配调用。新记录可能正在写入，请刷新核对。"
+            : "当前范围没有调用记录。"
+        }}
+      </p>
+      <div v-else class="overflow">
+        <table class="calls" :class="{ 'route-table': trace }">
+          <thead>
+            <tr>
+              <th>完成时间</th>
+              <th v-if="global">用户</th>
+              <th>模型 / 渠道</th>
+              <th>{{ trace ? "Host / 实例" : "个人 Key" }}</th>
+              <th>输入 / 输出</th>
+              <th>缓存读 / 写</th>
+              <th>首字 / 总耗时</th>
+              <th>速度</th>
+              <th>标准价值</th>
+              <th>结果</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="s in page.rows"
+              :key="s.callId"
+              tabindex="0"
+              @click="focused = s"
+              @keydown.enter="focused = s"
+            >
+              <td>
+                {{ stamp(s.call.finishedAt, true)
+                }}<small v-if="trace">{{ s.call.messageId || s.callId }}</small>
+              </td>
+              <td v-if="global">{{ s.call.userId }}</td>
+              <td>
+                {{ s.call.model ?? "—"
+                }}<small>{{ deliveredChannel(s.call) || "—" }}</small>
+              </td>
+              <td>
+                {{
+                  trace ? (s.call.provider ?? "—") : (s.call.consumptionKeyName ?? "—")
+                }}
+              </td>
+              <td>
+                {{ number(s.call.tokens.input) }} / {{ number(s.call.tokens.output) }}
+              </td>
+              <td>
+                {{ number(s.call.tokens.cacheRead) }} /
+                {{ number(s.call.tokens.cacheCreation)
+                }}<small>{{ percent(cacheInput(s.call)?.ratio) }}</small>
+              </td>
+              <td>
+                {{
+                  duration(s.call.outcome === "completed" ? s.call.firstTextMs : null)
+                }}
+                / {{ duration(s.call.durationMs) }}
+              </td>
+              <td>{{ speedLabel(outputSpeed(s.call)) }}</td>
+              <td>
+                {{ usd(s.valueUsd, true) }}<small>{{ pricingLabels[s.pricing] }}</small>
+              </td>
+              <td>{{ results[s.call.outcome] }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <footer>
+        <button
+          class="llm-button"
+          :disabled="busy || !previous.length"
+          @click="load('page', previous.slice(0, -1))"
+        >
+          <ArrowLeft />上一页
+        </button>
+        <button
+          class="llm-button"
+          :disabled="busy || !page.nextCursor"
+          @click="load('page', [...previous, page.nextCursor!])"
+        >
+          下一页<ArrowRight />
+        </button>
+      </footer>
+    </section>
+    <details v-if="health" class="llm-panel exceptions">
+      <summary>
+        统计存储 ·
+        {{ { ready: "正常", delayed: "延迟", error: "异常" }[health.status] }} · 待写
+        {{ health.pending }} · 本次已知丢失 {{ health.dropped }}
+      </summary>
+      <p>
+        最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
+        {{ stamp(health.lastWrite ?? undefined, true) }} · 数据文件含 WAL
+        {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}
+      </p>
+      <p v-if="health.gapFrom">
+        可能缺失的时间范围 {{ stamp(health.gapFrom, true) }} 至
+        {{ stamp(health.gapTo ?? undefined, true) }}
+      </p>
+    </details>
+    <CallDetail
+      v-if="focused"
+      :call="focused.call"
+      :line="focused"
+      :global="global"
+      :trace="trace"
+      :preview="preview"
+      @close="close"
+    />
+  </div>
+</template>
+<style scoped src="./usage.css"></style>
+<style scoped>
+.ledger {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ledger .llm-panel {
+  padding: 18px 22px;
+  min-width: 0;
+}
+.ledger .llm-heading,
+.row,
+.stamp,
+.periods,
+.summary,
+.ledger footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ledger .llm-heading {
+  gap: 12px;
+}
+.ledger .llm-button,
+.ledger .solid-action {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 7px 11px;
+  border: 1px solid var(--rv-border);
+  border-radius: 8px;
+}
+.ledger .solid-action {
+  background: var(--rv-primary);
+  color: white;
+}
+.ledger svg {
+  width: 16px;
+}
+.ledger .llm-text,
+.ledger a {
+  color: var(--rv-primary);
+}
+.ledger h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ledger .row h3 {
+  margin-right: auto;
+}
+.ledger .stamp,
+.ledger footer {
+  justify-content: space-between;
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.periods {
+  gap: 2px;
+}
+.periods button {
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.periods button[aria-pressed="true"],
+.periods button:hover {
+  background: var(--rv-primary-soft);
+  color: var(--rv-primary);
+}
+.fieldset label {
+  flex-direction: column;
+  align-items: start;
+  gap: 5px;
+  font-size: 13px;
+}
+.ledger :is(input, select) {
+  max-width: 100%;
+  border: 1px solid var(--rv-border);
+  border-radius: 7px;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--rv-surface-raised);
+}
+.fieldset :is(input, select) {
+  width: 158px;
+}
+.summary > div {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 146px;
+}
+.summary strong {
+  font-size: clamp(20px, 2vw, 30px);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.summary > div:first-child strong {
+  color: var(--rv-primary);
+}
+.plot {
+  display: flex;
+  align-items: end;
+  height: 128px;
+  margin: 18px 0 8px;
+  gap: 3px;
+  background: repeating-linear-gradient(
+    to top,
+    var(--rv-border) 0 1px,
+    transparent 1px 25%
+  );
+}
+.plot button {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  min-width: 0;
+}
+.plot button i {
+  background: var(--rv-primary);
+  opacity: 0.78;
+  width: min(85%, 46px);
+  border-radius: 4px 4px 0 0;
+  min-height: 1px;
+}
+.plot button .positive {
+  min-height: 4px;
+}
+.plot button:hover,
+.plot button:focus-visible {
+  background: var(--rv-primary-soft);
+}
+.distribution {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: 16px;
+}
+.distribution > section,
+.overflow {
+  overflow: auto;
+}
+.ledger table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: end;
+  font-size: 13px;
+  margin-top: 12px;
+}
+.ledger :is(td, th) {
+  padding: 10px 7px;
+  border-bottom: 1px solid var(--rv-border);
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.ledger th {
+  color: var(--rv-text-secondary);
+  font-weight: 500;
+}
+.ledger :is(th, td):first-child,
+.calls :is(th, td) {
+  text-align: left;
+}
+.ledger td small {
+  display: block;
+  margin-top: 4px;
+}
+.calls tr:has(td) {
+  cursor: pointer;
+}
+.calls tr:hover td {
+  background: var(--rv-primary-soft);
+}
+.rank {
+  max-height: 234px;
+  overflow: auto;
+}
+.ledger footer {
+  margin-top: 12px;
+}
+.exceptions summary {
+  cursor: pointer;
+}
+@media (max-width: 1024px) {
+  .distribution {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 680px) {
+  .ledger .llm-panel {
+    padding: 14px;
+  }
+  .summary > div {
+    min-width: 126px;
+  }
+  .plot {
+    gap: 0;
+  }
+}
+</style>

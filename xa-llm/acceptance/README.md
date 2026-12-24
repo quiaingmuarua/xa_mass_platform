@@ -1495,3 +1495,37 @@ Task on save, member denial, an adopted composite rule, untouched inventory
 on lowering, per-message channel receipts, Task continuity and restoration
 of the saved revision on restart. A measured time includes request processing
 and the management observation. It is not a guaranteed refill latency.
+
+## Persistent usage
+
+Use the [managed refill](#managed-refill) prerequisites in a private Linux
+network namespace. Use only synthetic credentials and the controlled origin.
+
+```sh
+python -B -u xa-llm/acceptance/usage_proof.py \
+  --runtime-zip "$RUNTIME_ZIP" \
+  --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
+```
+
+The packaged model library writes a standard price. Two supplier processes
+and two members exercise Native, Desktop and Playground. Match six successful
+Token vectors against the simulator, separate cancellation and upstream
+failure, then stop both suppliers and restart the Runtime and suppliers with
+the same files. Compare all historical totals, the initial unpriced record,
+a priced record, member scope and administrator trace. A socket connection
+does not establish scheduling eligibility. Wait for the previous recovery
+deadline before locking only the disposable Usage database. Verify a ninth
+request still completes with a verified live receipt, a failed history write
+is visible and neither the locked write nor its retry changes totals.
+
+For a separate opt-in local SQLite study, set `XA_USAGE_SCALE=1` and run
+`./gradlew :scenarios:chat-jvm:test --tests '*UsageScaleTest' --rerun-tasks`.
+Use a local temporary directory with at least 2 GB free. The test creates
+one million synthetic calls over 90 days across 100 users. The seed uses
+2,000 rows per transaction. The measured application writer still uses at
+most 100 rows per commit. Submit 200/s then 1,000/s for 30 seconds each.
+Measure time until each new row is visible to a separate reader sampling
+at 50 ms intervals. Compare all 36,000 records after reopening. Report the
+20 individual query durations per common interval and the 90-day reads or
+deadline. Report environment, concurrent work and failures separately.
+This measures the history component, independent of inference capacity.
