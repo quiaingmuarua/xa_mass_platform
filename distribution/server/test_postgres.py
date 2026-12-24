@@ -61,6 +61,14 @@ class TestPostgres:
             self.close()
             raise
 
+    def new_database(self):
+        name = "test_" + secrets.token_hex(8)
+        self.sql(f"""CREATE DATABASE {name} OWNER xa_mass_owner;
+            REVOKE ALL ON DATABASE {name} FROM PUBLIC;
+            GRANT CONNECT ON DATABASE {name} TO xa_mass_migrator, xa_mass_runtime;
+            """, "postgres")
+        self.name = name
+
     def initialize(self, jar, scope, *, seed=None, batch=None, java="java", env=None):
         if not scope.startswith("test_"):
             raise ValueError("A test Redis scope is required")

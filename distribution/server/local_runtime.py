@@ -30,7 +30,7 @@ import yaml
 PRODUCT = Path(__file__).resolve().parent
 REPOSITORY = PRODUCT.parents[1]
 PROFILES = {
-    "preview": (18500, 18503, "products-websocket", None),
+    "preview": (18500, 18503, "products-websocket", "profile_preview"),
     "consumer": (18182, 18183, "runtime-websocket", "profile_consumer"),
     "default": (18082, None, None, "profile_default"),
 }

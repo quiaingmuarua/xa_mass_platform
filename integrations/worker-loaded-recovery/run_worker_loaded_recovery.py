@@ -128,13 +128,20 @@ def main() -> int:
     environment = os.environ.copy()
     environment["XA_MASS_REDIS_URL"] = options.redis_url
     environment["XA_MASS_REDIS_SCOPE"] = scope
+    from distribution.server.test_postgres import TestPostgres
+    pg = TestPostgres()
+    runtime_env = dict(environment)
 
     processes: dict[str, subprocess.Popen[str]] = {}
     stage_process: subprocess.Popen[str] | None = None
     sampler = _ProcessSampler(output_root / "process-resources.jsonl")
     sampler.start()
     try:
-        server = _start_server(output_root, environment, "runtime-server-1.log")
+        pg.__enter__()
+        jars = (REPOSITORY_ROOT / "server_boot_jvm/build/libs").glob("xa-mass-server-jvm-*.jar")
+        jar = max((p for p in jars if not p.name.endswith("-plain.jar")),key=lambda p:p.stat().st_mtime_ns)
+        runtime_env.update(pg.initialize(jar,scope))
+        server = _start_server(output_root, runtime_env, "runtime-server-1.log")
         processes["runtime-server-initial"] = server
         sampler.register("runtime-server-initial", server)
         _wait_http(
@@ -267,9 +274,16 @@ def main() -> int:
             _require_running(host, output_root / "scenario-worker-host.log")
 
             current_server_log = output_root / f"runtime-server-{restart_ordinal}.log"
+            # A forced stop leaves a durable marker. Prove this owned process exited before clearing it.
+            if current_server.poll() is None:
+                raise RuntimeError("Cannot reconcile a live Runtime")
+            marker = pg.sql("SELECT run_id FROM platform.deployment").strip()
+            if marker:
+                subprocess.run(["java","-jar",str(jar),"db","release",marker],
+                               env={**environment,**pg.environment(scope,"migrator")},check=True,timeout=30)
             current_server = _start_server(
                 output_root,
-                environment,
+                runtime_env,
                 current_server_log.name,
             )
             current_server_owner = server_owner
@@ -428,6 +442,7 @@ def main() -> int:
         shutil.rmtree(private_root / "gates", ignore_errors=True)
         baseline = private_root / "worker-ids.json"
         baseline.unlink(missing_ok=True)
+        pg.close()
         try:
             _cleanup_scope(options.redis_url, scope)
         except BaseException as cleanup_error:

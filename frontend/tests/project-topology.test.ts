@@ -185,7 +185,7 @@ it("allows admin to create and edit Projects in mock mode via ProjectEditorDrawe
   ).toBe(false);
 });
 
-it("shows read-only banner when server control-plane.sqlite is disabled and retains snapshot on refresh failure", async () => {
+it("shows read-only banner for a read-only Project owner and retains snapshot on refresh failure", async () => {
   await consoleIdentity.login(developmentAccessKey("1000"));
   let fail = false;
   const get = vi.fn(async () => {
@@ -227,7 +227,7 @@ it("shows read-only banner when server control-plane.sqlite is disabled and reta
   expect(host.textContent).toContain("staging-rpc");
   expect(host.textContent).toContain("staging-batch-target");
   expect(host.textContent).toContain("staging-java-workers");
-  expect(host.textContent).toContain("未启用 control-plane.sqlite");
+  expect(host.textContent).toContain("当前 Project 目录只读");
   expect(
     host.querySelector<HTMLButtonElement>('[data-testid="create-project-btn"]')!
       .disabled

@@ -41,7 +41,9 @@ class EmulatorChoreographyTest(unittest.TestCase):
             root = Path(directory)
             runner = self.runner(root)
             runner.logs.mkdir(); runner.evidence.mkdir()
-            runner.consumption = {"runtimeRoot": str(root / "runtime")}
+            runner.consumption = {"runtimeRoot": str(root / "runtime"), "serverJar": "verified.jar"}
+            runner.pg = Mock()
+            runner.pg.initialize.return_value = {"XA_MASS_DATABASE_DEPLOYMENT_ID":"test_pg"}
             process = Mock(); process.poll.return_value = None
             with patch.object(proof.consumer, "server_command", return_value=["java"]) as command, \
                     patch.object(proof, "spawn", return_value=process), patch.object(proof, "urlopen") as ready:
@@ -64,7 +66,9 @@ class EmulatorChoreographyTest(unittest.TestCase):
             example.mkdir(parents=True)
             for name in ("messages-runtime.yaml", "worker-groups.json"):
                 (example / name).write_bytes((proof.ROOT / "xa-android/config" / name).read_bytes())
-            runner.consumption = {"runtimeRoot": str(root / "runtime")}
+            runner.consumption = {"runtimeRoot": str(root / "runtime"), "serverJar": "verified.jar"}
+            runner.pg = Mock()
+            runner.pg.initialize.return_value = {"XA_MASS_DATABASE_DEPLOYMENT_ID":"test_pg"}
             process = Mock(); process.poll.return_value = None
             with patch.object(proof.consumer, "server_command", return_value=["java"]) as command, \
                     patch.object(proof, "spawn", return_value=process) as spawn, patch.object(proof, "urlopen") as ready:
@@ -103,7 +107,9 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 for name in ("batch-checks-runtime.yaml", "batch-checks-configuration.json", "worker-groups.json"):
                     (example / name).write_bytes((proof.ROOT / "xa-android/config" / name).read_bytes())
                 before = {file.name: file.read_bytes() for file in example.iterdir()}
-                runner.consumption = {"runtimeRoot": str(root / "runtime")}
+                runner.consumption = {"runtimeRoot": str(root / "runtime"), "serverJar": "verified.jar"}
+                runner.pg = Mock()
+                runner.pg.initialize.return_value = {"XA_MASS_DATABASE_DEPLOYMENT_ID":"test_pg"}
                 process = Mock(); process.poll.return_value = None
                 with patch.object(proof.consumer, "server_command", return_value=["java", "-jar", "verified.jar"]) as command, \
                         patch.object(proof, "spawn", return_value=process) as spawn, patch.object(proof, "urlopen") as ready:
@@ -117,7 +123,8 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 environment = spawn.call_args.kwargs["env"]
                 if configuration == "batch-checks-runtime.yaml":
                     self.assertEqual(example / configuration, runtime)
-                    self.assertEqual((example / "batch-checks-configuration.json").as_uri(), environment["XA_MASS_BATCH_CHECKS_SEED"])
+                    self.assertEqual(example / "batch-checks-configuration.json",runner.pg.initialize.call_args.kwargs["batch"])
+                    self.assertEqual("test_pg",environment["XA_MASS_DATABASE_DEPLOYMENT_ID"])
                 else:
                     self.assertIn("window-inputs", runtime.parts)
                     execution = json.loads((root / "window-inputs/checks.json").read_text(encoding="utf-8"))["checks"]["android-md5-prefix"]["execution"]

@@ -24,7 +24,7 @@ class ScenarioLifecycleTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
     @ParameterizedTest
     @ValueSource(ints = {-1, 0, 1, 2, 3, 4})
-    void allScenariosStopBeforePlatformIncludingPartialStartupFailure(int failedRegistration) {
+    void allScenariosStopBeforePlatformIncludingPartialStartupFailure(int failedRegistration) throws Exception {
         var registrations = mock(ProjectDirectory.class);
         var submissions = mock(TaskCallSubmissionService.class);
         var results = mock(TaskDataService.class);
@@ -40,7 +40,16 @@ class ScenarioLifecycleTest {
         var registrationCount = new AtomicInteger();
         List<String> events = new CopyOnWriteArrayList<>();
         List<SmartLifecycle> scenarios = new CopyOnWriteArrayList<>();
-        try (var context = new AnnotationConfigApplicationContext()) {
+        var fixture = com.xa.mass.serverboot.BatchCheckConfigurationFixture.properties(10);
+        var seed = java.nio.file.Path.of(java.net.URI.create((String)fixture.get("xa.test.batch")));
+        try (var db = com.xa.mass.server.assembly.controlplane.PgFixture.open(seed);
+             var context = new AnnotationConfigApplicationContext()) {
+            var document = java.nio.file.Files.readString(seed);
+            db.inTransaction(connection -> {
+                com.xa.mass.scenario.batchchecks.BatchCheckScenarioConfiguration.initialize(connection, document);
+                return null;
+            });
+            context.registerBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class, () -> db);
             context.getEnvironment().setActiveProfiles("preview");
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "window-fixture", java.util.Map.of(
@@ -49,7 +58,7 @@ class ScenarioLifecycleTest {
                     "xa.mass.scenarios.messages.applications[0].label", "Demo",
                     "xa.mass.scenarios.messages.applications[0].worker-group-id", "demo-sim")));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "batch-checks-storage", com.xa.mass.serverboot.BatchCheckConfigurationFixture.properties(10)));
+                    "batch-checks-storage",fixture));
             context.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
                     if (bean instanceof MessageTaskService || bean instanceof BatchCheckTaskService)

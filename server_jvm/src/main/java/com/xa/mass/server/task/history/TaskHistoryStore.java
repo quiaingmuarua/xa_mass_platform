@@ -87,22 +87,39 @@ public final class TaskHistoryStore {
                 try (var result = next.executeQuery()) { result.next(); ordinal = result.getLong(1); }
             }
             try (var insert = connection.prepareStatement("INSERT INTO history.task_history_rows(history_id,message_id,ordinal,item,item_state,result) VALUES(?,?,?,?,?,?) ON CONFLICT(history_id,message_id) DO NOTHING");
-                 var query = connection.prepareStatement("SELECT message_id,item,item_state,result FROM history.task_history_rows WHERE history_id=? AND message_id=?")) {
+                 var query = connection.prepareStatement("""
+                         SELECT message_id,item,item_state,result FROM history.task_history_rows
+                         WHERE history_id=? AND message_id=ANY(?)
+                         """)) {
+                var pending = new LinkedHashMap<String,List<Row>>();
                 for (var row : rows) {
                     if (row.messageId() == null || row.messageId().isBlank() || row.item() == null && row.result() == null
                             || row.item() != null && !row.messageId().equals(row.item().messageId()))
                         throw new IllegalArgumentException("Invalid history input association");
                     bind(insert, historyId, row.messageId(), ++ordinal, json(row.item()), json(row.state()), json(row.result()));
-                    insert.executeUpdate();
-                    bind(query, historyId, row.messageId());
-                    try (var existing = query.executeQuery()) {
-                        if (!existing.next() || !row.messageId().equals(existing.getString(1))
-                                || !equalJson(existing.getString(2), json(row.item()))
-                                || !equalJson(existing.getString(3), json(row.state()))
-                                || !equalJson(existing.getString(4), json(row.result())))
-                            throw new SQLException("Frozen history row differs");
-                    }
+                    insert.addBatch();
+                    pending.computeIfAbsent(row.messageId(), ignored -> new ArrayList<>()).add(row);
                 }
+                insert.executeBatch();
+                // Check even conflicting duplicates within one page. One query covers the entire bounded batch.
+                var ids = connection.createArrayOf("text", pending.keySet().toArray(String[]::new));
+                try {
+                    query.setString(1,historyId);
+                    query.setArray(2,ids);
+                    try (var existing = query.executeQuery()) {
+                        while (existing.next()) {
+                            var matches = pending.remove(existing.getString(1));
+                            if (matches == null) throw new SQLException("Unexpected frozen history identity");
+                            for (var row : matches) {
+                                if (!equalJson(existing.getString(2), json(row.item()))
+                                        || !equalJson(existing.getString(3), json(row.state()))
+                                        || !equalJson(existing.getString(4), json(row.result())))
+                                    throw new SQLException("Frozen history row differs");
+                            }
+                        }
+                    }
+                } finally { ids.free(); }
+                if (!pending.isEmpty()) throw new SQLException("Frozen history rows missing");
             }
             return null;
         });

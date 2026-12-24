@@ -118,3 +118,8 @@ tasks.named('runtimeBoundaryIntegrationTest') {
         systemProperty 'xa.test.serverArgs', args.absolutePath
     }
 }
+
+// Execute the same bounded PG proof lifecycle in Gradle workers and child-JVM Runtime tests.
+tasks.named('processTestFixturesResources') {
+    from(rootProject.file('distribution/server/test_postgres.py')) { into 'proof' }
+}

@@ -67,12 +67,13 @@ class ConfiguredCheckLauncherTest(unittest.TestCase):
             config = Path(directory) / "saved.json"
             jar = Path(directory) / "runtime.jar"
             jar.write_bytes(b"same-binary")
-            args = ["java", "-jar", str(jar), "--xa.mass.redis.scope=test_mock",
-                    f"--xa.mass.scenarios.batch-checks.configuration.path={config}"]
+            args = ["java", "-jar", str(jar), "--xa.mass.redis.scope=test_mock"]
             server, host = Mock(args=args), Mock()
             host.poll.return_value = None
             run = Mock(processes={"server": server, "host": host}, scope="test_mock",
                        batch_checks_config=config, server_jar=jar, artifacts={"server": {"sha256": digest(jar)}})
+            run.proof_database.name = "test_pg"
+            run.server_process_environment.return_value = {"XA_MASS_DATABASE_DEPLOYMENT_ID":"test_pg"}
             run.launch.side_effect = lambda name, cmd, env: run.processes.update({name: Mock(args=cmd)})
             local = Mock(digest=digest)
             preview = Mock(local_runtime=local)
@@ -175,6 +176,7 @@ class ConfiguredCheckLauncherTest(unittest.TestCase):
                     self.url = "http://127.0.0.1:1"
                     self.batch_checks_config = kwargs["sandbox_root"].parent / "saved.json"
                     self.scope = "test_mock"
+                    self.proof_database = SimpleNamespace(sql=lambda query: digest(self.batch_checks_config))
                     self.artifacts = {"server": {"sha256": "example-artifact"}}
                     self.closed = False
                     attempts.append(self)

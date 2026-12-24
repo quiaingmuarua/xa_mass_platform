@@ -180,7 +180,7 @@ class World:
                 "-Dshort.sse.proof.control=" + str(self.root), "-cp", os.environ["SHORT_SSE_SERVER_CP"],
                 "com.xa.mass.server.task.call.ProofRuntime", "--spring.config.additional-location=classpath:/short-sse.yaml",
                 f"--server.port={self.port}", f"--proof.ws={self.ws}", "--xa.mass.redis.scope=" + self.scope,
-                "--xa.mass.redis.url=" + REDIS, "--xa.mass.users.seed=" + seed_path.as_uri()], "runtime")
+                "--xa.mass.redis.url=" + REDIS, "--xa.test.users=" + seed_path.as_uri()], "runtime")
         def ready():
             self.alive(self.runtime)
             try:

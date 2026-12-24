@@ -309,18 +309,22 @@ def main() -> int:
     environment = {**os.environ, "XA_MASS_REDIS_URL": options.redis_url, "XA_MASS_REDIS_SCOPE": scope}
     gradle = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
     processes = []
+    from distribution.server.test_postgres import TestPostgres
+    pg = TestPostgres()
     evidence = {"schemaVersion": 1, "phase": "build", "status": "failed"}
     try:
         subprocess.run([gradle, "--no-daemon", ":server_boot_jvm:bootJar", ":worker_simulator_jvm:installDist",
                         f"{MODULE}:installDist"], cwd=ROOT, env=environment, check=True)
         jars = [p for p in (ROOT / "server_boot_jvm/build/libs").glob("xa-mass-server-jvm-*.jar") if not p.name.endswith("-plain.jar")]
         jar = max(jars, key=lambda p: p.stat().st_mtime_ns)
+        pg.__enter__()
+        runtime_env = {**environment,**pg.initialize(jar,scope)}
         server = start(["java", "-jar", str(jar), "--spring.profiles.active=default",
                         f"--spring.config.additional-location={(ROOT / 'integrations/worker_proof_support/platform-runtime.yaml').as_uri()},{config.as_uri()}",
                         "--server.tomcat.accesslog.enabled=true", "--server.tomcat.accesslog.buffered=false",
                         "--server.tomcat.accesslog.rotate=false", f"--server.tomcat.accesslog.directory={private}",
                         "--server.tomcat.accesslog.prefix=runtime-http", "--server.tomcat.accesslog.suffix=.log",
-                        "--server.tomcat.accesslog.pattern=%m %U %s"], output / "runtime-server.log", environment)
+                        "--server.tomcat.accesslog.pattern=%m %U %s"], output / "runtime-server.log", runtime_env)
         processes.append(server)
         wait_ready("http://127.0.0.1:18082/actuator/health/readiness", server)
         host = start(["java", "-cp", str(ROOT / "worker_simulator_jvm/build/install/xa-mass-worker-simulator/lib/*"),
@@ -377,6 +381,7 @@ def main() -> int:
         evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
         for process in reversed(processes):
             stop(process)
+        pg.close()
         subprocess.run([sys.executable, str(ROOT / ".github/scripts/cleanup_redis_test_scope.py"),
                         "--redis-url", options.redis_url, "--scope", scope], cwd=ROOT, env=environment, check=False)
 

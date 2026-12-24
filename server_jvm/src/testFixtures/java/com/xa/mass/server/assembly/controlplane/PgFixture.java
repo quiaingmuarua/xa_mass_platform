@@ -29,8 +29,11 @@ public final class PgFixture {
         if (environment != null) return new HashMap<>(environment);
         var config = new HashMap<>(System.getenv());
         if (!config.containsKey("XA_TEST_PG_MIGRATOR_FILE")) {
-            var root = Path.of(System.getProperty("xa.mass.repository.root","..")).toAbsolutePath().normalize();
-            var script = root.resolve("distribution/server/test_postgres.py");
+            var script = Files.createTempFile("xa-test-postgres-", ".py");
+            try (var content = PgFixture.class.getResourceAsStream("/proof/test_postgres.py")) {
+                Files.copy(content,script,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            script.toFile().deleteOnExit();
             var child = new ProcessBuilder("python3","-u",script.toString(),"--serve")
                     .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
