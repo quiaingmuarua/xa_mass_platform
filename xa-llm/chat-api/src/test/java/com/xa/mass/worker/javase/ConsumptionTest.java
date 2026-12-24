@@ -14,11 +14,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ConsumptionTest {
     @TempDir Path root;
+    private LlmTestDatabase fixture;
+    private LlmTestDatabase pg() {
+        if (fixture==null) fixture = new LlmTestDatabase(root);
+        return fixture;
+    }
+    @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
     private final UserDirectory users = mock(UserDirectory.class);
 
-    private SupplyDefinitions definitions() { return new SupplyDefinitions(root.resolve("definitions")); }
+    private SupplyDefinitions definitions() { return pg().definitions(); }
     private Consumption open(SupplyDefinitions definitions) {
-        return new Consumption(root.resolve("keys"), definitions, () -> users);
+        return pg().consumption(definitions,users);
     }
 
     private void configure(SupplyDefinitions defs) {
@@ -115,7 +121,7 @@ class ConsumptionTest {
                 assertThat(c.resolve(token).keyId()).isEqualTo(id);
                 assign(c,"gateway");
                 assertThat(c.scope("alice", id).channel("flash")).isNull();
-                Files.delete(root.resolve("keys/consumption.enc"));
+                c.close();
                 assertThatThrownBy(() -> c.keys("alice")).isInstanceOf(Failure.class);
                 assertThatThrownBy(() -> c.resolve(token)).isInstanceOf(IllegalStateException.class);
             }
@@ -286,25 +292,6 @@ class ConsumptionTest {
         }
     }
 
-    @Test void legacyCutoverRequiresOfflineMigration() throws Exception {
-        var path = root.resolve("keys");
-        String document = """
-                {"schemaVersion":1,"grants":{"alice":{"revision":1,"channels":["direct"]}},
-                "keys":{"old":{"owner":"alice","hash":"unused"}},
-                "remote":{"revision":7,"approvals":[{"providerUserId":"supplier","hostKey":"lab",
-                "apiProvider":"local","definitionId":"direct"}]}}
-                """;
-        try (var defs=definitions()) {
-            configure(defs);
-            try (var store=ManagedSupplyStore.consumption(path,document.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
-            byte[] before=Files.readAllBytes(path.resolve("consumption.enc"));
-            try (var blocked=open(defs)) {
-                assertThatThrownBy(()->blocked.keys("alice")).hasMessageContaining("consumption_unavailable");
-                assertThat(Files.readAllBytes(path.resolve("consumption.enc"))).isEqualTo(before);
-            }
-        }
-    }
-
     @Test void multipleChannelsPerMakerAndOnlineModelRegistration() {
         try (var d = definitions(); var c = open(d)) {
             configure(d);
@@ -341,7 +328,7 @@ class ConsumptionTest {
         }
     }
 
-    @Test void delegatedEnrollmentChecksScopeBeforeCreationAndReturnsOneTimeLoginOnPartialFailure() {
+    @Test void delegatedEnrollmentChecksScopeBeforeCreationAndDoesNotIssueAKeyOnFailure() {
         try (var d = definitions(); var c = open(d)) {
             configure(d);
             assign(c, "direct");
@@ -354,19 +341,17 @@ class ConsumptionTest {
             var stamp = c.enrollmentGroups(actor).getFirst().authorization();
             assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","other",stamp)).hasMessageContaining("group_denied");
             assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","direct","old")).hasMessageContaining("revision_conflict");
-            verify(users, never()).createMember(any(),any(),any());
-            when(users.createMember(actor,"bobby","Bob")).thenReturn(new UserDirectory.IssuedAccessKey("bobby","initial"));
-            assertThat(c.enroll(actor,"bobby","Bob","direct",stamp).pending()).isFalse();
-            assertThat(c.access("bobby").enabled()).isTrue();
-            when(users.createMember(actor,"carol","Carol")).thenAnswer(invocation -> {
-                Files.delete(root.resolve("keys/consumption.enc"));
-                return new UserDirectory.IssuedAccessKey("carol","once");
+            verify(users, never()).createMember(any(),any(),any(),any(),any());
+            when(users.createMember(eq(actor),eq("bobby"),eq("Bob"),any(),any())).thenAnswer(invocation -> {
+                pg().database.inTransaction(invocation.getArgument(3));
+                invocation.<Runnable>getArgument(4).run();
+                return new UserDirectory.IssuedAccessKey("bobby","initial");
             });
-            var failed = c.enroll(actor,"carol","Carol","direct",stamp);
-            assertThat(failed.pending()).isTrue();
-            assertThat(failed.accessKey()).isEqualTo("once");
-            assertThat(failed.groupId()).isEmpty();
-            verify(users).createMember(actor,"carol","Carol");
+            assertThat(c.enroll(actor,"bobby","Bob","direct",stamp).accessKey()).isEqualTo("initial");
+            assertThat(c.access("bobby").enabled()).isTrue();
+            when(users.createMember(eq(actor),eq("carol"),eq("Carol"),any(),any())).thenThrow(new IllegalStateException());
+            assertThatThrownBy(() -> c.enroll(actor,"carol","Carol","direct",stamp)).isInstanceOf(IllegalStateException.class);
+            assertThat(c.access("carol").enabled()).isFalse();
         }
     }
 
@@ -389,12 +374,17 @@ class ConsumptionTest {
         var initial = new com.google.gson.Gson().toJson(Map.of("schemaVersion", 4, "revision", 0,
                 "policy", new ModelGroups(Map.of("team", team), members, ""), "keys", keys,
                 "remote", new Consumption.Approvals(0, List.of())));
-        var path = root.resolve("keys");
-        try (var store = ManagedSupplyStore.consumption(path, initial.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
-            store.load();
-        }
         try (var defs = definitions()) {
             configure(defs);
+            pg().database.inTransaction(connection -> {
+                LlmRows.update(connection,"""
+                    INSERT INTO platform.users(user_id,ordinal,role_id,display_name)
+                    SELECT 'user'||n,100+n,'operator','User'||n FROM generate_series(0,255) n
+                    """);
+                var target = DefinitionRows.JSON.fromJson(initial,Consumption.State.class);
+                ConsumptionRows.save(connection,ConsumptionRows.load(connection),target);
+                return null;
+            });
             try (var c = open(defs)) {
                 var draft = input(c, Map.of("group", Map.of("id","team","revision",1L,"enabled",true,
                         "name","Team","description","","recommended",false,"defaults",Map.of(),
@@ -408,9 +398,9 @@ class ConsumptionTest {
                 c.change(draft, true);
                 long written = System.nanoTime();
                 long allocated = before < 0 ? -1 : memory.getCurrentThreadAllocatedBytes() - before;
-                System.out.printf("1024 keys, encoded bytes before=%d after=%d, review=%.2f ms apply=%.2f ms allocated=%d%n",
+                System.out.printf("1024 keys, input bytes=%d persisted keys=%d, review=%.2f ms apply=%.2f ms allocated=%d%n",
                         initial.getBytes(java.nio.charset.StandardCharsets.UTF_8).length,
-                        Files.size(path.resolve("consumption.enc")), (reviewed-start)/1e6, (written-reviewed)/1e6, allocated);
+                        pg().count("personal_keys"), (reviewed-start)/1e6, (written-reviewed)/1e6, allocated);
                 assertThat(review.bound()).isEqualTo(256);
                 assertThat(review.boundKeys()).isEqualTo(1024);
                 assertThat(review.keys()).isEqualTo(512);

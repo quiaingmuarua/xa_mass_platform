@@ -40,6 +40,12 @@ class MagpieQuotaTest {
     Runnable onRoster = () -> {};
     List<String> requests = new ArrayList<>();
     @TempDir Path dir;
+    private LlmTestDatabase fixture;
+    private LlmTestDatabase pg() {
+        if (fixture==null) fixture = new LlmTestDatabase(dir);
+        return fixture;
+    }
+    @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
 
     OfficialQuotas open() {
         var client = ManagedOrigin.client().newBuilder().addInterceptor(chain -> {
@@ -172,10 +178,10 @@ class MagpieQuotaTest {
                 {"schemaVersion":1,"hostKey":"test","revision":1,"providers":{},
                  "apiProviders":{"gateway":{"endpoint":"%s/v1/messages","authentication":"bearer","modelMapping":{"actual":"demo/a"}}}}
                 """.formatted(ORIGIN);
-        try (var store = new ManagedSupplyStore(dir.resolve("managed"), "test", initial.getBytes())) {}
+        pg().seed(initial);
         var protect = Map.of("mode","protect","source","magpie","accountWindows",List.of("5h"));
         try (var quotas = open();
-             var host = new ManagedBuiltInChatHost(resources,"test",dir.resolve("managed").toString(),null,quotas,ManagedSupplyTest.network())) {
+             var host = pg().host(resources,"test",pg().consumption(pg().definitions(),null),quotas,ManagedSupplyTest.network())) {
             host.started(routes);
             host.apply(CREATE,null,Map.of("revision",1L,"id","a","apiProvider","gateway","models",List.of("actual"),
                     "apiKey","fake-test","maxParallel",1L,"quota",WATCH));

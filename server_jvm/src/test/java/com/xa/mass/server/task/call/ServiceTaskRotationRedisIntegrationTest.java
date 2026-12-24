@@ -78,7 +78,7 @@ class ServiceTaskRotationRedisIntegrationTest {
         preparation = new TaskRpcPreparationService(groups, catalog, runtime, new DefaultTaskLifecycleCommands(scores, catalog),
                 matching, mock(TaskRpcProperties.class), projects, guard, directory, scores, registry, mock(UserDirectory.class));
         var policy = new TaskRetentionProperties(false, Duration.ofSeconds(1), Duration.ofDays(7), Duration.ofDays(30),
-                Duration.ofHours(1), Path.of("unused"), false, Duration.ofHours(1), Duration.ofHours(24));
+                Duration.ofHours(1), false, Duration.ofHours(1), Duration.ofHours(24));
         var retention = new TaskRetentionService(runtime, catalog, scores, items, directory, mock(TaskCreationRegistry.class),
                 registry, mock(TaskHistoryPublisher.class), mock(TaskHistoryStore.class), scope.keyspace(), guard, policy,
                 mock(TaskCreditStartStore.class), clock::get);

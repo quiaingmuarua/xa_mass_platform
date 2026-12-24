@@ -18,6 +18,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 class QualifiedChannelsTest {
     @TempDir Path root;
+    private LlmTestDatabase fixture;
+    private LlmTestDatabase pg() {
+        if (fixture==null) fixture = new LlmTestDatabase(root);
+        return fixture;
+    }
+    @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
     final ChatResources resources = ChatResources.declare("flash", List.of(
             new ChatResources.Declaration("flash", false, null),
             new ChatResources.Declaration("pro", false, null)), 32, 64, 60000);
@@ -28,7 +34,7 @@ class QualifiedChannelsTest {
     static final Map<String,String> SECOND = Map.of("flash","vendor/f","pro","vendor/p");
 
     private SupplyDefinitions definitions() {
-        var d = new SupplyDefinitions(root.resolve("definitions"), true);
+        var d = pg().definitions();
         d.change(SupplyDefinitions.Kind.MAKER, Map.of("operation","create","revision",0L,"id","maker","displayName","Maker"));
         for (var id : List.of("flash", "pro"))
             d.change(SupplyDefinitions.Kind.MODEL, Map.of("operation","create","revision",d.read().revision(),"id",id,"modelProvider","maker"));
@@ -44,11 +50,11 @@ class QualifiedChannelsTest {
     }
 
     private Consumption open(SupplyDefinitions d) {
-        return new Consumption(root.resolve("approvals"), d, () -> users);
+        return pg().consumption(d,users);
     }
 
     private ManagedBuiltInChatHost host(Consumption access) {
-        return new ManagedBuiltInChatHost(resources,"local",root.resolve("supply").toString(),access,
+        return pg().host(resources,"local",access,
                 new OfficialQuotas(null),ManagedSupplyTest.network());
     }
 
@@ -87,9 +93,8 @@ class QualifiedChannelsTest {
                 assertThat(h.view().providers()).isEmpty();
                 assertThatThrownBy(()->h.apply(RETIRE,"p1",retire)).hasMessageContaining("revision_conflict");
             }
-            try (var store = new ManagedSupplyStore(root.resolve("supply"), "local", new byte[0])) {
-                assertThat(new String(store.load(),StandardCharsets.UTF_8)).doesNotContain(KEY, "apiKey", "quotaBinding");
-            }
+            assertThat(pg().count("instance_credentials")).isZero();
+            assertThat(pg().count("retired_instances")).isOne();
             try (var h = host(access)) {
                 h.started(routes);
                 assertThat(h.view().retiredIds()).containsExactly("p1");
@@ -109,46 +114,16 @@ class QualifiedChannelsTest {
         }
     }
 
-    @Test void releasePreviewDoesNotMutateLegacyStores() throws Exception {
-        var dir = root.resolve("approvals");
-        try (var d = definitions()) {
-            String old;
-            try (var c = open(d)) {
-                PersonalTestAccess.assign(c, users, "user", "gateway", List.of("flash"));
-                old = c.issue("user", null, Map.of("name","Previous","assignments",Map.of("maker","gateway"),"authorization",c.access("user").authorization())).token();
-                assertThat(c.resolve(old)).isNotNull();
-            }
-            // Construct the previous document at its protected storage boundary.
-            try (var store = ManagedSupplyStore.consumption(dir, new byte[0])) {
-                var previous = com.google.gson.JsonParser.parseString(
-                        new String(store.load(), StandardCharsets.UTF_8)).getAsJsonObject();
-                previous.addProperty("schemaVersion", 2);
-                store.write(previous.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            var before = Files.readAllBytes(dir.resolve("consumption.enc"));
-            try (var blocked = open(d)) {
-                assertThatThrownBy(() -> blocked.keys("user")).hasMessageContaining("unavailable");
-                assertThat(Files.readAllBytes(dir.resolve("consumption.enc"))).isEqualTo(before);
-            }
-        }
-    }
-
     @Test void priorApprovalsStayVisibleButDoNotAuthorizeStrictRoutes() throws Exception {
         when(users.activeProvider("supplier")).thenReturn(true);
         try (var d = definitions()) {
-            var rootPath = root.resolve("approvals");
-            String legacy = """
-                    {"schemaVersion":2,"revision":7,"keys":{},"policy":{"groups":{},"members":{},"recommended":""},
-                     "remote":{"revision":1,"approvals":[{"providerUserId":"supplier","hostKey":"lab",
-                     "apiProvider":"local","definitionId":"gateway"}]}}
-                    """;
-            try (var prior = ManagedSupplyStore.consumption(rootPath, legacy.getBytes(StandardCharsets.UTF_8))) {}
+            pg().database.inTransaction(c -> LlmRows.update(c,
+                    "INSERT INTO llm.remote_approvals VALUES('supplier','lab','local','gateway',NULL)"));
             var ch = new ApiProviderConfig("local", URI.create(ADDRESS), "bearer", FIRST, "gateway", 1L);
             var upstream = new MessagesProvider(List.of("flash"), ch, KEY, "lab", "p1", "subscription");
             try (var strict = open(d)) {
-                assertThatThrownBy(strict::approvals).hasMessageContaining("unavailable");
+                assertThat(strict.approvals().approvals().getFirst().review()).isNull();
                 assertThat(strict.qualify(false, "supplier", upstream.properties("replica", 1))).isNull();
-                assertThat(rootPath.resolve("consumption.v2.enc")).doesNotExist();
             }
         }
     }
@@ -214,7 +189,7 @@ class QualifiedChannelsTest {
                 assertThat(guard.actualChannel()).isEqualTo("gateway");
                 when(users.activeProvider("supplier")).thenReturn(false);
                 assertThat(guard.accepts(route)).isFalse();
-                Files.writeString(root.resolve("approvals/consumption.enc"),"broken");
+                c.close();
                 assertThatThrownBy(c::approvals).hasMessageContaining("unavailable");
                 assertThat(guard.accepts(route)).isFalse();
             }

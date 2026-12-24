@@ -58,19 +58,6 @@ class UserDirectoryTest {
         assertThat(proof.authenticate(devKey("proof"))).isEqualTo(TaskCallers.caller("proof", "admin"));
     }
 
-    @Test void externalProfilesMustNameTheirSeedAndOnlyFileSeedsAreWritable() throws Exception {
-        var loader = new org.springframework.core.io.DefaultResourceLoader();
-        assertThatThrownBy(() -> new UserDirectory(MAPPER, loader, " ", true, projects()))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("xa.mass.users.seed");
-        var builtIn = new UserDirectory(MAPPER, loader, "", false, projects());
-        assertThatThrownBy(() -> builtIn.clearAccessKey(builtIn.authenticate(devKey("1000")), "1001"))
-                .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT));
-        TaskCallers.writableDevelopmentDirectory(temp, projects()).close();
-        try (var configured = new UserDirectory(MAPPER, loader, temp.resolve("users.json").toUri().toString(), true, projects())) {
-            assertThat(configured.clearAccessKey(configured.authenticate(devKey("1000")), "1001").hasAccessKey()).isFalse();
-        }
-    }
-
     @Test void writesArePersistedForTheNextServerAndReturnOnlyKeyPresence() throws Exception {
         try (var state = writable()) {
             var client = client(state);
@@ -93,7 +80,7 @@ class UserDirectoryTest {
             client.perform(get("/api/v1/roles").header("Authorization", bearer("1000")))
                     .andExpect(jsonPath("$[1].permissions").value(org.hamcrest.Matchers.hasItem("messages.use")));
         }
-        try (var restarted = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {
+        try (var restarted = TestDirectory.open(temp.resolve("users.json"),projects())) {
             assertThat(restarted.users()).extracting(UserDirectory.UserView::displayName).contains("User C updated");
         }
     }
@@ -162,7 +149,7 @@ class UserDirectoryTest {
                     .andExpect(jsonPath("$.workerProvider").value(true));
             key = state.issueAccessKey(state.authenticate(devKey("1000")), "1002").accessKey();
         }
-        try (var restarted = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {
+        try (var restarted = TestDirectory.open(temp.resolve("users.json"),projects())) {
             var provider = restarted.authenticate(key);
             provider.requireWorkerProvider();
             assertThatThrownBy(() -> provider.requireProject("messages")).isInstanceOf(ServerException.class);
@@ -188,9 +175,15 @@ class UserDirectoryTest {
             client.perform(get("/api/v1/me").header("Authorization", "Bearer " + issued))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("1001"));
             assertThat(Files.readString(temp.resolve("users.json"), StandardCharsets.UTF_8))
-                    .doesNotContain(issued).contains(UserDirectory.hash(issued));
+                    .doesNotContain(issued, UserDirectory.hash(issued));
         }
-        try (var restarted = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {
+        try (var database = com.xa.mass.server.assembly.controlplane.PgFixture.open(temp.resolve("users.json"));
+             var conn = database.connection(); var q = conn.createStatement();
+             var row = q.executeQuery("SELECT access_key_sha256 FROM platform.users WHERE user_id='1001'")) {
+            assertThat(row.next()).isTrue();
+            assertThat(row.getString(1)).isEqualTo(UserDirectory.hash(issued));
+        }
+        try (var restarted = TestDirectory.open(temp.resolve("users.json"),projects())) {
             assertThat(restarted.authenticate(issued).userId()).isEqualTo("1001");
             var cleared = restarted.clearAccessKey(restarted.authenticate(devKey("1000")), "1001");
             assertThat(cleared.hasAccessKey()).isFalse();
@@ -226,7 +219,8 @@ class UserDirectoryTest {
             Files.writeString(file, new String(input.readAllBytes(), StandardCharsets.UTF_8)
                     .replace("\"chat.use\", ", ""));
         }
-        try (var state = new UserDirectory(projects(), new FileUserDirectoryStore(MAPPER, file),
+        try (var db=com.xa.mass.server.assembly.controlplane.PgFixture.open(file,file);
+             var state = new UserDirectory(projects(), new PostgresUserDirectoryStore(db,MAPPER),
                 Map.of("admin", List.of("chat.use")))) {
             var admin = state.authenticate(devKey("1000"));
             admin.requirePermission("chat.use");
@@ -238,7 +232,7 @@ class UserDirectoryTest {
                     .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("chat.use")));
             state.update(admin, "1001", new UserDirectory.UpdateUser("Changed", "operator", List.of("messages")));
         }
-        try (var reopened = new UserDirectory(MAPPER, file, projects())) {
+        try (var reopened = TestDirectory.open(file,projects())) {
             assertThatThrownBy(() -> reopened.authenticate(devKey("1000")).requirePermission("chat.use"))
                     .isInstanceOf(ServerException.class);
             assertThat(reopened.users()).extracting(UserDirectory.UserView::displayName).contains("Changed");
@@ -281,40 +275,6 @@ class UserDirectoryTest {
         }
     }
 
-    @Test void externalEditsWhileRunningAreRejectedAndTheFileIsOwnedByOneDirectory() throws Exception {
-        try (var state = writable()) {
-            Path file = temp.resolve("users.json");
-            assertThatThrownBy(() -> new UserDirectory(MAPPER, file, projects())).isInstanceOf(IOException.class);
-            String edited = Files.readString(file, StandardCharsets.UTF_8).replace("用户 B", "Hand edited");
-            Files.writeString(file, edited, StandardCharsets.UTF_8);
-            assertThatThrownBy(() -> state.issueAccessKey(state.authenticate(devKey("1000")), "1002"))
-                    .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT));
-            assertThat(Files.readString(file, StandardCharsets.UTF_8)).isEqualTo(edited);
-            assertThat(state.authenticate(devKey("1002")).userId()).isEqualTo("1002");
-        }
-        try (var reopened = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {
-            assertThat(reopened.users()).extracting(UserDirectory.UserView::displayName).contains("Hand edited");
-        }
-    }
-
-    @Test void failedPublicationLeavesTheFileAndSnapshotUnchanged() throws Exception {
-        Path file = temp.resolve("users.json");
-        TaskCallers.writableDevelopmentDirectory(temp, projects()).close();
-        String original = Files.readString(file, StandardCharsets.UTF_8);
-        var failing = new FileUserDirectoryStore.FilePublication() {
-            @Override void replace(Path pending, Path target) throws IOException { throw new IOException("injected replace failure"); }
-        };
-        try (var state = new UserDirectory(projects(), new FileUserDirectoryStore(MAPPER, file, failing))) {
-            assertThatThrownBy(() -> state.clearAccessKey(state.authenticate(devKey("1000")), "1001"))
-                    .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
-            assertThat(state.authenticate(devKey("1001")).userId()).isEqualTo("1001");
-            assertThat(Files.readString(file, StandardCharsets.UTF_8)).isEqualTo(original);
-            try (var leftovers = Files.list(temp)) {
-                assertThat(leftovers.map(path -> path.getFileName().toString())).containsExactlyInAnyOrder("users.json", "users.json.lock");
-            }
-        }
-    }
-
     @Test void loadRejectsMalformedDuplicateAndUnknownKeyFields() throws Exception {
         String base = new String(new ClassPathResource("users/development-directory.json").getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String devAdminHash = UserDirectory.hash(devKey("1000"));
@@ -323,7 +283,7 @@ class UserDirectoryTest {
                 base.replace(UserDirectory.hash(devKey("1001")), devAdminHash),
                 base.replace("\"accessKeySha256\"", "\"accessKey\""))) {
             Path file = Files.writeString(temp.resolve("invalid-" + Integer.toHexString(invalid.hashCode()) + ".json"), invalid);
-            assertThatThrownBy(() -> new UserDirectory(MAPPER, file, projects())).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> new UserDirectory(MAPPER, new org.springframework.core.io.FileSystemResource(file), projects())).isInstanceOf(IllegalArgumentException.class);
         }
     }
 

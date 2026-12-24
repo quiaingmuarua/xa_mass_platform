@@ -1,46 +1,24 @@
 import hashlib
 import json
 import os
-from pathlib import Path
-import sqlite3
-import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import run_retention_proof as proof
 
 
 class HistoryEvidenceTest(unittest.TestCase):
-    def test_readonly_evidence_closes_database_before_runtime_cleanup(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "history.sqlite"
-            connection = sqlite3.connect(path)
-            connection.execute("CREATE TABLE task_history_rows(history_id TEXT,message_id TEXT,result TEXT)")
-            connection.executemany("INSERT INTO task_history_rows VALUES(?,?,?)", [
-                ("history", "one", json.dumps({"code": "200", "opaqueResultPayload": "原始结果"})),
-                ("history", "failed", json.dumps({"code": "failed", "opaqueResultPayload": "failed"})),
-                ("history", "pending", None),
-            ])
-            connection.commit()
-            connection.close()
-            opened = []
-            real_connect = sqlite3.connect
-
-            def connect(*args, **kwargs):
-                value = real_connect(*args, **kwargs)
-                opened.append(value)
-                return value
-
-            with patch.object(proof.sqlite3, "connect", side_effect=connect):
-                count, digest = proof.archived_successes(path, "history")
-            expected = json.dumps({"messageId": "one", "opaqueResultPayload": "原始结果"}, ensure_ascii=False, separators=(",", ":")) + os.linesep
-            self.assertEqual(1, count)
-            self.assertEqual(hashlib.sha256(expected.encode()).hexdigest(), digest)
-            for value in opened:
-                with self.assertRaises(sqlite3.ProgrammingError):
-                    value.execute("SELECT 1")
-            path.unlink()  # Windows must be able to remove the database without waiting for GC.
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_export_consumes_the_stream_then_closes_the_observer(self):
+        pg = MagicMock(prefix=[], port=6543, name="test_proof")
+        with patch.object(proof.subprocess,"Popen") as start:
+            child = start.return_value.__enter__.return_value
+            child.wait.return_value = 0
+            child.stdout = iter([json.dumps(["one",json.dumps({"code":"200","opaqueResultPayload":"原始结果"})]),
+                                 json.dumps(["two",json.dumps({"code":"500"})])])
+            count, digest = proof.archived_successes(pg, "history-" + "a"*64)
+            self.assertEqual(1,count)
+            expected = json.dumps({"messageId":"one","opaqueResultPayload":"原始结果"},
+                                  ensure_ascii=False,separators=(",",":")) + os.linesep
+            self.assertEqual(hashlib.sha256(expected.encode()).hexdigest(),digest)
+            child.wait.assert_called_once()
+            start.return_value.__exit__.assert_called_once()

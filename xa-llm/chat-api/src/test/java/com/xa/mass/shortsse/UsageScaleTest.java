@@ -10,17 +10,17 @@ import org.junit.jupiter.api.io.TempDir;
 import static com.xa.mass.shortsse.UsageStoreTest.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Opt-in local component study. No network, model calls or scheduling. */
+/** Opt-in local component study. No external network, model calls or scheduling. */
 @EnabledIfEnvironmentVariable(named="XA_USAGE_SCALE",matches="1")
 class UsageScaleTest {
     @TempDir Path tmp;
 
     @Test void scale() throws Exception {
-        var path = tmp.resolve("usage/history.sqlite");
+        try (var path = com.xa.mass.server.assembly.controlplane.PgFixture.open(tmp)) {
         long base=Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
         long now=System.nanoTime();
-        try (var db = new UsageDatabase(path)) {
-            db.open();
+        {
+            var db = new UsageDatabase(path);
             db.start(base);
             for (int i=0;i<1000000;i+=2000) {
                 List<UsageStore.Item> batch = new ArrayList<>();
@@ -28,7 +28,7 @@ class UsageScaleTest {
                     batch.add(item(UUID.randomUUID().toString(),String.valueOf(1000+j%100),base+j*7776L,1+j%31));
                 db.append(batch,base+i*7776L,null,null);
             }
-            db.state(base+999999L*7776L,null,null,true);
+            db.finish(base+999999L*7776L,null,null);
         }
         System.out.println("usage million insert ms "+(System.nanoTime()-now)/1e6);
         try (var store = new UsageStore(path,ZONE)) {
@@ -38,14 +38,14 @@ class UsageScaleTest {
             store.read(c -> {
                 try (var stmt=c.createStatement()) {
                     for (String filter : List.of(""," AND user_id='1001'")) {
-                        try(var plan=stmt.executeQuery("EXPLAIN QUERY PLAN SELECT sum(amount) FROM usage_calls WHERE finished>=1 AND finished<2 AND seq<=1000000"+filter)) {
-                            while(plan.next()) System.out.println("usage plan "+plan.getString(4));
+                        try(var plan=stmt.executeQuery("EXPLAIN (ANALYZE, BUFFERS) SELECT sum(amount) FROM llm.usage_calls WHERE finished>=1 AND finished<2 AND seq<=1000000"+filter)) {
+                            while(plan.next()) System.out.println("usage plan "+plan.getString(1));
                         }
                     }
-                    try(var r=stmt.executeQuery("SELECT name,sum(pgsize) FROM dbstat GROUP BY name")) {
+                    try(var r=stmt.executeQuery("SELECT relname,pg_relation_size(oid) FROM pg_class WHERE relnamespace='llm'::regnamespace")) {
                         while(r.next()) System.out.println("usage size "+r.getString(1)+" "+r.getLong(2));
                     }
-                } catch (java.sql.SQLException unsupported) { System.out.println("dbstat unavailable"); }
+                } catch (java.sql.SQLException unsupported) { System.out.println("usage plan unavailable"); }
                 return null;
             });
             var worker=Thread.ofPlatform().start(() -> {
@@ -65,7 +65,7 @@ class UsageScaleTest {
                     long floor = next;
                     next=store.read(c -> {
                         long seq=floor;
-                        try(var p=c.prepareStatement("SELECT seq,finished FROM usage_calls WHERE seq>? ORDER BY seq")) {
+                        try(var p=c.prepareStatement("SELECT seq,finished FROM llm.usage_calls WHERE seq>? ORDER BY seq")) {
                             p.setLong(1,floor);
                             try(var r=p.executeQuery()) {
                                 long observed=System.currentTimeMillis();
@@ -110,9 +110,10 @@ class UsageScaleTest {
         }
         try (var store = new UsageStore(path, ZONE)) {
             long count=store.read(c -> {
-                try(var s=c.createStatement()) {return UsageDatabase.number(s,"SELECT count(*) FROM usage_calls");}
+                try(var s=c.createStatement()) {return UsageDatabase.number(s,"SELECT count(*) FROM llm.usage_calls");}
             });
             assertThat(count).isEqualTo(1036000L);
+        }
         }
     }
 }

@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 from distribution.acceptance.finite_round import EVENT
 from distribution.server.local_runtime import child_environment
+from distribution.server.test_postgres import TestPostgres
 from distribution.server.staging_ingress.gateway import Gateway, basic, free_port
 from distribution.server.staging_ingress.proof import (
     OTHER_WORKER, WORKER,
@@ -153,7 +154,6 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
             "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
             "--spring.web.resources.static-locations=" + (runtime_root / "frontend/dist").as_uri() + "/",
             f"--xa.mass.redis.url={redis_url}", f"--xa.mass.redis.scope={scope}",
-            "--xa.mass.users.seed=" + _users_file(data_root).resolve().as_uri(),
             f"--xa.mass.project-assembly.projects[0].project-id={PROOF_PROJECT}",
             "--xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=any",
             "--xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups=true",
@@ -164,7 +164,6 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
             f"--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port={adapter_port}",
             "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-host=127.0.0.1",
             f"--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri={websocket_url}",
-            f"--xa.mass.task-retention.database-path={data_root / 'task-history.sqlite'}",
             *(argument for group in groups for argument in (
                 f"--xa.mass.worker-matching.groups.{group}.pools[0]=any",
                 f"--xa.mass.worker-matching.groups.{group}.functions[0]=worker.any")),
@@ -447,9 +446,12 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
     witnesses = []
     with ExitStack() as stack:
         evidence["phase"] = "runtime-startup"
+        pg = stack.enter_context(TestPostgres())
+        server_env = {**environment, **pg.initialize(runtime_root / manifest["serverJar"],scope,
+                                                   seed=_users_file(proof_root), java=java, env=environment)}
         server = start_process(_runtime_command(runtime_root, proof_root, manifest, java, runtime_port,
                                adapter_port, gate.websocket_url, redis_url, scope),
-                               proof_root / "runtime.log", environment, cwd=runtime_root)
+                               proof_root / "runtime.log", server_env, cwd=runtime_root)
         stack.callback(stop_process, server, force=False)
         _wait(lambda: _ready(runtime_port), [server], 120, "packaged Runtime readiness")
         evidence["phase"] = "gateway-and-console"

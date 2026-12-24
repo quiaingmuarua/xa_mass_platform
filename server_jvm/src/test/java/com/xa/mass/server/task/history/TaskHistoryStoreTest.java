@@ -24,13 +24,15 @@ class TaskHistoryStoreTest {
     private TaskHistoryStore store;
     private TaskHistoryService service;
     private TaskRetentionProperties properties;
+    private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
     @BeforeEach void open() throws Exception {
         properties = new TaskRetentionProperties(true, Duration.ZERO, Duration.ofDays(7), Duration.ofDays(30),
-                Duration.ofHours(1), directory.resolve("历史 data.sqlite"), false, Duration.ofHours(1), Duration.ofHours(24));
-        store = new TaskHistoryStore(JsonMapper.builder().build(), properties);
+                Duration.ofHours(1), false, Duration.ofHours(1), Duration.ofHours(24));
+        database = com.xa.mass.server.assembly.controlplane.PgFixture.open(directory);
+        store = new TaskHistoryStore(JsonMapper.builder().build(), database);
         service = new TaskHistoryService(store, space, JsonMapper.builder().build(), new com.xa.mass.server.operation.OperationGuard(), now::get);
     }
-    @AfterEach void close() throws Exception { store.close(); }
+    @AfterEach void close() throws Exception { database.close(); }
     private TaskHistoryStore.Snapshot snapshot(String task, String scope, String project, String creator, long ended) {
         var descriptor = new TaskDescriptor(task, "group", TaskIdleDisposition.CLOSE_WHEN_IDLE,
                 Map.of("priority", "1", "maxRetryTimes", "1"), List.of(), "历史任务",
@@ -53,7 +55,8 @@ class TaskHistoryStoreTest {
         store.append(snapshot.historyId(), List.of(row("one", true)));
         assertThat(store.get(space.base(), snapshot.historyId(), now.get())).isNull();
         assertThat(service.list(TaskCallers.caller("1000", "admin"), null, null, null, null, 20).entries()).isEmpty();
-        store.close(); store = new TaskHistoryStore(JsonMapper.builder().build(), properties);
+        database.close(); database = com.xa.mass.server.assembly.controlplane.PgFixture.open(directory);
+        store = new TaskHistoryStore(JsonMapper.builder().build(), database);
         service = new TaskHistoryService(store, space, JsonMapper.builder().build(), new com.xa.mass.server.operation.OperationGuard(), now::get);
         publish(snapshot); // duplicate scan identity must not produce another row
         var caller = TaskCallers.caller("1001", "operator", "p");
@@ -107,8 +110,8 @@ class TaskHistoryStoreTest {
         assertThat(store.get(space.base(), first.historyId(), now.get())).isNull();
         int batches = 0; while (store.deleteExpiredBatch(now.get()) > 0) batches++;
         assertThat(batches).isEqualTo(3);
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + properties.databasePath()); var statement = connection.createStatement();
-             var rows = statement.executeQuery("SELECT count(*) FROM task_history")) {
+        try (var connection = database.connection(); var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT count(*) FROM history.task_history")) {
             rows.next(); assertThat(rows.getLong(1)).isZero();
         }
     }
@@ -151,10 +154,11 @@ class TaskHistoryStoreTest {
     }
     @Test void busyWriterFailsWithoutPartialPublicationAndRetryUsesSameIdentity() throws Exception {
         var snapshot = snapshot("locked"); store.begin(snapshot);
-        try (var blocker = DriverManager.getConnection("jdbc:sqlite:" + properties.databasePath()); var statement = blocker.createStatement()) {
-            statement.execute("BEGIN IMMEDIATE");
+        try (var blocker = database.connection(); var statement = blocker.createStatement()) {
+            blocker.setAutoCommit(false);
+            statement.execute("LOCK TABLE history.task_history_rows IN SHARE MODE");
             assertThatThrownBy(() -> store.append(snapshot.historyId(), List.of(row("one", true)))).isInstanceOf(SQLException.class);
-            statement.execute("ROLLBACK");
+            blocker.rollback();
         }
         assertThat(store.get(space.base(), snapshot.historyId(), now.get())).isNull();
         publish(snapshot);
@@ -162,21 +166,16 @@ class TaskHistoryStoreTest {
     }
     @Test void frozenIdentityAndRetentionConfigurationDoNotSilentlyChange() throws Exception {
         assertThat(TaskHistoryStore.historyId(space.base(), "same", 1)).isNotEqualTo(TaskHistoryStore.historyId(space.base(), "same", 2));
-        assertThatThrownBy(() -> new TaskRetentionProperties(true, Duration.ofDays(1), Duration.ofDays(7), Duration.ofDays(6), Duration.ofHours(1), directory.resolve("x"), false, Duration.ofHours(1), Duration.ofHours(24)))
+        assertThatThrownBy(() -> new TaskRetentionProperties(true, Duration.ofDays(1), Duration.ofDays(7), Duration.ofDays(6), Duration.ofHours(1), false, Duration.ofHours(1), Duration.ofHours(24)))
                 .isInstanceOf(IllegalArgumentException.class);
         var first = snapshot("same"); store.begin(first);
         var changed = new TaskHistoryStore.Snapshot(first.historyId(), first.scope(), first.task(), first.scoreBand(), first.terminatedAtMillis(), first.frozenAtMillis(), first.expiresAtMillis() + 1, first.counts());
         assertThatThrownBy(() -> store.begin(changed)).isInstanceOf(SQLException.class);
     }
-    @Test void unsupportedSchemaIsRejectedWithoutChangingItsJournalMode() throws Exception {
-        store.close();
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + properties.databasePath()); var statement = connection.createStatement()) {
-            statement.execute("PRAGMA journal_mode=DELETE"); statement.execute("PRAGMA user_version=99");
-        }
-        assertThatThrownBy(() -> new TaskHistoryStore(JsonMapper.builder().build(), properties)).isInstanceOf(SQLException.class);
-        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + properties.databasePath()); var statement = connection.createStatement();
-             var rows = statement.executeQuery("PRAGMA journal_mode")) {
-            rows.next(); assertThat(rows.getString(1)).isEqualTo("delete");
+    @Test void runtimeCannotAlterHistorySchema() throws Exception {
+        try (var connection = database.connection(); var statement = connection.createStatement()) {
+            assertThatThrownBy(() -> statement.execute("ALTER TABLE history.task_history ADD COLUMN forbidden int"))
+                    .isInstanceOf(SQLException.class);
         }
     }
     @Test void concurrentExportRejectsBeforeReadingAnotherCopyAndRetryCanRead() throws Exception {

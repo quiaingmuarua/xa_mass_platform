@@ -72,14 +72,14 @@ class BatchChecksConsumerIntegrationTest {
         int port; try (var socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         var args = new ArrayList<>(List.of("--spring.profiles.active=consumer", "--logging.level.root=ERROR",
                 "--xa.mass.redis.url=" + redis, "--xa.mass.redis.scope=" + scope,
-                    "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
-                "--xa.mass.users.seed=classpath:users/development-directory.json",
+                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
+                "--xa.test.users=classpath:users/development-directory.json",
                 "--xa.mass.kernel-pacer.enabled=false", "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + port,
                 "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket",
                 "--xa.mass.scenarios.messages.enabled=false",
-                "--xa.mass.scenarios.batch-checks.configuration.path=" + directory.resolve("data/configuration.json"),
-                "--xa.mass.scenarios.batch-checks.configuration.seed=" + seedFile.toUri(),
+                "--xa.test.batch-identity=" + directory.resolve("data/configuration.json"),
+                "--xa.test.batch=" + seedFile.toUri(),
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(
                     GROUP,
                     Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT))))));

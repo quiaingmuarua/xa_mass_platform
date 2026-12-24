@@ -17,17 +17,14 @@ class BatchCheckConfigurationPropertiesTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(BatchCheckConfigurationProperties.class).enabled()).isFalse();
         });
-        runner.withPropertyValues("xa.mass.scenarios.batch-checks.enabled=true").run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("xa.mass.scenarios.batch-checks.enabled=true").run(context -> assertThat(context).hasNotFailed());
         runner.withPropertyValues("xa.mass.scenarios.batch-checks.enabled=unknown").run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("xa.mass.scenarios.batch-checks.extra=true").run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("xa.mass.scenarios.batch-checks.configuration.path=./data/configuration.json")
                 .run(context -> assertThat(context).hasFailed());
         var configured = runner.withPropertyValues("xa.mass.scenarios.batch-checks.enabled=true", "xa.mass.scenarios.batch-checks.configuration.path=./data/configuration.json",
                 "xa.mass.scenarios.batch-checks.configuration.seed=classpath:batch-checks/preview-configuration.json");
-        configured.run(context -> {
-            assertThat(context).hasNotFailed();
-            assertThat(context.getBean(BatchCheckConfigurationProperties.class).configuration().path()).isEqualTo("./data/configuration.json");
-        });
+        configured.run(context -> assertThat(context).hasFailed());
         configured.withPropertyValues("xa.mass.scenarios.batch-checks.configuration.extra=true")
                 .run(context -> assertThat(context).hasFailed());
         configured.withPropertyValues("xa.mass.scenarios.batch-checks.storage.path=./data/old-database")

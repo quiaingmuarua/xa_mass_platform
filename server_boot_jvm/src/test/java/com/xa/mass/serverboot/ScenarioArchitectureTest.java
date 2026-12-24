@@ -9,12 +9,16 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ScenarioArchitectureTest {
-    @Test void configurationFileOwnerStaysInsideBatchChecksWithoutADatabaseDependency() throws Exception {
+    @Test void postgresSqlStaysWithAuthorizedOwners() throws Exception {
         Path batchChecks = Path.of("../scenarios/batch-checks-jvm");
         assertThat(Files.readString(batchChecks.resolve("build.gradle"))).doesNotContain("com.h2database", "spring-boot-starter-jdbc");
         try (var paths = Files.walk(batchChecks.resolve("src/main/java"))) {
-            for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList())
-                assertThat(Files.readString(path)).as(path.toString()).doesNotContain("java.sql.", "org.h2.", "cp_project_bootstrap", "cp_pools", "cp_pool_refill_policies");
+            for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
+                var source = Files.readString(path);
+                assertThat(source).doesNotContain("org.h2.", "jdbc:sqlite:", "platform.pools", "platform.projects", "llm.settings");
+                if (!Set.of("BatchCheckConfigurationStore.java","BatchCheckScenarioConfiguration.java")
+                        .contains(path.getFileName().toString())) assertThat(source).doesNotContain("java.sql.");
+            }
         }
         for (String module : Set.of("kernel_jvm", "kernel_pacer_jvm", "worker_matching_jvm", "server_jvm", "server_boot_jvm")) {
             Path directory = Path.of("..", module);
@@ -24,13 +28,14 @@ class ScenarioArchitectureTest {
                     String source = Files.readString(path);
                     assertThat(source).as(path.toString()).doesNotContain("org.h2.", "BatchCheckConfigurationStore");
                     String normalizedPath = path.toString().replace('\\', '/');
-                    boolean allowedSqliteOwner = module.equals("server_jvm")
+                    boolean allowedSqlOwner = module.equals("server_jvm")
                             && (normalizedPath.contains("/task/history/")
                                     || normalizedPath.contains("/assembly/controlplane/")
-                                    || normalizedPath.endsWith("/user/SqliteUserDirectoryStore.java")
-                                    || normalizedPath.endsWith("/project/SqliteProjectDirectoryStore.java")
-                                    || normalizedPath.endsWith("/pool/SqlitePoolDirectoryStore.java"));
-                    if (!allowedSqliteOwner)
+                                    || normalizedPath.endsWith("/user/UserDirectory.java")
+                                    || normalizedPath.endsWith("/user/PostgresUserDirectoryStore.java")
+                                    || normalizedPath.endsWith("/project/PostgresProjectDirectoryStore.java")
+                                    || normalizedPath.endsWith("/pool/PostgresPoolDirectoryStore.java"));
+                    if (!allowedSqlOwner && !normalizedPath.endsWith("/serverboot/ChatConfiguration.java"))
                         assertThat(source).as(path.toString()).doesNotContain("java.sql.");
                 }
             }
@@ -65,7 +70,7 @@ class ScenarioArchitectureTest {
 
     @Test void scenariosUseOnlyTheirExistingServerApplicationCapabilities() throws Exception {
         var allowed = Map.of(
-                "batch-checks-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
+                "batch-checks-jvm", Set.of("assembly.controlplane.RuntimeDatabase","task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
                         "project.ProjectWorkerRequirementsVerifier", "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",

@@ -745,7 +745,7 @@ class ServerArchitectureBoundaryTest {
     }
 
     @Test
-    void controlPlaneSqliteStaysIsolatedFromHotSchedulingPaths() throws IOException {
+    void controlPlanePostgresStaysIsolatedFromHotSchedulingPaths() throws IOException {
         Path controlPlane = SERVER_SOURCE.resolve("com/xa/mass/server/assembly/controlplane");
         Path userPackage = SERVER_PACKAGE.resolve("user");
         Path projectPackage = SERVER_PACKAGE.resolve("project");
@@ -754,35 +754,36 @@ class ServerArchitectureBoundaryTest {
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
         assertThat(controlPlane).isDirectory();
         assertThat(readSources(controlPlane))
-                .contains("jdbc:sqlite:")
-                .contains("PRAGMA journal_mode=WAL")
-                .doesNotContain("io.lettuce", "org.springframework.data.redis", "com.xa.mass.kernel",
+                .contains("jdbc:postgresql:")
+                .contains("Flyway.configure()").doesNotContain("jdbc:sqlite:")
+                .doesNotContain("io.lettuce", "org.springframework.data.redis", "com.xa.mass.kernel.task",
                         "com.xa.mass.matching", "TaskRuntime", "ScoreCore", "KernelPacerRuntime",
                         "WorkerDelivery", "MatchingComposition");
-        // Only registered control-plane owners may reference ControlPlaneDatabase / ControlPlaneProperties.
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage))
-                .doesNotContain("ControlPlaneDatabase")
-                .doesNotContain("ControlPlaneProperties");
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, projectPackage.resolve("SqliteProjectDirectoryStore.java")))
-                .doesNotContain("cp_project_bootstrap");
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, poolPackage.resolve("SqlitePoolDirectoryStore.java")))
-                .doesNotContain("cp_pools", "cp_pool_refill_policies");
-        // Only dedicated SQLite adapters and task/history may touch JDBC or jdbc:sqlite:.
+        // Only registered control-plane owners may reference RuntimeDatabase / DatabaseProperties.
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage, taskHistory,
+                SERVER_PACKAGE.resolve("api/AccessKeyFilter.java")))
+                .doesNotContain("RuntimeDatabase")
+                .doesNotContain("DatabaseProperties");
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, projectPackage.resolve("PostgresProjectDirectoryStore.java")))
+                .doesNotContain("platform.project_bootstrap");
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, poolPackage.resolve("PostgresPoolDirectoryStore.java")))
+                .doesNotContain("platform.pools", "platform.pool_refill_policies");
+        // Only dedicated PostgreSQL adapters and task/history may touch JDBC or jdbc:sqlite:.
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,
                 controlPlane,
                 taskHistory,
-                userPackage.resolve("SqliteUserDirectoryStore.java"),
-                projectPackage.resolve("SqliteProjectDirectoryStore.java"),
-                poolPackage.resolve("SqlitePoolDirectoryStore.java")
+                userPackage.resolve("PostgresUserDirectoryStore.java"), userPackage.resolve("UserDirectory.java"),
+                projectPackage.resolve("PostgresProjectDirectoryStore.java"),
+                poolPackage.resolve("PostgresPoolDirectoryStore.java")
         ))
                 .doesNotContain("jdbc:sqlite:")
                 .doesNotContain("java.sql.");
         for (Path hotRoot : java.util.List.of(KERNEL_SOURCE, PACER_SOURCE, matchingSource)) {
             assertThat(readSources(hotRoot))
-                    .doesNotContain("ControlPlaneDatabase")
-                    .doesNotContain("ControlPlaneProperties")
-                    .doesNotContain("jdbc:sqlite:")
+                    .doesNotContain("RuntimeDatabase")
+                    .doesNotContain("DatabaseProperties")
+                    .doesNotContain("jdbc:sqlite:", "jdbc:postgresql:", "org.postgresql", "com.zaxxer.hikari")
                     .doesNotContain("java.sql.");
         }
     }

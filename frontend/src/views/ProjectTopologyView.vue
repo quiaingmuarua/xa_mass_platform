@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
       type="info"
       :closable="false"
       show-icon
-      title="当前 Server 未启用 control-plane.sqlite（xa.mass.control-plane.database-path），Project 目录处于只读模式；启用后可在线新增、编辑与删除非 Scenario 托管 Project。"
+      title="当前 Project 目录只读。"
     />
 
     <el-alert

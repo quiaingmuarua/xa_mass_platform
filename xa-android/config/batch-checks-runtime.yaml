@@ -5,9 +5,6 @@ xa:
         enabled: false
       batch-checks:
         enabled: true
-        configuration:
-          path: ${XA_MASS_BATCH_CHECKS_CONFIG_PATH}
-          seed: ${XA_MASS_BATCH_CHECKS_SEED}
     worker-matching:
       groups:
         android-demo-workers:

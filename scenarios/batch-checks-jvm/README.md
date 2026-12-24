@@ -132,7 +132,7 @@ existingCount；当前未确认批次不算拒绝，不自动重传、回滚或�
 
 Project 绑定不预置长期 RPC Task，Batch Checks 只创建有限任务。Project 声明独占业务输入归属，通用原始创建和 RPC preparation 均被拒绝；详情和写入验证
 Project、场景和有限 Task 类型。总量来自 Item Score 成员数，active 为 tag 1，failed 为
- tag 5，succeeded 为 tags 6..9。Runtime Result 预览只读一次 Owner HSCAN；发布历史后的独立 Storage 预览读取 Server SQLite 历史。
+ tag 5，succeeded 为 tags 6..9。Runtime Result 预览只读一次 Owner HSCAN；发布历史后的独立 Storage 预览读取 Server PostgreSQL 历史。
 两者都逐 Item 校验并展开后最多返回 100 条业务行；底层截断或展开裁剪均标 truncated，不补扫 Redis，
 不表示最新结果顺序。失败行没有业务判定；内容或 Item/Group 关联异常保留执行状态并
 标记 contentError。统计、Task 状态和 Result 不是共同快照。
@@ -142,7 +142,7 @@ CSV 复用 Server 共同顺序结果读取，使用每条结果携带的原 Item
 原始运营商及识别说明。失败、异常内容和缺少有效判定的记录不导出；不满足属于有效结果。
 文件生成完成后才通过 `X-Export-Count` 返回准确行数，不额外扫描以预估数量。通用 JSONL 导出与
 CSV 各自的下载临时文件在失败或传输结束时清理；CSV 不再生成中间 JSONL。导出独立于预览筛选；收尾期迟到结果可使下一次导出内容变化。
-默认终态 1 小时后由 Server 冻结并完整保存 SQLite 历史，再释放 Redis 输入和结果；
+默认终态 1 小时后由 Server 冻结并完整保存 PostgreSQL 历史，再释放 Redis 输入和结果；
 Runtime 结果接口随后明确拒绝读取。独立 `/api/v1/storage/batch-checks/tasks/{historyId}/results`
 及 `results:export` 使用保存的输入与契约，复用相同解析、关联校验和 CSV 实现。
 Runtime Item Score 和任务目录默认 7 天清理，历史默认从首次终止起保留 30 天。
@@ -159,8 +159,8 @@ Runtime Item Score 和任务目录默认 7 天清理，历史默认从首次终�
 Boot 通过严格绑定的 `xa.mass.scenarios.batch-checks.enabled` 独立装配。
 Preview 和 consumer 默认开启；consumer 必须提供外部配置，default profile 保持关闭。
 consumer 默认还启用 Messages；只使用 Batch Checks 时显式设置 `messages.enabled: false`。
-关闭 Batch Checks 时不打开
-配置文件或锁；开启必须明确提供 configuration.path/seed，不回退 Preview 种子。
+开启时从 PostgreSQL 的 `batch_checks.configuration` 读取已保存的配置。
+初始化时显式提供配置文档，启动时缺失或损坏会阻止该场景启动。
 
 独立部署使用[三份外部输入](../../distribution/server/README.md#external-consumer-workbench-deployment)：宿主 YAML、Group 注册 JSON 和本模块配置 JSON。
 模块从生效的检查配置派生 `batch-checks` Project 的资源绑定。seed 仅用于首次初始化保存文档。
@@ -279,16 +279,12 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 没有数据库依赖、公共 Storage 模块或后台同步。Kernel、Pacer、Matching、Server 不读取该文件；
 Task、Item、Result、调度和请求幂等仍由 Redis 原 Owner 管理。
 
-严格启动参数为 `xa.mass.scenarios.batch-checks.configuration.path`（实际 JSON 文件路径）和
-`configuration.seed`（Spring 资源地址）。Preview 由启动器传入独立环境路径，种子为
+数据库初始化工具可显式装入 Preview 资源
 `classpath:batch-checks/preview-configuration.json`，包含五项能力：`app-a-registration`、`app-b-registration`、`original-carrier`、`uint32-prime`、`md5-prefix`。
 App A/B 注册使用原 60000 ms/10 次窗口和模拟参数；其余三项绑定 demo-sim，使用 Any，不增加窗口投影、Group 或 Worker 数量。
-只有目标文件不存在时才读取种子并完整校验后生成文件。已有文件不读取种子；空文件、
-非法 UTF-8、损坏 JSON、非法配置或读取失败阻止场景启动，不回退默认值。
-未装配本场景的上下文不创建配置文件或锁文件。旧 `storage.*` 路径不再接受。
-
-文件以 UTF-8、缩进 JSON 保存规范化后的完整配置对象，不增加外层包装。
-不保存格式版本、递增修订号、指纹或历史版本；内容指纹从规范化文档计算。文档结构为：
+保存时按已有规范化算法比对内容指纹，在同一事务更新文档、指纹、修订和修改时间。
+激活时重新核对宿主依赖与 Project 绑定。失败时继续使用原生效快照，已保存内容可供修正。
+配置文档沿用以下结构。
 
 ```json
 {

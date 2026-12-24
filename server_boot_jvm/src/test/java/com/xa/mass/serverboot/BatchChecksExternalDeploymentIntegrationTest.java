@@ -151,13 +151,13 @@ class BatchChecksExternalDeploymentIntegrationTest {
         try (var users = new org.springframework.core.io.ClassPathResource("users/development-directory.json").getInputStream()) {
             Files.write(root.resolve("users.json"), users.readAllBytes());
         }
-        host.put("xa.mass.users.seed", root.resolve("users.json").toUri().toString());
+        host.put("xa.test.users", root.resolve("users.json").toUri().toString());
         host.put("xa.mass.redis.url", redis); host.put("xa.mass.redis.scope", scope);
-        host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
+        host.put("xa.test.database", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
         host.put("xa.mass.task-retention.enabled", false); host.put("xa.mass.kernel-pacer.enabled", true);
         host.put("xa.mass.scenarios.messages.enabled", false);
-        host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
-        host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("seed.json").toUri().toString());
+        host.put("xa.test.batch-identity", root.resolve("data/configuration.json").toString());
+        host.put("xa.test.batch", root.resolve("seed.json").toUri().toString());
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", ports.adapter());
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         host.put("xa.mass.worker-assembly.fixed-window", Map.of("groups", bindings, "pools", Map.of(POOL,

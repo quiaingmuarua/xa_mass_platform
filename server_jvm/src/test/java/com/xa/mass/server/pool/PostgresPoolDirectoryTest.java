@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.xa.mass.kernel.redis.RedisKeyspace;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.pool.PoolInstanceDirectory.CreatePoolRequest;
@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 
-class SqlitePoolDirectoryTest {
+class PostgresPoolDirectoryTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TaskCaller ADMIN = TaskCallers.caller("1000", "admin");
     private static final RedisKeyspace KEYSPACE = new RedisKeyspace("test_sqlite_pool_dir");
@@ -43,8 +43,8 @@ class SqlitePoolDirectoryTest {
 
     @Test
     void persistsAnyWindowAndTargetPoolsAcrossRestartAndResolvesBoundProjects() throws Exception {
-        Path dbPath = temp.resolve("control-plane.sqlite");
-        try (var db = ControlPlaneDatabase.open(dbPath);
+        Path dbPath = temp.resolve("control-plane-pg");
+        try (var db = PgFixture.open(dbPath);
              var composition = newComposition()) {
             var pools = new PoolInstanceDirectory(composition, db, MAPPER, groups -> {}, poolName -> {});
             var projects = new ProjectDirectory(
@@ -90,7 +90,7 @@ class SqlitePoolDirectoryTest {
         }
 
         // Restart from the same SQLite file: dynamic Pools replay into MatchingComposition BEFORE ProjectDirectory loads!
-        try (var reopened = ControlPlaneDatabase.open(dbPath);
+        try (var reopened = PgFixture.open(dbPath);
              var composition = newComposition()) {
             var pools = new PoolInstanceDirectory(composition, reopened, MAPPER, groups -> {}, poolName -> {});
             var projects = new ProjectDirectory(
@@ -112,9 +112,9 @@ class SqlitePoolDirectoryTest {
 
     @Test
     void enforcesDeleteGuardsProtectsStaticPoolsAndIsIdempotentWhenAbsent() throws Exception {
-        Path dbPath = temp.resolve("guards.sqlite");
+        Path dbPath = temp.resolve("guards-pg");
         var inUse = new AtomicBoolean(true);
-        try (var db = ControlPlaneDatabase.open(dbPath);
+        try (var db = PgFixture.open(dbPath);
              var composition = newComposition()) {
             var pools = new PoolInstanceDirectory(
                     composition, db, MAPPER,
@@ -153,7 +153,7 @@ class SqlitePoolDirectoryTest {
     void readOnlyModeBlocksCreateAndDeleteWhileListingStartupPools() {
         try (var composition = newComposition()) {
             var pools = new PoolInstanceDirectory(
-                    composition, ControlPlaneDatabase.disabled(), MAPPER, groups -> {}, poolName -> {});
+                    composition, null, MAPPER, groups -> {}, poolName -> {});
             assertThat(pools.isWritable()).isFalse();
             var listed = pools.list(ADMIN);
             assertThat(listed.writable()).isFalse();

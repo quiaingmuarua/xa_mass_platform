@@ -135,11 +135,11 @@ class ConsumerBusinessIntegrationTest {
                 assertThat(Jsons.parseObject((String) exported.get("opaqueResultPayload")))
                         .containsEntry("status", "REPLIED").containsEntry("reply", "local reply");
             }
-            configuration = Files.readString(root.resolve("data/configuration.json"));
+            configuration = call("GET","/api/v1/batch-checks/configuration",null).get("saved").toString();
         }
         try (var server = start()) {
             assertNoSms(server);
-            assertThat(Files.readString(root.resolve("data/configuration.json"))).isEqualTo(configuration);
+            assertThat(call("GET","/api/v1/batch-checks/configuration",null).get("saved").toString()).isEqualTo(configuration);
             assertThat(call("POST", "/api/v1/batch-checks/tasks", checkRequest)).containsEntry("taskId", checks);
             assertThat(call("POST", "/api/v1/messages/tasks", messageRequest)).containsEntry("taskId", messages);
             assertThat(call("GET", "/api/v1/batch-checks/tasks/" + checks + "/credits?requestId=" + chargeRequestId, null))
@@ -154,13 +154,12 @@ class ConsumerBusinessIntegrationTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"checks", "path", "seed", "applications"}) @Timeout(30)
+    @ParameterizedTest @ValueSource(strings = {"checks", "applications"}) @Timeout(30)
     void consumerDefaultsRequireExplicitBusinessConfigurationBeforeOpeningAdapter(String missing) throws Exception {
         var configuration = writeConfiguration();
         if (missing.equals("applications")) configuration.keySet().removeIf(name -> name.startsWith("xa.mass.scenarios.messages.applications"));
         else {
-            if (missing.equals("checks") || missing.equals("path")) configuration.remove("xa.mass.scenarios.batch-checks.configuration.path");
-            if (missing.equals("checks") || missing.equals("seed")) configuration.remove("xa.mass.scenarios.batch-checks.configuration.seed");
+            if (missing.equals("checks") || missing.equals("seed")) configuration.remove("xa.test.batch");
         }
         Files.writeString(root.resolve("Runtime 配置.yaml"), Jsons.toJson(configuration));
         assertThatThrownBy(() -> { try (var ignored = start()) { } })
@@ -190,13 +189,13 @@ class ConsumerBusinessIntegrationTest {
         }
         assertThat(host.keySet()).noneMatch(name -> name.startsWith("xa.mass.scenarios.") && name.endsWith(".enabled"));
         host.put("server.port", ports.http()); host.put("logging.level.root", "ERROR");
-        host.put("xa.mass.control-plane.database-path", root.resolve("data/control-plane.sqlite").toString());
-        host.put("xa.mass.users.seed", root.resolve("users.json").toUri().toString());
+        host.put("xa.test.platform-identity", root.resolve("data/control-plane.sqlite").toString());
+        host.put("xa.test.users", root.resolve("users.json").toUri().toString());
         host.put("xa.mass.redis.url", redis); host.put("xa.mass.redis.scope", scope);
-        host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
+        host.put("xa.test.database", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
         host.put("xa.mass.task-retention.enabled", false);
-        host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
-        host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("checks.json").toUri().toString());
+        host.put("xa.test.batch-identity", root.resolve("data/configuration.json").toString());
+        host.put("xa.test.batch", root.resolve("checks.json").toUri().toString());
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", ports.adapter());
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         // No Scenario enabled flags: this proves the actual consumer profile defaults.

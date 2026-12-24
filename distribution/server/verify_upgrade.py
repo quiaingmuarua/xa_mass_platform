@@ -8,13 +8,12 @@ emitting one structured JSON evidence report without ever printing access keys.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
 import re
-import sqlite3
+import xa_mass_db
 import subprocess
 import sys
 import urllib.error
@@ -54,20 +53,6 @@ def read_key_file(path: Path) -> str:
     if not value:
         raise ValueError(f"Access key file is empty: {path}")
     return value
-
-
-def check_sqlite(path: Path) -> dict:
-    uri = path.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
-        quick = conn.execute("PRAGMA quick_check").fetchone()
-        mode = conn.execute("PRAGMA journal_mode").fetchone()
-    status = str(quick[0]) if quick else "empty"
-    return {
-        "path": path.as_posix(),
-        "quickCheck": status,
-        "journalMode": str(mode[0]) if mode else None,
-        "ok": status == "ok",
-    }
 
 
 def parse_expected_groups(items: list[str]) -> dict[str, int]:
@@ -270,7 +255,6 @@ def verify_upgrade(
     loopback_base_url: str,
     admin_key: str,
     operator_key: str | None,
-    sqlite_paths: list[Path],
     expected_groups: dict[str, int],
     check_nginx: bool,
     requester=http_request,
@@ -398,16 +382,9 @@ def verify_upgrade(
                         f"standing group {group_id} activeHot={active_hot} < expected {min_hot}"
                     )
 
-    # 5. SQLite quick_check
-    sqlite_results = {}
-    for db_path in sqlite_paths:
-        if db_path.is_file():
-            res = check_sqlite(db_path)
-            sqlite_results[db_path.name] = res
-            if not res["ok"]:
-                failures.append(f"SQLite quick_check failed for {db_path}: {res['quickCheck']}")
-        else:
-            failures.append(f"Missing SQLite file: {db_path.name}")
+    postgres = xa_mass_db.check()
+    if not postgres["running"]:
+        failures.append("PostgreSQL deployment is not marked running")
 
     # 6. Optional nginx -t warning check
     nginx_result = None
@@ -442,7 +419,7 @@ def verify_upgrade(
             "adminWorkerPoolsSummary": pool_summary_info,
         },
         "standingFleet": fleet_report,
-        "sqlite": sqlite_results,
+        "postgresql": postgres,
         "nginx": nginx_result,
     }
 
@@ -453,13 +430,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loopback-base-url", default="http://127.0.0.1:18182")
     parser.add_argument("--admin-key-file", type=Path, required=True)
     parser.add_argument("--operator-key-file", type=Path, default=None)
-    parser.add_argument(
-        "--sqlite",
-        type=Path,
-        action="append",
-        default=[],
-        help="SQLite file to verify with PRAGMA quick_check (repeatable)",
-    )
     parser.add_argument(
         "--expect-group",
         action="append",
@@ -479,7 +449,6 @@ def main(argv: list[str] | None = None) -> int:
         loopback_base_url=args.loopback_base_url,
         admin_key=read_key_file(args.admin_key_file),
         operator_key=read_key_file(args.operator_key_file) if args.operator_key_file else None,
-        sqlite_paths=args.sqlite,
         expected_groups=parse_expected_groups(args.expect_group),
         check_nginx=args.check_nginx,
         llm_deployment=args.llm_deployment,

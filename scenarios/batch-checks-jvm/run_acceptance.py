@@ -102,9 +102,10 @@ def restart_server(preview, run):
     host = run.processes["host"]
     identities = worker_identities(preview, run)
     args = first.args
-    if f"--xa.mass.redis.scope={run.scope}" not in args or (
-            f"--xa.mass.scenarios.batch-checks.configuration.path={run.batch_checks_config}" not in args):
-        raise RuntimeError("Server arguments do not identify this run's scope and configuration")
+    env = run.server_process_environment()
+    if (f"--xa.mass.redis.scope={run.scope}" not in args or
+            env.get("XA_MASS_DATABASE_DEPLOYMENT_ID") != run.proof_database.name):
+        raise RuntimeError("Server arguments do not identify the proof scope and PostgreSQL deployment")
     run.check()
     preview.local_runtime.stop_process(first)
     # Keep it registered for cleanup until the owned process has actually stopped.

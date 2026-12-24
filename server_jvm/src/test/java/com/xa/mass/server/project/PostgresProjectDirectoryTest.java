@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectDefinition.PoolBinding;
@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.ObjectMapper;
 
-class SqliteProjectDirectoryTest {
+class PostgresProjectDirectoryTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TaskCaller ADMIN = TaskCallers.caller("1000", "admin");
     private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "operator");
@@ -60,7 +60,7 @@ class SqliteProjectDirectoryTest {
 
     @Test
     void bootstrapsHostProjectsOncePersistsCreateAndUpdateAcrossRestartsAndFeedsUserDirectory() throws Exception {
-        Path dbPath = temp.resolve("control-plane.sqlite");
+        Path dbPath = temp.resolve("control-plane-pg");
         var matching = matchingCatalog();
         var hostSeed = new ProjectAssemblyProperties(List.of(
                 new ProjectDefinition(
@@ -73,7 +73,7 @@ class SqliteProjectDirectoryTest {
                 List.of(PoolBinding.forGroups("target-pool", List.of("g1"))),
                 "batch-checks");
 
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
+        try (var db = PgFixture.open(dbPath)) {
             var directory = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER);
             assertThat(directory.isWritable()).isTrue();
             assertThat(directory.sourceOf("host-rpc")).isEqualTo("control-plane");
@@ -102,14 +102,14 @@ class SqliteProjectDirectoryTest {
             assertThat(updated.allowsTargetedFunction("g1", "worker.phone")).isTrue();
 
             // Newly created Project is immediately grantable in UserDirectory without restart
-            var users = new UserDirectory(MAPPER, db, new ClassPathResource("users/development-directory.json"), false, directory);
+            var users = new UserDirectory(MAPPER,directory,db,"",null);
             var granted = users.update(ADMIN, "1001", new UserDirectory.UpdateUser(
                     "用户 A", "operator", List.of("batch-checks", "new-explorer")));
             assertThat(granted.projectIds()).containsExactly("batch-checks", "new-explorer");
         }
 
         // Reopen with empty host YAML — SQLite is authoritative and preserves create + edit!
-        try (var reopened = ControlPlaneDatabase.open(dbPath)) {
+        try (var reopened = PgFixture.open(dbPath)) {
             var reloaded = new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of(moduleBean), matching, reopened, MAPPER);
             assertThat(reloaded.projects()).containsOnlyKeys("host-rpc", "new-explorer", "batch-checks");
             assertThat(reloaded.require("host-rpc").allowsPool("g1", "target-pool")).isTrue();
@@ -144,7 +144,7 @@ class SqliteProjectDirectoryTest {
                 .isEqualTo(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT);
 
         // 2. Writable SQLite mode boundaries
-        try (var db = ControlPlaneDatabase.open(temp.resolve("boundaries.sqlite"))) {
+        try (var db = PgFixture.open(temp.resolve("boundaries-pg"))) {
             var directory = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER);
 
             // Non-admin rejected with 403
@@ -200,15 +200,15 @@ class SqliteProjectDirectoryTest {
     }
 
     @Test
-    void hotPathReadsNeverTouchSqliteAndWriteFailureKeepsSnapshotIntact() throws Exception {
-        Path dbPath = temp.resolve("fault.sqlite");
+    void hotPathReadsNeverTouchPostgresAndWriteFailureKeepsSnapshotIntact() throws Exception {
+        Path dbPath = temp.resolve("fault-pg");
         var matching = matchingCatalog();
         var hostSeed = new ProjectAssemblyProperties(List.of(
                 ProjectDefinition.pooled("stable", List.of(PoolBinding.forGroups("any", List.of("g1"))), null)));
 
         // Hot-path read after closing SQLite proves zero SQLite I/O on reads
         ProjectDirectory directory;
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
+        try (var db = PgFixture.open(dbPath)) {
             directory = new ProjectDirectory(hostSeed, List.of(), matching, db, MAPPER);
         }
         assertThat(directory.require("stable").allowsPool("g1", "any")).isTrue();
@@ -253,14 +253,14 @@ class SqliteProjectDirectoryTest {
 
     @Test
     void deletesEditableProjectsPersistsEmptyDirectoryAcrossRestartAndEnforcesDeleteGuard() throws Exception {
-        Path dbPath = temp.resolve("delete.sqlite");
+        Path dbPath = temp.resolve("delete-pg");
         var matching = matchingCatalog();
         var hostSeed = new ProjectAssemblyProperties(List.of(
                 ProjectDefinition.pooled("host-only", List.of(PoolBinding.forGroups("any", List.of("g1"))), null)));
         var moduleBean = ProjectDefinition.pooled("messages", List.of(PoolBinding.forGroups("any", List.of("g1"))), "messages");
 
         var blocked = new java.util.concurrent.atomic.AtomicReference<ServerErrorCode>();
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
+        try (var db = PgFixture.open(dbPath)) {
             var directory = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER, id -> {
                 if (blocked.get() != null) {
                     throw new ServerException(blocked.get(), "project.delete", null, null);
@@ -293,7 +293,7 @@ class SqliteProjectDirectoryTest {
         }
 
         // Restarting with the original host YAML seed keeps the emptied SQLite directory empty.
-        try (var db = ControlPlaneDatabase.open(dbPath)) {
+        try (var db = PgFixture.open(dbPath)) {
             var reloaded = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER);
             assertThat(reloaded.projects()).containsOnlyKeys("messages");
         }

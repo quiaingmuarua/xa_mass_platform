@@ -47,7 +47,7 @@ public final class TaskCallers {
             try (var input = new ClassPathResource("users/development-directory.json").getInputStream()) {
                 Files.write(file, input.readAllBytes());
             }
-            return new UserDirectory(MAPPER, file, projects);
+            return com.xa.mass.server.user.TestDirectory.open(file,projects);
         } catch (IOException error) { throw new UncheckedIOException(error); }
     }
 

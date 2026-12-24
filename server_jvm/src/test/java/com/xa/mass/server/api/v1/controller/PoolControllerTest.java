@@ -10,13 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.xa.mass.kernel.redis.RedisKeyspace;
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.RequestIdFilter;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.pool.PoolInstanceDirectory;
 import com.xa.mass.server.pool.ManagedRefillService;
 import com.xa.mass.server.pool.PoolRefillDirectory;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneProperties;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.EligibilityQuery;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime;
@@ -78,7 +77,7 @@ class PoolControllerTest {
 
     @Test
     void refillUsesServiceBoundsRevisionAndDurableSettingsWithoutAdoptingOrWarmingOnSave() throws Exception {
-        var path = temp.resolve("refill.sqlite");
+        var path = temp.resolve("refill-pg");
         var storage = new FactsIndexStore(mock(RedisClient.class), new RedisKeyspace("test_refill_http"), Map.of());
         var definition = new TargetPoolDefinition("supply", "worker.supply", List.of(
                 new TupleBuckets.Dimension("channel", TupleBuckets.Source.WORKER, "provider", true),
@@ -96,7 +95,7 @@ class PoolControllerTest {
         try (var matching = new MatchingComposition(storage,
                 Map.of("workers", new MatchingGroup(Set.of("supply"), Set.of("worker.supply"))),
                 System::currentTimeMillis, List.of(PoolRegistrations.targetPool(definition)))) {
-            try (var db = ControlPlaneDatabase.open(path)) {
+            try (var db = PgFixture.open(path)) {
                 var directory = new PoolRefillDirectory(service, matching, db, MAPPER, control);
                 var api = new PoolRefillController(directory);
                 var admin = controller(api, ADMIN);
@@ -122,7 +121,7 @@ class PoolControllerTest {
                 admin.perform(get(url)).andExpect(jsonPath("$.effectiveDemand[0].count").value(300));
                 assertEquals(0,matching.budget().snapshot().resident());
             }
-            try (var db = ControlPlaneDatabase.open(path)) {
+            try (var db = PgFixture.open(path)) {
                 var next = new KernelPacerRuntime.RefillControl();
                 var directory = new PoolRefillDirectory(service, matching, db, MAPPER, next);
                 assertEquals(1,next.current().revision());
@@ -138,12 +137,6 @@ class PoolControllerTest {
                         new PoolRefillDirectory.Policy(2L,true,100,restored.targets())));
                 assertEquals(2,next.current().revision());
             }
-            try (var db = new ControlPlaneDatabase(new ControlPlaneProperties(null))) {
-                var directory = new PoolRefillDirectory(service, matching, db, MAPPER, control);
-                var view = directory.get(ADMIN,"workers","supply");
-                assertFalse(view.writable());
-                assertThrows(ServerException.class, () -> directory.put(ADMIN,"workers","supply",view.policy()));
-            }
         }
     }
 
@@ -154,7 +147,7 @@ class PoolControllerTest {
         var groups = Map.of("g1", new MatchingGroup(Set.of("any"), Set.of("worker.any")));
         var blockDelete = new AtomicBoolean(false);
 
-        try (var db = ControlPlaneDatabase.open(temp.resolve("pools-http.sqlite"));
+        try (var db = PgFixture.open(temp.resolve("pools-http-pg"));
              var composition = new MatchingComposition(store, groups, () -> 1_700_000_000_000L, PoolRegistrations.builtins())) {
             var directory = new PoolInstanceDirectory(
                     composition, db, MAPPER,

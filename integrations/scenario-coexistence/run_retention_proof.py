@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import statistics
 import tempfile
 import subprocess
@@ -65,14 +63,23 @@ def snapshot(client, prefix, task):
 def archived_successes(database, history_id):
     count = 0
     digest = hashlib.sha256()
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
-        for message_id, raw in connection.execute(
-                "SELECT message_id,result FROM task_history_rows WHERE history_id=? AND result IS NOT NULL ORDER BY message_id", (history_id,)):
+    # One bounded stream independent of the Server's export path.
+    if not history_id.startswith("history-") or len(history_id)!=72 or not all(c in "0123456789abcdef" for c in history_id[8:]):
+        raise ValueError("Expected a history digest")
+    command = [*database.prefix, database.bin / "psql", "-XAtq", "-h", database.root,
+               "-p", str(database.port), "-U", "postgres", "-d", database.name, "-v", "ON_ERROR_STOP=1",
+               "-c", "SELECT json_build_array(message_id,result) FROM history.task_history_rows "
+                     f"WHERE history_id='{history_id}' AND result IS NOT NULL ORDER BY message_id"]
+    with subprocess.Popen(command, cwd=database.root, stdout=subprocess.PIPE, text=True, encoding="utf-8") as read:
+        for line in read.stdout:
+            message_id,raw = json.loads(line)
             result = json.loads(raw)
             if result["code"] == "200":
                 value = {"messageId": message_id, "opaqueResultPayload": result["opaqueResultPayload"]}
                 digest.update((json.dumps(value, ensure_ascii=False, separators=(",", ":")) + os.linesep).encode())
                 count += 1
+        if read.wait(timeout=15):
+            raise RuntimeError("History database observation failed")
     return count, digest.hexdigest()
 
 
@@ -201,12 +208,13 @@ def main():
                 require(len(view["results"]) <= 100, "Preview exceeded its bound")
                 stored = request(run.url, f"/storage/tasks/{history_id}")
                 require(stored["itemRows"] == count, "History lost input Items without Results")
-                successes, raw_digest = archived_successes(run.task_history, history_id)
+                successes, raw_digest = archived_successes(run.proof_database, history_id)
                 require(case["archivedJsonl"]["sha256"] == raw_digest, "Raw export differs from frozen archive content")
                 require(case["archivedCsv"]["lines"] == successes + 1, "CSV lost valid App results")
                 require(request(run.url, "/projects/batch-checks/tasks:stats", [task])[task] == case["counts"], "Frozen counts continued changing")
                 case["archive"] = {key: stored[key] for key in ("itemRows", "resultRows", "publishedAtMillis", "expiresAtMillis")}
-                case["databaseBytes"] = sum(path.stat().st_size for path in run.task_history.parent.glob(run.task_history.name + "*"))
+                case["databaseBytes"] = int(run.proof_database.sql(
+                    "SELECT pg_total_relation_size('history.task_history')+pg_total_relation_size('history.task_history_rows')"))
                 case["previewCount"], case["truncated"] = len(view["results"]), view["truncated"]
                 require(request(run.url, "/batch-checks/tasks", body)["taskId"] == task, "Retained creation changed execution identity")
                 try:

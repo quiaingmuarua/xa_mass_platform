@@ -486,10 +486,12 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
     seed = work / "users.json"
     seeds(seed, admin_key, mixed=bool(getattr(args, "android_serial", None)))
     server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
-                  "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope,
-                  "XA_MASS_USERS_SEED": seed.as_uri(),
-                  "XA_MASS_CONTROL_PLANE_DATABASE": str(work / "control-plane.sqlite"),
-                  "XA_MASS_TASK_HISTORY_DATABASE": str(work / "task-history.sqlite")}
+                  "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope}
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("consumer_pg",runtime/"tools/test_postgres.py")
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    pg = stack.enter_context(fixture.TestPostgres())
     java = str(Path(app_env["JAVA_HOME"]) / "bin/java") if app_env.get("JAVA_HOME") else "java"
     command = [java, "-jar", str(runtime / manifest["serverJar"]), "--server.address=127.0.0.1",
                "--spring.profiles.active=consumer",
@@ -498,12 +500,13 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
                "--spring.web.resources.static-locations=" + (runtime / "frontend/dist").as_uri() + "/"]
     if getattr(args, "android_serial", None):
         baseline = runtime / "examples/batch-checks"
-        server_env.update(XA_MASS_BATCH_CHECKS_SEED=(baseline / "batch-checks-configuration.json").as_uri(),
-                          XA_MASS_BATCH_CHECKS_CONFIG_PATH=str(work / "batch-checks.json"))
+        batch = baseline / "batch-checks-configuration.json"
         command.extend(["--spring.config.additional-location=" + (baseline / "batch-checks-runtime.yaml").as_uri(),
                         "--xa.mass.worker-assembly.group-config-json=" + (baseline / "worker-groups.json").read_text()])
     else:
         command.append("--xa.mass.scenarios.batch-checks.enabled=false")
+        batch = None
+    server_env.update(pg.initialize(runtime / manifest["serverJar"], scope, seed=seed,batch=batch,java=java))
     server = start("runtime", command, work / "runtime", server_env, work / "logs", processes)
     ready(server, f"http://127.0.0.1:{http}")
     coordinates.update(runtimeUrl=gate.admin_url, workerUrl=gate.worker_url)

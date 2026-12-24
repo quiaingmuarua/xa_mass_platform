@@ -1,0 +1,23 @@
+name: PostgreSQL 17 proof binaries
+description: Provide the PG tools used by Runtime fixtures without starting a shared service
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        if [[ ! -x /usr/lib/postgresql/17/bin/initdb ]]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-common ca-certificates curl
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/pg17"
+          cd "$RUNNER_TEMP/pg17"
+          apt-get download postgresql-17 postgresql-client-17
+          for package in *.deb; do dpkg-deb -x "$package" .; done
+          sudo mkdir -p /usr/lib/postgresql /usr/share/postgresql
+          sudo cp -a usr/lib/postgresql/17 /usr/lib/postgresql/
+          sudo cp -a usr/share/postgresql/17 /usr/share/postgresql/
+        fi
+        /usr/lib/postgresql/17/bin/initdb --version
+        echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"

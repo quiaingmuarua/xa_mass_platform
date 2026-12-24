@@ -48,7 +48,7 @@ class WorkerGroupBindingsIntegrationTest {
         var args = new ArrayList<>(List.of("--spring.profiles.active=" + (scenario ? "preview" : "default"),
                 "--server.port=" + ports.http(), "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
                 "--xa.mass.redis.scope=" + scope,
-                    "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.mass.users.seed=classpath:users/proof-directory.json",
+                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.test.users=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(groups),
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
@@ -79,8 +79,8 @@ class WorkerGroupBindingsIntegrationTest {
                 prefix + "pools." + POOL + ".feedback.message-events[0]=" + EVENT,
                 prefix + "groups." + GROUP + ".pools." + POOL + ".window-millis=120000"));
         Path configurationFile = root.resolve("configuration.json");
-        args.add("--xa.mass.scenarios.batch-checks.configuration.path=" + configurationFile);
-        args.add("--xa.mass.scenarios.batch-checks.configuration.seed=classpath:batch-checks/preview-configuration.json");
+        args.add("--xa.test.batch-identity=" + configurationFile);
+        args.add("--xa.test.batch=classpath:batch-checks/preview-configuration.json");
         if (scenario) {
             Map<String,Object> document;
             try (var input = getClass().getResourceAsStream("/batch-checks/preview-configuration.json")) {

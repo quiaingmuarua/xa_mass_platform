@@ -654,7 +654,7 @@ onBeforeUnmount(() => {
               effect="plain"
               data-testid="pool-directory-readonly"
             >
-              控制面 SQLite 未启用（只读）
+              控制面只读
             </el-tag>
           </div>
           <span class="worker-pool-page__hint" data-testid="pool-directory-types">

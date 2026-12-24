@@ -23,6 +23,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from distribution.docs_http_proof import verify as verify_docs_delivery
+from distribution.server.test_postgres import TestPostgres
 
 _SCOPE = re.compile(r"test_[a-z0-9_]+")
 
@@ -294,7 +295,8 @@ def _prove_runtime(
         flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         flags["start_new_session"] = True
-    with server_log_path.open("wb") as server_log:
+    with server_log_path.open("wb") as server_log, TestPostgres() as pg:
+        environment.update(pg.initialize(command[2],scope,java=command[0]))
         server_process = subprocess.Popen(
             command,
             cwd=runtime_root,
@@ -538,7 +540,6 @@ def _prove_consumer_profile(
     users_file.write_bytes(
         (repository_root / "server_jvm/src/main/resources/users/development-directory.json").read_bytes()
     )
-    environment["XA_MASS_USERS_SEED"] = users_file.resolve().as_uri()
     flags: dict[str, Any] = {}
     if os.name == "nt":
         flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -561,7 +562,9 @@ def _prove_consumer_profile(
             **flags,
         )
 
-    with log_path.open("wb") as log:
+    with log_path.open("wb") as log, TestPostgres() as pg:
+        command = _server_command(runtime_root, "consumer", [])
+        environment.update(pg.initialize(command[2],scope,seed=users_file,java=command[0]))
         process = start(log)
         try:
             _wait_for_readiness(base_url, process)

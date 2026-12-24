@@ -45,7 +45,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testFixturesImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    testFixturesImplementation 'org.springframework:spring-core'
+    testFixturesImplementation 'org.springframework:spring-context'
     testFixturesImplementation 'tools.jackson.core:jackson-databind'
     testImplementation project(':transport:java-worker')
 }

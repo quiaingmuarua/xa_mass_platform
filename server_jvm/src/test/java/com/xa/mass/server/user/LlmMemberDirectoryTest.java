@@ -9,7 +9,8 @@ import com.xa.mass.server.api.AccessKeyFilter;
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration;
 import com.xa.mass.server.api.v1.controller.UserController;
-import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
+import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectAssemblyProperties;
@@ -46,23 +47,21 @@ class LlmMemberDirectoryTest {
             ProjectDefinition.targeted("chat", List.of("g"), null))), List.of());
     @TempDir Path temp;
 
-    private UserDirectory open(Path file, ControlPlaneDatabase db, boolean enabled) throws IOException {
-        UserDirectoryStore store = db == null ? new FileUserDirectoryStore(JSON, file)
-                : new SqliteUserDirectoryStore(db, JSON, () -> Files.readAllBytes(file));
-        return new UserDirectory(projects, store, Map.of(), presets(enabled));
+    private UserDirectory open(Path file, RuntimeDatabase db, boolean enabled) throws IOException {
+        return new UserDirectory(projects,new PostgresUserDirectoryStore(db, JSON),Map.of(),presets(enabled));
     }
 
-    @ParameterizedTest @ValueSource(booleans = {true, false})
-    void upgradesOnceAndPublishesOnlyOneCredential(boolean sqlite) throws Exception {
+    @Test
+    void upgradesOnceAndPublishesOnlyOneCredential() throws Exception {
         var file = Files.write(temp.resolve("seed.json"), SEED.getContentAsByteArray());
         var backup = Files.readAllBytes(file);
         String newKey;
-        try (var db = sqlite ? ControlPlaneDatabase.open(temp.resolve("control-plane.sqlite")) : null) {
+        try (var db = PgFixture.open(temp.resolve("control-plane.sqlite"), file)) {
             try (var old = open(file, db, false)) {
                 assertThat(old.roles()).hasSize(2);
                 assertThat(old.authenticate(devKey("1001")).role()).isEqualTo("operator");
             }
-            if (sqlite) Files.delete(file);
+            Files.delete(file);
             try (var users = open(file, db, true)) {
                 assertThat(users.roles()).hasSize(4);
                 var admin = users.authenticate(devKey("1000"));
@@ -72,14 +71,14 @@ class LlmMemberDirectoryTest {
                         new UserDirectory.User("test1","X","llm-member",CHAT,true),
                         new UserDirectory.User("test1","X","llm-admin",List.of("chat","messages"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.createMember(owner, "reserved", "Alice"))
+                assertThatThrownBy(() -> users.createMember(owner, "reserved", "Alice",connection -> null, () -> {}))
                         .isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.createMember(owner, "1000", "Admin"))
+                assertThatThrownBy(() -> users.createMember(owner, "1000", "Admin",connection -> null, () -> {}))
                         .isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.issueAccessKey(owner, "1000")).isInstanceOf(ServerException.class);
                 try (var pool = Executors.newFixedThreadPool(4)) {
                     var futures = java.util.stream.IntStream.range(0, 8).mapToObj(i -> pool.submit(() -> {
-                        try { return users.createMember(owner, "alice", "Alice").accessKey(); }
+                        try { return users.createMember(owner, "alice", "Alice",connection -> null, () -> {}).accessKey(); }
                         catch (ServerException e) {
                             assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_ID_UNAVAILABLE);
                             return null;
@@ -93,14 +92,13 @@ class LlmMemberDirectoryTest {
                     assertThat(keys).hasSize(1);
                     newKey = keys.getFirst();
                 }
-                if (!sqlite) assertThat(Files.readString(file)).doesNotContain(newKey);
                 var member = users.authenticate(newKey);
                 assertThat(member.role()).isEqualTo("llm-member");
                 assertThat(member.workerProvider()).isFalse();
-                assertThatThrownBy(() -> users.createMember(member, "bob1", "Bob")).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> users.createMember(member, "bob1", "Bob",connection -> null, () -> {})).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","llm-admin",CHAT)))
                         .isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.createMember(owner, "alice", "Duplicate")).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> users.createMember(owner, "alice", "Duplicate",connection -> null, () -> {})).isInstanceOf(ServerException.class);
             }
             try (var reopened = open(file, db, true)) {
                 assertThat(reopened.roles()).hasSize(4);
@@ -133,7 +131,7 @@ class LlmMemberDirectoryTest {
             }
         }
         Files.write(file, backup);
-        try (var restored = open(file, null, false)) {
+        try (var db = PgFixture.open(file,file); var restored = open(file, db, false)) {
             assertThat(restored.roles()).hasSize(2);
             assertThat(restored.containsUser("alice")).isFalse();
             assertThat(restored.authenticate(devKey("1000")).role()).isEqualTo("admin");
@@ -144,18 +142,22 @@ class LlmMemberDirectoryTest {
         assertThatThrownBy(() -> new UserDirectory(projects, UserDirectoryStore.readOnly(JSON,SEED),Map.of(),ENABLED))
                 .isInstanceOf(IllegalArgumentException.class);
         var file = Files.write(temp.resolve("users.json"), SEED.getContentAsByteArray());
-        try (var users = open(file, null, true)) { assertThat(users.roles()).hasSize(4); }
-        assertThatThrownBy(() -> new UserDirectory(projects, new FileUserDirectoryStore(JSON,file),
-                Map.of("llm-member",List.of("users.manage")),ENABLED)).isInstanceOf(IllegalArgumentException.class);
-        var seed = UserDirectoryStore.parseSeed(JSON,Files.readAllBytes(file));
-        Files.write(file,UserDirectoryStore.renderSeed(JSON, new UserDirectory.Seed(seed.roles().subList(0,3),seed.users())));
-        assertThatThrownBy(() -> open(file,null,true)).isInstanceOf(IllegalArgumentException.class);
+        try (var db = PgFixture.open(file,file); var users = open(file,db,true)) {
+            assertThat(users.roles()).hasSize(4);
+            assertThatThrownBy(() -> new UserDirectory(projects, new PostgresUserDirectoryStore(db,JSON),
+                    Map.of("llm-member",List.of("users.manage")),ENABLED)).isInstanceOf(IllegalArgumentException.class);
+            db.inTransaction(c -> {
+                try (var q = c.createStatement()) { q.execute("DELETE FROM platform.roles WHERE role_id='llm-member'"); }
+                return null;
+            });
+            assertThatThrownBy(() -> open(file,db,true)).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
-    @ParameterizedTest @ValueSource(booleans = {true, false})
-    void arbitraryRolesAreAtomicAndCannotEscapeTheirScope(boolean sqlite) throws Exception {
+    @Test
+    void arbitraryRolesAreAtomicAndCannotEscapeTheirScope() throws Exception {
         Path file = Files.write(temp.resolve("directory.json"), SEED.getContentAsByteArray());
-        try (var db = sqlite ? ControlPlaneDatabase.open(temp.resolve("directory.sqlite")) : null) {
+        try (var db = PgFixture.open(temp.resolve("directory.sqlite"), file)) {
             String key;
             try (var users = open(file, db, true)) {
                 var admin = users.authenticate(devKey("1000"));
@@ -184,7 +186,7 @@ class LlmMemberDirectoryTest {
                 var caller = users.authenticate(key);
                 assertThat(caller.hasPermission("platform.use")).isFalse();
                 assertThat(users.canCreateMember(caller)).isTrue();
-                var issued = users.createMember(caller, "team1", "Member");
+                var issued = users.createMember(caller, "team1", "Member",connection -> null, () -> {});
                 assertThat(users.authenticate(issued.accessKey()).role()).isEqualTo("llm-member");
                 assertThatThrownBy(() -> users.createRole(caller, observer)).isInstanceOf(ServerException.class);
                 for (var bad : List.of(new UserDirectory.User("test1","X",lead.id(),List.of()),
@@ -193,9 +195,8 @@ class LlmMemberDirectoryTest {
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.update(admin,"lead1",new UserDirectory.UpdateUser("L",observer.id(),List.of())))
                         .isInstanceOf(ServerException.class);
-                if (!sqlite) assertThat(Files.readString(file)).doesNotContain("platform.use");
             }
-            if (sqlite) Files.delete(file);
+            Files.delete(file);
             try (var users = open(file, db, false)) {
                 var admin = users.authenticate(devKey("1000"));
                 assertThat(users.authenticate(key).role()).isEqualTo("team-lead");
@@ -212,7 +213,7 @@ class LlmMemberDirectoryTest {
 
     @Test void roleAdmissionUsesCapabilitiesAndDeniesUnmarkedOperations() throws Exception {
         var file = Files.write(temp.resolve("users.json"), SEED.getContentAsByteArray());
-        try (var users = open(file, null, true)) {
+        try (var db=PgFixture.open(file,file); var users = open(file,db,true)) {
             var mvc = MockMvcBuilders.standaloneSetup(new UserController(users)).setControllerAdvice(new ApiExceptionHandler())
                     .addInterceptors(TaskCallerHttpConfiguration.admission())
                     .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
@@ -250,28 +251,29 @@ class LlmMemberDirectoryTest {
             mvc.perform(post(path).header("Authorization",review).contentType("application/json").content("{}"))
                     .andExpect(status().isForbidden());
             mvc.perform(head("/api/v1/me").header("Authorization",review)).andExpect(status().isForbidden());
-            Files.writeString(file,Files.readString(file)+" ");
+            db.close();
             assertThatThrownBy(() -> users.createRole(admin,new UserDirectory.NewRole("stale","Stale",List.of("chat.use"),null)))
-                    .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT));
+                    .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
             assertThat(users.roles()).extracting(UserDirectory.Role::id).doesNotContain("stale");
         }
     }
 
-    @Test void failedPublicationLeavesNoAccount() throws Exception {
-        var file = Files.write(temp.resolve("users.json"), SEED.getContentAsByteArray());
-        try (var users = open(file, null, true)) { assertThat(users.roles()).hasSize(4); }
-        var failing = new FileUserDirectoryStore.FilePublication() {
-            @Override void write(Path pending, byte[] document) throws IOException { throw new IOException("fault"); }
-        };
-        try (var users = new UserDirectory(projects,new FileUserDirectoryStore(JSON,file,failing),Map.of(),ENABLED)) {
-            assertThatThrownBy(() -> users.createMember(users.authenticate(devKey("1000")),"alice","Alice"))
-                    .isInstanceOfSatisfying(ServerException.class,
-                            e -> assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
+    @Test void failedGroupWriteRollsBackAccountAndCredential() throws Exception {
+        try (var db = PgFixture.open(temp); var users = open(temp,db,true)) {
+            var admin = users.authenticate(devKey("1000"));
+            var observed = new java.util.concurrent.atomic.AtomicBoolean();
+            assertThatThrownBy(() -> users.createMember(admin,"alice","Alice",connection -> {
+                try (var q = connection.createStatement();
+                     var r = q.executeQuery("SELECT access_key_sha256 FROM platform.users WHERE user_id='alice'")) {
+                    observed.set(r.next() && r.getString(1) != null);
+                }
+                throw new java.sql.SQLException("Group insert failed");
+            }, () -> { throw new AssertionError("Uncommitted account published"); })).isInstanceOf(ServerException.class);
+            assertThat(observed.get()).isTrue();
             assertThat(users.containsUser("alice")).isFalse();
-            assertThatThrownBy(() -> users.createRole(users.authenticate(devKey("1000")),
-                    new UserDirectory.NewRole("failed", "Rejected", List.of("chat.use"), null)))
-                    .isInstanceOf(ServerException.class);
-            assertThat(users.roles()).hasSize(4);
+            try (var reopened = open(temp,db,true)) {
+                assertThat(reopened.containsUser("alice")).isFalse();
+            }
         }
     }
 }
