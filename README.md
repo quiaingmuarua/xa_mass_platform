@@ -103,6 +103,11 @@ scheduling eligibility.
 
 ## Main Paths
 
+[Worker observation](frontend/README.md#worker-observation) shows who
+registered a sampled Worker using the [Server identity record](server_jvm/README.md#external-worker-providers).
+This identifies the supplier even after disconnection or loss of supply
+privileges. Check connection, scheduling and application eligibility separately.
+
 A Task declares supply separately from Item queries. For an opted-in service
 operators can [adjust refill targets](server_jvm/README.md#managed-refill)
 without replacing the Task. Lower targets leave existing candidates to normal

@@ -19,9 +19,21 @@ import { mockWorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings"
 const observation = vi.hoisted(() => ({ mounted: vi.fn() }));
 vi.mock("@/views/WorkerObservationView.vue", () => ({
   default: {
-    setup() {
+    props: ["requestedProvider", "requestedGroup", "requestedWorker"],
+    emits: ["selectGroup", "selectProvider"],
+    setup(
+      props: { requestedProvider?: string },
+      { emit }: { emit: (name: string, id?: string) => void }
+    ) {
       observation.mounted();
-      return () => null;
+      return () => [
+        h(
+          "button",
+          { id: "switch-group", onClick: () => emit("selectGroup", "others") },
+          props.requestedProvider
+        ),
+        h("button", { id: "clear-owner", onClick: () => emit("selectProvider") })
+      ];
     }
   }
 }));
@@ -34,8 +46,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   observation.mounted.mockClear();
 });
-async function mount(url: string) {
-  await consoleIdentity.login(devKey("1001"));
+async function mount(url: string, userId = "1001") {
+  await consoleIdentity.login(devKey(userId));
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: "/runtime/workers", component: WorkerRuntimeView }]
@@ -56,6 +68,30 @@ async function mount(url: string) {
   await nextTick();
   return { router, host };
 }
+it("does not use a supplier from the URL without runtime.view", async () => {
+  const { host } = await mount("/runtime/workers?view=workers&providerUserId=alice");
+  expect(host.querySelector("#switch-group")!.textContent).toBe("");
+});
+it("keeps a supplier across Group changes until explicitly cleared", async () => {
+  const { router, host } = await mount(
+    "/runtime/workers?view=workers&group=demo&providerUserId=alice",
+    "1000"
+  );
+  const switchGroup = host.querySelector<HTMLButtonElement>("#switch-group")!;
+  expect(switchGroup.textContent).toBe("alice");
+  switchGroup.click();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.group).toBe("others"));
+  expect(router.currentRoute.value.query.providerUserId).toBe("alice");
+  host.querySelector<HTMLButtonElement>("#clear-owner")!.click();
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query).toEqual({
+      view: "workers",
+      group: "others"
+    })
+  );
+  expect(switchGroup.textContent).toBe("");
+});
+
 it("direct binding reads an out-of-directory Group without mounting Worker sampling and preserves text across tabs", async () => {
   const get = vi.fn(async (path: string) => ({
     data: path.endsWith("/worker-groups/bindings")

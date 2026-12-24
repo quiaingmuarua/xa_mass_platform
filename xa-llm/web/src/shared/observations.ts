@@ -201,7 +201,9 @@ export function createObservations(source: ReturnType<typeof observationSource>)
         await Promise.all([
           remote.length &&
             read("Adapter 连接", () => source.network(remote, signal)).then((items) =>
-              publish({ network: items && new Map(items.map((o) => [o.workerId, o])) })
+              publish({
+                network: items && new Map(items.map((o) => [o.workerId, o]))
+              })
             ),
           read("Kernel 调度", () =>
             source.scheduling(
@@ -210,7 +212,9 @@ export function createObservations(source: ReturnType<typeof observationSource>)
               signal
             )
           ).then((items) =>
-            publish({ scheduling: items && new Map(items.map((o) => [o.workerId, o])) })
+            publish({
+              scheduling: items && new Map(items.map((o) => [o.workerId, o]))
+            })
           )
         ]);
       }
@@ -321,18 +325,40 @@ export function coolingSamples(p: ProviderView, now = Date.now()) {
   }).length;
 }
 
-export function providerSupply(data: Observation) {
+export interface OwnerReview {
+  host: string;
+  id: string;
+  conflict: boolean;
+  workers: WorkerView[];
+}
+
+export function providerSupply(
+  data: Observation,
+  declaredHosts: ReadonlyMap<string, { deployment: string }> = new Map()
+) {
   const providers = new Map<string, ProviderView>();
   const samplesByModel = new Map<string, number>();
   const ordinals = new Map<string, Set<string>>();
-  const seen = new Set<string>();
   const hosts = new Set<string>();
-  let unassigned = 0;
+  const owners = new Map<string, Set<string>>();
+  const unique = new Map<string, WorkerView>();
+  const ownerReviews = new Map<string, OwnerReview>();
+  // Check the entire bounded sample before attaching any Worker to a Host or a declaration.
   for (const worker of data.sample?.workers ?? []) {
-    const { workerId, workerProperties: p } = worker;
+    if (unique.has(worker.workerId)) continue;
+    unique.set(worker.workerId, worker);
+    const host = worker.workerProperties["llm.hostKey"];
+    if (typeof host !== "string" || !host.trim()) continue;
+    const status = worker.providerOwnerStatus;
+    if (!status || status === "unknown") continue;
+    const keys = owners.get(host) ?? new Set<string>();
+    keys.add(status === "registered" ? "user:" + worker.providerUserId : status);
+    owners.set(host, keys);
+  }
+  let unassigned = 0;
+  for (const worker of unique.values()) {
+    const p = worker.workerProperties;
     const source = deliverySource(worker);
-    if (seen.has(workerId)) continue;
-    seen.add(workerId);
     const models = parseModels(p["chat.models"]);
     for (const model of models)
       samplesByModel.set(model, (samplesByModel.get(model) ?? 0) + 1);
@@ -348,6 +374,26 @@ export function providerSupply(data: Observation) {
       continue;
     }
     const key = JSON.stringify([host, id]);
+    const status = worker.providerOwnerStatus;
+    const deployment = declaredHosts.get(host)?.deployment;
+    const conflict =
+      (owners.get(host)?.size ?? 0) > 1 ||
+      (!!status &&
+        status !== "unknown" &&
+        !!deployment &&
+        (deployment === "built-in") !== (status === "built-in"));
+    if (conflict || status === "unknown") {
+      const review = ownerReviews.get(key) ?? {
+        host,
+        id,
+        conflict,
+        workers: [] as WorkerView[]
+      };
+      review.conflict ||= conflict;
+      review.workers.push(worker);
+      ownerReviews.set(key, review);
+      continue;
+    }
     const channel = p["llm.apiProvider"],
       rawType = p["llm.usageType"];
     const apiProvider =
@@ -402,6 +448,7 @@ export function providerSupply(data: Observation) {
   return {
     hosts: [...hosts].sort(),
     samplesByModel,
+    ownerReviews,
     unassigned,
     providers: [...providers.values()].sort(
       (a, b) => a.host.localeCompare(b.host) || a.id.localeCompare(b.id)
@@ -445,7 +492,11 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
       value: c.eventCode,
       ok: b && !!b.workerGroup?.eventCodes.includes(c.eventCode)
     },
-    { label: "候选池", value: c.poolName, ok: b?.matching.pools.includes(c.poolName) },
+    {
+      label: "候选池",
+      value: c.poolName,
+      ok: b?.matching.pools.includes(c.poolName)
+    },
     {
       label: "查询函数",
       value: queries.join(", "),

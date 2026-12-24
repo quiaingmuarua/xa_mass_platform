@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OwnerSamples from "./OwnerSamples.vue";
 import { authenticationLabel, capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
@@ -99,6 +100,9 @@ const conflicts = computed(() =>
   related.value.some(
     (r) => r.inconsistent || r.conflict || r.routeConflict || r.source === "来源冲突"
   )
+);
+const ownerReview = computed(() =>
+  p.value ? props.inventory.ownerReviews.get(p.value.key) : undefined
 );
 const snapshot = computed(() =>
   "host" in props.selected ? props.inventory.byHost.get(props.selected.host) : undefined
@@ -252,7 +256,8 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <dt>模型映射</dt>
           <dd>
             <div v-for="m in live.models" :key="m">
-              {{ m }} → {{ local.apiProviders[live.apiProvider].modelMapping[m] }}
+              {{ m }} →
+              {{ local.apiProviders[live.apiProvider].modelMapping[m] }}
             </div>
           </dd>
         </dl>
@@ -290,7 +295,13 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
               live.quota?.source === 'magpie'
             "
             class="llm-button"
-            @click="$emit('manage', { action: 'configure', id: p.id, quotaOnly: true })"
+            @click="
+              $emit('manage', {
+                action: 'configure',
+                id: p.id,
+                quotaOnly: true
+              })
+            "
           >
             额度设置
           </button>
@@ -484,7 +495,9 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           </dd></template
         >
         <dt>Worker 样本</dt>
-        <dd>{{ !data.sample ? "未观测" : supply.samples || "未观测到供给" }}</dd>
+        <dd>
+          {{ !data.sample ? "未观测" : supply.samples || "未观测到供给" }}
+        </dd>
       </dl>
       <section v-if="supply && configure">
         <h3>配置供给 · 实例共享预算</h3>
@@ -510,6 +523,14 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       <p v-if="!supply && mismatches.length" class="llm-warning">
         声明与观察存在差异 · {{ mismatches.join("、") }}
       </p>
+      <section v-if="ownerReview">
+        <h3>
+          {{ ownerReview.conflict ? "同名资源的供给归属冲突" : "部分样本归属未知" }}
+        </h3>
+        <p class="llm-muted">以下样本未与实例声明关联。</p>
+        <OwnerSamples :workers="ownerReview.workers" :data="data" />
+      </section>
+      <OwnerSamples v-if="p?.workers.length" :workers="p.workers" :data="data" />
       <dl v-if="p" class="detail-facts">
         <dt>Host</dt>
         <dd>
@@ -576,17 +597,21 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             >
           </dd>
           <dt>凭据状态</dt>
-          <dd>{{ instance.credentialConfigured ? "检查时已配置" : "未配置" }}</dd>
+          <dd>
+            {{ instance.credentialConfigured ? "检查时已配置" : "未配置" }}
+          </dd>
           <dt>核对结果</dt>
           <dd>
             {{
-              !p.channels
-                ? "仅有声明，当前未观测到实例"
-                : conflicts || mismatches.length
-                  ? "需要核对"
-                  : instance.maxParallel > p.channels
-                    ? "已观测属性相符，覆盖不完整"
-                    : "已观测的渠道、使用类型和模型相符"
+              ownerReview
+                ? "未确认归属的样本已单独列出"
+                : !p.channels
+                  ? "仅有声明，当前未观测到实例"
+                  : conflicts || mismatches.length
+                    ? "需要核对"
+                    : instance.maxParallel > p.channels
+                      ? "已观测属性相符，覆盖不完整"
+                      : "已观测的渠道、使用类型和模型相符"
             }}
           </dd>
         </template>

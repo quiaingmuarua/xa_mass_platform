@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OwnerSamples from "./OwnerSamples.vue";
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Connection, Plus } from "@element-plus/icons-vue";
@@ -195,6 +196,11 @@ const id = computed(() => {
       return "";
   }
 });
+const selectedReview = computed(() =>
+  tab.value === "instances" && id.value
+    ? inv.value.ownerReviews.get(coordinate(host.value, id.value))
+    : undefined
+);
 const focus = computed(() => {
   const { hosts, models, channels, instances } = inv.value;
   if (!id.value) return undefined;
@@ -267,6 +273,7 @@ watch(
       props.data.sample &&
       id.value &&
       !focus.value &&
+      !selectedReview.value &&
       tab.value !== "overview"
     ) {
       const message = "本次样本没有找到该对象，请核对标识或刷新观测。";
@@ -358,6 +365,22 @@ watch(
     </div>
   </template>
   <template v-else>
+    <section v-if="inv.ownerReviews.size" class="llm-panel" role="status">
+      <strong>{{ inv.ownerReviews.size }} 处资源的供给归属需要核对</strong>
+      <p class="llm-muted">以下样本按 Worker ID 保留，未并入实例或配置容量。</p>
+      <details
+        v-for="[key, review] in inv.ownerReviews"
+        :key="key"
+        :open="review === selectedReview"
+      >
+        <summary>
+          {{ review.host }} / {{ review.id }} ·
+          {{ review.conflict ? "供给归属冲突" : "归属未知" }} ·
+          {{ review.workers.length }} 个样本
+        </summary>
+        <OwnerSamples :workers="review.workers" :data="data" />
+      </details>
+    </section>
     <p
       v-if="accounts && (inv.unassigned || data.sample?.unreadableCount)"
       class="llm-muted"

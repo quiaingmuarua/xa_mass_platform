@@ -59,6 +59,8 @@ class RuntimeViewControllerTest {
     private TaskScoreBandCore taskScores;
     private WorkerSchedulingService workerScheduling;
     private WorkerProperties workerProperties;
+    private final com.xa.mass.server.worker.identity.WorkerIdentityService identities =
+            mock(com.xa.mass.server.worker.identity.WorkerIdentityService.class);
     private WorkerNetworkObservationService workerNetwork;
     private MockMvc mockMvc;
 
@@ -69,6 +71,8 @@ class RuntimeViewControllerTest {
         taskScores = mock(TaskScoreBandCore.class);
         workerScheduling = mock(WorkerSchedulingService.class);
         workerProperties = mock(WorkerProperties.class);
+        when(identities.providerOwners(anyString(), anyList())).thenReturn(
+                java.util.concurrent.CompletableFuture.completedFuture(Map.of("worker-a", "alice")));
         workerNetwork = mock(WorkerNetworkObservationService.class);
 
         when(workerProperties.loadWorkerFacts(anyString(), anyList()))
@@ -97,7 +101,7 @@ class RuntimeViewControllerTest {
                                         taskCatalog,
                                         taskScores,
                                         workerScheduling,
-                                        workerProperties
+                                        workerProperties, identities
                                 ),
                                 workerNetwork
                         )
@@ -495,6 +499,10 @@ class RuntimeViewControllerTest {
                 .andExpect(jsonPath(
                         "$.workers[0].endpointManagerId"
                 ).value("endpoint-1"))
+                .andExpect(jsonPath("$.workers[0].providerOwnerStatus").value("unassociated"))
+                .andExpect(jsonPath("$.workers[0].providerUserId").doesNotExist())
+                .andExpect(jsonPath("$.workers[1].providerOwnerStatus").value("registered"))
+                .andExpect(jsonPath("$.workers[1].providerUserId").value("alice"))
                 .andExpect(jsonPath("$.workers[0].workerProperties.runtime")
                         .value("java"))
                 .andExpect(jsonPath(
@@ -540,6 +548,8 @@ class RuntimeViewControllerTest {
                 .andExpect(jsonPath("$.sampledCount").value(1))
                 .andExpect(jsonPath("$.returnedCount").value(1))
                 .andExpect(jsonPath("$.unreadableCount").value(0))
+                .andExpect(jsonPath("$.workers[0].providerOwnerStatus").value("registered"))
+                .andExpect(jsonPath("$.workers[0].providerUserId").value("alice"))
                 .andExpect(jsonPath("$.workers[0].workerId").value("worker-a"))
                 .andExpect(jsonPath("$.workers[0].workerGroupId").value("group-a"))
                 .andExpect(jsonPath("$.workers[0].endpointManagerId").value("endpoint-1"))

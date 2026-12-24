@@ -528,3 +528,70 @@ describe("Desktop gateway and personal key lifecycle", () => {
     ).toThrow();
   });
 });
+
+it("separates same-named installations before joining model, replica or channel declarations", async () => {
+  const source = createObservations(previewObservations(createDemo().data.value));
+  await source.refresh("providers");
+  const sample = source.state.value.sample!;
+  const seed = sample.workers[0];
+  const first = {
+    ...seed,
+    workerId: "w1",
+    endpointManagerId: "socket",
+    providerUserId: "alice",
+    providerOwnerStatus: "registered" as const,
+    workerProperties: {
+      "llm.hostKey": "home",
+      "llm.providerId": "coding-01",
+      "llm.replica": "1",
+      "chat.models": '["glm-5.3"]',
+      "llm.apiProvider": "go"
+    }
+  };
+  const second = {
+    ...first,
+    workerId: "w2",
+    providerUserId: "bobb",
+    workerProperties: { ...first.workerProperties, "llm.replica": "2" }
+  };
+  const inspect = (workers: typeof sample.workers) =>
+    inventory({ ...source.state.value, sample: { ...sample, workers } });
+  const coord = coordinate("home", "coding-01");
+  for (const other of [
+    second,
+    {
+      ...second,
+      endpointManagerId: "system-builtin",
+      providerUserId: undefined,
+      providerOwnerStatus: "built-in" as const
+    }
+  ]) {
+    const view = inspect([first, other, first]);
+    expect(view.ownerReviews.get(coord)?.workers.map((w) => w.workerId)).toEqual([
+      "w1",
+      "w2"
+    ]);
+    expect(view.ownerReviews.get(coord)?.conflict).toBe(true);
+    expect(view.sampleCounts).toEqual({ instances: 0, hosts: 0, channels: 0 });
+    expect(view.models.get("glm-5.3")?.samples).toBe(2);
+    expect(view.instances).toHaveLength(0);
+  }
+  const partial = inspect([
+    first,
+    { ...second, providerUserId: undefined, providerOwnerStatus: "unknown" }
+  ]);
+  expect(partial.instances[0].workers).toEqual([first]);
+  expect(partial.ownerReviews.get(coord)?.conflict).toBe(false);
+  expect(partial.ownerReviews.get(coord)?.workers).toHaveLength(1);
+  const ok = inspect([first, { ...second, providerUserId: "alice" }]);
+  expect(ok.instances[0].channels).toBe(2);
+  expect(ok.ownerReviews.size).toBe(0);
+  const hidden = inspect(
+    [first, second].map((w) => ({
+      ...w,
+      providerUserId: undefined,
+      providerOwnerStatus: undefined
+    }))
+  );
+  expect(hidden.ownerReviews.size).toBe(0);
+});

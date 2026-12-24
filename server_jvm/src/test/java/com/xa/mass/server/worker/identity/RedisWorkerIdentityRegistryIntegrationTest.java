@@ -18,6 +18,14 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.worker.endpoint.*;
 import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory.Endpoint;
 import com.xa.mass.server.worker.preparation.WorkerPreparationService;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
+import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
+import com.xa.mass.server.testing.TaskCallers;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.runtimeview.RuntimeViewService;
+import com.xa.mass.workermatching.WorkerProperties;
+import java.util.concurrent.CompletableFuture;
+import static org.mockito.Mockito.*;
 import io.lettuce.core.event.command.CommandListener;
 import io.lettuce.core.event.command.CommandStartedEvent;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -81,6 +89,42 @@ class RedisWorkerIdentityRegistryIntegrationTest {
                 .containsExactlyInAnyOrderEntriesOf(Map.of(initial.getFirst(), "1002", other.getFirst(), "1003"));
         registry.deleteGroup("supply");
         assertThat(registry.providerOwners("supply", ids).join()).isEmpty();
+    }
+
+    @Test
+    void previewReadsPersistedRegistrationAcrossClientKeyReuseAndReopeningTheRegistry() {
+        var users = TaskCallers.directory(new UserDirectory.User("alice", "Supplier", "operator", List.of(), true),
+                new UserDirectory.User("bobb", "Supplier", "operator", List.of(), true));
+        var admin = TaskCallers.caller("1000", "admin");
+        var socket = WorkerTransportType.WEBSOCKET;
+        var directory = new WorkerEndpointDirectory(Map.of("ws", new Endpoint(socket, URI.create("ws://127.0.0.1:18183"))),
+                Map.of(socket, "ws"));
+        var controls = mock(WorkerConnectionControlStore.class);
+        when(controls.readAllAsync(eq("supply"), anyList())).thenReturn(CompletableFuture.completedFuture(Map.of()));
+        var ids = new java.util.HashMap<String, String>();
+        try (var scores = new RedisWorkerScoreCore(redisClient, testScope.keyspace());
+             var catalog = new RedisWorkerResourceCatalog(redisClient, scores, testScope.keyspace())) {
+            catalog.registerWorkerGroup(new WorkerGroupDescriptor("supply", Map.of(), Set.of()));
+            var prepare = new WorkerPreparationService(new WorkerIdentityService(registry), directory,
+                    catalog, controls, new WorkerProviderAdmission("supply"));
+            for (var id : List.of("alice", "bobb", "alice")) {
+                var caller = users.authenticate(TaskCallers.devKey(id));
+                var response = prepare.prepareAll("supply", WorkerRegistrationKind.CLIENT_KEY, socket,
+                        List.of(Map.of("clientWorkerKey", "shared")), caller).getFirst();
+                assertThat(ids.computeIfAbsent(response.workerId(), ignored -> id)).isEqualTo(id);
+            }
+            assertThat(ids).hasSize(2);
+            registry.close();
+            registry = new RedisWorkerIdentityRegistry(redisClient, testScope.keyspace());
+            var view = new RuntimeViewService(catalog, null, null, null, mock(WorkerProperties.class),
+                    new WorkerIdentityService(registry));
+            var sample = view.previewWorkers(admin, "supply", 100, "owner-proof");
+            assertThat(sample.workers()).hasSize(2).allSatisfy(worker -> {
+                assertThat(worker.providerOwnerStatus()).isEqualTo("registered");
+                assertThat(worker.providerUserId()).isEqualTo(ids.get(worker.workerId()));
+                assertThat(worker.workerProperties()).isEmpty();
+            });
+        }
     }
 
     @Test

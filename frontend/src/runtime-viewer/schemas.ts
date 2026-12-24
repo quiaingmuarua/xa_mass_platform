@@ -162,10 +162,24 @@ export const workerViewSchema = z
     workerId: z.string().min(1),
     workerGroupId: z.string().min(1),
     endpointManagerId: z.string().min(1),
+    providerUserId: z
+      .string()
+      .regex(/^[1-9a-z][0-9a-z]{3,8}$/)
+      .optional(),
+    providerOwnerStatus: z
+      .enum(["registered", "built-in", "unassociated", "unknown"])
+      .optional(),
     workerProperties: attributesSchema,
     platformProperties: attributesSchema
   })
-  .strict();
+  .strict()
+  .refine(
+    (row) =>
+      (row.providerOwnerStatus === "registered") === (row.providerUserId !== undefined),
+    {
+      message: "Only registered Workers have a provider user ID"
+    }
+  );
 
 export const workerPreviewResponseSchema: z.ZodType<WorkerPreviewResponse> = z
   .object({

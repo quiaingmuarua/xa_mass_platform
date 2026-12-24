@@ -29,6 +29,21 @@ const pool = computed(() =>
 const worker = computed(() =>
   typeof route.query.worker === "string" ? route.query.worker : undefined
 );
+const providerUserId = computed(() => {
+  const value = route.query.providerUserId;
+  return platform.value &&
+    can(consoleIdentity.current.value, "runtime.view") &&
+    typeof value === "string" &&
+    /^[1-9a-z][0-9a-z]{3,8}$/.test(value)
+    ? value
+    : undefined;
+});
+function setProviderUser(userId?: string) {
+  const query = { ...route.query };
+  if (userId) query.providerUserId = userId;
+  else delete query.providerUserId;
+  return router.replace({ query });
+}
 const policyDrawerGroup = computed(() => {
   if (typeof route.query.bindings === "string" && route.query.bindings.trim()) {
     return route.query.bindings.trim();
@@ -48,7 +63,15 @@ function selectView(value: string | number) {
   });
 }
 function selectGroup(value: string) {
-  return router.push({ query: { view: view.value, group: value } });
+  return router.push({
+    query: {
+      view: view.value,
+      group: value,
+      ...(view.value === "workers" && providerUserId.value
+        ? { providerUserId: providerUserId.value }
+        : {})
+    }
+  });
 }
 function selectPool(workerGroupId: string, poolName: string) {
   return router.push({
@@ -115,6 +138,8 @@ function setBindingsOpen(open: boolean) {
       v-else
       :requested-group="group"
       :requested-worker="worker"
+      :requested-provider="providerUserId"
+      @select-provider="setProviderUser"
       @select-group="selectGroup"
     />
   </KeepAlive>

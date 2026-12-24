@@ -941,6 +941,16 @@ There are only three slots altogether. The shared refill target reserves
 no slots for a model or channel. A full inventory can still omit a rare
 model. The Providers page shows a separate, bounded Worker sample.
 
+For authorized operators, [Worker Preview](../server_jvm/README.md#runtime-views-and-scheduling-control)
+identifies the registered supplier independently of Host names and channel
+approval. When a Host name spans distinct registered suppliers or overlaps
+built-in and external resources, review the individual Worker IDs and owners
+before attributing capacity. Conflicting and unresolved rows stay separate
+from confirmed instance rollups. The sample cannot establish total capacity,
+Manager control or the supplier of a historical call. Keep deployment names
+unique. The observation does not change registration, affinity or management
+targets.
+
 With personal consumption and global definitions enabled, the inference
 service opts into [managed refill](../server_jvm/README.md#managed-refill).
 The shared candidate-count remains the original service declaration.

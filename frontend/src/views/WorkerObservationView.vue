@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { can } from "@/access-policy";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ElDialog } from "element-plus";
+import { ElDialog, ElOption, ElSelect } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/option/style/css";
 import {
   Collection,
   Connection,
@@ -28,7 +30,7 @@ import {
   useRuntimeViewerStore,
   useWorkerStatusStore
 } from "@/runtime-context";
-import { filterCurrentSample } from "@/runtime-viewer/filter";
+import { filterCurrentSample, ownerLabel, ownerOptions } from "@/runtime-viewer/filter";
 import type { JsonValue, WorkerView } from "@/runtime-viewer/types";
 import {
   presentNetworkState,
@@ -44,8 +46,15 @@ import type {
   WorkerStatusEntry
 } from "@/worker-status/types";
 
-const props = defineProps<{ requestedGroup?: string; requestedWorker?: string }>();
-const emit = defineEmits<{ selectGroup: [group: string] }>();
+const props = defineProps<{
+  requestedGroup?: string;
+  requestedWorker?: string;
+  requestedProvider?: string;
+}>();
+const emit = defineEmits<{
+  selectGroup: [group: string];
+  selectProvider: [id?: string];
+}>();
 const requestedError = ref("");
 let selectionVersion = 0;
 const store = useRuntimeViewerStore();
@@ -69,9 +78,73 @@ type WorkerDetailTab = "overview" | "debug" | "connection-control";
 const detailTab = ref<WorkerDetailTab>("overview");
 
 const activeWorkers = computed(() => store.activeSample?.workers ?? []);
-const filteredWorkers = computed(() =>
-  filterCurrentSample(activeWorkers.value, searchText.value)
+const showProvider = computed(
+  () => platform.value && can(consoleIdentity.current.value, "runtime.view")
 );
+const providerNames = computed(
+  () =>
+    new Map(
+      showProvider.value && can(consoleIdentity.current.value, "users.manage")
+        ? consoleIdentity.users.map((u) => [u.userId, u.displayName] as const)
+        : []
+    )
+);
+const selectedOwner = ref("");
+const copyStatus = ref("");
+watch(
+  [() => props.requestedProvider, showProvider],
+  ([requested, allowed]) => {
+    if (!allowed) selectedOwner.value = "";
+    else if (requested || !selectedOwner.value.startsWith(":"))
+      selectedOwner.value = requested ?? "";
+  },
+  { immediate: true }
+);
+function selectOwner(value?: string) {
+  selectedOwner.value = value ?? "";
+  closeDetails();
+  emit("selectProvider", value?.startsWith(":") ? undefined : value);
+}
+const options = computed(() =>
+  showProvider.value
+    ? ownerOptions(activeWorkers.value, providerNames.value, selectedOwner.value)
+    : []
+);
+const confirmedCount = computed(
+  () => options.value.filter((o) => o.count && !o.value.startsWith(":")).length
+);
+const unknownCount = computed(
+  () => options.value.find((o) => o.value === ":unknown")?.count ?? 0
+);
+const filteredWorkers = computed(() =>
+  filterCurrentSample(
+    activeWorkers.value,
+    searchText.value,
+    showProvider.value ? selectedOwner.value : "",
+    showProvider.value ? providerNames.value : undefined
+  )
+);
+const emptyHint = computed(() => {
+  if (!selectedOwner.value) return "当前样本中没有匹配项";
+  const label = options.value.find((o) => o.value === selectedOwner.value)?.label;
+  if (searchText.value.trim())
+    return "当前样本中没有同时符合供给用户和搜索条件的 Worker。";
+  return (
+    "当前样本未发现" +
+    (selectedOwner.value.startsWith(":") ? label : "属于 " + label) +
+    " 的 Worker。可以切换 WorkerGroup、调整样本数量或重新读取。"
+  );
+});
+async function copyProvider() {
+  const id = selectedWorker.value?.providerUserId;
+  if (!id || !showProvider.value) return;
+  try {
+    await navigator.clipboard.writeText(id);
+    copyStatus.value = "已复制";
+  } catch {
+    copyStatus.value = "请手动复制";
+  }
+}
 const isRefreshing = computed(() => store.activeSampleState?.status === "refreshing");
 const isGroupRefreshing = computed(
   () => store.workerGroupPreviewState.status === "refreshing"
@@ -218,6 +291,7 @@ function observeCurrentSampleIfPresent(): void {
 }
 
 function openDetails(worker: WorkerView, tab: WorkerDetailTab = "overview"): void {
+  copyStatus.value = "";
   selectedWorker.value = worker;
   detailTab.value = tab;
   removeWorkerConfirmOpen.value = false;
@@ -559,12 +633,41 @@ function metricValue(value: number, observed: number): string {
               }"
               >查看此 Group 的资源绑定</router-link
             >
+            <div v-if="showProvider" class="provider-filter">
+              <strong>供给用户</strong>
+              <el-select
+                :model-value="selectedOwner || undefined"
+                placeholder="全部供给用户"
+                clearable
+                filterable
+                aria-label="供给用户"
+                data-testid="provider-user-filter"
+                @change="selectOwner"
+              >
+                <el-option
+                  v-for="option in options"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                >
+                  {{ option.label }} · {{ option.count }}
+                </el-option>
+              </el-select>
+              <span>当前样本 · {{ confirmedCount }} 个已确认供给用户</span>
+              <span v-if="unknownCount" role="status" class="owner-warning"
+                >{{ unknownCount }} 个 Worker 的归属暂时无法确认</span
+              >
+            </div>
             <div class="worker-toolbar">
               <el-input
                 v-model="searchText"
                 clearable
                 :prefix-icon="Search"
-                placeholder="筛选当前样本 Worker ID / 属性"
+                :placeholder="
+                  showProvider
+                    ? '搜索 Worker ID、供给用户或属性'
+                    : '筛选当前样本 Worker ID / 属性'
+                "
                 aria-label="筛选当前样本"
               />
               <div class="worker-toolbar__actions">
@@ -661,8 +764,8 @@ function metricValue(value: number, observed: number): string {
             >
               <el-icon><InfoFilled /></el-icon>
               <div>
-                <strong>当前随机样本为空</strong>
-                <p>Owner 成功读取了一个空 Worker HASH；这不是分页结束或完整性证明。</p>
+                <strong>{{ selectedOwner ? emptyHint : "当前随机样本为空" }}</strong>
+                <p>当前 Group 本次读取没有返回 Worker。</p>
               </div>
             </div>
 
@@ -672,7 +775,7 @@ function metricValue(value: number, observed: number): string {
               data-testid="filtered-empty"
             >
               <el-icon><Search /></el-icon>
-              当前样本中没有匹配项；搜索不会调用后端 Filter DSL。
+              {{ emptyHint }}
             </div>
 
             <template v-else-if="store.activeSample">
@@ -688,9 +791,16 @@ function metricValue(value: number, observed: number): string {
                       ><code>{{ row.workerId }}</code></template
                     >
                   </el-table-column>
+                  <el-table-column v-if="showProvider" label="供给用户" min-width="168">
+                    <template #default="{ row }">
+                      <span class="provider-cell">{{
+                        ownerLabel(row, providerNames)
+                      }}</span>
+                    </template>
+                  </el-table-column>
                   <el-table-column
                     prop="endpointManagerId"
-                    label="ENDPOINT MANAGER"
+                    label="接入点 / ENDPOINT MANAGER"
                     min-width="180"
                   />
                   <el-table-column
@@ -814,6 +924,10 @@ function metricValue(value: number, observed: number): string {
                       <dt>Endpoint</dt>
                       <dd>{{ worker.endpointManagerId }}</dd>
                     </div>
+                    <div v-if="showProvider">
+                      <dt>供给用户</dt>
+                      <dd>{{ ownerLabel(worker, providerNames) }}</dd>
+                    </div>
                     <div>
                       <dt>Network</dt>
                       <dd>
@@ -890,6 +1004,22 @@ function metricValue(value: number, observed: number): string {
                   <div>
                     <dt>Endpoint Manager</dt>
                     <dd>{{ selectedWorker.endpointManagerId }}</dd>
+                  </div>
+                  <div v-if="showProvider">
+                    <dt>供给用户</dt>
+                    <dd>
+                      {{ ownerLabel(selectedWorker, providerNames) }}
+                      <el-button
+                        v-if="selectedWorker.providerUserId"
+                        link
+                        type="primary"
+                        @click="copyProvider"
+                        >{{ copyStatus || "复制 ID" }}</el-button
+                      >
+                      <small
+                        >供给归属来自平台注册记录。连接、调度及业务资格独立核验。</small
+                      >
+                    </dd>
                   </div>
                 </dl>
               </section>
@@ -1136,6 +1266,33 @@ function metricValue(value: number, observed: number): string {
 </template>
 
 <style scoped>
+.provider-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.provider-filter strong,
+.provider-cell {
+  color: var(--el-text-color-primary);
+  overflow-wrap: anywhere;
+}
+.provider-filter .el-select {
+  width: min(260px, 100%);
+}
+.owner-warning {
+  color: var(--el-color-warning-dark-2);
+}
+.worker-detail__identity small {
+  display: block;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .worker-offline-removal {
   display: flex;
   flex-direction: column;

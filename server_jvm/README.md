@@ -566,7 +566,9 @@ single and batch Prepare endpoints accept Provider Bearer, `CLIENT_KEY` and
 For each client registration key the Server writes a namespaced mapping and
 `owner:<workerId>` in the same Group identity HASH and Lua operation. Repeating
 Prepare after an unconfirmed binding reuses that user's ID. Another Provider may
-use the same client key. Removing an offline Worker preserves its identity;
+use the same client key. The [Worker Preview](#runtime-views-and-scheduling-control)
+reads this registration independently of the current Access Key, supply
+privilege, connection and Worker-reported properties. Removing an offline Worker preserves its identity;
 deleting the Group removes all its identity fields.
 
 On each physical upgrade the trusted TLS gateway authenticates the Provider key
@@ -614,9 +616,23 @@ Individual property PATCH and all lease semantics remain unchanged.
 | --- | --- | --- | --- | --- |
 | Group batch-get / Preview | Explicit bounded IDs / one bounded sample | Read directory projections | Unreadable sampled rows counted & omitted; no completeness guarantee | [RuntimeViewService](src/main/java/com/xa/mass/server/runtimeview/RuntimeViewService.java) |
 | Task Preview | Bounded top Score coordinates | Compose descriptor, supply and Score Band | Missing descriptor stays null; corruption `503` | [RuntimeViewService](src/main/java/com/xa/mass/server/runtimeview/RuntimeViewService.java) |
-| Worker Preview | Named Group; bounded sample (batches ≤100) | Non-atomic join of Binding + Properties (no usable facts → empty Maps) | Missing Kernel descriptor counts unreadable; Owner failure fails request | [RuntimeViewService](src/main/java/com/xa/mass/server/runtimeview/RuntimeViewService.java) |
+| Worker Preview | Named Group; bounded sample (batches ≤100) | Non-atomic join of Binding + Properties (no usable facts → empty Maps) | Missing Kernel descriptor counts unreadable. Required reads fail the request. Supplier lookup failures yield unknown | [RuntimeViewService](src/main/java/com/xa/mass/server/runtimeview/RuntimeViewService.java) |
 | Scheduling observe | Bounded IDs; complete Owner result | Return decoded states + shared read time (no raw Score) | Owner failure `503`, never synthetic state | [WorkerSchedulingService](src/main/java/com/xa/mass/server/worker/scheduling/WorkerSchedulingService.java) |
 | Pause / resume | Kernel-owned resource/state admission | Map `APPLIED`/`UNCHANGED` to `ActionOutcome` | `MISSING`/`CONFLICT` use `15008..15010`; Owner failure `503/15004` | [Pause/resume Owner](../kernel_jvm/doc/score/worker-hot-acquire-lease-protocol.md#pause-and-recovery) |
+
+Worker Preview preserves existing platform access to Worker facts, including
+fleet readiness for `platform.use` callers. Delegated observers with only
+`runtime.view` receive the limited projection. Only callers with **both**
+permissions receive `providerOwnerStatus`. For other callers the Server skips supplier
+lookups and omits both supplier fields. The registered built-in endpoint
+yields `built-in` directly. For other readable descriptors,
+`WorkerIdentityService.providerOwners` joins by Group and Worker ID in
+batches of up to 100, overlapping the facts read. All batches share one
+500 ms deadline. A valid registration yields `registered` and
+`providerUserId`, a successful lookup without a binding yields
+`unassociated`, and invalid or unavailable evidence yields `unknown`.
+Failed batches leave completed batches and descriptor counts intact.
+No user directory or reverse index is consulted.
 
 `hot-score-overdue` indicates only that a positive HOT Score precedes the current 10ms slot; it is weaker than Kernel's floor-aware candidate range.
 
