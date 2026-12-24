@@ -154,7 +154,8 @@ public final class LegacyLlm {
             var restored = instances.load(c);
             if (!restored.specs().equals(hostState.specs()) || !restored.retired().equals(hostState.retired()) ||
                     restored.readOnly()!=readOnly || restored.revision()!=hostState.revision() ||
-                    !restored.channels().keySet().equals(hostState.channels().keySet())) throw invalid("supply equivalence");
+                    !ManagedBuiltInChatHost.channels(restored.channels()).equals(
+                            ManagedBuiltInChatHost.channels(hostState.channels()))) throw invalid("supply equivalence");
         }
     }
 

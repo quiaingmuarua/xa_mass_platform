@@ -92,6 +92,20 @@ public final class UserDirectory implements AutoCloseable {
         PostgresUserDirectoryStore.bootstrap(connection, mapper, seed);
     }
 
+    /** Compare persisted fields, without publishing a directory or adding deployment grants. */
+    public static int transferSeed(java.sql.@Nullable Connection target, ObjectMapper mapper, byte[] input,
+                                   ApplicationRoles roles, boolean verify) throws java.sql.SQLException {
+        var seed = UserDirectoryStore.parseSeed(mapper, input);
+        var validated = validateSeed(seed, roles, Map.of());
+        var expected = toSeed(validated.roles().values(), validated.users().values());
+        if (target != null) {
+            if (!verify) PostgresUserDirectoryStore.bootstrap(target, mapper, expected);
+            if (!expected.equals(PostgresUserDirectoryStore.readSeed(target, mapper)))
+                throw new java.sql.SQLException("Platform user directory differs");
+        }
+        return expected.users().size();
+    }
+
     /** Read-only directory, used for built-in and test seeds. */
     public UserDirectory(ObjectMapper mapper, Resource seed, ProjectDirectory projects) throws IOException {
         this(projects, UserDirectoryStore.readOnly(mapper, seed));
@@ -145,7 +159,7 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
 
-    private Map<String, Role> applyDeploymentGrants(Map<String, Role> roles,
+    private static Map<String, Role> applyDeploymentGrants(@Nullable ApplicationRoles members, Map<String, Role> roles,
             Map<String, List<String>> grants) {
 
         var effective = new LinkedHashMap<>(roles);
@@ -167,7 +181,7 @@ public final class UserDirectory implements AutoCloseable {
             Role role = effective.get(id);
             var permissions = new LinkedHashSet<>(role.permissions());
             permissions.add("platform.use");
-            if ("admin".equals(id) && memberCreationEnabled() && permissions.contains("users.manage")
+            if ("admin".equals(id) && members != null && members.enabled() && permissions.contains("users.manage")
                     && permissions.contains(members.use())) permissions.add(members.delegate());
             effective.put(id, new Role(id, role.label(), List.copyOf(permissions),
                     role.taskScope(), role.projectScope(), role.home()));
@@ -391,7 +405,7 @@ public final class UserDirectory implements AutoCloseable {
 
     private User normalize(User input) {
         try {
-            return validate(input, snapshot.roles());
+            return validate(members, input, snapshot.roles());
         } catch (IllegalArgumentException | NullPointerException invalid) {
             throw new ServerException(ServerErrorCode.INVALID_USER_REQUEST, "userDirectory.validate", null, invalid);
         }
@@ -413,7 +427,7 @@ public final class UserDirectory implements AutoCloseable {
         try {
             if (input.permissions() == null || input.permissions().contains("console.view"))
                 throw new IllegalArgumentException("Choose observation to enable Console access");
-            role = customRole(id, input.label(), input.permissions(), input.home());
+            role = customRole(members, id, input.label(), input.permissions(), input.home());
         } catch (IllegalArgumentException e) {
             throw rejected(e.getMessage());
         }
@@ -425,7 +439,7 @@ public final class UserDirectory implements AutoCloseable {
         return role;
     }
 
-    private Role customRole(String id, String label, List<String> requested, @Nullable String home) {
+    private static Role customRole(@Nullable ApplicationRoles members, String id, String label, List<String> requested, @Nullable String home) {
         var grants = new LinkedHashSet<>(requested);
         boolean model = members != null && grants.contains(members.use());
         boolean observe = grants.contains("runtime.view");
@@ -450,6 +464,11 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     private Snapshot validateSeed(Seed seed) {
+        return validateSeed(seed, members, deploymentGrants);
+    }
+
+    private static Snapshot validateSeed(Seed seed, @Nullable ApplicationRoles members,
+                                         Map<String, List<String>> deploymentGrants) {
         var roles = new LinkedHashMap<String, Role>();
         for (var role : seed.roles()) {
             if (role.id() == null || roles.putIfAbsent(role.id(), role) != null)
@@ -458,7 +477,7 @@ public final class UserDirectory implements AutoCloseable {
                 if (role.permissions().contains("platform.use")
                         || members != null && role.permissions().contains(members.delegate()))
                     throw new IllegalArgumentException("Reserved permission");
-            } else if (!role.equals(customRole(role.id(), role.label(), role.permissions(), role.home()))) {
+            } else if (!role.equals(customRole(members, role.id(), role.label(), role.permissions(), role.home()))) {
                 throw new IllegalArgumentException("Invalid restricted role");
             }
         }
@@ -470,7 +489,7 @@ public final class UserDirectory implements AutoCloseable {
         var users = new LinkedHashMap<String, Entry>();
         var keyIndex = new LinkedHashMap<String, String>();
         for (var input : Objects.requireNonNull(seed.users(), "users")) {
-            var user = validate(new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
+            var user = validate(members, new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
                     input.workerProvider()), roles);
             if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256())) != null) {
                 throw new IllegalArgumentException("Duplicate user");
@@ -487,7 +506,7 @@ public final class UserDirectory implements AutoCloseable {
         if (users.values().stream().noneMatch(entry -> entry.user().role().equals("admin"))) {
             throw new IllegalArgumentException("An admin is required");
         }
-        return new Snapshot(Collections.unmodifiableMap(roles), applyDeploymentGrants(roles, deploymentGrants),
+        return new Snapshot(Collections.unmodifiableMap(roles), applyDeploymentGrants(members, roles, deploymentGrants),
                 Collections.unmodifiableMap(users), Map.copyOf(keyIndex));
     }
 
@@ -501,7 +520,7 @@ public final class UserDirectory implements AutoCloseable {
         return new Seed(List.copyOf(roles), entries);
     }
 
-    private User validate(User input, Map<String, Role> roles) {
+    private static User validate(@Nullable ApplicationRoles members, User input, Map<String, Role> roles) {
         String id = TaskUserId.normalize(input.userId());
         String name = Objects.requireNonNull(input.displayName()).strip();
         if (name.isEmpty() || name.length() > 80 || !roles.containsKey(input.role())) {

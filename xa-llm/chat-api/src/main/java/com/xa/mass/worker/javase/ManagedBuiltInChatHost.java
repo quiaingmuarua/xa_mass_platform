@@ -115,7 +115,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 "Managed supply unavailable during " + operation + ". Check protected storage and registration.");
     }
 
-    private static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
+    static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
         var result = new TreeMap<String, Channel>();
         channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication,
                 c.modelMapping, c.definitionId, c.definitionRevision, c.hostAddress ? "host" : null)));

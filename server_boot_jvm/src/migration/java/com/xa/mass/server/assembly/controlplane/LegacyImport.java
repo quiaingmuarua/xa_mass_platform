@@ -154,13 +154,12 @@ public final class LegacyImport {
         if (has("users")) {
             var input = Files.readAllBytes(source("users"));
             var mapper = new ObjectMapper();
-            var users=mapper.readValue(input,UserDirectory.Seed.class);
-            counts.put("platform.users",(long)users.users().size());
-            if (c!=null && !verify) UserDirectory.initialize(c,mapper,input);
+            var roles = com.xa.mass.shortsse.ChatScenarioConfiguration.roles(false, null);
+            counts.put("platform.users", (long) UserDirectory.transferSeed(c, mapper, input, roles, verify));
         }
         if (counts.getOrDefault("platform.users",0L)==0) throw new SQLException("Empty source directory");
         if (has("batch")) {
-            if (c!=null && !verify) BatchCheckScenarioConfiguration.initialize(c,Files.readString(source("batch")));
+            BatchCheckScenarioConfiguration.transfer(c, Files.readString(source("batch")), verify);
             counts.put("batch_checks.configuration",1L);
         }
         if (c!=null && llm!=null) llm.transfer(c,deployment,verify);

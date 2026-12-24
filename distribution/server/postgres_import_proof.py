@@ -1,0 +1,132 @@
+"""Exercise packaged import/restore against synthetic, stopped sources in a disposable PG 17."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from test_postgres import TestPostgres
+import xa_mass_db
+
+
+def envelope(folder, name, purpose, payload):
+    # Use the source version's authenticated envelope format. No real secrets.
+    folder.mkdir(exist_ok=True)
+    writer = folder / "Fixture.java"
+    writer.write_text("""
+        import java.nio.file.*;
+        import javax.crypto.*;
+        import java.nio.ByteBuffer;
+        class Fixture {
+            public static void main(String[] args) throws Exception {
+                var key = KeyGenerator.getInstance("AES");
+                key.init(256);
+                var secret = key.generateKey();
+                var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, secret);
+                cipher.updateAAD(args[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                var data = cipher.doFinal(System.in.readAllBytes());
+                Files.write(Path.of(args[0]+".key"),secret.getEncoded());
+                Files.write(Path.of(args[0]+".enc"),ByteBuffer.allocate(13+data.length)
+                        .put((byte)1).put(cipher.getIV()).put(data).array());
+            }
+        }
+    """)
+    subprocess.run(["java", writer, name, purpose], cwd=folder, check=True,
+                   input=json.dumps(payload).encode(), timeout=45)
+
+
+def prove(jar, importer):
+    repo = Path(__file__).resolve().parents[2]
+    with TestPostgres() as pg, tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp).resolve()
+        users = repo / "server_jvm/src/main/resources/users/development-directory.json"
+        batch = repo / "xa-android/config/batch-checks-configuration.json"
+        channel = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "flash-v1"},
+                       definitionRevision=1)
+        envelope(d, "definitions", "xa-llm:definitions:v1", dict(schemaVersion=3, revision=4,
+                 modelProviders={"lab":dict(displayName="Lab")}, makersLocked=True, defaultModel="flash",
+                 actualModels={"flash":dict(displayName="Flash", modelProvider="lab", codingOnly=False, aliases=[])},
+                 apiProviders={"direct":dict(displayName="Direct", **channel)}, desktopMappings={}))
+        envelope(d, "supply", "xa-llm:supply:v1:local", dict(hostKey="local", schemaVersion=3, revision=2,
+                 apiProviders={"test":dict(definitionId="direct",endpoint="https://example.com/v1/messages",**channel)},
+                 providers={"demo":dict(apiProvider="test", enabled=False, models=["flash"],
+                                       apiKey="synthetic-marker", maxParallel=1)},retiredIds=["history"]))
+        master = d/"master.key"
+        master.write_bytes(os.urandom(32))
+        master.chmod(0o600)
+        scope = pg.name
+        os.environ.update(pg.environment(scope, "migrator"), XA_MASS_LLM_MASTER_KEY_FILE=str(master))
+        source = dict(deployment=scope, scope=scope, controlPlane=None, users=str(users), batch=str(batch),
+                      history=None, usage=None, llm=dict(hostKey="local",definitions=str(d),supply=str(d)))
+        manifest = d/"migration.json"
+        manifest.write_text(json.dumps(source))
+
+        def run(action, *args, reject=False):
+            p = subprocess.run(["java","-jar",importer,action,manifest,*args],
+                               capture_output=True, text=True, timeout=90)
+            if "synthetic-marker" in p.stdout + p.stderr:
+                raise AssertionError("Secret in diagnostics")
+            if reject:
+                assert p.returncode != 0 and "Migration blocked" in p.stderr, action
+                return
+            if p.returncode:
+                raise AssertionError(action + " " + p.stderr[-210:])
+            return json.loads(next(line for line in p.stdout.splitlines() if line.startswith('{"')))
+
+        confirmation = run("plan-import")["confirmation"]
+        run("import",confirmation)
+        run("verify",confirmation)
+        for table, change in [
+            ("platform.user_projects", "DELETE FROM platform.user_projects WHERE user_id='1001' AND project_id='chat'"),
+            ("platform.users","UPDATE platform.users SET access_key_sha256=repeat('1',64) WHERE user_id='1001'"),
+            ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='1002'"),
+            ("batch_checks.configuration", "UPDATE batch_checks.configuration SET document=replace(document,'android-demo-workers','other-workers')"),
+            ("llm.builtin_channels","UPDATE llm.builtin_channels SET endpoint='https://other.example.com/v1/messages'"),
+            ("llm.builtin_channels","UPDATE llm.builtin_channels SET mapping=replace(mapping,'flash-v1','flash-v2')"),
+        ]:
+            pg.sql(f"CREATE TABLE public.original AS TABLE {table}; {change};")
+            run("verify",confirmation,reject=True)
+            if table == "platform.users":
+                pg.sql("UPDATE platform.users u SET access_key_sha256=o.access_key_sha256,worker_provider=o.worker_provider "
+                       "FROM public.original o WHERE o.user_id=u.user_id; DROP TABLE public.original;")
+            elif table == "llm.builtin_channels":
+                pg.sql("UPDATE llm.builtin_channels b SET endpoint=o.endpoint,mapping=o.mapping FROM public.original o "
+                       "WHERE b.id=o.id; DROP TABLE public.original;")
+            else:
+                pg.sql(f"DELETE FROM {table}; INSERT INTO {table} TABLE public.original; DROP TABLE public.original;")
+        run("verify",confirmation)
+        bad = d/"bad.json"
+        bad.write_text("{}")
+        for domain in ("batch", "users"):
+            manifest.write_text(json.dumps({**source, domain:str(bad)}))
+            run("plan-import",reject=True)
+        print("PASS user grants, key, supplier flag, checks, endpoint, mapping and invalid seeds")
+
+        def fresh():
+            pg.new_database()
+            os.environ["XA_MASS_DATABASE_URL"] = pg.environment(scope,"migrator")["XA_MASS_DATABASE_URL"]
+
+        for running in (False, True):
+            if running:
+                pg.sql("UPDATE platform.deployment SET run_id=gen_random_uuid();")
+            backup = d/str(running)
+            info = xa_mass_db.backup(backup)
+            fresh()
+            assert xa_mass_db.restore(backup,jar=jar)["running"] is running
+        changed = json.loads(json.dumps(info))
+        changed["history"][-1][-2] += 1
+        for wrong in (changed, {**info,"migration":1,"validatedRank":1}):
+            fresh()
+            (backup/"backup.json").write_text(json.dumps(wrong))
+            try:
+                xa_mass_db.restore(backup,jar=jar)
+            except ValueError as e:
+                assert "differs from recovery point" in str(e)
+            else:
+                raise AssertionError("Accepted different migration history")
+        print("PASS stopped/online restore, wrong rank and changed checksum")
+
+
+if __name__ == "__main__":
+    prove(*(Path(p).resolve() for p in sys.argv[1:]))

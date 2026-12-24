@@ -39,12 +39,21 @@ public class BatchCheckScenarioConfiguration {
     }
 
     public static void initialize(java.sql.Connection connection, String document) throws java.sql.SQLException {
+        BatchCheckConfigurationStore.initialize(connection, document, standardContracts());
+    }
+
+    public static void transfer(java.sql.Connection connection, String document, boolean verify)
+            throws java.sql.SQLException {
+        BatchCheckConfigurationStore.transfer(connection, document, standardContracts(), verify);
+    }
+
+    private static BatchCheckContracts standardContracts() {
         var standard = new BatchCheckScenarioConfiguration();
-        BatchCheckConfigurationStore.initialize(connection, document, new BatchCheckContracts(List.of(
+        return new BatchCheckContracts(List.of(
                 standard.registrationContract(), standard.simulatedRegistrationContract(),
                 standard.originalCarrierContract(), standard.uint32PrimeContract(), standard.md5PrefixContract(),
                 standard.stringDigestMd5PrefixContract(), standard.originalCarrierBatchContract(),
-                standard.md5PrefixBatchContract())));
+                standard.md5PrefixBatchContract()));
     }
 
     @Bean

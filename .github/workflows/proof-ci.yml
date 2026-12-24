@@ -734,6 +734,12 @@ jobs:
           python3 .github/scripts/test_finite_round.py -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_staging*.py' -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py' -v
+      - name: Verify offline import and backup identity with the packaged PostgreSQL tools
+        run: |
+          version="$XA_MASS_DISTRIBUTION_VERSION"
+          unzip -q "build/consumer-inputs/xa-mass-server-runtime-$version.zip" '*/lib/xa-mass-server-jvm-*.jar' '*/tools/xa-mass-import.jar' -d build/import-proof
+          root="build/import-proof/xa-mass-server-runtime-$version"
+          python3 distribution/server/postgres_import_proof.py "$root/lib/xa-mass-server-jvm-$version.jar" "$root/tools/xa-mass-import.jar"
       - name: Extract the candidate Worker Simulator kit as the external Java Host
         run: >-
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip

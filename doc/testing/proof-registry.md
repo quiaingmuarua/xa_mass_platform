@@ -476,6 +476,12 @@ verify that new data survives. No CI result establishes which compatibility
 release Production has installed. Destructive cleanup needs that evidence
 separately.
 
+The [offline import proof](../../distribution/server/postgres_import_proof.py) runs in Runtime Distribution using
+the two packaged JARs. It changes grants, a credential hash, Worker Provider status,
+check contents, local endpoints and model mapping without changing user or channel
+IDs. It also rejects invalid seeds, mismatched migration ranks and changed checksums,
+and restores both stopped and online snapshots without clearing the run marker.
+
 ## chat_provider
 
 The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)

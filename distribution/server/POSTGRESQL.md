@@ -75,7 +75,7 @@ python3 tools/xa_mass_db.py import /private/migration.json "$REVIEWED_DIGEST"
 python3 tools/xa_mass_db.py verify-import /private/migration.json "$REVIEWED_DIGEST"
 ```
 
-Review version and inventory before supplying the digest. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
+Review version and inventory before supplying the digest. Both import and verify-import compare the user and authorization fields, canonical checks and fingerprint, and the complete local channel definition including its adopted revision, endpoint, authentication, address mode and model exits. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
 
 ## Migration compatibility
 
@@ -125,7 +125,7 @@ python3 tools/xa_mass_db.py migrate
 python3 tools/xa_mass_db.py verify
 ```
 
-The backup command takes a PostgreSQL custom dump, checks its archive directory and records a checksum. A dump alone covers only PostgreSQL. Test recovery against a separate empty target using the same logical deployment identity and key version. Set the target URL before running `python3 tools/xa_mass_db.py restore /private/recovery-001`. Never connect the restore rehearsal to the original live Redis scope. Verify access revocations and real business operations before opening ingress.
+The backup command takes a PostgreSQL custom dump, checks its archive directory and records a checksum. The recovery manifest includes the ordered Flyway history and checksums, validated rank, minimum Runtime contract, deployment and scope. Restore compares these fields and runs the packaged Java verifier against the restored database. A retained run marker remains subject to explicit reconciliation. A verification failure leaves the target closed to traffic for inspection. A dump alone covers only PostgreSQL. Test recovery against a separate empty target using the same logical deployment identity and key version. Set the target URL before running `python3 tools/xa_mass_db.py restore /private/recovery-001`. Never connect the restore rehearsal to the original live Redis scope. Verify access revocations and real business operations before opening ingress.
 
 A dedicated session holds the deployment advisory lock alongside a durable run ID. A normal close clears the ID. Uncertain ownership closes new admissions and initiates shutdown. A crash or an online backup can leave a marker. Confirm that the original process cannot resume, check the stored ID and verify all bindings before using `python3 tools/xa_mass_db.py release <stopped-run-id>`. Never use this to force a live takeover. This is single-process protection with bounded detection time, without cross-host fencing.
 

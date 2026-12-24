@@ -63,11 +63,18 @@ def check():
             SELECT json_build_object('deployment',deployment_id,'scope',redis_scope,'ready',ready,
                 'version',current_setting('server_version_num')::integer,
                 'running',run_id IS NOT NULL,
-                'migration',(SELECT max(installed_rank) FROM platform.flyway_schema_history WHERE success))
+                'minimumRuntimeContract',minimum_runtime_contract,
+                'validatedRank',validated_rank,
+                'migration',(SELECT max(installed_rank) FROM platform.flyway_schema_history),
+                'history',(SELECT json_agg(json_build_array(installed_rank,version,type,script,checksum,success)
+                                            ORDER BY installed_rank) FROM platform.flyway_schema_history))
             FROM platform.deployment WHERE singleton
             """))
         if not (170000 <= result["version"] < 180000 and result["ready"]
-                and all(result[k]==v for k,v in identity().items()) and result["migration"]):
+                and all(result[k] == v for k, v in identity().items())
+                and result["history"] and all(row[-1] is True for row in result["history"])
+                and result["minimumRuntimeContract"] > 0
+                and result["validatedRank"] == result["migration"] > 0):
             raise ValueError("Deployment binding, schema or version mismatch")
         return result
 
@@ -88,15 +95,23 @@ def backup(directory):
         subprocess.run(["pg_dump","-Fc","--role=xa_mass_owner","--file",dump],check=True,env=env)
         subprocess.run(["pg_restore","--list",dump],check=True,env=env,stdout=subprocess.DEVNULL)
     dump.chmod(0o600)
+    if state != check():
+        raise ValueError("Deployment or migration identity changed during backup")
     info = {**state,"sha256":checksum(dump)}
     (directory/"backup.json").write_text(json.dumps(info))
     return info
 
 
-def restore(directory):
+def runtime_jar():
+    root = Path(__file__).resolve().parent.parent
+    return root/json.loads((root/"manifest.json").read_text())["serverJar"]
+
+
+def restore(directory, *, jar=None):
     dump = directory/"xa-mass.dump"
     info = json.loads((directory/"backup.json").read_text())
-    if info["sha256"] != checksum(dump) or any(info[k]!=v for k,v in identity().items()):
+    if (info["sha256"] != checksum(dump) or any(info[k]!=v for k,v in identity().items())
+            or not info.get("history") or info.get("validatedRank") != info.get("migration")):
         raise ValueError("Backup identity or digest mismatch")
     with native() as env:
         if query(env, "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
@@ -104,7 +119,15 @@ def restore(directory):
             raise ValueError("Restore requires an empty target database")
         subprocess.run(["pg_restore","--exit-on-error","--single-transaction","--role=xa_mass_owner",
                         "--no-owner","--dbname",env["PGDATABASE"],dump],check=True,env=env)
-    return check()
+    restored = check()
+    for key in ("deployment", "scope", "history", "migration", "validatedRank", "minimumRuntimeContract", "running"):
+        if restored[key] != info.get(key):
+            raise ValueError("Restored database differs from recovery point: " + key)
+    if restored["version"] // 10000 != info["version"] // 10000:
+        raise ValueError("PostgreSQL major version changed")
+    subprocess.run(["java", "-jar", jar or runtime_jar(), "db", "verify-restore"],
+                   check=True, timeout=90, stdout=subprocess.DEVNULL)
+    return restored
 
 
 def main():
@@ -123,9 +146,7 @@ def main():
         action = "verify" if args.action=="verify-import" else args.action
         cmd = ["java","-jar",tools/"xa-mass-import.jar",action,*args.args]
     else:
-        root = tools.parent
-        jar = root/json.loads((root/"manifest.json").read_text())["serverJar"]
-        cmd = ["java","-jar",jar,"db",args.action,*args.args]
+        cmd = ["java","-jar",runtime_jar(),"db",args.action,*args.args]
     subprocess.run(cmd,check=True)
 
 

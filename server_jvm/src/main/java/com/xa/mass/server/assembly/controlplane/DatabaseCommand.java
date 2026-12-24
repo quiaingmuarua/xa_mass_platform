@@ -24,7 +24,7 @@ public final class DatabaseCommand {
     }
 
     static void run(String[] args, Seed seed, java.util.Map<String,String> env) throws Exception {
-        if (args.length < 2 || !Set.of("init", "migrate", "verify", "release").contains(args[1]))
+        if (args.length < 2 || !Set.of("init", "migrate", "verify", "verify-restore", "release").contains(args[1]))
             throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
@@ -35,6 +35,8 @@ public final class DatabaseCommand {
             RuntimeDatabase.lock(connection);
             var flyway = RuntimeDatabase.migrations(pool);
             String action = args[1];
+            // An online dump can carry the previous process marker. Verify it without claiming or clearing it.
+            boolean recovery = action.equals("verify-restore");
             if (action.equals("init")) {
                 if (args.length < 3 || args.length > 4) throw new IllegalArgumentException("Explicit user seed required");
                 try (var check = connection.createStatement();
@@ -64,7 +66,7 @@ public final class DatabaseCommand {
                 grant(connection);
                 connection.commit();
             } else {
-                checkDeployment(connection, config.deploymentId(), scope, action.equals("release"));
+                checkDeployment(connection, config.deploymentId(), scope, recovery || action.equals("release"));
                 if (action.equals("release")) {
                     if (args.length != 3) throw new IllegalArgumentException("Confirm previous stopped run ID");
                     try (var update = connection.prepareStatement("UPDATE platform.deployment SET run_id=NULL WHERE run_id=?")) {
@@ -80,7 +82,16 @@ public final class DatabaseCommand {
                 }
             }
             flyway.validate();
-            checkDeployment(connection, config.deploymentId(), scope, false);
+            checkDeployment(connection, config.deploymentId(), scope, recovery);
+            try (var statement = connection.createStatement();
+                 var rows = statement.executeQuery("""
+                         SELECT minimum_runtime_contract, validated_rank =
+                             (SELECT max(installed_rank) FROM platform.flyway_schema_history)
+                         FROM platform.deployment WHERE singleton
+                         """)) {
+                if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
+                    throw new SQLException("Unconfirmed or incompatible deployment schema");
+            }
             System.out.println("Verified PostgreSQL 17 schema and deployment binding.");
         }
     }

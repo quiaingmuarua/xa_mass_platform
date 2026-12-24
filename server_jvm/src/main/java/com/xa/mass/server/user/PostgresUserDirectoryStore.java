@@ -87,49 +87,52 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     }
 
     UserDirectory.Seed loadAll() throws IOException {
-        return run("load control-plane user directory", () -> database.inTransaction(connection -> {
-            var roles = new ArrayList<UserDirectory.Role>();
-            try (var statement = connection.createStatement();
-                 var rows = statement.executeQuery(
-                         "SELECT role_id, label, permissions_json, task_scope, project_scope, home FROM platform.roles ORDER BY ordinal ASC")) {
-                while (rows.next()) {
-                    List<String> permissions = mapper.readValue(rows.getString(3), STRING_LIST);
-                    roles.add(new UserDirectory.Role(
-                            rows.getString(1),
-                            rows.getString(2),
-                            permissions,
-                            rows.getString(4),
-                            rows.getString(5),
-                            rows.getString(6)
-                    ));
-                }
+        return run("load control-plane user directory",
+                () -> database.inTransaction(connection -> readSeed(connection, mapper)));
+    }
+
+    static UserDirectory.Seed readSeed(java.sql.Connection connection, ObjectMapper mapper) throws SQLException {
+        var roles = new ArrayList<UserDirectory.Role>();
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery(
+                     "SELECT role_id, label, permissions_json, task_scope, project_scope, home FROM platform.roles ORDER BY ordinal ASC")) {
+            while (rows.next()) {
+                List<String> permissions = mapper.readValue(rows.getString(3), STRING_LIST);
+                roles.add(new UserDirectory.Role(
+                        rows.getString(1),
+                        rows.getString(2),
+                        permissions,
+                        rows.getString(4),
+                        rows.getString(5),
+                        rows.getString(6)
+                ));
             }
-            var projectsByUser = new LinkedHashMap<String, List<String>>();
-            try (var statement = connection.createStatement();
-                 var rows = statement.executeQuery(
-                         "SELECT user_id, project_id FROM platform.user_projects ORDER BY user_id ASC, ordinal ASC")) {
-                while (rows.next()) {
-                    projectsByUser.computeIfAbsent(rows.getString(1), ignored -> new ArrayList<>())
-                            .add(rows.getString(2));
-                }
+        }
+        var projectsByUser = new LinkedHashMap<String, List<String>>();
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery(
+                     "SELECT user_id, project_id FROM platform.user_projects ORDER BY user_id ASC, ordinal ASC")) {
+            while (rows.next()) {
+                projectsByUser.computeIfAbsent(rows.getString(1), ignored -> new ArrayList<>())
+                        .add(rows.getString(2));
             }
-            var users = new ArrayList<UserDirectory.SeedUser>();
-            try (var statement = connection.createStatement();
-                 var rows = statement.executeQuery(
-                         "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider FROM platform.users ORDER BY ordinal ASC")) {
-                while (rows.next()) {
-                    String userId = rows.getString(1);
-                    users.add(new UserDirectory.SeedUser(
-                            userId,
-                            rows.getString(2),
-                            rows.getString(3),
-                            List.copyOf(projectsByUser.getOrDefault(userId, List.of())),
-                            rows.getString(4), rows.getBoolean(5)
-                    ));
-                }
+        }
+        var users = new ArrayList<UserDirectory.SeedUser>();
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery(
+                     "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider FROM platform.users ORDER BY ordinal ASC")) {
+            while (rows.next()) {
+                String userId = rows.getString(1);
+                users.add(new UserDirectory.SeedUser(
+                        userId,
+                        rows.getString(2),
+                        rows.getString(3),
+                        List.copyOf(projectsByUser.getOrDefault(userId, List.of())),
+                        rows.getString(4), rows.getBoolean(5)
+                ));
             }
-            return new UserDirectory.Seed(List.copyOf(roles), List.copyOf(users));
-        }));
+        }
+        return new UserDirectory.Seed(List.copyOf(roles), List.copyOf(users));
     }
 
     private static void insertRoles(java.sql.Connection connection, ObjectMapper mapper, List<UserDirectory.Role> roles, int ordinal)

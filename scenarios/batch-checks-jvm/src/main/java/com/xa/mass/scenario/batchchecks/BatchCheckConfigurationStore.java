@@ -38,6 +38,17 @@ final class BatchCheckConfigurationStore {
         }
     }
 
+    static void transfer(java.sql.Connection connection, String document, BatchCheckContracts contracts,
+                         boolean verify) throws SQLException {
+        var expected = new Snapshot(BatchCheckSettings.parse(Jsons.parseObject(document), contracts));
+        if (connection == null) return;
+        if (!verify) initialize(connection, document, contracts);
+        var saved = load(connection, contracts);
+        if (saved == null || !saved.fingerprint().equals(expected.fingerprint())
+                || !saved.configuration().toMap().equals(expected.configuration().toMap()))
+            throw new SQLException("Batch Checks configuration differs");
+    }
+
     Snapshot effective() { return effective; }
 
     synchronized Map<String, Object> view() {
@@ -121,12 +132,12 @@ final class BatchCheckConfigurationStore {
     }
 
     private Snapshot read() throws SQLException {
-        var current = database.inTransaction(this::load);
+        var current = database.inTransaction(c -> load(c, contracts));
         if (current == null) throw new SQLException("Missing Batch Checks configuration");
         return current;
     }
 
-    private Snapshot load(java.sql.Connection connection) throws SQLException {
+    private static Snapshot load(java.sql.Connection connection, BatchCheckContracts contracts) throws SQLException {
         try (var query = connection.createStatement();
              var rows = query.executeQuery("SELECT document,fingerprint FROM batch_checks.configuration WHERE singleton")) {
             if (!rows.next()) return null;
