@@ -19,8 +19,9 @@ No model image or build tools are required for a remote Messages provider.
    `addressMode: host` for a Host-selected endpoint. Keep
    `requireQualifiedChannels: true`. The application does not launch
    Basic or unbound files. Transfer only the channel review JSON through
-   the approved process. Obtain approval for the Provider account, Host,
-   local channel, definition and fingerprint before starting the Host.
+   the approved process. Ask the administrator to approve the channel
+   for this supply user, `hostKey`, local reference and fingerprint.
+   Each Worker registers with the supply user's access key.
 
 ```sh
 java -jar llm-worker.jar --config worker.json --check --channel-review
@@ -124,9 +125,9 @@ settings above and replace the `providers` section with both maps below.
 }
 ```
 
-Use stable actual IDs in `models` and on the left of `modelMapping`.
-They may be registered before publication. The Gateway catalog controls
-discovery, aliases and access independently of Host configuration.
+Use registered actual IDs in `models` and on the left of `modelMapping`.
+A channel can cover more models than this account supplies. The Gateway
+checks the member's group and personal key separately from Worker capacity.
 Declare each spelling explicitly, even when unchanged. Confirm the supplier
 really offers that model and every eligible account can accept the same data
 and workload. Keep each key with its instance. The Host rejects endpoint
