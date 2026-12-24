@@ -53,7 +53,7 @@ REQUIRED_GUIDE_LINKS = {
 # offline import guide intentionally document the source deployment format.
 LAUNCH_GUIDES = {
     "README.md", "server_boot_jvm/README.md", "distribution/server/README.md",
-    "distribution/server/PREVIEW.md", "xa-android/README.md",
+    "distribution/server/PREVIEW.md", "xa-android/README.md", "distribution/server/src/main/dist/DEPLOY.md",
     "xa-llm/deployment/README.md", "xa-llm/provider-simulator/README.md",
 }
 RETIRED_STARTUP_SETTING = re.compile(

@@ -8,7 +8,13 @@ Obtain the Runtime ZIP and trusted SHA-256 from the selected Release. Check its 
 
 ## Prepare one environment
 
-Use templates/deployment.yaml as the starting point. Replace all examples. Provision the database and logins following tools/POSTGRESQL.md. The runtime and migrator password files each contain one password. For a remote PG server set database.root-certificate. Supply one Redis URL including the database number in redis.url-file. Bind the database to exactly one profile_ scope. Set a unique, stable deployment ID. The Runtime uses a dedicated systemd account. Give the administrator a private directory for secrets. Use restrictive permissions (0600), separate backups and a 32-byte random master key for managed LLM supply.
+Use templates/deployment.yaml as the starting point. Replace all examples. Provision the database and logins following tools/POSTGRESQL.md. The runtime and migrator password files each contain one password. For a remote PG server set database.root-certificate. Supply one Redis URL including the database number in redis.url-file. Bind the database to exactly one profile_ scope. Set a unique, stable deployment ID. The Runtime uses a dedicated systemd account. Give the administrator a private directory for secrets. Use restrictive permissions (0600), separate backups and a 32-byte random master key for managed LLM supply. Keep certificates, secrets and installed content outside /tmp and /var/tmp. The service user and Nginx workers must be able to traverse the configuration root. Store private inputs in separate 0700 subdirectories. Provide both ingress names in the certificate and pin a private issuer using ingress.trust-file.
+
+Start with applications.llm.enabled set to true only when deploying XA LLM. To omit the application, use just `llm: {enabled: false}` with no supply flags. Select managed supply, remote supply or both. Remote management requires remote supply. An enabled managed installation needs a configured running instance for acceptance. Prepare the independent master key once, store its backup securely, and never regenerate it on upgrade.
+
+For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
+
+Use a new empty installation root. The verified package directory must be separate, owned and writable only by trusted administrators. Reserve the selected systemd unit names and both listener ports. Retain all active releases and backups independently.
 
 For a new installation create the initial administrator once. The parent directory must already exist. This creates a private directory with users.json and administrator.key and refuses to overwrite it.
 
@@ -35,7 +41,7 @@ Install supply through the workspace, approve the required channels, set up grou
 
     {"operationId":"...","native":"...","playground":"..."}
 
-Run the same deploy command to verify the actual receipts and PG historical Usage, then open normal traffic. Keep the evidence private. Do not repeat paid requests on an uncertain response.
+Run the same deploy command to verify the actual receipts and PG historical Usage, then open normal traffic. Keep the evidence private. Confirm a registered supplier is visible and connected in the current preview of 100 chat Workers. When remote management is required, the tool reads a live DESCRIBE page from a registered Manager. Independently check every intended Host. Do not repeat paid requests on an uncertain response.
 
 ## Recover
 

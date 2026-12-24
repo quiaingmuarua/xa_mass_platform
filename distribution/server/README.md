@@ -360,12 +360,38 @@ still checks its original boundaries; it does not pretend to prove Linux ingress
 The [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
-For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
-standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,
-PostgreSQL deployment backups, default Nginx staging-ingress re-rendering with diff and
-`nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
-`release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
-`cleanup`).
+## Standard Linux deployment
+
+The [bundled operator guide](src/main/dist/DEPLOY.md) and
+[deployment template](src/main/dist/templates/deployment.yaml) are the supported
+entry for a dedicated single-host installation. Verify the target ZIP externally
+first. Its `payload.sha256` covers every other file, including the launcher,
+tools, Boot JAR, frontend, examples and [database operations](POSTGRESQL.md).
+A local hash index detects drift within a verified package. It cannot authenticate
+a download. The raw launch examples above are for independent consumers.
+
+The transient `xa-mass-deploy.service` holds a local nonblocking file lock.
+The Runtime separately holds its PostgreSQL session lock and run marker.
+Probe and Prepare reconcile the binding, history, inputs and exact installed
+bytes. Drain restricts ingress and waits for service shutdown. Backup, Database,
+Install and Configure prepare verified bytes and only the required database changes.
+Start checks the actual command, readiness and database ownership. Verify checks the
+enabled capabilities. Complete records the deployment and tests public access.
+A stopped or ambiguous owner requires reconciliation. A crash after a confirmed
+migration reuses the bound recovery point. Keep the database closed to other
+writers until the operation finishes.
+
+Deployment files belong to root. Keep the Runtime unprivileged and its active
+credentials in systemd credentials. Keep its HTTP and adapter ports on loopback.
+Only the dedicated ingress unit owns the two public listeners. The server checks
+its certificate and configuration revision over TLS after a reload. The host must
+not expose any second application listener that bypasses this boundary.
+
+`deployment-operation.json` records intent before side effects. `release.json`
+records the installed payload, `deployment.json` the approved binding and checks,
+and `operations.log` the operation history. Installation cleanup must preserve
+recovery points. The legacy `upgrade_host.py` is reserved for old unmanaged records.
+It shares the deployment lock and cannot mutate a managed installation.
 
 ### External Host handoff
 
@@ -376,99 +402,30 @@ including its Manager Worker when enabled. Inference channels require approval.
 The deployment name `hostKey` grants no access. Keep the existing
 users, group assignments, private stores, Runtime scope and registration coordinates.
 
-**1. Check eligibility.** With explicit environment authorization, read the
-[operation records](../../doc/guide/operations/deploy.md#release-preview).
-Run the scripts from the target tag with `chat_reference.py` alongside them.
-For an unfinished operation use its original tools and recovery point.
+With environment authorization, check the [live records](../../doc/guide/operations/deploy.md#release-preview)
+and the configured capabilities before switching. Complete the explicit offline
+import before first takeover. Keep existing Host IDs, service addresses, application
+grants and the separate master key. Reconcile the source and imported data with
+`verify-import` while stopped. No implicit user seeding or credential conversion
+occurs on an upgrade.
 
-```sh
-python3 upgrade_host.py preflight
-```
+On the restricted channel, check both application sites and the operator's actual
+controls. Compare each intended Host's inventory and current Worker IDs with the
+[standing fleet](#hourly-staging-canary). A managed provider needs an enabled,
+installed instance with a configured credential. Remote supply needs approved
+channel evidence and a matching connected Worker. Remote management additionally
+needs a live targeted observation. Check approval and management separately.
+A Host name alone grants no authority.
 
-Require `canUpgrade` and the expected installation, PID, hashes and scope.
-Resolve any `llmUpgradeBlocker` before proceeding. Every site needs definitions,
-personal consumption, Usage and the required model and qualified channel
-dimensions. Compare the reported `llmChecks` with the intended deployment.
-Stop if an intended capability is missing. Activation pins these checks in
-`deployment.json` for verification and acceptance.
-
-| Check | Expected evidence |
-| --- | --- |
-| `managed-supply` | The built-in account API can read the protected configuration. An empty account list is valid. |
-| `built-in-file` | The effective configuration contains the file-based supply declaration. |
-| `remote-supply` | The ingress and Runtime admit the inference group through Provider authentication. Check reviewed channels and the actual Worker inventory. |
-| `remote-management` | The management group has Provider admission. Check registered Managers, then read each intended management target live. |
-
-A deployment can use built-in or remote supply or both. Check remote management
-only when configured. Check the Manager through a live read. Use the approved
-channel and call receipts to verify inference.
-
-For an older deployment use the
-[Host cutover](../../xa-llm/deployment/README.md#cut-over-a-host) separately.
-Verify each Host binary, channel review and approval. Back up the protected
-LLM directories with their corresponding keys and the private Host files.
-The Runtime switch preserves the existing configuration and does not migrate
-those stores, change login credentials or install remote binaries.
-
-**2. Activate.** Use the recorded pins, service Nginx parameters and umask 022.
-Review the dry run for personal consumption and the same `llmChecks`. Repeat without `--dry-run` only after review. Save the
-returned `backupDirectory` as `$backup`.
-
-```sh
-python3 upgrade_host.py upgrade --tag "$tag" --zip "$zip" --sha256 "$sha" \
-  --release-id "$release" --asset-id "$asset" --proof-run-id "$proof" \
-  --proof-attempt "$attempt" --proof-job-count "$jobs" \
-  --actor "$actor" --reason "$reason" --dry-run
-```
-
-Check [offline catalog migration](../../xa-llm/deployment/README.md#retiring-legacy-personal-access)
-before changing an existing LLM site. Keep the protected store pairs, host
-identities and matching recovery materials together. An empty directory does
-not verify a previously active deployment.
-
-**3. Verify the installed product.** Keep acceptance pending while these
-checks are incomplete. Use an authorized test member, an approved upstream
-and an explicit call budget. Record only sanitized results.
-
-- As administrator, open user groups, member assignments and registered channels.
-  Exercise the configured supply and management checks above. Reconcile the actual
-  inference Worker identities
-  against the Host inventory and the [standing fleet result](#hourly-staging-canary).
-- As an ordinary group member, issue one temporary personal key. Check Native
-  discovery against that key's channel choices and its group's scope. Complete one Native Messages call and one
-  streaming Playground call with this key. Compare both Message IDs, routes
-  and receipts in Usage and tracing. Revoke the temporary key even on failure
-  and confirm discovery rejects it.
-- Run the read-only verifier before the two recent Usage records expire.
-   Use the actual standing groups and PostgreSQL deployment binding. The verifier uses the
-  administrator login file and the two IDs. It never issues a key or calls
-  a model. The page checks alone cannot establish menu visibility or live
-  Manager execution.
-
-```sh
-python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json \
-  --llm-calls "$native_id" "$playground_id" --check-nginx --admin-key-file "$key_file" \
-  --expect-group "$group1=$minimum1" --expect-group "$group2=$minimum2" \
-  > "$backup/verify.json"
-```
-
-**4. Accept or recover.** Missing features, approvals or evidence leave the
-operation pending. Keep the recovery point. Only switch back to a compatible
-installation after [reconciling changes](POSTGRESQL.md#upgrades-and-recovery)
-to authorizations, supply, consumption and Redis state. The `rollback` command
-restores switch files. It cannot rewind application data.
-
-Use `--business-verified` only after the browser, applicable Worker checks and canary.
-Acceptance binds the report to this activation. Repeating it requires identical
-evidence. Archive sanitized evidence before cleanup.
-
-```sh
-python3 upgrade_host.py accept --tag "$tag" --commit "$commit" --backup-dir "$backup" \
-  --verify-report "$backup/verify.json" --verified-workers "$count" --business-verified \
-  --canary-run-id "$canary" --actor "$actor"
-python3 upgrade_host.py cleanup --keep-tag "$tag" --backup-dir "$backup" --actor "$actor"
-python3 upgrade_host.py preflight
-```
+Use an explicitly authorized ordinary member. Issue a temporary personal key,
+check its Native discovery against the group's grants, then complete one Native
+call and one streaming Playground call. Record their Message IDs in the private
+acceptance file. Run the same deployment command while both live receipts remain
+available. It reconciles delivery, reported usage and committed historical call IDs
+before opening ingress. Revoke the temporary key and verify rejection even on
+failure. Review the remaining operator tasks in the [application guide](../../xa-llm/deployment/README.md).
+An unchanged healthy activation can subsequently reuse its verified historical
+calls. An uncertain result never authorizes another model request.
 
 ### Hourly staging canary
 

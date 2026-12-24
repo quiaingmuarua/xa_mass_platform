@@ -16,6 +16,12 @@ Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
 
 For Release Preview follow the [single upgrade and acceptance path](../../distribution/server/README.md#external-host-handoff).
+For a managed installation start from the verified Runtime ZIP's
+[deployment guide](../../distribution/server/src/main/dist/DEPLOY.md). Select the required
+supply modes and reference the independent master key. Configure models, groups,
+personal keys, provider instances and approvals through the workspace. Keep Remote
+Host credentials on the Host. Submit only authorized member traffic to obtain the
+two receipt IDs. Repeating deployment reads existing Usage and never issues inference.
 The catalog alone cannot serve requests. Configure [personal consumption](#personal-consumption),
 [qualified channels](#qualified-channels) and the intended supply. Configure
 [remote management](#remote-instance-management) only where needed. The
