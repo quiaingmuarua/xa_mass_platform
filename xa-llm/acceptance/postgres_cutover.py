@@ -38,7 +38,7 @@ class Cutover:
                       for i,model in enumerate(("flash","pro","reasoning")))]
         return [*common,prefix+f"scenarios.llm.usage.database-path={self.legacy}/usage/calls.sqlite"]
 
-    def migrate(self):
+    def migrate(self, activate=None):
         manifest = self.work / "migration.json"
         manifest.write_text(json.dumps(dict(deployment=self.pg.name, scope=self.scope,
             controlPlane=str(self.legacy / "control.sqlite"), users=None,
@@ -79,6 +79,8 @@ class Cutover:
             assert plan["inventory"]["llm.usage_calls"] >= 8
         for action in ("import", "verify"):
             assert run(action,plan["confirmation"])["inventory"] == plan["inventory"]
+        if activate:
+            activate(manifest, plan["confirmation"])
         shutil.move(self.legacy, self.work.parent / "offline-recovery")
         (self.work / "users.json").unlink()
         self.complete = True

@@ -724,7 +724,7 @@ jobs:
       - name: Verify distribution and release helper contracts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y nginx apache2-utils openssl redis-tools
+          sudo apt-get install -y nginx apache2-utils openssl redis-tools redis-server iproute2
           python3 -m pip install -r .github/scripts/requirements.txt
           python3 .github/scripts/test_prepare_release.py -v
           python3 .github/scripts/test_archive_tools.py -v
@@ -740,6 +740,12 @@ jobs:
           unzip -q "build/consumer-inputs/xa-mass-server-runtime-$version.zip" '*/lib/xa-mass-server-jvm-*.jar' '*/tools/xa-mass-import.jar' -d build/import-proof
           root="build/import-proof/xa-mass-server-runtime-$version"
           python3 distribution/server/postgres_import_proof.py "$root/lib/xa-mass-server-jvm-$version.jar" "$root/tools/xa-mass-import.jar"
+      - name: Prove offline systemd installation, interruption, compatible rollback and admission
+        run: |
+          sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2121
+          sudo update-alternatives --set java "$JAVA_HOME/bin/java"
+          sudo unshare -n -- python3 -B -u distribution/server/deployment_proof.py \
+            "build/consumer-inputs/xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION.zip"
       - name: Extract the candidate Worker Simulator kit as the external Java Host
         run: >-
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
