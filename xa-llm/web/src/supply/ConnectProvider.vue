@@ -7,7 +7,8 @@ import { coversService, type ModelGroup } from "../consumption/groups";
 import { parsePolicy } from "../consumption/policy";
 import { resourceLink } from "../pages";
 import { llmIdentity } from "../identity";
-import { demoKey } from "../preview/key";
+import { useWorkspaceApi } from "../shared/api";
+import { previewModeKey } from "../shared/context";
 import {
   useKeys,
   eligible,
@@ -54,7 +55,8 @@ const emit = defineEmits<{
   issue: [KeySeed];
 }>();
 const router = useRouter();
-const demo = inject(demoKey, null);
+const { transport } = useWorkspaceApi();
+const isPreview = inject(previewModeKey, false);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
 const firstChannel = !Object.keys(props.directory.apiProviders).length;
@@ -258,7 +260,7 @@ const setup = computed(() => {
         throw new SupplyFailure("revision_conflict");
       if (plan)
         await registerModels(
-          definitionWriter(props.base, signal, demo),
+          definitionWriter(props.base, signal, transport),
           props.directory,
           plan,
           !!service.value?.coding,
@@ -273,7 +275,7 @@ const setup = computed(() => {
       return prepareAccountChannel(
         props.base,
         signal,
-        demo,
+        transport,
         host,
         localId,
         key,
@@ -391,9 +393,7 @@ function anotherAccount() {
 const policyGroups = shallowRef<ModelGroup[]>([]);
 const granted = ref<boolean>();
 const suitableGroups = computed(() =>
-  (demo?.keyGroups ?? policyGroups.value).filter((g) =>
-    coversService(g, seed.value, props.directory)
-  )
+  policyGroups.value.filter((g) => coversService(g, seed.value, props.directory))
 );
 function prepareGroup(create: boolean) {
   const group =
@@ -411,7 +411,7 @@ function refresh() {
   granted.value = undefined;
   void run(async () => {
     await load();
-    if (!demo && journey.openGroups)
+    if (journey.openGroups)
       policyGroups.value = parsePolicy(await request("/consumption/groups")).groups;
     granted.value = canIssue.value;
   });
@@ -581,7 +581,7 @@ function details(tab: "instances" | "channels") {
   >
     <div class="llm connect-form">
       <div class="connect-crumb">
-        {{ demo ? "本地模拟 · " : "" }}{{ view.hostKey }} / {{ name }}
+        {{ isPreview ? "本地模拟 · " : "" }}{{ view.hostKey }} / {{ name }}
       </div>
       <template v-if="stage === 'link'">
         <p>

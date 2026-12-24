@@ -13,6 +13,9 @@ import { previewObservations } from "@/llm/preview";
 import { remoteDirectory, filterHosts } from "@/llm/resources/hostDirectory";
 import { demoKey } from "@/llm/preview/key";
 import { catalogOf, createDemo, type Demo } from "@/llm/preview/data";
+import { createPreviewTransport } from "@/llm/preview/transport";
+import { apiTransportKey } from "@/llm/shared/api";
+import { previewModeKey } from "@/llm/shared/context";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import rawCatalog from "@/llm/reference/models.catalog?raw";
 // Load the lazy workspace during file setup. Mount RouterView for real navigation guards.
@@ -418,7 +421,11 @@ async function mount(
   await router.push("/llm" + view);
   const app = createApp(RouterView).use(router).use(createPinia());
   app.provide(chatSessionKey, session);
-  if (demo) app.provide(demoKey, demo);
+  if (demo) {
+    app.provide(demoKey, demo);
+    app.provide(apiTransportKey, createPreviewTransport(demo));
+    app.provide(previewModeKey, true);
+  }
   app.provide(runtimeViewerConfigKey, { mode: "api", apiBaseUrl: "/api" });
   app.mount(host);
   release = () => {
@@ -2166,9 +2173,9 @@ describe("Channel model selection and account onboarding", () => {
     );
     const fetch = vi.spyOn(globalThis, "fetch");
     await click(host, "查看冷却");
-    expect(host.textContent).toContain("已确认唯一账号");
+    await vi.waitFor(() => expect(host.textContent).toContain("已确认唯一账号"));
     await click(host, "消耗5 小时");
-    expect(host.textContent).toContain("建议容量 4 / 8");
+    await vi.waitFor(() => expect(host.textContent).toContain("建议容量 4 / 8"));
     await click(host, "额度设置");
     const select = host.querySelector<HTMLSelectElement>(
       'select[aria-label="额度管理"]'
@@ -2178,8 +2185,12 @@ describe("Channel model selection and account onboarding", () => {
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await nextTick();
     const form = host.querySelector("#supply-edit")!;
+    await vi.waitFor(() =>
+      expect(
+        form.querySelectorAll<HTMLInputElement>("input[type=checkbox]").length
+      ).toBe(3)
+    );
     const checks = form.querySelectorAll<HTMLInputElement>("input[type=checkbox]");
-    expect(checks.length).toBe(3);
     checks[0].checked = true;
     checks[0].dispatchEvent(new Event("change", { bubbles: true }));
     await nextTick();
@@ -2217,12 +2228,12 @@ describe("Channel model selection and account onboarding", () => {
     );
     const fetch = vi.spyOn(globalThis, "fetch");
     await click(host, "查看冷却");
+    await vi.waitFor(() => expect(host.textContent).toContain("每月"));
     expect(host.textContent).toContain("OpenCode Go 订阅");
-    expect(host.textContent).toContain("每月");
     await click(host, "消耗每月");
-    expect(host.textContent).toContain("目标参与调度 4 / 8");
+    await vi.waitFor(() => expect(host.textContent).toContain("目标参与调度 4 / 8"));
     await click(host, "模拟查询异常");
-    expect(host.textContent).toContain("凭据验证失败");
+    await vi.waitFor(() => expect(host.textContent).toContain("凭据验证失败"));
     await click(host, "额度设置");
     const select = host.querySelector(
       'select[aria-label="额度管理"]'
@@ -2268,20 +2279,22 @@ describe("Channel model selection and account onboarding", () => {
     );
     const fetch = vi.spyOn(globalThis, "fetch");
     await click(host, "查看冷却");
-    expect(host.textContent).toContain("目标参与调度 8 / 8");
+    await vi.waitFor(() => expect(host.textContent).toContain("目标参与调度 8 / 8"));
     await click(host, "消耗5 小时");
-    expect(host.textContent).toContain("目标参与调度 4 / 8");
+    await vi.waitFor(() => expect(host.textContent).toContain("目标参与调度 4 / 8"));
     await click(host, "消耗5 小时");
-    expect(host.textContent).toContain("目标参与调度 2 / 8");
+    await vi.waitFor(() => expect(host.textContent).toContain("目标参与调度 2 / 8"));
     await click(host, "消耗5 小时");
-    expect(host.textContent).toContain("8 / 8 个当前副本冷却中");
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("8 / 8 个当前副本冷却中")
+    );
     expect(host.textContent).toContain("借用 direct-02");
     await click(host, "模拟过期");
-    expect(host.textContent).toContain("数据过期");
+    await vi.waitFor(() => expect(host.textContent).toContain("数据过期"));
     await click(host, "刷新额度并充值");
-    expect(host.textContent).toContain("等待冷却到期");
+    await vi.waitFor(() => expect(host.textContent).toContain("等待冷却到期"));
     await click(host, "推进 3 分钟");
-    expect(host.textContent).toContain("复用 direct-01");
+    await vi.waitFor(() => expect(host.textContent).toContain("复用 direct-01"));
     await click(host, "临时冷却");
     const credential = selected.credential;
     host
@@ -3223,7 +3236,7 @@ describe("Channel model selection and account onboarding", () => {
     expect(dialog.textContent).toContain("未执行");
     await click(dialog, "重新核对");
     expect(writes).toHaveBeenCalledTimes(3);
-    expect(dialog.textContent).toContain("已核对存在");
+    await vi.waitFor(() => expect(dialog.textContent).toContain("已核对存在"));
     await click(dialog, "确认继续登记");
     await vi.waitFor(() => expect(dialog.textContent).toContain("已完成"));
     expect(writes.mock.calls.map((c) => c[1])).toEqual([

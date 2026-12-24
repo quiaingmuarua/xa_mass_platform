@@ -25,7 +25,7 @@ import {
 } from "../shared/observations";
 
 import InstanceCooldown from "../supply/InstanceCooldown.vue";
-import CopyValue from "./CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 const props = defineProps<{
   directory?: Directory;
   selected: ProviderView | Group | Supply;

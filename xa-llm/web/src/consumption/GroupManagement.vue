@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef, onBeforeUnmount, onMounted } from "vue";
-import { demoKey } from "../preview/key";
+import { computed, ref, shallowRef, onBeforeUnmount, onMounted } from "vue";
 import type { ChatCatalog } from "../chat/source";
 import type { KeySeed } from "./keys";
 import { makerRoutes, type GroupStart } from "./groups";
 import { resourceLink } from "../pages";
+import { useWorkspaceApi } from "../shared/api";
 import { loadPolicy, policyError, type LivePolicy } from "./policy";
 import GroupPanel from "./GroupPanel.vue";
 import GroupMembers from "./GroupMembers.vue";
@@ -19,7 +19,7 @@ const emit = defineEmits<{
   consumed: [];
   issue: [seed: KeySeed];
 }>();
-const demo = inject(demoKey, null);
+const { transport } = useWorkspaceApi();
 const membershipStart = shallowRef(props.start);
 const live = shallowRef<LivePolicy>(),
   busy = ref(false),
@@ -31,13 +31,13 @@ const needsChannel = computed(
 );
 let abort = new AbortController();
 async function reload() {
-  if (demo || busy.value) return;
+  if (busy.value) return;
   abort.abort();
   abort = new AbortController();
   busy.value = true;
   error.value = "";
   try {
-    live.value = await loadPolicy(props.base, abort.signal);
+    live.value = await loadPolicy(props.base, abort.signal, transport);
     if (needsChannel.value) emit("consumed");
   } catch (e) {
     error.value = policyError(e);
@@ -50,16 +50,14 @@ function saved(member?: string, usable = true) {
   if (member)
     membershipStart.value = { user: member, service: membershipStart.value?.service };
   emit("saved", member, usable ? origin : undefined);
-  if (!demo) {
-    notice.value = "保存成功。后续请求使用最新分组。";
-    void reload();
-  }
+  notice.value = "保存成功。后续请求使用最新分组。";
+  void reload();
 }
 onMounted(reload);
 onBeforeUnmount(() => abort.abort());
 </script>
 <template>
-  <div v-if="!demo" class="group-status">
+  <div class="group-status">
     <span role="status">{{ busy ? "正在读取分组和成员…" : notice }}</span>
     <button
       class="llm-button"
@@ -79,7 +77,7 @@ onBeforeUnmount(() => abort.abort());
       >配置 API 渠道</router-link
     >
   </section>
-  <template v-else-if="!busy && (demo || live)">
+  <template v-else-if="!busy && live">
     <GroupMembers
       v-if="members"
       :live="live"

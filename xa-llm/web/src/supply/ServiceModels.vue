@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from "vue";
-const ModelPicker = defineAsyncComponent(() => import("../reference/ModelPicker.vue"));
 import type { Model } from "../shared/observations";
 import type { Directory } from "./definitions";
-import type { Preset } from "./references";
 import type { Pair } from "./onboarding";
+import type { Preset } from "./references";
+
+const ModelPicker = defineAsyncComponent(() => import("../reference/ModelPicker.vue"));
 
 const props = defineProps<{
   directory: Directory;

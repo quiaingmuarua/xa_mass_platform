@@ -2,7 +2,8 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElInputNumber, ElDialog, ElDrawer, ElMessage } from "element-plus";
-import { demoKey } from "../preview/key";
+import { useWorkspaceApi } from "../shared/api";
+import { previewModeKey } from "../shared/context";
 import type { Pair } from "./onboarding";
 import type { Directory } from "./definitions";
 import MappingFields from "./MappingFields.vue";
@@ -18,7 +19,6 @@ import {
   quotaPreset,
   magpiePolicy,
   type MagpieReading,
-  supplyRequest,
   presetLabel,
   type QuotaSettings,
   type Management,
@@ -74,7 +74,8 @@ const emit = defineEmits<{
   refresh: [];
   saved: [Management, string, string];
 }>();
-const demo = inject(demoKey, null);
+const { transport, supply } = useWorkspaceApi();
+const demo = inject(previewModeKey, false);
 const controller = new AbortController();
 const initial = props.view;
 const { action } = props.edit;
@@ -222,9 +223,7 @@ async function checkSaved() {
   }
   saving.value = true;
   try {
-    const current = demo
-      ? demo.managed()
-      : await online(props.base, controller.signal)();
+    const current = await online(props.base, controller.signal, transport)();
     if (controller.signal.aborted) return;
     if (
       !current ||
@@ -262,13 +261,11 @@ if (quotaOnly && magpieAllowed.value && old?.enabled && old.quota?.mode !== "off
   void loadReading();
 async function loadReading() {
   try {
-    const summary = demo
-      ? { protection: demo.quotaDemo(initial.hostKey, id) }
-      : await supplyRequest(props.base, controller.signal, "/cooldowns/observe", {
-          hostKey: initial.hostKey,
-          providerId: id,
-          builtIn: true
-        });
+    const summary = await supply(props.base, controller.signal, "/cooldowns/observe", {
+      hostKey: initial.hostKey,
+      providerId: id,
+      builtIn: true
+    });
     const { protection } = magpiePolicy.parse(summary);
     if (
       protection?.magpie &&
@@ -483,9 +480,7 @@ async function submit(stop = false) {
       preparing = false;
       body.revision = prepared.revision;
     }
-    const result = demo
-      ? demo.modify(edit, body)
-      : await online(props.base, controller.signal)(edit, body);
+    const result = await online(props.base, controller.signal, transport)(edit, body);
     if (controller.signal.aborted) return;
     if (!result) throw new SupplyFailure("unknown");
     dirty.value = false;

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
+import { createPreviewTransport } from "@/llm/preview/transport";
 import { presets } from "@/llm/supply/references";
 import { inspect, suggestId, label } from "@/llm/supply/onboarding";
 import { applyReference, definitionWriter } from "@/llm/supply/definitions";
@@ -85,7 +86,8 @@ describe("Provider onboarding", () => {
     try {
       const original = demo.groups.groupFor("first")!;
       const controller = new AbortController();
-      const write = definitionWriter("/api/v1/llm", controller.signal, demo);
+      const transport = createPreviewTransport(demo);
+      const write = definitionWriter("/api/v1/llm", controller.signal, transport);
       const host = demo.managed();
       expect(host.providers).toEqual({});
       const before = demo.data.value.directory.revision;
@@ -108,7 +110,7 @@ describe("Provider onboarding", () => {
       const updated = await applyReference(
         "",
         controller.signal,
-        demo,
+        transport,
         host.hostKey,
         host.revision,
         "local",

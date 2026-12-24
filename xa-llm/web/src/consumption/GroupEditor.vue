@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteUpdate, onBeforeRouteLeave } from "vue-router";
 import { policyError, type LivePolicy } from "./policy";
-import { demoKey } from "../preview/key";
 import {
   groupProblem,
   optionsFor,
@@ -14,7 +13,7 @@ import {
 
 const props = defineProps<{
   initial: GroupDraft;
-  live?: LivePolicy;
+  live: LivePolicy;
   routes: MakerRoutes;
   confirmOnly: boolean;
 }>();
@@ -23,19 +22,21 @@ const emit = defineEmits<{
   saved: [group: ModelGroup, joinSelf: boolean];
   close: [];
 }>();
-const demo = inject(demoKey)!;
 const draft = ref<GroupDraft>(JSON.parse(JSON.stringify(props.initial)));
-const groups = props.live?.groups ?? demo.keyGroups;
-const recommended = props.live?.recommended ?? demo.groups.recommended.value;
+const groups = props.live.groups;
+const recommended = props.live.recommended;
 const prior = groups.find((g) => g.id === draft.value.id);
-const directory = props.live?.directory ?? demo.data.value.directory;
-const version = demo?.groups.version;
+const directory = props.live.directory;
 const defaultGroup = groups.find((g) => g.id === recommended);
 const error = ref("");
 const busy = ref(false);
-type GroupReview = Omit<ReturnType<typeof demo.groups.reviewGroup>, "commit"> & {
-  commit: () => ModelGroup | Promise<ModelGroup>;
-};
+type PolicyInspection = Awaited<ReturnType<LivePolicy["inspect"]>>;
+interface GroupReview {
+  changes: PolicyInspection["changes"];
+  defaultId: string;
+  impact: PolicyInspection;
+  commit: () => Promise<ModelGroup>;
+}
 const review = shallowRef<GroupReview>();
 const makerTitle = (maker: string) =>
   directory.modelProviders[maker]?.displayName || maker;
@@ -105,38 +106,23 @@ async function check() {
     error.value = problem.value;
     return;
   }
-  if (props.live) {
-    busy.value = true;
-    try {
-      const group = JSON.parse(JSON.stringify(draft.value)) as GroupDraft;
-      const details = await props.live.inspect({ group });
-      review.value = {
-        changes: details.changes,
-        defaultId: details.recommended,
-        impact: details,
-        async commit() {
-          await details.commit();
-          return { ...group, revision: group.revision + 1 };
-        }
-      };
-    } catch (e) {
-      error.value = policyError(e);
-    } finally {
-      busy.value = false;
-    }
-    return;
-  }
-  if (version !== demo.groups.version || directory !== demo.data.value.directory) {
-    error.value = "分组或渠道已变化，请关闭后重新核对。";
-    return;
-  }
+  busy.value = true;
   try {
-    const result = demo.groups.reviewGroup(draft.value);
-    if (!prior && (!draft.value.recommended || !defaultGroup)) {
-      emit("saved", result.commit(), joinSelf.value);
-    } else review.value = result;
+    const group = JSON.parse(JSON.stringify(draft.value)) as GroupDraft;
+    const details = await props.live.inspect({ group });
+    review.value = {
+      changes: details.changes,
+      defaultId: details.recommended,
+      impact: details,
+      async commit() {
+        await details.commit();
+        return { ...group, revision: group.revision + 1 };
+      }
+    };
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "请核对后重试。";
+    error.value = policyError(e);
+  } finally {
+    busy.value = false;
   }
 }
 async function commit() {

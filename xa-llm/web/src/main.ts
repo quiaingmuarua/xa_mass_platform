@@ -1,4 +1,6 @@
 import { demoKey } from "./preview/key";
+import { apiTransportKey } from "./shared/api";
+import { previewModeKey } from "./shared/context";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import "element-plus/es/components/drawer/style/css";
@@ -38,9 +40,12 @@ async function start() {
       official: new URL(location.href).searchParams.get("quotaDemo") === "1"
     });
     const { previewKeys } = await import("./preview");
+    const { createPreviewTransport } = await import("./preview/transport");
     if (key === previewKeys.empty) data.reset(true);
     if (key === previewKeys.fleet) data.reset("fleet");
     app.provide(demoKey, data);
+    app.provide(apiTransportKey, createPreviewTransport(data));
+    app.provide(previewModeKey, true);
   }
   app.use(createPinia()).use(router);
   await router.isReady();

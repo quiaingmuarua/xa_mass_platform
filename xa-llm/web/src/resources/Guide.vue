@@ -15,8 +15,8 @@ import {
 } from "../consumption/access";
 import { useKeys } from "../consumption/keys";
 import { useJourney } from "../shared/journey";
-import { demoKey } from "../preview/key";
-import CopyValue from "./CopyValue.vue";
+import { previewModeKey } from "../shared/context";
+import CopyValue from "../shared/CopyValue.vue";
 import GuideConfig from "./GuideConfig.vue";
 
 const props = defineProps<{
@@ -27,8 +27,8 @@ const props = defineProps<{
 const journey = useJourney();
 const route = useRoute(),
   router = useRouter();
-const demo = inject(demoKey, null);
-const personal = computed(() => !!demo || !!props.catalog.consumptionEnabled);
+const isPreview = inject(previewModeKey, false);
+const personal = computed(() => isPreview || !!props.catalog.consumptionEnabled);
 const { keys, choices, error, busy, load, run, groupGap } = useKeys(props.base);
 const session = inject(chatSessionKey)!;
 const loaded = ref(!personal.value);
@@ -566,7 +566,7 @@ function tryModel(id: string) {
           :mapped="mapped"
           :target="target"
           :busy="busy"
-          :preview="!!demo"
+          :preview="isPreview"
           @play="tryModel"
         />
       </div>

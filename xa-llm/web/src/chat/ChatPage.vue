@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
-import CopyValue from "../resources/CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 import { ElSelect, ElOption } from "element-plus";
 import "element-plus/es/components/select/style/css";
 import "element-plus/es/components/option/style/css";

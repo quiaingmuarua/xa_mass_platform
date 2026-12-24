@@ -1,4 +1,6 @@
 import type { Channel, Declarations, Instance, Listing } from "./data";
+import { validEndpoint } from "../supply/draft";
+import { validId, validMapping, validModel } from "../supply/summary";
 export const hosts = ["runtime-main", "llm-lab", "edge-node"];
 export interface Edit {
   type: "channels" | "instances" | "models";
@@ -6,8 +8,6 @@ export interface Edit {
   id?: string;
   channel?: string;
 }
-import { validId, validModel, validMapping } from "../supply/summary";
-import { validEndpoint } from "../supply/draft";
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }

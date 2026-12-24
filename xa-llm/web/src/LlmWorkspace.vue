@@ -1,83 +1,72 @@
 <script setup lang="ts">
-import { supplyKey, type Declaration } from "./supply/summary";
 import {
   computed,
   defineAsyncComponent,
   inject,
-  provide,
-  shallowRef,
   onBeforeUnmount,
+  provide,
   ref,
+  shallowRef,
   watch,
   watchEffect
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { journeyKey, listState } from "./shared/journey";
-import { provideKeys } from "./consumption/keys";
-import type { ConnectionIntent } from "./consumption/access";
-import type { Destination } from "./chat/session";
 import "element-plus/es/components/dialog/style/css";
-import { ElDialog, ElDrawer } from "element-plus";
+import { ElDialog } from "element-plus";
 import {
-  User,
-  Key,
-  Histogram,
+  Box,
   ChatLineRound,
-  DataAnalysis,
-  Collection,
-  FolderOpened,
-  Connection,
   Cpu,
-  ArrowDown,
-  RefreshLeft,
   DataLine,
-  Share,
+  Histogram,
+  Key,
+  Reading,
   RefreshRight,
   SetUp,
-  Warning,
-  Menu,
-  Moon,
-  Sunny,
-  SwitchButton,
-  Box,
-  Reading
+  User,
+  Warning
 } from "@element-plus/icons-vue";
-import AppSwitch from "@/layouts/AppSwitch.vue";
-import BuildInfo from "@/layouts/BuildInfo.vue";
 import { canUseConsole } from "@/access-policy";
-import { llmIdentity, captureTaskCaller } from "./identity";
-import {
-  isDefinitionTab,
-  executionSections,
-  executionSection,
-  resourceTabs,
-  resourceTab,
-  resourceLink,
-  pagePaths
-} from "./pages";
-import KeyPanel from "./consumption/KeyPanel.vue";
-import Members from "./members/Members.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
-import { chatSessionKey } from "./chat/session";
-import UsageView from "./usage/UsageView.vue";
 import ChatPage from "./chat/ChatPage.vue";
+import { chatSessionKey } from "./chat/session";
+import Configuration from "./configuration/ConfigurationView.vue";
+import { provideKeys } from "./consumption/keys";
+import KeyPanel from "./consumption/KeyPanel.vue";
+import { captureTaskCaller, llmIdentity } from "./identity";
+import Members from "./members/Members.vue";
+import {
+  executionSection,
+  executionSections,
+  isDefinitionTab,
+  pagePaths,
+  resourceLink,
+  resourceTab,
+  resourceTabs
+} from "./pages";
+import { previewObservations } from "./preview";
+import { demoKey } from "./preview/key";
+import Guide from "./resources/Guide.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
 import Providers from "./resources/Resources.vue";
-import Guide from "./resources/Guide.vue";
 import Scheduling from "./scheduling/SchedulingView.vue";
-import Configuration from "./configuration/ConfigurationView.vue";
-import { clock, createObservations, observationSource } from "./shared/observations";
-import "./shared/workspace.css";
+import { qualifiedChannelsKey } from "./shared/context";
 import "./shared/layout.css";
-import { previewObservations } from "./preview";
+import { clock, createObservations, observationSource } from "./shared/observations";
+import { useWorkspaceJourney } from "./shared/useWorkspaceJourney";
+import "./shared/workspace.css";
+import RemoteApprovalsView from "./supply/RemoteApprovalsView.vue";
+import { supplyKey, type Declaration } from "./supply/summary";
+import UsageView from "./usage/UsageView.vue";
+import WorkspaceSidebar, { type WorkspaceNavItem } from "./WorkspaceSidebar.vue";
+import WorkspaceTopbar from "./WorkspaceTopbar.vue";
 
-import { demoKey } from "./preview/key";
-import type { GroupStart } from "./consumption/groups";
-const demo = inject(demoKey, null);
 const GroupManagement = defineAsyncComponent(
   () => import("./consumption/GroupManagement.vue")
 );
+
+const demo = inject(demoKey, null);
 const route = useRoute();
 const router = useRouter();
 const session = inject(chatSessionKey)!;
@@ -85,13 +74,20 @@ const { availability, catalog } = session;
 const runtime = inject(runtimeViewerConfigKey, undefined);
 const identity = llmIdentity.requireCurrent();
 const theme = useThemeStore();
+
 const canObserve = canUseConsole(identity, "runtime.view");
+const canConfigure =
+  canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const consoleTarget = !canUseConsole(identity, "console.view")
   ? undefined
   : canUseConsole(identity, "platform.use")
     ? "/"
     : "/runtime/workers";
 const preview = __LLM_DEMO__ && runtime?.mode === "mock";
+const manager = !!demo && preview && identity.role === "admin";
+const canResetDemo =
+  manager || (preview && ["first", "guide"].includes(identity.userId));
+
 const inspection = computed(() =>
   !canObserve
     ? undefined
@@ -101,11 +97,12 @@ const inspection = computed(() =>
         ? createObservations(previewObservations(demo.data.value))
         : undefined
 );
-const manager = !!demo && preview && identity.role === "admin";
+
 provide(
-  "requireQualifiedChannels",
+  qualifiedChannelsKey,
   computed(() => !!catalog.value?.requireQualifiedChannels)
 );
+
 const groupsEnabled = computed(
   () =>
     canConfigure &&
@@ -128,152 +125,14 @@ const activeTab = computed(() =>
         ? "actual-models"
         : tab.value
 );
-const expanded = ref(true);
-const icons = {
-  "actual-models": Collection,
-  "model-groups": FolderOpened,
-  "api-providers": Connection,
-  overview: DataAnalysis,
-  instances: Cpu
-};
-const definitions = ["actual-models", "api-providers"] as const;
-const canConfigure =
-  canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const section = computed(() =>
   canObserve && route.name === "providers" ? executionSection(tab.value) : undefined
 );
-const definitionExpanded = ref(true);
+
 const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
-import type { KeySeed } from "./consumption/keys";
-const consumption = provideKeys();
-const filters = listState();
-const intent = shallowRef<ConnectionIntent>();
-const guideSelection = shallowRef<string[]>();
-const pending = shallowRef<Destination>();
-const seed = shallowRef<KeySeed>();
-const groupStart = shallowRef<GroupStart>();
-const resumeIssue = ref(false);
-function joinFor(goal?: ConnectionIntent, create = false) {
-  openGroups({ user: identity.userId, goal, returnKey: true, create });
-}
-async function groupsSaved(member?: string, start?: GroupStart) {
-  consumption.clear();
-  if (!member || member !== identity.userId) return;
-  await session.load(true, true);
-  if (
-    !start?.returnKey ||
-    !start.user ||
-    start.user !== member ||
-    !groupsEnabled.value ||
-    tab.value !== "consumer-grants" ||
-    view.value !== "providers"
-  )
-    return;
-  intent.value = start.goal;
-  seed.value = start.service;
-  resumeIssue.value = true;
-  const failure = await router.push(pagePaths.keys);
-  if (failure) {
-    resumeIssue.value = false;
-    intent.value = undefined;
-    seed.value = undefined;
-  }
-}
-function openGroups(start: GroupStart) {
-  if (!groupsEnabled.value) return;
-  groupStart.value = start;
-  void router
-    .push(resourceLink(start.create ? "model-groups" : "consumer-grants"))
-    .then((failure) => {
-      if (failure) groupStart.value = undefined;
-    });
-}
-function play(target: Destination) {
-  const c = session.current.value;
-  if (
-    !target.keyId &&
-    target.model === c.model &&
-    !c.keyRevoked &&
-    view.value !== "chat"
-  ) {
-    void router.push(pagePaths.chat);
-    return;
-  }
-  if (c.draft && session.switching(target)) {
-    pending.value = target;
-    return;
-  }
-  session.switchTo(target);
-  if (view.value !== "chat") void router.push(pagePaths.chat);
-}
-function chooseDraft(copy: boolean) {
-  if (!pending.value) return;
-  session.switchTo(pending.value, copy);
-  pending.value = undefined;
-  if (view.value !== "chat") void router.push(pagePaths.chat);
-}
-provide(journeyKey, {
-  play,
-  filters,
-  get joinFor() {
-    return groupsEnabled.value ? joinFor : undefined;
-  },
-  get openGroups() {
-    return groupsEnabled.value ? openGroups : undefined;
-  },
-  createFor(value) {
-    intent.value = value;
-    void router.push(pagePaths.keys).then((f) => {
-      if (f) intent.value = undefined;
-    });
-  }
-});
 
-function issue(value: KeySeed) {
-  seed.value = value;
-  void router.push("/llm/keys").then((failure) => {
-    if (failure) seed.value = undefined;
-  });
-}
-function resetDemo(empty = false) {
-  if (
-    !demo ||
-    !manager ||
-    !window.confirm("重置演示数据会清空本页的会话、配置改动及模拟调用。继续吗？")
-  )
-    return;
-  declarations.value = [];
-  resetFilters();
-  demo.reset(empty);
-  seed.value = undefined;
-  session.reset();
-  void router.replace(resourceLink("overview"));
-}
-
-function resetFilters() {
-  groupStart.value = undefined;
-  resumeIssue.value = false;
-  guideSelection.value = undefined;
-  consumption.clear();
-  intent.value = undefined;
-  pending.value = undefined;
-  seed.value = undefined;
-  const defaults = listState();
-  Object.assign(filters.models, defaults.models);
-  Object.assign(filters.providers, defaults.providers);
-  Object.assign(filters.remote, defaults.remote);
-  providerPane.value = "instances";
-  positions.clear();
-}
-function resetConsumer() {
-  if (!demo || !confirm("重置当前体验账号的模拟 Key、会话和调用记录？")) return;
-  demo.resetConsumer(identity.userId);
-  session.reset();
-  resetFilters();
-  void router.replace(pagePaths.models);
-}
 const pages = [
   { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
@@ -290,7 +149,7 @@ const pages = [
   },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
   { id: "members", title: "成员管理", icon: User, group: "管理" }
-] as const;
+] as const satisfies readonly WorkspaceNavItem[];
 const visible = computed(() =>
   pages.filter(
     (p) =>
@@ -313,6 +172,31 @@ const title = computed(() =>
         ? resourceTabs[activeTab.value]
         : page.value.title
 );
+
+const consumption = provideKeys();
+const {
+  intent,
+  guideSelection,
+  pending,
+  seed,
+  groupStart,
+  resumeIssue,
+  openGroups,
+  groupsSaved,
+  play,
+  chooseDraft,
+  issue,
+  consumeKeySeed,
+  resetJourney
+} = useWorkspaceJourney({
+  userId: identity.userId,
+  session,
+  consumption,
+  groupsEnabled,
+  tab,
+  view
+});
+
 const drawer = ref(false);
 const data = computed(() => inspection.value?.state.value);
 const main = ref<HTMLElement>();
@@ -335,18 +219,34 @@ watch(listPage, (next, prev) => {
         main.value.scrollTop = positions.get(next) ?? 0;
     });
 });
-watch(view, (next) => {
-  pending.value = undefined;
-  if (next !== "keys") {
-    resumeIssue.value = false;
-    guideSelection.value =
-      next === "guide" && intent.value?.destination === "guide"
-        ? intent.value.selectedModels
-        : undefined;
-    intent.value = undefined;
-    seed.value = undefined;
-  }
-});
+
+function resetFilters() {
+  resetJourney();
+  providerPane.value = "instances";
+  positions.clear();
+}
+
+function resetDemo(empty = false) {
+  if (
+    !demo ||
+    !manager ||
+    !window.confirm("重置演示数据会清空本页的会话、配置改动及模拟调用。继续吗？")
+  )
+    return;
+  declarations.value = [];
+  resetFilters();
+  demo.reset(empty);
+  session.reset();
+  void router.replace(resourceLink("overview"));
+}
+
+function resetConsumer() {
+  if (!demo || !confirm("重置当前体验账号的模拟 Key、会话和调用记录？")) return;
+  demo.resetConsumer(identity.userId);
+  session.reset();
+  resetFilters();
+  void router.replace(pagePaths.models);
+}
 
 const readAt = computed(
   () =>
@@ -386,8 +286,9 @@ function observe() {
 }
 watch(
   () => [view.value, data.value?.config, demo?.data.value] as const,
-  ([page, config]) => {
-    if (!canConfigure || page !== "providers" || browsingDefinitions.value) return;
+  ([currentView, config]) => {
+    if (!canConfigure || currentView !== "providers" || browsingDefinitions.value)
+      return;
     const local =
       demo?.supplies() ?? (config?.builtInSupply ? [config.builtInSupply] : []);
     const conflict = declarations.value.find(
@@ -469,7 +370,8 @@ void session.load();
   >
     <p>
       当前会话有未发送的草稿。切换到
-      {{ pending.model }} 后，原消息和草稿会留在原会话。复制只带入草稿，不会自动发送。
+      {{ pending.model }}
+      后，原消息和草稿会留在原会话。复制只带入草稿，不会自动发送。
     </p>
     <template #footer
       ><div class="detail-actions">
@@ -480,158 +382,39 @@ void session.load();
     >
   </ElDialog>
   <div class="gateway">
-    <component
-      :is="drawer ? ElDrawer : 'aside'"
-      v-bind="
-        drawer
-          ? {
-              modelValue: true,
-              direction: 'ltr',
-              size: '242px',
-              withHeader: false,
-              title: 'XA LLM 导航'
-            }
-          : {}
-      "
-      class="gateway-side"
-      @update:model-value="drawer = false"
-    >
-      <AppSwitch llm :target="consoleTarget" @switch="switchApp" />
-      <nav aria-label="XA LLM 导航">
-        <template v-for="item in visible" :key="item.id">
-          <span v-if="'group' in item">{{ item.group }}</span>
-          <router-link
-            v-if="item.id === 'scheduling'"
-            :to="{ path: pagePaths.scheduling, query: { tab: 'traces' } }"
-            :class="{ selected: tracing }"
-            :aria-current="tracing ? 'page' : 'false'"
-            @click="drawer = false"
-            ><Share />调用追踪</router-link
-          >
-          <template
-            v-if="
-              groupsEnabled &&
-              (item.id === 'members' ||
-                (item.id === 'configuration' && !catalog?.canCreateMembers))
-            "
-          >
-            <span v-if="item.id !== 'members'">管理</span>
-            <router-link
-              :to="resourceLink('model-groups')"
-              :class="{
-                selected: activeTab === 'model-groups' && view === 'providers'
-              }"
-              @click="drawer = false"
-              ><FolderOpened />用户组</router-link
-            >
-          </template>
-          <template v-if="item.id === 'providers'">
-            <template v-if="canConfigure">
-              <button
-                class="group-toggle"
-                :aria-expanded="definitionExpanded"
-                @click="definitionExpanded = !definitionExpanded"
-              >
-                全局定义<ArrowDown />
-              </button>
-              <template v-for="key in definitions" :key="key">
-                <router-link
-                  v-show="definitionExpanded"
-                  :to="resourceLink(key)"
-                  :class="{ selected: view === 'providers' && activeTab === key }"
-                  :aria-current="
-                    view === 'providers' && activeTab === key ? 'page' : undefined
-                  "
-                  @click="drawer = false"
-                  ><component :is="icons[key]" />{{ resourceTabs[key] }}</router-link
-                >
-              </template>
-            </template>
-            <button
-              class="group-toggle"
-              :aria-expanded="expanded"
-              @click="expanded = !expanded"
-            >
-              执行资源<ArrowDown />
-            </button>
-            <router-link
-              v-for="(label, key) in executionSections"
-              v-show="expanded"
-              :key="key"
-              :to="resourceLink(key === 'instances' ? providerPane : key)"
-              :aria-current="section === key ? 'page' : undefined"
-              :class="{ selected: section === key }"
-              @click="drawer = false"
-              ><component :is="icons[key]" />{{ label }}</router-link
-            >
-          </template>
-          <router-link
-            v-else
-            :to="pagePaths[item.id]"
-            :aria-current="!tracing && view === item.id ? 'page' : 'false'"
-            :class="{ selected: !tracing && view === item.id }"
-            @click="drawer = false"
-          >
-            <component :is="item.icon" />{{ item.title }}
-          </router-link>
-        </template>
-      </nav>
-    </component>
+    <WorkspaceSidebar
+      :drawer="drawer"
+      :console-target="consoleTarget"
+      :visible="visible"
+      :tracing="tracing"
+      :groups-enabled="groupsEnabled"
+      :can-create-members="!!catalog?.canCreateMembers"
+      :can-configure="canConfigure"
+      :view="view"
+      :active-tab="activeTab"
+      :section="section"
+      :provider-pane="providerPane"
+      @close="drawer = false"
+      @switch-app="switchApp"
+    />
     <div class="gateway-stage">
-      <header class="gateway-bar">
-        <button
-          class="gateway-menu"
-          aria-label="打开导航"
-          :aria-expanded="drawer"
-          @click="drawer = true"
-        >
-          <Menu />
-        </button>
-        <h1 :class="{ 'execution-title': section }">
-          {{
-            view === "providers"
-              ? section
-                ? "执行资源"
-                : ["model-groups", "consumer-grants"].includes(activeTab)
-                  ? "管理"
-                  : "全局定义"
-              : title
-          }}<span v-if="view === 'providers'" class="path-segment"
-            ><span class="crumb">/</span>{{ title }}</span
-          >
-        </h1>
-        <span v-if="preview" class="gateway-mock">模拟数据</span>
-        <span class="gateway-spacer"></span>
-        <button
-          v-if="manager || (preview && ['first', 'guide'].includes(identity.userId))"
-          class="reset-demo"
-          aria-label="重置演示数据"
-          title="重置演示数据"
-          @click="manager ? resetDemo() : resetConsumer()"
-        >
-          <RefreshLeft />
-        </button>
-        <button
-          :aria-label="theme.dark ? '切换到浅色' : '切换到深色'"
-          @click="theme.toggle"
-        >
-          <Sunny v-if="theme.dark" /><Moon v-else />
-        </button>
-        <BuildInfo
-          ><template #details
-            ><template v-if="catalog"
-              ><dt>消费模式</dt>
-              <dd>
-                {{ catalog.consumptionEnabled ? "个人 API Key" : "未配置消费" }}
-              </dd></template
-            ></template
-          ><span class="gateway-person"
-            ><b>{{ identity.displayName.slice(0, 1).toUpperCase() }}</b
-            ><span>{{ identity.displayName }}</span></span
-          ></BuildInfo
-        >
-        <button aria-label="退出登录" @click="logout"><SwitchButton /></button>
-      </header>
+      <WorkspaceTopbar
+        :drawer="drawer"
+        :view="view"
+        :section="section"
+        :active-tab="activeTab"
+        :title="title"
+        :preview="preview"
+        :can-reset-demo="canResetDemo"
+        :dark="theme.dark"
+        :has-catalog="!!catalog"
+        :consumption-enabled="!!catalog?.consumptionEnabled"
+        :display-name="identity.displayName"
+        @open-drawer="drawer = true"
+        @reset-demo="manager ? resetDemo() : resetConsumer()"
+        @toggle-theme="theme.toggle"
+        @logout="logout"
+      />
       <main
         ref="main"
         class="llm"
@@ -701,12 +484,8 @@ void session.load();
           :seed="seed"
           :intent="intent"
           :base="base"
-          mode="keys"
           :resume-issue="resumeIssue"
-          @consumed="
-            seed = undefined;
-            resumeIssue = false;
-          "
+          @consumed="consumeKeySeed"
         />
         <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
           <GroupManagement
@@ -732,13 +511,11 @@ void session.load();
           </p></template
         >
         <template v-else-if="view === 'providers' && tab === 'remote-approvals'">
-          <KeyPanel
+          <RemoteApprovalsView
             v-if="
               canConfigure &&
               (catalog.consumptionEnabled || catalog.requireQualifiedChannels)
             "
-            :key="tab"
-            :mode="tab"
             :base="base"
           />
           <p v-else-if="canConfigure" class="llm-panel llm-empty" role="status">

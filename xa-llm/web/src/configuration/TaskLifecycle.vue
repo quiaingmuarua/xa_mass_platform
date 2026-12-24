@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from "vue";
 import { demoKey } from "../preview/key";
-import CopyValue from "../resources/CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 import type { Lifecycle } from "../shared/observations";
 import { stamp } from "../usage/usage";
 

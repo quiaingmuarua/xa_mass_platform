@@ -156,6 +156,7 @@ export default defineConfig(({ mode, command }) => {
     throw new Error("llm-preview is development only");
   // Both explicit demos use the same fixtures. Never enable them from a URL or stored setting.
   const demo = mode === "llm-preview" || mode === "mock";
+  const skipDocs = mode === "lab" || process.env.VITE_SKIP_DOCS === "1";
   if (demo) process.env.VITE_RUNTIME_DATA_SOURCE = "mock";
   const env = loadEnv(mode, process.cwd(), "");
   const proxyTarget = env.VITE_RUNTIME_PROXY_TARGET || "http://127.0.0.1:18082";
@@ -169,7 +170,7 @@ export default defineConfig(({ mode, command }) => {
       independentSite(),
       vue(),
       platformDiagnosticCodesPlugin(),
-      docsDeliveryPlugin()
+      ...(skipDocs ? [] : [docsDeliveryPlugin()])
     ],
     resolve: {
       alias: {

@@ -1,0 +1,116 @@
+.consumer {
+  max-width: 1000px;
+  display: grid;
+  gap: 18px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.consumer header,
+.consumer footer,
+.consumer form:not(.consumer) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.consumer header > div {
+  flex: 1;
+  min-width: min(240px, 100%);
+}
+.consumer h2,
+.consumer h3,
+.consumer p {
+  margin: 0;
+}
+.consumer h3 {
+  font-size: 16px;
+}
+.consumer p,
+.consumer footer,
+.consumer aside,
+.consumer small {
+  color: var(--rv-text-secondary);
+  line-height: 1.7;
+}
+.consumer p,
+.consumer code {
+  margin-top: 6px;
+}
+.consumer article,
+.consumer .one-time,
+.consumer form:not(.consumer),
+.consumer .notice {
+  padding: 20px;
+  border: 1px solid var(--rv-border);
+  border-radius: 14px;
+  background: var(--rv-surface);
+}
+.consumer form:not(.consumer) {
+  align-items: end;
+}
+.consumer label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.consumer .check {
+  display: flex;
+  align-items: center;
+  margin: 18px 0;
+}
+.consumer button,
+.consumer input:not([type="checkbox"], [type="radio"]),
+.consumer select {
+  box-sizing: border-box;
+  border: 1px solid var(--rv-border);
+  background: var(--rv-surface);
+  color: inherit;
+  border-radius: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.consumer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.consumer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.consumer svg {
+  width: 16px;
+}
+.consumer button.primary {
+  color: white;
+  background: #5047d7;
+  border-color: #5047d7;
+}
+.consumer footer,
+.consumer .relation {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rv-border);
+}
+.consumer a {
+  color: var(--el-color-primary);
+}
+.consumer .one-time {
+  border-color: var(--el-color-primary);
+}
+.consumer code {
+  font-size: 13px;
+}
+.consumer summary {
+  cursor: pointer;
+}
+@media (max-width: 580px) {
+  .consumer label {
+    flex-basis: 100%;
+  }
+}

@@ -7,9 +7,8 @@ import { View, Hide, Moon, Sunny, Key, Right } from "@element-plus/icons-vue";
 import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
 import { llmIdentity, loginError, storedKey } from "../identity";
-const previewMode = __LLM_DEMO__;
-
 import { destination } from "../router";
+const previewMode = __LLM_DEMO__;
 const scenario = inject(demoKey, null);
 const route = useRoute(),
   router = useRouter(),

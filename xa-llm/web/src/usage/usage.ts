@@ -1,4 +1,5 @@
 import { expireLogin } from "../identity";
+import { workspaceRequest, type WorkspaceTransport } from "../shared/api";
 import { callerHeaders, type TaskCaller } from "@/task-caller";
 
 export const results = {
@@ -137,8 +138,18 @@ export async function fetchUsage(
   base: string,
   caller: TaskCaller,
   query: URLSearchParams,
-  signal: AbortSignal
+  signal: AbortSignal,
+  transport: WorkspaceTransport = workspaceRequest
 ): Promise<UsageResult> {
+  if (transport !== workspaceRequest) {
+    return (await transport(
+      base,
+      signal,
+      "/usage?" + query,
+      undefined,
+      caller
+    )) as UsageResult;
+  }
   const response = await fetch(base + "/usage?" + query, {
     headers: callerHeaders(caller),
     cache: "no-store",

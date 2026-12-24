@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
-import { demoKey } from "../preview/key";
+import { useWorkspaceApi } from "../shared/api";
 import type { Model } from "../shared/observations";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
-import { supplyRequest, SupplyFailure } from "./managed";
+import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 import { makers } from "./references";
 import type { Pair } from "./onboarding";
@@ -22,7 +22,7 @@ const props = defineProps<{
   initial: { maker: string; model?: string; paste?: boolean };
 }>();
 const emit = defineEmits<{ changed: [Directory]; close: []; done: [maker: string] }>();
-const demo = inject(demoKey, null);
+const { transport, supply } = useWorkspaceApi();
 const controller = new AbortController();
 const { signal } = controller;
 onBeforeUnmount(() => controller.abort());
@@ -230,7 +230,7 @@ function close() {
 
 async function save() {
   if (blocked.value) return;
-  const write = definitionWriter(props.base, signal, demo);
+  const write = definitionWriter(props.base, signal, transport);
   const todo = pending.value;
   started.value = true;
   saving.value = true;
@@ -291,9 +291,9 @@ async function recheck() {
   if (busy.value) return;
   checking.value = true;
   try {
-    const next =
-      demo?.data.value.directory ??
-      directorySchema.parse(await supplyRequest(props.base, signal, "/definitions"));
+    const next = directorySchema.parse(
+      await supply(props.base, signal, "/definitions")
+    );
     if (signal.aborted) return;
     directory.value = next;
     if (

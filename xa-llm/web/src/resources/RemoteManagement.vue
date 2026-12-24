@@ -12,8 +12,12 @@ import {
   type RemoteManager,
   type RemoteView
 } from "../supply/remote";
+import { qualifiedChannelsKey } from "../shared/context";
 import { authenticationLabel } from "../supply/summary";
-const strict = inject("requireQualifiedChannels", ref(false));
+const strict = inject(
+  qualifiedChannelsKey,
+  computed(() => false)
+);
 const props = defineProps<{ base: string }>();
 const emit = defineEmits<{ available: [value: boolean] }>();
 const controller = new AbortController();

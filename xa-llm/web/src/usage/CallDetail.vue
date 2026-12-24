@@ -4,14 +4,8 @@ import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
 import { ElDrawer } from "element-plus";
-import CopyValue from "../resources/CopyValue.vue";
+import CopyValue from "../shared/CopyValue.vue";
 import { usageTypeLabel } from "../shared/observations";
-const names = {
-  requestedModel: "请求模型",
-  model: "实际模型",
-  upstreamRequestModel: "上游请求模型",
-  upstreamModel: "上游返回模型"
-} as const;
 import {
   type Call,
   choices,
@@ -25,6 +19,12 @@ import {
   percent,
   tokenNames
 } from "./usage";
+const names = {
+  requestedModel: "请求模型",
+  model: "实际模型",
+  upstreamRequestModel: "上游请求模型",
+  upstreamModel: "上游返回模型"
+} as const;
 const props = defineProps<{
   call: Call;
   global: boolean;

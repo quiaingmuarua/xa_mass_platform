@@ -2,7 +2,8 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { z } from "zod";
 import { demoKey } from "../preview/key";
-import { magpieReading, supplyRequest, SupplyFailure } from "../supply/managed";
+import { useWorkspaceApi } from "../shared/api";
+import { magpieReading, SupplyFailure } from "../supply/managed";
 
 const props = defineProps<{
   base: string;
@@ -11,6 +12,7 @@ const props = defineProps<{
   builtIn: boolean;
   manager: boolean;
 }>();
+const { supply } = useWorkspaceApi();
 const demo = inject(demoKey, null);
 const signal = new AbortController();
 const identity = { hostKey: props.host, providerId: props.id, builtIn: props.builtIn };
@@ -153,50 +155,18 @@ const description = computed(() => {
         " 分钟"
     : "各副本截止时间不同，最晚至 " + stamp(v.latest);
 });
-function simulate(until?: number | null) {
-  const row = demo!.data.value.instances.find(
-    (p) => p.host === props.host && p.id === props.id
-  );
-  const n = row && !row.disabled ? row.count : 0;
-  if (until !== undefined && row && n) {
-    row.cooldownUntil = until ?? undefined;
-    if (row.quota) row.quota.automatic = 0;
-    return {
-      matched: n,
-      applied: n,
-      unchanged: 0,
-      failed: 0,
-      unconfirmed: 0,
-      complete: true
-    };
-  }
-  const active =
-    row?.cooldownUntil && row.cooldownUntil > Date.now() ? row.cooldownUntil : null;
-  const summary = props.manager ? demo!.quotaDemo(props.host, props.id) : undefined;
-  const automatic = row?.quota?.automatic ?? 0;
-  const deadline =
-    active ??
-    (automatic && row?.quota ? Date.now() + row.quota.until - row.quota.now : null);
-  return {
-    matched: n,
-    protection: summary,
-    cooling: active ? n : automatic,
-    earliest: deadline,
-    latest: deadline,
-    observedAt: Date.now(),
-    complete: true,
-    selection: "demo"
-  };
-}
 async function refresh(keep = false) {
   pending.value = true;
   if (!keep) notice.value = "";
   error.value = "";
   mode.value = undefined;
   try {
-    const data = demo
-      ? simulate()
-      : await supplyRequest(props.base, signal.signal, "/cooldowns/observe", identity);
+    const data = await supply(
+      props.base,
+      signal.signal,
+      "/cooldowns/observe",
+      identity
+    );
     view.value = viewSchema.parse(data);
     now.value = view.value.observedAt;
   } catch (e) {
@@ -226,13 +196,11 @@ async function save() {
   pending.value = true;
   error.value = "";
   try {
-    const data = demo
-      ? simulate(until)
-      : await supplyRequest(props.base, signal.signal, "/cooldowns", {
-          ...identity,
-          selection: v.selection,
-          cooldownUntil: until
-        });
+    const data = await supply(props.base, signal.signal, "/cooldowns", {
+      ...identity,
+      selection: v.selection,
+      cooldownUntil: until
+    });
     const result = receipt.parse(data);
     notice.value =
       (result.complete ? "属性已确认" : "部分结果待核对") +

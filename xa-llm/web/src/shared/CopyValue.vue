@@ -2,7 +2,11 @@
 import { ref, onBeforeUnmount } from "vue";
 import { CopyDocument, Check } from "@element-plus/icons-vue";
 
-const props = defineProps<{ value: string; label: string; caption?: boolean }>();
+const props = defineProps<{
+  value: string;
+  label: string;
+  caption?: boolean;
+}>();
 const status = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function copy() {

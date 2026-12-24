@@ -10,7 +10,8 @@ import {
   Hide
 } from "@element-plus/icons-vue";
 import type { Model } from "../shared/observations";
-import { demoKey } from "../preview/key";
+import { useWorkspaceApi } from "../shared/api";
+import { previewModeKey } from "../shared/context";
 import { resourceLink } from "../pages";
 import type { Directory } from "./definitions";
 import { hostTargetIssue, SupplyFailure, type Management } from "./managed";
@@ -37,7 +38,8 @@ const props = defineProps<{
   base: string;
 }>();
 const emit = defineEmits<{ close: []; updated: [Management]; changed: [Directory] }>();
-const demo = inject(demoKey, null);
+const { transport } = useWorkspaceApi();
+const demo = inject(previewModeKey, false);
 const directory = props.directory,
   host = props.view;
 const stage = ref(0),
@@ -132,15 +134,14 @@ async function load() {
   visible.value = false;
   try {
     if (demo && simulation.value === "denied") throw new SupplyFailure("magpie_denied");
-    const result = demo
-      ? demo.discoverMagpie(origin.value)
-      : await discover(
-          props.base,
-          life.signal,
-          origin.value,
-          key.value,
-          mode.value === "host"
-        );
+    const result = await discover(
+      props.base,
+      life.signal,
+      origin.value,
+      key.value,
+      mode.value === "host",
+      transport
+    );
     if (life.signal.aborted) return;
     discovered.value = result;
     focus.value = result.providers[0].id;
@@ -361,7 +362,7 @@ async function save() {
     await saveMagpie(checked, discovered.value.endpoint, secret, {
       base: props.base,
       signal: life.signal,
-      demo,
+      transport,
       directory,
       host,
       changed: (d) => emit("changed", d),

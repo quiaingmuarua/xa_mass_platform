@@ -15,11 +15,7 @@ from candidate_host import stop_process
 from isolated_gateway import IP, isolated_network, serve
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
-
-ORIGIN = "simulator.example.com"
-ENDPOINT = "https://" + ORIGIN + "/v1/messages"
-FLASH, PRO, REASON = "lab-flash", "lab-pro", "lab-reasoning"
-HOST = "operator-host"
+from .lab import ENDPOINT, FLASH, HOST, ORIGIN, PRO, REASON
 
 
 def proxy(sim):
@@ -66,7 +62,9 @@ def installation(args, root, proof):
     if args.expected_version:
         require(args.expected_version == receipt["version"], "Wrong version")
     runtime = verified_runtime(args, root / "runtime")
-    site = runtime[0] / "frontend/dist/llm/index.html"
+    frontend_dist = getattr(args, "frontend_dist", None)
+    site = (Path(frontend_dist).resolve() / "llm/index.html") if frontend_dist else (runtime[0] / "frontend/dist/llm/index.html")
+    require(site.is_file(), f"Missing built XA LLM entry at {site}; run pnpm run build:lab first")
     proof["llmHtmlSha256"] = digest(site)
     work = root / "work"
     work.mkdir(mode=0o700)
@@ -91,6 +89,7 @@ def installation(args, root, proof):
         managed=True,
         managed_host_key=HOST,
         provider_affinity=True,
+        frontend_dist=frontend_dist,
     )
     markers = {k: "sk-fake-" + k for k in ("pro-a", "pro-b", "balance", "free", "max", "invalid")}
     markers["prompt"] = secrets.token_hex(18)

@@ -9,8 +9,8 @@ import {
   type Directory
 } from "./definitions";
 import { online, supplyRequest, SupplyFailure, type Management } from "./managed";
+import type { WorkspaceTransport } from "../shared/api";
 import type { Model } from "../shared/observations";
-import type { Demo } from "../preview/data";
 
 const catalogSchema = z.strictObject({
   endpoint: z.string(),
@@ -51,14 +51,22 @@ export async function discover(
   signal: AbortSignal,
   gatewayUrl: string,
   apiKey: string,
-  local = false
+  local = false,
+  transport?: WorkspaceTransport
 ) {
   const catalog = catalogSchema.parse(
-    await supplyRequest(base, signal, "/magpie/discover", {
-      gatewayUrl,
-      apiKey,
-      ...(local ? { addressMode: "host" } : {})
-    })
+    await supplyRequest(
+      base,
+      signal,
+      "/magpie/discover",
+      {
+        gatewayUrl,
+        apiKey,
+        ...(local ? { addressMode: "host" } : {})
+      },
+      undefined,
+      transport
+    )
   );
   if (
     catalog.endpoint !== gatewayUrl + "/v1/messages" ||
@@ -269,7 +277,7 @@ export async function saveMagpie(
   context: {
     base: string;
     signal: AbortSignal;
-    demo: Demo | null;
+    transport?: WorkspaceTransport;
     directory: Directory;
     host: Management;
     progress: (label: string) => void;
@@ -278,12 +286,12 @@ export async function saveMagpie(
     complete: (provider: string, target: SupplyTarget, existing: boolean) => void;
   }
 ) {
-  const { base, signal, demo, progress } = context;
+  const { base, signal, transport, progress } = context;
   let { directory, host } = context;
   if (plan.issues.length || !secret || plan.endpoint !== endpoint)
     throw new SupplyFailure("invalid_supply");
-  const write = definitionWriter(base, signal, demo);
-  const create = demo ? null : online(base, signal);
+  const write = definitionWriter(base, signal, transport);
+  const create = online(base, signal, transport);
   async function record(
     kind: Parameters<typeof write>[0],
     id: string,
@@ -347,7 +355,7 @@ export async function saveMagpie(
       host = await prepareAccountChannel(
         base,
         signal,
-        demo,
+        transport,
         host,
         local,
         definition,
@@ -379,9 +387,7 @@ export async function saveMagpie(
       maxParallel: choice.maxParallel
     };
     const edit = { action: "create" as const };
-    const next = demo
-      ? demo.modify(edit, body)
-      : await create?.(edit, { ...body, apiKey: secret });
+    const next = await create(edit, { ...body, apiKey: secret });
     if (
       !next ||
       !("providers" in next) ||
