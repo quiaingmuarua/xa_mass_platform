@@ -377,6 +377,7 @@ final class DispatchMainScheduler {
             supplyTasks.forEach(task -> groupIds.add(task.workerGroupId()));
             List<String> workerGroupIds = List.copyOf(groupIds);
             recycleHints.retainGroups(workerGroupIds);
+            if (supplyTasks.isEmpty()) refill.observeIdle();
             startProducer(DispatchProducerId.ELIGIBILITY_REFILL, supplyTasks.size(), () -> {
                 long started=DispatchStageEvent.start();
                 int added=0;

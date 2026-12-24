@@ -574,6 +574,9 @@ class ServerApplicationContextTest {
             if (path.equals("/api/v1/me")) return Set.of("200", "400", "403");
             return "get".equals(method) ? Set.of("200", "400") : Set.of("200", "400", "403", "409");
         }
+        if (path.equals("/api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy")) {
+            return "put".equals(method) ? Set.of("200", "400", "403", "409", "503") : Set.of("200", "400", "403", "503");
+        }
         if (path.equals("/api/v1/pools/{poolName}") && "delete".equals(method)) {
             return Set.of("204", "400", "403", "409", "503");
         }

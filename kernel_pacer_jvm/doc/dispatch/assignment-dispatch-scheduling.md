@@ -7,6 +7,27 @@ Detailed owners: [Initialization](task-initialization-policy.md),
 [Worker protocol](../../../kernel_jvm/doc/score/worker-hot-acquire-lease-protocol.md)
 and [Delivery](../../../doc/kernel/worker-delivery-dispatch.md).
 
+## Managed service refill
+
+Server may enroll one service with an exact Group, shared declaration and
+protected attribution constraints. Before Group aggregation, Refill captures
+one plan for the round. Only a matching service-owned PARK_WHEN_IDLE descriptor
+with its original single empty-target declaration qualifies. A rotating pair
+contributes once. An enabled plan substitutes up to 100 validated declarations.
+Otherwise the original declaration applies. Other Tasks still contribute their
+own demand, including a higher count for the same target.
+
+After a successful deficit observation the process records the observed
+revision, time, service presence and competing declarations for that scope.
+An empty round contributes nothing. A saved change can miss an already started
+round. Inspection never starts a round. The snapshot is bounded by the existing
+Main root and declaration limits and carries no Worker data.
+
+This changes demand selection only. It preserves Task descriptors, eligibility
+queries, candidate generation, Group and page rotation, scan budgets, opaque
+fences, recycling and exact execution claims. A deficit of one can request
+only one row even in a heterogeneous Group. No discovery deadline is implied.
+
 ## Authority
 
 Main supplies complete bounded Group roots and immutable NORMAL Task descriptors

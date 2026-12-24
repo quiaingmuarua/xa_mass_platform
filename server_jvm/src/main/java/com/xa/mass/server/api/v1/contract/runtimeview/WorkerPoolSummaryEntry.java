@@ -13,7 +13,8 @@ public record WorkerPoolSummaryEntry(
         @Nullable TargetPoolMetaView targetPool,
         @Nullable QualityThresholdView quality,
         WorkerPoolStockView stock,
-        PoolQualificationView qualification
+        PoolQualificationView qualification,
+        @Nullable String refillSource
 ) {
     public WorkerPoolSummaryEntry(
             String workerGroupId,
@@ -25,7 +26,7 @@ public record WorkerPoolSummaryEntry(
             WorkerPoolStockView stock,
             PoolQualificationView qualification
     ) {
-        this(workerGroupId, poolName, poolKind, queryFunctions, fixedWindow, targetPool, null, stock, qualification);
+        this(workerGroupId, poolName, poolKind, queryFunctions, fixedWindow, targetPool, null, stock, qualification, null);
     }
 
     public WorkerPoolSummaryEntry {

@@ -127,6 +127,7 @@ class ControlPlaneDatabaseTest {
         try (var db = ControlPlaneDatabase.open(path)) {
             db.inTransaction(connection -> {
                 try (var sql = connection.createStatement()) {
+                    sql.execute("DROP TABLE cp_pool_refill_policies");
                     sql.execute("ALTER TABLE cp_users DROP COLUMN worker_provider");
                     sql.execute("INSERT INTO cp_roles VALUES ('operator',0,'Operator','[]','own','assigned','/runtime/tasks')");
                     sql.execute("INSERT INTO cp_users VALUES ('1001',0,'Operator','operator',NULL)");

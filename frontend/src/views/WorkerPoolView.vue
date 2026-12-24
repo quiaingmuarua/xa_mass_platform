@@ -15,6 +15,7 @@ import {
   TrendCharts
 } from "@element-plus/icons-vue";
 import MetricCard from "@/components/MetricCard.vue";
+import RefillDrawer from "@/components/RefillDrawer.vue";
 import PoolEditorDrawer from "@/components/PoolEditorDrawer.vue";
 import { captureTaskCaller, consoleIdentity } from "@/console-identity";
 import { useRuntimeViewerConfig } from "@/runtime-context";
@@ -64,6 +65,7 @@ const showProjectsHint = ref(false);
 const registeredGroupIds = ref<string[]>([]);
 const removingPool = ref("");
 
+const selectedRefill = ref<WorkerPoolSummaryEntry>();
 const editorOpen = ref(false);
 const editorSaving = ref(false);
 const editorError = ref("");
@@ -909,6 +911,25 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
+        <el-table-column label="补给策略" width="112" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.refillSource && platform"
+              type="primary"
+              plain
+              size="small"
+              @click="selectedRefill = row"
+              >{{
+                row.refillSource === "incompatible"
+                  ? "检查策略"
+                  : row.refillSource === "managed"
+                    ? "运营管理"
+                    : "应用默认"
+              }}</el-button
+            >
+            <span v-else class="worker-pool-page__muted">Task 声明</span>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
             <el-button
@@ -1208,6 +1229,12 @@ onBeforeUnmount(() => {
       </div>
     </el-card>
 
+    <RefillDrawer
+      v-if="selectedRefill"
+      :entry="selectedRefill"
+      @close="selectedRefill = undefined"
+      @saved="refreshSummary"
+    />
     <PoolEditorDrawer
       v-model="editorOpen"
       :supported-types="poolDirectory?.supportedTypes ?? []"

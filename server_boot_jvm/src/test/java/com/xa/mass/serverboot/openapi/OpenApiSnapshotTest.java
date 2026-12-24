@@ -35,6 +35,12 @@ class OpenApiSnapshotTest {
         assertThat(magpieDiscovery.has("post")).isTrue();
         assertThat(magpieDiscovery.has("get")).isFalse();
         assertThat(magpieDiscovery.path("post").path("responses").has("502")).isTrue();
+        var refill = paths.path("/api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy");
+        assertThat(refill.propertyNames()).containsExactlyInAnyOrder("get", "put");
+        assertThat(reference.at("/components/schemas/PoolRefillView/properties").propertyNames())
+                .contains("policy", "active", "observedRevision", "otherDemand", "effectiveDemand", "coverage");
+        assertThat(reference.at("/components/schemas/PoolRefillPolicy/properties").propertyNames())
+                .containsExactlyInAnyOrder("revision", "enabled", "sharedCount", "targets");
         var managed = paths.path("/api/v1/llm/supply/instances").path("post");
         assertThat(managed.path("responses").propertyNames()).contains("201", "400", "401", "403", "404", "409", "503");
         for (var input : List.of("CreateInstance", "ConfigureInstance"))

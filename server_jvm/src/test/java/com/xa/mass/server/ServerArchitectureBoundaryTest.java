@@ -188,7 +188,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(20L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(21L);
+        assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("WorkerProviderSessionController.java")).isRegularFile();
         assertThat(CONTRACTS.resolve("ApiErrorResponse.java"))
                 .isRegularFile();
@@ -765,7 +766,7 @@ class ServerArchitectureBoundaryTest {
         assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, projectPackage.resolve("SqliteProjectDirectoryStore.java")))
                 .doesNotContain("cp_project_bootstrap");
         assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, poolPackage.resolve("SqlitePoolDirectoryStore.java")))
-                .doesNotContain("cp_pools");
+                .doesNotContain("cp_pools", "cp_pool_refill_policies");
         // Only dedicated SQLite adapters and task/history may touch JDBC or jdbc:sqlite:.
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,

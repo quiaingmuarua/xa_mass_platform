@@ -70,6 +70,50 @@ class SqlitePoolDirectoryStore {
         return List.copyOf(loaded);
     }
 
+    PoolRefillDirectory.Saved loadPolicy(ManagedRefillService service) throws IOException {
+        if (database == null) return null;
+        return run("load refill policy", () -> database.inTransaction(connection -> {
+            try (var query = connection.prepareStatement("""
+                    SELECT revision, policy_json, modified_by, modified_at FROM cp_pool_refill_policies
+                    WHERE service = ? AND worker_group = ? AND pool = ?
+                    """)) {
+                query.setString(1, service.project());
+                query.setString(2, service.group());
+                query.setString(3, service.original().poolName());
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) return null;
+                    var policy = mapper.readerFor(PoolRefillDirectory.Policy.class)
+                            .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                            .<PoolRefillDirectory.Policy>readValue(rows.getString(2));
+                    if (policy.revision() != rows.getLong(1)) throw new SQLException("Invalid policy revision");
+                    return new PoolRefillDirectory.Saved(policy, rows.getString(3), rows.getLong(4));
+                }
+            }
+        }));
+    }
+
+    boolean savePolicy(ManagedRefillService service, PoolRefillDirectory.Saved next) throws IOException {
+        String json = mapper.writeValueAsString(next.policy());
+        return run("store refill policy", () -> database.inTransaction(connection -> {
+            try (var save = connection.prepareStatement("""
+                    INSERT INTO cp_pool_refill_policies(service, worker_group, pool, revision, policy_json, modified_by, modified_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(service, worker_group, pool) DO UPDATE SET revision=excluded.revision,
+                      policy_json=excluded.policy_json, modified_by=excluded.modified_by, modified_at=excluded.modified_at
+                    WHERE cp_pool_refill_policies.revision = excluded.revision - 1
+                    """)) {
+                save.setString(1, service.project());
+                save.setString(2, service.group());
+                save.setString(3, service.original().poolName());
+                save.setLong(4, next.policy().revision());
+                save.setString(5, json);
+                save.setString(6, next.modifiedBy());
+                save.setLong(7, next.modifiedAt());
+                return save.executeUpdate() == 1;
+            }
+        }));
+    }
+
     void createPool(PoolInstanceDefinition definition) throws IOException {
         Objects.requireNonNull(definition, "definition");
         if (database == null) {

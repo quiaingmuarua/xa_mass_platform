@@ -50,7 +50,7 @@ decision source whenever classifying existing or newly requested state:
 | Storage tier | Owns | Decision rule for new state | Read / write pattern |
 | --- | --- | --- | --- |
 | **Redis** (`xa_mass:<scope>:*`) | Kernel Scores, Worker/Group descriptors & bindings, Matching facts and property indexes, active Task/Item/Result, delivery queues, Worker identity/cooldown, user credit ledger | Put here if scheduling, Matching, Worker lifecycle, active Task execution, per-request rate/cooldown or ledger atomicity requires shared state across calls or processes | Owner-local Redis/Lua operations. Matching keeps bounded Pool candidate stock in process memory. |
-| **`control-plane.sqlite`** (optional WAL, `user_version=5`) | Low-frequency runtime-managed Server control-plane directories: `UserDirectory` (`cp_roles`, `cp_users`, `cp_user_projects`), `ProjectDirectory` (`cp_projects`, host Project definitions, plus `cp_project_bootstrap` one-time import marker), and `PoolInstanceDirectory` (`cp_pools`, declarative `ANY` / `WINDOW` / `TARGET` / `QUALITY` Pool Instances) | Put here **only** if it is low-frequency Server control-plane metadata that is managed at runtime (or needs atomic DB persistence beyond declarative YAML), survives restarts independently of active execution and fits in an immutable in-memory snapshot | Loaded/bootstrapped at startup (schemas `v1` through `v4` migrate in place to `v5`); request hot paths read **only** the immutable in-memory snapshot (zero SQLite I/O); rare admin writes commit SQLite first, then swap snapshot |
+| **`control-plane.sqlite`** (optional WAL, `user_version=6`) | Low-frequency runtime-managed Server control-plane directories: `UserDirectory` (`cp_roles`, `cp_users`, `cp_user_projects`), `ProjectDirectory` (`cp_projects`, host Project definitions, plus `cp_project_bootstrap` one-time import marker), `PoolRefillDirectory` (`cp_pool_refill_policies`, service refill targets) and `PoolInstanceDirectory` (`cp_pools`, declarative `ANY` / `WINDOW` / `TARGET` / `QUALITY` Pool Instances) | Put here **only** if it is low-frequency Server control-plane metadata that is managed at runtime (or needs atomic DB persistence beyond declarative YAML), survives restarts independently of active execution and fits in an immutable in-memory snapshot | Loaded/bootstrapped at startup (schemas `v1` through `v5` migrate in place to `v6`); request hot paths read **only** the immutable in-memory snapshot (zero SQLite I/O); rare admin writes commit SQLite first, then swap snapshot |
 | **`task-history.sqlite`** (WAL, `user_version=1`) | Immutable archived finite Task snapshots, Items and Results (`TaskHistoryStore`) | Put here **only** for post-terminal finite Task retention/archive reads | Written by retention archival; read only by explicit `/storage/tasks` history APIs |
 | **YAML / Env / Scenario files** | Process coordinates (ports, Redis URL/scope, Adapters, Endpoints, Pacer presets), declarative host Project topology (`xa.mass.project-assembly.projects`), Redis-scope-bound Matching/window/refill structure, startup seeds and Scenario-owned configuration | Keep here if it is declarative startup topology (without a runtime mutation API), alters process wiring/Redis-scope physical structure, or belongs to a business Scenario | Parsed at startup; Scenarios own their own storage boundaries |
 
@@ -123,7 +123,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 - `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), custom roles, users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
 - **Seed & profile guard**: without `xa.mass.users.seed`, `default`/`preview` load built-in `classpath:users/development-directory.json` (`1000`/`1001`/`1002`, public keys `xak_dev_<userId>`) with a warning. `consumer` sets `xa.mass.users.require-configured-seed=true` and refuses to start with a blank seed unless `control-plane.sqlite` is already populated. Seed grants may reference a currently disabled business Project; loading rejects unknown fields, malformed/duplicate hashes, duplicate users and an admin-less directory.
-- **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=5`, in-place upgrade from `v1` through `v4`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), and declarative dynamic Pool Instances in `cp_pools`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
+- **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=6`, in-place upgrade from `v1` through `v5`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), declarative dynamic Pool Instances in `cp_pools` and service policies in `cp_pool_refill_policies`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
 - **File / classpath mode** (when control-plane DB path is blank): a `file:` seed holds an exclusive `<file>.lock` sidecar, verifies SHA-256 against the loaded snapshot before atomic temp-file/fsync/replace publication, and returns `409/18009` on external edits (or any write against a read-only `classpath:` seed) and `503/18010` on publication failure.
 - An installation may add effective permissions to the two platform roles at startup with `xa.mass.users.role-permission-grants-json`, a JSON object mapping role IDs to permission arrays. The grants apply to caller admission and role views and have the lifetime of the deployment configuration. User writes persist the base roles. Invalid grants fail startup.
 
@@ -775,3 +775,27 @@ Opt-in `xa.mass.diagnostics.enabled=true` plus JFR settings emit fixed-stage tim
 | Real-Redis runtime boundary & disconnect proofs | [RuntimeBoundaryIntegrationTest](src/test/java/com/xa/mass/server/integration/RuntimeBoundaryIntegrationTest.java), [DirectCallHttpExecutionIntegrationTest](src/test/java/com/xa/mass/server/integration/DirectCallHttpExecutionIntegrationTest.java), [OfflineTaskDeliveryRuntimeBoundaryTest](src/test/java/com/xa/mass/server/integration/OfflineTaskDeliveryRuntimeBoundaryTest.java) |
 
 Ordinary Server unit tests disable Pacer and point Redis at an unreachable port so local Redis cannot mask accidental connections; named integration tests enable real Owners and Pacer in unique `test_*` scopes.
+
+## Managed refill
+
+GET and PUT at /api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy
+address the single opted-in application service. Reading requires runtime.view,
+platform.use, the application's permission and access to its Project. Only
+administrators can read directory options and write with the current revision.
+Missing control-plane storage makes the default read-only. The API selects
+no Task IDs. Schema 6 stores one low-frequency policy row per service, Group
+and Pool in cp_pool_refill_policies through SqlitePoolDirectoryStore. Runtime
+stock, facts and adoption evidence stay out of SQLite.
+
+Write the complete configuration including enabled state, sharedCount and
+at most 99 extra targets. Each target has an enabled flag, one count (1–1000)
+and a non-empty condition with at most one value per supported dimension.
+The application supplies legal combinations from its immutable catalog.
+Matching validates and normalizes queries. Duplicate conditions are rejected.
+After a successful transaction Server publishes the compiled snapshot for
+[the next refill round](../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#managed-service-refill).
+Saving never prepares a Task, forces a refill or shrinks inventory. On conflict
+or uncertain response reload before writing. Disabling a policy retains its
+rules for later use. A missing application leaves its row dormant. Incompatible
+targets disable the whole override with a warning until corrected. Database
+integrity and migration failures follow normal startup failure handling.

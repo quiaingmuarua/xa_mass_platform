@@ -100,7 +100,8 @@ export const workerPoolSummaryEntrySchema = z.strictObject({
   targetPool: targetPoolMetaSchema.nullable(),
   quality: qualityThresholdSchema.nullable().optional(),
   stock: workerPoolStockSchema,
-  qualification: poolQualificationSchema
+  qualification: poolQualificationSchema,
+  refillSource: z.enum(["default", "managed", "incompatible"]).nullish()
 });
 
 export const workerPoolSummaryResponseSchema = z.strictObject({

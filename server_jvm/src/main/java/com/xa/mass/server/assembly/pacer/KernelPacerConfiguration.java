@@ -35,6 +35,11 @@ import com.xa.mass.server.task.call.TaskRpcWaitRegistry;
 public class KernelPacerConfiguration {
 
     @Bean
+    KernelPacerRuntime.RefillControl refillControl() {
+        return new KernelPacerRuntime.RefillControl();
+    }
+
+    @Bean
     WorkerObservationConsumer workerObservationConsumer(List<WorkerPropertyProjection> declarations, WorkerGroupBindings bindings,
             ObjectProvider<WorkerProperties> properties, ObjectProvider<WorkerResourceCommandService> commands) {
         var projections = new java.util.ArrayList<>(declarations);
@@ -70,6 +75,7 @@ public class KernelPacerConfiguration {
             WorkerMatching workerMatching,
             MatchingComposition matchingComposition,
             ObjectProvider<WorkerObservationConsumer> observations,
+            KernelPacerRuntime.RefillControl refillControl,
             TaskRpcWaitRegistry taskRpcWaiters
     ) {
         validatePresetScope(properties.preset(), redisProperties.scope());
@@ -91,6 +97,7 @@ public class KernelPacerConfiguration {
                 workerCommands,
                 serviceability,
                 workerMatching,
+                refillControl,
                 matchingComposition.networkEvidenceTimestamps()::filterAndAdvance,
                 consumer != null && consumer.enabled() ? consumer::accept : ignored -> {},
                 stored -> taskRpcWaiters.wake(stored.taskId(), stored.messageIds())

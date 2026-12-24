@@ -444,6 +444,11 @@ WorkerGroups from its independent RUNNING roots, including INITIAL and
 idle-parked Tasks. Runtime Boundary proves Adapter Evidence convergence through
 the Result Application. These remain separate proof claims.
 
+The fixed RefillControl input to KernelPacerRuntime carries one immutable
+service selection at a time and the last successful demand observation. See
+[service refill](dispatch/assignment-dispatch-scheduling.md#managed-service-refill).
+No Server objects or callbacks execute on this path.
+
 ## Guardrails
 
 - Keep Task discovery in Main's three bounded Owner observations. Do not add

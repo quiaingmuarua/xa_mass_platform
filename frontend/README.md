@@ -1404,3 +1404,21 @@ pnpm build:demo
 The frontend owns no Task, Worker identity, scheduling, result, or file-storage
 truth. It only composes public Runtime API calls and downloads the response
 stream selected by the user.
+
+## Online refill
+
+Open Worker Runtime → Pool 观测与管理 and select 应用默认 or 运营管理 on the
+chat-workers / chat-model-target inventory row. Enable 运营管理, adjust
+共享水位 and add optional targets. Use the global API channel and actual
+model together to cover a scarce model within a channel. A channel-only
+rule covers any model in that channel. Remove the channel to cover a model
+across channels. Each candidate can satisfy multiple rules and is taken once.
+Coverage is local stock at the indicated time. It cannot establish provider
+health, exclusive capacity or a dispatch deadline.
+
+Save and manually refresh to check the latest adoption revision and competing
+Task demand. Equal conditions use the maximum. Lowering a target or removing
+a rule leaves existing inventory alone. A disabled rule never revokes access.
+With no active inference Task, configured targets do not independently refill.
+Turn off 运营管理 to resume the application declaration. After a conflict
+or lost response, reload the saved revision before changing it again.

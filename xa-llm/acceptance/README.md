@@ -1475,3 +1475,23 @@ per 3,370 follow-up input tokens. That trial grouped expression rejection and
 test failures under `test_failed`. It cannot identify the exact cause of the
 three unsuccessful batch-partition submissions. No additional requests were
 made to reclassify them.
+
+## Managed refill
+
+Use the same Linux prerequisites as the Operator Journey and the matching
+standalone Host. In a disposable network namespace with loopback enabled run
+from the repository root:
+
+```sh
+python -B -u xa-llm/acceptance/refill_proof.py \
+  --runtime-zip "$RUNTIME_ZIP" \
+  --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
+```
+
+The exercise drives the packaged Console through the management ingress.
+The application uses two authenticated supplier processes, a private Redis,
+the real control plane and simulated Messages service. Verify no inference
+Task on save, member denial, an adopted composite rule, untouched inventory
+on lowering, per-message channel receipts, Task continuity and restoration
+of the saved revision on restart. A measured time includes request processing
+and the management observation. It is not a guaranteed refill latency.

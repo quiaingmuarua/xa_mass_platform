@@ -2,6 +2,7 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.HostManagement;
+import com.xa.mass.server.pool.ManagedRefillService;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 
@@ -70,6 +71,23 @@ public class ChatScenarioConfiguration {
 
     @Bean static ProjectDirectory.ServiceGroup llmManagerGroup() {
         return new ProjectDirectory.ServiceGroup(ChatChannel.PROJECT, HostManagement.GROUP, HostManagement.EVENT);
+    }
+
+    @Bean ManagedRefillService inferenceRefill(java.util.Optional<SupplyDefinitions> definitions) {
+        if (consumption == null || definitions.isEmpty()) return null;
+        return new ManagedRefillService(ChatChannel.PROJECT, ChatChannel.GROUP, "XA LLM 推理服务",
+                "chat.use", resources.refill().getFirst(), () -> {
+                    var directory = definitions.get().routing();
+                    var channels = new java.util.TreeMap<String, String>();
+                    var models = new java.util.TreeMap<String, String>();
+                    var mappings = new java.util.TreeMap<String, Set<String>>();
+                    directory.apiProviders().forEach((id, channel) -> {
+                        channels.put(id, channel.displayName());
+                        mappings.put(id, channel.modelMapping().keySet());
+                    });
+                    directory.actualModels().forEach((id, model) -> models.put(id, model.displayName() == null ? id : model.displayName()));
+                    return new ManagedRefillService.Options("apiProvider", "model", channels, models, mappings);
+                });
     }
 
     @Bean ProjectDefinition chatProject() {

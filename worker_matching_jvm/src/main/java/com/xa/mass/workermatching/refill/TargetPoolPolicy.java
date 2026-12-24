@@ -108,6 +108,36 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
         return normalized;
     }
 
+    public record Coverage(Map<String, List<String>> target, int ready, int deferred, int expiredPending,
+                           int counted) {}
+    public record CoverageSnapshot(long observedAtMillis, WorkerCandidatePool.StockSummary stock,
+                                   boolean cooldown, List<Coverage> targets) {}
+
+    /** Classify all local buckets once, outside the supply path. Never run deficit maintenance here. */
+    public CoverageSnapshot observeCoverage(String group, List<EligibilityQuery> queries) {
+        if (queries.size() > 100) throw new IllegalArgumentException("at most 100 coverage queries");
+        var inventory = pool.observeCoverage(group);
+        if (inventory.bucketsTruncated()) throw new IllegalStateException("incomplete coverage");
+        var counts = new LinkedHashMap<String, WorkerCandidatePool.BucketSummary>();
+        inventory.buckets().forEach(row -> counts.put(row.bucketKey(), row));
+        var directory = buckets.decodeKeys(counts.keySet());
+        boolean cooldown = definition.cooldownUntilProperty() != null;
+        var results = new ArrayList<Coverage>();
+        for (var query : queries) {
+            var normalized = normalizeQuery(group, query);
+            int ready = 0, deferred = 0, expired = 0;
+            for (var key : buckets.matchingKeys(normalized.query(), directory)) {
+                var row = counts.get(key);
+                ready += row.readyEntries();
+                deferred += row.deferredEntries();
+                expired += row.expiredPendingEntries();
+            }
+            results.add(new Coverage(normalized.query(), ready, deferred, expired,
+                    cooldown ? ready : ready + deferred + expired));
+        }
+        return new CoverageSnapshot(inventory.observedAtMillis(), inventory.summary(), cooldown, List.copyOf(results));
+    }
+
     @Override public Map<EligibilityQuery, Integer> deficits(String group, Map<EligibilityQuery, Integer> targets) {
         var normalized = admitTargets(group, targets);
         var liveCounts = definition.cooldownUntilProperty() != null
