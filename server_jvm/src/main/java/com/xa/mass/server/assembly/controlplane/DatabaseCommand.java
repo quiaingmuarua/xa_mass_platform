@@ -14,6 +14,10 @@ import tools.jackson.databind.ObjectMapper;
 public final class DatabaseCommand {
     private DatabaseCommand() {}
 
+    public static int runtimeContract() {
+        return RuntimeDatabase.CONTRACT;
+    }
+
     @FunctionalInterface
     public interface Seed {
         void apply(Connection connection) throws Exception;
@@ -24,7 +28,11 @@ public final class DatabaseCommand {
     }
 
     static void run(String[] args, Seed seed, java.util.Map<String,String> env) throws Exception {
-        if (args.length < 2 || !Set.of("init", "migrate", "verify", "verify-restore", "release").contains(args[1]))
+        if (args.length == 3 && args[1].equals("admin-seed")) {
+            UserDirectory.prepareAdministrator(Path.of(args[2]), new ObjectMapper());
+            return;
+        }
+        if (args.length < 2 || !Set.of("init", "migrate", "verify", "verify-restore", "compatible", "release").contains(args[1]))
             throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
@@ -33,8 +41,9 @@ public final class DatabaseCommand {
         new RedisKeyspace(scope);
         try (var pool = config.pool(true); var connection = pool.getConnection()) {
             RuntimeDatabase.lock(connection);
-            var flyway = RuntimeDatabase.migrations(pool);
             String action = args[1];
+            var flyway = action.equals("compatible") ? RuntimeDatabase.migrations(pool, "versioned:future")
+                    : RuntimeDatabase.migrations(pool);
             // An online dump can carry the previous process marker. Verify it without claiming or clearing it.
             boolean recovery = action.equals("verify-restore");
             if (action.equals("init")) {

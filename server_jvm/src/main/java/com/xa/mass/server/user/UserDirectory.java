@@ -541,6 +541,23 @@ public final class UserDirectory implements AutoCloseable {
         return new User(id, name, input.role(), grants, input.workerProvider());
     }
 
+    /** Explicit offline bootstrap. Never overwrite a previous one-time credential. */
+    public static void prepareAdministrator(java.nio.file.Path destination, ObjectMapper mapper) throws IOException {
+        var files = java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        var directory = java.nio.file.Files.createDirectory(destination,
+                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        try (var input = UserDirectory.class.getResourceAsStream("/users/development-directory.json")) {
+            var roles = UserDirectoryStore.parseSeed(mapper, input.readAllBytes()).roles();
+            var key = newAccessKey();
+            var admin = new SeedUser("1000", "Administrator", "admin", List.of(), hash(key));
+            java.nio.file.Files.writeString(java.nio.file.Files.createFile(directory.resolve("administrator.key"), files), key);
+            java.nio.file.Files.write(java.nio.file.Files.createFile(directory.resolve("users.json"), files),
+                    UserDirectoryStore.renderSeed(mapper, new Seed(roles, List.of(admin))));
+        }
+    }
+
     static String newAccessKey() {
         byte[] random = new byte[32];
         RANDOM.nextBytes(random);
