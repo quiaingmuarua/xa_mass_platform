@@ -58,15 +58,17 @@ const rows = computed(() =>
     };
   })
 );
+let generation = 0;
 async function refresh() {
+  const attempt = ++generation;
   phase.value = "loading";
   try {
     const data = priceList.parse(await supply(props.base, signal, "/model-prices"));
-    if (signal.aborted) return;
+    if (signal.aborted || attempt !== generation) return;
     prices.value = data.prices;
     phase.value = "ready";
   } catch {
-    phase.value = "unavailable";
+    if (attempt === generation) phase.value = "unavailable";
   }
 }
 onMounted(refresh);
@@ -84,7 +86,7 @@ function open(key = "") {
   selected.value = rows.value.filter((r) => r.r && !r.old).map((r) => r.model);
   opened.value = true;
 }
-defineExpose({ open, refresh });
+defineExpose({ open, refresh, phase });
 async function write(key: string, rates?: Rates) {
   const updated = price.parse(
     await supply(props.base, signal, "/model-prices", {

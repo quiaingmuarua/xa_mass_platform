@@ -7,9 +7,12 @@ import tempfile
 import json
 from decimal import Decimal
 import sqlite3
+from collections import Counter
+from contextlib import closing
 
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
+from candidate_host import stop_process
 from remote_hosts import API, HOSTS, install
 from sdk_evidence import client
 from simulator_proof import Simulator
@@ -34,7 +37,7 @@ def verify(args, root):
         sim = Simulator(stack, work)
         api, run, witness, gate, _ = stack.enter_context(standard_runtime(
             options, work, markers, {"redis": {}}, runtime, catalog=catalog))
-        install(api, run, witness, gate, sim, work, args.host_jar.resolve(), stack, 12)
+        children, _ = install(api, run, witness, gate, sim, work, args.host_jar.resolve(), stack, 12)
 
         def http(path, body=None, **kw):
             return api.http(run.url, path, body, **kw)
@@ -96,6 +99,7 @@ def verify(args, root):
         ui = Workspace(stack, gate)
         page = ui.login(api.key, console=True)
         page.goto(run.url + "/llm/providers?tab=actual-models")
+        page.locator("button:enabled").filter(has_text="批量核对参考价格").wait_for()
         page.get_by_role("button", name="设置价格 flash", exact=True).click()
         page.get_by_label("普通输入单价", exact=True).fill("1")
         page.get_by_label("输出单价", exact=True).fill("5")
@@ -155,15 +159,37 @@ def verify(args, root):
         def totals():
             return http(STATS+"?scope=global")["totals"]
 
+        persisted = history(scope="global")
+        require(len(persisted) == 6, "Missing persisted call")
+        upstream = sim.control()["recent"]
+        require(len(upstream) == 6 and Counter((r["input"], r["output"]) for r in upstream)
+                == Counter((r["call"]["tokens"]["input"], r["call"]["tokens"]["output"]) for r in persisted),
+                "Token evidence differs from independent origins")
+        sim.control("behavior",account="max",firstMs=10,intervalMs=300,chunks=24)
+        with client(run.url,other) as sdk:
+            with sdk.messages.create(model="reasoning",stream=True,max_tokens=32,
+                    messages=[dict(role="user",content="xa-usage-private-marker")]) as stream:
+                stopped = stream.response.headers["x-xa-message-id"]
+                for event in stream:
+                    if event.type=="content_block_delta":
+                        break
+        run.wait_for(lambda: history(bob,messageId=stopped),15,"cancelled stream")
+        require(history(bob,messageId=stopped)[0]["call"]["outcome"] != "completed", "Cancellation counted as success")
         sim.control("behavior",account="pro-a",fault="before_error")
         sim.control("behavior",account="pro-b",fault="before_error")
         status, _, _ = gate.request("localhost","POST", API+"/v1/messages",secret,
                                     headers={"Content-Type":"application/json"},body=json.dumps(request))
         require(status >= 400, "Expected failure from controlled origin")
-        run.wait_for(lambda: totals()["requests"] == 7, 5, "failed request")
+        run.wait_for(lambda: totals()["requests"] == 8, 5, "failed request")
         expected = totals()
         require(expected["completed"] == 6 and Decimal(expected["valueUsd"]) == amount, "Failed call entered main value")
+        # Stop owned suppliers before restarting the Runtime. Reuse the exact local
+        # files and credentials, then check the previous registered execution ID.
+        for _, child in children.values():
+            stop_process(child)
         run.restart()
+        for start, _ in children.values():
+            start()
         require(totals() == expected, "History changed across restart")
         require(http(PRICES)["prices"]["flash"]["revision"] == 2, "Price lost")
         require(history(alice,messageId=mid) == [personal], "Earlier price not frozen")
@@ -180,7 +206,27 @@ def verify(args, root):
             raw = f.read_bytes()
             for marker in (alice,bob,secret,other,"xa-usage-private-marker",*markers.values()):
                 require(marker.encode() not in raw, "Private marker in Usage")
-        print("PASS controlled failure, successful totals, restart, trace and privacy", flush=True)
+        print("PASS cancellation, controlled failure, successful totals, restart, trace and privacy", flush=True)
+        ids = [r["call"]["workerId"] for r in persisted if r["call"]["model"] == "reasoning"]
+        run.wait_for(lambda: run.network_connected(ids), 45, "supplier reconnected")
+        # A connected Worker may still be under the previous lease's recovery deadline.
+        run.wait_for(lambda: all(run.observe("/worker-groups/chat-workers/workers:scheduling-observe",
+                   ids).get(i) == "hot-score-overdue" for i in ids), 90, "eligible reconnected supplier")
+        sim.control("behavior",account="max",firstMs=20,intervalMs=10,chunks=3)
+        with closing(sqlite3.connect(db)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            with client(run.url,other) as sdk:
+                with sdk.messages.create(model="reasoning",stream=True,max_tokens=32,
+                        messages=[dict(role="user",content="xa-usage-private-marker")]) as stream:
+                    delayed = stream.response.headers["x-xa-message-id"]
+                    require(list(stream)[-1].type == "message_stop", "DB lock blocked inference")
+            live = lambda: http(API+"/usage?scope=global&messageId="+delayed)["recent"]
+            run.wait_for(live,5,"live receipt")
+            require(live()[0]["receiptVerified"] and live()[0]["terminalWritten"], "Missing live evidence")
+            run.wait_for(lambda: http(API+"/usage/storage")["dropped"] >= 1,6,"storage failure reporting")
+            lock.rollback()
+        require(totals() == expected and http(STATS,key=bob)["gap"], "Lost write not disclosed")
+        print("PASS SQLite locked, real terminal delivered and coverage gap reported",flush=True)
 
 
 if __name__ == "__main__":

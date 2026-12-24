@@ -270,7 +270,11 @@ async function save() {
           {{ v.displayName }}
         </option>
       </select>
-      <select v-model="priceFilter" aria-label="价格状态">
+      <select
+        v-model="priceFilter"
+        aria-label="价格状态"
+        :disabled="pricing?.phase !== 'ready'"
+      >
         <option value="">全部价格状态</option>
         <option value="missing">未配置标准价格</option>
         <option value="priced">已配置标准价格</option>
@@ -289,8 +293,8 @@ async function save() {
       v-if="!emptyLibrary"
       :directory="directory"
       :inventory="inventory"
-      :prices="prices"
-      :price-filter="priceFilter"
+      :prices="pricing?.phase === 'ready' ? prices : undefined"
+      :price-filter="pricing?.phase === 'ready' ? priceFilter : ''"
       :by-maker="byMaker"
       :search="search"
       :filter="filter"
