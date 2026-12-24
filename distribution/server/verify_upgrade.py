@@ -131,8 +131,8 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
     """Read application boundaries without submitting an Item or returning user data."""
     initial = len(failures)
     if (not isinstance(llm_checks, list) or not all(isinstance(c, str) for c in llm_checks)
-            or set(llm_checks) - {"managed-supply", "built-in-file", "remote-supply", "remote-management"}
-            or not set(llm_checks).intersection({"managed-supply", "built-in-file", "remote-supply"})):
+            or set(llm_checks) - {"managed-supply", "remote-supply", "remote-management"}
+            or not set(llm_checks).intersection({"managed-supply", "remote-supply"})):
         failures.append("Missing or invalid activation checks for XA LLM supply")
         return {"passed": False}
     scripts = {}
@@ -170,8 +170,6 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
                 or not request <= total <= 256 * 1024**2 or "builtInSupply" not in obj):
             return False
         supply = obj["builtInSupply"]
-        if "built-in-file" in llm_checks and not supply:
-            return False
         if supply is not None and (not isinstance(supply, dict) or supply.get("deployment") != "built-in"):
             return False
         limits.update(maxRequestBytes=request, maxInflightInputBytes=total, builtInSupplyPresent=supply is not None)

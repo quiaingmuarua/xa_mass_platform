@@ -45,6 +45,7 @@ public final class DatabaseCommand {
                     if (row.next()) throw new SQLException("Initialization requires an empty database");
                 }
                 flyway.migrate();
+                flyway.validate();
                 connection.setAutoCommit(false);
                 try (var insert = connection.prepareStatement(
                         "INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES (?,?,true)")) {
@@ -72,7 +73,10 @@ public final class DatabaseCommand {
                     }
                 } else if (action.equals("migrate")) {
                     flyway.migrate();
+                    flyway.validate();
+                    connection.setAutoCommit(false);
                     grant(connection);
+                    connection.commit();
                 }
             }
             flyway.validate();
@@ -97,6 +101,14 @@ public final class DatabaseCommand {
 
     static void grant(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
+            try (var mark = connection.prepareStatement("""
+                    UPDATE platform.deployment
+                    SET validated_rank=(SELECT max(installed_rank) FROM platform.flyway_schema_history)
+                    WHERE singleton AND minimum_runtime_contract <= ?
+                    """)) {
+                mark.setInt(1, RuntimeDatabase.CONTRACT);
+                if (mark.executeUpdate() != 1) throw new SQLException("Database requires a newer Runtime contract");
+            }
             statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
             statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");
             statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA llm TO xa_mass_runtime");

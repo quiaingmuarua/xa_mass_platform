@@ -49,17 +49,13 @@ Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
 
 The inference composition imports [local streaming RPC](../server_jvm/README.md#local-streaming-rpc)
-with a single private definition for `chat-workers`. Set the optional startup path
-`xa.mass.scenarios.llm.built-in-host-file` to install [built-in Providers](../xa-llm/deployment/README.md#built-in-host)
-with the same private definition. Only the enabled application reads this file.
-A Spring BeanRegistrar supplies one [Worker declaration](../server_jvm/README.md#built-in-adapter)
-per Provider. Invalid file credentials fail startup. The instance must
-reference a registered channel with a compatible mapping.
-Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-supply)
-with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
-The two modes are mutually exclusive. A managed Host can start empty.
-[Magpie discovery](../xa-llm/deployment/README.md#magpie-gateway)
-also requires the global definitions directory. It adds no startup calls.
+with a single private definition for `chat-workers`. Enable
+[managed supply](../xa-llm/deployment/README.md#managed-supply)
+using `xa.mass.scenarios.llm.managed-supply.enabled`, a stable `host-key`
+and `xa.mass.scenarios.llm.encryption.key-file`. Restoring a file-supplied
+declaration through the offline tool preserves its read-only status.
+[Magpie discovery](../xa-llm/deployment/README.md#magpie-gateway) requires
+registered global definitions and explicit operator action.
 [Quota-driven supply](../xa-llm/deployment/README.md#quota-driven-supply)
 is separately opt-in under `xa.mass.scenarios.llm.supply-policy`. File bindings read local observations. Built-in official reads additionally
 require `official-enabled: true`, an interval of at least 60 seconds and
@@ -232,10 +228,9 @@ Leaving it empty keeps Provider admission disabled. Use a loopback Adapter behin
 | `consumer` | `application-consumer.yaml` over the base | Server 18182, `runtime-websocket` Adapter 18183, scope `profile_consumer`, DEFAULT, Batch Checks and Messages enabled; no Group seeds; requires user and enabled-business configuration |
 | `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, Messages, Batch Checks and Chat, built-in development users |
 
-The built-in development users carry public access keys (`xak_dev_<userId>`) and are
-for local runs only. `consumer` sets `xa.mass.users.require-configured-seed`, so an
-external host refuses to start until it names its own users file; a `file:` seed is
-then persisted by that Server. See [Server user directory](../server_jvm/README.md#user-directory-and-access-keys).
+The explicit development initializer installs only public local identities.
+A consumer deployment needs its own initial users and hashes. See the
+[Server user directory](../server_jvm/README.md#user-directory-and-access-keys).
 
 The external [platform proof fixture](../integrations/worker_proof_support/platform-runtime.yaml)
 retains the `scenario-workers` test Project, three Groups, original Adapter and

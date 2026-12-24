@@ -73,7 +73,10 @@ def check():
 
 def checksum(path):
     with path.open("rb") as src:
-        return hashlib.file_digest(src,"sha256").hexdigest()
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: src.read(1024*1024), b""):
+            digest.update(chunk)
+        return digest.hexdigest()
 
 
 def backup(directory):

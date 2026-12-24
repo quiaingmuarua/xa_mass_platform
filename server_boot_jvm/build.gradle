@@ -92,6 +92,7 @@ dependencies {
 }
 tasks.register('migrationJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
     targetJavaVersion = JavaVersion.VERSION_21
+    destinationDirectory.set(layout.buildDirectory.dir('migration'))
     archiveFileName = 'xa-mass-import.jar'
     mainClass = 'com.xa.mass.server.assembly.controlplane.LegacyImport'
     classpath sourceSets.migration.runtimeClasspath

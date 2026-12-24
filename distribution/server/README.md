@@ -50,12 +50,8 @@ with Batch Checks and Messages enabled, requiring external business and resource
 configuration; it starts no Worker by default. `default` starts the plain platform.
 Selecting a profile never installs Worker Handlers.
 
-> **Data retention warning:** the default Preview command below uses a temporary
-> Redis scope. Normal shutdown deletes its Tasks, Results, credit balances and
-> transactions, other scoped Redis state, and this run's private Task archives.
-> Configuration files and Worker inventory remain; they do not preserve that runtime data.
-> For retained development data, supply `--redis-scope <stable-name>` and reuse
-> the same `--work-dir` from the first launch. A work directory alone does not disable cleanup.
+First [initialize PostgreSQL 17](POSTGRESQL.md) and export the Runtime connection
+settings and matching Redis scope. Reuse these services for local development.
 
 ```powershell
 python run_local_runtime.py --profile preview
@@ -140,12 +136,9 @@ API mode and do not write `.env.local`; distribution output is staged separately
 from developer `frontend/dist` and each running instance gets private artifacts.
 
 Exit stops owned Workers before Server and restores touched ADB mappings. APKs,
-configuration and inventory remain. Explicit scopes remain; only Preview's own
-fresh `test_products_*` scope and private archives are removed. Cleanup failure
-identifies remaining resources. There is no automatic restart or task submission.
-Both source and packaged Preview entries print the temporary-scope data warning
-before building or starting processes; `--help` explains how to retain the scope.
-Task retention still applies when the launcher preserves the scope.
+configuration, inventory, PostgreSQL and Redis data remain. Task retention still
+applies. Cleanup failure identifies remaining resources. There is no automatic
+restart or task submission.
 The [Preview delivery](PREVIEW.md) and portable [Android consumer](../../xa-android/README.md)
 retain their artifact-specific entrypoints and use these existing owner boundaries.
 
@@ -527,10 +520,7 @@ Runtime carries pgJDBC and validates the existing Flyway history without running
 The separate offline importer contains SQLite JDBC. See [PostgreSQL operations](POSTGRESQL.md)
 for setup, backup, import and rollback. API history reads remain separate from Runtime reads.
 
-A fixed local environment preserves its database across restarts. Generated temporary
-Preview scopes instead own a database under their run output and remove only that file
-and its sidecars after the owned Server has stopped successfully. Explicit external
-paths are not temporary cleanup targets. See
+Local environments reuse the initialized deployment and scope. See
 [Preview history](PREVIEW.md#task-result-history) and
 [Server retention](../../server_jvm/README.md#finite-task-retention) for 1h/7d/30d policy,
 backup, and independent historical expiry. Packaging adds no maintenance process.

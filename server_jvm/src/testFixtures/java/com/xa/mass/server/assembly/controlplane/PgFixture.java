@@ -23,6 +23,11 @@ public final class PgFixture {
         catch (Exception failure) { throw new IllegalStateException("Failed to acquire test database",failure); }
     }
 
+    static DatabaseProperties migrator(DatabaseProperties settings) throws Exception {
+        return new DatabaseProperties(settings.url(), "xa_mass_migrator",
+                Path.of(environment().get("XA_TEST_PG_MIGRATOR_FILE")), settings.deploymentId(), 12, null);
+    }
+
     private static HashMap<String,String> environment;
 
     private static HashMap<String,String> environment() throws Exception {

@@ -167,11 +167,11 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertTrue(remote["reviewedSupply"])
             check(features=required)
         with patch.dict(approval, dict(review=None)):
-            for mode in ("managed-supply", "built-in-file"):
-                local = check(True, features=[mode])
-                self.assertNotIn("/llm/supply/approvals", local["reads"])
-                self.assertNotIn("/llm/supply/hosts", local["reads"])
-                self.assertEqual("/llm/supply" in local["reads"], mode == "managed-supply")
+            local = check(True, features=["managed-supply"])
+            self.assertNotIn("/llm/supply/approvals", local["reads"])
+            self.assertNotIn("/llm/supply/hosts", local["reads"])
+            self.assertIn("/llm/supply", local["reads"])
+            check(features=["built-in-file"])
         with patch.dict(config, dict(builtInSupply=None)):
             check(features=["built-in-file"])
             check(True, features=["remote-supply"])

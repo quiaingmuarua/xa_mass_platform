@@ -77,6 +77,43 @@ python3 tools/xa_mass_db.py verify-import /private/migration.json "$REVIEWED_DIG
 
 Review version and inventory before supplying the digest. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
 
+## Migration compatibility
+
+The SQLite and file cutover is an explicit storage boundary. It requires offline
+import. From the PostgreSQL baseline onward, preserve the running Production
+release by default. Append a versioned SQL file for every change. Never edit,
+rename, delete or repair an applied migration. The PR check also protects
+all versions already on the target branch, including unreleased ones.
+
+Use separate expansion and cleanup releases. Add structures that previous
+readers and writers can tolerate, migrate data, then deploy code that no longer
+uses the old structure. Before a destructive migration record the minimum
+compatible release, actual Production upgrade evidence and recovery point.
+Only after Production has crossed that release may a new migration raise
+`minimum_runtime_contract` and remove the obsolete structure. Raise the binary
+contract in the earlier compatible release. A release tag alone provides no
+evidence of deployment.
+
+The offline migrator validates every migration with Flyway before recording
+`validated_rank`. Runtime validates its known prefix and permits later successful
+versions only with a matching confirmed rank and compatible minimum contract.
+A failed migration or an unconfirmed rank blocks restart. Treat any anomaly as
+an upgrade failure. Keep admissions closed until the operator verifies recovery.
+
+For changed SQL the existing Proof Gate compares committed file names and Git
+blob identities, then runs Squawk 2.75.0 against PostgreSQL 17. Initial V1–V4
+created on an empty database produced 68 findings in five categories. The
+bootstrap exception covers 42 fail-on-existing-object statements, 12 bounded
+integer fields, 6 indexes built before traffic and 8 timeout warnings covered
+by the migrator connection settings. These exceptions do not extend to later
+SQL. Static inspection cannot prove that old business operations remain valid.
+
+For the first PostgreSQL release use the offline cutover proofs. For later
+upgrades use the deployed Runtime and its corresponding journey against a
+disposable upgraded copy. Include an old write, a new write, an old read and
+update, and a cold restart. Check that new fields survive. Never point a proof
+at Production. The latest nightly journey covers the current checkout only.
+
 ## Upgrades and recovery
 
 Use the migrator with the intended deployment identity and scope. Record the release, schema, database identity, Redis scope, access changes, external key version and the corresponding Worker and ingress settings. Close admissions and stop the previous process for a cutover. Check that the current run marker was cleared.

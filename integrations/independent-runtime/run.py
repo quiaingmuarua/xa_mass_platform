@@ -472,6 +472,7 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
     sys.path.insert(0, str(example))
     try:
         from staging_ingress.gateway import Gateway
+        from test_postgres import TestPostgres
     finally:
         sys.path.pop(0)
     http, adapter, public_http, public_https = local_ports()
@@ -487,11 +488,7 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
     seeds(seed, admin_key, mixed=bool(getattr(args, "android_serial", None)))
     server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
                   "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope}
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("consumer_pg",runtime/"tools/test_postgres.py")
-    fixture = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fixture)
-    pg = stack.enter_context(fixture.TestPostgres())
+    pg = stack.enter_context(TestPostgres())
     java = str(Path(app_env["JAVA_HOME"]) / "bin/java") if app_env.get("JAVA_HOME") else "java"
     command = [java, "-jar", str(runtime / manifest["serverJar"]), "--server.address=127.0.0.1",
                "--spring.profiles.active=consumer",

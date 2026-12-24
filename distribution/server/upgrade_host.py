@@ -484,7 +484,7 @@ def provider_contract(paths: HostPaths, prior: dict) -> list[str]:
         builtin = llm.get("built-in-host-file")
         if type(managed) is not bool or builtin is not None:
             raise ValueError
-        if not (remote or managed or builtin):
+        if not (remote or managed):
             raise ValueError
         stores = ["definitions", "consumption"]
         if managed:
@@ -511,7 +511,7 @@ def provider_contract(paths: HostPaths, prior: dict) -> list[str]:
             if (dim["source"] != "worker" or dim["property-key"] != prop
                     or dim["required"] is not True or dim.get("multi-value", False) is not multi):
                 raise ValueError
-        return [name for name, enabled in (("managed-supply", managed), ("built-in-file", builtin),
+        return [name for name, enabled in (("managed-supply", managed),
                                             ("remote-supply", remote), ("remote-management", management)) if enabled]
     except (ValueError, OSError, TypeError, KeyError, AttributeError):
         raise ValueError(f"Check {check} before upgrading XA LLM") from None

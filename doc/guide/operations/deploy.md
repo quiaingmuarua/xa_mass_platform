@@ -191,14 +191,14 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 
 ## 从源码启动
 
-第一次本地体验见[快速启动](../quick-start.md)。默认 Preview 使用临时 scope，正常退出会删除
-该 scope 的任务、结果、积分及本次私有历史。需要跨重启保留时，从首次启动指定目录和 scope：
+第一次本地体验见[快速启动](../quick-start.md)。在[数据库初始化](../../../distribution/server/POSTGRESQL.md)时绑定 Redis scope，
+日常启动复用已配置的 PostgreSQL 和 Redis。下面的示例使用 `guide_preview`。
 
 ```powershell
 python run_local_runtime.py --profile preview --work-dir .runtime/guide-preview --redis-scope guide_preview
 ```
 
-复用目录与 scope 不等于永久保留，Task 自身到期规则仍生效。仅指定 `--work-dir` 不关闭临时 scope 清理。
+退出后数据库与 scope 保留。Task 自身的到期规则仍生效。
 Redis、端口、工具与全部参数由[源码启动 Owner](../../../distribution/server/README.md#source-launch)维护。
 
 ## 从发行包启动
@@ -219,7 +219,7 @@ Redis、端口、工具与全部参数由[源码启动 Owner](../../../distribut
 准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、Redis 不公开，Runtime／Adapter 继续监听本机。
 先准备证书、私有 Worker 凭据、用户文件和宿主 Group／Pool 配置，按所选 renderer 生成并校验入口配置。
 
-consumer 必须显式设置 `xa.mass.users.seed`，指向自己的可写用户文件；运行中由 Server 独占写入。
+所有完整 Runtime 都要求独立 PostgreSQL 部署，启动前执行一次[数据库初始化或迁移](../../../distribution/server/POSTGRESQL.md)。
 全新环境的首个管理员在停止 Server 时初始化，密钥只私下交付，存储 SHA256 而不把明文写进仓库／日志。
 具体文件格式和签发流程见[用户目录](../../../server_jvm/README.md#user-directory-and-access-keys)。
 

@@ -149,6 +149,9 @@ and proof surfaces retain their [existing Owners](README.md#authority-and-dispat
   modules use `java.util.logging`.
 - Follow the [storage decision table](server_jvm/README.md#storage-split-hot-vs-cold).
   Redis owns hot scheduling, registration, active Tasks, execution and credit.
+  Preserve Production compatibility by default. Append new migrations only.
+  Destructive cleanup requires evidence of a completed compatibility release
+  under [migration compatibility](distribution/server/POSTGRESQL.md#migration-compatibility).
   PostgreSQL 17 owns durable platform and application records. One deployment
   binds one database to one Redis scope. Keep credentials and master keys separate.
   Use immutable snapshots for hot authorization, routing, pricing and refill.

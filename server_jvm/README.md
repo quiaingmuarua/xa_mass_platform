@@ -171,7 +171,7 @@ scope to `assigned` and Worker supply to false. It accepts only these combinatio
 
 The default home is `/llm/` for model users and `/runtime/workers` for pure
 observers. A combined role may select either. Role definitions are append-only.
-The existing file or `cp_roles` transaction publishes before the effective
+The `platform.roles` transaction publishes before the effective
 snapshot changes. Back up the directory before adding custom roles. Restoring
 a binary that accepts only fixed roles also requires the matching backup.
 

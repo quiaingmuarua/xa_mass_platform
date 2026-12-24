@@ -59,14 +59,13 @@ Use the same copied files. On Linux, with absolute installation/input/data paths
 ```sh
 runtime=/opt/xa-mass/runtime
 inputs=/etc/xa-mass/business-inputs
-data=/var/lib/xa-mass
+# Export Runtime PostgreSQL credentials for the database bound to consumer_business_example.
 jar=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["serverJar"])' "$runtime/manifest.json")
 java -jar "$runtime/$jar" \
   --spring.profiles.active=consumer \
   --spring.config.additional-location="file:$inputs/runtime.yaml" \
   --xa.mass.worker-assembly.group-config-json="$(cat "$inputs/worker-groups.json")" \
   --spring.web.resources.static-locations="file:$runtime/frontend/dist/" \
-  --xa.mass.task-retention.database-path="$data/task-history.sqlite" \
   --xa.mass.redis.url=redis://127.0.0.1:6379/15 \
   --xa.mass.redis.scope=consumer_business_example \
   --server.port=19182 \

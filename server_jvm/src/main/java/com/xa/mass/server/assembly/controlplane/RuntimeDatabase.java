@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 /** Single deployment. A lost control session never elects a successor. */
 @Service
 public final class RuntimeDatabase implements AutoCloseable {
+    static final int CONTRACT = 1;
     static final int LOCK = 1480674643;
     private static final long VALID = Duration.ofSeconds(6).toNanos();
     private final HikariDataSource pool;
@@ -53,18 +54,24 @@ public final class RuntimeDatabase implements AutoCloseable {
             lock(exclusive);
             pool = properties.pool(false);
             try {
-                migrations(pool).validate();
+                // Only the Runtime may read a newer schema, after the upgrading binary
+                // has strictly validated its own scripts and recorded the installed rank.
+                migrations(pool, "versioned:future").validate();
                 try (var claim = exclusive.prepareStatement("""
                         UPDATE platform.deployment SET run_id=?
                         WHERE singleton AND ready AND deployment_id=? AND redis_scope=? AND run_id IS NULL
+                          AND minimum_runtime_contract <= ?
+                          AND validated_rank = (SELECT max(installed_rank) FROM platform.flyway_schema_history)
+                          AND NOT EXISTS (SELECT FROM platform.flyway_schema_history WHERE NOT success)
                           AND NOT has_schema_privilege('platform','CREATE')
                           AND NOT has_database_privilege(current_database(),'CREATE')
                         """)) {
                     claim.setObject(1, run);
                     claim.setString(2, properties.deploymentId());
                     claim.setString(3, scope);
+                    claim.setInt(4, CONTRACT);
                     if (claim.executeUpdate() != 1)
-                        throw new SQLException("Check deployment, Redis scope, runtime privileges and previous process shutdown");
+                        throw new SQLException("Check schema compatibility, deployment, Redis scope, runtime privileges and previous process shutdown");
                 }
                 verified = System.nanoTime();
                 monitor.scheduleWithFixedDelay(this::probe, 1, 1, TimeUnit.SECONDS);
@@ -78,9 +85,9 @@ public final class RuntimeDatabase implements AutoCloseable {
         }
     }
 
-    static Flyway migrations(DataSource pool) {
+    static Flyway migrations(DataSource pool, String... ignored) {
         return Flyway.configure().dataSource(pool).defaultSchema("platform").locations("classpath:db/migration")
-                .cleanDisabled(true).validateMigrationNaming(true).ignoreMigrationPatterns(new String[0]).load();
+                .cleanDisabled(true).validateMigrationNaming(true).ignoreMigrationPatterns(ignored).load();
     }
 
     static void lock(Connection connection) throws SQLException {

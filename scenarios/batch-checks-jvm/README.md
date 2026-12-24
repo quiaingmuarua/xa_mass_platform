@@ -271,12 +271,8 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 
 ## 模块内配置存储
 
-`BatchCheckConfigurationStore` 在模块内拥有一个 JSON 文件及同目录固定 `.lock` 文件的进程独占锁。
-第二个 Store 或进程不能同时占用该文件；关闭和启动失败释放锁，锁文件不随配置替换或删除。
-同 JVM 先按规范化真实路径占用本地名额，再打开唯一的锁文件 channel；重复持有在打开锁文件前拒绝。
-名额在 channel 关闭后释放。这样避免部分平台关闭竞争 channel 时连带释放原持有者的锁，
-遵循 [Java FileLock 的平台约束](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/FileLock.html)。
-没有数据库依赖、公共 Storage 模块或后台同步。Kernel、Pacer、Matching、Server 不读取该文件；
+`BatchCheckConfigurationStore` 管理 PostgreSQL 中唯一的配置行。Server 提供事务边界。
+保存和读取仅发生在启动和显式管理操作，任务执行使用已激活的内存快照。
 Task、Item、Result、调度和请求幂等仍由 Redis 原 Owner 管理。
 
 数据库初始化工具可显式装入 Preview 资源
@@ -319,14 +315,10 @@ checks 必须至少保留一项；未使用的合法 typeDefaults 可保留。�
 
 GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指纹是校验并规范化后
 完整文档的 SHA-256；递归排序对象键、统一数值表示，保留数组顺序及字符串原值，忽略 JSON 排版。
-客户端原样携带读取到的指纹，不自行计算 API 指纹。PUT 在进程独占锁及实例串行准入内重新读取文件、比较
-`expectedFingerprint`；并发编辑返回 409，同内容保存不重写文件。新文档须通过完整的配置校验。
-新文档完整写入同目录临时文件并刷新后原子替换，无法原子替换时不退回直接覆盖。
-本次临时文件在完成或失败后清理；崩溃残留临时文件不作为生效或恢复配置。
-指纹只核对内容，不记录编辑次数；A→B→A 后指纹仍为 A，没有审计或历史版本语义。
-非法配置/字段 400，文件读写故障或保存未确认 503。未知保存不自动重试；GET 读取当前保存文档
-供人工核对。运行期间文件丢失或损坏只返回存储错误，不重新播种；替换前失败保留旧文件，
-替换后响应丢失可以通过 GET 核对新文档。手工编辑应在 Server 停止后进行，不提供跨编辑器
+客户端原样携带读取到的指纹。PUT 在单个事务中按 `expectedFingerprint` 条件更新。
+并发编辑冲突返回 409。同内容保存不推进修订。A→B→A 后指纹仍为 A。
+非法配置返回 400。数据库故障或提交结果不确定返回 503，请重新读取确认。
+已激活快照保持独立，运行时配置丢失不会自动重建。
 或多实例协作写入，也不宣称抵御磁盘损坏。
 `checkTypes` 给出静态注册类型、种子类型、说明、参数/输入/结果示例。`restartRequired=true` 表示已保存指纹与当前生效指纹不同，可显式激活。旧 `poolGroups` 字段拒绝，窗口变更说明归 Group 生效绑定视图。
 
@@ -339,8 +331,8 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 
 新增检查项前由宿主启用所需 Group、事件、Pool 和查询，并在 Worker 上安装相应 Handler。已有这些能力时，保存检查项后即可显式激活；修改宿主启动配置时，按宿主的部署流程使资源生效。Server 启动也会读回保存文档并校验其依赖。
 修改既有 Group 窗口长度须使用新 Redis scope；系统不自动清理、切换或重启。
-配置文件位于环境数据目录，不进入 Git 或 ZIP；锁文件和临时文件同样不打包。
-源码/ZIP 验收使用独立 JSON 文件和种子，重启证明复用同一文件。执行和结果解释读取 Task 冻结的配置。文件变更仅在显式激活或重新启动时进入有效 Catalog。使用新文件和 Redis scope 的迁移保留旧 H2 数据，旧窗口配置字段需按目标版本显式转换。
+验收使用独立 PostgreSQL 数据库，重启后核对已保存指纹和原有 Worker 身份。
+执行和结果解释读取 Task 冻结的配置。
 
 ## 页面与结果核对
 

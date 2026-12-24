@@ -73,6 +73,24 @@ jobs:
             proof_base="$(git rev-parse HEAD^)"
           fi
           python3 .github/scripts/explain_proof_selection.py --base "$proof_base" --github-outputs
+          migrations=server_jvm/src/main/resources/db/migration
+          if ! git diff --quiet "$proof_base" HEAD -- "$migrations"; then
+            python3 .github/scripts/check_migrations.py "$proof_base" "$RUNNER_TEMP/migrations"
+            curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/squawk" \
+              https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-x64
+            echo "def514307e277cb4cd3a9de2c5c7b8eb1b600d02466afe45266b55737a2d6cc0  $RUNNER_TEMP/squawk" | sha256sum -c -
+            chmod +x "$RUNNER_TEMP/squawk"
+            for mode in bootstrap incremental; do
+              directory="$RUNNER_TEMP/migrations/$mode"
+              [[ -d "$directory" ]] || continue
+              flags=()
+              if [[ "$mode" == bootstrap ]]; then
+                # Empty-database baseline only. See PostgreSQL operations for the reviewed findings.
+                flags+=(--exclude=prefer-robust-stmts,prefer-bigint-over-int,require-concurrent-index-creation,require-lock-timeout,require-statement-timeout)
+              fi
+              "$RUNNER_TEMP/squawk" --pg-version 17 "${flags[@]}" "$directory"/*.sql
+            done
+          fi
       - uses: actions/setup-python@v7.0.0
         if: steps.jobs.outputs.capacity_checks_owner == 'changes'
         with:

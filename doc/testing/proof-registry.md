@@ -457,6 +457,15 @@ checks the packaged operator workflow, two Hosts, private member requests
 and recovery. These checks do not assert a discovery deadline. The existing
 Chat Provider lane retains its independent cross-channel and receipt checks.
 
+## PostgreSQL migrations
+
+[Migration compatibility](../../distribution/server/POSTGRESQL.md#migration-compatibility)
+defines the initial cutover and subsequent upgrade rules. SQL changes select
+append-only Git validation and Squawk in proof selection. JVM Contracts use
+Flyway with real PG 17. RuntimeDatabaseTest applies a future migration and
+checks unconfirmed, compatible and incompatible starts. It does not execute
+an older released binary or attest Production deployment.
+
 ## chat_provider
 
 The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)

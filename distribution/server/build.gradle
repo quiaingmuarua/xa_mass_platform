@@ -190,7 +190,7 @@ tasks.register('stageRuntime', Sync) {
             tasks.named('generatePlatformDiagnosticCodes')
     )
     into stagedDirectory
-    from(['xa_mass_db.py','test_postgres.py']) { into 'tools' }
+    from('xa_mass_db.py') { into 'tools' }
     from(project(':server_boot_jvm').tasks.named('migrationJar').flatMap { it.archiveFile }) { into 'tools' }
     from(serverBootJar.flatMap { it.archiveFile }) {
         into 'lib'

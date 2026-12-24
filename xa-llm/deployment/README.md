@@ -1046,10 +1046,8 @@ implements the expected health endpoint. Never enter secrets in the file generat
 
 Run the [target Host's local check](../worker-host/packaging/chat_host_assets/README.md#offline-declarations)
 on the complete staged file. Stop intake, drain active executions and stop
-the process before installing the file. For built-in supply set
-`xa.mass.scenarios.llm.built-in-host-file` and restart the Runtime. For remote
-supply run `java -jar llm-worker.jar --config worker.json`. On failure restore
-the previous file and matching credential references while stopped and restart.
+the process before installing a Remote Host file. Restart the Remote Host
+through its existing local launcher. Retain the previous inputs privately.
 
 In **Hosts** refresh the startup declaration or import the independent Host's
 `supply-summary.json`. Check Host, channel, enabled models and replica ordinals.
@@ -1067,17 +1065,12 @@ WebSocket Adapter can still serve other applications. A model Worker gateway,
 supply key and external Host process are unnecessary for these local Workers.
 For a mixed installation retain the Worker origin and ingress steps as well.
 
-Add this setting under the existing `xa.mass.scenarios.llm` section in the copy.
-Leave it absent to keep external-only operation.
-
-```yaml
-built-in-host-file: /etc/xa-mass/llm/builtin.json
-```
-
-For a local model, first register the actual model and a Host-addressed
-channel with explicit `none` authentication. In this example the reviewed
-channel is `qwen-host` at revision 1. Copy the complete mapping from that
-revision. The instance chooses the subset served by the local process.
+Enable managed supply with a stable Host key and a separate master key.
+An existing file declaration may instead be supplied once to the offline
+importer under `fileSupply`. Keep its credentials local to the operator.
+The following source example requires a registered global channel named
+`qwen-host` at revision 1. The instance chooses the subset served by the
+local process.
 
 ```json
 {
