@@ -995,6 +995,15 @@ def main(argv: list[str] | None = None) -> int:
         backup_parent=args.backup_parent,
         systemd_dir=args.systemd_dir,
     )
+    # The standard installer owns these records. Operations on retained legacy
+    # installations contend on the same host lock as a new deployment.
+    if args.command != "preflight" and not getattr(args, "dry_run", False):
+        import fcntl
+        deployment_lock = open("/run/lock/xa-mass-deploy.lock","a")
+        fcntl.flock(deployment_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if (paths.etc_dir / "deployment-operation.json").exists() or (
+                paths.deployment_json.is_file() and "binding" in chat_reference.read_json(paths.deployment_json)):
+            raise ValueError("Use the verified Release xa-mass deploy command for managed installations")
     if args.command == "preflight":
         cmd_preflight(paths)
     elif args.command == "upgrade":

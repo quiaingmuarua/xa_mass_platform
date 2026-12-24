@@ -1,5 +1,5 @@
 """Run the standard ZIP, shared business inputs and packaged ingress in an isolated scope."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import asdict, replace
 import hashlib
 import http.client
@@ -398,6 +398,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                         launch = [str(prior_jar) if part == str(jar) else part.replace(root.as_uri(), prior_root.as_uri())
                                   for part in command]
                     return subprocess.Popen(launch, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
+                managed_units = ExitStack()
                 process = start_runtime()
                 prior_ca = os.environ.get("SSL_CERT_FILE")
                 try:
@@ -410,6 +411,14 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                             nonlocal process
                             stop_process(process)
                             if cutover and not cutover.complete:
+                                if getattr(args,"deploy_import",False):
+                                    from deployment_proof import takeover
+                                    def activate(manifest,confirmation):
+                                        nonlocal process
+                                        process = run.process = takeover(managed_units,root,pg,scope,url,gate,
+                                            admin_key,key_file,cutover.host,manifest,confirmation)
+                                    cutover.migrate(activate)
+                                    return
                                 cutover.migrate()
                             run.process = process = start_runtime()
                             run.wait_for(run.ready, 90, "restored supply")
@@ -482,6 +491,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                         os.environ.pop("SSL_CERT_FILE", None)
                     else:
                         os.environ["SSL_CERT_FILE"] = prior_ca
+                    managed_units.close()
                     stop_process(process)
                     cursor = 0
                     while True:

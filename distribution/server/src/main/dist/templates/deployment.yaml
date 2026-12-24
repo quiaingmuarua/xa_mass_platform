@@ -1,0 +1,78 @@
+# A new consumer deployment. Change coordinates, names, secret references and enabled applications.
+deployment:
+  id: example
+runtime:
+  profile: consumer
+  service: xa-mass
+  user: xa-mass
+  install-root: /opt/xa-mass
+  configuration-root: /etc/xa-mass
+  http-port: 18182
+  adapter-port: 18183
+  # initial-heap-mib: 1024
+  # maximum-heap-mib: 3072
+  # memory-limit-mib: 6144
+  # open-files: 65536
+  # host-config: /etc/xa-mass/inputs/runtime.yaml
+  # groups-file: /etc/xa-mass/inputs/worker-groups.json
+database:
+  url: jdbc:postgresql://127.0.0.1:5432/xa_mass
+  runtime:
+    username: xa_mass_runtime
+    password-file: /etc/xa-mass/secrets/runtime-password
+  migrator:
+    username: xa_mass_migrator
+    password-file: /etc/xa-mass/secrets/migration-password
+  # root-certificate: /etc/xa-mass/tls/database-ca.pem
+redis:
+  scope: profile_example
+  url-file: /etc/xa-mass/secrets/redis-url
+ingress:
+  enabled: true
+  console-host: console.example.com
+  worker-host: workers.example.com
+  certificate-file: /etc/xa-mass/tls/fullchain.pem
+  private-key-file: /etc/xa-mass/tls/private.pem
+  # trust-file: /etc/xa-mass/tls/private-ca.pem
+  # trusted-sources: ["192.0.2.40/32"]
+  # acme-root: /var/lib/xa-mass-acme
+  # provider-groups: [other-provider-workers]
+  # required-worker-connections: 1406
+  # required-per-credential: 1000
+  # limits:
+  #   worker-processes: 2
+  #   worker-connections: 8192
+  #   worker-rlimit-nofile: 8192
+  #   worker-connection-limit: 1280
+  #   worker-total-connection-limit: 2048
+  #   worker-requests-per-second: 200
+  #   worker-request-burst: 640
+  #   admin-requests-per-second: 500
+  #   admin-request-burst: 1000
+  #   admin-keepalive-requests: 1000
+  #   http2-max-concurrent-streams: 128
+  # basic-groups: [example-workers]
+  # basic-password-file: /etc/xa-mass/secrets/workers.htpasswd
+applications:
+  llm:
+    enabled: true
+    usage: true
+    personal-consumption: true
+    managed-supply: true
+    remote-supply: true
+    remote-management: true
+    member-creation-enabled: true
+    host-key: runtime-main
+    master-key-file: /etc/xa-mass/secrets/llm-master.key
+  messages:
+    enabled: false
+  batch-checks:
+    enabled: false
+initialization:
+  administrator-seed: /etc/xa-mass/bootstrap/users.json
+  # batch-seed: /etc/xa-mass/inputs/batch-checks-configuration.json
+acceptance:
+  verify-after-restart: false
+  # worker-inventory-file: /etc/xa-mass/inputs/expected-workers.json
+  administrator-key-file: /etc/xa-mass/bootstrap/administrator.key
+  evidence-directory: /var/lib/xa-mass/acceptance

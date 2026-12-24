@@ -1,5 +1,6 @@
 """Distribution ABI regressions and pure-verification/consumer-build separation."""
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -18,6 +19,9 @@ def zip_bytes(files):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as bundle:
         for name, value in files.items():
+            if name.endswith("/xa-mass"):
+                name = zipfile.ZipInfo(name)
+                name.external_attr = 0o100755 << 16
             bundle.writestr(name, value if isinstance(value, bytes) else str(value))
     return output.getvalue()
 
@@ -34,6 +38,10 @@ class ArchiveToolsTest(unittest.TestCase):
     def archive(self, kind, files):
         path = self.root / f"{kind}.zip"
         prefix = f"xa-mass-{kind}-{self.version}/"
+        if kind == "server-runtime" and "payload.sha256" not in files:
+            lines = [hashlib.sha256(v if isinstance(v, bytes) else v.encode()).hexdigest() + "  " + k
+                     for k,v in files.items()]
+            files = {**files,"payload.sha256":"\n".join(lines)}
         path.write_bytes(zip_bytes({prefix + name: value for name, value in files.items()}))
         return path
 
@@ -47,7 +55,7 @@ class ArchiveToolsTest(unittest.TestCase):
                ("postgresql", "HikariCP", "flyway-core", "flyway-database-postgresql")},
         })
         return {
-            "tools/xa_mass_db.py": "fixture",
+            **{name: "fixture" for name in tools.DEPLOYMENT_FILES},
             "tools/xa-mass-import.jar": zip_bytes({"BOOT-INF/lib/sqlite-jdbc-fixture.jar": library}),
             **{"examples/batch-checks/" + name: ("{}" if name.endswith(".json") else "fixture")
                for name in tools.BATCH_CHECK_EXAMPLES},
@@ -216,7 +224,9 @@ class ArchiveToolsTest(unittest.TestCase):
                 files["manifest.json"] = json.dumps(manifest)
                 with self.assertRaises(ValueError):
                     tools.verify_runtime(self.archive("server-runtime", files), self.version)
-        for filename in ("frontend/dist/index.html", "manifest.json", "tools/xa_mass_db.py", "tools/xa-mass-import.jar"):
+        with self.assertRaisesRegex(ValueError, "payload index"):
+            tools.verify_runtime(self.archive("server-runtime", {**original,"payload.sha256":"bad"}), self.version)
+        for filename in ("frontend/dist/index.html", "manifest.json", "tools/xa-mass-import.jar", *tools.DEPLOYMENT_FILES):
             files = copy.deepcopy(original)
             del files[filename]
             with self.assertRaises(ValueError):

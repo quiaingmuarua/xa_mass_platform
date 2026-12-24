@@ -22,8 +22,9 @@ def identity():
 
 
 @contextmanager
-def native():
-    values = runtime_environment()
+def native(values=None):
+    if values is None:
+        values = runtime_environment()
     address = re.fullmatch(r"jdbc:postgresql://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?/([A-Za-z0-9_-]+)",
                            values["XA_MASS_DATABASE_URL"])
     if not address:

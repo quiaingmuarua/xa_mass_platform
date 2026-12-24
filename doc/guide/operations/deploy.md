@@ -3,7 +3,7 @@
 Status: current deployment navigation and operating guide.
 
 已有环境从[接管入口](#release-preview)开始；本地体验使用[源码启动](#从源码启动)，
-新安装使用[发行包启动](#从发行包启动)。本页说明操作路线，实际安装与健康状态需在授权的环境任务中核对。
+新安装使用[标准 Linux 交付](#标准-linux-交付)。本页说明操作路线，实际安装与健康状态需在授权的环境任务中核对。
 
 ## 认识运行环境
 
@@ -29,6 +29,26 @@ Server 与 Worker Host 独立运行。环境提供 PostgreSQL 和 Redis，独立
 
 配置输入和只启用部分业务的方法见[配置归属](configuration.md)。
 
+## 标准 Linux 交付
+
+先取得目标 Release 并独立核对 ZIP 摘要。在解压目录阅读随包的
+[DEPLOY.md](../../../distribution/server/src/main/dist/DEPLOY.md)，使用
+[配置模板](../../../distribution/server/src/main/dist/templates/deployment.yaml)填写部署坐标、能力和秘密文件引用。
+单机需要 Java 21、systemd、Nginx、PostgreSQL 17 和 Redis。部署阶段可以离线执行。
+
+```sh
+./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml --dry-run
+./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml
+./xa-mass status --config /etc/xa-mass/deployment.yaml
+```
+
+`VERSION` 取已核验的版本标签。首次空库显式准备管理员。旧存储须先按
+[停机导入](../../../distribution/server/POSTGRESQL.md#offline-import)完成核对。接管后仅使用 PG。
+同版本健康重跑保留 PID、授权和业务数据。中断时核对原操作和实际运行状态，修正问题后重跑原命令。
+版本和配置冲突、运行权不明或恢复点不完整时保留现场。无需手工清日志或清 Redis。
+
+`pending_acceptance` 表示普通流量仍关闭。管理员通过受限来源配置应用，
+Worker 保持原认证。实际消费需独立授权。工作台和持久化调用证据通过后才开放入口。
 ## Release Preview
 
 GCP 是长期 Release Preview 环境，用于固定版本的真实部署与小规模使用验收，不承担客户生产 SLA。
@@ -61,7 +81,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 **当前验收要求**　平台账号用于登录和管理。成员通过个人 API Key 在所属用户组的授权范围内选择渠道。远程 Worker 使用供给用户的 Access Key 接入，推理渠道另行核准。保留登录用户和用户组，旧授权和旧个人 Key 按[目标版本的离线迁移约定](../../../xa-llm/deployment/README.md#retiring-legacy-personal-access)核对。
 
 | 阶段 | 判断依据 |
-| --- | --- |
+| 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `applications` 与实际目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
 | 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `llmChecks` 与实际部署目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
 | 切换后 | 管理员能查看用户组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
 | 结束 | 任一功能无法操作、证据不足或缺少实际调用授权，均保留待验收状态及恢复点。验收通过后再归档和清理。 |
@@ -92,7 +112,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 按需 Performance kit | `PERFORMANCE_KIT_RELEASE_TAG/COMMIT` 与本轮 manifest | 与目标 Runtime 分别固定，不表示任意版本兼容 |
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
-按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
+接管旧环境时核对当时实际生效的 renderer。采用标准安装后，入口工具与目标 Runtime 随同一制品交付。
 staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 `nginx -t -g 'user www-data;'`。省略用户会改变临时目录属主，使需要落盘的请求返回 500。
 
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
@@ -151,24 +171,16 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 部署前明确目标 Release、要改的组件、数据／scope 处理和验收范围，读取当前未结束操作。
 版本特有步骤随 Release 审查，主机执行时不临场设计兼容层或数据迁移。
 
-替换外部配置文件时保留属主、属组和权限，并在重启前以实际服务账号确认可读；
-仅复制时间戳和 mode 不会保留属主／属组。维护中启动失败的 journal 和回执继续保留；
-若修复后需要解除 systemd 启动频率保护，应单独记明原失败次数与恢复动作。
-私有恢复点由 root 持有，目录权限为 `0700`。如果外层脚本设置了 `umask 077`，
-在单独的子进程中以 `umask 022` 运行制品升级命令，让服务账户能进入新版目录并读取已发布的 JAR。
+对采用标准交付的环境使用[同一条部署命令](#标准-linux-交付)。此前版本现场沿用其发布合同，
+先完成未结束操作。维护期间保留原始故障与恢复点，不清理其他程序或 scope。
+服务运行账号应可读取已发布程序，数据库密码与主密钥分别保管。
+部署工具在必要的变更前关闭普通入口，核对运行者退出、Usage 写入状态和归档情况，
+并保存带迁移身份的 PG 恢复点。数据库备份不覆盖 Redis、独立秘密和远端 Host。
+程序回退只允许兼容版本复用当前业务数据。
 
-主机改动遵守既有单操作者记录：开始、结束各记一行，精确格式以 `OPERATIONS.txt` 为准。
-准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 PostgreSQL；
-数据库一致性及恢复条件按目标 Release。二进制回退不能恢复已经删除的数据。
-不得自动清 Redis、重放未知业务请求或维护本次范围之外的旧 scope。
-
-升级只消费不可变制品并核对指纹；不覆盖正在运行的 JAR／网页，不同时启用两个同 scope Pacer。
-打 tag 前运行 `.github/scripts/prepare_release.py --check`。外置 Host 部署依次执行
-`preflight` → `upgrade --dry-run` → `upgrade` → 只读烟测和业务验收 → `accept` → 归档 → `cleanup`。
-激活或回退后核对已安装版本变量。使用原工具完成 Nginx 配置渲染和 WAL 一致性备份。
-验收至少核对身份／配置、服务就绪、入口认证、一次经外部 Worker 的有限任务和结果。
-本次涉及 Console 行为时再做对应网页交互。记录通过、失败、未覆盖与待验收，不用 HTTP 成功代替网页操作。
-完成验收后按既有规则删除旧安装和本次临时恢复点，关闭操作记录；GitHub Release 保留制品归档。
+打 tag 前运行 `.github/scripts/prepare_release.py --check`。核对目标制品、权限和供给，
+用外部 Worker 完成受控有限任务与结果核对。涉及网页时核对实际操作，
+分别记录通过、失败、未覆盖与待验收。恢复点有自己的保留期。
 
 GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更新包内网页，文档随下次正常 Release 交付。
 
@@ -206,7 +218,7 @@ Runtime 和 Preview 均需 PostgreSQL 17 与 Redis。首次安装按[数据库�
 已有安装按[升级与恢复合同](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)核对版本和恢复点。
 | 交付物 | 如何使用 |
 | --- | --- |
-| Runtime ZIP | Server、Adapter 与前端；按 manifest 取得 JAR／入口，提供 Redis 与宿主配置，见 [Runtime archive](../../../distribution/server/README.md#runtime-archive) |
+| Runtime ZIP | 用随包命令安装 Server、Adapter 和前端，见[标准 Linux 交付](#标准-linux-交付) |
 | Preview ZIP | 额外包含独立 Java Host 与有限启动器；新目录安装 requirements，运行 `python run_preview.py`，不使用源码 `--build`，见 [Preview delivery](../../../distribution/server/PREVIEW.md#archive-delivery) |
 | Worker Simulator kit | 外部 Java Host 与独立有限验收命令，固定发布版本；见 [kit](../../../distribution/worker-simulator/README.md) |
 
@@ -216,9 +228,8 @@ Runtime 和 Preview 均需 PostgreSQL 17 与 Redis。首次安装按[数据库�
 
 ### 公网接入
 
-用 Runtime ZIP 的[staging ingress 示例](../../../distribution/server/src/main/dist/examples/staging-ingress/README.md)
-准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、PostgreSQL 和 Redis 不对公网开放。
-先准备证书、私有 Worker 凭据和宿主 Group／Pool 配置，再按所选 renderer 生成并校验入口配置。
+`deployment.yaml` 声明管理和 Worker 两个 HTTPS 入口，随包命令复用[入口规则](../../../distribution/server/src/main/dist/examples/staging-ingress/README.md)生成并核验 Nginx 配置。内部 Adapter API、PostgreSQL 和 Redis 不对公网开放。
+先准备证书、私有 Worker 凭据和宿主 Group／Pool 配置，再执行部署预检。
 全新环境的首个管理员在停止 Server 时初始化，密钥只私下交付，存储 SHA256 而不把明文写进仓库／日志。
 具体文件格式和签发流程见[用户目录](../../../server_jvm/README.md#user-directory-and-access-keys)。
 

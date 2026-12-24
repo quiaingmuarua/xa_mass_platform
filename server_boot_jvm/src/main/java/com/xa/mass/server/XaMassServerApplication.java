@@ -8,6 +8,23 @@ public final class XaMassServerApplication {
     private XaMassServerApplication() {}
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("deployment-input")) {
+            // Use Boot's packaged parser offline before creating any application beans.
+            var options = new org.yaml.snakeyaml.LoaderOptions();
+            options.setAllowDuplicateKeys(false);
+            options.setMaxAliasesForCollections(0);
+            var yaml = new org.yaml.snakeyaml.Yaml(new org.yaml.snakeyaml.constructor.SafeConstructor(options));
+            try {
+                Object input = yaml.load(System.in);
+                if (!(input instanceof java.util.Map)) throw new IllegalArgumentException();
+                System.out.println(new tools.jackson.databind.ObjectMapper().writeValueAsString(java.util.Map.of(
+                        "runtimeContract", com.xa.mass.server.assembly.controlplane.DatabaseCommand.runtimeContract(),
+                        "config", input)));
+            } catch (RuntimeException invalid) {
+                throw new IllegalArgumentException("Invalid deployment YAML");
+            }
+            return;
+        }
         if (args.length > 0 && args[0].equals("db")) {
             com.xa.mass.server.assembly.controlplane.DatabaseCommand.run(args, connection -> {
                 if (args.length != 4) return;

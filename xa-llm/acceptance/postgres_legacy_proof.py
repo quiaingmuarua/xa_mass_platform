@@ -26,7 +26,7 @@ def verify(args, root):
     work.mkdir()
     (work/"hosts").write_text("127.0.0.1 localhost\n")
     options = Namespace(gateway_fixture=Path("distribution/server").resolve(), redis_image=None,
-                        remote_management=True,managed=True,provider_affinity=True,v429=True,import_from=previous,
+                        remote_management=True,managed=True,provider_affinity=True,v429=True,import_from=previous,deploy_import=args.deploy_import,
                         importer=args.importer or runtime[0]/"tools/xa-mass-import.jar")
     catalog = {"enabled":True,"candidate-count":16,"member-creation-enabled":True}
     markers = {k:"sk-fake-"+k for k in ("pro-a","pro-b","max")}
@@ -83,6 +83,7 @@ def verify(args, root):
 
 if __name__ == "__main__":
     p=ArgumentParser()
+    p.add_argument("--deploy-import",action="store_true")
     for name in ("release","runtime-zip","host-jar","importer"):
         p.add_argument("--"+name,type=Path,required=name!="importer")
     os.umask(0o077)

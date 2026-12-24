@@ -1,0 +1,186 @@
+"""One deployment-bound PG database. No automatic retries of uncertain writes."""
+
+import io
+import json
+import os
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+import zipfile
+import zlib
+
+import xa_mass_db as db
+from .common import ENV, Problem, absolute, execute, need, private, secret
+
+
+def redis(config, fresh):
+    url = urlsplit(secret(config.redis))
+    command = ["redis-cli", "--raw", "-h", url.hostname, "-p", str(url.port or 6379), "-n", url.path[1:] or "0"]
+    env = ENV.copy()
+    if url.password:
+        env["REDISCLI_AUTH"] = unquote(url.password)
+    if url.username:
+        command += ["--user", unquote(url.username)]
+    if url.scheme == "rediss":
+        command += ["--tls", "--sni", url.hostname]
+
+    def query(*args):
+        return execute([*command, *args], env=env, timeout=8, code="REDIS_UNREACHABLE").stdout.strip()
+
+    need(query("PING") == b"PONG", "REDIS_UNREACHABLE", "Check the Redis service and credentials.")
+    if fresh:
+        cursor = "0"
+        for _ in range(10000):
+            lines = query(
+                "SCAN", cursor, "MATCH", "xa_mass:" + config.scope + ":*", "COUNT", "500"
+            ).splitlines()
+            need(
+                len(lines) == 1 and lines[0].isdigit(),
+                "REDIS_NOT_EMPTY",
+                "Check the existing scope and use a reviewed takeover if appropriate.",
+            )
+            cursor = lines[0].decode()
+            if cursor == "0":
+                return
+        raise Problem("REDIS_UNCONFIRMED", "Could not establish an unused scope in the scan budget.")
+
+
+def sql(text, role="migrator", config=None):
+    # Native libpq settings are constructed only from the selected login.
+    with db.native(config.env(role) if config else None) as env:
+        return db.query(env, text)
+
+
+def inspect(config):
+    try:
+        state = sql(
+            """SELECT CASE WHEN current_setting('server_version_num')::int / 10000 <> 17 THEN 'wrong'
+            WHEN to_regclass('platform.deployment') IS NOT NULL THEN 'initialized'
+            WHEN EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema')
+                OR EXISTS (SELECT FROM pg_namespace WHERE nspname NOT LIKE 'pg_%'
+                           AND nspname NOT IN ('public','information_schema')) THEN 'partial'
+            ELSE 'empty' END"""
+        )
+        need(
+            state in ("empty", "initialized"),
+            "DATABASE_UNRECOGNIZED",
+            "Check PG 17 and incomplete or unrelated schemas. Do not reseed.",
+            actual=state,
+        )
+        usable = sql(
+            """SELECT NOT has_database_privilege(current_database(),'CREATE')
+                       AND NOT has_schema_privilege('public','CREATE')""",
+            "runtime",
+            config,
+        )
+        need(usable == "t", "DATABASE_ROLE", "Use a restricted Runtime role without DDL privileges.")
+        if state == "empty":
+            return None
+        data = db.check()
+        live = (
+            sql(
+                """SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND granted
+                    AND objid=1480674643 AND classid=0 AND objsubid=1
+                    AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))"""
+            )
+            == "t"
+        )
+        need(
+            live == data["running"],
+            "OWNERSHIP_UNCERTAIN",
+            "Reconcile the previous Runtime and run marker. Never clear an active marker.",
+        )
+        need(
+            sql("SELECT deployment_id FROM platform.deployment WHERE singleton", "runtime", config)
+            == config.id,
+            "DATABASE_ROLE",
+            "Check Runtime grants and deployment identity.",
+        )
+        return data
+    except Problem:
+        raise
+    except Exception:
+        raise Problem(
+            "DATABASE_UNVERIFIED", "Check database identity, scope, migration status, roles and connectivity."
+        ) from None
+
+
+def packaged_migrations(jar):
+    # Flyway SQL checksum is CRC32 over UTF-8 lines, excluding their line terminators.
+    with zipfile.ZipFile(jar) as outer:
+        (library,) = [p for p in outer.namelist() if p.startswith("BOOT-INF/lib/xa-mass-server-jvm-")]
+        with zipfile.ZipFile(io.BytesIO(outer.read(library))) as nested:
+            result = {}
+            for path in nested.namelist():
+                if path.startswith("db/migration/V") and path.endswith(".sql"):
+                    raw = nested.read(path).decode("utf-8-sig")
+                    crc = zlib.crc32("".join(raw.splitlines()).encode())
+                    result[Path(path).name] = crc if crc < 2**31 else crc - 2**32
+    need(result, "MIGRATIONS_MISSING", "Use a complete Runtime ZIP.")
+    return result
+
+
+def compare(data, required, contract):
+    if data is None:
+        return "init"
+    installed = {row[3]: row[4] for row in data["history"] if row[2] == "SQL"}
+    order = sorted(required, key=lambda name: int(name.split("__")[0][1:]))
+    count = min(len(order), len(installed))
+    need(
+        list(installed)[:count] == order[:count]
+        and all(required[k] == installed[k] for k in required.keys() & installed.keys())
+        and (required.keys() <= installed.keys() or installed.keys() <= required.keys()),
+        "SCHEMA_DRIFT",
+        "Reconcile migration names and checksums without repairing history.",
+    )
+    need(data["minimumRuntimeContract"] <= contract, "INCOMPATIBLE_RUNTIME", "Use a compatible Release.")
+    if installed.keys() < required.keys():
+        return "migrate"
+    return "compatible" if installed.keys() > required.keys() else "verify"
+
+
+def command(config, action, *args):
+    execute(
+        ["java", "-jar", config.jar, "db", action, *args],
+        env=config.env(),
+        timeout=180,
+        code="DATABASE_" + action.upper(),
+    )
+
+
+def takeover(config):
+    seed = config.bootstrap
+    source = absolute(seed["import-manifest"])
+    env = config.env()
+    if "master" in config.credentials:
+        env["XA_MASS_LLM_MASTER_KEY_FILE"] = str(config.credentials["master"])
+    execute(
+        ["java", "-jar", config.root / "tools/xa-mass-import.jar", "verify", source, seed["confirmation"]],
+        env=env,
+        timeout=1800,
+        code="IMPORT_NOT_VERIFIED",
+    )
+
+
+def initialize(config, action):
+    if action == "init":
+        seeds = [private(absolute(config.bootstrap["administrator-seed"]))]
+        if config.apps["batch-checks"]:
+            seeds.append(absolute(config.bootstrap["batch-seed"]))
+        command(config, action, *seeds)
+    elif action == "migrate":
+        command(config, action)
+    command(config, "compatible" if action == "compatible" else "verify")
+    result = inspect(config)
+    need(result and not result["running"], "DATABASE_NOT_STOPPED", "Check exclusive ownership.")
+    return result
+
+
+def archive_state():
+    return json.loads(
+        sql(
+            """SELECT json_build_object('pendingHistory',
+            EXISTS(SELECT FROM history.task_history WHERE published_at IS NULL),
+            'usageWriterOpen', EXISTS(SELECT FROM llm.storage_state WHERE running_since IS NOT NULL))"""
+        )
+    )

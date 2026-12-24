@@ -190,7 +190,11 @@ tasks.register('stageRuntime', Sync) {
             tasks.named('generatePlatformDiagnosticCodes')
     )
     into stagedDirectory
-    from('xa_mass_db.py') { into 'tools' }
+    from(['xa_mass_db.py', 'verify_upgrade.py', 'POSTGRESQL.md']) { into 'tools' }
+    from('deployment') {
+        include '*.py'
+        into 'tools/deployment'
+    }
     from(project(':server_boot_jvm').tasks.named('migrationJar').flatMap { it.archiveFile }) { into 'tools' }
     from(serverBootJar.flatMap { it.archiveFile }) {
         into 'lib'
@@ -226,6 +230,19 @@ tasks.register('stageRuntime', Sync) {
         rename { 'THIRD_PARTY_NOTICES.frontend.md' }
     }
     from(generatedDirectory.map { it.file('manifest.json') })
+    doLast {
+        def root = stagedDirectory.get().asFile
+        def index = new File(root, 'payload.sha256')
+        index.setText(fileTree(root).matching { exclude 'payload.sha256' }.files.sort().collect { file ->
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { stream ->
+                byte[] bytes = new byte[65536]
+                int n
+                while ((n = stream.read(bytes)) != -1) digest.update(bytes, 0, n)
+            }
+            digest.digest().encodeHex().toString() + '  ' + root.toPath().relativize(file.toPath()).toString().replace('\\','/')
+        }.join('\n') + '\n', 'UTF-8')
+    }
 }
 
 tasks.register('distZip', Zip) {
@@ -239,6 +256,7 @@ tasks.register('distZip', Zip) {
     reproducibleFileOrder = true
     into(runtimeRootName) {
         from(stagedDirectory)
+        filesMatching('xa-mass') { permissions { unix('rwxr-xr-x') } }
     }
 }
 

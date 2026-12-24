@@ -446,6 +446,11 @@ Keep checks for distinct risks such as architecture violations, malformed
 DTOs, races and Redis atomicity even when the same happy path runs end to end.
 State any coverage deliberately dropped and why.
 
+The existing Runtime Distribution job consumes the ZIP in the
+[single-host deployment proof](doc/testing/proof-registry.md#runtime_distribution).
+The service, TLS and interruption checks need a disposable systemd host, a private
+network namespace and only fixture-owned services. Routine unit tests start none.
+
 The Runtime Distribution Linux job includes the optional staging ingress proof:
 real HTTP/2-enabled Nginx 1.19.7+ with a trusted test CA, API Bearer forwarding, the Worker Basic realm, denied internal routes,
 credential/connection limits and actual restart revocation. Its JDK 21 transport

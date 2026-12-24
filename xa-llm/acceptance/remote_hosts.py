@@ -20,7 +20,7 @@ HOSTS = API + "/supply/hosts"
 MODELS = {"flash": "fake-flash", "pro": "fake-pro", "reasoning": "fake-reasoning"}
 
 
-def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False):
+def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False, administrator="root1"):
     def post(path, expected=200, **body):
         return api.http(run.url, API + path, body, expected=expected)
 
@@ -81,13 +81,13 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False
         policy(group=dict(id="lab",name="Lab",revision=0,enabled=True,description="",recommended=False,
                           routes={"general":dict(channel="remote-a",models=["flash","pro"]),
                                   "reason":dict(channel="remote-b",models=["reasoning"])}))
-        policy(userId="root1", groupId="lab")
+        policy(userId=administrator, groupId="lab")
         token = post("/keys",200,name="Remote Lab")["token"]
     else:
         policy(group=dict(id="lab", name="Lab", revision=0, enabled=True, description="", recommended=False,
                           defaults={}, channels={"remote-a": dict(scope="selected", models=["flash", "pro"]),
                                                 "remote-b": dict(scope="selected", models=["reasoning"])}))
-        policy(userId="root1", groupId="lab")
+        policy(userId=administrator, groupId="lab")
         token = post("/keys", 200, name="Remote Lab", assignments={"general": "remote-a", "reason": "remote-b"},
                      authorization=api.http(run.url, API+"/consumption")["authorization"])["token"]
     witness.add_credentials({"personal": token})

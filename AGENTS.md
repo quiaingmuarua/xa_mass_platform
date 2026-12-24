@@ -217,6 +217,13 @@ Release contract and actual operation records; external capacity work starts fro
 the dated [public acceptance closeout](doc/guide/capabilities.md#external-public-closeout).
 Closed investigations do not require repeating historical failed loads.
 
+For releases carrying the [standard installer](distribution/server/src/main/dist/DEPLOY.md),
+use the verified target ZIP and its bundled `xa-mass deploy`. Treat the active
+operation, database binding, live services and admission checks as handoff evidence.
+Reconcile uncertain state before retrying. Keep the original recovery point
+and never infer permission to issue a paid call, release or environment change.
+Finish legacy operations with their own reviewed release contract.
+
 For an authorized Release Preview upgrade, identify the core tasks a real member
 and operator must complete. Check effective settings before switching and verify
 those tasks on the installed build. A disabled or hidden required feature, or a
