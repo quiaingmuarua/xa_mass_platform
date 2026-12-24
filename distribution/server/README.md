@@ -362,6 +362,9 @@ owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
 ## Standard Linux deployment
 
+Read the [5.0 release contract](RELEASE-5.0.md) for the first PostgreSQL upgrade,
+including storage compatibility, approvals and restart verification.
+
 The [bundled operator guide](src/main/dist/DEPLOY.md) and
 [deployment template](src/main/dist/templates/deployment.yaml) are the supported
 entry for a dedicated single-host installation. Verify the target ZIP externally

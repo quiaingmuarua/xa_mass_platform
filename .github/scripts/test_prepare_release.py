@@ -283,6 +283,13 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.subTest(version=version):
                 self._assert_draft_creation(version)
 
+    def test_first_pg_release_contract(self):
+        notes = release.release_contract("5.0.0")
+        self.assertTrue(notes.startswith("# XA Mass v5.0.0"))
+        for expected in ("PostgreSQL 17", "verify-import", "xa-mass deploy", "RESTART_VERIFICATION_REQUIRED",
+                         "personal key", "channel-review", "master key"):
+            self.assertIn(expected, notes)
+
     def test_current_four_four_contract_is_read_from_repository(self):
         contract = release.ROOT / "distribution/server/RELEASE-4.4.md"
         expected = contract.read_text(encoding="utf-8")

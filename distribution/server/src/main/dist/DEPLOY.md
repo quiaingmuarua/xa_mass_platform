@@ -32,7 +32,7 @@ For a strict cutover, set `acceptance.worker-inventory-file` to a private, revie
 
 Set the exact target tag from the verified package and run as administrator.
 
-    VERSION=v5.2.0  # example only
+    VERSION=v5.0.0  # match manifest.json
     ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml --dry-run
     ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml
     ./xa-mass status --config /etc/xa-mass/deployment.yaml
