@@ -13,7 +13,7 @@ Status: current source and packaged entry guide.
 [Preview delivery](../../distribution/server/PREVIEW.md#source-launch)维护。
 
 启动前按[数据库操作指南](../../distribution/server/POSTGRESQL.md)初始化 PostgreSQL 17，
-配置 Runtime 连接和对应的 `XA_MASS_REDIS_SCOPE`。开发账号仅在显式选择 `init development` 时创建。
+配置 Runtime 连接和对应的 `XA_MASS_REDIS_SCOPE`。首次体验用 `init development preview` 一次性导入开发账号和 Preview 检查配置。已有部署直接复用。
 
 ```powershell
 python -m pip install -r distribution/server/requirements-preview.txt

@@ -131,14 +131,22 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 细节见 [API 认证](../../server_jvm/README.md#access-key-front-door)和
 [Worker 准备](../../server_jvm/README.md#workergroup-and-worker-preparation)。
 
+## 数据归属与恢复
+
+判断数据放在哪里，先看谁维护它、哪些操作必须一起成功。跨重启保留的 Worker 登记身份仍由 Redis 管理，
+持续写入的 XA LLM 消费明细则由 PostgreSQL 保存。详见[存储原则](../../README.md#storage-principles)和
+[数据归属表](../../server_jvm/README.md#storage-and-runtime-data-ownership)。
+
 | 数据 | 如何理解和读取 |
 | --- | --- |
-| Runtime | Redis 中当前 Task、Item、Result 和调度资源；页面观察可能来自不同时间，有限 Task 的输入/结果释放后不能再由 Runtime 读取 |
-| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户、宿主 Project 和动态 Pool 实例定义。管理变更提交后替换内存快照，后续请求按当前绑定准入。启动装配的 Pool 和模块声明的 Project 通过通用管理 API 只读。Batch Checks 可在场景配置激活时更新自己 Project 的绑定 |
-| 有限 Task 历史 | Server 将终态任务冻结并发布到 SQLite，独立 Storage API 分页读取只读快照；Runtime 清理后仍可在历史有效期内读取，不恢复执行 |
-| RPC 结果 | 消费读取会取走当前 Result；写刷新 HASH idle TTL，可选维护另行清理终态 Item；这些路径不生成有限 Task 历史 |
+| 平台及应用业务记录 | PostgreSQL 17 保存账号、授权、可管理的 Project 和 Pool、补给策略、检查配置、模型、价格与消费明细。各业务 Owner 维护自己的 Schema、约束、事务和访问逻辑，平台统一迁移、备份和恢复。 |
+| 运行状态 | Redis 保存 Worker 登记、调度状态、当前 Task、Item、Result 及积分账本。每类状态由原有 Owner 按各自原子操作合同维护。 |
+| 进程内状态 | 管理变更提交后发布内存快照，供认证和调度读取。Matching 按活跃需求维护候选库存。重启恢复补给策略后，候选按现有机制重新建立。 |
+| 有限 Task 历史 | Server 把冻结后的任务归档到 PostgreSQL，核对发布成功后才允许释放对应的 Redis 数据。历史有效期内可通过 Storage API 读取，不能恢复执行。 |
+| RPC 结果 | 消费读取会取走当前 Result。写入刷新 HASH 的空闲期限，可选维护另行清理终态 Item。RPC 不生成有限 Task 历史。 |
+| 部署与外部资源 | 部署者独立保管连接配置、TLS 和加密主密钥。Remote Host 的配置和上游凭据由供给方保管。临时输入和导出按各自操作的生命周期清理。 |
 
-配置文件也有各自 Owner：用户目录和业务配置不存放 Task 执行数据。
+启动装配的 Pool 和模块声明的 Project 在通用管理 API 中只读。Batch Checks 激活配置时可以更新本模块的 Project 绑定。
 查看[配置归属](operations/configuration.md)与[Runtime/Storage 使用方式](usage/workbench.md#有限任务的-runtime-与-storage)，
 精确保留和失败规则仍以 [Server 数据合同](../../server_jvm/README.md#finite-task-retention)为准。
 
@@ -165,7 +173,8 @@ Direct Call 由调用方指定目标，通过现有 Adapter/Worker 执行并等�
 ## 运行拓扑与规模
 
 Boot 在一个 Java Server 进程中装配 API、Kernel/Pacer、Matching、Adapter 和启用的
-Scenario；Redis 外置，Worker Host 独立。每个 Redis scope 只允许一个 Server 启用 Pacer。
+Scenario。每个部署绑定一个 PostgreSQL Database 和一个 Redis scope，Worker Host 独立运行。
+同一数据库只允许一个 Runtime 持有运行权，每个 Redis scope 只允许一个 Server 启用 Pacer。
 源码 launcher 可以同时管理本次 Server、Java Host 与选定 Android App，
 但进程启动不改变这些模块的权限。
 

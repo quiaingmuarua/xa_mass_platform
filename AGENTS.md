@@ -147,17 +147,21 @@ and proof surfaces retain their [existing Owners](README.md#authority-and-dispat
   + cause`. Put context in safe logs/traces; never log opaque Worker payload or
   result content. JVM-only modules use `System.Logger`; Android-consumed Java 11
   modules use `java.util.logging`.
-- Follow the [storage decision table](server_jvm/README.md#storage-split-hot-vs-cold).
-  Redis owns hot scheduling, registration, active Tasks, execution and credit.
-  Preserve Production compatibility by default. Append new migrations only.
+- Apply the [storage principles](README.md#storage-principles) and the
+  [ownership table](server_jvm/README.md#storage-and-runtime-data-ownership).
+  Default to PostgreSQL for long-lived platform and application business data.
+  Each Owner controls its schema, constraints, transactions and access logic.
+  Use platform migrations, backups and recovery. Justify a different store
+  against the existing facilities and its ongoing operating cost.
+- Preserve Production compatibility by default. Append new migrations only.
   Destructive cleanup requires evidence of a completed compatibility release
   under [migration compatibility](distribution/server/POSTGRESQL.md#migration-compatibility).
-  PostgreSQL 17 owns durable platform and application records. One deployment
-  binds one database to one Redis scope. Keep credentials and master keys separate.
+- Preserve Redis Runtime Data ownership and atomic operations across restarts.
+  Never mirror Redis state or introduce SQL in Kernel, Pacer, Matching or Transport.
   Use immutable snapshots for hot authorization, routing, pricing and refill.
-  Never mirror Redis or introduce SQL in Kernel, Pacer, Matching or Transport.
-  Update the architecture allowlists and real database proofs with ownership
-  changes. SQLite and mutable legacy business files are offline migration inputs.
+  Keep independent master keys outside PostgreSQL and remote credentials on the Host.
+  Update architecture allowlists and database proofs when ownership changes.
+  SQLite and legacy platform business files are offline migration inputs only.
 - Update the owning mechanism document in the same change as behavior.
 
 ## Applicable Owner Contracts

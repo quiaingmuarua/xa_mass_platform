@@ -43,10 +43,10 @@ private consumption data. Keep the master key in independent secret storage.
 Check **使用情况 → 统计存储** for delays and incomplete periods. The writer
 queues up to 8,192 records, batches up to 100 over 100 ms and retries a
 batch by call ID. Queue exhaustion or a failed batch loses observations.
-The in-memory observer and inference continue independently. Stop and inspect
-storage ownership, free space and schema on failure. Never replace a damaged
-database with an empty file as a recovery shortcut. If the last stop was not
-confirmed, the next open conservatively marks the potentially affected window.
+A Usage write failure alone leaves the in-memory observer and inference running.
+Inspect free space, schema and deployment ownership. Loss of Runtime ownership
+halts new admissions. If the last stop was unconfirmed, reopening marks the
+potentially affected window.
 A timestamp range does not measure the number of lost calls. Visible statistics
 may lag a response. Refresh after commit. Monitor growth and free space.
 There is no automatic purge.
@@ -208,9 +208,9 @@ whether the gateway can route outside that source. If it can, register the
 gateway itself. Discovery cannot verify an upstream account or its billing.
 Manual Messages configuration follows the same rules.
 
-Enable both stores in the Runtime overlay. For a deployment with a static
-catalog or older protected stores, follow the [offline migration](#retiring-legacy-personal-access)
-before switching to the new paths.
+Enable definitions and consumption in the Runtime overlay. For deployments
+with an older catalog or protected files, follow the [offline migration](#retiring-legacy-personal-access)
+before starting the new Runtime.
 
 ```yaml
 xa:
@@ -235,9 +235,10 @@ Personal keys are the only client inference credentials. Platform keys
 remain valid for login and authorized administration. The Playground
 requires an owned personal key ID and the expected group channel under
 the logged-in session. Without configured personal access a catalog may
-be visible, but client discovery and inference are closed. Supply, group
-and key administration share the same protected approval store and
-lock. The independent Manager Worker does not require a channel.
+be visible, but client discovery and inference are closed. XA LLM persists
+approvals, group grants and personal Key assignments in the `llm` schema
+and publishes validated authorization snapshots after commit. The independent
+Manager Worker does not require a channel.
 
 ### Cut over a Host
 
@@ -468,9 +469,9 @@ backup and reconcile grants and revocations before rollback.
 
 ## Global definitions
 
-For a single Runtime, enable a separate, private, persistent directory.
-Keep the Worker Group and streaming setup. A fresh library needs no models,
-default selection or connected supply.
+Enable the catalog on the initialized deployment database. Retain the Worker
+Group and streaming setup. A fresh library can start with no models, default
+selection or connected supply.
 
 ```yaml
 xa:
@@ -844,7 +845,7 @@ supply-policy:
   check-interval: 60s
 ```
 
-Both managed and startup-file built-in Hosts use the installed Bearer
+Both managed and imported read-only built-in Hosts use the installed Bearer
 credential. The actual HTTPS Messages URL must match the preset, with
 the default port or explicit 443. Channel names never grant this access.
 
@@ -891,11 +892,10 @@ binding with a non-off official mode on the same built-in instance.
 
 ## Managed supply
 
-For a single Runtime with XA LLM enabled, choose either online management
-or the startup file below. Independent Hosts can continue serving the pool.
-Enable online access once in the deployment overlay. Give the Runtime user a
-private persistent directory on a local filesystem with locking and atomic
-rename. The parent must exist. The last directory can be created on first use.
+Enable managed supply in the Runtime overlay. PostgreSQL stores the local
+channels, instances, credential ciphertexts and retired identities. An existing
+file declaration can be imported once as [read-only supply](#built-in-host).
+Independent Hosts can continue serving the same Pool.
 
 ```yaml
 xa:
@@ -1015,8 +1015,10 @@ master key before admitting requests. Never derive historical authorization from
 
 ## Supply configuration
 
-From **Provider 管理**, use **内置供给 → 生成供给配置** for file-based built-in
-supply or **远程 Host → 生成远程配置** for an independent Host. Choose a new Host or additions to a known
+In **Provider 管理**, use **内置供给 → 生成供给配置** to prepare a declaration
+for offline import or **远程 Host → 生成远程配置** for an independent Host.
+Use online management for changes to managed instances. Choose a new Host
+or additions to a known
 Host. Platform administrators need chat Project access, `chat.use` and
 `runtime.view`. For a new Host choose the deployment, set the Host key and
 select a registered API channel for each local reference. Check the complete
@@ -1025,7 +1027,8 @@ a subset and shares one budget across those models. Confirm equivalent terms
 for all instances serving the same ID. Review the JSON and deployment notes
 before downloading. Treat private addresses and model maps as sensitive.
 
-For an existing Host use **生成新增片段**. To reference an existing channel,
+For a Remote Host file or an offline import source use **生成新增片段**.
+To reference an existing channel,
 first obtain its full declaration, then select **生成新增实例片段** in channel
 details. With only Worker evidence, add a new channel explicitly. Back up the
 private file and prepare a separate copy. Insert only absent members from
@@ -1155,7 +1158,7 @@ the reviewed values from your deployment. Supply three separate key files.
 }
 ```
 
-Use the file for built-in supply or copy the two maps into a
+Submit the file as `fileSupply` during offline import or copy the two maps into a
 [remote configuration](../worker-host/packaging/chat_host_assets/README.md)
 with `requireQualifiedChannels: true`. Retain the remote Worker origin,
 Provider credential file and status path. Keep unchanged instances' IDs
@@ -1209,16 +1212,17 @@ administrative pauses survive restart.
 
 ## Platform machine
 
-Verify and extract the standard server Runtime ZIP. Use Java 21, Redis 7+ and
-the packaged staging ingress instructions. Keep writable inputs and state
+Verify and extract the standard server Runtime ZIP. Use Java 21, PostgreSQL 17,
+Redis 7+ and the packaged staging ingress instructions. Keep private inputs
 outside the extraction. The commands below run from the extracted Runtime root.
 
 1. Follow `examples/consumer-business/README.md` to copy its three inputs into
-   `/etc/xa-mass/business-inputs`, set the private users seed and absolute data
-   paths, and supply the existing Messages and Batch Checks configuration.
-   Keep the existing Redis scope, data paths and other groups on upgrades.
+   `/etc/xa-mass/business-inputs`. For a new deployment initialize the database
+   with a private users seed and Batch Checks configuration. For an upgrade,
+   preserve the existing database identity, scope and host groups. Follow the
+   [upgrade procedure](../../distribution/server/POSTGRESQL.md#upgrades-and-recovery).
 2. Copy the XA LLM overlay and add the Chat group to the group initializer.
-   Configure the private stores and required `apiProvider` dimension from
+   Configure the Runtime database credentials and required `apiProvider` dimension from
    [personal consumption](#personal-consumption) before starting inference.
    The overlay owns `scenarios.llm`, `chat-model-target`, the `chat-workers`
    target binding and the Provider group. Stop if your base already defines any of
@@ -1236,7 +1240,7 @@ outside the extraction. The commands below run from the extracted Runtime root.
 set -eu
 runtime=$PWD
 inputs=/etc/xa-mass/business-inputs
-data=/var/lib/xa-mass
+# Use the restricted database login and XA_MASS_REDIS_SCOPE bound to this deployment.
 cp examples/xa-llm/runtime.yaml "$inputs/llm.yaml"
 # Before launching, apply the chosen Host settings to this private copy.
 # Review the copy as above. Merge separate JSON objects without overwriting keys.
@@ -1262,7 +1266,7 @@ PY
 jar=$(python3 -c 'import json; print(json.load(open("manifest.json"))["serverJar"])')
 # External model Workers only
 export XA_LLM_WORKER_WSS=wss://workers.example.com/api/v1/worker-delivery/websocket
-export XA_MASS_REDIS_SCOPE=shared_business_example
+: "${XA_MASS_REDIS_SCOPE:?set the scope bound to the initialized database}"
 java -jar "$runtime/$jar" --spring.profiles.active=consumer \
   --spring.config.additional-location="file:$inputs/runtime.yaml,file:$inputs/llm.yaml" \
   --spring.web.resources.static-locations="file:$runtime/frontend/dist/" \
@@ -1290,19 +1294,16 @@ Check the permitted groups before enrollment. A delegated creator can leave
 the member unassigned or assign their own enabled user group. Commercial
 conditions and destinations remain subject to the member's personal key.
 Before creating a [custom role](../../server_jvm/README.md#capability-roles),
-take the same backup even on installations that already have both presets.
-v4.26.0 cannot load a directory with additional roles.
+verify a recovery point that includes the current grants and key revocations.
+For a legacy installation, complete the [offline migration](../../distribution/server/POSTGRESQL.md#offline-import)
+before issuing new credentials.
 
-1. Stop admissions and follow the [offline migration procedure](../../distribution/server/POSTGRESQL.md#offline-import).
-   Verify existing keys and grants before issuing any new credentials.
-3. A platform administrator with user management assigns the application
-   manager in Console. Disabling onboarding later keeps existing identities
-   and restrictions. To revoke an account, clear its key in Console.
-4. Before downgrading to a two-role binary, stop writes and restore the
-   matching pre-upgrade backup. This loses subsequent directory changes
-   and may restore older valid keys. Reconcile grants, key revocations and
-   other control-plane writes before reopening access. Never delete role
-   rows to force a downgrade.
+A platform administrator with user management assigns the application manager
+in Console. Disabling onboarding keeps existing identities and restrictions.
+To revoke an account, clear its key in Console. A previous release may lack
+support for additional roles. Keep admissions closed if a rollback could
+restore a revoked credential or lose new grants, role changes or Usage.
+Never delete role rows to force a downgrade.
 
 ### Resource admission
 

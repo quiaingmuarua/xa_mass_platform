@@ -49,6 +49,21 @@ REQUIRED_GUIDE_LINKS = {
     "operations/deploy.md", "operations/configuration.md", "operations/troubleshooting.md",
     "development/index.md", "development/walkthrough.md",
 }
+# Scan runnable instructions, including code fences. Release records and the
+# offline import guide intentionally document the source deployment format.
+LAUNCH_GUIDES = {
+    "README.md", "server_boot_jvm/README.md", "distribution/server/README.md",
+    "distribution/server/PREVIEW.md", "xa-android/README.md",
+    "xa-llm/deployment/README.md", "xa-llm/provider-simulator/README.md",
+}
+RETIRED_STARTUP_SETTING = re.compile(
+    r"(?<![\w.])(?:xa\.mass\.(?:control-plane\.database-path|task-retention\.database-path|users\.seed"
+    r"|scenarios\.batch-checks\.configuration\.(?:path|seed)"
+    r"|scenarios\.llm\.(?:usage\.database-path|(?:definitions|consumption|managed-supply)\.directory))"
+    r"|(?:xa\.mass\.scenarios\.llm\.)?built-in-host-file"
+    r"|XA_MASS_BATCH_CHECKS_(?:CONFIG_PATH|SEED))(?![\w-])"
+)
+
 FORBIDDEN_CURRENT_TERMS = {
     "/control-commands:consume",
     "/control-results:append",
@@ -282,6 +297,14 @@ def validate_root_entrypoints(errors: list[str]) -> None:
 def validate_stale_terms(files: list[str], errors: list[str]) -> None:
     for relative in files:
         text = (ROOT / relative).read_text(encoding="utf-8")
+        path = relative.replace("\\", "/")
+        if path in LAUNCH_GUIDES or path.startswith(("distribution/server/src/main/dist/examples/", "examples/")) or (
+            path.startswith("doc/guide/") and path != "doc/guide/capabilities.md"
+        ):
+            for number, line in enumerate(text.splitlines(), 1):
+                if match := RETIRED_STARTUP_SETTING.search(line):
+                    errors.append(f"{relative}:{number}: retired Runtime setting {match.group()!r}. "
+                                  "Use PostgreSQL initialization or offline import.")
         for term in sorted(FORBIDDEN_CURRENT_TERMS):
             if term in text:
                 errors.append(f"{relative}: contains retired current-contract term {term!r}")

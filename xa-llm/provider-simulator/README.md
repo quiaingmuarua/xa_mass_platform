@@ -158,11 +158,13 @@ journey's temporary HTTPS address for managed accounts. Keep the control
 API and quota exporter on loopback. Production origin checks still apply.
 Do not point the lab at a running preview, public gateway or real account.
 
-Use a disposable deployment with the three canonical models, the existing
-[resource requirements](../deployment/README.md#quota-driven-supply) and
-a [file-based built-in Host](../deployment/README.md#built-in-host).
-Place the following files together, and point `built-in-host-file` at the
-absolute path to `builtin.json`. Run the simulator on the Host machine.
+For the standalone simulation, run the simulator and an
+[independent Host](../worker-host/packaging/chat_host_assets/README.md) on
+the same machine. Register the three canonical models and a Host-addressed
+channel with the exact mapping and authentication below. This example assumes
+`metered` revision 1. Use the actual approved ID and revision for your lab.
+Follow the [quota requirements](../deployment/README.md#quota-driven-supply).
+Keep both synthetic key files beside the Host configuration.
 
 ```sh
 printf '%s\n' sk-fake-pro-a > pro-a.key
@@ -172,8 +174,10 @@ printf '%s\n' sk-fake-pro-b > pro-b.key
 ```json
 {
   "hostKey":"simulator-host",
+  "requireQualifiedChannels":true,
   "apiProviders":{
     "fake":{
+      "definitionId":"metered", "definitionRevision":1, "addressMode":"host",
       "endpoint":"http://127.0.0.1:18090/v1/messages",
       "authentication":"bearer",
       "modelMapping":{"fake-flash":"fake-flash","fake-pro":"fake-pro","fake-reasoning":"fake-reasoning"}
@@ -186,11 +190,10 @@ printf '%s\n' sk-fake-pro-b > pro-b.key
 }
 ```
 
-For an [independent Host](../worker-host/packaging/chat_host_assets/README.md)
-on the same machine as the simulator, put the same two maps in its
-`worker.json` alongside `hostKey`, `runtimeApiBaseUrl`, `providerAccessKeyFile`
-and `statusFile` from its configured example. Use distinct Host identities
-for separate installations. The supplier key authenticates to the Runtime.
+Merge these fields into the independent Host's `worker.json`. Keep the
+`runtimeApiBaseUrl`, `providerAccessKeyFile` and `statusFile` from its configured
+example. Review and approve the Host's channel under the registered supplier
+identity before testing. The supplier key authenticates to the Runtime.
 The synthetic keys go only to the loopback endpoint. Keep managed HTTPS
 restrictions unchanged.
 

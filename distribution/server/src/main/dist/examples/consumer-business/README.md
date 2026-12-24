@@ -13,21 +13,27 @@ Runtime extraction:
 | --- | --- |
 | `runtime.yaml` | User-directory location, business bindings and enabled Any/Messaging capabilities. |
 | `worker-groups.json` | The existing Group initializer registers `example-workers` and its two events. |
-| `batch-checks-configuration.json` | First-start seed for the MD5 check, grouping of one seed per Item and unit price 1. |
+| `batch-checks-configuration.json` | Database initialization input for the MD5 check, one seed per Item and unit price 1. |
 
-Replace every `/replace/with/absolute` path in the copied Runtime YAML. Prepare a
-private users file using the Server user-directory contract; this example ships
-no users or credentials. Configure the operator's Project grants for `batch-checks`
-and `messages`. Use an absolute filesystem path for the writable check document,
-and absolute `file:` URIs for its seed and the users file. Windows paths and URIs
-can be obtained with `Resolve-Path`, `[IO.Path]::GetFullPath` and `[uri]`.
+Copy the inputs outside the installation. Prepare a private users seed with the
+operator's Project grants for `batch-checks` and `messages`. This example ships
+no users or credentials. Provision PostgreSQL 17 and set the migrator environment
+as described in the [database guide](../../../../../POSTGRESQL.md#provisioning)
+(packaged as `frontend/dist/docs/distribution/server/POSTGRESQL.html`).
 
-The seed is read only when the writable check document does not exist. Reusing
-the data directory preserves saved configuration; editing only the seed does not
-change an existing deployment. Save and activate the edited document on the
-configuration page. Check the effective Catalog, then create a new Task to exercise it.
-Keep configuration, lock files,
-inventory and archives outside the extracted artifact.
+For a **new, empty database only**, from the extracted Runtime root run
+
+```sh
+export XA_MASS_REDIS_SCOPE=consumer_business_example
+python3 tools/xa_mass_db.py init /etc/xa-mass/users.json /etc/xa-mass/business-inputs/batch-checks-configuration.json
+```
+
+For either launch path, configure `XA_MASS_DATABASE_URL`, `XA_MASS_DATABASE_DEPLOYMENT_ID`,
+`XA_MASS_DATABASE_USERNAME` and `XA_MASS_DATABASE_PASSWORD_FILE` for the restricted
+Runtime login and the same deployment. Use its bound Redis scope. A remote
+database also needs `XA_MASS_DATABASE_ROOT_CERTIFICATE`. Existing deployments
+load their saved checks from PostgreSQL. Use the configuration page to save
+and activate changes, then verify the effective Catalog with a new Task.
 
 Both business Projects are contributed by their modules. Do not repeat them in
 host YAML. For raw RPC or platform Tasks, use an existing non-exclusive Project
@@ -54,7 +60,7 @@ The launcher reads no inherited business environment overrides.
 
 ## Extracted Runtime ZIP
 
-Use the same copied files. On Linux, with absolute installation/input/data paths:
+Use the same copied files. This Linux example uses absolute installation and input paths.
 
 ```sh
 runtime=/opt/xa-mass/runtime

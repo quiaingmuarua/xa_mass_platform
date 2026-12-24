@@ -7,9 +7,9 @@ Status: current finite Batch Checks scenario owner.
 `batch-checks` 是通用有限任务的受约束业务入口。创建空的 `CLOSE_WHEN_IDLE`
 Task、导入种子、核对启动和关闭是独立操作，复用 Server 的 Task 应用能力。
 每个 Task 固定检查类型、Group、事件、供给、查询和参数，按保存的 seedsPerItem 将有序种子组装为 Item。
-检查配置来自模块内 JSON 配置文件的启动快照；同一 Group 可以提供多种检查能力。
-具名契约由模块代码静态注册；可选窗口 Pool 与分配反馈由宿主按 Group 具名绑定。[Boot](../../server_boot_jvm/README.md#platform-and-preview)
-提供配置文件路径和种子资源，宿主继续准备对应 Group、Matching 启用关系和 Worker 能力。
+检查配置保存在 PostgreSQL，任务使用已激活的快照。同一 Group 可以提供多种检查能力。
+具名契约由模块代码静态注册，可选窗口 Pool 与分配反馈由宿主按 Group 具名绑定。
+[Boot](../../server_boot_jvm/README.md#platform-and-preview) 装配场景及数据库连接，宿主准备对应 Group、Matching 启用关系和 Worker 能力。
 国家只校验号码格式和前缀，不筛选 Worker 国家或证明号码归属地。
 
 有效结果由场景契约判定满足或不满足，两者均属于执行成功；执行失败和协议错误归为检查错误。
@@ -74,7 +74,7 @@ Project 目录由 Server 登记；目录未确认保留已知 Task ID，同请�
 不可变调用方由 Server 统一解析并显式传入场景服务；不由 Scenario Controller 重复实现所有权检查。
 admin 可管理全部场景任务及配置；operator 只能读取和管理自己创建的任务，不能访问配置接口。
 共同服务先检查 Project 和创建者，再由场景检查业务归属和有限 Task 类型；拒绝发生在导入文件读取、Item 数量
-和 Result 读取、写入及导出扫描之前。配置接口在文件访问之前拒绝 operator。
+和 Result 读取、写入及导出扫描之前。配置接口在读取或修改数据库之前核对管理权限。
 列表直接从 Server 的 Project 单 ZSET 按用户 score 范围取最多 100 条，再读取数量。
 operator 默认自己的范围；显式查询其他 userId 返回 403。admin 可用 `?userId=` 查询指定创建者，
 省略时读取 Project 批次。truncated 属于实际查询范围，其他用户再多也不会占用个人批次。
@@ -87,13 +87,15 @@ operator 默认自己的范围；显式查询其他 userId 返回 403。admin �
 输入版本为 `5`，salt 和号码 Item 身份算法不变。首次创建保存 `checkId`、检查名称、`checkType`、类型名称、`seedType`、有效种子选项及 `contractParameters`、
 `eventCode`、`workerSelector`、`seedsPerItem` 以及 salt/date；Group 和 refill 保存在 descriptor 原字段中。
 服务端配置不进入客户端重试指纹；普通参数更新后，相同请求跨保存/重启仍复用原 Task，不重新套用当前执行配置。
-删除、重命名、换类型或换 Group 的破坏性调整使用新 scope、新请求身份，不提供跨这类变更的旧请求回退或迁移。
-不回填历史归属或提供旧请求兼容。JSON 文件只保存配置。
+删除、重命名、换类型或换 Group 时，先核对存量 Task 的执行依赖。新请求使用新的请求身份。
+原 Task 的快照和历史归属保持不变，保存配置不会迁移旧请求。
 
 请求先通过 Server 的 Bearer 访问密钥认证，再使用用户目录产生的不可变 TaskCaller 做操作授权。
 相同授权检查覆盖共同 Task API、Messages 和业务结果；全局 Runtime Task 预览操作要求 admin。
 业务模块统一消费 Server 准入后的调用方，不另建身份目录、认证 Filter 或 ThreadLocal。
-Server 在每次请求入口解析当前 userId/role 和 Project 授权；配置操作使用 `batch-checks.configuration` 权限。权限变更影响后续请求，已准入操作保留原快照。前端刷新或重新登录应用新目录；自动化证明使用显式用户 seed，重启证明复用该 seed，不依赖临时用户。
+Server 在每次请求入口解析当前 userId、role 和 Project 授权，配置操作使用 `batch-checks.configuration` 权限。
+权限变更影响后续请求，已准入操作保留原快照。前端刷新或重新登录时使用最新目录。
+验收首次初始化时显式导入用户，重启复用同一数据库和 Redis scope。
 
 导入仅允许 `server.inputOwner=batch-checks` 的待审核 Task。原始 Item 入口不能绕过固定业务配置。每个文件最多 10 MiB、100,000 个去重种子。
 `phonenumber` 保留 TXT、CSV 列选择和粘贴，校验 CN/US/GB 国家前缀，允许省略 `+`，规范化后去重。
@@ -263,7 +265,7 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 
 检查项通过保存的 refill 与 workerSelector 引用已启用能力；Preview 注册检查使用
 `batch-check-target` 和 `worker.batch-check.target({})`（支持任务创建时可选附加 `workerTarget`）。维度定义、窗口参数、冷却属性及反馈选择归宿主，
-不进入本场景配置文件。新增检查项不会启用或修改 Group 资源。
+不进入本场景配置文档。新增检查项不会启用或修改 Group 资源。
 
 资格仍以补给时的快照为准；消费不读取 Facts，Any 和窗口库存保持独立。
 完整规则与失败语义见 [Matching Owner](../../worker_matching_jvm/README.md#fixed-window-pools)。
@@ -311,7 +313,7 @@ checks 是非空对象，键为稳定 checkId，允许多个检查项绑定同�
 允许增删检查项、重命名键，以及修改已有 checkId 的类型、Group、名称、执行绑定、参数、分组大小和单价。
 每次保存校验完整的新文档，不要求保留旧检查项的身份或绑定；换类型时应同时提供适用的参数和执行配置，不自动转换。
 checks 必须至少保留一项；未使用的合法 typeDefaults 可保留。没有 enabled、停用状态或配置历史。
-窗口 Pool 与反馈参数、国家、导入容量和 Task 策略不进入配置文件。不保存历史修订、任务身份、号码或操作记录。
+窗口 Pool 与反馈参数、国家、导入容量和 Task 策略不进入配置文档。不保存历史修订、任务身份、号码或操作记录。
 
 GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指纹是校验并规范化后
 完整文档的 SHA-256；递归排序对象键、统一数值表示，保留数组顺序及字符串原值，忽略 JSON 排版。
@@ -319,18 +321,18 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 并发编辑冲突返回 409。同内容保存不推进修订。A→B→A 后指纹仍为 A。
 非法配置返回 400。数据库故障或提交结果不确定返回 503，请重新读取确认。
 已激活快照保持独立，运行时配置丢失不会自动重建。
-或多实例协作写入，也不宣称抵御磁盘损坏。
+同一部署只允许一个 Runtime 管理配置。数据损坏时按[数据库恢复流程](../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)处理。
 `checkTypes` 给出静态注册类型、种子类型、说明、参数/输入/结果示例。`restartRequired=true` 表示已保存指纹与当前生效指纹不同，可显式激活。旧 `poolGroups` 字段拒绝，窗口变更说明归 Group 生效绑定视图。
 
 模块启动加载一次生效快照以生成初始 Catalog、ProjectDefinition、ProjectWorkerRequirements 和创建映射。
 `PUT /api/v1/batch-checks/configuration` 仅做配置结构校验与原子落盘，不改变进程生效态，以便暂存草稿或为下次重启预置依赖新宿主 YAML 资源的配置。
-调用 `POST /api/v1/batch-checks/configuration:activate` 时提交已保存文档的 `expectedFingerprint`。Server 在锁内重读文件，指纹过期返回 409。`ProjectWorkerRequirementsVerifier` 核对已注册 Group、声明事件，以及当前 Matching 目录为该 Group 启用的 Pool 和查询函数，包含管理员在线注册的实例。`TargetPoolAdmissionService` 校验 refill、selector 和 metadata 上限。校验通过后，模块更新其在 `ProjectDirectory` 中的 Pool / Targeted 绑定并发布生效快照，新的 Catalog 和新建任务使用该配置。宿主依赖不满足时返回 400（`ACTIVATION_DEPENDENCY_UNSATISFIED`），原有效绑定和 Catalog 继续服务。
+调用 `POST /api/v1/batch-checks/configuration:activate` 时提交已保存文档的 `expectedFingerprint`。Batch Checks 在激活时重读 PostgreSQL 中已保存的文档，指纹过期返回 409。`ProjectWorkerRequirementsVerifier` 核对已注册 Group、声明事件，以及当前 Matching 目录为该 Group 启用的 Pool 和查询函数，包含管理员在线注册的实例。`TargetPoolAdmissionService` 校验 refill、selector 和 metadata 上限。校验通过后，模块更新其在 `ProjectDirectory` 中的 Pool / Targeted 绑定并发布生效快照，新的 Catalog 和新建任务使用该配置。宿主依赖不满足时返回 400（`ACTIVATION_DEPENDENCY_UNSATISFIED`），原有效绑定和 Catalog 继续服务。
 任务保存的 Group、事件、查询和契约参数也不随配置变化；运行时存储故障仅影响配置读写。
 删除检查项不会删除注册资源、Task、Item、Result 或扣费记录。破坏性配置切换在新 scope 验证，
 不提供旧环境兼容、资源退役或历史任务迁移；系统不自动切换 scope 或清理旧数据。
 
 新增检查项前由宿主启用所需 Group、事件、Pool 和查询，并在 Worker 上安装相应 Handler。已有这些能力时，保存检查项后即可显式激活；修改宿主启动配置时，按宿主的部署流程使资源生效。Server 启动也会读回保存文档并校验其依赖。
-修改既有 Group 窗口长度须使用新 Redis scope；系统不自动清理、切换或重启。
+修改既有 Group 窗口长度须使用新 Redis scope 和对应的数据库绑定。系统不自动清理、切换或重启。
 验收使用独立 PostgreSQL 数据库，重启后核对已保存指纹和原有 Worker 身份。
 执行和结果解释读取 Task 冻结的配置。
 
@@ -360,10 +362,9 @@ API/Mock 和浏览器核对的可用性及本地状态。
 分别核对 Catalog/Project、原始 Item/Result、业务答案和完整 CSV。保存不影响当前运行快照或既有 Task，
 该证明不包含跨破坏性变更的数据迁移。
 
-配置单测覆盖文件重开、种子不覆盖、文档损坏、键顺序/排版不影响指纹、并发指纹冲突、
-同内容保存及内容恢复、提交确认丢失后的读取核对。
-Boot 真实 HTTP/Redis/Worker 证明保存 App C 后 Catalog 保持原值，缺失宿主 Group 启动失败，
-补齐后重启完成 C 的创建、导入、审核、查询及导出；App C 使用不同事件、Any Pool 和 registration-v1，不生成窗口投影或模拟字段；删除配置文件后这些执行路径仍工作。
+配置测试覆盖重启读回、种子不覆盖、文档损坏、规范化指纹、并发保存冲突及同内容保存。
+Boot 的真实 HTTP、PostgreSQL、Redis 和 Worker 验收在保存后核对当前 Catalog，
+并在重启后核对生效的 Group 和协议。检查项的宿主依赖仍由启动和激活流程校验。
 Server 测试保留多 Group/多事件投影隔离、重复选择拒绝、既有批读预算和 best-effort 失败语义。场景测试证明同 Group 重复检查绑定只生成一次观察选择。
 运营商协议的 Boot 测试使用明确的正面、负面及损坏响应，核对归档前后预览/CSV 一致和清理后不可读取。
 源码/新 ZIP runner 则运行真实号码 Handler，对固定运营商/无映射/无效号码向量以及超过 100 条输入，
@@ -419,7 +420,7 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 
 每轮由管理员创建一个新的 `checkId`，绑定已安装的 `simulated-registration-v1`、注册检查事件和 `batch-check-target`。保存后，operator 用待激活的检查项创建任务应被拒绝，原有 App A/B 检查仍可执行。旧指纹保存或激活返回 409；宿主依赖缺失时激活失败，原有效 Catalog 继续服务。提交有效指纹并成功激活后，验收在同一进程读取新 Catalog，用新检查执行一个定向任务，核对实际 Worker 和结果。
 
-配置变更前，Demo 先完成一条普通文本消息。用相同 Server 制品、配置文件及 Redis scope 重启，须在 90 秒内观察到原 Host 与全部七个 Worker 身份重新连通。用原创建请求重放时，Messages 必须返回原 Task 和未变的发送结果。再次发送新消息必须得到不同的 Task 和 Item。验收摘要 `phases.messages` 只记录判定和身份。
+配置变更前，Demo 先完成一条普通文本消息。用相同 Server 制品、PostgreSQL 数据库及 Redis scope 重启，须在 90 秒内观察到原 Host 与全部七个 Worker 身份重新连通。用原创建请求重放时，Messages 必须返回原 Task 和未变的发送结果。再次发送新消息必须得到不同的 Task 和 Item。验收摘要 `phases.messages` 只记录判定和身份。
 
 新检查固定 country，operator 的任务选择 device。三个 App A Worker 分别匹配两维、仅匹配国家、仅匹配设备。通过 Lab 改变唯一合格 Worker 的 device 并从 Runtime 读回后，两个旧检查对照任务须分别在其余两台上完成。与此同时，新检查的三个 Item 保持待执行，原 messageId 不变，原始结果为空。
 

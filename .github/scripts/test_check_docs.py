@@ -126,6 +126,33 @@ class MarkdownLinksTest(unittest.TestCase):
         self.assertTrue(any("first-task.md" in error for error in errors))
         self.assertFalse(any("overview.htm" in error for error in errors))
 
+    def test_retired_storage_options_in_current_launch_guides_and_examples(self):
+        for name, option in (
+            ("doc/guide/operations/configuration.md", "xa.mass.users.seed"),
+            ("distribution/server/src/main/dist/examples/messages/README.md", "xa.mass.task-retention.database-path"),
+            ("examples/runtime-client/README.md", "xa.mass.control-plane.database-path"),
+            ("xa-android/README.md", "XA_MASS_BATCH_CHECKS_CONFIG_PATH"),
+            ("xa-llm/deployment/README.md", "xa.mass.scenarios.llm.usage.database-path"),
+            ("xa-llm/provider-simulator/README.md", "built-in-host-file"),
+        ):
+            with self.subTest(path=name):
+                self.write(name, "Example\n~~~sh\njava -jar app.jar --" + option + "=old\n~~~")
+                errors = []
+                check_docs.validate_stale_terms([name], errors)
+                self.assertEqual(len(errors), 1)
+                self.assertIn(name + ":3:", errors[0])
+                self.assertIn(option, errors[0])
+
+    def test_historical_and_offline_inputs_retain_the_original_spelling(self):
+        paths = ["doc/guide/capabilities.md", "distribution/server/RELEASE-4.29.md",
+                 "distribution/server/POSTGRESQL.md", "xa-llm/acceptance/observations/old/summary.md"]
+        for name in paths:
+            self.write(name, "Legacy source xa.mass.users.seed and built-in-host-file")
+        self.write("README.md", "xa.mass.database.password-file, worker.json, users.json and SQLite import")
+        errors = []
+        check_docs.validate_stale_terms([*paths, "README.md"], errors)
+        self.assertEqual(errors, [])
+
     def test_generated_vitepress_markdown_is_not_current_source(self):
         paths = ["README.md", "doc/guide/index.md", "doc/archive/old.md",
                  *(prefix + "generated.md" for prefix in check_docs.GENERATED_PREFIXES)]

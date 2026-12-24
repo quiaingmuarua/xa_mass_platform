@@ -19,40 +19,46 @@ Batch Checks derives its own `batch-checks` Project Groups from its effective ch
 Do not declare that Project again in host YAML. A check references resources; it
 does not enable them. Pool Group membership remains independent of Project scope.
 
-Copy these three files to a deployment-owned directory before editing. Keep the
-Runtime ZIP extraction immutable. The writable Scenario document and finite Task
-archives belong in a separate data directory that survives restarts. The seed is
-used only when the writable document is absent; editing the seed does not update
-an existing deployment. On the configuration page, save the change and activate
-the saved fingerprint. Check the effective Catalog with a new Task. Offline edits
-to the saved document are loaded at the next startup. Existing Tasks retain
-their first execution snapshot. Window-length changes still require a new Redis
-scope. Do not put runtime state or lock files back in this examples directory.
+Copy these files to a deployment-owned directory. PostgreSQL holds the saved
+configuration and finite Task archives. After initialization, edit checks on
+the configuration page, save and activate the saved fingerprint. Verify the
+effective Catalog with a new Task. Existing Tasks keep their execution snapshot.
+Editing the seed does not update the deployment. A new scope for a window-length
+change needs its own database binding.
 
 ## Extracted Runtime ZIP: PowerShell
 
-Use absolute paths for the installation, configuration and data. Replace the
-example locations and Redis scope deliberately. Prepare a private users file and
-set `xa.mass.users.seed` in the copied YAML to its absolute `file:` URI; the sample
-does not ship credentials. Java 21 and Redis are required.
+Use Java 21 and Redis. Provision PostgreSQL 17 using the [database guide](../../../../../POSTGRESQL.md#provisioning)
+(packaged as `frontend/dist/docs/distribution/server/POSTGRESQL.html`).
+Set the migrator connection variables and choose a stable deployment ID. Prepare
+a private users seed with the required Project grants. For a **new, empty database
+only**, run the following from the extracted Runtime root.
+
+```powershell
+$env:XA_MASS_REDIS_SCOPE = 'checks_deployment'
+python tools/xa_mass_db.py init 'D:/deploy/users.json' 'D:/deploy/checks-inputs/batch-checks-configuration.json'
+if ($LASTEXITCODE -ne 0) { throw 'Database initialization failed' }
+```
+
+For startup and restart, use the same database URL, deployment ID and bound
+Redis scope with the restricted `xa_mass_runtime` login and its own password file.
+Supply the trusted root certificate for remote database connections.
 
 ```powershell
 $runtimeRoot = (Resolve-Path '<extracted-runtime-directory>').Path
 $inputs = (Resolve-Path 'D:\deploy\checks-inputs').Path
 $dataRoot = [IO.Path]::GetFullPath('D:\deploy\checks-data')
 $manifest = Get-Content -LiteralPath (Join-Path $runtimeRoot 'manifest.json') -Raw | ConvertFrom-Json
-$env:XA_MASS_BATCH_CHECKS_CONFIG_PATH = Join-Path $dataRoot 'batch-checks/configuration.json'
-$env:XA_MASS_BATCH_CHECKS_SEED = ([uri](Join-Path $inputs 'batch-checks-configuration.json')).AbsoluteUri
+$yaml = ([uri](Join-Path $inputs 'batch-checks-runtime.yaml')).AbsoluteUri
 $env:XA_MASS_GROUPS_JSON = Get-Content -LiteralPath (Join-Path $inputs 'worker-groups.json') -Raw -Encoding utf8
 $env:XA_MASS_ADAPTER_PORT = '19183'
 $env:XA_MASS_REDIS_SCOPE = 'checks_deployment'
 $env:XA_MASS_REDIS_URL = 'redis://127.0.0.1:6379/15'
 java -jar (Join-Path $runtimeRoot $manifest.serverJar) `
   --spring.profiles.active=consumer `
-  "--spring.config.additional-location=$(([uri](Join-Path $inputs 'batch-checks-runtime.yaml')).AbsoluteUri)" `
+  "--spring.config.additional-location=$yaml" `
   "--spring.web.resources.static-locations=$(([uri](Join-Path $runtimeRoot 'frontend/dist/')).AbsoluteUri)" `
   '--xa.mass.worker-assembly.group-config-json=${XA_MASS_GROUPS_JSON}' `
-  "--xa.mass.task-retention.database-path=$(Join-Path $dataRoot 'task-history.sqlite')" `
   --server.port=19182
 ```
 
@@ -63,11 +69,9 @@ verify the effective deployment before admitting business work.
 
 ## Source checkout
 
-Use the same three inputs, but replace the copied YAML's Scenario environment
-placeholders with the explicit absolute configuration path and absolute `file:`
-seed URI. Keep the explicit user-file URI there too. The local launcher does not
-inherit the preceding deployment environment variables. With this repository as
-`$checkout`, launch from any working directory:
+Reuse the initialized deployment above. Set `$checkout` to the checkout root.
+The source launcher reads the host YAML and Group definitions from the copied
+inputs. Only initialization consumes the configuration seed.
 
 ```powershell
 python (Join-Path $checkout 'run_local_runtime.py') --profile consumer `
@@ -87,9 +91,9 @@ It never adds Projects, enables Pools, tops up credit or submits Tasks.
 
 Configure the real Android consumer against this Server/Adapter using the same
 verified candidate Runtime/SDK pair. For its dual-ZIP launcher, explicitly supply
-both `--runtime-config` and `--groups`. This example loads its host Projects
-from YAML. Deployments with control-plane SQLite import those declarations once,
-then load the stored Project directory on restart.
+both `--runtime-config` and `--groups`. The Scenario derives its Project bindings
+from the active checks. Server imports host Project declarations once and
+subsequently loads the persisted directory.
 An already built App must target these API/Adapter coordinates. An emulator may
 use explicit ADB reverse mappings; retain and restore pre-existing mappings.
 

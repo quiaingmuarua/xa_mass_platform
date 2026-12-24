@@ -136,7 +136,7 @@ Server 重启核对，保证限于原 Task 资源保留期间。数据不完整�
 
 批准由 Server 共同接口处理：`{expectedItemCount}` 为正整数，待审核时核对实际数量；已批准重复请求 unchanged，终态不重开。
 关闭保留已有结果和未发送数量，终态不能重启；已经发送的消息在共同收尾窗口内仍可通过原 Reporter 返回回执。
-Server 默认终态 1 小时后冻结并发布 SQLite 历史，7 天后清理 Runtime Task，历史从首次终止起保留 30 天。
+Server 默认终态 1 小时后冻结并将历史发布到 PostgreSQL 的 `history` Schema，7 天后清理 Runtime Task，历史从首次终止起保留 30 天。
 Runtime 结果读取在释放后明确拒绝；独立 `/api/v1/storage/messages/tasks/{historyId}/results`
 复用纯结果解释和关联校验，使用保存的 Task/Item/Result，不读取当前应用绑定。
 历史保留冻结时的独立状态计数；冻结后回执不再更新结果。场景不直接访问数据库。

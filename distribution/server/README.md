@@ -114,12 +114,10 @@ Unset CLI options do not overwrite file values. Local coordinates must be
 literal values; the local YAML must not hide them behind imports or profile
 switches. Runtime YAML still belongs to Spring for resource and Scenario
 validation; the launcher reads only process coordinates. Files are captured
-before launch, CLI paths become absolute, Java relative paths resolve against
-the Java file, and external business storage paths/seed file URIs are absolute.
-An explicit work directory supplies `data/scenario-workers`, default scenario
-configuration and archives; explicitly configured business file paths remain
-owned by that configuration. `--groups` supplies a complete registration object,
-not a merge with demonstration resources.
+before launch, CLI paths become absolute and Java relative paths resolve against
+the Java file. An explicit work directory supplies `data/scenario-workers`.
+PostgreSQL retains application configuration and history across work directory
+changes. `--groups` supplies the complete registration object.
 
 The Server command, readiness, Java Runtime URL, APK Runtime URL and ADB mappings
 use one resolved coordinate set. Resource initialization and dependency validation
@@ -177,8 +175,8 @@ the canonical Android sample files under `examples/messages`. It uses the existi
 consumer launch parameters and requires neither a Scenario store nor Simulator.
 The archive verifier checks this example set without loading it as default config.
 
-Batch Checks-only deployments explicitly disable Messages and use external host
-configuration and a separate writable Scenario document. See the
+Batch Checks-only deployments explicitly disable Messages. Initialize the
+database with the users seed and check configuration. See the
 [Android Pool example](../../xa-android/README.md#batch-checks-through-an-android-pool).
 Use new candidate bytes containing this addition; do not modify released archives.
 
@@ -186,9 +184,9 @@ The [three-file deployment guide](src/main/dist/examples/batch-checks/README.md)
 provides source and extracted-ZIP commands. Runtime ZIPs ship that guide and the
 three canonical Android configuration inputs under `examples/batch-checks`.
 They are opt-in examples, never automatically loaded profiles or writable state.
-Copy them to a deployment directory; retain actual Scenario configuration and Task
-archives outside the immutable installation. The Scenario's check configuration
-derives its `batch-checks` Project membership; host Pool bindings remain independent.
+Copy them to a deployment directory. PostgreSQL holds saved checks and finite
+Task archives. The effective checks determine `batch-checks` Project membership.
+Host Pool bindings remain independent.
 The unchanged Preview entry is the built-in multi-Scenario demonstration.
 
 
@@ -442,7 +440,7 @@ and an explicit call budget. Record only sanitized results.
   and receipts in Usage and tracing. Revoke the temporary key even on failure
   and confirm discovery rejects it.
 - Run the read-only verifier before the two recent Usage records expire.
-  Use the actual standing groups and database paths. The verifier uses the
+   Use the actual standing groups and PostgreSQL deployment binding. The verifier uses the
   administrator login file and the two IDs. It never issues a key or calls
   a model. The page checks alone cannot establish menu visibility or live
   Manager execution.
@@ -454,11 +452,11 @@ python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json \
   > "$backup/verify.json"
 ```
 
-**4. Accept or recover.** Missing features, missing approval or insufficient
-evidence leave the operation pending. Retain the backup and resume, or run
-`python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
-and reconcile the protected stores, Hosts, users and Workers separately.
-Rollback restores the switch files. It does not rewind application data.
+**4. Accept or recover.** Missing features, approvals or evidence leave the
+operation pending. Keep the recovery point. Only switch back to a compatible
+installation after [reconciling changes](POSTGRESQL.md#upgrades-and-recovery)
+to authorizations, supply, consumption and Redis state. The `rollback` command
+restores switch files. It cannot rewind application data.
 
 Use `--business-verified` only after the browser, applicable Worker checks and canary.
 Acceptance binds the report to this activation. Repeating it requires identical

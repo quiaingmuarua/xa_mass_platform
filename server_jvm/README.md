@@ -17,7 +17,7 @@ sole production `main`, Boot JAR and host profiles. Scenarios consume only appro
 services and DTOs; business rules and Scenario-owned storage stay in their Scenario Owners.
 
 Read by use case:
-[Storage Split](#storage-split-hot-vs-cold),
+[Storage and Runtime Data Ownership](#storage-and-runtime-data-ownership),
 [Projects and Tasks](#projects-tasks-and-results),
 [Workers and Properties](#worker-preparation-and-properties),
 [Delivery and Direct Calls](#delivery-and-direct-calls),
@@ -42,18 +42,33 @@ and candidate pools; Server owns external Identity HASHes, immutable Endpoint/Pr
 and instance-local Direct Call FIFOs/waiters. Redis operations stay in their Owner providers; missing
 operations fail explicitly without HTTP fallbacks or a Server scheduler.
 
-### Storage Split (Hot vs Cold)
+<a id="storage-split-hot-vs-cold"></a>
 
-Every piece of platform state belongs to exactly one storage tier. Use this table as the single
-decision source whenever classifying existing or newly requested state:
+### Storage and Runtime Data Ownership
 
-| Storage tier | Owns | Decision rule for new state | Read / write pattern |
-| --- | --- | --- | --- |
-| **Redis** (`xa_mass:<scope>:*`) | Kernel Scores, Worker/Group descriptors & bindings, Matching facts and property indexes, active Task/Item/Result, delivery queues, Worker identity/cooldown, user credit ledger | Put here if scheduling, Matching, Worker lifecycle, active Task execution, per-request rate/cooldown or ledger atomicity requires shared state across calls or processes | Owner-local Redis/Lua operations. Matching keeps bounded Pool candidate stock in process memory. |
-| **PostgreSQL 17 · platform** | Accounts, grants, dynamic Projects and Pools, refill policy, deployment binding | Low-frequency operations | Publish validated snapshots after commit |
-| **PostgreSQL 17 · history** | Frozen finite Task archives | Pending, published, then bounded expiry | Recheck publication before Redis release |
-| **PostgreSQL 17 · batch_checks / llm** | Saved configuration, model catalog, consumption, supply, price and Usage facts | Application-owned SQL | Management transactions, asynchronous Usage batches and explicit reports |
-| **Deployment files** | Runtime coordinates, initial topology, TLS and independent secrets | Configuration without online business mutations | Explicit initialization only for seed inputs |
+Use the [platform storage principles](../README.md#storage-principles) to classify
+each fact. Identify its writer and the operation that must remain atomic. For
+example, granting Worker Provider access changes a platform account. Registering
+a Worker records a distinct identity under the Redis Group, even if the same
+Worker returns years later.
+
+| State | Authoritative location | Owner and consistency boundary |
+| --- | --- | --- |
+| Accounts, roles, Access Key hashes, grants, external Projects, dynamic Pool definitions, refill policies and deployment binding | PostgreSQL 17 · `platform` | Server validates changes, commits and publishes snapshots. Explicit initialization seeds accounts. Host Project bootstrap runs once. |
+| Frozen finite Task archives | PostgreSQL · `history` | Server preserves raw rows, publishes a verified archive and rechecks publication before allowing Redis release. Pending rows stay private. |
+| Saved checks | PostgreSQL · `batch_checks` | Batch Checks saves the validated document and fingerprint. Activation checks live dependencies separately. |
+| Models, routes, approvals, groups, personal Key hashes, managed instances, prices and Usage | PostgreSQL · `llm` | XA LLM owns its relations. Price changes publish independently of authorization. A bounded writer appends completed calls asynchronously. |
+| Scores, leases, active Tasks, Items, Results, delivery queues, Group and Worker state, registration, Matching facts and indexes, cooldown and credit ledger | Redis · deployment scope | The existing Runtime Owners retain their atomic operations and lifecycle rules. Restart persistence does not transfer authority to SQL. |
+| Pool candidates, live observations and published snapshots | Process memory | Matching maintains bounded stock. Each application rebuilds its own snapshots from committed records. |
+| Startup topology, connection settings, TLS and independent keys | Deployment | The deployer protects database credentials and the LLM master key separately. Seed files are explicit initialization inputs. |
+| Remote Host settings, upstream credentials and temporary inputs or exports | Supplier or operation that created them | Remote secrets stay with the supplier. Temporary data follows the producing operation's access and cleanup rules. |
+
+The platform manages one database per deployment, bound to one Redis scope.
+Owners share transaction facilities and the migration, backup and recovery
+process. A cross-schema change such as member enrollment uses one transaction
+with each Owner writing its own rows. Platform-managed upstream credentials
+are encrypted in `llm.instance_credentials`. Login and consumption keys are
+stored as hashes.
 
 One Runtime holds a dedicated session and a durable process marker. The shared
 pool defaults to 12 connections. The owner probe runs once per second. Evidence
@@ -61,9 +76,7 @@ older than six seconds cannot authorize new admission. Loss of the control
 session triggers a stop. Only an operator who has verified the old process is
 gone may clear a stale marker. See [PostgreSQL operations](../distribution/server/POSTGRESQL.md).
 
-Authentication, execution, matching, dispatch and refill use existing memory
-or Redis state. Server owns account rules and supplies a transaction scope for
-application membership. Each application writes only its own relations.
+Authentication, execution, matching, dispatch and refill use in-memory or Redis state.
 SQLite JDBC and legacy decoding belong to the offline import tool.
 
 ### API Reference and Response Contract

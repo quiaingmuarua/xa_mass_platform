@@ -14,7 +14,7 @@ Status: current real-Worker Batch Checks walkthrough.
 打开“批量检查”→“创建任务”，选择种子格式“文本”，检查能力
 “MD5 前缀命中（演示）”。当前 Preview seed 的 `checkId` 为 `md5-prefix`，
 单价为 1 积分/种子、每个 Item 最多包含 10 个种子。实际页面应显示这些生效值；
-若不同，先检查是否保留了以前的配置文件，不要直接覆盖仍在使用的环境。
+若不同，先在检查配置页核对已保存和当前生效的指纹，确认是否有待激活的改动。
 
 在个人积分页 `/?view=credits` 查看管理员自己的余额。如果不足 3 积分，在该页
 “人工调账”选择“增加积分”，输入 `3` 和原因“首次任务演示”，提交后读取确认结果。
@@ -77,7 +77,7 @@ CSV 应包含三个有效答案，其中满足 2 条、不满足 1 条。预览�
 
 ## 这条教程依赖什么
 
-生效配置来自 [Preview 检查 seed](../../scenarios/batch-checks-jvm/src/main/resources/batch-checks/preview-configuration.json)；
+首次初始化可导入 [Preview 检查 seed](../../scenarios/batch-checks-jvm/src/main/resources/batch-checks/preview-configuration.json)；
 Host 通过 [products.json](../../worker_simulator_jvm/config/products.json) 安装
 `extension.worker.string.md5.batch`。
 种子分组、费用、结果和保存配置的完整规则属于

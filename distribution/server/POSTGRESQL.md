@@ -1,6 +1,6 @@
 # XA Mass PostgreSQL operations
 
-Full Runtime deployments use PostgreSQL 17 and Redis. SDKs, independent Worker Hosts and offline Worker configuration checks require neither PostgreSQL access nor a database password. The [storage decision table](../../server_jvm/README.md#storage-split-hot-vs-cold) identifies the writer for each domain.
+Full Runtime deployments use PostgreSQL 17 and Redis. SDKs, independent Worker Hosts and offline Worker configuration checks require neither PostgreSQL access nor a database password. The [storage decision table](../../server_jvm/README.md#storage-and-runtime-data-ownership) identifies the writer for each domain.
 
 ## Provisioning
 

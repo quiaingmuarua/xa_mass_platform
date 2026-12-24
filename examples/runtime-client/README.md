@@ -9,7 +9,9 @@ This Java 21 application consumes the SDK from the workspace Maven repository. R
 
 ## Batch Checks on local Preview
 
-Start Preview in one terminal using the [local prerequisites](../../doc/guide/quick-start.md). Keep it running while you inspect the Task.
+Follow the [local prerequisites](../../doc/guide/quick-start.md). The example
+assumes a local deployment initialized with `init development preview`. Start
+Preview in one terminal and keep it running while you inspect the Task.
 
 ```powershell
 python run_local_runtime.py --profile preview
@@ -60,32 +62,30 @@ When `status` reports `state=terminal`, export the results. With the shipped MD5
 
 The [platform fixture](../../integrations/worker_proof_support/platform-runtime.yaml) authorizes the `any` Pool for Project `scenario-workers` and Group `scenario-string-utils-workers`. Its Group enables `worker.any` and declares the string MD5 event. The Simulator [Lab configuration](../../worker_simulator_jvm/config/lab.json) supplies Workers with that Handler. Preview's `messages` Project grants the `messaging` Pool.
 
-**Terminal 1.** From the repository root, create an isolated local work directory and grant the existing operator `1001` access to `scenario-workers` in a private copy of the development seed. The launcher passes the selected YAML to the Server. The commands use Redis database 15, localhost ports 19480/19483 for the Server/Adapter and 18086 for the Lab.
+**Terminal 1.** Use a development deployment with the [PostgreSQL Runtime
+settings](../../distribution/server/POSTGRESQL.md#provisioning) and its bound
+`XA_MASS_REDIS_SCOPE`. The example uses the public development identities.
+Start the plain platform with the fixture below. On an existing deployment,
+check the stored Project and its bindings in the Console. Restarting does
+not import a replacement directory from YAML.
 
 ```powershell
-$scope = 'test_sdk_md5_' + [guid]::NewGuid().ToString('N')
+$scope = $env:XA_MASS_REDIS_SCOPE
+if (-not $scope) { throw 'Set the Redis scope bound to the development database' }
 $work = (New-Item -ItemType Directory -Force "build/$scope").FullName
-@'
-from pathlib import Path
-import json, sys, yaml
-work = Path(sys.argv[1])
-users = json.loads(Path("server_jvm/src/main/resources/users/development-directory.json").read_text(encoding="utf-8"))
-operator = next(user for user in users["users"] if user["userId"] == "1001")
-operator["projectIds"].append("scenario-workers")
-seed = work / "users.json"
-seed.write_text(json.dumps(users), encoding="utf-8")
-config = yaml.safe_load(Path("integrations/worker_proof_support/platform-runtime.yaml").read_text(encoding="utf-8"))
-config["xa"]["mass"]["users"] = {"seed": seed.as_uri()}
-(work / "runtime.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
-'@ | python - $work
-if ($LASTEXITCODE -ne 0) { throw 'Local fixture setup failed' }
-python run_local_runtime.py --profile default --runtime-config "$work/runtime.yaml" --work-dir $work `
+python run_local_runtime.py --profile default --runtime-config integrations/worker_proof_support/platform-runtime.yaml --work-dir $work `
   --java-config worker_simulator_jvm/config/lab.json --java-count scenario-phone-number-workers=0 `
   --java-count scenario-string-utils-workers=4 --server-port 19480 --adapter-port 19483 `
   --redis-url redis://127.0.0.1:6379/15 --redis-scope $scope
 ```
 
-**Terminal 2.** Once the launcher prints `Ready`, open another PowerShell at the repository root. The administrator prepares the operator's channel, then the operator calls it.
+In the Console, sign in as the local administrator and grant operator `1001`
+access to `scenario-workers` if needed. Check that the Group and Any Pool
+are available before preparing the channel.
+
+**Terminal 2.** After the launcher prints `Ready`, open another PowerShell
+at the repository root. The administrator prepares the operator's channel,
+then the operator calls it.
 
 ```powershell
 $example = '.\examples\runtime-client\build\install\runtime-client-example\bin\runtime-client-example.bat'
@@ -105,10 +105,7 @@ $messageId = [guid]::NewGuid().ToString('N')
 
 A verified call prints `status=succeeded` and `digestVerified=true`. Keep the original Task and message IDs when reconciling an unconfirmed call.
 
-Stop the launcher in **terminal 1** with Ctrl+C. After it exits, run the following in that same terminal to clean the example's explicit Redis scope.
-
-```powershell
-python .github/scripts/cleanup_redis_test_scope.py --redis-url redis://127.0.0.1:6379/15 --scope $scope
-```
+Stop the launcher in **terminal 1** with Ctrl+C. Keep the deployment database,
+Redis scope and Worker inventory together for the next run.
 
 For another deployment, use its Runtime origin, issued access keys, existing Project/Group coordinates and authorized owner ID. If the operator already has a prepared Any channel, pass its Task ID directly to `call`.

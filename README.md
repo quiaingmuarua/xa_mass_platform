@@ -105,6 +105,29 @@ already-owned command or result; Transport delivers it and invokes a local
 handler. Neither Server nor Transport selects replacement Workers or decides
 scheduling eligibility.
 
+## Storage Principles
+
+Classify data by the fact it represents and the operations that keep it
+consistent. Access frequency and survival across restarts alone do not
+determine ownership.
+
+- **Storage Data.** PostgreSQL is the default for business records the platform
+  or its applications maintain across processes and versions. Each Owner defines
+  its schema, constraints, transaction boundaries and access logic. The platform
+  coordinates [migrations, backups and recovery](distribution/server/POSTGRESQL.md).
+- **Runtime Data.** Redis Owners retain their state transitions and atomic
+  operations, including long-lived Worker registrations and the credit ledger.
+  Matching keeps bounded candidate stock in memory. A saved Pool target and
+  the candidates that currently satisfy it have different lifecycles.
+- **Deployment and external data.** Deployment settings, independent secrets,
+  supplier resources and temporary files follow their own lifecycle and trust
+  boundaries. Remote Host credentials stay with the supplier.
+
+Use the [Server ownership table](server_jvm/README.md#storage-and-runtime-data-ownership)
+to place new state. Preserve compatibility with Production by default. Append
+migrations and verify the [upgrade boundary](distribution/server/POSTGRESQL.md#migration-compatibility)
+before retiring old structures.
+
 ## Main Paths
 
 [Worker observation](frontend/README.md#worker-observation) shows who

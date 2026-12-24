@@ -9,14 +9,14 @@ identities in those Hosts' Group and runs two Batch Checks Tasks.
 
 ## Run from an empty directory
 
-Use Linux or macOS with JDK 21, Python 3.11+, GitHub CLI, unzip, a Redis 7+
+For the current local proof, install PostgreSQL 17 tools (`initdb`, `pg_ctl` and `psql`) and set `XA_TEST_PG_BIN` if the binaries are outside `/usr/lib/postgresql/17/bin`. Use Linux or macOS with JDK 21, Python 3.11+, GitHub CLI, unzip, a Redis 7+
 client (`redis-cli`), Nginx with the HTTP auth request module, OpenSSL and a private loopback Redis instance. The Gradle wrapper
 downloads its distribution and ordinary third-party libraries. Every
 `com.xa.mass` dependency resolves exclusively from the SDK's Maven repository.
 
 ```sh
 repo=quiaingmuarua/xa_mass_platform
-tag=v4.16.0
+tag=${XA_MASS_RELEASE_TAG:?select the matching published Runtime and SDK release}
 version=${tag#v}
 runtime="xa-mass-server-runtime-$version.zip"
 sdk="xa-mass-worker-sdk-$version.zip"
@@ -40,8 +40,9 @@ python3 "xa-mass-worker-sdk-$version/examples/independent-runtime/run.py" \
 The runner unpacks both archives into a fresh directory, verifies their hashes,
 version and commit, builds the included applications and compares the resolved
 XA Mass JARs with the repository bytes. It starts the consumer profile with a
-private SQLite control plane and an initial administrator. It removes its
-processes, private files and exact Redis scope on exit. Inspect `summary.json`
+temporary PostgreSQL 17 deployment and an initial administrator. The runner
+closes its database cluster and removes its private files and exact Redis scope
+on exit. Older releases use the runner shipped in their own SDK. Inspect `summary.json`
 for the stage, artifact identity, routing evidence and cleanup result.
 On a failed build, `diagnostics.gradle.failureKind` identifies a recognized
 Gradle failure or reports `unknown` when the log provides insufficient evidence.

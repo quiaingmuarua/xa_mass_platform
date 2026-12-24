@@ -62,8 +62,7 @@ require `official-enabled: true`, an interval of at least 60 seconds and
 an explicitly opted-in instance. Credentials stay with the Host.
 For inference, enable [global definitions](../xa-llm/deployment/README.md#global-definitions)
 and [personal consumption](../xa-llm/deployment/README.md#personal-consumption)
-with separate absolute private directories and the required `apiProvider`
-dimension. The model library can start empty. Administrators register models,
+in the deployment database with the required `apiProvider` dimension. The model library can start empty. Administrators register models,
 makers and aliases online. The `preview-models` setting is limited to a
 catalog-only preview. Boot rejects it with personal consumption, built-in
 supply or remote management. If either protected store fails verification,
@@ -86,10 +85,10 @@ false. Boot supplies the XA LLM role presets and the enrollment setting.
 Model access comes from [user group membership and personal key selections](../xa-llm/README.md#personal-api-keys).
 See [member creation](../xa-llm/deployment/README.md#member-creation).
 The [application observer](../xa-llm/README.md#usage) and its read endpoint
-share one instance. Disabling collection keeps the authorized endpoint and
-opens no historical database. With collection enabled Boot separately
-assembles the [XA LLM usage store](../xa-llm/deployment/README.md#usage-storage)
-with its own path, lock and reporting zone.
+share one instance. Disabling collection leaves the authorized endpoint and
+existing records in place. With collection enabled, the [Usage writer](../xa-llm/deployment/README.md#usage-storage)
+writes batches to the `llm` schema in the deployment database. The reporting
+zone controls the boundaries of historical queries.
 
 The [combined consumer example](../distribution/server/src/main/dist/examples/consumer-business/README.md)
 supplies both businesses without repeating their enabled defaults. Existing raw
@@ -198,8 +197,8 @@ The database must already be initialized and bound to the configured Redis scope
 schema validation, migration, recovery and stale process markers. Deployments
 restore dynamic Pools before dependent Project bindings. Directory reads use immutable snapshots.
 Before scheduling starts, Server restores the [managed refill policy](../server_jvm/README.md#managed-refill)
-for the explicitly enrolled inference service. Without a database the startup
-declaration is read-only. Preserve a compatible database backup before upgrade.
+for the explicitly enrolled inference service. If no policy is enabled, the Task
+declaration applies. An unavailable or uninitialized database blocks startup.
 Administrators create non-exclusive control-plane Projects with `POST /api/v1/projects`,
 edit bindings with `PUT /api/v1/projects/{projectId}`, and remove unused Projects with
 `DELETE /api/v1/projects/{projectId}`. Module Beans and Projects with an exclusive input
@@ -224,9 +223,9 @@ Leaving it empty keeps Provider admission disabled. Use a loopback Adapter behin
 
 | Profile | Configuration | Default deployment |
 | --- | --- | --- |
-| Default | `application.yaml` | Server 18082, Redis `redis://localhost:6379/15`, scope `profile_default`, DEFAULT Pacer, no Adapter or Group seeds, built-in development users |
+| Default | `application.yaml` | Server 18082, Redis `redis://localhost:6379/15`, scope `profile_default`, DEFAULT Pacer, no Adapter or Group seeds, initialized platform accounts |
 | `consumer` | `application-consumer.yaml` over the base | Server 18182, `runtime-websocket` Adapter 18183, scope `profile_consumer`, DEFAULT, Batch Checks and Messages enabled; no Group seeds; requires user and enabled-business configuration |
-| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, Messages, Batch Checks and Chat, built-in development users |
+| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, Messages, Batch Checks and Chat, initialized platform accounts |
 
 The explicit development initializer installs only public local identities.
 A consumer deployment needs its own initial users and hashes. See the
@@ -284,9 +283,11 @@ capacity claim. Standard external configuration applies at Runtime startup.
 
 ## Run
 
-Start the Java Runtime API from the repository root. Server selects the
-checked `DEFAULT` policy preset, constructs the one `KernelPacerRuntime`, and
-its Spring adapter starts that Runtime before later lifecycle components:
+[Initialize PostgreSQL](../distribution/server/POSTGRESQL.md#provisioning) once.
+For subsequent starts, provide the restricted Runtime credentials, deployment
+ID and matching Redis scope. Server selects the checked `DEFAULT` policy preset
+and starts one `KernelPacerRuntime` before later lifecycle components.
+Run from the repository root.
 
 ```text
 ./gradlew :server_boot_jvm:bootRun

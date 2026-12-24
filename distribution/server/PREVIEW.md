@@ -58,12 +58,11 @@ quotas. Quantity inventory growth and subset selection belong to the
 
 Default inventory is `<preview-root>/data/scenario-workers`. An explicit
 `--work-dir` selects `<work-dir>/data/scenario-workers`; without it, an explicit
-Java configuration may retain its file-relative inventory. Batch Checks defaults to
-`<work-dir>/data/batch-checks/configuration.json`, with the Preview directory as
-the default work directory. An external Runtime YAML's absolute configuration
-path takes precedence. Choosing a separate Java inventory does not move this
-Scenario file. The launcher preserves configuration and inventory on shutdown;
-the Scenario owns [configuration storage and hot/restart activation](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
+Java configuration may retain its file-relative inventory. Batch Checks reads
+the saved PostgreSQL configuration independently of the work directory.
+For a fresh local Preview, follow [database setup](POSTGRESQL.md#provisioning)
+with `init development preview`. Existing deployments retain their configured
+scope and [saved checks](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 
 `<run-output>/run.json` records `profile`, `scope`, `temporaryScope`, Server `url`,
 Host `host`, `adapter`, `adapterPort`, `javaCounts`, `androidCount`, `seed`, process

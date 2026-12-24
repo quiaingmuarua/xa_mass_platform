@@ -17,7 +17,7 @@ This gateway owns TLS, route allowlists, limits and the trusted Worker Host Basi
 It does not authenticate Console users: the administrator host has no gateway
 credential and forwards only a well-formed `Authorization: Bearer xak_…` access key,
 which the Runtime [front door](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/server_jvm/README.md#access-key-front-door)
-authenticates against its users file. Any other `Authorization` value, including a
+authenticates against its in-memory account snapshot. Any other `Authorization` value, including a
 Worker Basic credential, is cleared before the Runtime. Trusted Basic Hosts share
 a realm. Access through the optional Provider branch requires an explicit user
 grant; the Runtime separately checks the Consumer's Project and Task access.

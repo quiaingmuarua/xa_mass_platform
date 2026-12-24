@@ -64,7 +64,7 @@ GCP 环境维护使用上面的专项路线，不要求先通读完整调度主�
 [TaskRetentionService](../../../server_jvm/src/main/java/com/xa/mass/server/task/retention/TaskRetentionService.java)
 与 [TaskHistoryService](../../../server_jvm/src/main/java/com/xa/mass/server/task/history/TaskHistoryService.java)
 定位维护和读取。现有[真实 Redis 保留断言](../../../server_jvm/src/test/java/com/xa/mass/server/task/retention/TaskRetentionServiceRedisIntegrationTest.java)
-覆盖发布失败、释放及最终清理；[SQLite Store 断言](../../../server_jvm/src/test/java/com/xa/mass/server/task/history/TaskHistoryStoreTest.java)
+覆盖发布失败、释放及最终清理；[PostgreSQL 归档断言](../../../server_jvm/src/test/java/com/xa/mass/server/task/history/TaskHistoryStoreTest.java)
 覆盖分页前授权、scope 隔离、到期和完整导出。若改业务预览/CSV，继续到对应 Scenario Storage controller；
 若只改入口或状态提示，到 [Frontend retention views](../../../frontend/README.md#finite-task-retention-views)及
 [历史页面断言](../../../frontend/tests/task-history.test.ts)闭合。

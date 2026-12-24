@@ -1074,7 +1074,7 @@ The **Project 配置与资源拓扑** page at `/runtime/projects` shows each Pro
 source, Scenario ownership, `poolBindings` (`allPoolGroups` or selected Groups)
 and unpooled `targetedBindings`. It includes operator-grant summaries for
 administrators and links to `/runtime/tasks` or the Scenario workspace.
-With `control-plane.sqlite` enabled, administrators can create Projects with
+Administrators can create Projects with
 `POST /api/v1/projects` and edit non-exclusive control-plane Projects with
 `PUT /api/v1/projects/{projectId}` in the `ProjectEditorDrawer`. To delete one,
 revoke its explicit user grants and wait for retention to clear its hot Task directory.
@@ -1090,8 +1090,7 @@ The **Pool 观测与管理** tab combines two manual-refresh (zero auto-polling)
 
 - **Pool 实例目录** (`GET /POST /DELETE /api/v1/pools`): lists startup (`deletable: false`)
   and control-plane dynamic (`deletable: true`) Pool Instances alongside quota (`64`) and
-  supported Pool Types (`ANY`, `WINDOW`, `TARGET`, `QUALITY`). When `control-plane.sqlite`
-  is enabled, administrators can open `PoolEditorDrawer` to instantiate any supported Pool
+  supported Pool Types (`ANY`, `WINDOW`, `TARGET`, `QUALITY`). Administrators can open `PoolEditorDrawer` to instantiate any supported Pool
   Type bound to registered WorkerGroups (with collapsible `POST /api/v1/pools` JSON preview)
   and safely remove unused dynamic Pools (`409/18020 POOL_IN_USE` surfaces a direct jump to
   `/runtime/projects` to unbind first).

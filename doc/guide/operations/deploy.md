@@ -14,11 +14,10 @@ flowchart TD
     W["外部 Java / Android Worker Host"] -->|"按组认证 / WSS"| G["Worker HTTPS 入口"]
     G --> R
     R --> D["Redis：运行状态与结果"]
-    R --> H["PostgreSQL：有限 Task 历史"]
-    R --> C["PostgreSQL 控制面：用户、授权、可管理 Project"]
+    R --> H["PostgreSQL 17：平台与应用业务数据、有限 Task 历史和用量"]
 ```
 
-Server 与 Worker Host 独立运行；Redis 由环境提供，Runtime 不会启动 Worker。
+Server 与 Worker Host 独立运行。环境提供 PostgreSQL 和 Redis，独立 Worker Host 无需数据库连接。
 同一 Redis scope 只允许一个 Server 启用 Pacer。网关、Runtime 与 Host 的进程恢复各有自己的服务管理。
 
 | 形态 | 用途 | 操作前提 |
@@ -203,23 +202,23 @@ Redis、端口、工具与全部参数由[源码启动 Owner](../../../distribut
 
 ## 从发行包启动
 
+Runtime 和 Preview 均需 PostgreSQL 17 与 Redis。首次安装按[数据库指南](../../../distribution/server/POSTGRESQL.md#provisioning)配置部署标识、数据库角色和绑定的 scope。
+已有安装按[升级与恢复合同](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)核对版本和恢复点。
 | 交付物 | 如何使用 |
 | --- | --- |
 | Runtime ZIP | Server、Adapter 与前端；按 manifest 取得 JAR／入口，提供 Redis 与宿主配置，见 [Runtime archive](../../../distribution/server/README.md#runtime-archive) |
 | Preview ZIP | 额外包含独立 Java Host 与有限启动器；新目录安装 requirements，运行 `python run_preview.py`，不使用源码 `--build`，见 [Preview delivery](../../../distribution/server/PREVIEW.md#archive-delivery) |
 | Worker Simulator kit | 外部 Java Host 与独立有限验收命令，固定发布版本；见 [kit](../../../distribution/worker-simulator/README.md) |
 
-需要持久 Preview 时同样传固定 scope 并复用 work directory。
+本地 Preview 复用已初始化的部署和工作目录。
 真实 consumer 使用[两业务配置样例](../../../distribution/server/src/main/dist/examples/consumer-business/README.md)；
 只启用一种业务或普通平台时显式关闭不需要的 Scenario。
 
 ### 公网接入
 
 用 Runtime ZIP 的[staging ingress 示例](../../../distribution/server/src/main/dist/examples/staging-ingress/README.md)
-准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、Redis 不公开，Runtime／Adapter 继续监听本机。
-先准备证书、私有 Worker 凭据、用户文件和宿主 Group／Pool 配置，按所选 renderer 生成并校验入口配置。
-
-所有完整 Runtime 都要求独立 PostgreSQL 部署，启动前执行一次[数据库初始化或迁移](../../../distribution/server/POSTGRESQL.md)。
+准备管理和 Worker 两个 HTTPS 入口。内部 Adapter API、PostgreSQL 和 Redis 不对公网开放。
+先准备证书、私有 Worker 凭据和宿主 Group／Pool 配置，再按所选 renderer 生成并校验入口配置。
 全新环境的首个管理员在停止 Server 时初始化，密钥只私下交付，存储 SHA256 而不把明文写进仓库／日志。
 具体文件格式和签发流程见[用户目录](../../../server_jvm/README.md#user-directory-and-access-keys)。
 
@@ -268,6 +267,6 @@ Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己�
 本地启动器使用 Ctrl+C 并等待自有进程退出、ADB 映射恢复；不按进程名批量结束其他服务。
 异常退出依据本次运行目录中的 PID、端口与 scope 核对残留。
 
-配置、Worker inventory、Redis 运行数据和 PostgreSQL 历史各有生命周期，见
-[数据目录](../../../distribution/server/README.md#finite-task-history)。
+保留部署身份、Redis scope、独立密钥和 Worker inventory。更换程序与恢复数据库分别核对，
+见[升级和恢复边界](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)。
 只清理明确拥有的临时 `test_*` scope；正常运维不以清空数据库或更换请求 ID 处理故障。
