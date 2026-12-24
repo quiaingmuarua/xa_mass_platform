@@ -117,6 +117,9 @@ public final class LegacyLlm {
             fields(spec,"apiProvider","models","maxParallel","apiKey","usageType","enabled","quota","quotaBinding");
             if (!(spec.get("enabled") instanceof Boolean) || !channels.containsKey(spec.get("apiProvider")))
                 throw invalid("instance");
+            // The old Worker and InstanceRows both validate and sort this set.
+            // Keep the encrypted input and its review digest byte-exact.
+            spec.put("models", models(spec.get("models")));
             var config = configured(host,id,spec,channels,allocated,(String)spec.get("apiKey"));
             allocated += config.count();
             specs.put(id,Map.copyOf(spec));

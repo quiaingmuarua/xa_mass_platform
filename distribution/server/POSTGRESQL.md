@@ -69,6 +69,12 @@ Stop admissions, drain in-flight calls, the Usage writer and history publication
 }
 ```
 
+The offline importer compares validated instance model IDs in the same canonical order
+used by the Worker and PG writer. Duplicate or missing IDs still fail. The review digest
+continues to cover the original encrypted bytes. The first 5.0.0 importer can report
+a supply mismatch for otherwise valid unsorted model lists. Preserve that source
+and the unready database. Use a verified corrected importer on a fresh target.
+
 For file-backed users supply the active JSON path in `users`. For file-managed built-ins replace `supply` with `fileSupply` pointing to the old declaration. The imported configuration stays read-only. Require explicit global channel references. The import accepts no Remote Host directory. Remote Hosts keep their local secrets.
 
 For v4.29.0 set `usage` to null and add `llm.legacy` with the complete original `models` array, including aliases, user restrictions and coding flags, and the old `default-model`. An explicit reviewed `policy` may split a group to preserve different per-user allowlists. Keep all previous group IDs, membership identities and the recommendation. Use selected grants only. Dormant references to registered but previously unlisted models must be omitted from these grants. The converter still validates the original channels, mappings and makers, and compares each active scope and key before import. An unprovable assignment blocks the operation. Resolve discrepancies on the source copy and repeat review. No missing approval fingerprint is invented. Remove the pending approval and explicitly approve the checked Host declaration before restoring trust.
