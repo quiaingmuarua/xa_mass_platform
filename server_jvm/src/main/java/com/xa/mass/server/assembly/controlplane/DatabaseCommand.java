@@ -28,7 +28,7 @@ public final class DatabaseCommand {
             throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
-                env.containsKey("XA_MASS_DATABASE_ROOT_CERTIFICATE") ? Path.of(env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE")) : null);
+                env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
         String scope = env.get("XA_MASS_REDIS_SCOPE");
         new RedisKeyspace(scope);
         try (var pool = config.pool(true); var connection = pool.getConnection()) {

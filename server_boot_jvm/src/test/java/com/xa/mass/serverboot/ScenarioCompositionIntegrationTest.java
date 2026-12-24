@@ -87,7 +87,7 @@ class ScenarioCompositionIntegrationTest {
         String profiles = preview ? "preview" : "default";
         var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=" + ports.http(),
                 "--xa.test.users=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
-                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
+                    "--xa.test.database=" + scope,
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
                 "--logging.level.root=ERROR"));
         if (preview && chatReference) {
@@ -128,8 +128,9 @@ class ScenarioCompositionIntegrationTest {
             assertThat(context.getBeansOfType(WorkerPropertyProjection.class)).isEmpty();
             assertThat(context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class).projections()).hasSize(preview ? 3 : 0);
             assertThat(context.getBeansOfType(javax.sql.DataSource.class)).isEmpty();
-            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.test.batch-identity").toString()))).isEqualTo(preview);
-            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.test.batch-identity") + ".lock"))).isEqualTo(preview);
+            assertThat(BatchCheckConfigurationFixture.saved(context) != null).isEqualTo(preview);
+            assertThat(Path.of(storage.get("xa.test.batch-identity").toString())).doesNotExist();
+            assertThat(Path.of(storage.get("xa.test.batch-identity") + ".lock")).doesNotExist();
             assertThat(context.getBeansOfType(com.xa.mass.workermatching.QualifiedCountryDefinition.class)).hasSize(preview ? 1 : 0);
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class)).hasSize(preview ? 3 : 0);
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 3 : 0);

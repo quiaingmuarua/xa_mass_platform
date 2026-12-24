@@ -43,8 +43,12 @@ class ArchiveToolsTest(unittest.TestCase):
             **{f"BOOT-INF/classes/{name}": "fixture" for name in (
                 "application.yaml", "application-consumer.yaml", "application-preview.yaml")},
             "BOOT-INF/lib/xa-mass-server-jvm-fixture.jar": library,
+            **{f"BOOT-INF/lib/{dependency}-fixture.jar": library for dependency in
+               ("postgresql", "HikariCP", "flyway-core", "flyway-database-postgresql")},
         })
         return {
+            "tools/xa_mass_db.py": "fixture",
+            "tools/xa-mass-import.jar": zip_bytes({"BOOT-INF/lib/sqlite-jdbc-fixture.jar": library}),
             **{"examples/batch-checks/" + name: ("{}" if name.endswith(".json") else "fixture")
                for name in tools.BATCH_CHECK_EXAMPLES},
             **{"examples/messages/" + name: ("{}" if name.endswith(".json") else "fixture")
@@ -212,13 +216,21 @@ class ArchiveToolsTest(unittest.TestCase):
                 files["manifest.json"] = json.dumps(manifest)
                 with self.assertRaises(ValueError):
                     tools.verify_runtime(self.archive("server-runtime", files), self.version)
-        for filename in ("frontend/dist/index.html", "manifest.json"):
+        for filename in ("frontend/dist/index.html", "manifest.json", "tools/xa_mass_db.py", "tools/xa-mass-import.jar"):
             files = copy.deepcopy(original)
             del files[filename]
             with self.assertRaises(ValueError):
                 tools.verify_runtime(self.archive("server-runtime", files), self.version)
         with self.assertRaises(ValueError):
             tools.verify_runtime(self.archive("server-runtime", {**original, "../escaped": "fixture"}), self.version)
+        with self.assertRaisesRegex(ValueError, "Python production artifact"):
+            tools.verify_runtime(self.archive("server-runtime", {**original, "tools/test_postgres.py": "x"}), self.version)
+        jar = f"lib/xa-mass-server-jvm-{self.version}.jar"
+        raw = io.BytesIO(original[jar])
+        with zipfile.ZipFile(raw, "a") as archive:
+            archive.writestr("BOOT-INF/lib/sqlite-jdbc-fixture.jar", b"unexpected")
+        with self.assertRaisesRegex(ValueError, "exclude legacy"):
+            tools.verify_runtime(self.archive("server-runtime", {**original, jar:raw.getvalue()}), self.version)
 
     def test_runtime_examples_are_explicit_and_contain_no_saved_state(self):
         original = self.runtime_files()

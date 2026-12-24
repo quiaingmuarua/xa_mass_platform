@@ -40,9 +40,10 @@ def native():
     else:
         raise ValueError("PostgreSQL requires a trusted server certificate")
     with tempfile.TemporaryDirectory() as folder:
-        secret = Path(values["XA_MASS_DATABASE_PASSWORD_FILE"]).read_text().rstrip("\r\n")
-        if not secret or any(c in secret for c in "\r\n"):
+        lines = Path(values["XA_MASS_DATABASE_PASSWORD_FILE"]).read_text().splitlines()
+        if len(lines) != 1 or not lines[0]:
             raise ValueError("Expect one PostgreSQL password")
+        secret = lines[0]
         password = Path(folder)/"pgpass"
         escaped = secret.replace("\\","\\\\").replace(":","\\:")
         password.write_text("*:*:*:*:"+escaped+"\n")

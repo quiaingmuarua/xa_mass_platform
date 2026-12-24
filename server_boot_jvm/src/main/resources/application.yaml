@@ -26,6 +26,7 @@ xa:
       username: ${XA_MASS_DATABASE_USERNAME:}
       password-file: ${XA_MASS_DATABASE_PASSWORD_FILE:}
       deployment-id: ${XA_MASS_DATABASE_DEPLOYMENT_ID:}
+      root-certificate: ${XA_MASS_DATABASE_ROOT_CERTIFICATE:}
     task-retention:
       enabled: ${XA_MASS_TASK_RETENTION_ENABLED:${xa.mass.kernel-pacer.enabled}}
       grace: 1h

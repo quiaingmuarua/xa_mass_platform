@@ -46,9 +46,12 @@ class GroupWindowBindingsIntegrationTest {
         evidence.put("groupBindingSha256", hash(Files.readAllBytes(third)));
         evidence.put("projectOnlyChange", "xa.mass.project-assembly.projects[1].pool-bindings");
         evidence.put("resourceOnlyChange", "xa.mass.worker-assembly.fixed-window.groups");
+        // Project membership is bootstrapped only once per deployment. Compare independent
+        // memberships, then restart the second deployment with a changed resource binding.
+        String initial = scope + "_initial";
         try {
-            run(first, root, scope, A, "validation", 0);
-            run(first, root, scope, C, "host-ops", 0);
+            run(first, root, initial, A, "validation", 0);
+            run(first, root, initial, C, "host-ops", 0);
             run(second, root, scope, B, "validation", 1);
             run(third, root, scope, B, "host-ops", 2);
             evidence.put("passed", true);
@@ -56,7 +59,7 @@ class GroupWindowBindingsIntegrationTest {
             evidence.put("rawItemsPerTask", 3);
             evidence.put("selectedFeedbackItems", 2);
             Files.writeString(root.resolve("evidence.json"), Jsons.toJson(evidence));
-        } finally { cleanup(scope); }
+        } finally { cleanup(initial); cleanup(scope); }
     }
 
     private static Map<String,Object> configuration(List<String> members, boolean enableB) {
@@ -97,7 +100,7 @@ class GroupWindowBindingsIntegrationTest {
         var args = List.of("--spring.profiles.active=consumer", "--spring.config.additional-location=" + configuration.toUri(),
                 "--server.port=" + ports.http(), "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
                 "--xa.mass.redis.scope=" + scope,
-                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.test.users=classpath:users/proof-directory.json",
+                    "--xa.test.database=" + scope, "--xa.test.users=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
                 "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + ports.adapter(),

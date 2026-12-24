@@ -104,7 +104,7 @@ public final class LegacyImport {
             throw new IllegalArgumentException("Target deployment mismatch");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"),env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")),deployment,12,
-                env.containsKey("XA_MASS_DATABASE_ROOT_CERTIFICATE") ? Path.of(env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE")) : null);
+                env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
         try (var pool = config.pool(true); var c = pool.getConnection()) {
             RuntimeDatabase.lock(c);
             var migrations = RuntimeDatabase.migrations(pool);

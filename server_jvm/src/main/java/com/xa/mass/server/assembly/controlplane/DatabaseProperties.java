@@ -15,10 +15,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties(prefix = "xa.mass.database", ignoreUnknownFields = false)
 public record DatabaseProperties(String url, String username, Path passwordFile, String deploymentId,
-                                 @DefaultValue("12") int maximumPoolSize, Path rootCertificate) {
+                                 @DefaultValue("12") int maximumPoolSize, String rootCertificate) {
     private static final Pattern URL = Pattern.compile("jdbc:postgresql://([a-zA-Z0-9.-]+)(?::[0-9]{1,5})?/[a-zA-Z0-9_-]+");
 
     public DatabaseProperties {
+        if (rootCertificate != null && rootCertificate.isBlank()) rootCertificate = null;
         var address = URL.matcher(url == null ? "" : url);
         if (!address.matches() || username == null || username.isBlank() || passwordFile == null ||
                 deploymentId == null || !deploymentId.matches("[a-zA-Z0-9_-]{1,100}") ||
@@ -31,11 +32,11 @@ public record DatabaseProperties(String url, String username, Path passwordFile,
     private Properties credentials() throws IOException {
         var properties = new Properties();
         properties.setProperty("user", username);
-        var password = Files.readString(passwordFile).stripTrailing();
-        if (password.isEmpty()) throw new IOException("Missing PostgreSQL password");
-        properties.setProperty("password", password);
+        var lines = Files.readAllLines(passwordFile);
+        if (lines.size() != 1 || lines.getFirst().isEmpty()) throw new IOException("Expect one PostgreSQL password");
+        properties.setProperty("password", lines.getFirst());
         properties.setProperty("sslmode", rootCertificate == null ? "disable" : "verify-full");
-        if (rootCertificate != null) properties.setProperty("sslrootcert", rootCertificate.toString());
+        if (rootCertificate != null) properties.setProperty("sslrootcert", rootCertificate);
         properties.setProperty("connectTimeout", "3");
         properties.setProperty("ApplicationName", "xa-mass");
         properties.setProperty("logServerErrorDetail", "false");

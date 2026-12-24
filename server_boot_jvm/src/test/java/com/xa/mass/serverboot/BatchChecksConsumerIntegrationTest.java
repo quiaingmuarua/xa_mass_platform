@@ -26,23 +26,27 @@ class BatchChecksConsumerIntegrationTest {
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).isEmpty();
+            assertThat(BatchCheckConfigurationFixture.saved(context)).isNull();
             assertThat(directory.resolve("data/configuration.json")).doesNotExist();
             assertThat(directory.resolve("data/configuration.json.lock")).doesNotExist();
         }
     }
     @Test void consumerEnablesOneScenarioWithArbitraryConfiguredGroupAndCheckNames() throws Exception {
+        String before;
         try (var context = start(true, "valid")) {
+            before = BatchCheckConfigurationFixture.saved(context);
+            assertThat(before).contains("external-check");
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(1);
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("batch-checks");
             assertThat(context.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);
             assertThat((List<?>) context.getBean(BatchCheckTaskService.class).catalog().get("checks")).hasSize(1);
         }
-        assertThat(directory.resolve("data/configuration.json")).exists();
-        // A restart opens the saved document without copying the seed again.
-        String before = Files.readString(directory.resolve("data/configuration.json"));
-        try (var ignored = start(true, "valid")) {
-            assertThat(Files.readString(directory.resolve("data/configuration.json"))).isEqualTo(before);
+        assertThat(directory.resolve("data/configuration.json")).doesNotExist();
+        // An invalid replacement seed cannot overwrite the accepted configuration.
+        try (var restarted = start(true, "contract")) {
+            assertThat(BatchCheckConfigurationFixture.saved(restarted)).isEqualTo(before);
+            assertThat(restarted.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);
         }
     }
     @Test void unknownCheckContractPreventsExternalStartup() {
@@ -72,17 +76,17 @@ class BatchChecksConsumerIntegrationTest {
         int port; try (var socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         var args = new ArrayList<>(List.of("--spring.profiles.active=consumer", "--logging.level.root=ERROR",
                 "--xa.mass.redis.url=" + redis, "--xa.mass.redis.scope=" + scope,
-                    "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
+                    "--xa.test.database=" + scope,
                 "--xa.test.users=classpath:users/development-directory.json",
                 "--xa.mass.kernel-pacer.enabled=false", "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + port,
                 "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket",
                 "--xa.mass.scenarios.messages.enabled=false",
                 "--xa.test.batch-identity=" + directory.resolve("data/configuration.json"),
-                "--xa.test.batch=" + seedFile.toUri(),
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(
                     GROUP,
                     Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT))))));
+        if (enabled) args.add("--xa.test.batch=" + seedFile.toUri());
         if (!enabled) args.add("--xa.mass.scenarios.batch-checks.enabled=false");
         args.add("--xa.mass.worker-matching.groups." + GROUP + ".pools[0]=any");
         args.add("--xa.mass.worker-matching.groups." + GROUP + ".functions[0]=worker.any");
