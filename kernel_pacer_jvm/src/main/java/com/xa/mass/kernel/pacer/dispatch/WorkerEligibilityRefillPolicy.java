@@ -1,5 +1,7 @@
 package com.xa.mass.kernel.pacer.dispatch;
 
+import com.xa.mass.kernel.pacer.KernelPacerRuntime.RefillControl;
+import com.xa.mass.kernel.pacer.KernelPacerRuntime.RefillRound;
 import com.xa.mass.kernel.assignment.WorkerMatching;
 import com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor;
 import com.xa.mass.kernel.assignment.RefillTarget;
@@ -19,6 +21,7 @@ final class WorkerEligibilityRefillPolicy {
     private static final int RECYCLE_GROUP_BUDGET = 100;
     private static final int ROUND_BUDGET = 1_000;
 
+    private final RefillControl control;
     private final WorkerScoreCore scores;
     private final WorkerMatching index;
     private final Long hotFloorMillis;
@@ -37,6 +40,14 @@ final class WorkerEligibilityRefillPolicy {
     WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
             Long hotFloorMillis, int assignmentBatchLimit, long maxAgeMillis, LongSupplier clock,
             BooleanSupplier initialNetworkEvidencePending) {
+        this(scores, index, hotFloorMillis, assignmentBatchLimit, maxAgeMillis, clock,
+                initialNetworkEvidencePending, new RefillControl());
+    }
+
+    WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
+            Long hotFloorMillis, int assignmentBatchLimit, long maxAgeMillis, LongSupplier clock,
+            BooleanSupplier initialNetworkEvidencePending, RefillControl control) {
+        this.control = Objects.requireNonNull(control);
         this.initialNetworkEvidencePending = Objects.requireNonNull(initialNetworkEvidencePending);
         if (maxAgeMillis <= 0) throw new IllegalArgumentException("maxAgeMillis must be positive");
         this.maxAgeMillis = maxAgeMillis;
@@ -53,14 +64,31 @@ final class WorkerEligibilityRefillPolicy {
         if (!groups.contains(lastRecycledGroup)) lastRecycledGroup = null;
         int start = lastAttemptedGroup == null ? 0 : (groups.indexOf(lastAttemptedGroup) + 1) % groups.size();
         var collected = new LinkedHashMap<String, List<RefillTarget>>();
-        tasks.forEach(descriptor -> {
-            if (!groups.contains(descriptor.workerGroupId())) throw new IllegalArgumentException("Task Group outside root input");
-            if (!descriptor.refill().isEmpty())
-                collected.computeIfAbsent(descriptor.workerGroupId(), ignored -> new ArrayList<>()).addAll(descriptor.refill());
-        });
+        var plan = control.current();
+        boolean active = false;
+        var others = plan == null ? null : new ArrayList<RefillTarget>();
+        for (var descriptor : tasks) {
+            String group = descriptor.workerGroupId();
+            if (!groups.contains(group)) throw new IllegalArgumentException("Task Group outside root input");
+            if (descriptor.refill().isEmpty()) continue;
+            var rows = descriptor.refill();
+            if (plan != null && group.equals(plan.group())) {
+                if (plan.owns(descriptor)) {
+                    if (active) continue; // Two physical Tasks during service rotation, one contribution.
+                    active = true;
+                    if (!plan.replacements().isEmpty()) rows = plan.replacements();
+                } else {
+                    for (var row : rows)
+                        if (plan.original().poolName().equals(row.poolName())) others.add(row);
+                }
+            }
+            collected.computeIfAbsent(group, ignored -> new ArrayList<>()).addAll(rows);
+        }
         var targets = new LinkedHashMap<String, List<RefillTarget>>();
         collected.forEach((group, declarations) -> targets.put(group, List.copyOf(declarations)));
         var deficits = index.observeRefillDeficits(Collections.unmodifiableMap(targets));
+        if (plan != null)
+            control.observed(new RefillRound(plan.revision(), clock.getAsLong(), active, others));
         int recycleStart = lastRecycledGroup == null ? 0 : (groups.indexOf(lastRecycledGroup) + 1) % groups.size();
         // Recycling advances HOT time and can fence out a queued disconnect from the previous run.
         // Ordinary candidateization preserves time and can continue during startup.

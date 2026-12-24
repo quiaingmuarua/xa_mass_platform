@@ -70,9 +70,10 @@ describe("WorkerPoolView & worker-pool-observation", () => {
     expect(host.textContent).toContain("在池 0 台 ≠ 无在线 Worker");
     expect(
       host.querySelector('[data-testid="metric-budget-resident"]')?.textContent
-    ).toContain("38 / 10000");
+    ).toContain("350 / 10000");
     const tableText =
       host.querySelector('[data-testid="worker-pool-table"]')?.textContent ?? "";
+    expect(tableText).toContain("chat-model-target");
     expect(tableText).toContain("batch-check-target");
     expect(tableText).toContain("目标维度池");
     expect(tableText).toContain("batchCheckCooldownUntil");

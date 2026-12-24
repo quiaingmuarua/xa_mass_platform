@@ -14,6 +14,18 @@ import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.pool.PoolInstanceDirectory;
+import com.xa.mass.server.pool.ManagedRefillService;
+import com.xa.mass.server.pool.PoolRefillDirectory;
+import com.xa.mass.server.assembly.controlplane.ControlPlaneProperties;
+import com.xa.mass.kernel.assignment.RefillTarget;
+import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.pacer.KernelPacerRuntime;
+import com.xa.mass.workermatching.TargetPoolDefinition;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
+import java.util.List;
+import java.util.Optional;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.testing.TaskCallers;
 import com.xa.mass.workermatching.MatchingComposition;
@@ -45,7 +57,11 @@ class PoolControllerTest {
     @TempDir Path temp;
 
     private static MockMvc mvc(PoolInstanceDirectory directory, TaskCaller caller) {
-        return MockMvcBuilders.standaloneSetup(new PoolController(directory))
+        return controller(new PoolController(directory), caller);
+    }
+
+    private static MockMvc controller(Object controller, TaskCaller caller) {
+        return MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new ApiExceptionHandler())
                 .addFilters(new RequestIdFilter())
                 .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
@@ -58,6 +74,77 @@ class PoolControllerTest {
                     }
                 })
                 .build();
+    }
+
+    @Test
+    void refillUsesServiceBoundsRevisionAndDurableSettingsWithoutAdoptingOrWarmingOnSave() throws Exception {
+        var path = temp.resolve("refill.sqlite");
+        var storage = new FactsIndexStore(mock(RedisClient.class), new RedisKeyspace("test_refill_http"), Map.of());
+        var definition = new TargetPoolDefinition("supply", "worker.supply", List.of(
+                new TupleBuckets.Dimension("channel", TupleBuckets.Source.WORKER, "provider", true),
+                new TupleBuckets.Dimension("model", TupleBuckets.Source.WORKER, "models", true, true)), null, null);
+        var catalog = new ManagedRefillService.Options("channel", "model", Map.of("a","A"), Map.of("m","M","b","B"),
+                Map.of("a",Set.of("m")));
+        var original = new RefillTarget("supply", new EligibilityQuery(Map.of()), 512);
+        var service = Optional.of(new ManagedRefillService("project","workers","Test service","runtime.view",original,()->catalog));
+        var control = new KernelPacerRuntime.RefillControl();
+        String url = "/api/v1/pools/supply/worker-groups/workers/refill-policy";
+        String input = """
+                {"revision":0,"enabled":true,"sharedCount":100,
+                 "targets":[{"enabled":true,"target":{"channel":["a"],"model":["m"]},"count":1}]}
+                """;
+        try (var matching = new MatchingComposition(storage,
+                Map.of("workers", new MatchingGroup(Set.of("supply"), Set.of("worker.supply"))),
+                System::currentTimeMillis, List.of(PoolRegistrations.targetPool(definition)))) {
+            try (var db = ControlPlaneDatabase.open(path)) {
+                var directory = new PoolRefillDirectory(service, matching, db, MAPPER, control);
+                var api = new PoolRefillController(directory);
+                var admin = controller(api, ADMIN);
+                var other = controller(api, OPERATOR);
+                other.perform(get(url)).andExpect(status().isForbidden());
+                other.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(input)).andExpect(status().isForbidden());
+                admin.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$.defaultCount").value(512));
+                admin.perform(get(url.replace("workers/", "other/"))).andExpect(status().isBadRequest());
+                for (String invalid : List.of(input.replace("100","0"), input.replace("100","1001"),
+                        input.replace("\"m\"","\"b\""), input.replace("channel","host"),
+                        input.replace("\"a\"","\"a\",\"b\""))) {
+                    admin.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                            .andExpect(status().isBadRequest());
+                }
+                admin.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(input))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.policy.revision").value(1))
+                        .andExpect(jsonPath("$.coverage.targets[1].ready").value(0));
+                assertNull(control.lastRound());
+                assertEquals(2,control.current().replacements().size());
+                admin.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(input)).andExpect(status().isConflict());
+                control.observed(new KernelPacerRuntime.RefillRound(1, 1234, true,
+                        List.of(new RefillTarget("supply", original.target(), 300))));
+                admin.perform(get(url)).andExpect(jsonPath("$.effectiveDemand[0].count").value(300));
+                assertEquals(0,matching.budget().snapshot().resident());
+            }
+            try (var db = ControlPlaneDatabase.open(path)) {
+                var next = new KernelPacerRuntime.RefillControl();
+                var directory = new PoolRefillDirectory(service, matching, db, MAPPER, next);
+                assertEquals(1,next.current().revision());
+                assertNull(next.lastRound());
+                var restored = directory.get(ADMIN, "workers", "supply").policy();
+                assertEquals(100,restored.sharedCount());
+                var disabled = new PoolRefillDirectory.Policy(1L,false,100,restored.targets());
+                directory.put(ADMIN,"workers","supply",disabled);
+                assertTrue(next.current().replacements().isEmpty());
+                assertEquals(1,directory.get(ADMIN,"workers","supply").policy().targets().size());
+                db.close();
+                assertThrows(ServerException.class, () -> directory.put(ADMIN, "workers", "supply",
+                        new PoolRefillDirectory.Policy(2L,true,100,restored.targets())));
+                assertEquals(2,next.current().revision());
+            }
+            try (var db = new ControlPlaneDatabase(new ControlPlaneProperties(null))) {
+                var directory = new PoolRefillDirectory(service, matching, db, MAPPER, control);
+                var view = directory.get(ADMIN,"workers","supply");
+                assertFalse(view.writable());
+                assertThrows(ServerException.class, () -> directory.put(ADMIN,"workers","supply",view.policy()));
+            }
+        }
     }
 
     @Test

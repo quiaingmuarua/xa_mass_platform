@@ -38,6 +38,8 @@ public final class WorkerPoolObservationService {
     public static final int DEFAULT_SAMPLE_LIMIT = 20;
     private static final String OBSERVE_OPERATION = "runtimeView.observeWorkerPool";
 
+    @Autowired(required = false)
+    private com.xa.mass.server.pool.PoolRefillDirectory refill;
     private final WorkerMatchingCatalog matching;
     private final WorkerGroupBindings bindings;
     private final @Nullable ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider;
@@ -82,7 +84,8 @@ public final class WorkerPoolObservationService {
                     TargetPoolMetaView.from(entry.targetPool(), targetView),
                     QualityThresholdView.from(entry.quality()),
                     WorkerPoolStockView.from(entry.stock()),
-                    PoolQualificationView.from(entry.qualification())
+                    PoolQualificationView.from(entry.qualification()),
+                    refill == null ? null : refill.source(caller, entry.workerGroupId(), entry.poolName())
             );
         }).toList();
         return new WorkerPoolSummaryResponse(

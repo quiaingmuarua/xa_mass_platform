@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public final class ControlPlaneDatabase implements AutoCloseable {
-    public static final int SCHEMA_VERSION = 5;
+    public static final int SCHEMA_VERSION = 6;
 
     private final @Nullable Path databasePath;
     private final @Nullable Connection writer;
@@ -152,7 +152,15 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                             schema.execute("INSERT INTO cp_project_bootstrap SELECT 1 WHERE EXISTS (SELECT 1 FROM cp_projects)");
                         }
                         if (version < 4) createPoolDirectoryTables(schema);
-                        schema.execute("ALTER TABLE cp_users ADD COLUMN worker_provider INTEGER NOT NULL DEFAULT 0 CHECK (worker_provider IN (0,1))");
+                        if (version < 5) schema.execute("ALTER TABLE cp_users ADD COLUMN worker_provider INTEGER NOT NULL DEFAULT 0 CHECK (worker_provider IN (0,1))");
+                        if (version < 6) schema.execute("""
+                                CREATE TABLE cp_pool_refill_policies (
+                                  service TEXT NOT NULL, worker_group TEXT NOT NULL, pool TEXT NOT NULL,
+                                  revision INTEGER NOT NULL CHECK (revision > 0),
+                                  policy_json TEXT NOT NULL, modified_by TEXT NOT NULL, modified_at INTEGER NOT NULL,
+                                  PRIMARY KEY(service, worker_group, pool)
+                                )
+                                """);
                         verifySchema(schema);
                         schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
                     }
@@ -261,6 +269,8 @@ public final class ControlPlaneDatabase implements AutoCloseable {
         verifyUserDirectoryColumns(statement);
         verifyProjectDirectoryColumns(statement);
         verifyPoolDirectoryColumns(statement);
+        statement.executeQuery("SELECT service, worker_group, pool, revision, policy_json, modified_by, modified_at "
+                + "FROM cp_pool_refill_policies LIMIT 0").close();
     }
 
     @FunctionalInterface

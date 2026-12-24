@@ -24,6 +24,41 @@ import org.junit.jupiter.api.Test;
 
 class TargetPoolPolicyTest {
     @Test
+    void coverageCountsAllBucketsAndShowsUnfilledTargetEvenWhenAdmissionCapacityIsZero() {
+        var now = new AtomicLong(100_000L);
+        var budget = new CandidateBudget();
+        var pool = new WorkerCandidatePool(now::get, budget);
+        var def = new TargetPoolDefinition("models", "worker.models", List.of(
+                new Dimension("model", Source.WORKER, "models", true, true),
+                new Dimension("channel", Source.WORKER, "service", true)), null, null);
+        var facts = new LinkedHashMap<String, WorkerFacts>();
+        var offered = new LinkedHashMap<String, Long>();
+        for (int i = 0; i < 1000; i++) {
+            String id = "w" + i;
+            facts.put(id, new WorkerFacts(id, "g", Map.of("models", "[\"Flash\",\"Pro\"]", "service", "s"+i), Map.of()));
+            offered.put(id, i + 1L);
+        }
+        var policy = new TargetPoolPolicy(pool, (group, ids) -> facts, now::get, def, new PoolQualificationMetrics());
+        var all = new EligibilityQuery(Map.of());
+        var qwen = new EligibilityQuery(Map.of("model", List.of("Qwen")));
+        var last = new EligibilityQuery(Map.of("model", List.of("Pro"), "channel", List.of("s999")));
+        policy.refill("g", Map.of(all, 1000), offered, 1000);
+        var before = pool.observe("g", null, 50, 50);
+        assertEquals(0, policy.deficits("g", Map.of(qwen, 1)).get(qwen));
+        var view = policy.observeCoverage("g", List.of(all, last, qwen));
+        assertEquals(0, view.stock().remainingCapacity());
+        assertEquals(List.of(1000, 1, 0), view.targets().stream().map(TargetPoolPolicy.Coverage::ready).toList());
+        assertEquals(0, policy.deficits("g", Map.of(all, 100)).get(all));
+        assertEquals(before, pool.observe("g", null, 50, 50));
+        now.addAndGet(60_001);
+        var expired = policy.observeCoverage("g", List.of(all)).targets().getFirst();
+        assertEquals(0, expired.ready());
+        assertEquals(1000, expired.expiredPending());
+        assertEquals(1000, expired.counted());
+        assertEquals(1000, budget.snapshot().resident());
+    }
+
+    @Test
     void overlappingCapabilitiesShareOneCandidateAcrossTargets() {
         var now = new AtomicLong(100_000L);
         var budget = new CandidateBudget();

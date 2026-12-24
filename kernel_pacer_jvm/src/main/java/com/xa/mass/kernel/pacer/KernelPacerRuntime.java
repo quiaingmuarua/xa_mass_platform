@@ -1,5 +1,6 @@
 package com.xa.mass.kernel.pacer;
 
+import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerMatching;
 import com.xa.mass.kernel.delivery.ResultContextCodec;
 import com.xa.mass.kernel.delivery.TaskEvidenceRuntime;
@@ -33,6 +34,46 @@ import java.util.function.Consumer;
  * and storage ownership.</p>
  */
 public final class KernelPacerRuntime {
+
+    /** One explicitly assembled service. Metadata keys are supplied by the trusted Server assembly. */
+    public record RefillPlan(String group, Map<String, String> requiredMetadata, String absentKey,
+                             String creationKey, RefillTarget original, long revision,
+                             List<RefillTarget> replacements) {
+        public RefillPlan {
+            requiredMetadata = Map.copyOf(requiredMetadata);
+            replacements = List.copyOf(replacements);
+            if (requiredMetadata.isEmpty() || replacements.size() > 100
+                    || !original.target().query().isEmpty()
+                    || replacements.stream().anyMatch(t -> !original.poolName().equals(t.poolName())))
+                throw new IllegalArgumentException("Invalid service refill scope");
+        }
+
+        public boolean owns(TaskRuntime.TaskDescriptor descriptor) {
+            var metadata = descriptor.metadata();
+            return group.equals(descriptor.workerGroupId())
+                    && descriptor.idleDisposition() == TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE
+                    && descriptor.name() == null
+                    && descriptor.refill().size() == 1 && original.equals(descriptor.refill().getFirst())
+                    && metadata.size() == requiredMetadata.size() + 1
+                    && !metadata.containsKey(absentKey) && metadata.containsKey(creationKey)
+                    && metadata.entrySet().containsAll(requiredMetadata.entrySet());
+        }
+    }
+
+    /** Last successful shortage observation, never a reservation or a source of demand. */
+    public record RefillRound(long revision, long observedAtMillis, boolean active, List<RefillTarget> others) {
+        public RefillRound { others = List.copyOf(others); }
+    }
+
+    public static final class RefillControl {
+        private volatile RefillPlan plan;
+        private volatile RefillRound last;
+
+        public void publish(RefillPlan value) { plan = Objects.requireNonNull(value); }
+        public RefillPlan current() { return plan; }
+        public void observed(RefillRound value) { last = value; }
+        public RefillRound lastRound() { return last; }
+    }
 
     /** Best-effort source observation, not execution truth or a delivery acknowledgement. */
     public record WorkerObservation(
@@ -164,6 +205,7 @@ public final class KernelPacerRuntime {
             WorkerCommandRuntime workerCommands,
             WorkerServiceabilityRuntime serviceability,
             WorkerMatching workerMatching,
+            RefillControl refillControl,
             BiFunction<String, Map<String, Long>, Set<String>> networkEvidenceFilter,
             Consumer<WorkerObservation> workerObservations,
             Consumer<ResultObservation> resultObservations
@@ -213,6 +255,7 @@ public final class KernelPacerRuntime {
                         serviceability,
                         new ResultContextCodec(),
                         workerMatching,
+                        refillControl,
                         resultConvergence::initialNetworkEvidencePending,
                         workerObservations,
                         resultObservations

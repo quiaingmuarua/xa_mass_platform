@@ -496,6 +496,17 @@ public final class WorkerCandidatePool {
         if (maxSamples < 1 || maxSamples > MAX_OBSERVE_SAMPLES) {
             throw new IllegalArgumentException("maxSamples must be between 1 and " + MAX_OBSERVE_SAMPLES);
         }
+        return observeEntries(group, bucketKeyFilter, maxBuckets, maxSamples);
+    }
+
+    /** Full bounded bucket counts for target aggregation. No samples, expiry or cursor movement. */
+    public synchronized Observation observeCoverage(String group) {
+        identity(group);
+        return observeEntries(group, null, CandidateBudget.PER_ELIGIBILITY, 0);
+    }
+
+    private Observation observeEntries(String group, @org.jspecify.annotations.Nullable String bucketKeyFilter,
+                                       int maxBuckets, int maxSamples) {
         String normalizedFilter = bucketKeyFilter == null || bucketKeyFilter.isEmpty() ? null : bucketKeyFilter;
         if (normalizedFilter != null) {
             identity(normalizedFilter);
@@ -544,6 +555,11 @@ public final class WorkerCandidatePool {
         }
         boolean bucketsTruncated = stock.buckets.size() > buckets.size();
 
+        if (maxSamples == 0) {
+            return new Observation(now, CANDIDATE_TTL_MILLIS,
+                    new StockSummary(stock.buckets.size(), total, ready, deferred, expiredPending, budget.room(stock)),
+                    buckets, bucketsTruncated, List.of(), total > 0);
+        }
         int matchingTotal = 0;
         var readySamples = new ArrayList<SampledWorker>(maxSamples);
         var deferredSamples = new ArrayList<SampledWorker>(maxSamples);

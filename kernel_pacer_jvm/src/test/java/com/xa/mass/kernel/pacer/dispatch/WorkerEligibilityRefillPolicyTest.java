@@ -1,6 +1,11 @@
 package com.xa.mass.kernel.pacer.dispatch;
 
 import com.xa.mass.kernel.assignment.WorkerMatching;
+import com.xa.mass.kernel.assignment.RefillTarget;
+import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.pacer.KernelPacerRuntime;
+import com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor;
+import com.xa.mass.kernel.task.TaskRuntime.TaskIdleDisposition;
 import com.xa.mass.kernel.assignment.WorkerMatching.RefillOutcome;
 import com.xa.mass.kernel.score.WorkerScoreCore;
 import com.xa.mass.kernel.score.WorkerScoreCore.WorkerScoreTransitionResult;
@@ -32,6 +37,50 @@ class WorkerEligibilityRefillPolicyTest {
 
     @BeforeEach void smallGroup() {
         when(scores.summarizeGroupStates(anyString())).thenReturn(new WorkerScoreCore.GroupStateSummary(10,10,0,0,0,0));
+    }
+
+    @Test void oneManagedServiceAcrossRotationPreservesOtherDemandAndPinsRevisionForWholeRound() {
+        var control = new KernelPacerRuntime.RefillControl();
+        var shared = new EligibilityQuery(Map.of());
+        var original = new RefillTarget("pool", shared, 512);
+        var other = new RefillTarget("pool", shared, 300);
+        var managed = List.of(new RefillTarget("pool", shared, 100),
+                new RefillTarget("pool", new EligibilityQuery(Map.of("kind", List.of("rare"))), 1));
+        var keys = Map.of("project", "service", "owner", "service");
+        var fields = Map.of("project", "service", "owner", "service", "created", "1");
+        var config = tasks.getFirst().config();
+        var parked = TaskIdleDisposition.PARK_WHEN_IDLE;
+        var a = new TaskDescriptor("a", "g", parked, config, List.of(original), null, fields);
+        var b = new TaskDescriptor("b", "g", parked, config, List.of(original), null, fields);
+        var raw = new TaskDescriptor("raw", "g", parked, config, List.of(other), null, Map.of("owner", "raw"));
+        var roots = List.of(a, raw, b);
+        var plan = new KernelPacerRuntime.RefillPlan("g", keys, "user", "created", original, 7, managed);
+        assertFalse(plan.owns(new TaskDescriptor("finite", "g", TaskIdleDisposition.CLOSE_WHEN_IDLE,
+                config, List.of(original), null, fields)));
+        assertFalse(plan.owns(new TaskDescriptor("user", "g", parked, config, List.of(original), null,
+                Map.of("project", "service", "owner", "service", "user", "42"))));
+        assertFalse(plan.owns(new TaskDescriptor("manager", "managers", parked, config, List.of(), null, fields)));
+        control.publish(plan);
+        var refill = new WorkerEligibilityRefillPolicy(scores, index, 500L, 100, 30_000, clock::get, () -> true, control);
+        var hints = new CandidateRecycleHints(System::nanoTime);
+        var combined = List.of(managed.getFirst(), managed.getLast(), other);
+        when(index.observeRefillDeficits(Map.of("g", combined))).thenAnswer(invocation -> {
+            control.publish(new KernelPacerRuntime.RefillPlan("g", keys, "user", "created", original, 8, List.of()));
+            return Map.of("g", 1);
+        });
+        when(scores.observeDueHotScoreCandidates("g", 500L, 1)).thenReturn(Map.of("w", 10L));
+        when(scores.candidateizeObservedHotScores("g", Map.of("w", 10L))).thenReturn(Map.of("w", changed(20L)));
+        refill.refill(List.of("g"), roots, hints);
+        verify(index).refill(eq("g"), eq(combined), anyMap());
+        assertEquals(7, control.lastRound().revision());
+        assertEquals(List.of(other), control.lastRound().others());
+        refill.refill(List.of("g"), roots, hints);
+        verify(index).observeRefillDeficits(Map.of("g", List.of(original, other)));
+        assertEquals(8, control.lastRound().revision());
+        assertEquals(List.of(original), a.refill());
+        refill.refill(List.of(), List.of(), hints);
+        assertFalse(control.lastRound().active());
+        verify(index).observeRefillDeficits(Map.of());
     }
 
     static WorkerScoreTransitionResult changed(long score) {

@@ -59,6 +59,7 @@ public final class DispatchConvergenceRuntime {
             WorkerServiceabilityRuntime serviceability,
             ResultContextCodec resultContextCodec,
             WorkerMatching workerMatching,
+            com.xa.mass.kernel.pacer.KernelPacerRuntime.RefillControl refillControl,
             BooleanSupplier initialNetworkEvidencePending,
             Consumer<WorkerObservation> workerObservations,
             Consumer<ResultObservation> resultObservations
@@ -86,7 +87,7 @@ public final class DispatchConvergenceRuntime {
                 new WorkerCandidateSelectionPolicy(workerCatalog, workerMatching);
         WorkerEligibilityRefillPolicy refill=new WorkerEligibilityRefillPolicy(workerScores, workerMatching, assignmentHotFloor, assignmentBatchLimit,
                 maxCandidateAgeMillisForPreset(preset),
-                System::currentTimeMillis, initialNetworkEvidencePending);
+                System::currentTimeMillis, initialNetworkEvidencePending, refillControl);
         TaskInitializationPolicy initialization =
                 new TaskInitializationPolicy(
                         itemScores,

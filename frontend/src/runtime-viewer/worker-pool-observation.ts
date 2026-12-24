@@ -100,7 +100,8 @@ export const workerPoolSummaryEntrySchema = z.strictObject({
   targetPool: targetPoolMetaSchema.nullable(),
   quality: qualityThresholdSchema.nullable().optional(),
   stock: workerPoolStockSchema,
-  qualification: poolQualificationSchema
+  qualification: poolQualificationSchema,
+  refillSource: z.enum(["default", "managed", "incompatible"]).nullish()
 });
 
 export const workerPoolSummaryResponseSchema = z.strictObject({
@@ -203,6 +204,74 @@ const ZERO_QUALIFICATION: PoolQualificationView = {
 };
 
 const MOCK_FIXTURES: MockPoolFixture[] = [
+  {
+    entry: {
+      workerGroupId: "chat-workers",
+      poolName: "chat-model-target",
+      poolKind: "target_pool",
+      refillSource: "managed",
+      queryFunctions: ["chat.model"],
+      fixedWindow: null,
+      targetPool: {
+        dimensions: [
+          {
+            name: "model",
+            source: "worker",
+            propertyKey: "chat.models",
+            required: true,
+            multiValue: true
+          },
+          {
+            name: "apiProvider",
+            source: "worker",
+            propertyKey: "llm.qualifiedApiProvider",
+            required: true
+          },
+          {
+            name: "host",
+            source: "worker",
+            propertyKey: "llm.hostKey",
+            required: false
+          },
+          {
+            name: "provider",
+            source: "worker",
+            propertyKey: "llm.providerId",
+            required: false
+          }
+        ],
+        fixedWindow: null,
+        cooldownUntilProperty: null
+      },
+      stock: {
+        bucketCount: 5,
+        totalEntries: 312,
+        readyEntries: 312,
+        deferredEntries: 0,
+        expiredPendingEntries: 0,
+        remainingCapacity: 688
+      },
+      qualification: { ...ZERO_QUALIFICATION, evaluated: 312, admittedReady: 312 }
+    },
+    buckets: [
+      ["deepseek", "flash,pro", 261],
+      ["opencode", "glm-5.3,kimi", 2],
+      ["opencode", "kimi", 28],
+      ["magpie", "haiku", 20],
+      ["local", "qwen3-0.6b", 1]
+    ].map(([channel, models, n], index) => ({
+      bucketKey: "demo-" + index,
+      dimensions: {
+        apiProvider: String(channel),
+        model: JSON.stringify(String(models).split(","))
+      },
+      totalEntries: Number(n),
+      readyEntries: Number(n),
+      deferredEntries: 0,
+      expiredPendingEntries: 0
+    })),
+    samples: []
+  },
   {
     entry: {
       workerGroupId: "app-a-sim",
@@ -588,13 +657,13 @@ function buildMockSummary(): WorkerPoolSummaryResponse {
     processLocal: true,
     candidateTtlMillis: 60_000,
     budget: {
-      resident: 38,
-      peakResident: 64,
+      resident: 350,
+      peakResident: 350,
       processCapacity: 10_000,
       perEligibilityCapacity: 1_000,
-      activeEligibilities: 3,
+      activeEligibilities: 4,
       maxEligibilities: 100,
-      admitted: 1462,
+      admitted: 1774,
       consumed: 1401,
       expiredUnused: 23,
       capacityLimited: 0,

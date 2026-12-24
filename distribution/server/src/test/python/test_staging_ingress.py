@@ -276,6 +276,11 @@ class StagingIngressTest(unittest.TestCase):
         self.assertTrue(allowed("DELETE", "/api/v1/pools/p1"))
         self.assertFalse(allowed("DELETE", "/api/v1/pools"))
         self.assertFalse(allowed("PUT", "/api/v1/pools/p1"))
+        refill = "/api/v1/pools/p1/worker-groups/g1/refill-policy"
+        self.assertTrue(allowed("GET", refill))
+        self.assertTrue(allowed("PUT", refill))
+        self.assertFalse(allowed("POST", refill))
+        self.assertFalse(allowed("PUT", refill + "/other"))
 
     def test_config_refuses_ambiguous_or_injected_values(self):
         bad = (
