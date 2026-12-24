@@ -191,7 +191,7 @@ class EvaluationTest(unittest.TestCase):
         with patch("run_evaluation.DEPLOYMENT", self.path):
             for key, change in (("runtime", {"commit": "0"*40}), ("workerHost", {"commit": "0"*40}),
                                 ("runtime", {"personalConsumption": False}), ("workerHost", {"authenticationMode": "basic"}),
-                                ("workerHost", {"jarSha256": "0"*64})):
+                                ("runtime", {"jarSha256": "0"*64}), ("workerHost", {"jarSha256": "0"*64})):
                 self.path.write_text(json.dumps({**current, key: {**current[key], **change}}))
                 with self.assertRaisesRegex(ValueError, "Invalid deployment baseline"):
                     public_workers({})

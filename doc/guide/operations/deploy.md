@@ -81,10 +81,12 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 **当前验收要求**　平台账号用于登录和管理。成员通过个人 API Key 在所属用户组的授权范围内选择渠道。远程 Worker 使用供给用户的 Access Key 接入，推理渠道另行核准。保留登录用户和用户组，旧授权和旧个人 Key 按[目标版本的离线迁移约定](../../../xa-llm/deployment/README.md#retiring-legacy-personal-access)核对。
 
 | 阶段 | 判断依据 |
+| --- | --- |
 | 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `applications` 与实际目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
-| 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `llmChecks` 与实际部署目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
 | 切换后 | 管理员能查看用户组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
 | 结束 | 任一功能无法操作、证据不足或缺少实际调用授权，均保留待验收状态及恢复点。验收通过后再归档和清理。 |
+
+首次 PG 切换启用 `acceptance.verify-after-restart`。同一部署命令先核对两次调用的实时回执和已落库明细。收到 `RESTART_VERIFICATION_REQUIRED` 后，保持入口受限，撤销并核实临时个人 Key，按实际服务名重启 Runtime。复核原 Worker 身份和连接后重跑原命令。工具核对新的运行身份、原两条历史明细及资源清单，只读复验，不重复调用模型。
 
 | 部署单元 | 核对范围 |
 | --- | --- |
