@@ -42,15 +42,15 @@ def prove(jar, importer):
         d = Path(tmp).resolve()
         users = repo / "server_jvm/src/main/resources/users/development-directory.json"
         batch = repo / "xa-android/config/batch-checks-configuration.json"
-        channel = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "flash-v1"},
+        channel = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "flash-v1", "pro": "pro-v1"},
                        definitionRevision=1)
         envelope(d, "definitions", "xa-llm:definitions:v1", dict(schemaVersion=3, revision=4,
                  modelProviders={"lab":dict(displayName="Lab")}, makersLocked=True, defaultModel="flash",
-                 actualModels={"flash":dict(displayName="Flash", modelProvider="lab", codingOnly=False, aliases=[])},
+                 actualModels={m:dict(displayName=m, modelProvider="lab", codingOnly=False, aliases=[]) for m in ("flash","pro")},
                  apiProviders={"direct":dict(displayName="Direct", **channel)}, desktopMappings={}))
         envelope(d, "supply", "xa-llm:supply:v1:local", dict(hostKey="local", schemaVersion=3, revision=2,
                  apiProviders={"test":dict(definitionId="direct",endpoint="https://example.com/v1/messages",**channel)},
-                 providers={"demo":dict(apiProvider="test", enabled=False, models=["flash"],
+                 providers={"demo":dict(apiProvider="test", enabled=False, models=["pro","flash"],
                                        apiKey="synthetic-marker", maxParallel=1)},retiredIds=["history"]))
         master = d/"master.key"
         master.write_bytes(os.urandom(32))
@@ -108,7 +108,10 @@ def prove(jar, importer):
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)
+        assert pg.sql("SELECT model FROM llm.instance_models ORDER BY ordinal").splitlines()==["flash","pro"]
+        print("PASS unsorted encrypted legacy model list retains both IDs in canonical order")
         for table, change in [
+            ("llm.instance_models","DELETE FROM llm.instance_models WHERE model='pro'"),
             ("platform.user_projects", "DELETE FROM platform.user_projects WHERE user_id='1001' AND project_id='chat'"),
             ("platform.users","UPDATE platform.users SET access_key_sha256=repeat('1',64) WHERE user_id='1001'"),
             ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='1002'"),
