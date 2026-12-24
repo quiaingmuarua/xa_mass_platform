@@ -3,7 +3,7 @@ import {
   type RefillView,
   type Target,
   type RefillPolicy
-} from "./pool-refill";
+} from "@/runtime-viewer/pool-refill";
 export const scenes = [
   "应用默认",
   "多渠道",

@@ -25,13 +25,10 @@ import {
   type RefillView,
   type Target
 } from "@/runtime-viewer/pool-refill";
-import { refillPreview, scenes } from "@/runtime-viewer/pool-refill-preview";
 
 const props = defineProps<{ entry: WorkerPoolSummaryEntry }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const config = useRuntimeViewerConfig();
-const mock = config.mode === "mock";
-const scene = ref(2);
 const view = ref<RefillView>();
 const draft = ref<RefillPolicy>();
 const busy = ref(false);
@@ -83,12 +80,6 @@ function update(data: RefillView) {
   blocked.value = false;
   error.value = "";
 }
-function reset() {
-  const data = refillPreview(scene.value);
-  data.writable = consoleIdentity.current.value?.role === "admin";
-  update(data);
-  notice.value = "";
-}
 const controller = new AbortController();
 async function request(save = false) {
   if (busy.value) return;
@@ -97,20 +88,12 @@ async function request(save = false) {
   error.value = "";
   try {
     const input = save ? draft.value : undefined;
-    const data = mock
-      ? refillPreview(
-          scene.value,
-          input ? { ...input, revision: input.revision + 1 } : undefined
-        )
-      : await requestRefill(config, props.entry, controller.signal, input);
+    const data = await requestRefill(config, props.entry, controller.signal, input);
     if (controller.signal.aborted) return;
-    if (mock) data.writable = consoleIdentity.current.value?.role === "admin";
     update(data);
     if (save) {
-      notice.value = mock
-        ? "模拟策略已采用，仅在本次演示中有效。"
-        : "策略已保存。刷新可查看补给轮次和库存。";
-      if (!mock) emit("saved");
+      notice.value = "策略已保存。刷新可查看补给轮次和库存。";
+      emit("saved");
     }
   } catch (e) {
     if (controller.signal.aborted) return;
@@ -151,19 +134,7 @@ watch(consoleIdentity.current, () => emit("close"));
           <b>{{ view?.service }}</b>
           <p>{{ entry.workerGroupId }} / {{ entry.poolName }}</p>
         </div>
-        <div v-if="mock" class="actions">
-          <span>演示</span
-          ><el-select
-            v-model="scene"
-            aria-label="演示场景"
-            style="width: 138px"
-            @change="reset"
-          >
-            <el-option v-for="(name, i) in scenes" :key="name" :value="i" :label="name"
-          /></el-select>
-          <el-button @click="reset">重置</el-button>
-        </div>
-        <el-button v-else :icon="RefreshRight" :disabled="busy" @click="request()">{{
+        <el-button :icon="RefreshRight" :disabled="busy" @click="request()">{{
           blocked ? "重新读取" : edited ? "放弃更改并刷新" : "刷新"
         }}</el-button>
       </header>

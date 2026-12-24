@@ -561,6 +561,57 @@
         },
         "type" : "object"
       },
+      "Coverage" : {
+        "properties" : {
+          "counted" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "deferred" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expiredPending" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ready" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "target" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "CoverageSnapshot" : {
+        "properties" : {
+          "cooldown" : {
+            "type" : "boolean"
+          },
+          "observedAtMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "stock" : {
+            "$ref" : "#/components/schemas/StockSummary"
+          },
+          "targets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Coverage"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "CreateChannel" : {
         "properties" : {
           "authentication" : {
@@ -2372,6 +2423,157 @@
         },
         "type" : "object"
       },
+      "PoolRefillDemand" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "target" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolRefillOptions" : {
+        "properties" : {
+          "primary" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "primaryDimension" : {
+            "type" : "string"
+          },
+          "secondary" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "secondaryDimension" : {
+            "type" : "string"
+          },
+          "supported" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array",
+              "uniqueItems" : true
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolRefillPolicy" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sharedCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "targets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolRefillRule"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolRefillRule" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "target" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolRefillView" : {
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "compatible" : {
+            "type" : "boolean"
+          },
+          "coverage" : {
+            "$ref" : "#/components/schemas/CoverageSnapshot"
+          },
+          "defaultCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "effectiveDemand" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolRefillDemand"
+            },
+            "type" : "array"
+          },
+          "modifiedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "modifiedBy" : {
+            "type" : "string"
+          },
+          "observedAtMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "observedRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "options" : {
+            "$ref" : "#/components/schemas/PoolRefillOptions"
+          },
+          "otherDemand" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolRefillDemand"
+            },
+            "type" : "array"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/PoolRefillPolicy"
+          },
+          "service" : {
+            "type" : "string"
+          },
+          "writable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Project" : {
         "properties" : {
           "projectId" : {
@@ -2997,6 +3199,35 @@
           },
           "taskScope" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StockSummary" : {
+        "properties" : {
+          "bucketCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "deferredEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expiredPendingEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "readyEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "remainingCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalEntries" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4699,6 +4930,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "refillSource" : {
+            "type" : "string"
           },
           "stock" : {
             "$ref" : "#/components/schemas/WorkerPoolStockView"
@@ -9093,6 +9327,178 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Delete an unused control-plane Pool Instance (administrator only, idempotent when absent)",
+        "tags" : [ "Worker Resources" ]
+      }
+    },
+    "/api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy" : {
+      "get" : {
+        "operationId" : "getRefillPolicy",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "poolName",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "workerGroupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PoolRefillView"
+                }
+              }
+            },
+            "description" : "Current policy and process-local target counts"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid service scope, target or count"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Observe managed refill declarations, last selection and full local target coverage",
+        "tags" : [ "Worker Resources" ]
+      },
+      "put" : {
+        "operationId" : "putRefillPolicy",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "poolName",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "workerGroupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PoolRefillPolicy"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PoolRefillView"
+                }
+              }
+            },
+            "description" : "Saved policy, adoption observed independently"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid service scope, target or count"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale revision or read-only directory"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace one opted-in service refill policy without changing resident stock",
         "tags" : [ "Worker Resources" ]
       }
     },

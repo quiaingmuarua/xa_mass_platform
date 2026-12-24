@@ -25,6 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 /** One startup-owned TARGET service. Cold writes publish only after the SQLite transaction commits. */
 @Service
 public final class PoolRefillDirectory {
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PoolRefillRule")
     public record Rule(Boolean enabled, Map<String, List<String>> target, Integer count) {
         public Rule {
             Objects.requireNonNull(enabled);
@@ -34,6 +35,7 @@ public final class PoolRefillDirectory {
             target = Map.copyOf(copy);
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PoolRefillPolicy")
     public record Policy(Long revision, Boolean enabled, Integer sharedCount, List<Rule> targets) {
         public Policy {
             Objects.requireNonNull(revision);
@@ -43,7 +45,9 @@ public final class PoolRefillDirectory {
         }
     }
     record Saved(Policy policy, @Nullable String modifiedBy, long modifiedAt) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PoolRefillDemand")
     public record Demand(Map<String, List<String>> target, int count) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "PoolRefillView")
     public record View(String service, int defaultCount, Policy policy, boolean compatible, boolean writable,
                        @Nullable Long observedRevision, @Nullable Long observedAtMillis, @Nullable Boolean active,
                        List<Demand> otherDemand, List<Demand> effectiveDemand,

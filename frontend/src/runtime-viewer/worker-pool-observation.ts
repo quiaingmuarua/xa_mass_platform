@@ -206,74 +206,6 @@ const ZERO_QUALIFICATION: PoolQualificationView = {
 const MOCK_FIXTURES: MockPoolFixture[] = [
   {
     entry: {
-      workerGroupId: "chat-workers",
-      poolName: "chat-model-target",
-      poolKind: "target_pool",
-      refillSource: "managed",
-      queryFunctions: ["chat.model"],
-      fixedWindow: null,
-      targetPool: {
-        dimensions: [
-          {
-            name: "model",
-            source: "worker",
-            propertyKey: "chat.models",
-            required: true,
-            multiValue: true
-          },
-          {
-            name: "apiProvider",
-            source: "worker",
-            propertyKey: "llm.qualifiedApiProvider",
-            required: true
-          },
-          {
-            name: "host",
-            source: "worker",
-            propertyKey: "llm.hostKey",
-            required: false
-          },
-          {
-            name: "provider",
-            source: "worker",
-            propertyKey: "llm.providerId",
-            required: false
-          }
-        ],
-        fixedWindow: null,
-        cooldownUntilProperty: null
-      },
-      stock: {
-        bucketCount: 5,
-        totalEntries: 312,
-        readyEntries: 312,
-        deferredEntries: 0,
-        expiredPendingEntries: 0,
-        remainingCapacity: 688
-      },
-      qualification: { ...ZERO_QUALIFICATION, evaluated: 312, admittedReady: 312 }
-    },
-    buckets: [
-      ["deepseek", "flash,pro", 261],
-      ["opencode", "glm-5.3,kimi", 2],
-      ["opencode", "kimi", 28],
-      ["magpie", "haiku", 20],
-      ["local", "qwen3-0.6b", 1]
-    ].map(([channel, models, n], index) => ({
-      bucketKey: "demo-" + index,
-      dimensions: {
-        apiProvider: String(channel),
-        model: JSON.stringify(String(models).split(","))
-      },
-      totalEntries: Number(n),
-      readyEntries: Number(n),
-      deferredEntries: 0,
-      expiredPendingEntries: 0
-    })),
-    samples: []
-  },
-  {
-    entry: {
       workerGroupId: "app-a-sim",
       poolName: "batch-check-target",
       poolKind: "target_pool",
@@ -657,13 +589,13 @@ function buildMockSummary(): WorkerPoolSummaryResponse {
     processLocal: true,
     candidateTtlMillis: 60_000,
     budget: {
-      resident: 350,
-      peakResident: 350,
+      resident: 38,
+      peakResident: 64,
       processCapacity: 10_000,
       perEligibilityCapacity: 1_000,
-      activeEligibilities: 4,
+      activeEligibilities: 3,
       maxEligibilities: 100,
-      admitted: 1774,
+      admitted: 1462,
       consumed: 1401,
       expiredUnused: 23,
       capacityLimited: 0,

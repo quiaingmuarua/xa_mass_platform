@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { keyOf, refillView, ruleError } from "@/runtime-viewer/pool-refill";
-import { refillPreview, scenes } from "@/runtime-viewer/pool-refill-preview";
+import { refillPreview, scenes } from "./fixtures/refill";
 
 describe("managed refill targets", () => {
   it("models shared coverage, scarce combinations, other demand and capacity separately", () => {
