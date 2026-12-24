@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import os
+from pathlib import Path
 import secrets
 import shutil
 import subprocess
@@ -359,10 +360,17 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     settings.extend(["--xa.mass.scenarios.llm.managed-supply.enabled=true",
                                      "--xa.mass.scenarios.llm.managed-supply.host-key=" + getattr(args, "managed_host_key", "quota-local"),
                                      f"--xa.mass.scenarios.llm.managed-supply.directory={work / 'managed'}"])
+            frontend_dist = getattr(args, "frontend_dist", None)
+            static_dir = Path(frontend_dist).resolve() if frontend_dist else (root / "frontend/dist")
+            if frontend_dist:
+                require((static_dir / "llm/index.html").is_file(),
+                        f"Missing built XA LLM entry under {static_dir}; run pnpm run build:lab first")
             command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",
-                       "--spring.web.resources.static-locations=" + (root / "frontend/dist").as_uri() + "/"]
+                       "--spring.web.resources.static-locations=" + static_dir.as_uri() + "/"]
+            if frontend_dist:
+                command.append("--spring.web.resources.cache.period=0")
             if budget:
                 command = budget.runtime_command(command)
                 budget.verify("nginx", gate.process.pid)
@@ -431,8 +439,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                         budget.verify("runtime", process.pid)
                     proof["stage"] = "initial-supply"
                     active_root = args.prior_runtime[0] if getattr(args, "channel_cutover", False) else root
-                    index = (active_root / "frontend/dist/index.html").read_bytes()
-                    site = active_root / "frontend/dist/llm/index.html"
+                    active_dist = static_dir if frontend_dist else (active_root / "frontend/dist")
+                    index = (active_dist / "index.html").read_bytes()
+                    site = active_dist / "llm/index.html"
                     llm = site.read_bytes() if site.exists() else index
                     if site.exists():
                         require(llm != index and b"XA LLM" in llm, "Missing independent entry")

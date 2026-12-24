@@ -48,6 +48,7 @@ interface SourceFile {
   script: string;
   runtimeImports: string[];
   allImports: string[];
+  consoleImports: string[];
 }
 
 function loadSourceGraph(): SourceFile[] {
@@ -74,17 +75,28 @@ function loadSourceGraph(): SourceFile[] {
     const script = extractScript(rel, raw);
     const runtimeImports: string[] = [];
     const allImports: string[] = [];
+    const consoleImports: string[] = [];
 
     const staticRe = /(?:^|\n)\s*import\s+([\s\S]*?)\s+from\s+["']([^"']+)["']/g;
     for (const match of script.matchAll(staticRe)) {
-      const resolved = resolveRelative(rel, match[2]);
+      const specifier = match[2];
+      if (specifier.startsWith("@/") && !specifier.startsWith("@/llm/")) {
+        consoleImports.push(specifier);
+        continue;
+      }
+      const resolved = resolveRelative(rel, specifier);
       if (!resolved) continue;
       allImports.push(resolved);
       if (!isTypeOnlyClause(match[1])) runtimeImports.push(resolved);
     }
 
     for (const match of script.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)) {
-      const resolved = resolveRelative(rel, match[1]);
+      const specifier = match[1];
+      if (specifier.startsWith("@/") && !specifier.startsWith("@/llm/")) {
+        consoleImports.push(specifier);
+        continue;
+      }
+      const resolved = resolveRelative(rel, specifier);
       if (resolved) allImports.push(resolved);
     }
 
@@ -93,7 +105,8 @@ function loadSourceGraph(): SourceFile[] {
       domain: domainOf(rel),
       script,
       runtimeImports,
-      allImports
+      allImports,
+      consoleImports
     };
   });
 }
@@ -148,6 +161,28 @@ const PREVIEW_UI_CHROME_ALLOWLIST = new Set<string>([
   "resources/Resources.vue -> preview/Editor.vue",
   "resources/Resources.vue -> preview/edit.ts",
   "supply/InstanceCooldown.vue -> preview/key.ts"
+]);
+
+// Explicit shrink-only allowlist of main Console (@/) foundation modules
+// that xa-llm/web/src may import. Prevents coupling to Console business views.
+const CONSOLE_SHARED_ALLOWLIST = new Set<string>([
+  "@/access-policy",
+  "@/access-session",
+  "@/current-user",
+  "@/development-users",
+  "@/layouts/AppSwitch.vue",
+  "@/layouts/BuildInfo.vue",
+  "@/runtime-context",
+  "@/runtime-viewer/config",
+  "@/runtime-viewer/data-source",
+  "@/runtime-viewer/types",
+  "@/runtime-viewer/worker-group-bindings",
+  "@/runtime-viewer/worker-pool-observation",
+  "@/stores/theme",
+  "@/task-caller",
+  "@/worker-status/data-source",
+  "@/worker-status/presentation",
+  "@/worker-status/types"
 ]);
 
 function assertMatchesShrinkOnlyAllowlist(
@@ -366,6 +401,15 @@ describe("xa-llm/web architecture boundaries", () => {
       edges,
       PREVIEW_UI_CHROME_ALLOWLIST,
       "business domains must use useWorkspaceApi()/previewModeKey instead of importing preview/"
+    );
+  });
+
+  it("restricts main Console (@/) imports to approved shared foundation modules", () => {
+    const used = files.flatMap((f) => f.consoleImports);
+    assertMatchesShrinkOnlyAllowlist(
+      used,
+      CONSOLE_SHARED_ALLOWLIST,
+      "xa-llm/web/src may only import approved shared Console foundation modules (@/)"
     );
   });
 });

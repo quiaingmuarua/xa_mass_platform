@@ -79,7 +79,11 @@ sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
 To test an existing trusted ZIP, supply its expected version and commit.
 Local SHA-256 measurements identify the inputs. They do not establish
 release provenance. Run the fast contracts separately with
-`(cd xa-llm/acceptance && python -B -m unittest test_operator_journey)`.
+`(cd xa-llm/acceptance && python -B -m unittest test_operator_journey test_operator_lab)`.
+
+For interactive frontend development against a live isolated Runtime (non-proof,
+serving a locally rebuilt `frontend/dist` without restarting Runtime), see
+[xa-llm/web/README.md](../web/README.md) and `xa-llm/acceptance/run_operator_lab.py`.
 
 ### Read the evidence
 
