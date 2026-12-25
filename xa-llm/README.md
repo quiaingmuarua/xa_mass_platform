@@ -877,7 +877,11 @@ prices. A release changes estimates for future calls only.
 The [standard reference](#standard-model-reference) uses the model maker's
 direct base rates per million text Tokens. Match the actual ID or canonical
 maker/ID exactly. A local -coding variant can use the base ID only when the
-exact variant is absent. Unknown or conflicting prices remain unpriced.
+exact variant is absent. When neither identity exists, the exact upstream
+name in an official offer from the same maker can identify a single
+canonical model. Multiple targets, conflicting prices or a collision with an
+unpriced model stay unpriced. This lookup does not change model, route or
+Worker identity. The model library distinguishes these cases in its price filter.
 Conditional, tiered and multimodal charges can differ. Zero and an unknown
 rate remain distinct. The date of the snapshot is stored as YYYYMMDD in
 the existing price revision field for new priced calls.

@@ -57,6 +57,7 @@ export function indexSnapshot(data: Snapshot) {
   if (data.format !== 1) throw new Error("Unsupported reference version");
   const models = new Map<string, Standard>();
   const actual = new Map<string, Standard | null>();
+  const officialNames = new Map<string, Standard | null>();
   const byMaker = new Map<string, Standard[]>();
   for (const [canonical, facts] of Object.entries(data.models)) {
     const pos = canonical.indexOf("/");
@@ -84,6 +85,13 @@ export function indexSnapshot(data: Snapshot) {
         .toLowerCase()
     };
     models.set(canonical, model);
+    for (const offer of facts.prices ?? []) {
+      if (offer.provider !== lab) throw new Error("Wrong price provider");
+      if (!offer.upstream?.trim()) continue;
+      const key = maker.toLowerCase() + ":" + offer.upstream;
+      const prior = officialNames.get(key);
+      officialNames.set(key, prior === undefined || prior === model ? model : null);
+    }
     for (const identity of [id, canonical]) {
       const key = maker.toLowerCase() + ":" + identity;
       actual.set(key, actual.has(key) ? null : model);
@@ -120,7 +128,16 @@ export function indexSnapshot(data: Snapshot) {
     hint(item.canonical, item.maker, item.name);
     hint(item.id + "-coding", item.maker, item.name);
   }
-  return { models, byMaker, providers, order, hints, actual, date: data.date };
+  return {
+    models,
+    byMaker,
+    providers,
+    order,
+    hints,
+    actual,
+    officialNames,
+    date: data.date
+  };
 }
 export type Reference = ReturnType<typeof indexSnapshot>;
 const referenceKey: InjectionKey<

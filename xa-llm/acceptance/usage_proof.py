@@ -62,7 +62,7 @@ def verify(args, root):
         offer = dict(provider="general", upstream="flash", conditional=False,
                      rates=dict(input=str(rate),output="5"))
         reference.write_text(json.dumps(dict(format=1, date=day, labs=[], providers={},
-                                             models={"general/flash":dict(name="Flash",context=65536,
+                                             models={"general/flash-1214":dict(name="Flash",context=65536,
                                                                          images=True,prices=[offer])})))
     publish("2026-12-23",1)
     catalog = {"enabled": True, "candidate-count": 16, "member-creation-enabled": True,
@@ -191,10 +191,13 @@ def verify(args, root):
         ui = Workspace(stack, gate)
         page = ui.login(api.key, console=True)
         page.goto(run.url + "/llm/providers?tab=actual-models")
+        page.get_by_label("价格状态").select_option("official")
+        page.locator(".model-row").filter(has_text="官方请求名匹配").first.wait_for()
         page.locator(".model-row a").filter(has_text="flash").first.click()
         facts = page.locator(".facts")
         facts.get_by_text("文本、图片",exact=True).wait_for()
         require("$1" in facts.inner_text() and "2026-12-23" in facts.inner_text(), "Browser model reference")
+        require("general/flash-1214" in facts.inner_text(), "Wrong reference for official upstream name")
         first = turn(secret)
         amount = verify_value(first, 1, "0.3")
         mid = first["call"]["messageId"]

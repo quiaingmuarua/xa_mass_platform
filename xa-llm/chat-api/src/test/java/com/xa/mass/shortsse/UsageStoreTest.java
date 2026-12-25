@@ -117,6 +117,30 @@ class UsageStoreTest {
         assertThat(ModelReference.load("").document()).containsKeys("date","models","providers");
     }
 
+    @Test void officialNamesRequireOneMakerAndOneTargetAndCannotReplaceExactModels() throws Exception {
+        var db = new ModelReference("""
+            {"format":1,"date":"2026-12-24","models":{
+              "lab/flash-1214":{"prices":[
+                {"provider":"lab","upstream":"flash","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}},
+                {"provider":"lab","upstream":"flash","rates":{"input":"0.1500","output":"0.60","cacheRead":"0.003"}},
+                {"provider":"lab","upstream":"shared","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}},
+                {"provider":"lab","upstream":"old","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}}]},
+              "lab/second":{"prices":[{"provider":"lab","upstream":"shared","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}}]},
+              "lab/old":{},
+              "lab/partial":{"prices":[{"provider":"lab","upstream":"conflict","rates":{"input":"1","output":"1"}},
+                                         {"provider":"lab","upstream":"conflict","rates":{"input":"2","output":"1"}}]}}}
+            """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var flash = db.price("LAB", "flash");
+        assertThat(flash).isEqualTo(db.price("lab","flash-1214"));
+        for (String name : List.of("shared","old","conflict","flash-coding"))
+            assertThat(db.price("lab",name)).isEqualTo(NONE);
+        assertThat(db.price("other","flash")).isEqualTo(NONE);
+        var bill = value(Outcome.completed,new Tokens(19956L,1L,0L,0L),flash);
+        assertThat(usd(bill.amount())).isEqualTo("0.002994");
+        assertThat(usd(charge(bill,terms("vip",6000)).amount(),16)).isEqualTo("0.0017964");
+        assertThat(ModelReference.load("").price("DeepSeek","deepseek-flash").rates()).isNotNull();
+    }
+
     @Test void priceIsFrozenOnAdmissionAndSuccessfulUsageIsSeparate() throws Exception {
         var json = new ObjectMapper();
         try (var store = new UsageStore(database(),ZONE)) {

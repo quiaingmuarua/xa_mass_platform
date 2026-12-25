@@ -1529,6 +1529,8 @@ python -B -u xa-llm/acceptance/usage_proof.py \
 
 Two suppliers and two members exercise Native, Desktop and Playground on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
+The registered `flash` ID resolves through the unique official request name
+for `general/flash-1214`. Check the library filter and canonical price source.
 Calculate standard and effective USD amounts independently with Decimal.
 Change VIP rates in the browser, force a different instance on the same
 channel, use a second Key on another channel and move a member to a free

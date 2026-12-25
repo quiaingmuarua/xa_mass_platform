@@ -9,7 +9,7 @@ import { useWorkspaceApi } from "../shared/api";
 import type { Model } from "../shared/observations";
 import ModelGroups from "./ModelGroups.vue";
 import { useReference } from "../reference/catalog";
-import { referenceModel } from "../reference/pricing";
+import { priceMatch } from "../reference/pricing";
 import ModelFacts from "./ModelFacts.vue";
 import "./definitions.css";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
@@ -72,7 +72,7 @@ const selected = computed(() =>
 );
 const model = computed(() => props.directory.actualModels[selected.value]);
 const spec = computed(() =>
-  referenceModel(snapshot.value, model.value?.modelProvider, selected.value)
+  priceMatch(snapshot.value, model.value?.modelProvider, selected.value)
 );
 const blockers = computed(() => {
   const key = selected.value;
@@ -326,7 +326,9 @@ async function save() {
       <select v-model="priceFilter" aria-label="价格状态" :disabled="!snapshot">
         <option value="">全部价格状态</option>
         <option value="missing">暂无参考价</option>
-        <option value="priced">有参考价</option>
+        <option value="exact">型号匹配</option>
+        <option value="official">官方请求名匹配</option>
+        <option value="ambiguous">需核对参考身份</option>
       </select>
     </div>
     <p v-if="!emptyLibrary" class="llm-muted">
@@ -526,7 +528,17 @@ async function save() {
             {{ model.codingOnly ? "仅编码" : "通用" }} · 客户端别名
             {{ model.aliases?.join("、") || "无" }}
           </p>
-          <ModelFacts v-if="spec && snapshot" :model="spec" :date="snapshot.date" />
+          <p v-if="spec?.status === 'official'">
+            按同厂商官方请求名匹配 {{ spec.model?.canonical }}，仅用于参考定价。
+          </p>
+          <p v-else-if="spec?.status === 'ambiguous'">
+            型号或报价存在冲突，请核对厂商和参考身份。当前保留未计价。
+          </p>
+          <ModelFacts
+            v-if="spec?.model && snapshot"
+            :model="spec.model"
+            :date="snapshot.date"
+          />
           <p v-else-if="snapshot" class="llm-muted">
             未匹配到该厂商和型号的参考资料。此型号暂不估值。
           </p>

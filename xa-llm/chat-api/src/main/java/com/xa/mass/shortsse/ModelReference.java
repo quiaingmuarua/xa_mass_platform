@@ -16,6 +16,7 @@ final class ModelReference {
     private record Key(String maker, String id) {}
     private final Map<String,Object> document;
     private final Map<Key,Price> index;
+    private final Map<Key,Price> officialNames;
 
     static ModelReference load(String path) throws IOException {
         try (var input = path.isBlank() ? ModelReference.class.getResourceAsStream("/models.catalog")
@@ -35,6 +36,7 @@ final class ModelReference {
             throw new IllegalArgumentException("Invalid model reference");
         long date = Long.parseLong(LocalDate.parse((String)document.get("date")).toString().replace("-", ""));
         var prices = new HashMap<Key,Price>();
+        var names = new HashMap<Key,Price>();
         for (var entry : models.entrySet()) {
             String canonical = (String)entry.getKey();
             int slash = canonical.indexOf('/');
@@ -48,16 +50,21 @@ final class ModelReference {
             };
             var offers = ((Map<?,?>)entry.getValue()).get("prices");
             var rates = new java.util.HashSet<Rates>();
+            var upstreams = new java.util.HashSet<String>();
             if (offers instanceof java.util.List<?> list) for (var item : list) {
                 var offer = (Map<?,?>)item;
                 if (!lab.equals(offer.get("provider"))) throw new IllegalArgumentException("Wrong price provider");
                 rates.add(json.convertValue(offer.get("rates"), Rates.class));
+                if (offer.get("upstream") instanceof String name && !name.isBlank()) upstreams.add(name);
             }
             var price = rates.size() == 1 ? new Price(date, rates.iterator().next()) : NONE;
             for (String id : java.util.List.of(canonical, canonical.substring(slash+1)))
                 prices.merge(new Key(maker,id), price, (a,b) -> NONE);
+            // A second canonical target is ambiguous even if today's rates happen to agree.
+            for (String id : upstreams) names.merge(new Key(maker,id), price, (a,b) -> NONE);
         }
         index = Map.copyOf(prices);
+        officialNames = Map.copyOf(names);
     }
 
     Map<String,Object> document() { return document; }
@@ -65,8 +72,13 @@ final class ModelReference {
     Price price(String maker, String id) {
         if (maker == null || id == null) return NONE;
         String owner = maker.toLowerCase(Locale.ROOT);
-        var exact = index.get(new Key(owner, id));
+        var key = new Key(owner, id);
+        var exact = index.get(key);
         if (exact != null) return exact;
-        return id.endsWith("-coding") ? index.getOrDefault(new Key(owner, id.substring(0, id.length()-7)), NONE) : NONE;
+        if (id.endsWith("-coding")) {
+            var base = index.get(new Key(owner, id.substring(0, id.length()-7)));
+            if (base != null) return base;
+        }
+        return officialNames.getOrDefault(key, NONE);
     }
 }

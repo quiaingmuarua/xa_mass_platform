@@ -8,15 +8,35 @@ export const official: Record<string, string> = {
   openai: "https://openai.com/api/pricing/",
   google: "https://ai.google.dev/gemini-api/docs/pricing"
 };
-export function referenceModel(
+export function priceMatch(
   db: Reference | undefined,
   maker: string | null | undefined,
   id: string
 ) {
   if (!db || !maker) return;
   const key = maker.toLowerCase() + ":" + id;
-  const lookup = !db.actual.has(key) && id.endsWith("-coding") ? key.slice(0, -7) : key;
-  return db.actual.get(lookup) ?? undefined;
+  const base = id.endsWith("-coding") ? key.slice(0, -7) : key;
+  const lookup = db.actual.has(key) ? key : base;
+  const exact = db.actual.has(lookup);
+  const model = exact ? db.actual.get(lookup) : db.officialNames.get(key);
+  const rates = suggested(model?.prices ?? []);
+  const conflict =
+    model === null || (!rates && (model?.prices?.length || db.officialNames.has(key)));
+  const status = rates
+    ? exact
+      ? "exact"
+      : "official"
+    : conflict
+      ? "ambiguous"
+      : "missing";
+  return { model: model ?? undefined, status, rates };
+}
+export function referenceModel(
+  db: Reference | undefined,
+  maker: string | null | undefined,
+  id: string
+) {
+  return priceMatch(db, maker, id)?.model;
 }
 export function suggestions(
   db: Reference | undefined,

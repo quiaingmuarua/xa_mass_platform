@@ -1,6 +1,11 @@
 import { it, expect } from "vitest";
 import { indexSnapshot } from "@/llm/reference/catalog";
-import { referenceModel, suggestions, suggested } from "@/llm/reference/pricing";
+import {
+  priceMatch,
+  referenceModel,
+  suggestions,
+  suggested
+} from "@/llm/reference/pricing";
 import { usd, until } from "@/llm/usage/history";
 import {
   componentAmount,
@@ -9,6 +14,51 @@ import {
   multiplierSchema,
   priceSummary
 } from "@/llm/shared/pricing";
+
+it("prices a unique official upstream only when no exact identity is shadowed", () => {
+  const offer = (upstream: string, input = "0.15") => ({
+    provider: "deepseek",
+    upstream,
+    conditional: true,
+    rates: { input, output: "0.6" }
+  });
+  const db = indexSnapshot({
+    format: 1,
+    date: "2026-12-24",
+    labs: ["deepseek"],
+    providers: {},
+    models: {
+      "deepseek/current": {
+        name: "Flash",
+        prices: [
+          offer("deepseek-flash"),
+          offer("deepseek-flash", "0.150000"),
+          offer("same"),
+          offer("old")
+        ]
+      },
+      "deepseek/other": { name: "Other", prices: [offer("same")] },
+      "deepseek/old": { name: "Old" },
+      "deepseek/unclear": {
+        name: "Review",
+        prices: [offer("diff"), offer("diff", "2")]
+      }
+    }
+  });
+  const match = (id: string) => priceMatch(db, "DeepSeek", id);
+  expect(match("deepseek-flash")).toMatchObject({
+    status: "official",
+    rates: { input: "0.15" }
+  });
+  expect(match("current-coding")?.status).toBe("exact");
+  expect(match("deepseek-flash-coding")?.status).toBe("missing");
+  expect(priceMatch(db, "other", "deepseek-flash")?.status).toBe("missing");
+  for (const id of ["same", "old", "diff"]) {
+    expect(match(id)?.status).toBe("ambiguous");
+    expect(match(id)?.rates).toBeUndefined();
+  }
+  expect(db.actual.has("deepseek:deepseek-flash")).toBe(false);
+});
 
 it("keeps USD exact down to 10^-16 and separates free, zero and absent offers", () => {
   expect(consumptionRate("0.000001", "0.0001")).toBe("0.0000000001");
