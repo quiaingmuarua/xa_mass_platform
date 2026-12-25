@@ -21,7 +21,8 @@ interface CallObserver {
                     String entrypoint, String desktopModelProvider) {}
 
     default UsagePricing.Price price(String maker, String model) { return UsagePricing.NONE; }
-    default void finished(String id, Finished call, UsagePricing.Price price) { onFinished(call); }
+    default void finished(String id, Finished call, UsagePricing.Price price,
+                          com.xa.mass.worker.javase.Consumption.Terms terms) { onFinished(call); }
     default void onStarted(String userId, long startedAt) {}
     default void onFinished(Finished call) {}
 }

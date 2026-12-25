@@ -72,7 +72,17 @@ final class UsageDatabase {
         try (var db = database.connection()) {
             db.setAutoCommit(false);
             try (var timeout = db.createStatement()) { timeout.execute("SET LOCAL lock_timeout='350ms'"); }
-            try (var p = db.prepareStatement("INSERT INTO llm.usage_calls VALUES(DEFAULT," + "?,".repeat(55)
+            try (var p = db.prepareStatement("""
+                    INSERT INTO llm.usage_calls (
+                    call_id,user_id,started,finished,duration,first_text,requested_model,model,streaming,input_bytes,
+                    message_id,task_id,submitted,worker,selection,host,instance,prior_host,prior_instance,
+                    upstream_status,upstream_request,upstream_model,local_channel,usage_type,stop,gateway_status,
+                    native_stop,verified,terminal,write_failed,outcome,reason,key_id,key_name,maker,requested_channel,
+                    channel_name,channel,applied_revision,entrypoint,desktop_maker,input,output,cache_read,cache_write,
+                    price_revision,input_price,output_price,read_price,write_price,pricing,amount,input_value,
+                    output_value,read_value,write_value,group_identity,group_id,group_name,multiplier_units,
+                    consumption_pricing,consumption_amount) VALUES(
+                    """ + "?,".repeat(61)
                     + "?) ON CONFLICT(call_id) DO NOTHING")) {
                 for (var item : batch) {
                     var c = item.call();
@@ -81,6 +91,8 @@ final class UsageDatabase {
                     var t = c.tokens();
                     var r = item.price().rates();
                     var v = value(c.outcome(), t, item.price());
+                    var terms = item.terms();
+                    var charge = charge(v, terms);
                     bind(p, java.util.UUID.fromString(item.id()), c.userId(), c.startedAt(), c.finishedAt(), c.durationNanos(), c.firstTextNanos(),
                             c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), c.taskId(),
                             c.submitted(), c.workerId(), c.selection(), actual == null ? null : actual.hostKey(),
@@ -93,7 +105,10 @@ final class UsageDatabase {
                             c.appliedDefinitionRevision(), c.entrypoint(), c.desktopModelProvider(),
                             t.input(), t.output(), t.cacheRead(), t.cacheCreation(), item.price().revision(),
                             r == null ? null : r.input(), r == null ? null : r.output(), r == null ? null : r.cacheRead(),
-                            r == null ? null : r.cacheWrite(), v.status().name(), v.amount(), v.input(), v.output(), v.read(), v.write());
+                            r == null ? null : r.cacheWrite(), v.status().name(), v.amount(), v.input(), v.output(), v.read(), v.write(),
+                            terms == null ? null : terms.groupIdentity(), terms == null ? null : terms.groupId(),
+                            terms == null ? null : terms.groupName(), terms == null ? null : terms.multiplierUnits(),
+                            charge.status().name(), charge.amount());
                     p.addBatch();
                 }
                 p.executeBatch();
@@ -117,7 +132,7 @@ final class UsageDatabase {
         return r.getString(host) == null ? null : new Provider(r.getString(host), r.getString(instance));
     }
 
-    static UsageQueries.Line line(ResultSet r, boolean details, long ordinal) throws SQLException {
+    static UsageQueries.Line line(ResultSet r, boolean details, boolean global, long ordinal) throws SQLException {
         var call = new Finished(r.getString("user_id"),r.getLong("started"),r.getLong("finished"),r.getLong("duration"),
                 lng(r,"first_text"),r.getString("requested_model"),r.getString("model"),
                 r.getObject("streaming") == null ? null : r.getBoolean("streaming"),integer(r,"input_bytes"),
@@ -131,8 +146,14 @@ final class UsageDatabase {
                 r.getString("key_id"),r.getString("key_name"),r.getString("maker"),r.getString("requested_channel"),
                 r.getString("channel_name"),r.getString("channel"),lng(r,"applied_revision"),r.getString("entrypoint"),
                 r.getString("desktop_maker"));
+        var units = lng(r,"multiplier_units");
+        var status = r.getString("consumption_pricing");
         return new UsageQueries.Line(r.getString("call_id"),
                 UsageController.project(new InMemoryCallObserver.Entry(ordinal,ordinal,call),false,details),
-                price(r,r.findColumn("price_revision")),Status.valueOf(r.getString("pricing")),usd(lng(r,"amount")));
+                price(r,r.findColumn("price_revision")),Status.valueOf(r.getString("pricing")),usd(lng(r,"amount")),
+                global ? r.getString("group_identity") : null, global ? r.getString("group_id") : null,
+                r.getString("group_name"), units == null ? null : com.xa.mass.worker.javase.ModelGroups.multiplier(units),
+                status == null ? ConsumptionStatus.legacy : ConsumptionStatus.valueOf(status),
+                usd(r.getBigDecimal("consumption_amount"),16));
     }
 }

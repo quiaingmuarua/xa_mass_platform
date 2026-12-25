@@ -4,18 +4,38 @@ import static com.xa.mass.worker.javase.ProviderConfig.*;
 
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.worker.javase.SupplyDefinitions.Directory;
+import java.math.BigDecimal;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Grants are per channel. A maker choice belongs to a personal key, never to membership. */
 public record ModelGroups(Map<String, Group> groups, Map<String, String> members, String recommended) {
     static final ModelGroups EMPTY = new ModelGroups(Map.of(), Map.of(), "");
 
-    public record Grant(String scope, Set<String> models) {
+    private static final Pattern MULTIPLIER = Pattern.compile("(0|[1-9][0-9]{0,2})(\\.[0-9]{1,4})?");
+    static final String STANDARD = "1.0000";
+
+    public static String multiplier(long units) {
+        if (units < 0 || units > 1_000_000) throw invalid("multiplier");
+        return BigDecimal.valueOf(units, 4).toPlainString();
+    }
+
+    public record Grant(String scope, Set<String> models, String multiplier) {
+        public Grant(String scope, Set<String> models) { this(scope, models, STANDARD); }
+
         public Grant {
+            // Legacy encrypted policies predate pricing. Explicit null in an API draft is rejected below.
+            if (multiplier == null) multiplier = STANDARD;
+            if (!MULTIPLIER.matcher(multiplier).matches()) throw invalid("multiplier");
+            multiplier = ModelGroups.multiplier(new BigDecimal(multiplier).movePointRight(4).longValueExact());
             models = Collections.unmodifiableSet(new TreeSet<>(models));
             if (!("all".equals(scope) && models.isEmpty() || "selected".equals(scope) && !models.isEmpty())
                     || models.size() > 100 || !models.stream().allMatch(MessagesModelToken::validName))
                 throw invalid("models");
+        }
+        int units() { return new BigDecimal(multiplier).unscaledValue().intValueExact(); }
+        boolean sameAccess(Grant other) {
+            return other != null && scope.equals(other.scope) && models.equals(other.models);
         }
         public Set<String> covered(SupplyDefinitions.ApiProvider target) {
             return scope.equals("all") ? target.modelMapping().keySet() : models;
@@ -24,8 +44,16 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
     }
 
     public record Group(String id, String name, String description, boolean enabled, long revision,
-                        Map<String, Grant> channels, Map<String, String> defaults) {
+                        Map<String, Grant> channels, Map<String, String> defaults, UUID groupIdentity) {
+        public Group(String id, String name, String description, boolean enabled, long revision,
+                     Map<String, Grant> channels, Map<String, String> defaults) {
+            this(id, name, description, enabled, revision, channels, defaults, null);
+        }
+
         public Group {
+            // Only legacy offline imports lack an identity. Re-verification must derive the same UUID.
+            if (groupIdentity == null) groupIdentity = UUID.nameUUIDFromBytes(
+                    ("xa-llm:legacy-group:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (!ApiProviderConfig.validId(id) || revision < 1 || text(name).length() > 64 ||
                     description.length() > 180 || name.chars().anyMatch(Character::isISOControl) ||
                     description.chars().anyMatch(Character::isISOControl) || channels.isEmpty() ||
@@ -41,8 +69,8 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
             return grant != null && target != null && grant.includes(model) && target.modelMapping().containsKey(model);
         }
 
-        Map<String, Consumption.Channel> choices(Directory d) {
-            var result = new TreeMap<String, Consumption.Channel>();
+        Map<String, Consumption.EligibleChannel> choices(Directory d) {
+            var result = new TreeMap<String, Consumption.EligibleChannel>();
             channels.forEach((channel, grant) -> {
                 var target = d.apiProviders().get(channel);
                 if (target == null) throw new Failure(409, "invalid_group_mapping");
@@ -53,7 +81,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                         throw new Failure(409, "invalid_group_mapping");
                     models.put(id, actual.modelProvider());
                 }
-                result.put(channel, new Consumption.Channel(target.displayName(), Map.copyOf(models)));
+                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier));
             });
             return Map.copyOf(result);
         }
@@ -71,8 +99,10 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         groups = Map.copyOf(groups);
         members = Map.copyOf(members);
         var names = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        var identities = new HashSet<UUID>();
         for (var entry : groups.entrySet()) {
-            if (!entry.getKey().equals(entry.getValue().id) || !names.add(entry.getValue().name))
+            if (!entry.getKey().equals(entry.getValue().id) || !names.add(entry.getValue().name)
+                    || !identities.add(entry.getValue().groupIdentity))
                 throw invalid("group");
         }
         if (groups.size() > 128 || !groups.keySet().containsAll(members.values()) ||
@@ -127,16 +157,29 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         var channels = new TreeMap<String, Grant>();
         raw.forEach((channel, value) -> {
             if (!(value instanceof Map<?, ?> grant)) throw invalid("grant");
-            fields(grant, "scope", "models");
+            fields(grant, "scope", "models", "multiplier");
+            var old = prior == null ? null : prior.channels.get(channel);
+            var multiplier = old == null ? STANDARD : old.multiplier;
+            if (grant.containsKey("multiplier")) {
+                if (!(grant.get("multiplier") instanceof String s)) throw invalid("multiplier");
+                multiplier = s;
+            }
             var ids = new TreeSet<String>();
             if (grant.containsKey("models")) {
                 if (!(grant.get("models") instanceof List<?> models)) throw invalid("models");
                 for (Object model : models) if (!ids.add(text(model))) throw invalid("duplicate model");
             }
-            channels.put(text(channel), new Grant(text(grant.get("scope")), ids));
+            channels.put(text(channel), new Grant(text(grant.get("scope")), ids, multiplier));
         });
-        var group = new Group(id, text(input.get("name")).strip(), description.strip(), enabled,
-                prior == null ? 1 : prior.revision + 1, channels, selections(input.get("defaults")));
+        String name = text(input.get("name")).strip();
+        var defaults = selections(input.get("defaults"));
+        boolean unchangedAccess = prior != null && prior.enabled == enabled && prior.name.equals(name)
+                && prior.description.equals(description.strip()) && prior.defaults.equals(defaults)
+                && prior.channels.size() == channels.size()
+                && channels.entrySet().stream().allMatch(e -> e.getValue().sameAccess(prior.channels.get(e.getKey())));
+        var group = new Group(id, name, description.strip(), enabled,
+                prior == null ? 1 : unchangedAccess ? prior.revision : prior.revision + 1, channels, defaults,
+                prior == null ? UUID.randomUUID() : prior.groupIdentity);
         group.validate(directory);
         var next = new HashMap<>(groups);
         next.put(id, group);

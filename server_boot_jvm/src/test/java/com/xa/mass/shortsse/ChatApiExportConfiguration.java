@@ -30,7 +30,7 @@ public class ChatApiExportConfiguration {
     }
 
     @Bean ConsumptionController consumptionDocumentation() {
-        return new ConsumptionController(null);
+        return new ConsumptionController(null, null);
     }
 
     @Bean InstanceCooldownController cooldownDocumentation() {

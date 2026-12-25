@@ -187,7 +187,7 @@ class SupplyControllerTest {
 
     @Test void consumptionManagementRequiresOwnerLoginAndAdminGrantsHaveSeparateAuthority() {
         var access = mock(com.xa.mass.worker.javase.Consumption.class);
-        var control = new ConsumptionController(access);
+        var control = new ConsumptionController(access, mock(ModelReference.class));
         var member = caller("llm-member", List.of("chat.use"), CHAT);
         for (var limited : List.of(member, caller("llm-admin", ACCESS, CHAT),
                 caller("observer", ACCESS, CHAT), caller("admin", List.of("chat.use"), CHAT),

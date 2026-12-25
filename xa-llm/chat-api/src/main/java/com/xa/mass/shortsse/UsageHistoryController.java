@@ -37,7 +37,8 @@ public final class UsageHistoryController {
     private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (admin). "
             + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. "
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
-            + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing. "
+            + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
+            + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
             + "host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.";
 
     private static Map<String,String> params(TaskCaller caller,HttpServletRequest request,HttpServletResponse response) {
@@ -58,6 +59,8 @@ public final class UsageHistoryController {
     @GetMapping("/usage/history")
     @Capability("chat.use")
     @Operation(summary="Read persisted XA LLM calls", description=DESCRIPTION, parameters={
+            @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
+            @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
             @Parameter(in=ParameterIn.QUERY,name="cursor",description="Use nextCursor instead of snapshot for later pages"),
             @Parameter(in=ParameterIn.QUERY,name="limit",schema=@Schema(type="integer",minimum="1",maximum="100",defaultValue="50"))})
     public UsageQueries.History history(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
@@ -69,8 +72,10 @@ public final class UsageHistoryController {
     @GetMapping("/usage/statistics")
     @Capability("chat.use")
     @Operation(summary="Aggregate persisted calls by completion time",description=DESCRIPTION,parameters={
-            @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","model","maker","key","channel"})),
-            @Parameter(in=ParameterIn.QUERY,name="sort",schema=@Schema(allowableValues={"value","tokens","requests"}))})
+            @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
+            @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
+            @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","group","model","maker","key","channel"})),
+            @Parameter(in=ParameterIn.QUERY,name="sort",schema=@Schema(allowableValues={"value","consumption","tokens","requests"}))})
     public UsageQueries.Report statistics(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = params(caller,req,res);
         if (queries == null) throw new Failure(404,"usage_disabled");

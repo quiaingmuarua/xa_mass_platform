@@ -34,7 +34,12 @@ public final class ConsumptionController {
     static final String SELECTOR = "X-XA-Consumption-Key-Id";
     private final Consumption consumption;
 
-    ConsumptionController(Consumption consumption) { this.consumption = consumption; }
+    private final ModelReference reference;
+
+    ConsumptionController(Consumption consumption, ModelReference reference) {
+        this.consumption = consumption;
+        this.reference = reference;
+    }
 
     static Scope resolve(Consumption consumption, TaskCaller caller, HttpServletRequest request, boolean playground) {
         var selectors = Collections.list(request.getHeaders(SELECTOR));
@@ -71,14 +76,21 @@ public final class ConsumptionController {
     public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId,
             com.xa.mass.worker.javase.ChannelReview review) {}
 
+    public record Offers(@com.fasterxml.jackson.annotation.JsonUnwrapped Access access, Map<String,UsagePricing.Price> prices) {}
+
     @Capability("chat.use")
     @GetMapping("/consumption")
-    @Operation(summary = "Read own user group and eligible models by channel", description = "chat.use and chat Project over HTTPS.")
+    @Operation(summary = "Read own group, channel multipliers and eligible model prices",
+            description = "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project over HTTPS.")
     @ApiResponse(responseCode = "200", description = "Success")
-    public Access channels(@Parameter(hidden = true) TaskCaller caller,
+    public Offers channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
-        return enabled().access(caller.userId());
+        var access = enabled().access(caller.userId());
+        var prices = new TreeMap<String,UsagePricing.Price>();
+        access.channels().values().forEach(channel -> channel.models().forEach((model, maker) ->
+                prices.computeIfAbsent(model, id -> reference.price(maker, id))));
+        return new Offers(access, prices);
     }
 
     @Capability("chat.use")

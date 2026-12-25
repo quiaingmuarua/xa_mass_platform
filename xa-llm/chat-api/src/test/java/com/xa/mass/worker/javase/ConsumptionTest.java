@@ -79,6 +79,128 @@ class ConsumptionTest {
         apply(c, Map.of("userId","alice","groupId",channel));
     }
 
+    private Map<String,Object> priced(String id, long revision, Object direct, Object gateway) {
+        var channels = new java.util.HashMap<String,Object>();
+        if (direct != null) channels.put("direct", Map.of("scope","selected","models",List.of("flash"),"multiplier",direct));
+        channels.put("gateway", Map.of("scope","all","multiplier",gateway));
+        return Map.of("group", Map.of("id",id,"name",id,"description","","enabled",true,"recommended",false,
+                "revision",revision,"channels",channels,"defaults",Map.of("one","gateway")));
+    }
+
+    private Map<String,String> writtenRows() throws Exception {
+        return pg().database.inTransaction(c -> {
+            var rows = new java.util.TreeMap<String,String>();
+            for (String table : List.of("user_groups","group_channels","group_channel_models","group_defaults",
+                    "personal_keys","key_assignments","group_members")) {
+                try (var s = c.createStatement(); var r = s.executeQuery("SELECT xmin,ctid,"+
+                        (table.equals("group_channels") ? "provider" : "''")+" FROM llm."+table)) {
+                    while (r.next()) rows.put(table+r.getString(3)+r.getString(2),r.getString(1));
+                }
+            }
+            return rows;
+        });
+    }
+
+    @Test void priceIsFrozenOnFinalAdmissionAndOnlyTheChangedGrantIsWritten() throws Exception {
+        var model = "flash";
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            apply(c,priced("vip",0,"0.8","0.3"));
+            assign(c,"vip");
+            var key = issue(c,Map.of("name","K"));
+            var access = c.access("alice");
+            var revision = defs.read().revision();
+            var approvals = c.approvals();
+            var slowBody = c.scope("alice",key.key().keyId());
+            var first = c.new Selection("alice",slowBody,model);
+            var terms = first.requireActive();
+            assertThat(terms.multiplierUnits()).isEqualTo(8000);
+            var stale = input(c,priced("vip",1,"0.7","0.3"));
+            stale.put("confirmation",c.change(stale,false).confirmation());
+            var before = writtenRows();
+            var review = apply(c,priced("vip",1,"0.5","0.3"));
+            var after = writtenRows();
+            before.keySet().removeIf(k -> k.startsWith("group_channelsdirect"));
+            after.keySet().removeIf(k -> k.startsWith("group_channelsdirect"));
+            assertThat(after).isEqualTo(before);
+            assertThat(review.multipliers()).containsExactly(new Consumption.MultiplierChange("direct","0.8000","0.5000"));
+            assertThat(review.priceKeys()).isOne();
+            assertThat(review.changes()).isEmpty();
+            assertThat(review.users()).isEmpty();
+            assertThat(review.keys()).isZero();
+            assertThat(review.reconfigureKeys()).isZero();
+            assertThat(c.policy().groups().getFirst().revision()).isOne();
+            assertThatThrownBy(() -> c.change(stale,true)).hasMessageContaining("revision_conflict");
+            assertThat(c.keys("alice")).containsExactly(key.key());
+            assertThat(c.resolve(key.token()).userId()).isEqualTo("alice");
+            assertThat(c.approvals()).isEqualTo(approvals);
+            assertThat(defs.read().revision()).isEqualTo(revision);
+            assertThat(c.access("alice").authorization()).isEqualTo(access.authorization());
+            assertThat(terms.multiplierUnits()).isEqualTo(8000);
+            var second = c.new Selection("alice",slowBody,model);
+            assertThat(second.requireActive().multiplierUnits()).isEqualTo(5000);
+            assertThat(second.requireActive().groupIdentity()).isEqualTo(terms.groupIdentity());
+            var other = c.issue("alice",null,Map.of("name","Second","authorization",access.authorization(),
+                    "assignments",Map.of("one","gateway")));
+            var gateway = c.new Selection("alice",c.scope("alice",other.key().keyId()),model);
+            assertThat(gateway.requireActive().multiplierUnits()).isEqualTo(3000);
+            var mixed = apply(c,priced("vip",1,null,"0"));
+            assertThat(mixed.reconfigureKeys()).isOne();
+            assertThat(mixed.priceKeys()).isEqualTo(2);
+            assertThatThrownBy(second::requireActive).hasMessageContaining("channel_denied");
+            assertThat(gateway.requireActive().multiplierUnits()).isZero();
+            assertThat(c.keys("alice")).contains(other.key());
+        }
+        try (var defs = definitions(); var c = open(defs)) {
+            assertThat(c.access("alice").channels().get("gateway").multiplier()).isEqualTo("0.0000");
+            assertThat(c.keys("alice")).anyMatch(k -> k.unavailable().contains("one"));
+        }
+    }
+
+    @Test void grantLifecycleAndRetainedAssignmentsDetermineTheCurrentPrice() {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            assertThat(c.access("alice").channels().get("direct").multiplier()).isEqualTo("1.0000");
+            apply(c,priced("vip",0,"0.0001","100.0000"));
+            var key = issue(c,Map.of("name","K"));
+            var upload = c.new Selection("alice",c.scope("alice",key.key().keyId()),"flash");
+            var swap = apply(c,Map.of("userId","alice","groupId","vip"));
+            assertThat(swap.priceKeys()).isOne();
+            var original = upload.requireActive();
+            assertThat(original.groupId()).isEqualTo("vip");
+            assertThat(original.multiplierUnits()).isOne();
+            apply(c,draft("vip","direct",1,false,List.of("flash")));
+            assertThatThrownBy(upload::requireActive).hasMessageContaining("channel_denied");
+            apply(c,draft("vip","direct",2,true,List.of("flash")));
+            assertThat(upload.requireActive()).isEqualTo(original);
+            assertThat(c.access("alice").channels().get("gateway").multiplier()).isEqualTo("100.0000");
+            apply(c,draft("vip","gateway",3,true,List.of("flash")));
+            apply(c,draft("vip","direct",4,true,List.of("flash")));
+            assertThat(c.access("alice").channels().get("direct").multiplier()).isEqualTo("1.0000");
+            assign(c,"");
+            apply(c,Map.of("deleteGroupId","vip"));
+            apply(c,priced("vip",0,"0.0001","100"));
+            assertThat(c.policy().groups()).noneMatch(g -> g.groupIdentity().equals(original.groupIdentity()));
+        }
+    }
+
+    @Test void invalidPricesAndFailedTransactionsNeverPublishNewTerms() throws Exception {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            apply(c,priced("vip",0,"0.6","0.3"));
+            assign(c,"vip");
+            var initial = c.policy();
+            for (Object invalid : List.of("", " ", "-1", "1e0", "0.12345", "100.01", "101", ".5", " 1", "1.", 1L, true))
+                assertThatThrownBy(() -> apply(c,priced("vip",1,invalid,"0.3"))).isInstanceOf(IllegalArgumentException.class);
+            // Simulate a competing committed revision so the database CAS fails after the review.
+            pg().database.inTransaction(db -> LlmRows.update(db,"UPDATE llm.settings SET consumption_revision=consumption_revision+1"));
+            assertThatThrownBy(() -> apply(c,priced("vip",1,"0","0.3"))).hasMessageContaining("save_failed");
+            assertThat(c.policy()).isEqualTo(initial);
+            assertThat(c.access("alice").channels().get("direct").multiplier()).isEqualTo("0.6000");
+        }
+    }
+
     @Test void deleteGroupRequiresOnlyEmptyMembershipAndCurrentReview() {
         try (var defs = definitions(); var c = open(defs)) {
             configure(defs);

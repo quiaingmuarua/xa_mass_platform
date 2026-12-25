@@ -13,6 +13,7 @@ final class MessageObservation {
     private final String userId;
     private final String callId = java.util.UUID.randomUUID().toString();
     private UsagePricing.Price price = UsagePricing.NONE;
+    com.xa.mass.worker.javase.Consumption.Terms terms;
 
     void resolved(String maker, String actual) {
         model = actual;
@@ -147,7 +148,7 @@ final class MessageObservation {
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),
-                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider), price);
+                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider), price, terms);
         } catch (RuntimeException ignored) {
             warn();
         }
