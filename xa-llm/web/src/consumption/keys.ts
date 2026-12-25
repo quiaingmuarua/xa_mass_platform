@@ -9,6 +9,7 @@ import {
 } from "vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { validId, validModel } from "../supply/summary";
+import { multiplierSchema, priceSchema, type Price } from "../shared/pricing";
 
 const id = z.string().refine(validId);
 const revision = z.number().int().nonnegative();
@@ -29,6 +30,7 @@ const channels = z.record(
   id,
   z.strictObject({
     displayName: z.string(),
+    multiplier: multiplierSchema,
     models: z.record(z.string().refine(validModel), id)
   })
 );
@@ -36,6 +38,7 @@ export const accessSchema = z.strictObject({
   groupName: z.string(),
   enabled: z.boolean(),
   channels,
+  prices: z.record(z.string().refine(validModel), priceSchema),
   defaults: z.record(id, id),
   authorization: z.string()
 });
@@ -75,32 +78,37 @@ function newSnapshot() {
   const defaults = ref<Record<string, string>>({}),
     authorization = ref("");
   const membership = ref<{ name: string; enabled: boolean }>();
+  const prices = ref<Record<string, Price>>({});
   const keys = ref<PersonalKey[]>([]),
     choices = ref<Choices>({});
-  const abort = new AbortController();
   let pending: Promise<void> | undefined;
+  let reader: AbortSignal | undefined;
   let generation = 0;
   function clear() {
     generation++;
     pending = undefined;
     keys.value = [];
     choices.value = {};
+    prices.value = {};
     membership.value = undefined;
     defaults.value = {};
     authorization.value = "";
   }
-  function load(request: (path: string) => Promise<unknown>) {
-    if (!pending) {
-      const id = generation;
+  function load(request: (path: string) => Promise<unknown>, signal: AbortSignal) {
+    // A departing view's in-flight grants may predate a change to the selected Key.
+    if (!pending || reader?.aborted) {
+      const id = ++generation;
+      reader = signal;
       pending = Promise.all([request("/keys"), request("/consumption")])
         .then(([mine, available]) => {
           const access = accessSchema.parse(available);
           const list = z.array(personal).parse(mine);
-          if (id === generation && !abort.signal.aborted) {
+          if (id === generation && !signal.aborted) {
             defaults.value = access.defaults;
             authorization.value = access.authorization;
             keys.value = list;
             choices.value = access.channels;
+            prices.value = access.prices;
             membership.value = access.groupName
               ? { name: access.groupName, enabled: access.enabled }
               : undefined;
@@ -112,19 +120,16 @@ function newSnapshot() {
     }
     return pending;
   }
-  onBeforeUnmount(() => {
-    abort.abort();
-    clear();
-  });
+  onBeforeUnmount(clear);
   return {
     keys,
     choices,
+    prices,
     membership,
     defaults,
     authorization,
     load,
-    clear,
-    signal: abort.signal
+    clear
   };
 }
 const snapshot: InjectionKey<ReturnType<typeof newSnapshot>> =
@@ -146,7 +151,7 @@ export function useKeys(base: string) {
     return api.request(base, abort.signal, path, body);
   }
   function load() {
-    return data.load((path) => api.request(base, data.signal, path));
+    return data.load((path) => api.request(base, abort.signal, path), abort.signal);
   }
   async function run(fn: () => Promise<void>) {
     if (busy.value) return;
@@ -175,6 +180,7 @@ export function useKeys(base: string) {
     groupGap,
     keys,
     choices,
+    prices: data.prices,
     error,
     busy,
     run,

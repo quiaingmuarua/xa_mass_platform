@@ -2,7 +2,8 @@
 import { computed, ref, watch } from "vue";
 
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
-import { referenceModel, suggested } from "./pricing";
+import { referenceModel, suggested } from "../reference/pricing";
+import { trim } from "../shared/pricing";
 import { useReference } from "../reference/catalog";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
@@ -133,8 +134,8 @@ const groups = computed(() => {
           </router-link>
           <span class="price-cell">
             <template v-if="facts.get(key)?.rates"
-              >${{ Number(facts.get(key)?.rates?.input) }} / ${{
-                Number(facts.get(key)?.rates?.output)
+              >${{ trim(facts.get(key)!.rates!.input) }} / ${{
+                trim(facts.get(key)!.rates!.output)
               }}</template
             >
             <template v-else>{{ snapshot ? "暂无参考价" : "—" }}</template>

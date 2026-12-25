@@ -84,34 +84,96 @@ function setup() {
       );
   return { demo, group, user, issue, mine, assign, stream };
 }
+it("reviews pricing separately, rejects stale confirmations and keeps Key assignments intact", async () => {
+  const { demo, user, issue, mine } = setup();
+  const key = issue();
+  const api = createPreviewTransport(demo);
+  const base = "/api/v1/llm";
+  const signal = new AbortController().signal;
+  const read = () =>
+    api(base, signal, "/consumption", undefined, {
+      userId: user,
+      role: "llm-member",
+      accessKey: "xak_preview_test"
+    }) as Promise<{
+      authorization: string;
+      channels: Record<string, { multiplier: string }>;
+      prices: Record<string, unknown>;
+    }>;
+  const before = await read();
+  const live = await loadPolicy(base, signal, api);
+  const prior = live.groups.find((g) => g.id === "default")!;
+  const draft = {
+    ...prior,
+    recommended: true,
+    channels: {
+      ...prior.channels,
+      direct: { ...prior.channels.direct, multiplier: "0.6" }
+    }
+  };
+  const review = await live.inspect({ group: draft });
+  expect(review.changes).toEqual([]);
+  expect(review.multipliers).toEqual([
+    { channel: "direct", from: "1.0000", to: "0.6" }
+  ]);
+  expect(review.priceKeys).toBeGreaterThan(0);
+  expect(review.reconfigureKeys).toBe(0);
+  expect((await read()).channels.direct.multiplier).toBe("1.0000");
+  await review.commit();
+  await expect(review.commit()).rejects.toThrow();
+  const after = await read();
+  expect(after.authorization).toEqual(before.authorization);
+  expect(after.channels.direct.multiplier).toBe("0.6");
+  expect(after.prices).toHaveProperty(flash);
+  expect(mine()).toContainEqual(
+    expect.objectContaining({
+      keyId: key.keyId,
+      revision: key.revision,
+      assignments: key.assignments
+    })
+  );
+});
 it("matches the selected model subset and one common channel per maker", () => {
   const { demo } = setup();
   const d = demo.data.value.directory,
     routes = makerRoutes(d);
   expect(
     optionsFor(
-      { direct: { scope: "all", models: [] }, gateway: { scope: "all", models: [] } },
+      {
+        direct: { scope: "all", multiplier: "1.0000", models: [] },
+        gateway: { scope: "all", multiplier: "1.0000", models: [] }
+      },
       routes
     ).get("DeepSeek")
   ).toEqual(expect.arrayContaining(["direct", "gateway"]));
   const seed = { models: [flash], channel: "direct" };
   const draft: GroupDraft = {
     ...demo.keyGroups[0],
-    channels: { direct: { scope: "selected", models: [flash] } },
+    channels: { direct: { scope: "selected", multiplier: "1.0000", models: [flash] } },
     recommended: false
   };
   expect(coversService(draft, seed, d)).toBe(true);
   expect(coversService(draft, { ...seed, models: [flash, pro] }, d)).toBe(false);
   expect(
     groupProblem(
-      { ...draft, channels: { gateway: { scope: "selected", models: [flash, pro] } } },
+      {
+        ...draft,
+        channels: {
+          gateway: { scope: "selected", multiplier: "1.0000", models: [flash, pro] }
+        }
+      },
       demo.keyGroups,
       routes
     )
   ).toContain(pro);
   expect(
     groupProblem(
-      { ...draft, channels: { direct: { scope: "selected", models: [flash, flash] } } },
+      {
+        ...draft,
+        channels: {
+          direct: { scope: "selected", multiplier: "1.0000", models: [flash, flash] }
+        }
+      },
       demo.keyGroups,
       routes
     )
@@ -129,7 +191,11 @@ it("a group is an allow-list of individual models, even for a shared channel", a
     demo.groups.assign(user, "default", oldVersion, demo.data.value)
   ).toThrow();
   expect(demo.choicesFor(user)).toEqual({
-    aggregator: { displayName: "aggregator", models: { [flash]: "DeepSeek" } }
+    aggregator: {
+      displayName: "aggregator",
+      multiplier: "1.0000",
+      models: { [flash]: "DeepSeek" }
+    }
   });
   expect(mine().map((k) => k.assignments)).toEqual([{}, {}]);
   const catalog = await demo
@@ -179,6 +245,7 @@ it("keeps dispatched calls on the old target and requires explicit selection of 
         ),
         aggregator: {
           scope: "selected",
+          multiplier: "1.0000",
           models: [...old.channels.aggregator.models, flash, pro]
         }
       }
@@ -247,7 +314,9 @@ it("permits suspending unchanged stale routes but rejects new or restored broken
   expect(() =>
     group.reviewGroup({
       ...off,
-      channels: { direct: { scope: "selected", models: ["other"] } },
+      channels: {
+        direct: { scope: "selected", multiplier: "1.0000", models: ["other"] }
+      },
       recommended: false
     })
   ).toThrow();
@@ -255,7 +324,9 @@ it("permits suspending unchanged stale routes but rejects new or restored broken
     group
       .reviewGroup({
         ...off,
-        channels: { direct: { scope: "selected", models: [flash] } },
+        channels: {
+          direct: { scope: "selected", multiplier: "1.0000", models: [flash] }
+        },
         enabled: true,
         recommended: false
       })

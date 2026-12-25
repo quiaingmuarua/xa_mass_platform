@@ -275,6 +275,12 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       strict: boolean;
     }> = [
       {
+        name: "consumption/keys.ts#accessSchema",
+        zodSchema: accessSchema,
+        openapiName: "Offers",
+        strict: true
+      },
+      {
         name: "consumption/keys.ts#personal",
         zodSchema: personal,
         openapiName: "KeyAccess",
@@ -438,9 +444,12 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     )) as Record<string, unknown>;
     expect(() => accessSchema.parse(access)).not.toThrow();
     const openApiAccessKeys = Object.keys(
-      openapi.components.schemas.Access.properties ?? {}
+      openapi.components.schemas.Offers.properties ?? {}
     ).sort();
     expect(Object.keys(access).sort()).toEqual(openApiAccessKeys);
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/Offers" }, access)
+    ).toEqual([]);
 
     const policy = await transport(
       "/api/v1/llm",

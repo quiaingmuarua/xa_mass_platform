@@ -21,11 +21,14 @@ import { utf8Bytes } from "./source";
 import { useJourney } from "../shared/journey";
 import { decide, explanation } from "../consumption/access";
 import { useKeys, eligible } from "../consumption/keys";
+import PriceTable from "../shared/PriceTable.vue";
+import { multiplierLabel, priceSummary } from "../shared/pricing";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
 const journey = useJourney();
 const {
   keys,
   choices,
+  prices,
   error,
   run,
   load,
@@ -402,6 +405,23 @@ const selectionLabels: Record<string, string> = {
         <small v-if="current.turns.length">切换 Key 将新建会话</small
         ><router-link to="/llm/keys">管理 Key</router-link>
       </div>
+      <details
+        v-if="routed && ready && !error && !channelChanged && choices[routed]"
+        class="chat-price"
+      >
+        <summary>
+          {{ priceSummary(prices[current.model]?.rates, choices[routed].multiplier) }}
+          · {{ multiplierLabel(choices[routed].multiplier) }} · 按请求准入时定价
+        </summary>
+        <PriceTable
+          :rates="prices[current.model]?.rates"
+          :revision="prices[current.model]?.revision"
+          :multiplier="choices[routed].multiplier"
+        />
+        <button class="llm-text" :disabled="reading || busy" @click="refresh">
+          刷新价格
+        </button>
+      </details>
       <header class="chat-detail-heading">
         <button
           type="button"
@@ -853,6 +873,25 @@ const selectionLabels: Record<string, string> = {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+.chat-price {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--rv-text-secondary);
+  padding: 6px 14px;
+  max-height: 35%;
+  overflow: auto;
+  flex: none;
+}
+.chat-price summary {
+  cursor: pointer;
+}
+.chat-price[open] {
+  background: var(--rv-bg);
+}
+.chat-price[open] summary {
+  margin-bottom: 8px;
+  color: var(--rv-primary);
 }
 .chat-transcript {
   flex: 1 1 0;

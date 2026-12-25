@@ -5,6 +5,8 @@ import { ElDrawer } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import { chatSessionKey } from "../chat/session";
 import CopyValue from "../shared/CopyValue.vue";
+import PriceTable from "../shared/PriceTable.vue";
+import { multiplierLabel } from "../shared/pricing";
 import "../shared/consumer-panel.css";
 import { useJourney } from "../shared/journey";
 import { label as identityLabel } from "../supply/onboarding";
@@ -35,6 +37,7 @@ const props = defineProps<{
 const {
   keys,
   choices,
+  prices,
   error,
   busy,
   run,
@@ -165,6 +168,12 @@ const valid = computed(
 const models = (maker: string, id: string) =>
   routesByMaker.value.get(maker)?.get(id) ?? [];
 const reviewLimit = 4;
+const quoteModels = ref<Record<string, string>>({});
+const openPrices = ref<Record<string, boolean>>({});
+function quoteId(maker: string, ids: string[]) {
+  const id = quoteModels.value[maker];
+  return ids.includes(id) ? id : ids[0];
+}
 const showModelIds = ref(false);
 const reviewRows = computed(() =>
   Object.entries(selected.value)
@@ -570,7 +579,10 @@ function revoke(key: PersonalKey) {
             >
               <input v-model="selected[maker]" type="radio" :name="maker" :value="id" />
               <span
-                ><b>{{ choices[id].displayName }}</b>
+                ><b
+                  >{{ choices[id].displayName }} ·
+                  {{ multiplierLabel(choices[id].multiplier) }}</b
+                >
                 <small v-if="defaults[maker] === id">默认</small>
                 <small>{{
                   ids
@@ -596,7 +608,8 @@ function revoke(key: PersonalKey) {
               @change="include(maker, ($event.target as HTMLInputElement).checked)"
             />
             <span
-              >{{ makerName(maker) }} · {{ channelName([...routes.keys()][0]) }}</span
+              >{{ makerName(maker) }} · {{ channelName([...routes.keys()][0]) }} ·
+              {{ multiplierLabel(choices[[...routes.keys()][0]].multiplier) }}</span
             >
           </label>
         </details>
@@ -625,7 +638,12 @@ function revoke(key: PersonalKey) {
           >
             <div class="route-head">
               <strong>{{ makerName(row.maker) }}</strong>
-              <span>{{ channelName(row.channel) }}</span>
+              <span
+                >{{ channelName(row.channel) }}
+                <template v-if="choices[row.channel]"
+                  >· {{ multiplierLabel(choices[row.channel].multiplier) }}</template
+                ></span
+              >
             </div>
             <small v-if="!row.ids.length" class="llm-warning">当前不可用</small>
             <template v-else>
@@ -642,6 +660,35 @@ function revoke(key: PersonalKey) {
                 <small>{{
                   row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
                 }}</small>
+              </details>
+              <details
+                v-if="choices[row.channel]"
+                class="key-prices"
+                @toggle="
+                  openPrices[row.maker] = ($event.target as HTMLDetailsElement).open
+                "
+              >
+                <summary>查看适用价格</summary>
+                <template v-if="openPrices[row.maker]">
+                  <select
+                    :aria-label="makerName(row.maker) + ' 的模型报价'"
+                    :value="quoteId(row.maker, row.ids)"
+                    @change="
+                      quoteModels[row.maker] = (
+                        $event.target as HTMLSelectElement
+                      ).value
+                    "
+                  >
+                    <option v-for="id in row.ids" :key="id" :value="id">
+                      {{ modelLabel(id) }}
+                    </option>
+                  </select>
+                  <PriceTable
+                    :rates="prices[quoteId(row.maker, row.ids)]?.rates"
+                    :revision="prices[quoteId(row.maker, row.ids)]?.revision"
+                    :multiplier="choices[row.channel].multiplier"
+                  />
+                </template>
               </details>
             </template>
           </div>
@@ -677,6 +724,24 @@ function revoke(key: PersonalKey) {
   </section>
 </template>
 <style scoped>
+.key-prices {
+  min-width: 0;
+  margin-top: 8px;
+}
+.key-prices summary {
+  color: var(--rv-primary);
+  cursor: pointer;
+  font-size: 13px;
+}
+.key-prices select {
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 6px;
+  border: 1px solid var(--rv-border);
+  border-radius: 6px;
+  color: var(--rv-text);
+  background: var(--rv-surface);
+}
 .key-conflict {
   display: grid;
   gap: 8px;

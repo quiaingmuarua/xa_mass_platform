@@ -1119,7 +1119,10 @@ describe("personal Key model groups in preview", () => {
       .reviewGroup({
         ...group,
         recommended: true,
-        channels: { ...group.channels, aggregator: { scope: "all", models: [] } }
+        channels: {
+          ...group.channels,
+          aggregator: { scope: "all", multiplier: "1.0000", models: [] }
+        }
       })
       .commit();
     const { form, submit, host } = await openGroups(demo);
@@ -1296,7 +1299,10 @@ describe("personal Key model groups in preview", () => {
       .reviewGroup({
         ...current,
         recommended: true,
-        channels: { ...current.channels, direct: { scope: "all", models: [] } }
+        channels: {
+          ...current.channels,
+          direct: { scope: "all", multiplier: "1.0000", models: [] }
+        }
       })
       .commit();
     const { form } = await openGroups(demo);
@@ -1338,6 +1344,7 @@ it.each(["playground", "desktop"])(
         b.textContent?.includes(text)
       );
     if (destination === "playground") {
+      await vi.waitFor(() => expect(host.querySelector(".model-card")).not.toBeNull());
       const card = Array.from(host.querySelectorAll(".model-card")).find((c) =>
         c.textContent?.includes("deepseek-pro")
       )!;
@@ -1449,7 +1456,10 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
     .reviewGroup({
       ...group,
       recommended: true,
-      channels: { ...group.channels, gateway: { scope: "all", models: [] } }
+      channels: {
+        ...group.channels,
+        gateway: { scope: "all", multiplier: "1.0000", models: [] }
+      }
     })
     .commit();
   const result = demo.consumer("first", "/keys", {
@@ -1652,7 +1662,9 @@ it("queries history by default, shares the snapshot and keeps raw evidence out o
   });
   const { host, router } = await mount("/usage", false);
   await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
-  expect(host.textContent).toContain("标准消费价值");
+  expect(host.textContent).toContain("实际消费价值");
+  expect(host.textContent).toContain("官方标准价值");
+  expect(host.textContent).toContain("历史未启用");
   expect(calls.mock.calls[0][0]).toContain("/usage/statistics?scope=me");
   expect(calls.mock.calls[1][0]).toContain("snapshot=preview");
   host.querySelector<HTMLElement>(".calls tbody tr")!.click();
@@ -3994,6 +4006,9 @@ it("takes an unassigned administrator back to the first Key without provisioning
     keys: 0,
     bound: 1,
     boundKeys: 1,
+    multipliers: [],
+    priceKeys: 0,
+    reconfigureKeys: 0,
     users: ["alice"],
     recommended: "",
     available: 1
@@ -4016,11 +4031,13 @@ it("takes an unassigned administrator back to the first Key without provisioning
         groupName: member.groupId,
         defaults: {},
         authorization: "version",
+        prices: {},
         enabled: !!member.groupId,
         channels: member.groupId
           ? {
               direct: {
                 displayName: "Direct",
+                multiplier: "1.0000",
                 models: { "deepseek-flash": "DeepSeek" }
               }
             }
@@ -4106,6 +4123,9 @@ it("reviews and commits a live single membership against the same definition sna
     keys: 1,
     bound: 1,
     boundKeys: 1,
+    multipliers: [],
+    priceKeys: 0,
+    reconfigureKeys: 0,
     users: ["alice"],
     recommended: "default",
     available: 1
@@ -4160,9 +4180,14 @@ it("issues a key with explicit routes bound to the current authorization", async
         groupName: "Basic",
         defaults: {},
         authorization: "version",
+        prices: {},
         enabled: true,
         channels: {
-          direct: { displayName: "Direct", models: { "deepseek-flash": "DeepSeek" } }
+          direct: {
+            displayName: "Direct",
+            multiplier: "1.0000",
+            models: { "deepseek-flash": "DeepSeek" }
+          }
         }
       });
     if (!options?.body) return Response.json([]);

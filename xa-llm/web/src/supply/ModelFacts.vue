@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Standard } from "../reference/catalog";
-import { captions, official, suggested } from "./pricing";
+import { official, suggested } from "../reference/pricing";
+import { captions, trim } from "../shared/pricing";
 
 const props = defineProps<{ model: Standard; date: string }>();
 const rates = computed(() => suggested(props.model.prices ?? []));
@@ -64,7 +65,7 @@ function flag(value?: boolean) {
     <dl v-if="rates">
       <div v-for="(title, key) in captions" :key="key">
         <dt>{{ title }}</dt>
-        <dd>{{ rates[key] == null ? "未收录" : "$" + Number(rates[key]) }}</dd>
+        <dd>{{ rates[key] == null ? "未收录" : "$" + trim(rates[key]) }}</dd>
       </div>
     </dl>
     <p v-else>

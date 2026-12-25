@@ -12,6 +12,8 @@ import {
   healthSchema,
   totalTokens,
   pricingLabels,
+  consumptionLabels,
+  groupName,
   usd,
   until
 } from "./history";
@@ -61,15 +63,22 @@ const groupNames = {
   maker: "模型厂商",
   key: "个人 Key",
   channel: "实际渠道",
-  user: "用户"
+  user: "用户",
+  group: "用户组"
 };
-const series = { value: "金额", tokens: "Token", requests: "请求数" };
+const series = {
+  consumption: "实际消费",
+  value: "标准价值",
+  tokens: "Token",
+  requests: "请求数"
+};
 const range = ref("7d"),
   from = ref(""),
   to = ref("");
 const group = ref<keyof typeof groupNames>("model"),
-  sort = ref("value"),
-  metric = ref<keyof typeof series>("value");
+  sort = ref("consumption"),
+  metric = ref<keyof typeof series>("consumption");
+const groupOptions = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 const filters = ref<Record<string, string>>({
   messageId: target,
@@ -89,7 +98,7 @@ const storageError = ref(false);
 const query = ref("");
 const coverage = computed(() => {
   const t = stats.value;
-  return t && t.completed ? (t.priced + t.estimated) / t.completed : null;
+  return t && t.completed ? t.consumptionValued / t.completed : null;
 });
 const bins = computed(() => {
   const r = report.value;
@@ -102,23 +111,20 @@ const bins = computed(() => {
   });
   return r.trend.map((row) => {
     const time = fmt.format(Number(row.id));
-    const v =
-      metric.value === "value"
-        ? row.valueUsd
-        : metric.value === "tokens"
-          ? row.tokens
-          : row.requests;
+    const v = {
+      consumption: row.consumptionUsd,
+      value: row.valueUsd,
+      tokens: row.tokens,
+      requests: row.requests
+    }[metric.value];
     return {
       time,
       amount: v == null ? null : Number(v),
-      display:
-        metric.value === "value" ? usd(row.valueUsd, true) : number(Number(v ?? 0))
+      display: typeof v === "string" ? usd(v, true) : number(v)
     };
   });
 });
-const peak = computed(() =>
-  Math.max(...bins.value.map((b) => b.amount ?? 0), 0.000000000001)
-);
+const peak = computed(() => Math.max(...bins.value.map((b) => b.amount ?? 0), 1e-16));
 const hover = ref<number>();
 const selected = computed(() =>
   hover.value != null ? bins.value[hover.value] : undefined
@@ -194,6 +200,8 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
       );
       if (signal.aborted) return;
       report.value = r;
+      if (group.value === "group" && !filters.value.group)
+        groupOptions.value = r.ranking;
       if (mode === "group") return;
     }
     const cursor = stack.at(-1);
@@ -226,8 +234,9 @@ function reset() {
 function scope(all: boolean) {
   if (global.value === all) return;
   global.value = all;
-  group.value = all ? "user" : "model";
-  sort.value = "value";
+  group.value = all ? "group" : "model";
+  groupOptions.value = [];
+  sort.value = "consumption";
   reset();
 }
 function drill(id?: string | null) {
@@ -288,6 +297,16 @@ onBeforeUnmount(() => controller?.abort());
       </template>
       <template v-if="opened">
         <label v-if="global">用户 ID<input v-model.trim="filters.user" /></label>
+        <label v-if="global"
+          >用户组
+          <select v-model="filters.group" aria-label="历史用户组">
+            <option value="">全部分组</option>
+            <option v-for="g in groupOptions" :key="g.id ?? ''" :value="g.id">
+              {{ groupName(g.id, g.name)
+              }}{{ g.groupId ? " · " + g.groupId + " / " + g.id?.slice(0, 8) : "" }}
+            </option>
+          </select>
+        </label>
         <label
           >实际模型<input
             v-model.trim="filters.model"
@@ -323,7 +342,15 @@ onBeforeUnmount(() => controller?.abort());
           </select></label
         >
         <label
-          >计价状态<select v-model="filters.pricing">
+          >消费计价<select v-model="filters.consumptionPricing">
+            <option value="">全部</option>
+            <option v-for="(name, id) in consumptionLabels" :key="id" :value="id">
+              {{ name }}
+            </option>
+          </select></label
+        >
+        <label
+          >标准计价<select v-model="filters.pricing">
             <option value="">全部</option>
             <option v-for="(name, id) in pricingLabels" :key="id" :value="id">
               {{ name }}
@@ -373,9 +400,25 @@ onBeforeUnmount(() => controller?.abort());
       <template v-if="!trace">
         <section class="summary llm-panel">
           <div>
-            <small>标准消费价值</small
+            <small>实际消费价值</small>
+            <strong :title="stats.consumptionUsd ?? ''">{{
+              usd(stats.consumptionUsd)
+            }}</strong>
+            <small>计价覆盖率 {{ percent(coverage) }} · 免费 {{ stats.free }} 次</small>
+          </div>
+          <div>
+            <small>官方标准价值</small
             ><strong :title="stats.valueUsd ?? ''">{{ usd(stats.valueUsd) }}</strong
-            ><small>含简化估值 {{ usd(stats.estimatedUsd) }} · 不产生扣款</small>
+            ><small
+              >标准价覆盖率
+              {{
+                percent(
+                  stats.completed
+                    ? (stats.priced + stats.estimated) / stats.completed
+                    : null
+                )
+              }}</small
+            >
           </div>
           <div>
             <small>已报告 Token</small><strong>{{ number(totalTokens(stats)) }}</strong
@@ -387,12 +430,16 @@ onBeforeUnmount(() => controller?.abort());
           </div>
           <div>
             <small>成功调用</small><strong>{{ number(stats.completed) }}</strong
-            ><small>可计价覆盖率 {{ percent(coverage) }}</small>
+            ><small
+              >其中简化估值 {{ stats.consumptionEstimated }} 次 ·
+              {{ usd(stats.consumptionEstimatedUsd) }}</small
+            >
           </div>
         </section>
         <p v-if="coverage != null && coverage < 1" role="status" class="llm-warning">
-          部分成功调用未计入金额 · 未计价 {{ stats.unpriced }} 次，计价不完整
-          {{ stats.incomplete }} 次。
+          未计入实际消费的成功调用 · 历史未启用 {{ stats.legacy }} 次 · 缺少标准价
+          {{ stats.consumptionUnpriced }} 次 · 计价不完整
+          {{ stats.consumptionIncomplete }} 次
         </p>
         <section v-if="bins.length" class="llm-panel chart">
           <div class="row">
@@ -449,7 +496,8 @@ onBeforeUnmount(() => controller?.abort());
                 <tr>
                   <th>成功调用</th>
                   <th>Token</th>
-                  <th>金额</th>
+                  <th>标准价值</th>
+                  <th>实际消费</th>
                   <th>样本</th>
                 </tr>
               </thead>
@@ -458,6 +506,7 @@ onBeforeUnmount(() => controller?.abort());
                   <td>{{ caption }}</td>
                   <td>{{ number(stats[k].tokens) }}</td>
                   <td>{{ usd(stats[k].valueUsd) }}</td>
+                  <td>{{ usd(stats[k].consumptionUsd) }}</td>
                   <td>{{ stats[k].samples }}</td>
                 </tr>
               </tbody>
@@ -483,7 +532,10 @@ onBeforeUnmount(() => controller?.abort());
                 @change="load('group')"
               >
                 <template v-for="(name, id) in groupNames" :key="id"
-                  ><option v-if="id !== 'user' || global" :value="id">
+                  ><option
+                    v-if="global || (id !== 'user' && id !== 'group')"
+                    :value="id"
+                  >
                     按{{ name }}
                   </option></template
                 >
@@ -504,21 +556,32 @@ onBeforeUnmount(() => controller?.abort());
                 <thead>
                   <tr>
                     <th>{{ groupNames[group] }}</th>
-                    <th>请求</th>
+                    <th>成功 / 请求</th>
                     <th>Token</th>
-                    <th>金额</th>
+                    <th>标准价值</th>
+                    <th>实际消费</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="r in report.ranking" :key="r.id ?? ''">
                     <td>
                       <button :disabled="!r.id" class="llm-text" @click="drill(r.id)">
-                        {{ r.name || r.id || "未归属" }}</button
-                      ><small v-if="r.name && r.name !== r.id">{{ r.id }}</small>
+                        {{
+                          group === "group"
+                            ? groupName(r.id, r.name)
+                            : r.name || r.id || "未归属"
+                        }}</button
+                      ><small v-if="group === 'group' && r.groupId" :title="r.id ?? ''"
+                        >{{ r.groupId }} · {{ r.id?.slice(0, 8) }}</small
+                      >
+                      <small v-else-if="r.name && r.name !== r.id">{{ r.id }}</small>
                     </td>
-                    <td>{{ number(r.requests) }}</td>
+                    <td>{{ number(r.completed) }} / {{ number(r.requests) }}</td>
                     <td>{{ number(r.tokens) }}</td>
                     <td>{{ usd(r.valueUsd) }}</td>
+                    <td>
+                      <b>{{ usd(r.consumptionUsd) }}</b>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -552,13 +615,16 @@ onBeforeUnmount(() => controller?.abort());
       </section>
       <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
         <summary>
-          失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察价值
+          失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察消费
+          {{ usd(stats.failedConsumptionUsd) }} · 标准价值
           {{ usd(stats.failedUsd) }}（未计入成功金额）
         </summary>
         <p>
           已报告 {{ number(stats.failedTokens) }} Token ·
-          {{ stats.failedSamples }} 次有用量，{{ stats.failedValued }}
-          次可折算。未报告的消耗未知。
+          {{ stats.failedSamples }} 次有用量，{{ stats.failedValued }} 次有标准价值，{{
+            stats.failedConsumptionValued
+          }}
+          次有消费价值。未报告的消耗未知。
         </p>
       </details>
     </template>
@@ -586,7 +652,7 @@ onBeforeUnmount(() => controller?.abort());
               <th>缓存读 / 写</th>
               <th>首字 / 总耗时</th>
               <th>速度</th>
-              <th>标准价值</th>
+              <th>实际消费 / 标准价值</th>
               <th>结果</th>
             </tr>
           </thead>
@@ -628,7 +694,11 @@ onBeforeUnmount(() => controller?.abort());
               </td>
               <td>{{ speedLabel(outputSpeed(s.call)) }}</td>
               <td>
-                {{ usd(s.valueUsd, true) }}<small>{{ pricingLabels[s.pricing] }}</small>
+                <b>{{ usd(s.consumptionUsd, true) }}</b> ·
+                {{ consumptionLabels[s.consumptionPricing] }}
+                <small
+                  >{{ usd(s.valueUsd, true) }} · {{ pricingLabels[s.pricing] }}</small
+                >
               </td>
               <td>{{ results[s.call.outcome] }}</td>
             </tr>
@@ -660,7 +730,7 @@ onBeforeUnmount(() => controller?.abort());
       </summary>
       <p>
         最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
-        {{ stamp(health.lastWrite ?? undefined, true) }} · 数据文件含 WAL
+        {{ stamp(health.lastWrite ?? undefined, true) }} · 调用明细及索引
         {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}
       </p>
       <p v-if="health.gapFrom">

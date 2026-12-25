@@ -353,8 +353,16 @@ it("keeps unknown and coding-only models out of preview calls", async () => {
 describe("personal consumption", () => {
   it("intersects grants and maker selections with each exact model, independent of overlap", () => {
     const choices: Choices = {
-      direct: { displayName: "Direct", models: { a: "one", b: "one" } },
-      gateway: { displayName: "Gateway", models: { a: "one", c: "two" } }
+      direct: {
+        displayName: "Direct",
+        multiplier: "1.0000",
+        models: { a: "one", b: "one" }
+      },
+      gateway: {
+        displayName: "Gateway",
+        multiplier: "1.0000",
+        models: { a: "one", c: "two" }
+      }
     };
     const key = {
       keyId: crypto.randomUUID(),

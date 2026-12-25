@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { multiplierLabel } from "../shared/pricing";
 import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { coversService, type GroupStart } from "../consumption/groups";
@@ -283,6 +284,15 @@ async function save() {
           }}
         </p>
         <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
+        <div v-if="reviewed?.multipliers.length" class="changes">
+          <strong>消费价格变化 · 影响 {{ reviewed.priceKeys }} 把 Key</strong>
+          <p v-for="item in reviewed.multipliers" :key="item.channel">
+            {{ channel(item.channel) }} ·
+            {{ item.from ? multiplierLabel(item.from) : "新增" }} →
+            {{ multiplierLabel(item.to) }}
+          </p>
+          <small>后续请求按新组的渠道倍率计算。历史金额保持原价。</small>
+        </div>
         <div class="changes">
           <p
             v-for="c in changes.filter(

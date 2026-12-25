@@ -9,7 +9,7 @@ import { useWorkspaceApi } from "../shared/api";
 import type { Model } from "../shared/observations";
 import ModelGroups from "./ModelGroups.vue";
 import { useReference } from "../reference/catalog";
-import { referenceModel } from "./pricing";
+import { referenceModel } from "../reference/pricing";
 import ModelFacts from "./ModelFacts.vue";
 import "./definitions.css";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";

@@ -1,11 +1,6 @@
-import type { Reference, PriceOffer } from "../reference/catalog";
+import type { Reference, PriceOffer } from "./catalog";
 
-export const captions = {
-  input: "普通输入",
-  output: "输出",
-  cacheRead: "缓存读取",
-  cacheWrite: "缓存写入"
-} as const;
+import { trim } from "../shared/pricing";
 export type Rates = PriceOffer["rates"];
 export const official: Record<string, string> = {
   anthropic: "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -33,7 +28,7 @@ export function suggestions(
 export function label(r?: Rates | null) {
   return r
     ? [r.input, r.output, r.cacheRead, r.cacheWrite]
-        .map((n) => (n == null ? "—" : "$" + Number(n).toString()))
+        .map((n) => (n == null ? "—" : "$" + trim(n)))
         .join(" / ")
     : "暂无参考价";
 }

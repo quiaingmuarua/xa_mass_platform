@@ -4,6 +4,14 @@ import { ElDialog } from "element-plus";
 import { onBeforeRouteUpdate, onBeforeRouteLeave } from "vue-router";
 import { policyError, type LivePolicy } from "./policy";
 import {
+  multiplierLabel,
+  multiplierSchema,
+  standardMultiplier
+} from "../shared/pricing";
+import { useReference } from "../reference/catalog";
+import { suggestions, suggested } from "../reference/pricing";
+import PriceTable from "../shared/PriceTable.vue";
+import {
   groupProblem,
   optionsFor,
   type GroupDraft,
@@ -29,6 +37,21 @@ const groups = props.live.groups;
 const recommended = props.live.recommended;
 const prior = groups.find((g) => g.id === draft.value.id);
 const directory = props.live.directory;
+const { snapshot, failed } = useReference();
+const examples = ref<Record<string, string>>({});
+function modelsFor(c: { id: string; models: string[] }) {
+  const grant = draft.value.channels[c.id];
+  return grant.scope === "all" ? c.models : grant.models;
+}
+function example(c: { id: string; models: string[] }) {
+  const models = modelsFor(c);
+  return models.includes(examples.value[c.id]) ? examples.value[c.id] : models[0];
+}
+function rates(model: string) {
+  return suggested(
+    suggestions(snapshot.value, directory.actualModels[model]?.modelProvider, model)
+  );
+}
 const defaultGroup = groups.find((g) => g.id === recommended);
 const error = ref("");
 const busy = ref(false);
@@ -71,14 +94,19 @@ function setDefault(maker: string, id: string) {
   else delete draft.value.defaults[maker];
 }
 function choose(id: string, enabled: boolean) {
-  if (enabled) draft.value.channels[id] = { scope: "all", models: [] };
+  if (enabled)
+    draft.value.channels[id] = {
+      scope: "all",
+      models: [],
+      multiplier: standardMultiplier
+    };
   else delete draft.value.channels[id];
   prune();
 }
 function setScope(id: string, models: string[], limited: boolean) {
-  draft.value.channels[id] = limited
-    ? { scope: "selected", models: [...models] }
-    : { scope: "all", models: [] };
+  const grant = draft.value.channels[id];
+  grant.scope = limited ? "selected" : "all";
+  grant.models = limited ? [...models] : [];
   prune();
 }
 const problem = computed(() =>
@@ -124,12 +152,7 @@ async function commit() {
   try {
     await review.value.commit();
     if (props.removing) emit("removed");
-    else
-      emit(
-        "saved",
-        { ...draft.value, revision: draft.value.revision + 1 },
-        joinSelf.value
-      );
+    else emit("saved", draft.value, joinSelf.value);
   } catch (e) {
     review.value = undefined;
     error.value = policyError(e);
@@ -168,6 +191,28 @@ if (props.confirmOnly) check();
           默认推荐 · {{ defaultGroup?.name || "未设置" }} →
           {{ review.recommended ? draft.name : "未设置" }}
         </p>
+        <div v-if="review.multipliers.length" class="prices">
+          <strong>消费价格变化</strong>
+          <div
+            v-for="change in review.multipliers"
+            :key="change.channel"
+            class="change"
+          >
+            <span>{{ channelTitle(change.channel) }}</span>
+            <b
+              >{{ change.from ? multiplierLabel(change.from) : "新增" }} →
+              {{ multiplierLabel(change.to) }}</b
+            >
+          </div>
+          <p>
+            {{ review.bound }} 位成员 · {{ review.priceKeys }} 把 Key 的适用价格变化
+          </p>
+          <small>新倍率用于后续请求。已准入的请求和历史金额保持原价。</small>
+        </div>
+        <strong v-if="!removing"
+          >模型授权变化{{ review.changes.length ? "" : " · 无" }} · 需重新配置
+          {{ review.reconfigureKeys }} 把 Key</strong
+        >
         <div v-for="c in review.changes" :key="c.model + c.from + c.to" class="change">
           <strong>{{ titleOf(c.model) }}</strong>
           <span
@@ -217,6 +262,7 @@ if (props.confirmOnly) check();
           <small
             >选择整个渠道后，后续新增型号会自动开放。需要固定范围时请选择指定型号。</small
           >
+          <small>消费单价 = 模型标准单价 × 渠道倍率。1 倍按标准价，0 倍免费。</small>
           <p v-if="!filtered.length">没有匹配的渠道，请先在 API 渠道登记型号。</p>
           <section v-for="c in filtered" :key="c.id" class="maker">
             <div class="model-head">
@@ -247,6 +293,70 @@ if (props.confirmOnly) check();
                 <option value="selected">指定型号</option>
               </select>
             </div>
+            <template v-if="Object.hasOwn(draft.channels, c.id)">
+              <div class="multiplier-editor">
+                <label
+                  >消费倍率
+                  <input
+                    v-model="draft.channels[c.id].multiplier"
+                    inputmode="decimal"
+                    :aria-label="c.name + ' 的消费倍率'"
+                    maxlength="12"
+                    :aria-invalid="
+                      !multiplierSchema.safeParse(draft.channels[c.id].multiplier)
+                        .success
+                    "
+                    @keydown.enter.prevent
+                  />
+                  ×
+                </label>
+                <button
+                  type="button"
+                  class="llm-text"
+                  @click="draft.channels[c.id].multiplier = standardMultiplier"
+                >
+                  恢复 1 倍
+                </button>
+                <strong
+                  v-if="
+                    !multiplierSchema.safeParse(draft.channels[c.id].multiplier).success
+                  "
+                  class="problem"
+                  >请输入 0–100，最多 4 位小数</strong
+                >
+                <strong
+                  v-else-if="
+                    multiplierLabel(draft.channels[c.id].multiplier) === '免费'
+                  "
+                  >免费</strong
+                >
+              </div>
+              <details
+                v-if="
+                  example(c) &&
+                  multiplierSchema.safeParse(draft.channels[c.id].multiplier).success
+                "
+                class="quote"
+              >
+                <summary>核对适用单价</summary>
+                <select
+                  :aria-label="c.name + ' 的报价示例'"
+                  :value="example(c)"
+                  @change="examples[c.id] = ($event.target as HTMLSelectElement).value"
+                >
+                  <option v-for="m in modelsFor(c)" :key="m" :value="m">
+                    {{ titleOf(m) }}
+                  </option>
+                </select>
+                <small v-if="failed">参考字典读取失败，可稍后重新核对。</small>
+                <small v-else-if="!snapshot">正在读取参考价…</small>
+                <PriceTable
+                  v-else
+                  :rates="rates(example(c))"
+                  :multiplier="draft.channels[c.id].multiplier"
+                />
+              </details>
+            </template>
             <div v-if="draft.channels[c.id]?.scope === 'selected'" class="model-grid">
               <label
                 v-for="id in c.models"
@@ -351,6 +461,48 @@ if (props.confirmOnly) check();
   </ElDialog>
 </template>
 <style scoped>
+.prices {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--rv-bg);
+}
+.prices b,
+.multiplier-editor strong:not(.problem) {
+  color: var(--rv-primary);
+}
+.multiplier-editor,
+.multiplier-editor label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.multiplier-editor {
+  margin: 12px 0;
+  font-size: 13px;
+  gap: 12px;
+}
+.multiplier-editor input[inputmode] {
+  width: 108px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.multiplier-editor input[aria-invalid="true"] {
+  border-color: var(--el-color-danger);
+}
+.quote {
+  margin-bottom: 10px;
+}
+.quote summary {
+  color: var(--rv-primary);
+  cursor: pointer;
+  font-size: 13px;
+}
+.quote select {
+  margin: 10px 0;
+}
 .editor-body {
   display: grid;
   gap: 18px;
