@@ -57,6 +57,7 @@ Release Preview 只走[一套升级与验收步骤](../distribution/server/READM
 
 - [Desktop 兼容入口](README.md#desktop-gateway-and-discovery)按厂商限定客户端名称，仅个人消费模式开放。发现与推理复用模型资格检查。按实际模型核对用途、渠道资格、亲和和执行，禁止跨厂商映射、Native 别名回退及未经验证的能力声明。改指须确认新旧目标和新建会话风险。
 - 本人撤销单把个人 Key 时，原子移除受保护的凭据记录和认证索引。提交和交付均需复核。不得把撤销解释为中断已经授权的发送或抹去历史 Usage。恢复旧备份须核对撤销记录。
+- [消费倍率](README.md#personal-api-keys)归属用户组与全局 API 渠道，统一使用 USD。最终准入时固定分组、倍率和模型标准价。纯调价保持 Key 授权，Worker 与上游不接收消费价格。历史详情和汇总只读[当次记录](README.md#historical-usage-and-standard-value)，旧调用不按当前用户组补算。
 
 - [实例调度冷却](README.md#instance-scheduling-cooldown)按当前可信 Worker 集合设置平台属性。连接、实例启用、人工 Pause、执行租约保持独立。截止时间只限制 TARGET 可用资格，禁止用断连或停用模拟冷却，禁止从页面样本推断全量副本。
 

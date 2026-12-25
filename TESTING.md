@@ -665,6 +665,13 @@ for local commands and the [single-replica recovery contract](xa-llm/acceptance/
 for per-assembly evidence. Browser checks stay manual. Chat Release Consumer verifies the
 independently installed kit and both real models on full manual Proof.
 
+For group pricing or Usage projections, start with `ConsumptionTest`,
+`UsageStoreTest`, `UsageTest`, `RuntimeDatabaseTest` and the XA LLM workspace
+contracts. Select the [packaged Usage proof](xa-llm/acceptance/README.md#persistent-usage)
+for the admission, billing evidence and recovery path. Use the reviewed #345
+input for legacy projection changes. The opt-in scale test measures storage
+and reporting independently of model generation.
+
 ## Internal short SSE Scenario
 
 The Runtime Boundary job also runs the [six short SSE cases](scenarios/short-sse-jvm/README.md)

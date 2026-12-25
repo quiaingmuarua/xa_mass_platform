@@ -187,6 +187,27 @@ API channels. A whole channel includes future models. A selected subset
 remains fixed. The same maker may have several channels. **成员分组** assigns,
 replaces or clears one membership. A recommendation only preselects a group.
 
+Each grant carries one consumption multiplier for that group and global API
+channel. **用户组 → 编辑 → 核对适用单价** compares the standard and effective
+prices for a model. Set `multiplier` as an unsigned decimal string from `0`
+through `100`, with at most four fractional digits. Zero explicitly makes
+the channel free. A new or re-added grant defaults to `1.0000`. Omitting
+the field on an existing grant preserves it, including during subset changes
+or suspension. New models on a whole-channel grant inherit its multiplier.
+The review lists channel price changes and counts each affected Key once,
+separately from changes to model access and selections requiring repair.
+
+Only the overall consumption revision advances for a price-only edit. Its
+transaction updates the changed grants and publishes a new immutable
+snapshot after commit. Existing Key credentials, choices, authorization
+revision, defaults, channel adoption and approvals survive. Changes to
+access and price in one edit commit together. The last submission check
+captures the current group identity, ID, name, selected channel and factor.
+An upload still pending at that point receives the new terms. Calls already
+admitted retain their terms even if delivery or completion happens later.
+Delivery still checks the current authorization. Session affinity, borrowing
+and Worker selection have no price input and cannot change the quote.
+
 **用户组** opens on enabled groups. Use the status filter to view or restore
 disabled groups. To delete a group, first move or unassign its last member.
 An empty group can be deleted while enabled, including a recommended group.
@@ -218,13 +239,13 @@ unset. The gateway rejects mixed credentials.
 
 | Operation under `/api/v1/llm` with platform login | Effect |
 | --- | --- |
-| GET `/consumption` | Current group name, enabled state and accessible actual models by channel. No address, Host or upstream name. |
+| GET `/consumption` | Own group name, enabled state, eligible channels with multipliers, and `prices` by authorized actual model ID. A missing reference has revision 0 and no rates. No other groups or supply details. |
 | GET / POST `/keys` | List saved assignments and lost makers or issue with `name`, `assignments` (maker to channel) and the current `authorization` from `/consumption`. Only issuance returns a secret. |
 | POST `/keys/{keyId}/configure` | Send current revision and name. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
 | POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. Only ordinary models are available here. |
-| GET `/consumption/groups` | Platform administrators read groups, members, Key counts and policy and definition revisions. |
-| POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. |
+| GET `/consumption/groups` | Platform administrators read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
+| POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. Check `multipliers`, `priceKeys`, authorization changes and `reconfigureKeys` before applying. |
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
 | GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
 
@@ -872,18 +893,46 @@ missing essential counters, missing prices for nonzero usage or overflow.
 `not_applicable` covers unsuccessful attempts without usage evidence.
 Failed and interrupted observations have separate amounts and counts.
 Neither missing nor failed evidence implies zero supplier charges.
-The reference amount is informational. It does not debit a user.
+The four standard unit prices share one multiplier. For example, 10,000
+ordinary input, 2,000 output, 90,000 cache reads and zero cache writes at
+USD 1, 5, 0.10 and 1.25 per million give USD 0.029 in standard value.
+At 0.6× the consumption value is USD 0.0174. Both values are informational.
+There is no debit, currency conversion or supplier-cost calculation.
+
+`price`, `pricing` and `valueUsd` retain their standard meanings.
+`consumptionUsd` is the integer standard amount multiplied by the factor
+in ten-thousandths, stored in `NUMERIC(25,0)` at 10^-16 USD resolution.
+Aggregates use PostgreSQL exact sums. Prices and amounts on the wire are
+decimal strings. `consumptionPricing` normally follows the standard status.
+A zero multiplier gives `free` and known zero even with no reference or
+incomplete successful usage. A known zero standard rate with a positive
+factor stays priced. An unadmitted attempt or failed request with no
+observed usage stays `not_applicable`. Missing counters remain unknown.
+Completed calls with `priced`, `estimated` or `free` count towards consumption
+coverage. Its denominator is all completed calls in the filter, including
+`legacy` calls before pricing. A sum with no known amounts is unknown.
+Failures and interruptions count towards neither successful amount.
+
+History uses the saved terms even after group changes, Key revocation,
+model reference updates or restart. The `group` dimension uses a UUID per
+group creation, the most recent recorded name within the query and the
+original business ID. Recreating an ID cannot merge the histories. The
+`legacy` group contains pre-V7 rows and `unassigned` contains new attempts
+without an admitted group. Personal responses include the historical name
+and multiplier. Only the global scope can query or see stable group IDs.
 
 Under `/api/v1/llm` the new endpoints are:
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /usage/statistics` | Personal by default. Global requires admin. Totals, hourly or daily buckets, top 100 by value, Tokens or requests. Group by actual model, maker, applied channel, Key, or user (global only). |
+| `GET /usage/statistics` | Personal by default. Global requires admin. Totals, trend and top 100 share both USD sums. Sort by `consumption`, `value` (standard), `tokens` or `requests`. Group by actual model, maker, delivered channel or Key. Only global accepts `groupBy=user` or `groupBy=group` and the corresponding filters. |
 | `GET /usage/history` | Same filters. Pass the statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator over HTTPS. Read the installed reference used for model details and Usage. |
 
-Both reports require current chat.use and chat Project access. Only runtime.view
+Filter by `consumptionPricing` independently of `pricing`. Global `group`
+accepts a historical UUID, `legacy` or `unassigned`. Both reports require
+current chat.use and chat Project access. Only runtime.view
 readers can query Host, instance or Worker evidence. Exact messageId or callId
 without a period searches across dates within that scope. Model and Key filters
 use historical identities even after revocation. Explicit from and to are ISO

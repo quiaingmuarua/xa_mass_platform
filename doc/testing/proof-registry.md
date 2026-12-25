@@ -511,10 +511,16 @@ The Usage proof accepts --import-from for the verified #345 archive. Run these
 in an isolated test network. They supplement the existing managed Host,
 cancellation and transfer assertions.
 
-Focused [usage proof](../../xa-llm/acceptance/usage_proof.py) exercises
-the packaged workspace, two Hosts, synthetic Messages, pricing, personal and
-global access, immutable historical values and restart. `UsageStoreTest`
-covers PostgreSQL isolation and faults. `UsageScaleTest` is an opt-in storage
+The [Usage proof](../../xa-llm/acceptance/README.md#persistent-usage) compares
+the packaged workspace and API with two real Hosts and controlled Messages.
+It verifies group rates across instances and Keys, historical prices,
+global drilldown, restart, a blocked writer and a separate restored database.
+Use `--import-from` with the pinned #345 source to verify the intact standard
+amounts and absence of invented consumption amounts. `ConsumptionTest` covers
+the admission snapshot, changed-grant writes and authorization revisions.
+`RuntimeDatabaseTest` exercises V6 to V7. `UsageStoreTest` covers exact sums
+above the long range, group identity reuse, isolation and faults.
+`UsageScaleTest` is an opt-in storage
 study, independent of inference capacity. Neither replaces the consumer
 repair or live evaluation evidence.
 
