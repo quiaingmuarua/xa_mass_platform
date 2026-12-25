@@ -472,9 +472,9 @@ separates the initial storage cutover from subsequent schema changes.
 | Migration Integrity | SQL changes select [immutable Git history checks](../../.github/scripts/check_migrations.py). Flyway validates the migration history against a real PostgreSQL 17 database in JVM Contracts. |
 | Migration Safety | Proof selection runs pinned Squawk on added SQL. The reviewed empty-database exceptions apply only to initial V1–V4. |
 | [Operator Journey](#xa-llm-operator-journey) | Existing Nightly uses the latest checkout and its Runtime. |
-| Backward Compatibility | Today `RuntimeDatabaseTest` applies a future migration, tests unconfirmed and incompatible starts, and verifies a compatible restart and write. A full previous-release journey remains pending the first deployed PostgreSQL baseline. |
+| Backward Compatibility | Today `RuntimeDatabaseTest` applies a future migration, tests unconfirmed and incompatible starts, and verifies a compatible restart and write. A full previous-release journey starts with the declared Production baseline. |
 
-After the first PostgreSQL deployment, the intended migration PR check uses
+After declaring the Production baseline, the intended migration PR check uses
 the actual Production Runtime and its matching Journey on an upgraded test
 database. Include a new-version write followed by an old-version update and
 verify that new data survives. No CI result establishes which compatibility

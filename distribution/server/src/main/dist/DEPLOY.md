@@ -25,7 +25,7 @@ trusted network. The setting is host-wide and does not change personal Key grant
 
 For XA LLM on GCP Release Preview set `applications.llm.refresh-model-reference: true` in deployment.yaml. Allow HTTPS to models.dev during Prepare. A failed download or validation stops the upgrade before Drain. Preserve the versioned models-*.catalog under the configuration root with its operation record. Check the date in the model library after switching. The default for offline installations is the reference shipped in the Runtime.
 
-Use a new empty installation root. The verified package directory must be separate, owned and writable only by trusted administrators. Reserve the selected systemd unit names and both listener ports. Retain all active releases and backups independently.
+For a first install use a new empty installation root. For an upgrade keep both roots and the original deployment ID. The verified package directory must be separate, owned and writable only by trusted administrators. Reserve the selected systemd unit names and both listener ports. Retain all active releases and backups independently.
 
 For a new installation create the initial administrator once. The parent directory must already exist. This creates a private directory with users.json and administrator.key and refuses to overwrite it.
 
@@ -43,10 +43,14 @@ For a strict cutover, set `acceptance.worker-inventory-file` to a private, revie
 
 Set the exact target tag from the verified package and run as administrator.
 
-    VERSION=v5.0.0  # match manifest.json
+    VERSION=v5.1.0  # match manifest.json
     ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml --dry-run
     ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml
     ./xa-mass status --config /etc/xa-mass/deployment.yaml
+
+Use the actual configuration path on the host in all three commands. On an existing installation run the dry run before stopping anything. Expect an update, the intended database action and the existing service identity. An unexpected first install or takeover is a reason to check the configuration path.
+
+For a v5.0.0 PostgreSQL deployment the installer reads the previous Provider groups from the installed runtime.yaml. Keep this file intact. See tools/POSTGRESQL.md for the one-time V5 and V6 conversion. You can turn off acceptance.verify-after-restart after the first PostgreSQL cutover. No new admin seed or legacy import is required.
 
 For an upgrade run these commands from the newly verified package with your existing configuration. Preserve the database, service name, roots, master key and scope. An unchanged deployment retains its PID, live grants, usage and recovery points. The host owns one Runtime unit and a dedicated service-name-ingress unit. Keep other listeners off these ports.
 
@@ -58,9 +62,13 @@ Install supply through the workspace, approve the required channels, set up grou
 
     {"operationId":"...","native":"...","playground":"..."}
 
+Use the operationId reported by this deployment and the two distinct Message IDs from the new Runtime's call history. Check the entrypoints, selected channel, user and Key in the workspace. Save calls.json with mode 0600, keeping any previous evidence separately. If persistence is still catching up, reread the existing calls. Do not submit them again. Keep the member's group and selected channel in place for the initial verification.
+
 Run the same deploy command to verify the actual receipts and PG historical Usage. Keep the evidence private. Confirm a registered supplier is visible and connected in the bounded deployment observation. When remote management is required, the tool reads a live DESCRIBE page from a registered Manager. Independently check every intended Host. Do not repeat paid requests on an uncertain response.
 
 For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. Revoke the temporary key, confirm the rejection, restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
+
+After completion, run status and repeat the unchanged deploy. Expect completed, NO_CHANGE, the same runtimePid and no new calls or backup. Verify public access separately. Retain the operation record and recovery point. Revoke any temporary acceptance Key and check that discovery rejects it.
 
 ## Recover
 
