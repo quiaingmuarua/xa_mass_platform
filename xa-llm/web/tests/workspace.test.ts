@@ -576,6 +576,50 @@ async function groupedServices(host: HTMLElement) {
   );
   expect(host.querySelector(".host-tabs,.provider-table,.remote-hosts")).toBeNull();
 }
+it("keeps old registrations out of the active Host list and scopes real conflicts to their pane", async () => {
+  const registered = {
+    ...replicaRow("lab", "direct", "1", ["small"]),
+    providerOwnerStatus: "registered" as const,
+    providerUserId: "alice"
+  };
+  const old = {
+    ...replicaRow("lab", "direct", "1", ["small"]),
+    workerId: "pre-provider",
+    providerOwnerStatus: "unassociated" as const
+  };
+  const onOtherHost = { ...registered, ...replicaRow("shared", "one", "1", ["large"]) };
+  const api = source([
+    old,
+    registered,
+    onOtherHost,
+    {
+      ...onOtherHost,
+      workerId: "other",
+      providerUserId: "bob"
+    }
+  ]);
+  const { host, router } = await mount("/providers?tab=hosts", true, api);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".host-key")?.textContent).toContain("lab")
+  );
+  expect(host.querySelector(".host-state.attention")).toBeNull();
+  expect(host.querySelector(".owner-review")?.textContent).toContain("shared / one");
+  expect(host.querySelector(".owner-review")?.textContent).not.toContain(
+    "lab / direct"
+  );
+  await router.push("/llm/providers?tab=instances");
+  await vi.waitFor(() => expect(host.querySelector(".owner-review")).toBeNull());
+  expect(host.textContent).not.toContain("pre-provider");
+  await router.push("/llm/providers?tab=overview");
+  await vi.waitFor(() =>
+    expect(host.querySelector(".registration-note")?.textContent).toContain(
+      "pre-provider"
+    )
+  );
+  expect(api.network).not.toHaveBeenCalled();
+  expect(api.scheduling).not.toHaveBeenCalled();
+});
+
 it("opens one row per remote Host and scopes repeated channel and account links to that Host", async () => {
   const sample = seven.map((row) => ({
     ...row,

@@ -177,6 +177,7 @@ export function inventory(
     instances: observed.providers,
     unassigned: observed.unassigned,
     ownerReviews: observed.ownerReviews,
+    unassociated: observed.unassociated,
     declarations,
     byHost,
     sampleCounts,

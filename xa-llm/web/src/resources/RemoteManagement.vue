@@ -85,12 +85,24 @@ async function refresh() {
   try {
     const result = await discover(props.base, controller.signal, exact.value.trim());
     if (controller.signal.aborted) return;
+    if (!result)
+      error.value = "当前 Runtime 未提供远程管理接口，请核对部署版本和入口配置。";
     directory.value = result;
     emit("available", !!result?.enabled);
     target.value = undefined;
     view.value = undefined;
-  } catch {
-    error.value = "无法读取管理组，请检查访问权限或重试。";
+  } catch (e) {
+    if (controller.signal.aborted) return;
+    directory.value = undefined;
+    target.value = undefined;
+    view.value = undefined;
+    emit("available", false);
+    if (e instanceof SupplyFailure && e.status === 403)
+      error.value =
+        e.code === "secure_origin_required"
+          ? "请从工作台的 HTTPS 地址进入远程管理。"
+          : "远程管理需要平台管理员账号、运行观察和 XA LLM 访问权限。";
+    else error.value = "暂时无法读取管理组，请检查连接后刷新。";
   } finally {
     busy.value = false;
   }
@@ -198,11 +210,13 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section v-if="directory?.enabled || error || busy" class="live">
+  <section v-if="directory || error || busy" class="live">
     <header class="bar">
       <div>
         <strong>远程管理</strong
-        ><small>选择主机读取当前配置。登记记录不代表管理连接在线。</small>
+        ><small v-if="directory?.enabled"
+          >选择主机读取当前配置。登记记录不代表管理连接在线。</small
+        >
       </div>
       <button class="llm-button" :disabled="busy" @click="refresh">
         <Refresh />刷新登记
@@ -218,6 +232,14 @@ onBeforeUnmount(() => {
       >
         重新读取
       </button>
+    </div>
+    <div v-if="directory && !directory.enabled && !error" class="llm-panel empty">
+      当前部署未开启远程管理。外部 Host 仍可提供推理，启停和并发由所在主机维护。
+      <details>
+        <summary>如何在工作台管理</summary>
+        在部署配置中启用 applications.llm.remote-management，在目标 Host 启用
+        management.enabled，并为供给账号授权 llm-host-managers 组。
+      </details>
     </div>
     <template v-if="directory?.enabled">
       <div v-if="directory.truncated || exact" class="bar">
@@ -240,7 +262,11 @@ onBeforeUnmount(() => {
         placeholder="查找主机、供给方或管理 Worker"
       />
       <div v-if="!list.length" class="llm-panel empty">
-        暂无匹配的管理身份。请核对独立 Host 的管理开关及 Provider 接入。
+        {{
+          search || exact
+            ? "没有匹配的管理 Worker，请核对筛选条件。"
+            : "远程管理已开启，尚未发现 Manager Worker。请核对 Host 管理开关和供给账号的 llm-host-managers 注册授权。"
+        }}
       </div>
       <article v-for="m in list" :key="m.workerId" class="llm-panel">
         <button

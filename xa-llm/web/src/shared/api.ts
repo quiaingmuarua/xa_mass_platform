@@ -2,6 +2,19 @@ import { inject, type InjectionKey } from "vue";
 import { callerHeaders, type TaskCaller } from "@/task-caller";
 import { captureTaskCaller, expireLogin } from "../identity";
 
+export const accessReasons: Record<string, string> = {
+  key_required: "请选择有效的个人 API Key，客户端请通过 Bearer 认证。",
+  unexpected_selector: "客户端使用个人 API Key 即可，请移除 Playground 的 Key 选择头。",
+  group_required: "账号尚未加入用户组，请管理员分配可用分组。",
+  group_disabled: "所在用户组已停用，请管理员核对分组状态。",
+  channel_required: "请在个人 API Key 中为该厂商选择获准的渠道。",
+  model_not_granted:
+    "当前 Key 所选渠道不覆盖这个模型，请核对用户组的模型范围和 Key 的渠道选择。",
+  coding_only: "该模型仅限受支持的编码客户端，请在 Playground 选择通用模型。",
+  channel_changed: "所选渠道已变化，请刷新个人 API Key 和模型列表。",
+  channel_denied: "当前 Key 或渠道授权已变化，请核对最新分配。"
+};
+
 export const apiErrors: Record<string, string> = {
   magpie_disabled: "部署未允许此网关读取额度。",
   magpie_confirmation: "额度或账号归属已变化，请刷新实例后重新确认窗口。",
@@ -42,9 +55,9 @@ export const apiErrors: Record<string, string> = {
   host_address: "请在首次采用渠道时填写当前 Host 的服务地址。",
   endpoint_invalid: "请核对请求地址、端口和路径。不允许内嵌凭据、查询参数或片段。",
   private_disabled:
-    "此 Host 仅允许公网服务。请由部署者将 managed-supply.upstream-access 设为 private 或 private-http。",
+    "内置 Host 仅允许公网服务。公网 HTTPS 请选固定地址。访问本机或内网服务需要部署者配置 applications.llm.upstream-access，修改用户权限无效。",
   private_http_disabled:
-    "当前 Host 的内网连接需要 HTTPS。可信内网使用 HTTP 需由部署者开启 private-http。",
+    "内网请优先使用 HTTPS。仅在受信网络中，由部署者将 applications.llm.upstream-access 设为 private-http。",
   dns_unresolved: "当前 Host 无法解析域名。请检查 Host 的 DNS、容器网络和服务名。",
   dns_proxy:
     "目标使用了 198.18.0.0/15 保留地址。请核对服务地址和代理 Fake-IP 设置，为 Host 配置真实地址解析。",

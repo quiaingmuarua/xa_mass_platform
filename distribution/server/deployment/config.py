@@ -217,7 +217,7 @@ class Config:
             apps,
             "llm",
             "enabled personal-consumption managed-supply remote-supply remote-management usage "
-            "host-key master-key-file candidate-count channel-id member-creation-enabled refresh-model-reference",
+            "host-key master-key-file candidate-count channel-id member-creation-enabled refresh-model-reference upstream-access",
             False,
         )
         self.apps["llm"] = flag(llm, "enabled")
@@ -233,6 +233,13 @@ class Config:
             and ("remote-management" not in self.checks or "remote-supply" in self.checks),
             "LLM_REQUIREMENTS",
             "Enable HTTPS, personal consumption, Usage and the required supply modes.",
+        )
+        access = llm.get("upstream-access", "public-only")
+        need(
+            access in ("public-only", "private", "private-http")
+            and ("upstream-access" not in llm or "managed-supply" in self.checks),
+            "LLM_UPSTREAM_ACCESS",
+            "Use public-only, private or private-http only for managed supply.",
         )
         self.limits = ingress_limits(self.ingress)
         self.providers = self.ingress.get("provider-groups", [])
@@ -304,6 +311,8 @@ class Config:
             if "managed-supply" in self.checks:
                 self.credentials["master"] = private(absolute(llm["master-key-file"]), 32)
                 cfg["managed-supply"] = {"enabled": True, "host-key": name(llm["host-key"])}
+                if "upstream-access" in llm:
+                    cfg["managed-supply"]["upstream-access"] = access
             else:
                 cfg["managed-supply"] = {"enabled": False}
             combine(mass["scenarios"]["llm"], cfg)

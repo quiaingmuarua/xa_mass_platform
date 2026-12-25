@@ -14,6 +14,15 @@ Start with applications.llm.enabled set to true only when deploying XA LLM. To o
 
 For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer, task-rpc, task-retention, users.role-permission-grants-json, the runtime-websocket adapter report queue capacity and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
 
+In the Host tab, remote inference and remote control have separate status.
+For control, enable `applications.llm.remote-management` on the Runtime and
+`management.enabled` on each participating Host. Grant the supplier
+`llm-host-managers` for Manager registration. Existing inference needs no Manager.
+For a built-in Host, `applications.llm.upstream-access` defaults to `public-only`.
+Use a fixed public HTTPS channel for public services. Only opt into `private`
+for a trusted private destination, or `private-http` for cleartext inside a
+trusted network. The setting is host-wide and does not change personal Key grants.
+
 For XA LLM on GCP Release Preview set `applications.llm.refresh-model-reference: true` in deployment.yaml. Allow HTTPS to models.dev during Prepare. A failed download or validation stops the upgrade before Drain. Preserve the versioned models-*.catalog under the configuration root with its operation record. Check the date in the model library after switching. The default for offline installations is the reference shipped in the Runtime.
 
 Use a new empty installation root. The verified package directory must be separate, owned and writable only by trusted administrators. Reserve the selected systemd unit names and both listener ports. Retain all active releases and backups independently.

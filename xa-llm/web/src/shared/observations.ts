@@ -280,6 +280,7 @@ export function deliverySource(worker: WorkerView) {
 export function modelSources(sample?: WorkerPreviewResponse) {
   const sources = new Map<string, Set<string>>();
   for (const row of sample?.workers ?? []) {
+    if (row.providerOwnerStatus === "unassociated") continue;
     for (const id of parseModels(row.workerProperties["chat.models"])) {
       const seen = sources.get(id) ?? new Set<string>();
       seen.add(deliverySource(row));
@@ -343,6 +344,7 @@ export function providerSupply(
   const owners = new Map<string, Set<string>>();
   const unique = new Map<string, WorkerView>();
   const ownerReviews = new Map<string, OwnerReview>();
+  const unassociated: WorkerView[] = [];
   // Check the entire bounded sample before attaching any Worker to a Host or a declaration.
   for (const worker of data.sample?.workers ?? []) {
     if (unique.has(worker.workerId)) continue;
@@ -350,13 +352,18 @@ export function providerSupply(
     const host = worker.workerProperties["llm.hostKey"];
     if (typeof host !== "string" || !host.trim()) continue;
     const status = worker.providerOwnerStatus;
-    if (!status || status === "unknown") continue;
+    // An unbound registration (e.g. a pre-Provider replica) is not another supplier.
+    if (status !== "registered" && status !== "built-in") continue;
     const keys = owners.get(host) ?? new Set<string>();
     keys.add(status === "registered" ? "user:" + worker.providerUserId : status);
     owners.set(host, keys);
   }
   let unassigned = 0;
   for (const worker of unique.values()) {
+    if (worker.providerOwnerStatus === "unassociated") {
+      unassociated.push(worker);
+      continue;
+    }
     const p = worker.workerProperties;
     const source = deliverySource(worker);
     const models = parseModels(p["chat.models"]);
@@ -449,6 +456,7 @@ export function providerSupply(
     hosts: [...hosts].sort(),
     samplesByModel,
     ownerReviews,
+    unassociated,
     unassigned,
     providers: [...providers.values()].sort(
       (a, b) => a.host.localeCompare(b.host) || a.id.localeCompare(b.id)

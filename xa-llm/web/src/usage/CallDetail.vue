@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accessReasons } from "../shared/api";
 import { supplyKey, origin } from "../supply/summary";
 import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
@@ -53,7 +54,8 @@ const current = computed(() => {
 defineEmits<{ close: [] }>();
 const reasons: Record<string, string> = {
   input: "输入格式或模型无效",
-  model_access: "模型权限或用途限制",
+  ...accessReasons,
+  model_access: "个人 Key、模型授权或客户端用途受限，旧记录未细分原因",
   input_limit: "超过输入上限",
   input_budget: "输入预算不足",
   session_limit: "会话额度不足",
@@ -104,6 +106,10 @@ const reasons: Record<string, string> = {
         }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
+      <p v-if="call.gatewayStatus === 403 && !call.submitted && !call.upstreamStatus">
+        请求在平台准入时被拒绝，未交给 Worker。
+        <router-link to="/llm/keys">核对个人 Key 与渠道</router-link>
+      </p>
       <dl class="identifier">
         <dt>Message ID</dt>
         <dd>

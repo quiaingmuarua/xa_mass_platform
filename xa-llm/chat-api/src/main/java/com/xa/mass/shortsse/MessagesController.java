@@ -155,10 +155,15 @@ public final class MessagesController {
         }
         try {
             var scope = ConsumptionController.resolve(channel.consumption, caller, request, playground);
+            if (call != null && scope != null) {
+                call.keyId = scope.key().keyId();
+                call.keyName = scope.key().name();
+            }
             var desktop = maker == null ? null : ClientModels.desktop(scope, maker);
             execute(caller, request, response, output, call, scope, desktop, playground);
         } catch (com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure denied) {
-            output.reject(denied.status);
+            if (denied.status == 403) output.deny(denied.reason);
+            else output.reject(denied.status);
         } catch (IOException failure) {
             if (call != null) call.fail(CallObserver.Outcome.interrupted, "input_read");
             throw failure;
@@ -187,14 +192,17 @@ public final class MessagesController {
                     output.reject(400);
                     return;
                 }
-                if (!ClientModels.allows(resource, !playground && codingClient(request), scope)) {
-                    output.reject(403);
+                // Only retain names that resolved in the request catalog, never arbitrary input.
+                if (call != null) call.requestedModel = model;
+                String denial = ClientModels.denial(resource, !playground && codingClient(request), scope);
+                if (denial != null) {
+                    output.deny(denial);
                     return;
                 }
                 assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
                 if (playground &&
                         !java.util.Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(java.util.List.of(assignment.channel))) {
-                    output.reject(403);
+                    output.deny("channel_changed");
                     return;
                 }
                 if (call != null) {
@@ -212,7 +220,6 @@ public final class MessagesController {
                 selection = preferences.select(resource, affinity, request);
                 stream = token.streaming();
                 if (call != null) {
-                    call.requestedModel = model;
                     call.streaming = stream;
                 }
                 for (String name : List.of("anthropic-version", "anthropic-beta", "x-claude-code-session-id",

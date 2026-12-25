@@ -576,6 +576,37 @@ it("separates same-named installations before joining model, replica or channel 
     expect(view.models.get("glm-5.3")?.samples).toBe(2);
     expect(view.instances).toHaveLength(0);
   }
+  const old = {
+    ...first,
+    workerId: "legacy",
+    providerUserId: undefined,
+    providerOwnerStatus: "unassociated" as const
+  };
+  const former = {
+    ...old,
+    workerId: "legacy-only",
+    workerProperties: {
+      ...old.workerProperties,
+      "llm.providerId": "old-only",
+      "chat.models": '["retired"]'
+    }
+  };
+  for (const mixed of [
+    [old, first, former, old],
+    [first, old, former]
+  ]) {
+    const view = inspect(mixed);
+    expect(view.ownerReviews.size).toBe(0);
+    expect(view.unassociated).toEqual([old, former]);
+    expect(view.instances).toHaveLength(1);
+    expect(view.instances[0]).toMatchObject({
+      workers: [first],
+      channels: 1,
+      conflict: false
+    });
+    expect(view.models.get("glm-5.3")?.samples).toBe(1);
+    expect(view.models.get("retired")).toBeUndefined();
+  }
   const partial = inspect([
     first,
     { ...second, providerUserId: undefined, providerOwnerStatus: "unknown" }

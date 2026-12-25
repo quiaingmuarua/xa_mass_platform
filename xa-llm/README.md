@@ -827,6 +827,19 @@ business data in its own schema. Inference uses verified configuration and price
 Enrollment commits the platform user and application membership together. Only built-in
 credentials use the platform master key. Remote Host secrets stay with the supplier.
 
+### Diagnosing access
+
+Check the deployment switches in [DEPLOY.md](../distribution/server/src/main/dist/DEPLOY.md#prepare-one-environment)
+before changing user permissions. An external Host may serve inference while remote management
+is off. An administrator can set up the account and open group assignment even without
+personal use of its models. Group membership and the personal Key selection still govern calls.
+
+A local Messages rejection can return a fixed `X-XA-Access-Reason` code for the Key,
+group, channel or coding-client requirement. The same reason appears in Usage. A known
+requested name can be retained before admission. No executed model, Worker or delivery
+is inferred from it. Older `model_access` rows remain ambiguous. Check the submission
+and upstream status before attributing a 403 to the Host.
+
 ### Historical usage and standard value
 
 The workspace opens durable history by default. **本次运行与近期样本**
@@ -1024,7 +1037,10 @@ model. The Providers page shows a separate, bounded Worker sample.
 
 For authorized operators, [Worker Preview](../server_jvm/README.md#runtime-views-and-scheduling-control)
 identifies the registered supplier independently of Host names and channel
-approval. When a Host name spans distinct registered suppliers or overlaps
+approval. A registration without a bound user is not a second supplier.
+Keep it in the raw sample and the overview's registration details, outside
+instance and model supply. The built-in and remote management tabs only
+surface reviews relevant to their own resources. When a Host name spans distinct registered suppliers or overlaps
 built-in and external resources, review the individual Worker IDs and owners
 before attributing capacity. Conflicting and unresolved rows stay separate
 from confirmed instance rollups. The sample cannot establish total capacity,
