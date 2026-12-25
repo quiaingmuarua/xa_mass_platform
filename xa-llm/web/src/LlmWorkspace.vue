@@ -87,8 +87,7 @@ const manageCustomers = computed(
   () =>
     identity.role === "admin" &&
     canUseConsole(identity, "users.manage") &&
-    !!catalog.value?.consumptionEnabled &&
-    !!catalog.value.canCreateMembers
+    !!catalog.value?.consumptionEnabled
 );
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
@@ -151,6 +150,7 @@ const pages = [
   { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
   { id: "usage", title: "使用情况", icon: Histogram, group: "使用与接入" },
+  { id: "customers", title: "客户消费", icon: Histogram },
   { id: "keys", title: "个人 API Key", icon: Key },
   { id: "guide", title: "接入指南", icon: Reading },
   { id: "providers", title: "资源管理", icon: Cpu, restricted: true },
@@ -163,8 +163,7 @@ const pages = [
   },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
   { id: "members", title: "成员管理", icon: User, group: "管理" },
-  { id: "agents", title: "代理商管理", icon: OfficeBuilding },
-  { id: "customers", title: "客户消费", icon: Histogram }
+  { id: "agents", title: "代理商管理", icon: OfficeBuilding }
 ] as const satisfies readonly WorkspaceNavItem[];
 const visible = computed(() =>
   pages.filter((p) =>
@@ -550,7 +549,11 @@ if (!agent) void session.load();
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>
-        <AgentManagement v-else-if="view === 'agents'" :base="base" />
+        <AgentManagement
+          v-else-if="view === 'agents'"
+          :base="base"
+          :can-enroll="!!catalog.canCreateMembers"
+        />
         <Members
           v-else-if="view === 'members'"
           :key="String(route.query.agentId ?? '')"

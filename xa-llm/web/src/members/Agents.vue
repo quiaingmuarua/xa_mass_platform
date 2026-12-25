@@ -13,7 +13,7 @@ import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { usd } from "../shared/pricing";
 import { pagePaths } from "../pages";
 
-const props = defineProps<{ base: string }>();
+const props = defineProps<{ base: string; canEnroll: boolean }>();
 const { request } = useWorkspaceApi();
 const list = shallowRef<Agent[]>([]);
 const search = ref(""),
@@ -169,7 +169,11 @@ onBeforeUnmount(() => {
         </h2>
         <p>代理商只读名下客户的消费。客户在开通时确定归属，消费价格由用户组决定。</p>
       </div>
-      <button class="llm-button primary-action" @click="open('create')">
+      <button
+        v-if="canEnroll"
+        class="llm-button primary-action"
+        @click="open('create')"
+      >
         <Plus />创建代理商
       </button>
     </header>
@@ -249,7 +253,7 @@ onBeforeUnmount(() => {
               <td>
                 <div class="agent-actions">
                   <router-link
-                    v-if="a.enabled"
+                    v-if="a.enabled && canEnroll"
                     :to="{ path: pagePaths.members, query: { agentId: a.userId } }"
                     >开通客户</router-link
                   >

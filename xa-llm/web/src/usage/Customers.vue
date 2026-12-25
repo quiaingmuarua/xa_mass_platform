@@ -176,6 +176,13 @@ function clear() {
   download.value = exportingError.value = error.value = "";
   exporting.value = false;
 }
+watch(dirty, (changed) => {
+  if (!changed || !reading) return;
+  // A customer name or filter must never label the previous result, even for a slow request.
+  clear();
+  active.value = false;
+  applied.value = "";
+});
 async function load(fresh = false, at = 1, stack: string[] = []) {
   clear();
   if (fresh) snapshot = undefined;
@@ -327,7 +334,11 @@ onBeforeUnmount(() => {
         }}
       </div>
       <div class="head-actions">
-        <button class="llm-button" :disabled="active" @click="load(true)">
+        <button
+          class="llm-button"
+          :disabled="active"
+          @click="dirty ? apply() : load(true)"
+        >
           <Refresh />刷新
         </button>
         <button

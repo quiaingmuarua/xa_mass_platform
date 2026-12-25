@@ -24,7 +24,7 @@ const bins = computed(() => {
       : { month: "numeric", day: "numeric" })
   });
   const points = props.report.trend;
-  const peak = Math.max(0, ...points.map((p) => Number(p[metric.value])));
+  const peak = Math.max(0, ...points.map((p) => Number(p[metric.value] ?? 0)));
   return points.map((p) => {
     const value = p[metric.value];
     const label = fmt.format(Number(p.id));
@@ -35,7 +35,7 @@ const bins = computed(() => {
     return {
       label,
       value: value == null ? (p.requests ? "未知" : "无调用") : info,
-      height: peak > 0 ? (Number(value) / peak) * 100 : 0
+      height: peak > 0 ? (Number(value ?? 0) / peak) * 100 : 0
     };
   });
 });
@@ -65,7 +65,10 @@ const parts = {
         usd(totals.consumptionUsd)
       }}</strong>
       <small
-        >计价覆盖率 {{ percent(coverage) }} · 免费 {{ number(totals.free) }} 次</small
+        >计价覆盖率 {{ percent(coverage)
+        }}<template v-if="totals.free">
+          · 免费 {{ number(totals.free) }} 次</template
+        ></small
       >
     </div>
     <div>
@@ -97,9 +100,10 @@ const parts = {
     </div>
   </section>
   <p v-if="totals.valued < totals.completed" role="status" class="llm-warning">
-    {{ number(totals.completed - totals.valued) }} 次成功调用未计入金额。未计价
-    {{ totals.unpriced }} 次，计价不完整 {{ totals.incomplete }} 次，历史未计价
-    {{ totals.legacy }} 次。
+    {{ number(totals.completed - totals.valued) }} 次成功调用未计入金额。
+    <span v-if="totals.unpriced">未计价 {{ totals.unpriced }} 次</span>
+    <span v-if="totals.incomplete">计价不完整 {{ totals.incomplete }} 次</span>
+    <span v-if="totals.legacy">历史未计价 {{ totals.legacy }} 次</span>
   </p>
   <div class="customer-timeline">
     <section class="llm-panel trend-card">

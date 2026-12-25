@@ -108,6 +108,11 @@ describe("customer workspace", () => {
     resolve({ unexpected: "old secret" });
     await Promise.resolve();
     expect(host.querySelector("[role=alert]")).toBeNull();
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = "another";
+    input.dispatchEvent(new Event("input"));
+    await vi.waitFor(() => expect(host.querySelector(".customers tbody")).toBeNull());
+    expect(host.textContent).not.toContain("团队成员");
     leave?.();
     leave = undefined;
     expect(signals.every((s) => s.aborted)).toBe(true);
@@ -212,17 +217,15 @@ describe("customer workspace", () => {
       );
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(bytes("id,name\r\na,b\r\n"), {
-            headers: {
-              "Content-Type": "text/csv",
-              "X-XA-Export-Rows": "2",
-              "X-XA-Usage-Gap": "false"
-            }
-          })
-        )
+      vi.fn().mockResolvedValue(
+        new Response(bytes("id,name\r\na,b\r\n"), {
+          headers: {
+            "Content-Type": "text/csv",
+            "X-XA-Export-Rows": "2",
+            "X-XA-Usage-Gap": "false"
+          }
+        })
+      )
     );
     await expect(get()).rejects.toThrow("导出内容不完整");
   });

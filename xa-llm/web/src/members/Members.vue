@@ -50,9 +50,8 @@ type Enrollment = {
 };
 const groupId = ref("");
 const route = props.manageAgents ? useRoute() : undefined;
-const agentId = ref(
-  typeof route?.query.agentId === "string" ? route.query.agentId : ""
-);
+const agentPreset = typeof route?.query.agentId === "string" ? route.query.agentId : "";
+const agentId = ref(agentPreset);
 const agents = shallowRef<Agent[]>([]);
 const agentError = ref("");
 const loadingAgents = ref(false);
@@ -202,6 +201,7 @@ async function copy() {
 }
 function clear() {
   issued.value = undefined;
+  agentId.value = agentPreset;
   visible.value = false;
   id.value = name.value = error.value = copied.value = "";
 }
