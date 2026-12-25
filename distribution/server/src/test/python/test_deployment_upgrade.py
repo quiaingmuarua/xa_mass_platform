@@ -83,6 +83,15 @@ class SchemaTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     pg.db.check(migrating_from=invalid)
             self.assertEqual(pg.db.check(migrating_from=prior), current)
+            current["minimumRuntimeContract"] = 2
+            with self.assertRaises(ValueError):
+                pg.db.check(migrating_from=prior)
+            current.update(migration=7, history=history + [[7, "7", "SQL", "V7__group_channel_pricing.sql", 7, True]])
+            self.assertEqual(pg.db.check(migrating_from=prior), current)
+            current["minimumRuntimeContract"] = 3
+            with self.assertRaises(ValueError):
+                pg.db.check(migrating_from=prior)
+            current["minimumRuntimeContract"] = 2
             current["running"] = True
             with self.assertRaises(ValueError):
                 pg.db.check(migrating_from=prior)

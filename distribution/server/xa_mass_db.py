@@ -74,12 +74,18 @@ def check(*, migrating_from=None):
         confirmed = result["validatedRank"] == result["migration"] > 0
         if not confirmed and migrating_from:
             old = migrating_from
+            added = result["history"][len(old["history"]):]
+            # V7 can have committed just before interruption, before validated_rank was advanced.
+            compatible = old["minimumRuntimeContract"] == result["minimumRuntimeContract"] or (
+                old["minimumRuntimeContract"] == 1 and result["minimumRuntimeContract"] == 2
+                and any(row[1:4] == ["7", "SQL", "V7__group_channel_pricing.sql"] for row in added)
+            )
             confirmed = (
                 not result["running"] and not old["running"] and old["ready"]
-                and all(old[k] == result[k] for k in ("deployment", "scope", "minimumRuntimeContract"))
+                and compatible and all(old[k] == result[k] for k in ("deployment", "scope"))
                 and 0 < old["migration"] == old["validatedRank"] == result["validatedRank"] < result["migration"]
                 and old["history"] and result["history"][:len(old["history"])] == old["history"]
-                and all(row[2] == "SQL" for row in result["history"][len(old["history"]):])
+                and all(row[2] == "SQL" for row in added)
             )
         if not (170000 <= result["version"] < 180000 and result["ready"]
                 and all(result[k] == v for k, v in identity().items())

@@ -512,9 +512,10 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         command = original
         info["version"] = version
         before = pid()
+        minimum = int(pg.sql("select minimum_runtime_contract from platform.deployment"))
         pg.sql("update platform.deployment set minimum_runtime_contract=10")
         assert cli(code=3)[0]["code"] == "INCOMPATIBLE_RUNTIME" and before == pid()
-        pg.sql("update platform.deployment set minimum_runtime_contract=1")
+        pg.sql(f"update platform.deployment set minimum_runtime_contract={minimum}")
         assert cli()[0]["status"] == "completed" and before != pid()
         assert http("me", issued)["userId"] == "1321"
         assert pg.sql("SELECT count(*) FROM platform.flyway_schema_history WHERE version='995'").strip() == "1"
