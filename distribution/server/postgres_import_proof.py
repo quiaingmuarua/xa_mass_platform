@@ -63,7 +63,9 @@ def prove(jar, importer):
         approvals = [dict(providerUserId=uid, hostKey="remote", apiProvider="test",
                           definitionId="direct", review=evidence) for uid in ("1001", "1002")]
         envelope(d, "consumption", "xa-llm:consumption:v1", dict(schemaVersion=4, revision=7,
-                 policy=dict(groups={}, members={}, recommended=""), keys={},
+                 policy=dict(groups={"team":dict(id="team",name="Team",description="",enabled=True,revision=1,
+                             channels={"direct":dict(scope="all",models=[])},defaults={})},
+                             members={"1000":"team"},recommended=""), keys={},
                  remote=dict(revision=3, approvals=approvals)))
         master = d/"master.key"
         master.write_bytes(os.urandom(32))
@@ -124,6 +126,9 @@ def prove(jar, importer):
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)
+        assert pg.sql("SELECT group_identity IS NOT NULL, multiplier_units FROM llm.user_groups g "
+                      "JOIN llm.group_channels a ON g.id=a.group_id").strip()=="t|10000"
+        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="2"
         assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
         assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [
             "1001|t", "1002|f"]
@@ -132,6 +137,7 @@ def prove(jar, importer):
         assert pg.sql("SELECT model FROM llm.instance_models ORDER BY ordinal").splitlines()==["flash","pro"]
         print("PASS unsorted encrypted legacy model list retains both IDs in canonical order")
         for table, change in [
+            ("llm.group_channels","UPDATE llm.group_channels SET multiplier_units=0 WHERE group_id='team'"),
             ("llm.instance_models","DELETE FROM llm.instance_models WHERE model='pro'"),
             ("platform.user_projects", "DELETE FROM platform.user_projects WHERE user_id='1001' AND project_id='chat'"),
             ("platform.users","UPDATE platform.users SET access_key_sha256=repeat('1',64) WHERE user_id='1001'"),
@@ -146,6 +152,9 @@ def prove(jar, importer):
             if table == "platform.users":
                 pg.sql("UPDATE platform.users u SET access_key_sha256=o.access_key_sha256,worker_provider=o.worker_provider "
                        "FROM public.original o WHERE o.user_id=u.user_id; DROP TABLE public.original;")
+            elif table == "llm.group_channels":
+                pg.sql("UPDATE llm.group_channels a SET multiplier_units=o.multiplier_units FROM public.original o "
+                       "WHERE (a.group_id,a.provider)=(o.group_id,o.provider); DROP TABLE public.original;")
             elif table == "llm.builtin_channels":
                 pg.sql("UPDATE llm.builtin_channels b SET endpoint=o.endpoint,mapping=o.mapping FROM public.original o "
                        "WHERE b.id=o.id; DROP TABLE public.original;")

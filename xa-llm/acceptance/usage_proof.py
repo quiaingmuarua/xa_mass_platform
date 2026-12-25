@@ -2,9 +2,11 @@
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import json
+import uuid
 from decimal import Decimal
 from collections import Counter
 
@@ -21,6 +23,25 @@ HISTORY = API + "/usage/history"
 STATS = API + "/usage/statistics"
 
 
+def restore_pricing(run, package, work):
+    """Compare immutable group identities and every price snapshot after real pg_dump / pg_restore."""
+    pg = run.postgres
+    scope = pg.sql("SELECT redis_scope FROM platform.deployment").strip()
+    target = pg.name + "_restore"
+    env = {**os.environ, **pg.environment(scope, "migrator")}
+    command = ["python3", "-B", str(package / "tools/xa_mass_db.py")]
+    backup = str(work / "recovery")
+    subprocess.run([*command, "backup", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=60)
+    pg.sql("CREATE DATABASE " + target + " OWNER xa_mass_owner", "postgres")
+    env["XA_MASS_DATABASE_URL"] += "_restore"
+    subprocess.run([*command, "restore", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
+    for query in ("SELECT id,group_identity,revision FROM llm.user_groups ORDER BY id",
+                  "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
+                  "SELECT * FROM llm.usage_calls ORDER BY seq"):
+        require(pg.sql(query) == pg.sql(query, target), "Restored pricing or call snapshot differs")
+    print("PASS restored group identities, multipliers and immutable call facts",flush=True)
+
+
 def verify(args, root):
     args.candidate = local_receipt(args.runtime_zip, root / "candidate.json")
     runtime = verified_runtime(args, root / "runtime")
@@ -32,7 +53,7 @@ def verify(args, root):
     if args.import_from:
         prior = Namespace(runtime_zip=args.import_from.resolve(),
                           candidate=local_receipt(args.import_from,root/"previous.json"))
-        _, options.import_from, identity = verified_runtime(prior,root/"prior-runtime")
+        options.previous_package, options.import_from, identity = verified_runtime(prior,root/"prior-runtime")
         require(identity["serverJarSha256"] == "1254c756776ab2ca95f55db17cb90ad3875c829af2b7e22a973fc1c3e42ee06f",
                 "Expected the verified #345 merge candidate")
         options.importer = args.importer or runtime[0] / "tools/xa-mass-import.jar"
@@ -51,28 +72,39 @@ def verify(args, root):
         sim = Simulator(stack, work)
         api, run, witness, gate, _ = stack.enter_context(standard_runtime(
             options, work, markers, {"redis": {}}, runtime, catalog=catalog))
-        children, _ = install(api, run, witness, gate, sim, work, args.host_jar.resolve(), stack, 12)
+        children, original = install(api, run, witness, gate, sim, work, args.host_jar.resolve(), stack, 12,
+                                     legacy_supplier=bool(args.import_from))
 
         def http(path, body=None, **kw):
             return api.http(run.url, path, body, **kw)
 
         def ready():
             managers = http(HOSTS)["managers"]
-            return len(managers) == 2 and all(
+            ids = [m["workerId"] for m in managers]
+            if len(ids) != 2 or not run.network_connected(ids):
+                return False
+            # Registration can survive a restart while a previous Manager lease is still recovering.
+            states = run.observe("/worker-groups/llm-host-managers/workers:scheduling-observe", ids)
+            if not all(states.get(i) == "hot-score-overdue" for i in ids):
+                return False
+            return all(
                 sum(p["connected"] for p in http(HOSTS + "/observe", dict(
                     **m, operation="DESCRIBE", offset=0))["providers"].values()) == (
                         12 if m["hostKey"] == "remote-a" else 4) for m in managers)
 
         run.wait_for(ready, 60, "two qualified Hosts")
 
-        def create(user):
-            login = http(API + "/members", dict(userId=user, displayName=user.title()), expected=201)["accessKey"]
-            witness.add_credentials({user: login})
+        def policy(**change):
             groups = http(API + "/consumption/groups")
             body = dict(revision=groups["revision"], definitionRevision=groups["definitionRevision"],
-                        userId=user, groupId="lab")
-            confirmation = http(API + "/consumption/groups/review", body)["confirmation"]
-            http(API + "/consumption/groups", dict(**body, confirmation=confirmation))
+                        **change)
+            review = http(API + "/consumption/groups/review", body)
+            return http(API + "/consumption/groups", dict(**body, confirmation=review["confirmation"]))
+
+        def create(user, group):
+            login = http(API + "/members", dict(userId=user, displayName=user.title()), expected=201)["accessKey"]
+            witness.add_credentials({user: login})
+            policy(userId=user,groupId=group)
             auth = http(API + "/consumption", key=login)["authorization"]
             token = http(API + "/keys", dict(name="Usage proof", assignments={"general": "remote-a",
                          "reason": "remote-b"}, authorization=auth), key=login)["token"]
@@ -81,13 +113,6 @@ def verify(args, root):
 
         def history(key=None, **query):
             return http(HISTORY + "?" + "&".join(k+"="+v for k, v in query.items()), key=key)["rows"]
-
-        alice, secret = create("alice")
-        bob, other = create("bobb")
-        http(REFERENCE, key=alice, expected=403)
-        http(STATS+"?scope=global", key=bob, expected=403)
-        http(HISTORY+"?host=remote-a", key=alice, expected=403)
-        require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
 
         def turn(key, model="flash"):
             with client(run.url, key) as sdk:
@@ -102,12 +127,65 @@ def verify(args, root):
                     and call["nativeStop"] and call["workerId"], "Incomplete receipt")
             return row
 
-        def verify_value(row, rate):
+        def verify_value(row, rate, multiplier):
             tokens = row["call"]["tokens"]
             expected = (rate * tokens["input"] + 5 * tokens["output"]) / Decimal(1000000)
             require(row["pricing"] == "estimated" and expected == Decimal(row["valueUsd"]), "Incorrect valuation")
+            require(row["consumptionPricing"] == "estimated" and Decimal(row["multiplier"]) == Decimal(multiplier)
+                    and Decimal(row["consumptionUsd"]) == expected * Decimal(multiplier), "Incorrect consumption")
             return expected
 
+        if args.import_from:
+            values = [turn(original)]
+            prices = API+"/supply/model-prices"
+            for revision in range(2):
+                http(prices,dict(modelId="flash",revision=revision,rates=dict(input=str(revision+1),output="5")))
+                for _ in range(3):
+                    row = turn(original)
+                    tokens = row["call"]["tokens"]
+                    require(Decimal(row["valueUsd"]) == ((revision+1)*tokens["input"] + 5*tokens["output"])/Decimal(1000000),
+                            "Unexpected amount on prior Runtime")
+                    values.append(row)
+            values.append(turn(original,"reasoning"))
+            require(values[0]["pricing"]=="unpriced" and values[-1]["pricing"]=="unpriced","Missing old unpriced samples")
+            for _, child in children.values():
+                stop_process(child)
+            run.restart()
+            for start, _ in children.values():
+                start()
+            run.wait_for(ready,60,"restored suppliers after SQLite import")
+            rows = history(scope="global",consumptionPricing="legacy")
+            by_id = {r["callId"]:r for r in rows}
+            require(len(rows)==len(values),"Missing imported records")
+            for before in values:
+                after = by_id[before["callId"]]
+                require(not any(after.get(k) is not None for k in
+                                ("groupIdentity","groupId","groupName","multiplier","consumptionUsd"))
+                        and after["consumptionPricing"]=="legacy", "Guessed consumption on imported row")
+                require(all(before.get(k)==after.get(k) for k in ("pricing","price","valueUsd"))
+                        and before["call"]["tokens"]==after["call"]["tokens"],"Historical amount changed")
+            totals=http(STATS+"?scope=global&group=legacy")["totals"]
+            require(totals["legacy"]==len(values) and totals.get("consumptionUsd") is None,
+                    "Unknown historical consumption turned into zero")
+            require(http(API+"/consumption")["channels"]["remote-a"]["multiplier"]=="1.0000",
+                    "Missing standard grant after cutover")
+            fresh = turn(original)
+            verify_value(fresh,1,"1")
+            restore_pricing(run,runtime[0],work)
+            print("PASS #345 cutover, eight unchanged historical prices, old Key and a newly valued call",flush=True)
+            return
+        for group, first_rate, second_rate in (("vip","0.3","0.6"), ("staff","0","0")):
+            policy(group=dict(id=group, name=group.upper(), revision=0, enabled=True,
+                              description="", recommended=False, defaults={"general":"remote-a"},
+                              channels={"remote-a":dict(scope="all", multiplier=first_rate),
+                                        "remote-b":dict(scope="selected",models=["reasoning","flash"],
+                                                        multiplier=second_rate)}))
+        alice, secret = create("alice","vip")
+        bob, other = create("bobb","lab")
+        http(REFERENCE, key=alice, expected=403)
+        http(STATS+"?scope=global", key=bob, expected=403)
+        http(HISTORY+"?host=remote-a", key=alice, expected=403)
+        require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
         unpriced = turn(other,"pro")
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         ui = Workspace(stack, gate)
@@ -118,27 +196,89 @@ def verify(args, root):
         facts.get_by_text("文本、图片",exact=True).wait_for()
         require("$1" in facts.inner_text() and "2026-12-23" in facts.inner_text(), "Browser model reference")
         first = turn(secret)
-        amount = verify_value(first, 1)
+        amount = verify_value(first, 1, "0.3")
         mid = first["call"]["messageId"]
         require(not history(bob,messageId=mid), "Cross-user exposure")
         (personal,) = history(alice,messageId=mid)
         require(all(not personal["call"].get(k) for k in ("taskId","workerId","provider","apiProvider")), "Technical leak")
         authorization = http(API+"/consumption", key=alice)["authorization"]
+        offers = http(API+"/consumption", key=alice)
+        require(offers["prices"]["flash"]["revision"] == 20261223 and
+                offers["channels"]["remote-a"]["multiplier"]=="0.3000", "Personal quote mismatch")
+        require(http(API+"/consumption",key=bob)["channels"]["remote-a"]["multiplier"]=="1.0000",
+                "Existing channel without multiplier is not standard")
+        http(STATS+"?groupBy=group",key=alice,expected=400)
+        http(HISTORY+"?group="+first["groupIdentity"],key=bob,expected=400)
+        require(not personal.get("groupIdentity") and personal["groupName"]=="VIP", "Group scope leak")
+        # Edit two prices in the real administrator UI. Existing Key ownership/choices must survive.
+        original_keys = http(API+"/keys",key=alice)
+        page.goto(run.url+"/llm/providers?tab=model-groups")
+        editor = page.locator(".access-group-editor:visible")
+        click(page.locator(".group-panel article").filter(has_text="VIP"),"编辑")
+        editor.get_by_label("Lab A 的消费倍率").fill("0.5")
+        editor.get_by_label("Lab B 的消费倍率").fill("0.7")
+        direct = editor.locator(".maker").filter(has_text="Lab A")
+        direct.locator(".quote summary").click()
+        direct.locator(".price-table").get_by_text("$0.5",exact=True).wait_for()
+        direct.locator(".quote summary").click()
+        click(editor,"核对变更")
+        editor.get_by_text("消费价格变化",exact=True).wait_for()
+        require("需重新配置 0 把 Key" in editor.inner_text() and "1 把 Key 的适用价格变化" in editor.inner_text(),
+                "Combined review counted one Key twice or changed authorization")
+        click(editor,"确认编辑分组")
+        page.get_by_text("保存成功。后续请求使用最新分组。",exact=True).wait_for()
+        require(authorization == http(API+"/consumption",key=alice)["authorization"] and
+                original_keys == http(API+"/keys",key=alice), "Repricing changed a Key")
+        require(history(alice,messageId=mid) == [personal], "Repricing changed a committed amount")
         publish("2026-12-24",2)
         require(http(REFERENCE)["date"]=="2026-12-23", "Running snapshot changed")
+        # Force another instance behind the same channel, then restore the owned test Host.
+        manager = next(m for m in http(HOSTS)["managers"] if m["hostKey"]=="remote-a")
+        def inspect():
+            return http(HOSTS+"/observe",dict(**manager,operation="DESCRIBE",offset=0))
+        def toggle(instance, action):
+            view=inspect()
+            http(HOSTS+"/instances",dict(**manager,operation=action,operationId=str(uuid.uuid4()),
+                 bootId=view["bootId"],providerId=instance,expectedRevision=view["revision"]))
         second = turn(secret)
-        amount += verify_value(second, 1)
-        require(turn(other, "reasoning")["call"]["actualApiProvider"] == "remote-b", "Wrong second Host")
+        amount += verify_value(second, 1, "0.5")
+        held=second["call"]["provider"].split("/")[1]
+        toggle(held,"DISABLE")
+        run.wait_for(lambda: inspect()["providers"][held]["state"]=="disabled",15,"instance disabled")
+        borrowed=turn(secret)
+        require(borrowed["call"]["provider"]!=second["call"]["provider"] and
+                borrowed["call"]["actualApiProvider"]=="remote-a","Did not change instances")
+        amount += verify_value(borrowed,1,"0.5")
+        toggle(held,"ENABLE")
+        run.wait_for(ready,60,"restored provider")
+        alt = http(API+"/keys",dict(name="Alternate",assignments={"general":"remote-b"},
+                   authorization=authorization),key=alice)
+        witness.add_credentials({"secondAliceKey":alt["token"]})
+        alternate = turn(alt["token"])
+        require(alternate["call"]["actualApiProvider"]=="remote-b", "Personal channel selection lost")
+        amount += verify_value(alternate,1,"0.7")
+        regular = turn(other)
+        regular_amount = verify_value(regular,1,"1")
+        policy(userId="bobb",groupId="staff")
+        free = turn(other, "reasoning")
+        require(free["call"]["actualApiProvider"] == "remote-b" and free["groupId"]=="staff"
+                and free["consumptionPricing"]=="free" and free["consumptionUsd"]=="0"
+                and free["pricing"]=="unpriced", "Free model without reference must remain free")
+        policy(userId="bobb",groupId="lab")
         print("PASS two Hosts, two members, fixed reference and SDK calls", flush=True)
 
         rev = http(API+"/supply/definitions")["revision"]
         http(API+"/supply/definitions/desktop/general", dict(revision=rev,enabled=True,models={"desktop-flash":"flash"}))
+        # This explicit mapping edit advances the directory revision used in Key authorization.
+        after_mapping = http(API+"/consumption",key=alice)["authorization"]
+        require(authorization != after_mapping and http(API+"/supply/definitions")["revision"] == rev+1,
+                "Desktop edit did not advance definition revision")
         request = dict(model="desktop-flash",messages=[dict(role="user",content="xa-usage-private-marker")],max_tokens=8)
         http(API+"/desktop/general/v1/messages",request,key=secret)
         run.wait_for(lambda: history(alice, entrypoint="desktop"), 5, "desktop record")
         (desktop,) = history(alice, entrypoint="desktop")
         require(desktop["call"]["model"] == "flash", "Desktop alias")
-        amount += verify_value(desktop, 1)
+        amount += verify_value(desktop, 1, "0.5")
         request.update(model="flash",stream=True)
         status, _, _ = gate.request("localhost","POST", API+"/playground/messages",alice,
             headers={"Content-Type":"application/json","X-XA-Expected-Channel":"remote-a",
@@ -147,7 +287,7 @@ def verify(args, root):
         require(status == 200, f"Playground returned {status}")
         run.wait_for(lambda: history(alice,entrypoint="playground"), 5, "playground record")
         (play,) = history(alice, entrypoint="playground")
-        amount += verify_value(play, 1)
+        amount += verify_value(play, 1, "0.5")
         require(Decimal(http(STATS, key=alice)["totals"]["valueUsd"]) == amount, "Member totals")
         member = ui.login(alice)
         def safe_status(response):
@@ -160,8 +300,32 @@ def verify(args, root):
         require(member.locator(".usage-detail").count() and mid in member.locator(".usage-detail").inner_text(),
                 "Missing personal detail or response schema mismatch")
         require("简化估值" in member.locator(".usage-detail").inner_text(), "Browser price details")
+        require("0.3000" in member.locator(".usage-detail").inner_text() and
+                personal["consumptionUsd"] in member.locator(".usage-detail").inner_text(),"Missing historical price")
+        member.goto(run.url+"/llm/keys")
+        click(member,"创建 Key")
+        form=member.locator("#key-assignment")
+        form.locator(".route-row").filter(has_text="Lab A").locator(".key-prices summary").click()
+        form.locator(".price-table").first.wait_for()
+        form.locator(".price-table").get_by_text("$0.5",exact=True).wait_for()
+        require("0.5 ×" in form.inner_text() and "0.7 ×" in form.inner_text(), "Missing channel comparison")
+        member.goto(run.url+"/llm/")
+        for key_id, rate in ((alt["key"]["keyId"],"0.7"),(personal["call"]["consumptionKeyId"],"0.5")):
+            member.get_by_label("模型授权范围").select_option(key_id)
+            flash = member.locator(".model-card").filter(has_text="flash").first
+            flash.locator(".model-price").filter(has_text="输入 $"+rate).wait_for()
+        click(flash,"试用")
+        member.locator(".chat-price summary").filter(has_text="输入 $0.5").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")
+        page.locator(".coverage-note button").filter(has_text="缺少标准价").click()
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==1, 5,"unpriced consumption status drilldown")
+        require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")
+        click(page,"清空筛选")
+        page.locator(".rank").get_by_text("VIP",exact=True).click()
+        page.locator(".calls tbody tr").first.wait_for()
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==6,5,"stable VIP drilldown")
+        page.get_by_label("排行维度").select_option("user")
         page.locator(".rank").get_by_text("alice",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
         print("PASS Native, Desktop, Playground, browser drilldown and historical detail", flush=True)
@@ -170,9 +334,14 @@ def verify(args, root):
             return http(STATS+"?scope=global")["totals"]
 
         persisted = history(scope="global")
-        require(len(persisted) == 6, "Missing persisted call")
+        require(len(persisted) == 9, "Missing persisted call")
+        by_group = http(STATS+"?scope=global&groupBy=group&sort=consumption")
+        require(len(by_group["ranking"])==3 and by_group["totals"]["free"]==1 and
+                by_group["totals"]["consumptionValued"]==8,"Missing group totals")
+        actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)
+        require(Decimal(by_group["totals"]["consumptionUsd"])==actual, "Group value differs from detail")
         upstream = sim.control()["recent"]
-        require(len(upstream) == 6 and Counter((r["input"], r["output"]) for r in upstream)
+        require(len(upstream) == 9 and Counter((r["input"], r["output"]) for r in upstream)
                 == Counter((r["call"]["tokens"]["input"], r["call"]["tokens"]["output"]) for r in persisted),
                 "Token evidence differs from independent origins")
         sim.control("behavior",account="max",firstMs=10,intervalMs=300,chunks=24)
@@ -190,9 +359,10 @@ def verify(args, root):
         status, _, _ = gate.request("localhost","POST", API+"/v1/messages",secret,
                                     headers={"Content-Type":"application/json"},body=json.dumps(request))
         require(status >= 400, "Expected failure from controlled origin")
-        run.wait_for(lambda: totals()["requests"] == 8, 5, "failed request")
+        run.wait_for(lambda: totals()["requests"] == 11, 5, "failed request")
         expected = totals()
-        require(expected["completed"] == 6 and Decimal(expected["valueUsd"]) == amount, "Failed call entered main value")
+        require(expected["completed"] == 9 and Decimal(expected["valueUsd"]) == amount + regular_amount
+                and Decimal(expected["consumptionUsd"])==actual,"Failed call entered main value")
         # Stop owned suppliers before restarting the Runtime. Reuse the exact local
         # files and credentials, then check the previous registered execution ID.
         for _, child in children.values():
@@ -202,7 +372,11 @@ def verify(args, root):
             start()
         require(totals() == expected, "History changed across restart")
         require(http(REFERENCE)["date"]=="2026-12-24", "New reference not loaded")
-        require(authorization == http(API+"/consumption",key=alice)["authorization"], "Reference changed authorization")
+        require(http(API+"/consumption",key=alice)["channels"]["remote-a"]["multiplier"]=="0.5000",
+                "Current multiplier not restored")
+        require(after_mapping == http(API+"/consumption",key=alice)["authorization"], "Reference changed authorization")
+        require(http(API+"/keys",key=alice) == [*original_keys,{**alt["key"],"effectiveAssignments":alt["key"]["assignments"]}],
+                "Key identity or selections changed after restart")
         require(history(alice,messageId=mid) == [personal], "Earlier price not frozen")
         require(history(bob,messageId=unpriced["call"]["messageId"])[0]["pricing"] == "unpriced", "Unexpected backfill")
         page.goto(run.url+"/llm/scheduling?tab=traces")
@@ -212,7 +386,7 @@ def verify(args, root):
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()
         page.locator(".usage-detail.trace").get_by_text("首字前后耗时").wait_for()
         raw = run.postgres.sql("COPY llm.usage_calls TO STDOUT")
-        for marker in (alice,bob,secret,other,"xa-usage-private-marker",*markers.values()):
+        for marker in (alice,bob,secret,other,alt["token"],"xa-usage-private-marker",*markers.values()):
             require(marker not in raw, "Private marker in Usage")
         print("PASS cancellation, controlled failure, successful totals, restart, trace and privacy", flush=True)
         ids = [r["call"]["workerId"] for r in persisted if r["call"]["model"] == "reasoning"]
@@ -233,6 +407,7 @@ def verify(args, root):
             run.wait_for(lambda: http(API+"/usage/storage")["dropped"] >= 1,6,"storage failure reporting")
         require(totals() == expected and http(STATS,key=bob)["gap"], "Lost write not disclosed")
         print("PASS PostgreSQL locked, real terminal delivered and coverage gap reported",flush=True)
+        restore_pricing(run,runtime[0],work)
 
 
 if __name__ == "__main__":

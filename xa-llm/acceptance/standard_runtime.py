@@ -87,10 +87,13 @@ def configure(root, work, admin_key, remote_management=False, high_concurrency=F
             "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups)]
 
 
-def render_ingress(gate, root, environment):
+def render_ingress(gate, root, environment, *, pre_pg=False):
     package = root / "examples/staging-ingress"
     deployment = gate.directory / "deployment.json"
-    deployment.write_text(json.dumps(asdict(gate.config)), encoding="utf-8")
+    inputs = asdict(gate.config)
+    if pre_pg:
+        require(inputs.pop("disable_basic") is False, "Legacy renderer requires explicit Basic groups")
+    deployment.write_text(json.dumps(inputs), encoding="utf-8")
     gate.configuration.unlink()  # Never fall back to the SDK fixture's initial rendering.
     subprocess.run([sys.executable, "-B", "-m", "staging_ingress", "render", "--config", str(deployment),
                     "--output", str(gate.configuration)], cwd=package, env=environment,
@@ -322,7 +325,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     if getattr(args, "channel_cutover", False):
         strict_gateway = gate.config
         gate.config = replace(gate.config, provider_groups=(), worker_groups=("chat-workers", "example-workers"))
-    render_ingress(gate, args.prior_runtime[0] if getattr(args, "channel_cutover", False) else root, env)
+    previous_package = getattr(args,"previous_package",None)
+    render_ingress(gate, args.prior_runtime[0] if getattr(args, "channel_cutover", False) else previous_package or root,
+                   env, pre_pg=bool(previous_package))
     candidates = getattr(experiment, "candidates", None)
     if candidates is not None:
         settings.append(f"--xa.mass.scenarios.llm.candidate-count={candidates}")
@@ -425,6 +430,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                                     cutover.migrate(activate)
                                     return
                                 cutover.migrate()
+                                if previous_package:
+                                    gate.stop()
+                                    render_ingress(gate, root, env)
+                                    gate.start()
                             run.process = process = start_runtime()
                             run.wait_for(run.ready, 90, "restored supply")
                         run.restart = restart

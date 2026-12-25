@@ -20,7 +20,7 @@ HOSTS = API + "/supply/hosts"
 MODELS = {"flash": "fake-flash", "pro": "fake-pro", "reasoning": "fake-reasoning"}
 
 
-def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False, administrator="root1"):
+def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False, administrator="root1", legacy_supplier=False):
     def post(path, expected=200, **body):
         return api.http(run.url, API + path, body, expected=expected)
 
@@ -35,7 +35,13 @@ def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False
     children = {}
     for i, tag in enumerate(("a", "b")):
         user = "supplier" + tag
-        secret = create_user(api, run, witness, user, supply=True)
+        if v429 or legacy_supplier:
+            api.http(run.url, "/api/v1/users", dict(userId=user, displayName="llm-"+user,
+                                                   role="operator",projectIds=[],workerProvider=True))
+            secret = api.http(run.url,f"/api/v1/users/{user}/access-key",method="POST")["accessKey"]
+            witness.add_credentials({user:secret})
+        else:
+            secret = create_user(api, run, witness, user, supply=True)
         name = "remote-" + tag
         models = ["flash", "pro" if tag == "a" else "reasoning"]
         mapping = {m: MODELS[m] for m in models}

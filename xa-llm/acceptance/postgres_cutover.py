@@ -21,7 +21,13 @@ class Cutover:
         self.complete = False
 
     def before(self, command, jar):
-        args = [str(self.source) if x == str(jar) else x for x in command
+        import yaml
+        config = self.work / "inputs/llm.yaml"
+        previous = self.legacy / "llm.yaml"
+        overlay = yaml.safe_load(config.read_text())
+        overlay["xa"]["mass"]["scenarios"]["llm"].pop("reference-file", None)
+        previous.write_text(yaml.safe_dump(overlay))
+        args = [str(self.source) if x == str(jar) else x.replace(config.as_uri(),previous.as_uri()) for x in command
                 if not x.startswith("--xa.mass.scenarios.llm.encryption.key-file=")]
         prefix = "--xa.mass."
         common = [*args, prefix + "users.seed=" + (self.work / "users.json").as_uri(),
@@ -41,6 +47,7 @@ class Cutover:
     def migrate(self, activate=None):
         manifest = self.work / "migration.json"
         manifest.write_text(json.dumps(dict(deployment=self.pg.name, scope=self.scope,
+            previousProviderGroups=["chat-workers","llm-host-managers"],
             controlPlane=str(self.legacy / "control.sqlite"), users=None,
             history=str(self.legacy / "history.sqlite"), batch=str(self.legacy / "batch.json"),
             usage=str(self.legacy / "usage/calls.sqlite"),
@@ -79,6 +86,21 @@ class Cutover:
             assert plan["inventory"]["llm.usage_calls"] >= 8
         for action in ("import", "verify"):
             assert run(action,plan["confirmation"])["inventory"] == plan["inventory"]
+        if not self.v429:
+            affected = self.pg.sql("UPDATE llm.usage_calls SET consumption_amount=0 "
+                                   "WHERE seq=(SELECT min(seq) FROM llm.usage_calls) AND consumption_amount IS NULL")
+            assert affected.strip() == "UPDATE 1"
+            try:
+                run("verify",plan["confirmation"])
+            except RuntimeError as error:
+                # The importer redacts SQL details. Verify the same source immediately before and after this single change.
+                if "Migration blocked. source or target validation failed" not in str(error):
+                    raise
+            else:
+                raise AssertionError("Accepted a backfilled legacy amount")
+            self.pg.sql("UPDATE llm.usage_calls SET consumption_amount=NULL WHERE seq=(SELECT min(seq) FROM llm.usage_calls)")
+            assert run("verify",plan["confirmation"])["inventory"] == plan["inventory"]
+            print("PASS rejected a single invented legacy amount",flush=True)
         if activate:
             activate(manifest, plan["confirmation"])
         shutil.move(self.legacy, self.work.parent / "offline-recovery")
