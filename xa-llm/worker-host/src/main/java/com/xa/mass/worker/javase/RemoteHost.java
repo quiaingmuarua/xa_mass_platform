@@ -1,7 +1,6 @@
 package com.xa.mass.worker.javase;
 
 import com.google.gson.Gson;
-import com.xa.mass.transport.client.TextMessageReconnectPolicy;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
@@ -97,7 +96,7 @@ final class RemoteHost implements AutoCloseable {
                     ChatWorkerHost.runReplica(manager, (id, phase) -> {
                         if (id != null) managerId = id;
                         managerState = phase;
-                    }, TextMessageReconnectPolicy.defaults());
+                    }, ChatWorker.RECONNECT_POLICY);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
                 } catch (Exception failure) { managerState = "unavailable"; }

@@ -74,6 +74,11 @@ public final class TextMessageReconnectState {
         return DisconnectAction.RECONNECT;
     }
 
+    /** Wait to use after disconnected() returns RECONNECT. */
+    public synchronized long reconnectDelayMillis() {
+        return policy.reconnectDelayMillis(unstableAttempts);
+    }
+
     public synchronized void close() {
         closed = true;
         attemptActive = false;

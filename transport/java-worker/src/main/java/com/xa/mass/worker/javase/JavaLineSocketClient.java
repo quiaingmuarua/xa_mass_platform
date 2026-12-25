@@ -304,9 +304,7 @@ final class JavaLineSocketClient implements TextMessageClient {
 
     private boolean sleepBeforeReconnect() {
         try {
-            Thread.sleep(
-                    reconnectPolicy.reconnectInterval().toMillis()
-            );
+            Thread.sleep(reconnectState.reconnectDelayMillis());
             return isRunning();
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();

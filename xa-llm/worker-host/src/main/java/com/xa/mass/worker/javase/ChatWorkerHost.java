@@ -120,7 +120,7 @@ public final class ChatWorkerHost {
                         return;
                     }
                     observer.state(null, "disconnected");
-                    Thread.sleep(policy.reconnectInterval().toMillis());
+                    Thread.sleep(policy.reconnectDelayMillis(unavailable));
                 } else {
                     observer.state(null, state.stopReason() == WorkerLifecycle.StopReason.REJECTED
                             ? "rejected" : "stopped");

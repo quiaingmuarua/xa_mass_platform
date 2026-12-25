@@ -30,12 +30,17 @@ class TextMessageReconnectStateTest {
 
     @Test
     void stableConnectionResetsUnstableAttempts() {
-        TextMessageReconnectState state = state(2);
+        var state = new TextMessageReconnectState(TextMessageReconnectPolicy.stepped(
+                3, 1, Duration.ofMillis(500), Duration.ofSeconds(10)));
         long first = state.beginAttempt();
         assertEquals(
                 TextMessageReconnectState.DisconnectAction.RECONNECT,
                 state.disconnected(first)
         );
+        assertEquals(500, state.reconnectDelayMillis());
+        assertEquals(TextMessageReconnectState.DisconnectAction.RECONNECT,
+                state.disconnected(state.beginAttempt()));
+        assertEquals(1000, state.reconnectDelayMillis());
 
         long stable = state.beginAttempt();
         assertTrue(state.opened(stable));
@@ -44,6 +49,7 @@ class TextMessageReconnectStateTest {
                 TextMessageReconnectState.DisconnectAction.RECONNECT,
                 state.disconnected(stable)
         );
+        assertEquals(500, state.reconnectDelayMillis());
     }
 
     @Test

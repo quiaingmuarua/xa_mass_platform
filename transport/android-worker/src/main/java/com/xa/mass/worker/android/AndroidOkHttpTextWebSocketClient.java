@@ -264,6 +264,7 @@ final class AndroidOkHttpTextWebSocketClient
 
     private void finishAttempt(ConnectionAttempt attempt) {
         boolean terminate;
+        int failures;
         synchronized (stateLock) {
             if (!isCurrentLocked(attempt)) {
                 return;
@@ -274,9 +275,8 @@ final class AndroidOkHttpTextWebSocketClient
             if (!running || closed) {
                 return;
             }
-            unstableAttempts++;
-            terminate = unstableAttempts
-                    >= reconnectPolicy.maxUnstableAttempts();
+            failures = ++unstableAttempts;
+            terminate = failures >= reconnectPolicy.maxUnstableAttempts();
             if (terminate) {
                 running = false;
                 endpointTerminated = true;
@@ -287,7 +287,7 @@ final class AndroidOkHttpTextWebSocketClient
         } else {
             handler.postDelayed(
                     this::connect,
-                    reconnectPolicy.reconnectInterval().toMillis()
+                    reconnectPolicy.reconnectDelayMillis(failures)
             );
         }
     }
