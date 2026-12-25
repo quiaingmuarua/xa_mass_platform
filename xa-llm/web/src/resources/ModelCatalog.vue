@@ -21,6 +21,8 @@ import {
   type Observation
 } from "../shared/observations";
 import CopyValue from "../shared/CopyValue.vue";
+import PriceTable from "../shared/PriceTable.vue";
+import { multiplierLabel, priceSummary } from "../shared/pricing";
 
 const props = defineProps<{
   base: string;
@@ -31,7 +33,7 @@ const props = defineProps<{
 }>();
 defineEmits<{ use: [model: string, keyId?: string, channel?: string] }>();
 const selection = ref("");
-const { keys, choices, groupGap, load, run, error, busy } = useKeys(props.base);
+const { keys, choices, prices, groupGap, load, run, error, busy } = useKeys(props.base);
 const refresh = () => run(load);
 watch(
   () => props.catalog,
@@ -110,6 +112,14 @@ const makers = computed(() => [
   ...new Set(models.value.flatMap((m) => (m.maker ? [m.maker] : [])))
 ]);
 const detail = computed(() => models.value.find((m) => m.id === route.query.model));
+const quotes = computed(() => {
+  const model = detail.value;
+  if (!model?.allowed) return [];
+  return Object.entries(choices.value).filter(
+    ([id, c]) =>
+      (!key.value || model.channel === id) && Object.hasOwn(c.models, model.id)
+  );
+});
 function tone(name: string | undefined) {
   return (
     (
@@ -150,6 +160,7 @@ function tone(name: string | undefined) {
       >
       <small v-else-if="groupGap">{{ groupGap }}</small>
       <small v-else-if="selection && !key">所选 Key 已不可用，请重新选择。</small>
+      <button v-if="!busy && !error" class="llm-text" @click="refresh">刷新价格</button>
       <router-link to="/llm/keys">{{
         keys.length ? "管理 Key" : "创建个人 Key"
       }}</router-link>
@@ -202,22 +213,42 @@ function tone(name: string | undefined) {
             >默认</span
           >
         </div>
-        <div class="model-name">
-          <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
-            m.id
-          }}</router-link
-          ><CopyValue label="模型 ID" :value="m.id" />
+        <div class="model-identity">
+          <div class="model-name">
+            <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
+              m.id
+            }}</router-link
+            ><CopyValue label="模型 ID" :value="m.id" />
+          </div>
+          <small v-if="catalog.modelDisplayNames?.[m.id]">{{
+            catalog.modelDisplayNames[m.id]
+          }}</small>
         </div>
-        <small v-if="catalog.modelDisplayNames?.[m.id]">{{
-          catalog.modelDisplayNames[m.id]
-        }}</small>
-        <div class="aliases">
-          <span v-for="alias in m.aliases" :key="alias"
-            >别名 <code>{{ alias }}</code
-            ><CopyValue :value="alias" label="别名"
-          /></span>
+        <div class="model-offer">
+          <div class="aliases">
+            <span v-for="alias in m.aliases" :key="alias"
+              >别名 <code>{{ alias }}</code
+              ><CopyValue :value="alias" label="别名"
+            /></span>
+          </div>
+          <small v-if="m.channel && choices[m.channel]">
+            {{ choices[m.channel].displayName }} ·
+            {{ multiplierLabel(choices[m.channel].multiplier) }}
+          </small>
+          <router-link
+            v-if="catalog.consumptionEnabled && m.allowed"
+            class="model-price"
+            :aria-label="'查看 ' + m.id + ' 的渠道价格'"
+            :to="{ path: '/llm/', query: { model: m.id } }"
+          >
+            {{
+              m.channel && choices[m.channel]
+                ? priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier)
+                : "查看各渠道价格"
+            }}
+            <ArrowRight />
+          </router-link>
         </div>
-        <small v-if="m.channel">渠道 · {{ choices[m.channel]?.displayName }}</small>
         <div class="model-bottom">
           <span class="usage-mode">{{
             !m.allowed ? "未授权" : m.codingOnly ? "仅编码" : "通用"
@@ -305,6 +336,19 @@ function tone(name: string | undefined) {
         <dd>{{ detail.allowed ? "已授权" : "未授权" }}</dd>
       </dl>
       <template v-if="detail.allowed">
+        <template v-if="quotes.length">
+          <h3>{{ key ? key.name + " 的适用价格" : "按渠道比较价格" }}</h3>
+          <section v-for="[id, choice] in quotes" :key="id" class="channel-quote">
+            <strong
+              >{{ choice.displayName }} <small>{{ id }}</small></strong
+            >
+            <PriceTable
+              :rates="prices[detail.id]?.rates"
+              :revision="prices[detail.id]?.revision"
+              :multiplier="choice.multiplier"
+            />
+          </section>
+        </template>
         <h3>接入方式</h3>
         <div class="endpoint-url">
           <code>{{ base }}</code
@@ -336,6 +380,42 @@ function tone(name: string | undefined) {
   </ElDrawer>
 </template>
 <style scoped>
+.model-price {
+  position: relative;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--rv-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.model-identity,
+.model-offer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-offer {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+.model-price svg {
+  width: 12px;
+}
+.channel-quote {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--rv-border);
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.channel-quote small {
+  font-weight: 400;
+  color: var(--rv-text-secondary);
+}
 .endpoint,
 .endpoint-url,
 .endpoint a,
@@ -518,9 +598,10 @@ code {
 }
 .aliases {
   font-size: 12px;
-  min-height: 25px;
   color: var(--rv-text-secondary);
-  margin-bottom: 13px;
+}
+.aliases:empty {
+  display: none;
 }
 .model-bottom {
   margin-top: auto;
@@ -551,7 +632,7 @@ code {
   }
   .compact .model-card {
     display: grid;
-    grid-template-columns: 18% 1fr 23% 25%;
+    grid-template-columns: 16% minmax(0, 1fr) minmax(0, 1.25fr) minmax(185px, 24%);
     align-items: center;
     gap: 12px;
     border-radius: 0;
@@ -570,6 +651,9 @@ code {
     margin: 0;
     padding: 0;
     border: none;
+  }
+  .compact .model-name {
+    margin: 0;
   }
   .compact .supply {
     grid-column: 2/-1;

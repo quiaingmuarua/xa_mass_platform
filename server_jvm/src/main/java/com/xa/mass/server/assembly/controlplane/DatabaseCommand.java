@@ -59,9 +59,10 @@ public final class DatabaseCommand {
                 flyway.validate();
                 connection.setAutoCommit(false);
                 try (var insert = connection.prepareStatement(
-                        "INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES (?,?,true)")) {
+                        "INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract) VALUES (?,?,true,?)")) {
                     insert.setString(1, config.deploymentId());
                     insert.setString(2, scope);
+                    insert.setInt(3, RuntimeDatabase.CONTRACT);
                     insert.executeUpdate();
                 }
                 byte[] users;

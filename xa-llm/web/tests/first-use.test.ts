@@ -24,9 +24,10 @@ const catalog = {
 const choices = {
   direct: {
     displayName: "Direct",
+    multiplier: "1.0000",
     models: { flash: "maker", pro: "maker", coder: "maker" }
   },
-  gateway: { displayName: "Gateway", models: { flash: "maker" } }
+  gateway: { displayName: "Gateway", multiplier: "1.0000", models: { flash: "maker" } }
 };
 const key = (id: string, channel = "direct") => ({
   keyId: id,
@@ -114,7 +115,13 @@ describe("client configuration from a model set", () => {
     expect(
       forKey(
         pi,
-        { direct: { displayName: "direct", models: { other: "maker" } } },
+        {
+          direct: {
+            displayName: "direct",
+            multiplier: "1.0000",
+            models: { other: "maker" }
+          }
+        },
         key("a")
       )
     ).toEqual([]);

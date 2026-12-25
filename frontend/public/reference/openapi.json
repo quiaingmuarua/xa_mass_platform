@@ -1,32 +1,6 @@
 {
   "components" : {
     "schemas" : {
-      "Access" : {
-        "properties" : {
-          "authorization" : {
-            "type" : "string"
-          },
-          "channels" : {
-            "additionalProperties" : {
-              "$ref" : "#/components/schemas/Channel"
-            },
-            "type" : "object"
-          },
-          "defaults" : {
-            "additionalProperties" : {
-              "type" : "string"
-            },
-            "type" : "object"
-          },
-          "enabled" : {
-            "type" : "boolean"
-          },
-          "groupName" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
       "ActionOutcome" : {
         "properties" : {
           "code" : {
@@ -172,6 +146,12 @@
           "completed" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "type" : "string"
           },
           "id" : {
             "type" : "string"
@@ -1198,6 +1178,23 @@
         "maxProperties" : 100,
         "type" : "object"
       },
+      "EligibleChannel" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "models" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "multiplier" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "EnrollmentGroup" : {
         "properties" : {
           "authorization" : {
@@ -1340,6 +1337,9 @@
             "type" : "array",
             "uniqueItems" : true
           },
+          "multiplier" : {
+            "type" : "string"
+          },
           "scope" : {
             "type" : "string"
           }
@@ -1365,6 +1365,10 @@
           },
           "enabled" : {
             "type" : "boolean"
+          },
+          "groupIdentity" : {
+            "format" : "uuid",
+            "type" : "string"
           },
           "id" : {
             "type" : "string"
@@ -1745,6 +1749,25 @@
             "$ref" : "#/components/schemas/RecentCall"
           },
           "callId" : {
+            "type" : "string"
+          },
+          "consumptionPricing" : {
+            "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
+            "type" : "string"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "groupIdentity" : {
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "multiplier" : {
             "type" : "string"
           },
           "price" : {
@@ -2266,6 +2289,20 @@
         },
         "type" : "object"
       },
+      "MultiplierChange" : {
+        "properties" : {
+          "channel" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "NewMember" : {
         "additionalProperties" : false,
         "properties" : {
@@ -2346,6 +2383,38 @@
           }
         },
         "required" : [ "displayName", "projectIds", "role", "userId" ],
+        "type" : "object"
+      },
+      "Offers" : {
+        "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
+          "channels" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/EligibleChannel"
+            },
+            "type" : "object"
+          },
+          "defaults" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "prices" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Price"
+            },
+            "type" : "object"
+          }
+        },
         "type" : "object"
       },
       "PageTaskHistoryEntry" : {
@@ -2728,6 +2797,9 @@
       },
       "Portion" : {
         "properties" : {
+          "consumptionUsd" : {
+            "type" : "string"
+          },
           "samples" : {
             "format" : "int64",
             "type" : "integer"
@@ -3406,8 +3478,22 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "multipliers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MultiplierChange"
+            },
+            "type" : "array"
+          },
+          "priceKeys" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "recommended" : {
             "type" : "string"
+          },
+          "reconfigureKeys" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "users" : {
             "items" : {
@@ -4161,12 +4247,41 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "consumptionEstimated" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionEstimatedUsd" : {
+            "type" : "string"
+          },
+          "consumptionIncomplete" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUnpriced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "consumptionValued" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "estimated" : {
             "format" : "int64",
             "type" : "integer"
           },
           "estimatedUsd" : {
             "type" : "string"
+          },
+          "failedConsumptionUsd" : {
+            "type" : "string"
+          },
+          "failedConsumptionValued" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "failedSamples" : {
             "format" : "int64",
@@ -4191,12 +4306,20 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "free" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "incomplete" : {
             "format" : "int64",
             "type" : "integer"
           },
           "input" : {
             "$ref" : "#/components/schemas/Portion"
+          },
+          "legacy" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "output" : {
             "$ref" : "#/components/schemas/Portion"
@@ -5608,14 +5731,14 @@
     },
     "/api/v1/llm/consumption" : {
       "get" : {
-        "description" : "chat.use and chat Project over HTTPS.",
+        "description" : "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project over HTTPS.",
         "operationId" : "channels",
         "responses" : {
           "200" : {
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Access"
+                  "$ref" : "#/components/schemas/Offers"
                 }
               }
             },
@@ -5685,7 +5808,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read own user group and eligible models by channel",
+        "summary" : "Read own group, channel multipliers and eligible model prices",
         "tags" : [ "Tasks" ]
       }
     },
@@ -9349,9 +9472,20 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
         "operationId" : "history",
         "parameters" : [ {
+          "description" : "Global only. Historical group UUID, legacy or unassigned",
+          "in" : "query",
+          "name" : "group"
+        }, {
+          "in" : "query",
+          "name" : "consumptionPricing",
+          "schema" : {
+            "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
+            "type" : "string"
+          }
+        }, {
           "description" : "Use nextCursor instead of snapshot for later pages",
           "in" : "query",
           "name" : "cursor"
@@ -9406,20 +9540,31 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
         "operationId" : "statistics",
         "parameters" : [ {
+          "description" : "Global only. Historical group UUID, legacy or unassigned",
+          "in" : "query",
+          "name" : "group"
+        }, {
+          "in" : "query",
+          "name" : "consumptionPricing",
+          "schema" : {
+            "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
+            "type" : "string"
+          }
+        }, {
           "in" : "query",
           "name" : "groupBy",
           "schema" : {
-            "enum" : [ "user", "model", "maker", "key", "channel" ],
+            "enum" : [ "user", "group", "model", "maker", "key", "channel" ],
             "type" : "string"
           }
         }, {
           "in" : "query",
           "name" : "sort",
           "schema" : {
-            "enum" : [ "value", "tokens", "requests" ],
+            "enum" : [ "value", "consumption", "tokens", "requests" ],
             "type" : "string"
           }
         } ],

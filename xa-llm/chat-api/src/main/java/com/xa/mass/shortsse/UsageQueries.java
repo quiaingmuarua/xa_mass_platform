@@ -18,16 +18,22 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Bounded, read-only projections over one append-only high water mark. */
 public final class UsageQueries {
     public record Line(String callId, UsageController.RecentCall call, UsagePricing.Price price,
-                       UsagePricing.Status pricing, String valueUsd) {}
+                       UsagePricing.Status pricing, String valueUsd,
+                       String groupIdentity, String groupId, String groupName, String multiplier,
+                       UsagePricing.ConsumptionStatus consumptionPricing, String consumptionUsd) {}
     public record History(List<Line> rows, String snapshot, String nextCursor, boolean gap) {}
-    public record Portion(Long tokens, long samples, String valueUsd) {}
+    public record Portion(Long tokens, long samples, String valueUsd, String consumptionUsd) {}
     public record Totals(long requests, long completed, long activeUsers, long priced, long estimated,
                          long unpriced, long incomplete, String valueUsd, String estimatedUsd,
                          Portion input, Portion output, Portion cacheRead, Portion cacheWrite,
                          Long failedTokens, String failedUsd, long failedSamples, long failedValued,
                          Double cacheRatio, long cacheSamples, Double firstP90, long firstSamples,
-                         Double speedP50, long speedSamples) {}
-    public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd) {}
+                         Double speedP50, long speedSamples,
+                         String consumptionUsd, String consumptionEstimatedUsd, long consumptionValued,
+                         long consumptionEstimated, long free, long consumptionUnpriced, long consumptionIncomplete,
+                         long legacy, String failedConsumptionUsd, long failedConsumptionValued) {}
+    public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd,
+                         String consumptionUsd, String groupId) {}
     public record Report(String snapshot, long from, long to, String zone, long createdAt, boolean gap,
                          Totals totals, List<Bucket> trend, List<Bucket> ranking, boolean truncated) {}
 
@@ -36,8 +42,10 @@ public final class UsageQueries {
             Map.entry("user","user_id"), Map.entry("channel","channel"), Map.entry("requestedChannel","requested_channel"),
             Map.entry("entrypoint","entrypoint"), Map.entry("outcome","outcome"), Map.entry("host","host"),
             Map.entry("instance","instance"), Map.entry("worker","worker"), Map.entry("messageId","message_id"),
-            Map.entry("callId","call_id"), Map.entry("pricing","pricing"));
-    private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user");
+            Map.entry("callId","call_id"), Map.entry("pricing","pricing"),
+            Map.entry("consumptionPricing","coalesce(consumption_pricing,'legacy')"),
+            Map.entry("group","coalesce(group_identity::text,CASE WHEN consumption_pricing IS NULL THEN 'legacy' ELSE 'unassigned' END)"));
+    private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user","group");
     // Exclusive end of 9999-12-31. Keep the exact-ID projection safe as a JS epoch.
     private static final long ALL_HISTORY_END = 253402300800000L;
     private static final String TOKENS = "(coalesce(input,0)+coalesce(output,0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
@@ -47,7 +55,8 @@ public final class UsageQueries {
     private static final String SUCCESS = "outcome='completed'";
     private static final String COLUMNS = "count(*) AS requests,count(*) FILTER(WHERE " + SUCCESS +
             ") AS completed,sum(" + TOKENS + ") FILTER(WHERE " + SUCCESS + " AND " + HAS_TOKENS +
-            ") AS tokens,sum(amount) FILTER(WHERE " + SUCCESS + ") AS dollars";
+            ") AS tokens,sum(amount) FILTER(WHERE " + SUCCESS + ") AS dollars," +
+            "sum(consumption_amount) FILTER(WHERE " + SUCCESS + ") AS consumption";
     private final SecretKey cursorKey;
     private final UsageStore store;
 
@@ -90,6 +99,7 @@ public final class UsageQueries {
         final List<Object> args = new ArrayList<>();
         final String where;
         final boolean details;
+        final boolean global;
         final Boundary boundary;
         final byte[] scope;
         final String snapshot;
@@ -104,9 +114,16 @@ public final class UsageQueries {
             options.remove("limit");
             var callerScope = options.getOrDefault("scope","me");
             if (!Set.of("me","global").contains(callerScope)) throw invalid();
-            boolean global = callerScope.equals("global");
+            global = callerScope.equals("global");
             if (global) caller.requireAdmin();
-            if (!global && options.containsKey("user")) throw invalid();
+            if (!global && (options.containsKey("user") || options.containsKey("group"))) throw invalid();
+            try {
+                if (options.containsKey("consumptionPricing"))
+                    UsagePricing.ConsumptionStatus.valueOf(options.get("consumptionPricing"));
+                String group = options.get("group");
+                if (group != null && !Set.of("legacy","unassigned").contains(group)
+                        && !UUID.fromString(group).toString().equals(group)) throw invalid();
+            } catch (IllegalArgumentException malformed) { throw invalid(); }
             if (!details && !Collections.disjoint(options.keySet(),Set.of("host","instance","worker")))
                 throw new Failure(403,"usage_access_denied");
             var key = new StringBuilder(caller.identityKey()).append('|').append(details);
@@ -195,7 +212,7 @@ public final class UsageQueries {
                     }
                     time = r.getLong("finished");
                     seq = r.getLong("seq");
-                    rows.add(line(r,f.details,rows.size()+1));
+                    rows.add(line(r,f.details,f.global,rows.size()+1));
                 }
             }
             return new History(rows,f.snapshot,next,store.uncertain(b.from,b.to));
@@ -205,11 +222,14 @@ public final class UsageQueries {
     private static String portion(String field, String value) {
         return ",sum("+field+") FILTER(WHERE "+SUCCESS+") AS "+field+
                 ",count("+field+") FILTER(WHERE "+SUCCESS+") AS "+field+"_samples"+
-                ",sum("+value+") FILTER(WHERE "+SUCCESS+") AS "+value;
+                ",sum("+value+") FILTER(WHERE "+SUCCESS+") AS "+value+
+                ",sum(CASE WHEN multiplier_units=0 THEN 0 ELSE "+value+"::numeric*multiplier_units END)"+
+                " FILTER(WHERE "+SUCCESS+" AND consumption_amount IS NOT NULL AND "+field+" IS NOT NULL) AS actual_"+value;
     }
 
     private static Portion portion(ResultSet r, String field, String value) throws SQLException {
-        return new Portion(lng(r,field),r.getLong(field+"_samples"),usd(lng(r,value)));
+        return new Portion(lng(r,field),r.getLong(field+"_samples"),usd(r.getBigDecimal(value),12),
+                usd(r.getBigDecimal("actual_"+value),16));
     }
 
     private static Totals totals(Connection db, Filter f) throws SQLException {
@@ -222,6 +242,15 @@ public final class UsageQueries {
                 sum(amount) FILTER(WHERE outcome='completed' AND pricing='estimated') AS estimates,
                 sum(amount) FILTER(WHERE outcome!='completed') AS failed_usd,
                 count(amount) FILTER(WHERE outcome!='completed') AS failed_valued,
+                count(consumption_amount) FILTER(WHERE outcome='completed') AS valued,
+                sum(consumption_amount) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS estimated_amount,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS actual_estimated,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='free') AS free,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='unpriced') AS actual_unpriced,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='incomplete') AS actual_incomplete,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing IS NULL) AS legacy,
+                sum(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_amount,
+                count(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_actual,
                 count(input+cache_read+cache_write) FILTER(WHERE outcome='completed') AS cache_samples,
                 sum(cache_read) FILTER(WHERE outcome='completed' AND input IS NOT NULL AND cache_write IS NOT NULL) AS reads,
                 percentile_disc(0.90) WITHIN GROUP (ORDER BY first_text) FILTER
@@ -240,19 +269,34 @@ public final class UsageQueries {
             long firsts=r.getLong("firsts"), speeds=r.getLong("speeds"), inputs=r.getLong("inputs");
             return new Totals(r.getLong("requests"),r.getLong("completed"),r.getLong("active_users"),
                     r.getLong("priced"),r.getLong("estimated"),r.getLong("unpriced"),r.getLong("incomplete"),
-                    usd(lng(r,"dollars")),usd(lng(r,"estimates")),portion(r,"input","input_value"),
+                    usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("estimates"),12),portion(r,"input","input_value"),
                     portion(r,"output","output_value"),portion(r,"cache_read","read_value"),portion(r,"cache_write","write_value"),
-                    lng(r,"failed_tokens"),usd(lng(r,"failed_usd")),r.getLong("failed_samples"),r.getLong("failed_valued"),
+                    lng(r,"failed_tokens"),usd(r.getBigDecimal("failed_usd"),12),r.getLong("failed_samples"),r.getLong("failed_valued"),
                     inputs > 0 ? (double)r.getLong("reads")/inputs : null,r.getLong("cache_samples"),
-                    firsts==0 ? null : r.getLong("p90")/1e6,firsts,speeds==0 ? null : r.getDouble("p50"),speeds);
+                    firsts==0 ? null : r.getLong("p90")/1e6,firsts,speeds==0 ? null : r.getDouble("p50"),speeds,
+                    usd(r.getBigDecimal("consumption"),16),usd(r.getBigDecimal("estimated_amount"),16),
+                    r.getLong("valued"),r.getLong("actual_estimated"),r.getLong("free"),r.getLong("actual_unpriced"),
+                    r.getLong("actual_incomplete"),r.getLong("legacy"),usd(r.getBigDecimal("failed_amount"),16),
+                    r.getLong("failed_actual"));
         }
     }
 
-    private static List<Bucket> buckets(Connection db,Filter f,String id,String name,String suffix) throws SQLException {
+    private static List<Bucket> buckets(Connection db,Filter f,String by,String sort) throws SQLException {
+        String label = switch (by) {
+            case "key" -> "max(key_name)";
+            case "channel" -> "max(CASE WHEN requested_channel=channel THEN channel_name END)";
+            // Retain just the most recent name per identity, breaking equal completion times by sequence.
+            case "group" -> "(max(ARRAY[lpad(finished::text,20,'0'),lpad(seq::text,20,'0'),group_name]))[3]";
+            default -> "null";
+        };
+        String code = by.equals("group") ? "max(group_id)" : "null";
+        String columns = FIELDS.get(by)+" AS bucket_id,"+label+" AS label,"+COLUMNS+","+code+" AS group_code";
+        String suffix = " GROUP BY bucket_id ORDER BY "+sort+" DESC NULLS LAST,bucket_id LIMIT 101";
         var out = new ArrayList<Bucket>();
-        try (var q = f.query(db,id+" AS group_id,"+name+" AS label,"+COLUMNS,suffix); var r=q.executeQuery()) {
+        try (var q = f.query(db,columns,suffix); var r=q.executeQuery()) {
             while (r.next()) out.add(new Bucket(r.getString(1),r.getString(2),r.getLong(3),r.getLong(4),
-                    lng(r,"tokens"),usd(lng(r,"dollars"))));
+                    lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("consumption"),16),
+                    r.getString("group_code")));
         }
         return out;
     }
@@ -277,20 +321,22 @@ public final class UsageQueries {
             while (r.next()) {
                 int bin = r.getInt("bin") - 1;
                 grouped.put(bin,new Bucket(starts.get(bin).toString(),null,r.getLong("requests"),
-                        r.getLong("completed"),lng(r,"tokens"),usd(lng(r,"dollars"))));
+                        r.getLong("completed"),lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),
+                        usd(r.getBigDecimal("consumption"),16),null));
             }
         }
         for (int i=0; i<starts.size(); i++)
-            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null)));
+            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null,null,null)));
         return bins;
     }
 
     Report statistics(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("cursor") || params.containsKey("limit")) throw invalid();
         String by=params.getOrDefault("groupBy","model");
-        if (!GROUPS.contains(by) || by.equals("user") && !"global".equals(params.get("scope"))) throw invalid();
+        if (!GROUPS.contains(by) || Set.of("user","group").contains(by) && !"global".equals(params.get("scope"))) throw invalid();
         String sort = switch (params.getOrDefault("sort","value")) {
             case "value" -> "dollars";
+            case "consumption" -> "consumption";
             case "tokens" -> "tokens";
             case "requests" -> "requests";
             default -> throw invalid();
@@ -298,10 +344,8 @@ public final class UsageQueries {
         return store.read(db -> {
             var f = new Filter(db,caller,params);
             var b = f.boundary;
-            String label = by.equals("key") ? "max(key_name)" :
-                    by.equals("channel") ? "max(CASE WHEN requested_channel=channel THEN channel_name END)" : "null";
             var totals = totals(db,f);
-            var rows = buckets(db,f,FIELDS.get(by),label," GROUP BY group_id ORDER BY "+sort+" DESC NULLS LAST,group_id LIMIT 101");
+            var rows = buckets(db,f,by,sort);
             return new Report(f.snapshot,b.from,b.to,store.zone.getId(),store.created(),store.uncertain(b.from,b.to),
                     totals,trend(db,f),rows.subList(0,Math.min(rows.size(),100)),rows.size()>100);
         });

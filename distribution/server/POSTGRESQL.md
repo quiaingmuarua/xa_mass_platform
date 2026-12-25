@@ -116,6 +116,24 @@ the rollback deployment before restoring any supply access. If the older version
 cannot preserve those boundaries, use the matching pre-upgrade recovery point.
 Do not reset booleans to true to restore partial grants.
 
+## Group pricing cutover
+
+V7 is a Release Preview compatibility boundary. Preserve a recovery point
+and use the target Runtime and tools together. Contract 1 writers would
+replace a channel grant without preserving its price. Upgrade, initialization
+and offline import set `minimum_runtime_contract` to 2. An older binary cannot
+take ownership after this migration. Never lower that minimum to force a
+rollback. If interrupted after V7 commits, repeat the original deploy command.
+It checks the recovery point, ordered Flyway history, packaged checksums,
+runtime compatibility and validated migration position before proceeding.
+
+Existing groups get independent UUIDs and each existing grant starts at
+10,000 units (1×). Group creation, deletion and recreation are separate
+lifetimes. No history row is rewritten. SQLite import verifies the original
+columns and requires all six new consumption fields to be null. After a
+restore, compare group identities, multipliers, standard and consumption
+amounts, including unknown records, before admitting traffic.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

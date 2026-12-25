@@ -2,7 +2,8 @@
 import { computed, ref, watch } from "vue";
 
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
-import { referenceModel, suggested } from "./pricing";
+import { priceMatch } from "../reference/pricing";
+import { trim } from "../shared/pricing";
 import { useReference } from "../reference/catalog";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
@@ -20,7 +21,7 @@ const props = defineProps<{
 defineEmits<{ add: [maker: string] }>();
 const folded = ref(new Set<string>());
 watch(
-  () => [props.search, props.filter],
+  () => [props.search, props.filter, props.priceFilter],
   () => folded.value.clear()
 );
 function toggle(id: string) {
@@ -31,8 +32,7 @@ const facts = computed(
   () =>
     new Map(
       Object.entries(props.directory.actualModels).map(([id, m]) => {
-        const spec = referenceModel(snapshot.value, m.modelProvider, id);
-        return [id, { spec, rates: suggested(spec?.prices ?? []) }];
+        return [id, priceMatch(snapshot.value, m.modelProvider, id)];
       })
     )
 );
@@ -50,7 +50,7 @@ const groups = computed(() => {
     const models = all.filter((key) => {
       if (
         props.priceFilter &&
-        (props.priceFilter === "priced") !== !!facts.value.get(key)?.rates
+        props.priceFilter !== (facts.value.get(key)?.status ?? "missing")
       )
         return false;
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
@@ -120,9 +120,10 @@ const groups = computed(() => {
                 "
                 >{{ key }}</code
               >
-              <small v-if="facts.get(key)?.spec" class="specs">
-                上下文 {{ facts.get(key)?.spec?.context?.toLocaleString() ?? "未知" }} ·
-                {{ facts.get(key)?.spec?.images ? "文本、图片" : "文本" }}
+              <small v-if="facts.get(key)?.model" class="specs">
+                上下文
+                {{ facts.get(key)?.model?.context?.toLocaleString() ?? "未知" }} ·
+                {{ facts.get(key)?.model?.images ? "文本、图片" : "文本" }}
               </small>
             </div>
             <span
@@ -133,9 +134,14 @@ const groups = computed(() => {
           </router-link>
           <span class="price-cell">
             <template v-if="facts.get(key)?.rates"
-              >${{ Number(facts.get(key)?.rates?.input) }} / ${{
-                Number(facts.get(key)?.rates?.output)
-              }}</template
+              >${{ trim(facts.get(key)!.rates!.input) }} / ${{
+                trim(facts.get(key)!.rates!.output)
+              }}<small class="specs">{{
+                facts.get(key)?.status === "official" ? "官方请求名匹配" : "型号匹配"
+              }}</small></template
+            >
+            <template v-else-if="facts.get(key)?.status === 'ambiguous'"
+              >需核对参考身份</template
             >
             <template v-else>{{ snapshot ? "暂无参考价" : "—" }}</template>
           </span>

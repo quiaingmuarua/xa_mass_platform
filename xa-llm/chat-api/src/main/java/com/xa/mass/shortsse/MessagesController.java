@@ -207,7 +207,7 @@ public final class MessagesController {
                 }
                 if (call != null) {
                     call.assignment = assignment;
-                    call.resolved(assignment.maker, resource.modelId());
+                    call.model = resource.modelId();
                 }
                 if (!model.equals(resource.modelId()))
                     raw = resolveBody(token, raw, bytes.length, resource.modelId(), admission);
@@ -233,7 +233,11 @@ public final class MessagesController {
             }
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
-            assignment.requireActive();
+            var terms = assignment.requireActive();
+            if (call != null) {
+                call.terms = terms;
+                call.resolved(assignment.maker, call.model);
+            }
             var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
                     null, 5_000L, selection.model().selector(selection.preferred(), assignment.channel));
             try (var use = channel.acquire()) {

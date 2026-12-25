@@ -1,23 +1,36 @@
 import { z } from "zod";
 import type { Call } from "./usage";
+import { priceSchema, multiplierSchema } from "../shared/pricing";
+export { usd } from "../shared/pricing";
 
 const count = z.number().int().nonnegative().safe();
 const money = z
   .string()
   .regex(/^\d+(\.\d{1,12})?$/)
   .nullish();
+const consumption = z
+  .string()
+  .regex(/^\d+(\.\d{1,16})?$/)
+  .nullish();
 const optional = z
   .string()
   .nullish()
   .transform((x) => x ?? undefined);
-const portion = z.object({ tokens: count.nullish(), samples: count, valueUsd: money });
+const portion = z.object({
+  tokens: count.nullish(),
+  samples: count,
+  valueUsd: money,
+  consumptionUsd: consumption
+});
 const bucket = z.object({
   id: z.string().nullish(),
   name: z.string().nullish(),
+  groupId: z.string().nullish(),
   requests: count,
   completed: count,
   tokens: count.nullish(),
-  valueUsd: money
+  valueUsd: money,
+  consumptionUsd: consumption
 });
 export const reportSchema = z.object({
   snapshot: z.string(),
@@ -36,6 +49,16 @@ export const reportSchema = z.object({
     incomplete: count,
     valueUsd: money,
     estimatedUsd: money,
+    consumptionUsd: consumption,
+    consumptionEstimatedUsd: consumption,
+    consumptionValued: count,
+    consumptionEstimated: count,
+    free: count,
+    consumptionUnpriced: count,
+    consumptionIncomplete: count,
+    legacy: count,
+    failedConsumptionUsd: consumption,
+    failedConsumptionValued: count,
     input: portion,
     output: portion,
     cacheRead: portion,
@@ -123,20 +146,33 @@ export const pricingLabels = {
   incomplete: "计价不完整",
   not_applicable: "无可确认用量"
 };
+export const consumptionLabels = {
+  priced: "完整计价",
+  estimated: "简化估值",
+  free: "免费",
+  unpriced: "缺少标准价",
+  incomplete: "计价不完整",
+  not_applicable: "不适用",
+  legacy: "历史未启用消费定价"
+};
 const line = z.object({
   callId: z.string(),
   call: callSchema,
-  price: z.object({
-    revision: count,
-    rates: z
-      .object({
-        input: z.string(),
-        output: z.string(),
-        cacheRead: optional,
-        cacheWrite: optional
-      })
-      .nullish()
-  }),
+  price: priceSchema,
+  groupIdentity: z.string().uuid().nullish(),
+  groupId: optional,
+  groupName: optional,
+  multiplier: multiplierSchema.nullish(),
+  consumptionPricing: z.enum([
+    "priced",
+    "estimated",
+    "free",
+    "unpriced",
+    "incomplete",
+    "not_applicable",
+    "legacy"
+  ]),
+  consumptionUsd: consumption,
   pricing: z.enum(["priced", "estimated", "unpriced", "incomplete", "not_applicable"]),
   valueUsd: money
 });
@@ -161,17 +197,10 @@ export const healthSchema = z.object({
 export type Report = z.infer<typeof reportSchema>;
 export type Line = z.infer<typeof line>;
 export type Page = z.infer<typeof historySchema>;
-export function usd(n?: string | null, full = false) {
-  if (n == null) return "—";
-  return (
-    "$" +
-    (full || Number(n) < 0.01
-      ? n
-      : Number(n).toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2
-        }))
-  );
+export function groupName(id: string | null | undefined, name?: string | null) {
+  if (id === "legacy") return "历史未记录分组";
+  if (id === "unassigned") return "未确定分组";
+  return name || id || "未归属";
 }
 export function totalTokens(t: Report["totals"]) {
   const parts = [t.input, t.output, t.cacheRead, t.cacheWrite]

@@ -38,7 +38,8 @@ class UsageScaleTest {
             store.read(c -> {
                 try (var stmt=c.createStatement()) {
                     for (String filter : List.of(""," AND user_id='1001'")) {
-                        try(var plan=stmt.executeQuery("EXPLAIN (ANALYZE, BUFFERS) SELECT sum(amount) FROM llm.usage_calls WHERE finished>=1 AND finished<2 AND seq<=1000000"+filter)) {
+                        try(var plan=stmt.executeQuery("EXPLAIN (ANALYZE, BUFFERS) SELECT sum(amount),sum(consumption_amount) "+
+                                "FROM llm.usage_calls WHERE finished>="+base+" AND finished<"+(base+30*86400000L)+" AND seq<=1000000"+filter)) {
                             while(plan.next()) System.out.println("usage plan "+plan.getString(1));
                         }
                     }
@@ -97,6 +98,8 @@ class UsageScaleTest {
                     }
                     times.add((System.nanoTime()-t)/1_000_000);
                     assertThat(r.totals().completed()).isPositive();
+                    assertThat(r.totals().consumptionUsd()).isEqualTo(r.totals().valueUsd());
+                    assertThat(r.totals().consumptionValued()).isEqualTo(r.totals().completed());
                 }
                 Collections.sort(times);
                 System.out.println("usage "+scope+" "+days+" days ms "+times);

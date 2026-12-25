@@ -227,8 +227,8 @@ public class ChatScenarioConfiguration {
         return new SupplyController(managed, resources, definitions, consumption);
     }
 
-    @Bean ConsumptionController consumptionController() {
-        return new ConsumptionController(consumption);
+    @Bean ConsumptionController consumptionController(ModelReference reference) {
+        return new ConsumptionController(consumption, reference);
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {

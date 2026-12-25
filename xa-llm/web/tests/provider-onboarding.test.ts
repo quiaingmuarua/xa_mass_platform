@@ -155,7 +155,10 @@ describe("Provider onboarding", () => {
         demo.groups.reviewGroup({
           ...original,
           recommended: true,
-          channels: { ...original.channels, "new-route": { scope: "all", models: [] } }
+          channels: {
+            ...original.channels,
+            "new-route": { scope: "all", multiplier: "1.0000", models: [] }
+          }
         });
       const stale = change();
       change().commit();

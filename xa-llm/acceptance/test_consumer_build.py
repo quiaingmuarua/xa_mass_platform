@@ -1,6 +1,7 @@
 """Exercise independent artifact selection without starting Docker, Gradle or a Runtime."""
 import json
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_consumer as c
 from archives import verified_runtime
-from standard_runtime import merge_groups
+from preview_runtime import independent_ports
+from standard_runtime import merge_groups, reserve_runtime_ports, runtime_exit
 
 
 class ConsumerBuildTest(unittest.TestCase):
@@ -30,6 +32,28 @@ class ConsumerBuildTest(unittest.TestCase):
             for name in c.GATEWAY:
                 z.writestr(f"{base}/{c.FIXTURE}/{name}", name)
         self.identity = dict(version=self.version, gitCommit=self.commit, archiveSha256=c.digest(self.archive))
+
+    def test_runtime_ports_stay_reserved_until_the_packaged_process_starts(self):
+        http, adapter = independent_ports()
+        config = SimpleNamespace(runtime_port=http, adapter_port=adapter)
+        with reserve_runtime_ports(config) as reserved:
+            for port in (http, adapter):
+                with socket.socket() as other, self.assertRaises(OSError):
+                    other.bind(("127.0.0.1", port))
+            reserved.close()
+            for port in (http, adapter):
+                with socket.socket() as runtime:
+                    runtime.bind(("127.0.0.1", port))
+
+    def test_runtime_exit_reports_only_exit_code_and_exception_type(self):
+        log = self.work / "server.log"
+        log.write_bytes(b"sensitive" * 9000 + b"\nCaused by: java.lang.IllegalStateException: private\n"
+                        b"Caused by: java.net.BindException: private endpoint\n")
+        self.assertEqual("Packaged Runtime exited before readiness (exit=1, cause=java.net.BindException)",
+                         str(runtime_exit(log, 1, "readiness")))
+        log.write_bytes(b"private command arguments")
+        self.assertEqual("Packaged Runtime exited before readiness (exit=-9, cause=unknown)",
+                         str(runtime_exit(log, -9, "readiness")))
 
     def test_rejects_wrong_sdk_before_gradle(self):
         for change in (dict(gitCommit="b" * 40), dict(archiveSha256="b" * 64)):

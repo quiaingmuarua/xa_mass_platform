@@ -11,6 +11,9 @@ import {
 import type { Declarations } from "./data";
 import { SupplyFailure } from "../supply/managed";
 import { validId } from "../supply/summary";
+import { standardMultiplier, trim } from "../shared/pricing";
+
+type SavedGroup = ModelGroup & { groupIdentity: string };
 
 const initialUsers = [
   { id: "1000", name: "平台管理员" },
@@ -18,7 +21,7 @@ const initialUsers = [
   { id: "guide", name: "多渠道接入" }
 ];
 
-function seed(prepared: boolean): ModelGroup[] {
+function seed(prepared: boolean): SavedGroup[] {
   const flash = "deepseek-flash",
     pro = "deepseek-pro";
   const route = (channel: string, ...models: string[]) => ({ channel, models });
@@ -26,14 +29,17 @@ function seed(prepared: boolean): ModelGroup[] {
     id: string,
     name: string,
     routes: Record<string, ReturnType<typeof route>>
-  ): ModelGroup {
+  ): SavedGroup {
     const channels: ModelGroup["channels"] = Object.create(null);
     for (const r of Object.values(routes))
-      (channels[r.channel] ??= { scope: "selected", models: [] }).models.push(
-        ...r.models
-      );
+      (channels[r.channel] ??= {
+        scope: "selected",
+        models: [],
+        multiplier: standardMultiplier
+      }).models.push(...r.models);
     return {
       id,
+      groupIdentity: crypto.randomUUID(),
       name,
       channels,
       defaults: {},
@@ -120,7 +126,7 @@ export function createGroupAccess(
     const dir = data.value.directory;
     const result: Choices = Object.create(null);
     if (!group?.enabled) return result;
-    for (const { channel: id, models } of grants(group, dir)) {
+    for (const { channel: id, models, multiplier } of grants(group, dir)) {
       const channel = dir.apiProviders[id];
       if (!channel) continue;
       for (const model of models) {
@@ -128,6 +134,7 @@ export function createGroupAccess(
         if (!maker || !Object.hasOwn(channel.modelMapping, model)) continue;
         (result[id] ??= {
           displayName: channel.displayName,
+          multiplier,
           models: Object.create(null)
         }).models[model] = maker;
       }
@@ -147,6 +154,34 @@ export function createGroupAccess(
       }
     }
   }
+  function pricing(
+    prior: ModelGroup | undefined,
+    next: ModelGroup | undefined,
+    users: string[]
+  ) {
+    const multipliers = Object.entries(next?.channels ?? {}).flatMap(([channel, g]) => {
+      const from = prior?.channels[channel]?.multiplier ?? "";
+      return trim(from) === trim(g.multiplier)
+        ? []
+        : [{ channel, from, to: g.multiplier }];
+    });
+    const keys = users.flatMap((u) => personal.get(u) ?? []);
+    const priceKeys =
+      prior?.enabled && next?.enabled
+        ? keys.filter((k) =>
+            Object.values(k.assignments).some((id) =>
+              multipliers.some((m) => m.channel === id && m.from)
+            )
+          ).length
+        : 0;
+    const active = choicesFor("", next ? { ...next, enabled: true } : null);
+    const reconfigureKeys = keys.filter((k) =>
+      Object.entries(k.assignments).some(
+        ([maker, id]) => !Object.values(active[id]?.models ?? {}).includes(maker)
+      )
+    ).length;
+    return { multipliers, priceKeys, reconfigureKeys };
+  }
   function reviewGroup(draft: GroupDraft) {
     const groups = directory.value,
       prior = groups.find((g) => g.id === draft.id);
@@ -155,8 +190,9 @@ export function createGroupAccess(
     const problem = groupProblem(draft, groups, makerRoutes(data.value.directory));
     if (!validId(draft.id) || problem || (!prior && groups.length >= 128))
       throw new Error(problem || "请核对分组 ID 和数量上限（128）。");
-    const next: ModelGroup = {
+    const next: SavedGroup = {
       id: draft.id,
+      groupIdentity: prior?.groupIdentity ?? crypto.randomUUID(),
       name: draft.name.trim(),
       description: draft.description.trim(),
       enabled: draft.enabled,
@@ -174,6 +210,20 @@ export function createGroupAccess(
           ? ""
           : recommended.value;
     const changes = routeChanges(prior, next, data.value.directory);
+    if (
+      prior &&
+      prior.name === next.name &&
+      prior.description === next.description &&
+      prior.enabled === next.enabled &&
+      JSON.stringify(prior.defaults) === JSON.stringify(next.defaults) &&
+      Object.keys(prior.channels).length === Object.keys(next.channels).length &&
+      Object.entries(next.channels).every(
+        ([id, g]) =>
+          prior.channels[id]?.scope === g.scope &&
+          JSON.stringify(prior.channels[id].models) === JSON.stringify(g.models)
+      )
+    )
+      next.revision = prior.revision;
     const bound = groupUsers.filter((u) => members.value.get(u.id) === next.id);
     const affected = bound.filter((u) => {
       const before = choicesFor(u.id, prior ?? null),
@@ -185,6 +235,11 @@ export function createGroupAccess(
       );
     });
     const impact = {
+      ...pricing(
+        prior,
+        next,
+        bound.map((u) => u.id)
+      ),
       bound: bound.length,
       boundKeys: bound.reduce((sum, u) => sum + keyCount(u.id), 0),
       users: affected.map((u) => u.name),
@@ -225,6 +280,7 @@ export function createGroupAccess(
     addMember,
     keyCount,
     choicesFor,
+    pricing,
     reviewGroup,
     reset,
     get version() {

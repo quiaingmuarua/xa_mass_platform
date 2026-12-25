@@ -39,6 +39,15 @@ Other installations can use the bundled offline copy. Boot reads the selected
 snapshot once at startup. There is no scheduled sync or inference-time lookup
 over the network.
 
+The [admission and pricing rules](../README.md#personal-api-keys) apply
+to each authorized group and global channel in USD. Before upgrading, see
+the [V7 compatibility boundary](../../distribution/server/POSTGRESQL.md#group-pricing-cutover).
+After migration check one existing grant at 1×, a known historical standard
+amount and the absence of consumption values on pre-V7 calls. New calls
+capture the group's effective multiplier. The model list and personal Key
+editor can display eligible prices even with `usage-enabled: false`.
+That switch still disables recording. Remote Hosts need no price settings.
+
 The llm schema stores immutable per-call price and usage facts and a recovery marker. The bounded writer submits batches asynchronously.
 [PostgreSQL operations](../../distribution/server/POSTGRESQL.md) describes initialization,
 role separation and restoration. Keep the original deployment identity and master key.

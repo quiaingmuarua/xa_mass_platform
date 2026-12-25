@@ -2,6 +2,7 @@ package com.xa.mass.shortsse;
 
 import static com.xa.mass.shortsse.UsagePricing.*;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
-    record Item(String id, CallObserver.Finished call, Price price) {}
+    record Item(String id, CallObserver.Finished call, Price price, Terms terms) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone) {}
     private record Gap(Long from, Long to) {}
@@ -60,8 +61,8 @@ public final class UsageStore implements AutoCloseable {
         return new CallObserver() {
             @Override public void onStarted(String user, long time) { live.onStarted(user,time); }
             @Override public Price price(String maker, String model) { return reference.price(maker, model); }
-            @Override public void finished(String id, Finished call, Price price) {
-                try { offer(new Item(id,call,price)); }
+            @Override public void finished(String id, Finished call, Price price, Terms terms) {
+                try { offer(new Item(id,call,price,terms)); }
                 finally { live.onFinished(call); }
             }
         };

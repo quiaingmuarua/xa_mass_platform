@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import java.math.BigDecimal;
+import com.xa.mass.worker.javase.Consumption.Terms;
 import java.util.regex.Pattern;
 import com.xa.mass.shortsse.CallObserver.Outcome;
 import com.xa.mass.shortsse.CallObserver.Tokens;
@@ -27,6 +28,19 @@ public final class UsagePricing {
     public record Price(long revision, Rates rates) {}
     static final Price NONE = new Price(0, null);
     public enum Status { priced, estimated, unpriced, incomplete, not_applicable }
+    public enum ConsumptionStatus { priced, estimated, free, unpriced, incomplete, not_applicable, legacy }
+
+    /** Amount is an exact integer in 10^-16 USD. Missing admission is distinct from legacy data. */
+    record Charge(ConsumptionStatus status, BigDecimal amount) {}
+
+    static Charge charge(Value standard, Terms terms) {
+        if (terms == null || standard.status == Status.not_applicable)
+            return new Charge(ConsumptionStatus.not_applicable, null);
+        if (terms.multiplierUnits() == 0) return new Charge(ConsumptionStatus.free, BigDecimal.ZERO);
+        var amount = standard.amount == null ? null :
+                BigDecimal.valueOf(standard.amount).multiply(BigDecimal.valueOf(terms.multiplierUnits()));
+        return new Charge(ConsumptionStatus.valueOf(standard.status.name()), amount);
+    }
 
     record Value(Status status, Long amount, Long input, Long output, Long read, Long write) {
         Value(Status status) { this(status, null, null, null, null, null); }
@@ -34,6 +48,10 @@ public final class UsagePricing {
 
     static String usd(Long amount) {
         return amount == null ? null : BigDecimal.valueOf(amount, 12).stripTrailingZeros().toPlainString();
+    }
+
+    static String usd(BigDecimal units, int scale) {
+        return units == null ? null : units.movePointLeft(scale).stripTrailingZeros().toPlainString();
     }
 
     private static Long part(Long count, String rate) {

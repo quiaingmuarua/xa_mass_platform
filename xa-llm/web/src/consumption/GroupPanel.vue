@@ -13,6 +13,7 @@ import {
 import type { LivePolicy } from "./policy";
 import type { ChatCatalog } from "../chat/source";
 import GroupEditor from "./GroupEditor.vue";
+import { multiplierLabel, standardMultiplier } from "../shared/pricing";
 
 const journey = useJourney();
 const props = defineProps<{
@@ -28,6 +29,7 @@ const status = ref("enabled");
 const enabledCount = computed(() => groups.value.filter((g) => g.enabled).length);
 const expanded = ref("");
 const saved = ref("");
+const created = ref(false);
 const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
 const removing = ref(false);
@@ -40,8 +42,9 @@ const cards = computed(() => {
     .flatMap((g) => {
       if (status.value && (status.value === "enabled") !== g.enabled) return [];
       const pairs = grants(g, directory.value).map(
-        ({ channel: id, models, scope }) => ({
+        ({ channel: id, models, scope, multiplier }) => ({
           id,
+          multiplier,
           models,
           channel: directory.value.apiProviders[id]?.displayName || id,
           scope,
@@ -111,7 +114,11 @@ function open(
     recommended: !create && g?.id === recommended.value && action !== "toggle",
     channels: service
       ? {
-          [service.channel]: { scope: "selected", models: [...new Set(service.models)] }
+          [service.channel]: {
+            scope: "selected",
+            models: [...new Set(service.models)],
+            multiplier: standardMultiplier
+          }
         }
       : (g?.channels ?? {}),
     defaults: g?.defaults ?? {}
@@ -120,7 +127,8 @@ function open(
 function applied(next: ModelGroup, joinSelf: boolean) {
   draft.value = undefined;
   saved.value = next.id;
-  expanded.value = next.revision === 1 ? next.id : "";
+  created.value = next.revision === 0;
+  expanded.value = created.value ? next.id : "";
   query.value = "";
   status.value = next.enabled ? "enabled" : "disabled";
   emit("saved");
@@ -183,9 +191,7 @@ onMounted(() => {
     </div>
     <p v-if="saved" role="status" class="result">
       {{ groups.find((g) => g.id === saved)?.name }} 已保存。{{
-        groups.find((g) => g.id === saved)?.revision === 1
-          ? "新分组暂未授权给任何用户。"
-          : "已有 Key 的新请求按当前分组生效。"
+        created ? "新分组暂未授权给任何用户。" : "已有 Key 的新请求按当前分组生效。"
       }}
     </p>
     <div class="cards">
@@ -205,7 +211,7 @@ onMounted(() => {
         <div class="makers">
           <span v-for="p in pairs.slice(0, 6)" :key="p.id"
             >{{ p.channel }} · {{ p.scope === "all" ? "全部" : "限定" }}
-            {{ p.models.length }}</span
+            {{ p.models.length }} · {{ multiplierLabel(p.multiplier) }}</span
           ><span v-if="pairs.length > 6">+ {{ pairs.length - 6 }}</span>
         </div>
         <button
@@ -222,7 +228,7 @@ onMounted(() => {
         >
         <div v-if="expanded === g.id" class="info">
           <div v-for="p in pairs" :key="p.id">
-            <strong>{{ p.channel }}</strong>
+            <strong>{{ p.channel }} · {{ multiplierLabel(p.multiplier) }}</strong>
             <small>{{ p.id }}</small>
             <small>{{
               p.models

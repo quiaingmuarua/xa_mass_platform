@@ -7,6 +7,7 @@ import {
 import { directorySchema } from "../supply/definitions";
 import { validId, validModel } from "../supply/summary";
 import type { GroupDraft } from "./groups";
+import { multiplierSchema } from "../shared/pricing";
 
 const revision = z.number().int().nonnegative();
 const id = z.string().refine(validId);
@@ -20,6 +21,7 @@ const groups = z.strictObject({
   groups: z.array(
     z.strictObject({
       id,
+      groupIdentity: z.string().uuid(),
       name: z.string(),
       description: z.string(),
       enabled: z.boolean(),
@@ -28,6 +30,7 @@ const groups = z.strictObject({
         id,
         z.strictObject({
           scope: z.enum(["all", "selected"]),
+          multiplier: multiplierSchema,
           models: z.array(model)
         })
       ),
@@ -50,6 +53,15 @@ const review = z.strictObject({
   boundKeys: revision,
   users: z.array(z.string()),
   keys: revision,
+  multipliers: z.array(
+    z.strictObject({
+      channel: id,
+      from: z.union([multiplierSchema, z.literal("")]),
+      to: multiplierSchema
+    })
+  ),
+  priceKeys: revision,
+  reconfigureKeys: revision,
   recommended: optionalId,
   available: revision
 });

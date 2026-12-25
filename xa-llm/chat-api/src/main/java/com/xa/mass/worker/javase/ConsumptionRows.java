@@ -21,16 +21,16 @@ final class ConsumptionRows {
         var approvals = new ArrayList<Approval>();
         read(c,"SELECT group_id,provider,model FROM llm.group_channel_models",r ->
                 selected.computeIfAbsent(List.of(r.getString(1),r.getString(2)), x -> new TreeSet<>()).add(r.getString(3)));
-        read(c,"SELECT group_id,provider,scope FROM llm.group_channels",r ->
+        read(c,"SELECT group_id,provider,scope,multiplier_units FROM llm.group_channels",r ->
                 grants.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),
                         new ModelGroups.Grant(r.getString(3),selected.getOrDefault(
-                                List.of(r.getString(1),r.getString(2)),Set.of()))));
+                                List.of(r.getString(1),r.getString(2)),Set.of()),ModelGroups.multiplier(r.getLong(4)))));
         read(c,"SELECT group_id,maker,provider FROM llm.group_defaults",r ->
                 defaults.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),r.getString(3)));
-        read(c,"SELECT id,name,description,enabled,revision FROM llm.user_groups",r ->
+        read(c,"SELECT id,name,description,enabled,revision,group_identity FROM llm.user_groups",r ->
                 groups.put(r.getString(1),new ModelGroups.Group(r.getString(1),r.getString(2),r.getString(3),
                         r.getBoolean(4),r.getLong(5),grants.getOrDefault(r.getString(1),Map.of()),
-                        defaults.getOrDefault(r.getString(1),Map.of()))));
+                        defaults.getOrDefault(r.getString(1),Map.of()),Objects.requireNonNull(r.getObject(6,UUID.class)))));
         read(c,"SELECT user_id,group_id FROM llm.group_members",r -> members.put(r.getString(1),r.getString(2)));
         read(c,"SELECT key_id,maker,provider FROM llm.key_assignments",r -> {
             if (r.getString(3) == null)
@@ -63,13 +63,22 @@ final class ConsumptionRows {
             for (var id : old.policy().groups().keySet())
                 if (!policy.groups().containsKey(id)) update(c,"DELETE FROM llm.user_groups WHERE id=?",id);
             changed(old.policy().groups(),policy.groups(),(id,g) -> {
+                var prior = old.policy().groups().get(id);
+                if (prior != null && prior.revision() == g.revision()) {
+                    changed(prior.channels(),g.channels(),(provider,grant) -> revision(update(c,"""
+                            UPDATE llm.group_channels SET multiplier_units=? WHERE group_id=? AND provider=?
+                            """,grant.units(),id,provider)));
+                    return;
+                }
                 update(c,"""
-                        INSERT INTO llm.user_groups VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                        INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity)
+                        VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                         name=excluded.name,description=excluded.description,enabled=excluded.enabled,revision=excluded.revision
-                        """,id,g.name(),g.description(),g.enabled(),g.revision());
+                        """,id,g.name(),g.description(),g.enabled(),g.revision(),g.groupIdentity());
                 update(c,"DELETE FROM llm.group_channels WHERE group_id=?",id);
                 for (var grant : g.channels().entrySet()) {
-                    update(c,"INSERT INTO llm.group_channels VALUES(?,?,?)",id,grant.getKey(),grant.getValue().scope());
+                    update(c,"INSERT INTO llm.group_channels(group_id,provider,scope,multiplier_units) VALUES(?,?,?,?)",
+                            id,grant.getKey(),grant.getValue().scope(),grant.getValue().units());
                     for (var model : grant.getValue().models())
                         update(c,"INSERT INTO llm.group_channel_models VALUES(?,?,?)",id,grant.getKey(),model);
                 }
@@ -82,9 +91,23 @@ final class ConsumptionRows {
                     INSERT INTO llm.group_members VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id
                     """,id,g));
         }
-        for (var id : old.keys().keySet())
-            if (!next.keys().containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
-        changed(old.keys(),next.keys(),(id,credential) -> {
+        if (old.keys() != next.keys()) saveKeys(c,old.keys(),next.keys());
+        if (old.remote() != next.remote()) {
+            var before = Set.copyOf(old.remote().approvals());
+            var after = Set.copyOf(next.remote().approvals());
+            for (var a : before) if (!after.contains(a))
+                update(c,"DELETE FROM llm.remote_approvals WHERE user_id=? AND host=? AND local_id=?",
+                        a.providerUserId(),a.hostKey(),a.apiProvider());
+            for (var a : after) if (!before.contains(a))
+                update(c,"INSERT INTO llm.remote_approvals VALUES(?,?,?,?,?)",a.providerUserId(),a.hostKey(),
+                        a.apiProvider(),a.definitionId(),a.review() == null ? null : JSON.toJson(a.review()));
+        }
+    }
+
+    private static void saveKeys(Connection c, Map<String,Credential> old, Map<String,Credential> next) throws SQLException {
+        for (var id : old.keySet())
+            if (!next.containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
+        changed(old,next,(id,credential) -> {
             var key = credential.key();
             revision(update(c,"""
                     INSERT INTO llm.personal_keys VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -97,15 +120,5 @@ final class ConsumptionRows {
             for (var maker : key.unavailable())
                 update(c,"INSERT INTO llm.key_assignments VALUES(?,?,NULL)",id,maker);
         });
-        if (old.remote() != next.remote()) {
-            var before = Set.copyOf(old.remote().approvals());
-            var after = Set.copyOf(next.remote().approvals());
-            for (var a : before) if (!after.contains(a))
-                update(c,"DELETE FROM llm.remote_approvals WHERE user_id=? AND host=? AND local_id=?",
-                        a.providerUserId(),a.hostKey(),a.apiProvider());
-            for (var a : after) if (!before.contains(a))
-                update(c,"INSERT INTO llm.remote_approvals VALUES(?,?,?,?,?)",a.providerUserId(),a.hostKey(),
-                        a.apiProvider(),a.definitionId(),a.review() == null ? null : JSON.toJson(a.review()));
-        }
     }
 }

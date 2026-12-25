@@ -5,9 +5,16 @@
 ## 1. 唯一契约与代码边界
 
 - **API 真相源**：[openapi.json](../../frontend/public/reference/openapi.json)（完整声明全部 `/api/v1/llm/*` 路径与 DTO Schema）。
+- 模型库按型号匹配、官方请求名匹配、缺价和身份冲突筛选。厂商内的唯一官方请求名只用于[价格查找](../README.md#historical-usage-and-standard-value)，保持实际模型和渠道映射不变。
 - **唯一 HTTP 边界**：业务域统一通过 [shared/api.ts](src/shared/api.ts) 的 `useWorkspaceApi()` / `apiTransportKey` 发起请求，禁止在业务组件内新增 `if (demo)` 双轨或直接引用 `preview/`。
 - **架构护栏**：[architecture.test.ts](tests/architecture.test.ts) 强制校验领域依赖方向、无环、类型化 `InjectionKey`、`preview/` 隔离与主控台 `@/` 白名单；[openapi-contract.test.ts](tests/openapi-contract.test.ts) 校验路径、Zod Schema 与 [preview/transport.ts](src/preview/transport.ts) 对齐。
 - **平台观测边界**：`scheduling/` 与 `shared/observations.ts` 消费 XA Mass 平台观测接口（`@/runtime-viewer/*`）；消费/管理类页面（`consumption/`、`supply/`、`members/`、`usage/`、`chat/`、`resources/`）仅依赖 `/api/v1/llm/*`。
+
+### 消费报价和历史
+
+在模型页未选 Key 时，可按授权渠道比较价格。选定 Key 后，模型页、Key 编辑器和 Playground 使用本人 `GET /consumption` 的报价。价格以 USD / 1M Tokens 展示。管理员在用户组中设置倍率，预览使用同一份官方参考字典。页面加载或主动刷新时读取报价，最终以请求准入时的快照为准。
+
+[美元定点计算](src/shared/pricing.ts)负责四种单价和逐项金额的精确展示。使用情况默认展示实际消费与官方标准价值，明细和追踪使用当次调用的历史快照。全局按建组身份下钻，改名保持连续，同 ID 重建分开统计。旧记录显示历史未启用，和免费、未计价区分。口径见[历史调用](../README.md#historical-usage-and-standard-value)。
 
 ## 2. 本地验证（Windows / Linux 通用）
 

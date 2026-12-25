@@ -4,7 +4,8 @@ import { supplyKey, origin } from "../supply/summary";
 import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
-import { type Line, usd, pricingLabels } from "./history";
+import PriceTable from "../shared/PriceTable.vue";
+import { type Line, usd, pricingLabels, consumptionLabels } from "./history";
 import { ElDrawer } from "element-plus";
 import CopyValue from "../shared/CopyValue.vue";
 import { usageTypeLabel } from "../shared/observations";
@@ -125,42 +126,52 @@ const reasons: Record<string, string> = {
       </dl>
       <section v-if="line">
         <h3>
-          {{ call.outcome === "completed" ? "标准消费价值" : "失败或中断已观察价值" }} ·
-          {{ usd(line.valueUsd, true) }}
+          {{
+            call.outcome === "completed" ? "实际消费价值" : "失败或中断已观察消费价值"
+          }}
+          · {{ usd(line.consumptionUsd, true) }}
         </h3>
-        <p>{{ pricingLabels[line.pricing] }} · 按当次价格折算，不产生扣款</p>
-        <dl v-if="line.price.rates">
-          <dt>USD / 1M Tokens</dt>
+        <p>
+          {{ consumptionLabels[line.consumptionPricing] }} ·
+          按准入时的价格折算，不产生扣款
+        </p>
+        <dl>
+          <dt>官方标准价值</dt>
+          <dd>{{ usd(line.valueUsd, true) }} · {{ pricingLabels[line.pricing] }}</dd>
+          <dt>消费用户组</dt>
           <dd>
-            <template v-if="line.price.revision >= 20000101"
-              >参考快照
-              {{
-                String(line.price.revision).replace(
-                  /^(\d{4})(\d{2})(\d{2})$/,
-                  "$1-$2-$3"
-                )
-              }}</template
-            ><template v-else>价格修订 {{ line.price.revision }}</template>
+            {{
+              line.groupName ||
+              (line.consumptionPricing === "legacy" ? "历史未记录分组" : "未确定分组")
+            }}
+            <small v-if="global && line.groupIdentity"
+              >{{ line.groupId }} · {{ line.groupIdentity.slice(0, 8) }}</small
+            >
           </dd>
-          <dt>普通输入</dt>
+          <dt>准入渠道</dt>
           <dd>
-            {{ number(call.tokens.input) }} × {{ usd(line.price.rates.input, true) }}
+            {{
+              line.multiplier != null
+                ? call.requestedApiProviderName || call.requestedApiProvider || "—"
+                : "—"
+            }}
           </dd>
-          <dt>输出</dt>
-          <dd>
-            {{ number(call.tokens.output) }} × {{ usd(line.price.rates.output, true) }}
-          </dd>
-          <dt>缓存读取</dt>
-          <dd>
-            {{ number(call.tokens.cacheRead) }} ×
-            {{ usd(line.price.rates.cacheRead, true) }}
-          </dd>
-          <dt>缓存写入</dt>
-          <dd>
-            {{ number(call.tokens.cacheCreation) }} ×
-            {{ usd(line.price.rates.cacheWrite, true) }}
-          </dd>
+          <dt>消费倍率</dt>
+          <dd>{{ line.multiplier == null ? "—" : line.multiplier + " ×" }}</dd>
         </dl>
+        <PriceTable
+          v-if="line.price.rates || line.multiplier != null"
+          historical
+          :rates="line.price.rates"
+          :multiplier="line.multiplier"
+          :revision="line.price.revision"
+          :tokens="{
+            input: call.tokens.input,
+            output: call.tokens.output,
+            cacheRead: call.tokens.cacheRead,
+            cacheWrite: call.tokens.cacheCreation
+          }"
+        />
         <small v-if="line.pricing === 'estimated'"
           >只按已报告字段估值。缺失的缓存信息保持未知。</small
         >

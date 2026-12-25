@@ -7,6 +7,9 @@ import type { Action } from "../supply/managed";
 import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
 import type { Demo } from "./data";
+import { indexSnapshot } from "../reference/catalog";
+import { suggested, suggestions } from "../reference/pricing";
+import type { Price } from "../shared/pricing";
 
 function cloneJson<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value));
@@ -17,6 +20,7 @@ function confirmationToken(payload: unknown): string {
 }
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
+  let reference: ReturnType<typeof indexSnapshot> | undefined;
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
@@ -32,12 +36,26 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     // Personal consumption access
     if (pathname === "/consumption" && !body) {
       const group = demo.groups.groupFor(userId);
+      const channels = demo.choicesFor(userId);
+      reference ??= indexSnapshot(
+        JSON.parse((await import("../reference/models.catalog?raw")).default)
+      );
+      const prices: Record<string, Price> = Object.create(null);
+      for (const channel of Object.values(channels))
+        for (const [model, maker] of Object.entries(channel.models)) {
+          const rates = suggested(suggestions(reference, maker, model));
+          prices[model] = {
+            revision: rates ? Number(reference.date.replaceAll("-", "")) : 0,
+            rates
+          };
+        }
       return cloneJson({
         groupName: group?.name ?? "",
         enabled: group?.enabled ?? false,
-        channels: demo.choicesFor(userId),
+        channels,
+        prices,
         defaults: { ...(group?.defaults ?? {}) },
-        authorization: `preview:${demo.groups.version}:${demo.data.value.directory.revision}`
+        authorization: `preview:${group?.groupIdentity}:${group?.revision}:${demo.data.value.directory.revision}`
       });
     }
 
@@ -97,6 +115,9 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           recommended,
           bound: 0,
           boundKeys: 0,
+          multipliers: [],
+          priceKeys: 0,
+          reconfigureKeys: 0,
           users: [],
           keys: 0,
           changes: routeChanges(prior, undefined, demo.data.value.directory),
@@ -127,6 +148,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           definitionRevision: expectedDefRev,
           id: draft.id,
           defaultId: reviewed.defaultId,
+          draft,
           changes: reviewed.changes
         });
         if (isCommit) {
@@ -137,10 +159,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         return cloneJson({
           confirmation,
           changes: reviewed.changes,
-          bound: reviewed.impact.bound,
-          boundKeys: reviewed.impact.boundKeys,
-          users: reviewed.impact.users,
-          keys: reviewed.impact.keys,
+          ...reviewed.impact,
           recommended: reviewed.defaultId,
           available
         });
@@ -158,6 +177,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           )
         ).size;
         const keyCount = demo.groups.keyCount(targetUserId);
+        const pricing = demo.groups.pricing(prior, next, [targetUserId]);
         const confirmation = confirmationToken({
           kind: "member",
           revision: expectedRev,
@@ -181,6 +201,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           changes,
           bound: 1,
           boundKeys: keyCount,
+          ...pricing,
           users: [targetUserId],
           keys: keyCount,
           recommended: demo.groups.recommended.value,

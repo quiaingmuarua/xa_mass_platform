@@ -175,9 +175,10 @@ public final class LegacyImport {
                         "WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'") != 0)
                     throw new SQLException("Require fresh database");
                 migrations.migrate();
-                try (var insert=c.prepareStatement("INSERT INTO platform.deployment(deployment_id,redis_scope) VALUES(?,?)")) {
+                try (var insert=c.prepareStatement("INSERT INTO platform.deployment(deployment_id,redis_scope,minimum_runtime_contract) VALUES(?,?,?)")) {
                     insert.setString(1,deployment);
                     insert.setString(2,scope);
+                    insert.setInt(3,RuntimeDatabase.CONTRACT);
                     insert.executeUpdate();
                 }
             }
@@ -252,7 +253,16 @@ public final class LegacyImport {
         counts.put(table,number(src,"SELECT count(*) FROM "+source));
         if (target==null) return;
         List<String> names = new ArrayList<>();
-        try (var q=target.createStatement();var r=q.executeQuery("SELECT * FROM "+table+" LIMIT 0")) {
+        // SQLite predates group pricing. Never infer historical prices or memberships from the live policy.
+        if (source.equals("usage_calls")) {
+            names.addAll(List.of(("seq,call_id,user_id,started,finished,duration,first_text,requested_model,model,"+
+                    "streaming,input_bytes,message_id,task_id,submitted,worker,selection,host,instance,prior_host,"+
+                    "prior_instance,upstream_status,upstream_request,upstream_model,local_channel,usage_type,stop,"+
+                    "gateway_status,native_stop,verified,terminal,write_failed,outcome,reason,key_id,key_name,maker,"+
+                    "requested_channel,channel_name,channel,applied_revision,entrypoint,desktop_maker,input,output,"+
+                    "cache_read,cache_write,price_revision,input_price,output_price,read_price,write_price,pricing,"+
+                    "amount,input_value,output_value,read_value,write_value").split(",")));
+        } else try (var q=target.createStatement();var r=q.executeQuery("SELECT * FROM "+table+" LIMIT 0")) {
             var fields=r.getMetaData();
             for (int i=1;i<=fields.getColumnCount();i++) names.add(fields.getColumnName(i));
         }
@@ -285,9 +295,14 @@ public final class LegacyImport {
         }
         try (var q=src.createStatement();var expected=q.executeQuery(sql);var compare=target.createStatement()) {
             compare.setFetchSize(100);
-            try (var actual=compare.executeQuery("SELECT "+cols+" FROM "+table+" ORDER BY "+order)) {
+            var projection = source.equals("usage_calls") ? cols + ",(group_identity IS NULL AND group_id IS NULL AND "
+                    + "group_name IS NULL AND multiplier_units IS NULL AND consumption_pricing IS NULL AND "
+                    + "consumption_amount IS NULL) AS legacy_usage" : cols;
+            try (var actual=compare.executeQuery("SELECT "+projection+" FROM "+table+" ORDER BY "+order)) {
                 while (expected.next()) {
                     if (!actual.next()) throw new SQLException("Missing record");
+                    if (source.equals("usage_calls") && !actual.getBoolean("legacy_usage"))
+                        throw new SQLException("Unexpected pricing for imported usage");
                     for (int i=0;i<names.size();i++) {
                         var value = canonical(expected,i+1,names.get(i));
                         if (!Objects.equals(Objects.toString(value,null),Objects.toString(actual.getObject(i+1),null)))

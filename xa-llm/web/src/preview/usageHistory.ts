@@ -2,7 +2,7 @@ import type { Call } from "../usage/usage";
 import { recentMetrics } from "../usage/metrics";
 import { previewUsage } from "../usage/preview";
 
-// Preview seeds predate the administrator's first price. They stay unpriced.
+// Preview history predates group pricing. Never relabel it with the current policy.
 export function usagePreview(
   path: string,
   p: URLSearchParams,
@@ -18,6 +18,9 @@ export function usagePreview(
   if (path === "/usage/storage")
     return { status: "ready", pending: 0, dropped: 0, zone, createdAt };
   const q = new URLSearchParams(p);
+  const global = admin && p.get("scope") === "global";
+  if (!global && (p.has("group") || p.get("groupBy") === "group"))
+    throw new Error("global_only");
   q.set("limit", "100");
   if (q.get("key")) q.set("consumptionKeyId", q.get("key")!);
   const result = previewUsage(q, admin, models, calls, user, observe);
@@ -32,6 +35,11 @@ export function usagePreview(
   };
   const rows = result.recent.filter(
     (c) =>
+      (!p.has("group") || p.get("group") === "legacy") &&
+      (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy") &&
+      (!p.has("pricing") ||
+        p.get("pricing") ===
+          (c.outcome === "rejected" ? "not_applicable" : "unpriced")) &&
       Object.keys(fields).every((k) => !p.has(k) || c[fields[k]] === p.get(k)) &&
       (!p.has("host") || c.provider?.split("/")[0] === p.get("host")) &&
       (!p.has("instance") || c.provider?.split("/")[1] === p.get("instance")) &&
@@ -50,6 +58,7 @@ export function usagePreview(
           workerId: observe ? c.workerId : undefined
         },
         price: { revision: 0 },
+        consumptionPricing: "legacy",
         pricing: c.outcome === "rejected" ? "not_applicable" : "unpriced"
       }))
     };
@@ -71,7 +80,9 @@ export function usagePreview(
     };
   }
   const key = fields[p.get("groupBy") ?? "model"];
-  const ids = rows.map((c) => String(c[key] ?? "") || null);
+  const ids = rows.map((c) =>
+    p.get("groupBy") === "group" ? "legacy" : String(c[key] ?? "") || null
+  );
   return {
     snapshot,
     gap: false,
@@ -87,6 +98,13 @@ export function usagePreview(
       estimated: 0,
       unpriced: success.length,
       incomplete: 0,
+      consumptionValued: 0,
+      consumptionEstimated: 0,
+      free: 0,
+      consumptionUnpriced: 0,
+      consumptionIncomplete: 0,
+      legacy: success.length,
+      failedConsumptionValued: 0,
       activeUsers: new Set(success.map((c) => c.userId)).size,
       input: part("input"),
       output: part("output"),

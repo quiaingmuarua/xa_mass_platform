@@ -1,8 +1,12 @@
 import type { ConnectionIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
+import { multiplierSchema } from "../shared/pricing";
 
-export type Grants = Record<string, { scope: "all" | "selected"; models: string[] }>;
+export type Grants = Record<
+  string,
+  { scope: "all" | "selected"; models: string[]; multiplier: string }
+>;
 export type ModelGroup = {
   id: string;
   name: string;
@@ -27,6 +31,7 @@ export function grants(group: ModelGroup | undefined, d: Directory) {
   return Object.entries(group?.channels ?? {}).map(([channel, g]) => ({
     channel,
     scope: g.scope,
+    multiplier: g.multiplier,
     models:
       g.scope === "all"
         ? Object.keys(d.apiProviders[channel]?.modelMapping ?? {})
@@ -107,6 +112,8 @@ export function groupProblem(
   const entries = Object.entries(draft.channels);
   if (!entries.length || entries.length > 100) return "请选择 1–100 个 API 渠道。";
   for (const [id, grant] of entries) {
+    if (!multiplierSchema.safeParse(grant.multiplier).success)
+      return "消费倍率须为 0–100，最多 4 位小数。";
     const supported = new Set([...routes.values()].flatMap((r) => r.get(id) ?? []));
     if (
       !draft.enabled &&

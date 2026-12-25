@@ -9,6 +9,71 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void groupPricingUpgradePreservesV6GrantsAndNeverPricesOldCalls() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        var db = current.deploymentId() + "_v6";
+        try (var connection = migrator.exclusiveConnection(); var sql = connection.createStatement()) {
+            sql.execute("CREATE DATABASE " + db + " OWNER xa_mass_owner");
+            try (var rows = sql.executeQuery("SELECT minimum_runtime_contract FROM platform.deployment")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(RuntimeDatabase.CONTRACT);
+            }
+        }
+        var legacy = new DatabaseProperties(current.url()+"_v6",migrator.username(),migrator.passwordFile(),db,12,null);
+        try (var pool = legacy.pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("6").load().migrate();
+            sql.executeUpdate("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES('%s','%s',true);
+                    INSERT INTO platform.roles VALUES('member',1,'Member','[]','own','all','chat');
+                    INSERT INTO platform.users VALUES('alice',1,'Alice','member','test-hash',false);
+                    INSERT INTO llm.model_providers VALUES('maker','Maker');
+                    INSERT INTO llm.actual_models VALUES('flash','maker','Flash',false);
+                    INSERT INTO llm.api_providers VALUES('direct','Direct','host',NULL,'none',1);
+                    INSERT INTO llm.api_provider_models VALUES('direct','flash','flash');
+                    INSERT INTO llm.user_groups VALUES('vip','VIP','',true,3),('staff','Staff','',false,4);
+                    INSERT INTO llm.group_channels VALUES('vip','direct','selected'),('staff','direct','all');
+                    INSERT INTO llm.group_channel_models VALUES('vip','direct','flash');
+                    INSERT INTO llm.group_members VALUES('alice','vip');
+                    INSERT INTO llm.personal_keys VALUES('key','alice','test-secret-hash','Original',8,'2026-01-01');
+                    INSERT INTO llm.key_assignments VALUES('key','maker','direct');
+                    INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,input,price_revision,
+                        input_price,output_price,pricing,amount)
+                        VALUES(gen_random_uuid(),'alice',1,2,3,'completed',1,20260101,'1','5','estimated',1000000);
+                    """.formatted(db,db));
+            DatabaseCommand.grant(c);
+        }
+        var env = java.util.Map.of("XA_MASS_DATABASE_URL",legacy.url(),"XA_MASS_DATABASE_USERNAME",legacy.username(),
+                "XA_MASS_DATABASE_PASSWORD_FILE",legacy.passwordFile().toString(),"XA_MASS_DATABASE_DEPLOYMENT_ID",db,
+                "XA_MASS_REDIS_SCOPE",db);
+        DatabaseCommand.run(new String[]{"db","migrate"},c -> {},env);
+        var upgraded = new DatabaseProperties(legacy.url(),current.username(),current.passwordFile(),db,12,null);
+        try (var instance = new RuntimeDatabase(upgraded,db,() -> {}); var c = instance.connection(); var sql = c.createStatement()) {
+            try (var rows = sql.executeQuery("""
+                    SELECT minimum_runtime_contract,
+                           (SELECT count(DISTINCT group_identity) FROM llm.user_groups),
+                           (SELECT count(*) FROM llm.group_channels WHERE multiplier_units=10000),
+                           (SELECT count(*) FROM llm.usage_calls WHERE group_identity IS NULL AND group_id IS NULL
+                              AND group_name IS NULL AND multiplier_units IS NULL AND consumption_amount IS NULL
+                              AND consumption_pricing IS NULL AND pricing='estimated' AND amount=1000000
+                              AND input_price='1' AND price_revision=20260101 AND input=1),
+                           (SELECT count(*) FROM platform.users u JOIN llm.personal_keys k USING(user_id)
+                              JOIN llm.key_assignments a ON a.key_id=k.id JOIN llm.group_members m ON m.user_id=u.user_id
+                              JOIN llm.group_channel_models s ON s.group_id=m.group_id AND s.provider=a.provider
+                              WHERE access_key_sha256='test-hash' AND credential_hash='test-secret-hash'
+                              AND k.revision=8 AND a.provider='direct' AND s.model='flash')
+                      FROM platform.deployment
+                    """)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isGreaterThanOrEqualTo(2);
+                assertThat(rows.getInt(2)).isEqualTo(2);
+                assertThat(rows.getInt(3)).isEqualTo(2);
+                assertThat(rows.getInt(4)).isOne();
+                assertThat(rows.getInt(5)).isOne();
+            }
+        }
+    }
+
     @Test void supplierExpansionRequiresOldScopeAndIsAtomicAcrossRetries() throws Exception {
         var settings = PgFixture.initialize(directory, null, null, c -> {});
         try (var pool = PgFixture.migrator(settings).pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
@@ -58,7 +123,7 @@ class RuntimeDatabaseTest {
                 });
             }
             try (var sql = c.createStatement()) {
-                sql.executeUpdate("UPDATE platform.deployment SET minimum_runtime_contract=2");
+                sql.executeUpdate("UPDATE platform.deployment SET minimum_runtime_contract=" + (RuntimeDatabase.CONTRACT + 1));
             }
             assertThatThrownBy(() -> PgFixture.open(directory)).hasRootCauseMessage(
                     "Check schema compatibility, deployment, Redis scope, runtime privileges and previous process shutdown");

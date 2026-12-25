@@ -24,6 +24,11 @@ properties and the transient Redis positive control where applicable.
 Proof CI uses controlled or local origins. Live inference requires authorization
 for that run, including auxiliary calls. No historical budget is reusable.
 
+The standard Runtime fixture reserves the HTTP and Adapter ports while
+Redis and PostgreSQL start, then releases both immediately before launching
+Java. On early exit the proof reports the exit code and the last recognized
+exception class. Raw Runtime logs stay in the private test directory.
+
 ## Streaming capacity
 
 [Local experiments](capacity/README.md) use release binaries for capacity and source builds
@@ -1522,16 +1527,35 @@ python -B -u xa-llm/acceptance/usage_proof.py \
   --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
 ```
 
-The packaged model library shows the installed fixture snapshot and base price. Two supplier processes
-and two members exercise Native, Desktop and Playground. Match six successful
-Token vectors against the simulator, separate cancellation and upstream
-failure, then restart the Runtime and suppliers with the same PostgreSQL
-database, Redis scope and supplier inputs but a new reference snapshot. Compare all historical totals, the
-initial unpriced record, a priced record, member scope and administrator trace.
-Wait for the previous recovery deadline and scheduling eligibility before
-locking `llm.usage_calls` in the disposable deployment. Verify a ninth
-request still completes with a verified live receipt, a failed history write
-is visible and neither the locked write nor its retry changes totals.
+Two suppliers and two members exercise Native, Desktop and Playground on the
+packaged workspace. Compare nine successful Token vectors with the simulator.
+The registered `flash` ID resolves through the unique official request name
+for `general/flash-1214`. Check the library filter and canonical price source.
+Calculate standard and effective USD amounts independently with Decimal.
+Change VIP rates in the browser, force a different instance on the same
+channel, use a second Key on another channel and move a member to a free
+group with no standard rate. Open the quote in both card and list views.
+After the member changes groups again, check that the free call still names
+the original group. Inspect the Key editor, Playground, personal detail and
+global group drilldown. Separate cancellation and upstream failure. Restart
+with the same PostgreSQL database, Redis scope and Host inputs. Sign in again
+and compare the new quote with both historical amounts, Key selections and
+the trace. Isolate the Desktop mapping revision from price-only edits.
+
+Wait for scheduling eligibility, then lock `llm.usage_calls`. The twelfth
+call must still complete with a verified live receipt. Check the disclosed
+gap, unchanged totals and the packaged backup and restore tools against a
+fresh database. Compare every persisted call, grant and group identity.
+
+For the separate offline conversion run the same command with
+`--import-from /private/verified-345-runtime.zip`. The source JAR digest
+must match the pinned #345 artifact. Use its own ingress and price API,
+make eight calls, stop it and perform the reviewed import. Check that
+verification rejects a fabricated zero amount. Compare the original call
+IDs, Token vectors, prices and values. Those calls have `legacy` consumption
+status and no group snapshot. The original Key must still work at the
+initial multiplier of 1× on the target. Restore into an empty PG database
+and compare the saved facts again.
 
 For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
 available to the [test fixture](../../distribution/server/test_postgres.py),
