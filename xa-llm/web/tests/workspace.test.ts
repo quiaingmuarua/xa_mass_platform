@@ -657,6 +657,100 @@ it("opens one row per remote Host and scopes repeated channel and account links 
   expect(host.querySelector('[aria-label="host-b"] .instance')).not.toBeNull();
   expect(api.preview).toHaveBeenCalledOnce();
 });
+it("keeps approved Hosts visible when a bounded sample misses them and expands only on request", async () => {
+  const binding = {
+    definitionId: "direct",
+    definitionRevision: 1,
+    addressMode: "fixed",
+    authentication: "bearer",
+    modelMapping: { small: "upstream" },
+    endpointDigest: "a".repeat(64),
+    fingerprint: "v1:" + "b".repeat(64)
+  };
+  const approvals = ["lab", "tiny"].map((hostKey) => ({
+    hostKey,
+    providerUserId: "supplier",
+    apiProvider: "gateway",
+    definitionId: "direct",
+    review: binding
+  }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).endsWith("/supply/approvals")
+      ? Response.json({ revision: 1, approvals })
+      : new Response(null, { status: 404 })
+  );
+  const worker = (host: string, n: number): WorkerView => ({
+    ...replicaRow(host, "first", String(n), ["small"]),
+    providerOwnerStatus: "registered",
+    providerUserId: "supplier"
+  });
+  const workers = Array.from({ length: 100 }, (_, i) => worker("lab", i + 1));
+  const api = source(workers);
+  const { host } = await mount(
+    "/providers?tab=hosts",
+    true,
+    api,
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  const tiny = () => host.querySelector('.remote-hosts [aria-label="tiny"]');
+  await vi.waitFor(() => expect(tiny()?.textContent).toContain("仅有审批"));
+  expect(tiny()?.textContent).toContain("supplier");
+  expect(tiny()?.querySelector('[data-label="声明并发"]')?.textContent).toBe("—");
+  expect(tiny()?.querySelector("a")?.getAttribute("href")).toContain(
+    "remote-approvals"
+  );
+  expect(host.querySelectorAll(".remote-hosts .host")).toHaveLength(2);
+  expect(api.preview).toHaveBeenCalledOnce();
+  api.preview.mockResolvedValueOnce({
+    ...sample,
+    sampleLimit: 1000,
+    workers: [...workers, worker("tiny", 1)],
+    returnedCount: 101,
+    sampledCount: 101
+  });
+  const more = [...host.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("扩大到")
+  );
+  expect(more).toBeDefined();
+  more!.click();
+  await vi.waitFor(() => expect(tiny()?.textContent).toContain("仅有观察"));
+  expect(api.preview).toHaveBeenLastCalledWith(group, expect.anything(), 1000);
+  expect(host.querySelectorAll(".remote-hosts .host")).toHaveLength(2);
+  expect(api.network).not.toHaveBeenCalled();
+});
+
+it("keeps a namesake supplier's approval separate from observed Workers", async () => {
+  const { inventory } = await import("../src/resources/inventory");
+  const worker: WorkerView = {
+    ...replicaRow("lab", "first", "1", ["small"]),
+    providerOwnerStatus: "registered",
+    providerUserId: "alice"
+  };
+  const inv = inventory({
+    loading: false,
+    errors: [],
+    sample: { ...sample, workers: [worker] }
+  });
+  const directory = remoteDirectory(inv, undefined, undefined, [
+    {
+      hostKey: "lab",
+      providerUserId: "bob",
+      apiProvider: "gateway",
+      definitionId: "direct"
+    }
+  ]);
+  expect(new Set(directory.map((h) => h.rowKey)).size).toBe(2);
+  expect(directory.find((h) => h.owner === "alice")?.accounts).toHaveLength(1);
+  expect(directory.find((h) => h.owner === "bob")).toMatchObject({
+    approvalOnly: true,
+    accounts: [],
+    budget: undefined,
+    status: "待核准"
+  });
+});
+
 it("pages remote Hosts, exposes only matching instances and preserves each task across view changes", async () => {
   const demo = createDemo();
   demo.reset("fleet");
@@ -1807,12 +1901,15 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
 it.each(["operator", "llm-admin", "admin"])(
   "gates detailed supply and local tools for %s",
   async (role) => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(null, { status: 403 }));
     const { host, api } = await mount(
       "/providers?tab=hosts",
       true,
       source(),
       vi.fn(),
-      catalog,
+      { ...catalog, consumptionEnabled: true },
       role
     );
     await vi.waitFor(() =>
@@ -1822,6 +1919,11 @@ it.each(["operator", "llm-admin", "admin"])(
       )
     );
     const remote = host.querySelector('.remote-hosts[aria-label="远程 Host"]');
+    if (role === "admin")
+      await vi.waitFor(() => expect(remote?.textContent).toContain("审批目录读取失败"));
+    expect(
+      fetch.mock.calls.some(([path]) => String(path).endsWith("/supply/approvals"))
+    ).toBe(role === "admin");
     expect(remote?.textContent?.includes("导入校验摘要") ?? false).toBe(
       role === "admin"
     );

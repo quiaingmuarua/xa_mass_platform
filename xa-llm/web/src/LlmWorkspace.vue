@@ -627,6 +627,7 @@ void session.load();
             @issue="issue"
             @empty="resetDemo(true)"
             @refresh="observe"
+            @expand-sample="inspection?.refresh('providers', canConfigure, 1000)"
             @changed="session.load(true, true)"
           />
           <Scheduling

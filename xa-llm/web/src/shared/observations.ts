@@ -138,8 +138,8 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
       return configurationSchema.parse(await res.json());
     },
     bindings: createWorkerGroupBindingsLoader(config),
-    preview: (group: string, signal: AbortSignal) =>
-      runtime.previewWorkers(group, 100, signal),
+    preview: (group: string, signal: AbortSignal, limit: 100 | 1000 = 100) =>
+      runtime.previewWorkers(group, limit, signal),
     network: (workers: WorkerView[], signal: AbortSignal) =>
       status.observeNetwork(workers, signal),
     scheduling: (group: string, ids: string[], signal: AbortSignal) =>
@@ -169,7 +169,11 @@ export function createObservations(source: ReturnType<typeof observationSource>)
     request?.abort();
     state.value = { errors: [], loading: false };
   }
-  async function refresh(view: ObservationView, detailed = false) {
+  async function refresh(
+    view: ObservationView,
+    detailed = false,
+    limit: 100 | 1000 = 100
+  ) {
     clear();
     request = new AbortController();
     const signal = request.signal;
@@ -192,7 +196,9 @@ export function createObservations(source: ReturnType<typeof observationSource>)
       publish({ config });
       const group = config.workerGroupId;
       async function sampleWorkers() {
-        const sample = await read("Worker 样本", () => source.preview(group, signal));
+        const sample = await read("Worker 样本", () =>
+          source.preview(group, signal, limit)
+        );
         if (!sample || signal.aborted) return;
         publish({ sample });
         const rows = sample.workers;
