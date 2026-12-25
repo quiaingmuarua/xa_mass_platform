@@ -55,7 +55,10 @@ runs on main at 05:30 Asia/Shanghai and by manual dispatch. Its single
 Linux job builds the standard Runtime ZIP from the checked-out SHA.
 It installs the packaged Console and XA LLM UI with one private bootstrap
 administrator and an empty dynamic model library. No model definitions,
-business users, accounts, groups or personal keys are seeded.
+business users, accounts, groups or personal keys are seeded. The operator
+also creates an agent and a customer without a group through the UI. Check
+the read-only grant, inability to access other customers and persistence
+across the same restart.
 Use [the walkthrough](../deployment/README.md#first-day-and-continuing-operations)
 to repeat the operating steps.
 
@@ -1545,7 +1548,27 @@ the trace. Isolate the Desktop mapping revision from price-only edits.
 Wait for scheduling eligibility, then lock `llm.usage_calls`. The twelfth
 call must still complete with a verified live receipt. Check the disclosed
 gap, unchanged totals and the packaged backup and restore tools against a
-fresh database. Compare every persisted call, grant and group identity.
+fresh database. Compare every persisted call, grant, group identity,
+customer assignment and login hash without printing any credential material.
+
+The same run exercises two independent agent logins, a direct customer,
+customers sharing a consumption group across agents, and a zero-call
+customer. It compares the actual USD total against the original ledger,
+uses a real browser to open the three agent views and download the CSV,
+checks scoped pagination and cross-agent denials, disables a login and
+confirms that the former key stays disabled after reissue and restart.
+The [operator path](operator_journey/customers.py) sends no additional
+inference requests.
+
+For the optional report study set `XA_CUSTOMER_SCALE=1` and run
+`CustomerScaleTest` on PostgreSQL 17. Each distribution includes one million
+calls across 90 days, 2,000 customers, 200 without calls and 20 agents.
+Time 20 queries over 30 days for the overview plus first page, global
+agent ranking and full customer CSV. Repeat with half the calls assigned
+to one agent. The CSV measurement includes encoding and a local response
+buffer and excludes network transfer.
+See the [dated customer report study](observations/2026-12-26-customer-operations/summary.md)
+for the workload, join plans, measured costs and limitations.
 
 For the separate offline conversion run the same command with
 `--import-from /private/verified-345-runtime.zip`. The source JAR digest

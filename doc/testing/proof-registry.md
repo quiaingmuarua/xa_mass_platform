@@ -448,7 +448,9 @@ file, and verifies committed history across restart without repeating inference.
 The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)
 tests one checkout and one [continuous installation](../../xa-llm/acceptance/README.md#operator-journey).
 Real Chromium must provision the first supply and customer through the
-packaged UI. The official SDK, member Usage, administrative receipts,
+packaged UI. Also enroll a read-only agent and ungrouped customer, reject
+delegated assignment and verify that the roster survives restart.
+The official SDK, member Usage, administrative receipts,
 installed Worker observations and independent simulator ledger must agree
 before and after a process restart. Check denial without forwarding,
 per-account debits across faults and 12/8/6/4/12 occupied subscription
@@ -518,7 +520,12 @@ global drilldown, restart, a blocked writer and a separate restored database.
 Use `--import-from` with the pinned #345 source to verify the intact standard
 amounts and absence of invented consumption amounts. `ConsumptionTest` covers
 the admission snapshot, changed-grant writes and authorization revisions.
-`RuntimeDatabaseTest` exercises V6 to V7. `UsageStoreTest` covers exact sums
+`RuntimeDatabaseTest` exercises V6 and V7 upgrades to V8, including a
+reserved-role collision. `CustomerUsageTest` checks enrollment rollback,
+agent isolation, fixed amounts, roster-bound cursors and the full CSV.
+The packaged Usage proof covers customer login, reporting and key rotation.
+`CustomerScaleTest` measures the scoped reports and export on demand.
+`UsageStoreTest` covers exact sums
 above the long range, group identity reuse, isolation and faults.
 `UsageScaleTest` is an opt-in storage
 study, independent of inference capacity. Neither replaces the consumer

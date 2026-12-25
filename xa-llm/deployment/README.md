@@ -1322,6 +1322,16 @@ verify a recovery point that includes the current grants and key revocations.
 For a legacy installation, complete the [offline migration](../../distribution/server/POSTGRESQL.md#offline-import)
 before issuing new credentials.
 
+Enable personal consumption and persistent Usage for [customer reporting](../README.md#customer-operations).
+On V8, **代理商管理** lets a platform administrator create, rename, disable
+or reactivate an agent. Only one-time issuance returns a login key. Give the
+agent the workspace URL and key privately. Sign in as the agent, verify an
+empty roster, then create an ordinary member with that agent selected.
+Verify that an ungrouped member appears even before any usage. Assign a group
+as needed. Direct members and platform accounts must remain invisible.
+Test the [V8 cutover](../../distribution/server/POSTGRESQL.md#customer-assignment-cutover)
+before upgrading an existing installation.
+
 A platform administrator with user management assigns the application manager
 in Console. Disabling onboarding keeps existing identities and restrictions.
 To revoke an account, clear its key in Console. A previous release may lack

@@ -38,6 +38,11 @@ requests have a 128 KiB body limit, no proxy request buffering and no retries.
 Do not log request bodies or authorization headers.
 The management origin also serves the exact XA LLM pages and POST on
 `/api/v1/llm/members`. This route does not enable account creation by itself.
+On that same origin, `/llm/agents` and `/llm/customers` use the existing
+workspace. Allow only the registered agent operations and GET on
+`/api/v1/llm/customers` and its `statistics`, `history` and `export` paths.
+Only the platform administrator can associate a member at enrollment.
+The Runtime checks the authenticated agent's customer scope for every read.
 The application checks caller, Project, global scope and Provider visibility.
 Runtime still checks the authenticated administrator and the locally managed
 WebSocket binding. The Worker host exposes neither operation; shared gateway

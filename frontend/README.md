@@ -428,6 +428,20 @@ late preparation/call responses stay attached to their original operation.
 
 ## XA LLM workspace
 
+The [customer workspace](../xa-llm/README.md#customer-operations) is a third
+landing path alongside consumption and runtime observation. A login with
+`chat.customers.view` enters `/llm/customers` directly, including from the
+Console login. Navigation exposes only **客户概览**, **客户列表** and **消费明细**.
+The shell skips catalog and runtime reads. The shared transport validates
+CSV completion and the customer views check strict response shapes, cancel
+stale reads and discard the previous login's data. Browser history may keep
+filters. No login key or snapshot is placed in the URL.
+
+Platform administrators use **代理商管理** (`/llm/agents`) and **成员管理**.
+Keep customer assignment separate from consumption groups. **全局使用**
+can reconcile an agent, direct members and other accounts. The development
+Preview includes a synthetic agent and pre-pricing records.
+
 **运行观测 → 配置观测** requests `configuration?include=lifecycle` with
 the existing runtime observation grant. It shows the maintenance snapshot
 and local users of each physical Task. It cannot switch or delete Tasks.
