@@ -128,7 +128,8 @@ def prove(jar, importer):
         run("verify",confirmation)
         assert pg.sql("SELECT group_identity IS NOT NULL, multiplier_units FROM llm.user_groups g "
                       "JOIN llm.group_channels a ON g.id=a.group_id").strip()=="t|10000"
-        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="2"
+        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="3"
+        assert pg.sql("SELECT count(*) FROM llm.customer_agents").strip()=="0"
         assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
         assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [
             "1001|t", "1002|f"]

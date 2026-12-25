@@ -65,11 +65,22 @@ class RuntimeDatabaseTest {
                       FROM platform.deployment
                     """)) {
                 assertThat(rows.next()).isTrue();
-                assertThat(rows.getInt(1)).isGreaterThanOrEqualTo(2);
+                assertThat(rows.getInt(1)).isEqualTo(3);
                 assertThat(rows.getInt(2)).isEqualTo(2);
                 assertThat(rows.getInt(3)).isEqualTo(2);
                 assertThat(rows.getInt(4)).isOne();
                 assertThat(rows.getInt(5)).isOne();
+            }
+            try (var rows=sql.executeQuery("""
+                    SELECT count(*), has_table_privilege('llm.customer_agents','INSERT'),
+                           has_table_privilege('llm.customer_agents','UPDATE'),
+                           has_table_privilege('llm.customer_agents','DELETE') FROM llm.customer_agents
+                    """)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getLong(1)).isZero();
+                assertThat(rows.getBoolean(2)).isTrue();
+                assertThat(rows.getBoolean(3)).isFalse();
+                assertThat(rows.getBoolean(4)).isFalse();
             }
         }
     }
