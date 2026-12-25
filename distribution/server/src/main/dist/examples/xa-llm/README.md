@@ -65,6 +65,34 @@ On an existing installation check these settings without recreating them.
    check the supplier key and group grant. Rerun deploy to read current evidence.
    The independent Host needs its own JAR upgrade to adopt new retry behavior.
 
+## Check a strict Worker inventory
+
+Reuse the reviewed inventory on routine upgrades. To create or revise it, first
+collect the old site's registrations as an administrator. POST the JSON number
+`1000` to `/api/v1/runtime-view/worker-groups/chat-workers/workers:preview`.
+Stop if the sample is full, any rows are unreadable or the returned count differs
+from the sampled count. Compare each active identity with the built-in account
+list or the matching remote Host's status file and reviewed channel settings.
+
+Use the lowercase SHA-256 of the UTF-8 Worker ID without a newline
+(`printf %s "$WORKER_ID" | sha256sum`, first column). Each value is the Host,
+instance, replica as text, local channel, global definition, revision as text,
+sorted model IDs and registered supplier ID (`null` for built-in). Example shape
+
+    {
+      "workers": {
+        "WORKER_ID_DIGEST": ["lab", "p1", "1", "local", "direct", "2", ["flash"], "supplier"]
+      },
+      "recovery": ["OLD_ID_DIGEST"]
+    }
+
+Use `recovery` only for previously documented legacy IDs that are still
+`unassociated` and in the `recovery` scheduling state. Check the latter with
+`POST /api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe`
+using arrays of up to 100 original Worker IDs. Never reclassify missing or
+disconnected Workers to make the counts match. Preserve the previous file and
+review changes before using a new private inventory.
+
 ## Verify member access
 
 1. In 用户组 and 成员管理 check that an approved ordinary member belongs to

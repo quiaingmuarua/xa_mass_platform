@@ -17,7 +17,9 @@ from candidate_host import stop_process
 def approve_and_exercise(root, jar, stack, http, admin):
     def api_request(url, route, body=None, method=None, key=None, **kwargs):
         assert route.startswith("/api/v1/")
-        return http(route[8:], key or admin, {} if method == "POST" and body is None else body, **kwargs)
+        if method == "POST" and body is None:
+            body = {}
+        return http(route[8:], key or admin, body, method=method, **kwargs)
 
     def read(path, body=None, **kw):
         return api_request("", "/api/v1/llm" + path, body, **kw)

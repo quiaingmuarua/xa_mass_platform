@@ -43,7 +43,7 @@ Set initialization.administrator-seed and acceptance.administrator-key-file to t
 
 Set `ingress.limits` to the reviewed listener limits. The template shows the supported keys. Count external Workers across all Basic and Provider groups and include Manager connections. Supply both required-worker-connections and required-per-credential to catch insufficient limits before stopping services. Account for both sides of proxied connections, open files and reconnection bursts. Keep any existing ACME webroot and update the certificate renewal hook to test and reload the dedicated ingress unit. Keep non-LLM Provider group IDs under `ingress.provider-groups`. The application supplies its own chat group IDs. Preserve the existing Basic credential contracts.
 
-For a strict cutover, set `acceptance.worker-inventory-file` to a private, reviewed JSON file of all expected chat identities. The `workers` object maps the lowercase SHA-256 of each Worker ID in UTF-8 to `[host, instance, replicaString, localChannel, definition, revisionString, sortedModelIds, supplierUserId]`. Use null for a built-in supplier. The separate `recovery` array lists digests of old unassociated registrations. Freeze these inputs from the old observations reconciled with each Host inventory before changing the installation. Up to 999 registered identities can be proved with a bounded 1,000-Worker read. A full or incomplete sample cannot prove the inventory. Scheduling and network reads use batches of at most 100.
+Keep the existing reviewed `acceptance.worker-inventory-file` for a strict upgrade. If the deployment has changed, [reconcile it against the old site](examples/xa-llm/README.md#check-a-strict-worker-inventory) before switching. A bounded read can confirm up to 999 registered identities. Scheduling and network reads use batches of at most 100.
 
 ## Install or upgrade
 
@@ -71,7 +71,11 @@ Run deploy again. It checks up to 100 recent completed calls, live receipts and 
 
     ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls CODE
 
-For ambiguous results, append `--accept-calls NATIVE_ID PLAYGROUND_ID` instead, using two distinct Message IDs from 使用情况. If persistence is catching up, reread the existing calls. Never resubmit an uncertain request. If the SSH session disconnects, use status to retrieve the last result. A pending operation can still use a private `calls.json` bound to its operationId. A new installation needs no hand-written evidence file.
+For ambiguous results, append `--accept-calls NATIVE_ID PLAYGROUND_ID` instead, using two distinct Message IDs from 使用情况. If persistence is catching up, reread the existing calls. Never resubmit an uncertain request. If the SSH session disconnects, use status to retrieve the last result.
+
+Only existing file-based automation needs `calls.json`. Use mode 0600 in `acceptance.evidence-directory`. A file with this operation's ID explicitly confirms the selected pair on the next deploy.
+
+    {"operationId":"CURRENT_OPERATION_ID","native":"NATIVE_MESSAGE_ID","playground":"PLAYGROUND_MESSAGE_ID"}
 
 For Worker shortfalls compare the per-Host counts in `actual.hosts` with the reviewed inventory. When remote management is required the tool additionally reads a live DESCRIBE page from each registered Manager. Independently check every intended Host.
 

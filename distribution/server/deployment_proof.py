@@ -359,14 +359,14 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
                 raise AssertionError("Deployment command failed")
             return json.loads(p.stdout), time.monotonic() - t
 
-        def http(path, key=admin, data=None, source="127.0.0.1", expected=200, extra=None, stream=False):
+        def http(path, key=admin, data=None, source="127.0.0.1", expected=200, extra=None, stream=False, method=None):
             context = ssl.create_default_context(cafile=str(d / "cert.pem"))
             conn = HTTPSConnection("console.example.com", 18443, context=context, timeout=10)
             sock = socket.create_connection(("127.0.0.1", 18443), timeout=10, source_address=(source, 0))
             conn.sock = context.wrap_socket(sock, server_hostname="console.example.com")
             try:
                 conn.request(
-                    "GET" if data is None else "POST",
+                    method or ("GET" if data is None else "POST"),
                     "/api/v1/" + path,
                     body=None if data is None else json.dumps(data),
                     headers={
