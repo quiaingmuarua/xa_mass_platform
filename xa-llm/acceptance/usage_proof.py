@@ -260,11 +260,27 @@ def verify(args, root):
         regular = turn(other)
         regular_amount = verify_value(regular,1,"1")
         policy(userId="bobb",groupId="staff")
+        staff = ui.login(bob)
+        staff.goto(run.url+"/llm/")
+        staff.get_by_label("模型授权范围").select_option(regular["call"]["consumptionKeyId"])
+        for layout in ("列表视图", "卡片视图"):
+            click(staff,layout)
+            quote = staff.get_by_role("link",name="查看 reasoning 的渠道价格")
+            require("免费使用" in quote.inner_text(), "Free model missing from Key quote")
+            quote.click()
+            staff.locator(".channel-quote").filter(has_text="免费").first.wait_for()
+            require("暂无标准参考价" in staff.locator(".channel-quote").first.inner_text(),
+                    "Free offer appeared as a zero reference")
+            staff.keyboard.press("Escape")
+            staff.locator(".channel-quote").first.wait_for(state="hidden")
         free = turn(other, "reasoning")
         require(free["call"]["actualApiProvider"] == "remote-b" and free["groupId"]=="staff"
                 and free["consumptionPricing"]=="free" and free["consumptionUsd"]=="0"
                 and free["pricing"]=="unpriced", "Free model without reference must remain free")
         policy(userId="bobb",groupId="lab")
+        staff.goto(run.url+"/llm/usage?messageId="+free["call"]["messageId"])
+        staff.locator(".usage-detail").filter(has_text="免费").wait_for()
+        require("STAFF" in staff.locator(".usage-detail").inner_text(), "Current group relabeled free usage")
         print("PASS two Hosts, two members, fixed reference and SDK calls", flush=True)
 
         rev = http(API+"/supply/definitions")["revision"]
@@ -379,6 +395,16 @@ def verify(args, root):
                 "Key identity or selections changed after restart")
         require(history(alice,messageId=mid) == [personal], "Earlier price not frozen")
         require(history(bob,messageId=unpriced["call"]["messageId"])[0]["pricing"] == "unpriced", "Unexpected backfill")
+        signed = ui.login(alice)
+        signed.goto(run.url+"/llm/usage?messageId="+mid)
+        saved = signed.locator(".usage-detail")
+        saved.filter(has_text="0.3000").wait_for()
+        require(personal["consumptionUsd"] in saved.inner_text(),"Historical amount changed after login")
+        signed.goto(run.url+"/llm/")
+        signed.get_by_label("模型授权范围").select_option(personal["call"]["consumptionKeyId"])
+        signed.locator(".model-card").filter(has_text="flash").first.locator(".model-price").filter(
+            has_text="输入 $1 ·").wait_for()
+        print("PASS free quotes, frozen member group and reference change after login",flush=True)
         page.goto(run.url+"/llm/scheduling?tab=traces")
         click(page,"全局调用")
         page.get_by_label("Message ID",exact=True).fill(mid)

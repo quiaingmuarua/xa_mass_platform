@@ -213,37 +213,42 @@ function tone(name: string | undefined) {
             >默认</span
           >
         </div>
-        <div class="model-name">
-          <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
-            m.id
-          }}</router-link
-          ><CopyValue label="模型 ID" :value="m.id" />
+        <div class="model-identity">
+          <div class="model-name">
+            <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
+              m.id
+            }}</router-link
+            ><CopyValue label="模型 ID" :value="m.id" />
+          </div>
+          <small v-if="catalog.modelDisplayNames?.[m.id]">{{
+            catalog.modelDisplayNames[m.id]
+          }}</small>
         </div>
-        <small v-if="catalog.modelDisplayNames?.[m.id]">{{
-          catalog.modelDisplayNames[m.id]
-        }}</small>
-        <div class="aliases">
-          <span v-for="alias in m.aliases" :key="alias"
-            >别名 <code>{{ alias }}</code
-            ><CopyValue :value="alias" label="别名"
-          /></span>
+        <div class="model-offer">
+          <div class="aliases">
+            <span v-for="alias in m.aliases" :key="alias"
+              >别名 <code>{{ alias }}</code
+              ><CopyValue :value="alias" label="别名"
+            /></span>
+          </div>
+          <small v-if="m.channel && choices[m.channel]">
+            {{ choices[m.channel].displayName }} ·
+            {{ multiplierLabel(choices[m.channel].multiplier) }}
+          </small>
+          <router-link
+            v-if="catalog.consumptionEnabled && m.allowed"
+            class="model-price"
+            :aria-label="'查看 ' + m.id + ' 的渠道价格'"
+            :to="{ path: '/llm/', query: { model: m.id } }"
+          >
+            {{
+              m.channel && choices[m.channel]
+                ? priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier)
+                : "查看各渠道价格"
+            }}
+            <ArrowRight />
+          </router-link>
         </div>
-        <small v-if="m.channel && choices[m.channel]">
-          {{ choices[m.channel].displayName }} ·
-          {{ multiplierLabel(choices[m.channel].multiplier) }}
-        </small>
-        <router-link
-          v-if="catalog.consumptionEnabled && m.allowed"
-          class="model-price"
-          :to="{ path: '/llm/', query: { model: m.id } }"
-        >
-          {{
-            m.channel && choices[m.channel]
-              ? priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier)
-              : "查看各渠道价格"
-          }}
-          <ArrowRight />
-        </router-link>
         <div class="model-bottom">
           <span class="usage-mode">{{
             !m.allowed ? "未授权" : m.codingOnly ? "仅编码" : "通用"
@@ -376,6 +381,7 @@ function tone(name: string | undefined) {
 </template>
 <style scoped>
 .model-price {
+  position: relative;
   font-size: 13px;
   line-height: 1.6;
   color: var(--rv-primary);
@@ -383,6 +389,16 @@ function tone(name: string | undefined) {
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+}
+.model-identity,
+.model-offer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-offer {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
 }
 .model-price svg {
   width: 12px;
@@ -582,9 +598,10 @@ code {
 }
 .aliases {
   font-size: 12px;
-  min-height: 25px;
   color: var(--rv-text-secondary);
-  margin-bottom: 13px;
+}
+.aliases:empty {
+  display: none;
 }
 .model-bottom {
   margin-top: auto;
@@ -615,7 +632,7 @@ code {
   }
   .compact .model-card {
     display: grid;
-    grid-template-columns: 18% 1fr 23% 25%;
+    grid-template-columns: 16% minmax(0, 1fr) minmax(0, 1.25fr) minmax(185px, 24%);
     align-items: center;
     gap: 12px;
     border-radius: 0;
@@ -634,6 +651,9 @@ code {
     margin: 0;
     padding: 0;
     border: none;
+  }
+  .compact .model-name {
+    margin: 0;
   }
   .compact .supply {
     grid-column: 2/-1;

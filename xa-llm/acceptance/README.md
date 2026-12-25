@@ -1527,12 +1527,13 @@ packaged workspace. Compare nine successful Token vectors with the simulator.
 Calculate standard and effective USD amounts independently with Decimal.
 Change VIP rates in the browser, force a different instance on the same
 channel, use a second Key on another channel and move a member to a free
-group with no standard rate. Inspect the Key editor, model quotes, Playground,
-personal detail and global group drilldown. Separate cancellation and upstream
-failure. Restart with the same PostgreSQL database, Redis scope and Host
-inputs, then check both historical amounts, Key selections and the trace
-against the new reference snapshot. Isolate the Desktop mapping revision
-from price-only edits.
+group with no standard rate. Open the quote in both card and list views.
+After the member changes groups again, check that the free call still names
+the original group. Inspect the Key editor, Playground, personal detail and
+global group drilldown. Separate cancellation and upstream failure. Restart
+with the same PostgreSQL database, Redis scope and Host inputs. Sign in again
+and compare the new quote with both historical amounts, Key selections and
+the trace. Isolate the Desktop mapping revision from price-only edits.
 
 Wait for scheduling eligibility, then lock `llm.usage_calls`. The twelfth
 call must still complete with a verified live receipt. Check the disclosed
