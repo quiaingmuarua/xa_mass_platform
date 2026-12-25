@@ -145,8 +145,12 @@ mapping revision. Existing accounts keep their original adoption, models
 and usage type. **调整并发** preserves these values. Rotate credentials
 only for the original target and subscription. **创建替代账号** starts
 without credentials. Disable the old subscription before overlapping use.
-After drain, **永久退役** frees its budget and removes the current key
-while retaining the ID. Inspect declarations, sampled properties and
+For managed built-in accounts, **删除账号** is available after disabling and
+draining the account. It releases the configured capacity and removes the
+credential, reserving the account ID for history. After removing the last
+account, **删除空渠道** removes only this Host's local channel reference.
+Any account, including one disabled or hidden by filters, prevents that
+removal. The global API Provider and other Hosts remain unchanged. Inspect declarations, sampled properties and
 actual execution separately. **调用追踪** shows requested and delivered
 channels independently when known.
 
@@ -182,6 +186,14 @@ A member belongs to at most one user group. Under **管理 → 用户组** autho
 API channels. A whole channel includes future models. A selected subset
 remains fixed. The same maker may have several channels. **成员分组** assigns,
 replaces or clears one membership. A recommendation only preselects a group.
+
+**用户组** opens on enabled groups. Use the status filter to view or restore
+disabled groups. To delete a group, first move or unassign its last member.
+An empty group can be deleted while enabled, including a recommended group.
+Both review and commit accept `deleteGroupId` with the current policy and
+directory revisions. Commit requires the review confirmation. A new member
+or changed revision prevents deletion. The group, its grants, defaults and
+recommendation are removed together. Channels and personal keys remain.
 
 With [personal consumption enabled](deployment/README.md#personal-consumption),
 each key selects at most one authorized channel per maker. A single choice
@@ -547,9 +559,10 @@ Workers. Operations on Host references require managed built-in supply.
 | --- | --- |
 | GET `/definitions` | Read the administrator snapshot and directory revision. |
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
-| POST `/definitions/models` | Register a model with its maker. Edit its name, aliases, coding restriction or default selection. The maker is locked for personal consumption. |
+| POST `/definitions/models` | Register a model with its maker. Edit its name, aliases, coding restriction or default selection. The maker is locked for personal consumption. Send revision, ID and operation=delete to remove an unused model. |
 | POST `/definitions/channels/review` | Review the models added to whole-channel grants and the affected groups, members and keys. |
 | POST `/definitions/channels` | Create a channel, rename it or append mappings. Existing pairs, target and authentication stay fixed. |
+| POST `/channels/{id}/remove` | Remove an empty managed Host reference with the current Host revision and its local ID as confirmation. |
 | POST `/channels/reference` | Install the selected definition. Supply `endpoint` only for the first adoption of a Host-addressed channel under this local name. |
 | POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
 | POST `/channels/{id}/adopt` | Rejected. Create a new reference and instance for a new mapping. |
@@ -564,9 +577,16 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 
 ### Standard model reference
 
+Open an actual model to see its matching reference, release date, context,
+output limit, text and image inputs, tools, reasoning and base rates when
+known. The model can be deleted together with its native aliases and default
+selection. Active or disabled Desktop mappings and append-only API channel
+mappings block removal. The detail lists those references. Deletion does not
+rewrite historical calls or remove an installed channel.
+
 **模型库** lists the deployment's registrations. An empty library is valid.
 **添加模型** and the custom API channel form share a picker backed by a
-bundled subset of [models.dev](https://models.dev/). Select a maker and
+deployment snapshot of [models.dev](https://models.dev/). Select a maker and
 search the full list. Confirm the maker before registering a new actual ID. A channel's full upstream
 name and the deployment's actual ID remain separate. Review missing links,
 variants, coding restrictions and ambiguous local IDs explicitly. The
@@ -592,7 +612,8 @@ of JSON. Enter them only in the subsequent account form.
 Administrators without a group can start membership review from the personal
 key form. Confirm the member's effective count before issuing a separate key.
 
-From the repository root, run `python xa-llm/web/tools/catalog.py update`
+For [GCP Release Preview](deployment/README.md#usage-storage), the installer refreshes
+the snapshot at upgrade. For the bundled offline copy, run `python xa-llm/web/tools/catalog.py update`
 only during maintenance, or pass `--input catalog.json --date YYYY-MM-DD`
 for a saved source. Review removed models and changed associations in the
 report and diff. Run `python xa-llm/web/tools/catalog.py check` offline
@@ -806,25 +827,35 @@ business data in its own schema. Inference uses verified configuration and price
 Enrollment commits the platform user and application membership together. Only built-in
 credentials use the platform master key. Remote Host secrets stay with the supplier.
 
+### Diagnosing access
+
+Check the deployment switches in [DEPLOY.md](../distribution/server/src/main/dist/DEPLOY.md#prepare-one-environment)
+before changing user permissions. An external Host may serve inference while remote management
+is off. An administrator can set up the account and open group assignment even without
+personal use of its models. Group membership and the personal Key selection still govern calls.
+
+A local Messages rejection can return a fixed `X-XA-Access-Reason` code for the Key,
+group, channel or coding-client requirement. The same reason appears in Usage. A known
+requested name can be retained before admission. No executed model, Worker or delivery
+is inferred from it. Older `model_access` rows remain ambiguous. Check the submission
+and upstream status before attributing a 403 to the Host.
+
 ### Historical usage and standard value
 
 The workspace opens durable history by default. **本次运行与近期样本**
 selects the separate process-local endpoint below. Both observe the same
 Messages finish, including rejections observed before a Message ID exists.
-There is one append-only call table. Model prices and a recovery marker
-complete the Usage storage contract. No daily rollups, automatic history
-deletion, upstream billing, credits, or historical repricing.
+The append-only call table stores the rate snapshot for each call. Older price
+records remain available for database compatibility. Operators do not fill in
+prices. A release changes estimates for future calls only.
 
-In **模型库** set USD per million ordinary input, output, cache read and
-cache write Tokens. Input and output are mandatory for a price. Use decimal
-strings with up to six places. Zero is a price. An empty optional field
-does not grant free cache usage. A model may be used without a price.
-The [standard reference](#standard-model-reference) offers base text rates
-only from an exact official lab offering. Confirm conditional and ambiguous
-offers against public prices. Reference changes never update existing prices.
-The bulk review suggests only unpriced, unambiguous matches. A saved model
-survives a failed price edit. Re-read the price before retrying any uncertain
-write. Prices have their own revision independent of Key and channel changes.
+The [standard reference](#standard-model-reference) uses the model maker's
+direct base rates per million text Tokens. Match the actual ID or canonical
+maker/ID exactly. A local -coding variant can use the base ID only when the
+exact variant is absent. Unknown or conflicting prices remain unpriced.
+Conditional, tiered and multimodal charges can differ. Zero and an unknown
+rate remain distinct. The date of the snapshot is stored as YYYYMMDD in
+the existing price revision field for new priced calls.
 
 A call captures the current price when admitted under its actual model.
 The final observed values of the four disjoint Messages counters are
@@ -846,7 +877,7 @@ Under `/api/v1/llm` the new endpoints are:
 | `GET /usage/statistics` | Personal by default. Global requires admin. Totals, hourly or daily buckets, top 100 by value, Tokens or requests. Group by actual model, maker, applied channel, Key, or user (global only). |
 | `GET /usage/history` | Same filters. Pass the statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
-| `GET /supply/model-prices`, `POST /supply/model-prices` | Secure definition administrator. Save modelId, revision (initially zero) and rates, or clear=true. Clearing preserves the revision fence. Stale edits return 409. |
+| `GET /supply/model-reference` | Administrator over HTTPS. Read the installed reference used for model details and Usage. |
 
 Both reports require current chat.use and chat Project access. Only runtime.view
 readers can query Host, instance or Worker evidence. Exact messageId or callId
@@ -1006,7 +1037,10 @@ model. The Providers page shows a separate, bounded Worker sample.
 
 For authorized operators, [Worker Preview](../server_jvm/README.md#runtime-views-and-scheduling-control)
 identifies the registered supplier independently of Host names and channel
-approval. When a Host name spans distinct registered suppliers or overlaps
+approval. A registration without a bound user is not a second supplier.
+Keep it in the raw sample and the overview's registration details, outside
+instance and model supply. The built-in and remote management tabs only
+surface reviews relevant to their own resources. When a Host name spans distinct registered suppliers or overlaps
 built-in and external resources, review the individual Worker IDs and owners
 before attributing capacity. Conflicting and unresolved rows stay separate
 from confirmed instance rollups. The sample cannot establish total capacity,
@@ -1203,8 +1237,10 @@ count separately. Use Runtime observations for individual Worker state.
 
 Set `requireQualifiedChannels: true` in the reviewed Host file. Set `runtimeApiBaseUrl` to the Worker origin (for example
 `https://workers.example.com`) and `providerAccessKeyFile` to `./provider.key`.
-An administrator grants the supply user `workerProvider=true` with no Project
-grants and issues an access key. This supply role does not grant model use.
+In **用户管理 → Worker 授权**, grant the Supplier `chat-workers` for inference.
+Grant `llm-host-managers` separately for remote management. A Host running both
+needs both grants. Issue one platform access key. No Project grant or new role
+is required. These grants alone do not authorize model consumption or a channel.
 
 In a dedicated Chat deployment set Runtime `xa.mass.worker-provider.group-id`
 and ingress `provider_group` to `chat-workers`. Exclude that Group from the Basic
@@ -1216,7 +1252,9 @@ other deployments' existing Group and credentials intact. See the
 Provider credentials authenticate HTTPS Prepare and each same-origin WSS connection.
 The Host reads credentials at startup. Remote edits validate the local files
 again. Stop the Host before rotating its credentials and restart it afterwards.
-Revocation applies to new requests and physical connections.
+Key revocation applies to new requests and physical connections. WorkerGroup
+grant withdrawal only blocks subsequent Prepare. Registered Workers retain
+the approved route until the channel approval or another routing fact changes.
 
 Each replica admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.

@@ -12,6 +12,9 @@ Status: current source and packaged entry guide.
 启动器不会安装、启动或停止 Redis。完整要求由
 [Preview delivery](../../distribution/server/PREVIEW.md#source-launch)维护。
 
+默认含 XA LLM 独立 Host 的 Preview 还需要 Nginx（含 HTTP/2 和 auth_request）、OpenSSL 和 JDK keytool。
+建议在 Linux 或 WSL 启动。管理个人 Key 时使用启动器输出的 `Preview HTTPS` 地址。
+
 启动前按[数据库操作指南](../../distribution/server/POSTGRESQL.md)初始化 PostgreSQL 17，
 配置 Runtime 连接和对应的 `XA_MASS_REDIS_SCOPE`。首次体验用 `init development preview` 一次性导入开发账号和 Preview 检查配置。已有部署直接复用。
 

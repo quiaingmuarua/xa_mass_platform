@@ -16,6 +16,11 @@ spring:
   web:
     resources:
       static-locations: file:../frontend/dist/
+      # Reproducible releases have identical file times even when the bytes change.
+      cache:
+        use-last-modified: false
+        cachecontrol:
+          no-store: true
 
 xa:
   mass:

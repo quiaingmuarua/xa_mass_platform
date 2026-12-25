@@ -30,7 +30,13 @@ export function createConsoleIdentity(
   source: UserDirectorySource = new MockUserDirectorySource(initialUsers)
 ) {
   function freezeUser(user: ConsoleUser, access?: ConsoleUser["access"]): ConsoleUser {
-    const copy = { ...user, projectIds: Object.freeze([...user.projectIds]) };
+    const copy = {
+      ...user,
+      projectIds: Object.freeze([...user.projectIds]),
+      ...(user.workerGroupIds
+        ? { workerGroupIds: Object.freeze([...user.workerGroupIds]) }
+        : {})
+    };
     if (access)
       Object.defineProperty(copy, "access", { value: access, enumerable: false });
     return Object.freeze(copy);
@@ -187,6 +193,18 @@ export function createConsoleIdentity(
             saved
           ]);
         }
+      );
+    },
+    providerGroups() {
+      return write(
+        (caller) => source.providerGroups(caller),
+        () => {}
+      );
+    },
+    replaceWorkerGroups(userId: string, groups: string[], expected?: string[]) {
+      return write(
+        (caller) => source.replaceWorkerGroups(caller, userId, groups, expected),
+        replaceLocal
       );
     },
     saveUser(input: ConsoleUser, existingUserId?: string) {

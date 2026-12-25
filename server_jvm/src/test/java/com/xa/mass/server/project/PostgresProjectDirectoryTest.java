@@ -102,7 +102,8 @@ class PostgresProjectDirectoryTest {
             assertThat(updated.allowsTargetedFunction("g1", "worker.phone")).isTrue();
 
             // Newly created Project is immediately grantable in UserDirectory without restart
-            var users = new UserDirectory(MAPPER,directory,db,"",null);
+            var users = new UserDirectory(MAPPER,directory,db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"));
             var granted = users.update(ADMIN, "1001", new UserDirectory.UpdateUser(
                     "用户 A", "operator", List.of("batch-checks", "new-explorer")));
             assertThat(granted.projectIds()).containsExactly("batch-checks", "new-explorer");

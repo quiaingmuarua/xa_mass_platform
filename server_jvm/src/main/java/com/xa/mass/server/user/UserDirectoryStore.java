@@ -27,6 +27,10 @@ interface UserDirectoryStore extends AutoCloseable {
 
     void updateUser(UserDirectory.User user, UserDirectory.Seed nextSeed) throws IOException;
 
+    default void replaceWorkerGroups(String userId, java.util.List<String> groups) throws IOException {
+        throw new ConflictException("User directory does not support Worker grants");
+    }
+
     void updateAccessKeyHash(String userId, @Nullable String accessKeySha256, UserDirectory.Seed nextSeed)
             throws IOException;
 

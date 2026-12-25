@@ -58,8 +58,16 @@ public final class RuntimeClient implements AutoCloseable {
                 && body.getOrDefault("workerProvider", false) instanceof Boolean workerProvider) {
             return new Identity(string(body, "userId"), string(body, "displayName"), string(role, "id"),
                     strings(role, "permissions"), string(role, "taskScope"), string(role, "projectScope"),
-                    strings(body, "projectIds"), workerProvider);
+                    strings(body, "projectIds"), workerProvider,
+                    body.containsKey("workerGroupIds") ? strings(body, "workerGroupIds") : List.of());
         }
+        throw malformed(200, false);
+    }
+
+    List<String> providerGroups() {
+        var response = send("/api/v1/worker-provider-groups", "GET", null, null, timeout, false);
+        if (decode(response.body()) instanceof List<?> list && list.stream().allMatch(String.class::isInstance))
+            return list.stream().map(String.class::cast).toList();
         throw malformed(200, false);
     }
 

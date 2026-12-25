@@ -117,18 +117,24 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                         .add(rows.getString(2));
             }
         }
+        var groups = new LinkedHashMap<String, List<String>>();
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT user_id, worker_group_id FROM platform.user_worker_groups")) {
+            while (rows.next()) groups.computeIfAbsent(rows.getString(1), ignored -> new ArrayList<>()).add(rows.getString(2));
+        }
         var users = new ArrayList<UserDirectory.SeedUser>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery(
                      "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider FROM platform.users ORDER BY ordinal ASC")) {
             while (rows.next()) {
                 String userId = rows.getString(1);
+                if (rows.getBoolean(5)) throw new SQLException("Legacy Worker grants require offline migration");
                 users.add(new UserDirectory.SeedUser(
                         userId,
                         rows.getString(2),
                         rows.getString(3),
                         List.copyOf(projectsByUser.getOrDefault(userId, List.of())),
-                        rows.getString(4), rows.getBoolean(5)
+                        rows.getString(4), groups.getOrDefault(userId, List.of())
                 ));
             }
         }
@@ -165,8 +171,8 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         }
         insertRoles(connection, mapper, seed.roles(), 0);
         try (var insertUser = connection.prepareStatement("""
-                INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, worker_provider)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256)
+                VALUES (?, ?, ?, ?, ?)
                 """);
              var insertProject = connection.prepareStatement("""
                 INSERT INTO platform.user_projects(user_id, ordinal, project_id)
@@ -179,11 +185,36 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 insertUser.setString(3, user.displayName());
                 insertUser.setString(4, user.role());
                 insertUser.setString(5, user.accessKeySha256());
-                insertUser.setBoolean(6, user.workerProvider());
                 insertUser.executeUpdate();
                 insertUserProjects(insertProject, user.userId(), user.projectIds());
+                insertWorkerGroups(connection, user.userId(), user.workerGroupIds());
             }
         }
+    }
+
+    private static void insertWorkerGroups(java.sql.Connection connection, String userId, List<String> groups)
+            throws SQLException {
+        if (groups.isEmpty()) return;
+        try (var insert = connection.prepareStatement(
+                "INSERT INTO platform.user_worker_groups(user_id, worker_group_id) VALUES (?, ?)")) {
+            for (var id : groups) {
+                insert.setString(1, userId);
+                insert.setString(2, id);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+        }
+    }
+
+    @Override public void replaceWorkerGroups(String userId, List<String> groups) throws IOException {
+        run("replace Worker grants", () -> database.inTransaction(connection -> {
+            try (var clear = connection.prepareStatement("DELETE FROM platform.user_worker_groups WHERE user_id=?")) {
+                clear.setString(1, userId);
+                clear.executeUpdate();
+            }
+            insertWorkerGroups(connection, userId, groups);
+            return null;
+        }));
     }
 
     void createUser(UserDirectory.User user, @Nullable String accessKeySha256) throws IOException {
@@ -200,15 +231,14 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 nextOrdinal = rows.getInt(1);
             }
             try (var insertUser = connection.prepareStatement("""
-                    INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, worker_provider)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256)
+                    VALUES (?, ?, ?, ?, ?)
                     """)) {
                 insertUser.setString(1, user.userId());
                 insertUser.setInt(2, nextOrdinal);
                 insertUser.setString(3, user.displayName());
                 insertUser.setString(4, user.role());
                 insertUser.setString(5, accessKeySha256);
-                insertUser.setBoolean(6, user.workerProvider());
                 insertUser.executeUpdate();
             }
             if (!user.projectIds().isEmpty()) {
@@ -226,11 +256,10 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     void updateUser(UserDirectory.User user) throws IOException {
         run("update control-plane user", () -> database.inTransaction(connection -> {
             try (var update = connection.prepareStatement(
-                    "UPDATE platform.users SET display_name = ?, role_id = ?, worker_provider = ? WHERE user_id = ?")) {
+                    "UPDATE platform.users SET display_name = ?, role_id = ? WHERE user_id = ?")) {
                 update.setString(1, user.displayName());
                 update.setString(2, user.role());
-                update.setBoolean(3, user.workerProvider());
-                update.setString(4, user.userId());
+                update.setString(3, user.userId());
                 if (update.executeUpdate() != 1) {
                     throw new SQLException("User row was not found for update: " + user.userId());
                 }

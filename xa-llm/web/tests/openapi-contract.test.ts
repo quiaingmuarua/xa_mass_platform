@@ -1,5 +1,5 @@
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
-import { priceList } from "@/llm/supply/pricing";
+import { indexSnapshot } from "@/llm/reference/catalog";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -209,6 +209,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/supply/definitions", "get"],
       ["/api/v1/llm/supply/definitions/channels", "post"],
       ["/api/v1/llm/supply/definitions/channels/review", "post"],
+      ["/api/v1/llm/supply/channels/{id}/remove", "post"],
       ["/api/v1/llm/supply/definitions/desktop/{modelProvider}", "post"],
       ["/api/v1/llm/supply/definitions/model-providers", "post"],
       ["/api/v1/llm/supply/definitions/models", "post"],
@@ -226,8 +227,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/usage/history", "get"],
       ["/api/v1/llm/usage/statistics", "get"],
       ["/api/v1/llm/usage/storage", "get"],
-      ["/api/v1/llm/supply/model-prices", "get"],
-      ["/api/v1/llm/supply/model-prices", "post"],
+      ["/api/v1/llm/supply/model-reference", "get"],
       ["/api/v1/llm/v1/messages", "post"],
       ["/api/v1/llm/v1/models", "get"]
     ];
@@ -471,8 +471,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     for (const [path, name, contract] of [
       ["/usage/history?scope=global", "History", historySchema],
       ["/usage/statistics?scope=global", "Report", reportSchema],
-      ["/usage/storage", "Health", healthSchema],
-      ["/supply/model-prices", "ModelPrices", priceList]
+      ["/usage/storage", "Health", healthSchema]
     ] as const) {
       const raw = await transport("/api/v1/llm", signal, path, undefined, adminCaller);
       expect(() => contract.parse(raw)).not.toThrow();
@@ -481,6 +480,16 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ).toEqual([]);
     }
 
+    const reference = await transport(
+      "/api/v1/llm",
+      signal,
+      "/supply/model-reference",
+      undefined,
+      adminCaller
+    );
+    expect(
+      indexSnapshot(reference as Parameters<typeof indexSnapshot>[0]).models.size
+    ).toBeGreaterThan(0);
     const usage = await transport(
       "/api/v1/llm",
       signal,

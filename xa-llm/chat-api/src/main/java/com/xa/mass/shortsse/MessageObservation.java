@@ -14,9 +14,9 @@ final class MessageObservation {
     private final String callId = java.util.UUID.randomUUID().toString();
     private UsagePricing.Price price = UsagePricing.NONE;
 
-    void resolved(String actual) {
+    void resolved(String maker, String actual) {
         model = actual;
-        try { price = observer.price(actual); }
+        try { price = observer.price(maker, actual); }
         catch (RuntimeException ignored) { warn(); }
     }
     private final CallObserver observer;
@@ -129,6 +129,7 @@ final class MessageObservation {
     }
 
     String entrypoint;
+    String keyId, keyName;
     String desktopModelProvider;
     com.xa.mass.worker.javase.Consumption.Selection assignment;
 
@@ -142,7 +143,7 @@ final class MessageObservation {
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, nativeStop, receiptVerified, terminalWritten, writeFailed, outcome, reason,
                     new CallObserver.Tokens(input, output, read, creation),
-                    assignment == null ? null : assignment.key.keyId(), assignment == null ? null : assignment.key.name(),
+                    assignment == null ? keyId : assignment.key.keyId(), assignment == null ? keyName : assignment.key.name(),
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),

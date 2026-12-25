@@ -1,4 +1,5 @@
 """Exercise packaged import/restore against synthetic, stopped sources in a disposable PG 17."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,7 +41,10 @@ def prove(jar, importer):
     repo = Path(__file__).resolve().parents[2]
     with TestPostgres() as pg, tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp).resolve()
-        users = repo / "server_jvm/src/main/resources/users/development-directory.json"
+        users = d / "legacy-users.json"
+        original = json.loads((repo / "server_jvm/src/main/resources/users/development-directory.json").read_text(encoding="utf-8"))
+        original["users"][1]["workerProvider"] = True
+        users.write_text(json.dumps(original))
         batch = repo / "xa-android/config/batch-checks-configuration.json"
         channel = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "flash-v1", "pro": "pro-v1"},
                        definitionRevision=1)
@@ -52,13 +56,22 @@ def prove(jar, importer):
                  apiProviders={"test":dict(definitionId="direct",endpoint="https://example.com/v1/messages",**channel)},
                  providers={"demo":dict(apiProvider="test", enabled=False, models=["pro","flash"],
                                        apiKey="synthetic-marker", maxParallel=1)},retiredIds=["history"]))
+        endpoint = hashlib.sha256(b"https://example.com/v1/messages").hexdigest()
+        fields = f"xa-llm-channel-v1\ndirect\n1\nhost\n{endpoint}\nbearer\nflash\nflash-v1\npro\npro-v1\n"
+        evidence = dict(definitionId="direct", endpointDigest=endpoint,
+                        fingerprint="v1:" + hashlib.sha256(fields.encode()).hexdigest(), **channel)
+        approvals = [dict(providerUserId=uid, hostKey="remote", apiProvider="test",
+                          definitionId="direct", review=evidence) for uid in ("1001", "1002")]
+        envelope(d, "consumption", "xa-llm:consumption:v1", dict(schemaVersion=4, revision=7,
+                 policy=dict(groups={}, members={}, recommended=""), keys={},
+                 remote=dict(revision=3, approvals=approvals)))
         master = d/"master.key"
         master.write_bytes(os.urandom(32))
         master.chmod(0o600)
         scope = pg.name
         os.environ.update(pg.environment(scope, "migrator"), XA_MASS_LLM_MASTER_KEY_FILE=str(master))
-        source = dict(deployment=scope, scope=scope, controlPlane=None, users=str(users), batch=str(batch),
-                      history=None, usage=None, llm=dict(hostKey="local",definitions=str(d),supply=str(d)))
+        source = dict(deployment=scope, scope=scope, previousProviderGroups=["chat-workers"], controlPlane=None, users=str(users), batch=str(batch),
+                      history=None, usage=None, llm=dict(hostKey="local",definitions=str(d),consumption=str(d),supply=str(d)))
         manifest = d/"migration.json"
         manifest.write_text(json.dumps(source))
 
@@ -74,6 +87,9 @@ def prove(jar, importer):
                 raise AssertionError(action + " " + p.stderr[-210:])
             return json.loads(next(line for line in p.stdout.splitlines() if line.startswith('{"')))
 
+        manifest.write_text(json.dumps({k:v for k,v in source.items() if k != "previousProviderGroups"}))
+        run("plan-import", reject=True)
+        manifest.write_text(json.dumps(source))
         legacy = d/"legacy"
         envelope(legacy,"definitions","xa-llm:definitions:v1",dict(schemaVersion=1, revision=4,
                  modelProviders={"lab":dict(displayName="Lab")},
@@ -108,6 +124,11 @@ def prove(jar, importer):
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)
+        assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
+        assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [
+            "1001|t", "1002|f"]
+        assert pg.sql("SELECT consumption_revision, approval_revision FROM llm.settings").strip() == "8|4"
+        print("PASS withdrawn supplier stays pending, active supplier keeps the reviewed route")
         assert pg.sql("SELECT model FROM llm.instance_models ORDER BY ordinal").splitlines()==["flash","pro"]
         print("PASS unsorted encrypted legacy model list retains both IDs in canonical order")
         for table, change in [
@@ -115,6 +136,7 @@ def prove(jar, importer):
             ("platform.user_projects", "DELETE FROM platform.user_projects WHERE user_id='1001' AND project_id='chat'"),
             ("platform.users","UPDATE platform.users SET access_key_sha256=repeat('1',64) WHERE user_id='1001'"),
             ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='1002'"),
+            ("platform.user_worker_groups","INSERT INTO platform.user_worker_groups VALUES ('1002','unreviewed')"),
             ("batch_checks.configuration", "UPDATE batch_checks.configuration SET document=replace(document,'android-demo-workers','other-workers')"),
             ("llm.builtin_channels","UPDATE llm.builtin_channels SET endpoint='https://other.example.com/v1/messages'"),
             ("llm.builtin_channels","UPDATE llm.builtin_channels SET mapping=replace(mapping,'flash-v1','flash-v2')"),
@@ -148,6 +170,7 @@ def prove(jar, importer):
             info = xa_mass_db.backup(backup)
             fresh()
             assert xa_mass_db.restore(backup,jar=jar)["running"] is running
+            assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
         changed = json.loads(json.dumps(info))
         changed["history"][-1][-2] += 1
         for wrong in (changed, {**info,"migration":1,"validatedRank":1}):

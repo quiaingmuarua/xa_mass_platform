@@ -3,7 +3,7 @@
 Use the Server Runtime and SDK ZIPs from the same stable XA Mass Release
 (4.16.0 or later for Provider access). Consumer A owns the RPC channel.
 Provider B supplies Java Workers using its own access key and an
-administrator-granted `workerProvider` capability. The original Java example
+administrator grant for the invoice WorkerGroup. The original Java example
 uses two Hosts. The v4.17 mixed acceptance adds six Java and three Android
 identities in those Hosts' Group and runs two Batch Checks Tasks.
 

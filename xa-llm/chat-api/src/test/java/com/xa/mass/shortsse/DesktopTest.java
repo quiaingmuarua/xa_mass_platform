@@ -81,13 +81,29 @@ class DesktopTest {
     @Test void rawNamesUnauthorizedAndCodingOnlyFailBeforeSubmission() throws Exception {
         assigned();
         var executions = mock(TaskRpcStreamService.class);
-        var controller = new MessagesController(channel,executions,new ObjectMapper(),CallObserver.NOOP);
+        var calls = new ArrayList<CallObserver.Finished>();
+        var controller = new MessagesController(channel,executions,new ObjectMapper(),new CallObserver() {
+            @Override public void onFinished(Finished call) { calls.add(call); }
+        });
         for (var name : List.of("native","flash","not-listed","dev","private","no-route")) {
             var out = new MockHttpServletResponse();
             var input = new MockHttpServletRequest();
             input.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
             input.setContent(("{\"model\":\""+name+"\",\"max_tokens\":4,\"messages\":[]}").getBytes());
             controller.desktop("maker",caller,input,out);
+            var call = calls.getLast();
+            assertThat(call.submitted()).isFalse();
+            assertThat(call.workerId()).isNull();
+            assertThat(call.model()).isNull();
+            if (out.getStatus() == 403) {
+                var reason = name.equals("dev") ? "coding_only" : "model_not_granted";
+                assertThat(out.getHeader("X-XA-Access-Reason")).isEqualTo(reason);
+                assertThat(call.reason()).isEqualTo(reason);
+                assertThat(call.requestedModel()).isEqualTo(name);
+                assertThat(call.consumptionKeyId()).isEqualTo("key");
+            } else {
+                assertThat(call.requestedModel()).isNull();
+            }
             assertThat(out.getStatus()).as(name).isEqualTo(List.of("native","flash","not-listed").contains(name)?400:403);
         }
         verifyNoInteractions(executions);

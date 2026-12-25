@@ -36,6 +36,13 @@ export interface UserDirectorySource {
   /** Resolves the key's directory record; a rejected key is a 401 TaskApiError. */
   authenticate(accessKey: string): Promise<AuthenticatedUser>;
   load(accessKey: string): Promise<UserDirectory>;
+  providerGroups(caller: TaskCaller): Promise<readonly string[]>;
+  replaceWorkerGroups(
+    caller: TaskCaller,
+    userId: string,
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
+  ): Promise<ConsoleUser>;
   createRole(caller: TaskCaller, input: NewRole): Promise<RoleDefinition>;
   save(
     caller: TaskCaller,
@@ -52,6 +59,7 @@ const user = z
     displayName: z.string().min(1).max(80),
     role: roleId,
     projectIds: z.array(z.string().min(1)).max(100),
+    workerGroupIds: z.array(z.string().min(1)).max(100).optional(),
     workerProvider: z.boolean().default(false),
     hasAccessKey: z.boolean()
   })
@@ -65,6 +73,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       ...options
     });
     if (!response.ok) {
+      if (response.status === 409 && path.endsWith("/worker-groups"))
+        throw new TaskApiError(409, "Worker 授权已变化，请核对最新分组后再保存。");
       throw new TaskApiError(
         response.status,
         response.status === 401
@@ -123,7 +133,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     return this.write(caller, "roles", "POST", role, input);
   }
   async save(caller: TaskCaller, input: ConsoleUser, existingUserId?: string) {
-    const { userId, displayName, role, projectIds, workerProvider } = input;
+    const { userId, displayName, role, projectIds } = input;
     return this.write(
       caller,
       existingUserId === undefined
@@ -132,8 +142,29 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       existingUserId === undefined ? "POST" : "PUT",
       user,
       existingUserId === undefined
-        ? { userId, displayName, role, projectIds, workerProvider }
-        : { displayName, role, projectIds, workerProvider }
+        ? { userId, displayName, role, projectIds }
+        : { displayName, role, projectIds }
+    );
+  }
+  async providerGroups(caller: TaskCaller) {
+    return z
+      .array(z.string().min(1))
+      .parse(
+        await this.request("worker-provider-groups", { headers: callerHeaders(caller) })
+      );
+  }
+  async replaceWorkerGroups(
+    caller: TaskCaller,
+    userId: string,
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
+  ) {
+    return this.write(
+      caller,
+      "users/" + encodeURIComponent(userId) + "/worker-groups",
+      "PUT",
+      user,
+      { workerGroupIds, expectedWorkerGroupIds }
     );
   }
   async issueKey(caller: TaskCaller, target: string) {
@@ -189,7 +220,8 @@ export class MockUserDirectorySource implements UserDirectorySource {
       displayName: entry.displayName,
       role: entry.role,
       projectIds: Object.freeze([...entry.projectIds]),
-      workerProvider: entry.workerProvider ?? false,
+      workerGroupIds: Object.freeze([...(entry.workerGroupIds ?? [])]),
+      workerProvider: Boolean(entry.workerGroupIds?.length),
       hasAccessKey: this.keys.has(entry.userId)
     });
   }
@@ -300,7 +332,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       const expected = definition.permissions.includes("chat.use") ? ["chat"] : [];
       if (
         caller.role !== "admin" ||
-        input.workerProvider ||
+        prior?.workerGroupIds?.length ||
         JSON.stringify(input.projectIds) !== JSON.stringify(expected)
       )
         throw new Error("角色授权范围不正确");
@@ -314,23 +346,54 @@ export class MockUserDirectorySource implements UserDirectorySource {
           ?.permissions.includes("platform.use"))
     )
       throw new Error("请先清除原密钥");
-    const previousGrant =
-      this.users.find((entry) => entry.userId === existingUserId)?.workerProvider ??
-      false;
-    const workerProvider = input.workerProvider ?? previousGrant;
-    if (workerProvider !== previousGrant && caller.role !== "admin")
-      throw new TaskApiError(403, "只有管理员可以更改 Worker 接入资格");
     const saved = this.freeze({
       userId,
       displayName,
       role: input.role,
       projectIds: input.projectIds,
-      workerProvider
+      workerGroupIds: prior?.workerGroupIds
     });
     this.users =
       existingUserId === undefined
         ? [...this.users, saved]
         : this.users.map((entry) => (entry.userId === existingUserId ? saved : entry));
+    return saved;
+  }
+  async providerGroups(caller: TaskCaller) {
+    if (this.resolveCaller(caller, undefined, "users.manage").role !== "admin")
+      throw new TaskApiError(403, "只有管理员可以管理 Worker 授权");
+    return ["chat-workers", "llm-host-managers"];
+  }
+  async replaceWorkerGroups(
+    caller: TaskCaller,
+    userId: string,
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
+  ) {
+    const groups = await this.providerGroups(caller);
+    this.target(caller, userId);
+    const target = this.users.find((entry) => entry.userId === userId);
+    if (
+      !target ||
+      !["admin", "operator"].includes(target.role) ||
+      workerGroupIds.length > 100 ||
+      new Set(workerGroupIds).size !== workerGroupIds.length ||
+      workerGroupIds.some(
+        (id) => !groups.includes(id) && !target.workerGroupIds?.includes(id)
+      )
+    )
+      throw new Error("用户或 WorkerGroup 不可授权");
+    if (
+      expectedWorkerGroupIds &&
+      JSON.stringify([...(target.workerGroupIds ?? [])].sort()) !==
+        JSON.stringify([...expectedWorkerGroupIds].sort())
+    )
+      throw new TaskApiError(409, "Worker 授权已变更，请刷新后核对");
+    const saved = this.freeze({
+      ...target,
+      workerGroupIds: [...workerGroupIds].sort()
+    });
+    this.users = this.users.map((entry) => (entry.userId === userId ? saved : entry));
     return saved;
   }
   async issueKey(caller: TaskCaller, userId: string) {

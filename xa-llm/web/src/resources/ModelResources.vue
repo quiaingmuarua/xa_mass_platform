@@ -17,6 +17,7 @@ import {
 } from "../shared/observations";
 import {
   states,
+  canRemoveAccount,
   SupplyFailure,
   type Management,
   type EditSupply
@@ -106,6 +107,10 @@ function account(p: ProviderView) {
 // Group only by Host-local identity. A declaration may have no sampled Worker yet.
 const services = computed(() => {
   const inv = props.inventory;
+  const retired = new Set(props.managed?.retiredIds);
+  const inUse = new Set(
+    Object.values(props.managed?.providers ?? {}).map((p) => p.apiProvider)
+  );
   const result = new Map<string, ReturnType<typeof service>>();
   const occupied = new Set<string>();
   const populated = new Set<string>();
@@ -134,6 +139,7 @@ const services = computed(() => {
       outdated:
         definition && definition.definitionRevision !== declaration?.definitionRevision,
       canAdd,
+      canRemove: canAdd && !inUse.has(id),
       declaration,
       rows: [] as ReturnType<typeof account>[],
       stopped: [] as ReturnType<typeof account>[]
@@ -173,6 +179,8 @@ const services = computed(() => {
   }
   for (const p of inv.instances) {
     if (!builtIn(p.host)) continue;
+    // Retained Worker samples are still observable, but cannot recreate a deleted account.
+    if (p.host === props.managed?.hostKey && retired.has(p.id)) continue;
     const row = account(p);
     const id = row.live?.apiProvider ?? p.apiProvider ?? "";
     occupied.add(coordinate(p.host, id));
@@ -181,6 +189,13 @@ const services = computed(() => {
   }
   for (const [key, c] of inv.channels) {
     if (!builtIn(c.host)) continue;
+    if (
+      props.managed?.available &&
+      c.host === props.managed.hostKey &&
+      !Object.hasOwn(props.managed.apiProviders, c.id) &&
+      !occupied.has(key)
+    )
+      continue;
     populated.add(c.host);
     if (!occupied.has(key)) include(c.host, c.id);
   }
@@ -289,6 +304,15 @@ function toggle(key: string) {
               g.outdated ? "查看差异" : "渠道详情"
             }}</router-link>
             <button
+              v-if="g.canRemove"
+              type="button"
+              class="llm-text remove"
+              :aria-label="'删除空渠道 ' + g.id"
+              @click="$emit('manage', { action: 'remove-channel', id: g.id })"
+            >
+              删除空渠道
+            </button>
+            <button
               v-if="g.canAdd"
               :disabled="!canConnect"
               class="llm-text add"
@@ -394,27 +418,41 @@ function toggle(key: string) {
                   new SupplyFailure(live.restriction).message
                 }}</small>
               </router-link>
-              <button
-                v-if="
-                  live &&
-                  !live.restriction &&
-                  !live.verifying &&
-                  ['enabled', 'disabled'].includes(live.state)
-                "
-                class="llm-text"
-                :aria-label="
-                  (managed?.requireQualifiedChannels ? '调整并发 ' : '编辑账号 ') + p.id
-                "
-                @click="$emit('manage', { action: 'configure', id: p.id })"
-              >
-                {{ managed?.requireQualifiedChannels ? "调整并发" : "编辑" }}
-              </button>
-              <router-link
-                v-else
-                :to="resourceLink('instances', p.host, p.id)"
-                :aria-label="'查看 ' + p.host + ' / ' + p.id"
-                ><ArrowRight
-              /></router-link>
+              <div class="account-actions">
+                <button
+                  v-if="
+                    live &&
+                    !live.restriction &&
+                    !live.verifying &&
+                    ['enabled', 'disabled'].includes(live.state)
+                  "
+                  class="llm-text"
+                  :aria-label="
+                    (managed?.requireQualifiedChannels ? '调整并发 ' : '编辑账号 ') +
+                    p.id
+                  "
+                  @click="$emit('manage', { action: 'configure', id: p.id })"
+                >
+                  {{ managed?.requireQualifiedChannels ? "调整并发" : "编辑" }}
+                </button>
+                <router-link
+                  v-else
+                  :to="resourceLink('instances', p.host, p.id)"
+                  :aria-label="'查看 ' + p.host + ' / ' + p.id"
+                  ><ArrowRight
+                /></router-link>
+                <button
+                  v-if="
+                    managed?.requireQualifiedChannels && live && canRemoveAccount(live)
+                  "
+                  type="button"
+                  class="llm-text remove"
+                  :aria-label="'删除账号 ' + p.id"
+                  @click="$emit('manage', { action: 'retire', id: p.id })"
+                >
+                  删除账号
+                </button>
+              </div>
             </div>
           </template>
         </section>
@@ -515,7 +553,7 @@ function toggle(key: string) {
 }
 .columns {
   border-top: none;
-  grid-template-columns: var(--grid) 36px;
+  grid-template-columns: var(--grid) 4.5em;
   min-height: 36px;
   color: var(--rv-text-secondary);
   font-size: 12px;
@@ -578,7 +616,17 @@ function toggle(key: string) {
   margin-right: auto;
 }
 .account {
-  grid-template-columns: minmax(0, 1fr) 36px;
+  grid-template-columns: minmax(0, 1fr) 4.5em;
+}
+.account-actions {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  padding: 8px 0;
+}
+.services .remove {
+  color: var(--el-color-danger);
+  white-space: nowrap;
 }
 .services .account-link {
   grid-template-columns: var(--grid);

@@ -271,7 +271,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         }
     }
 
-    public enum Operation { REFERENCE, LINK, ADOPT, CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY, RETIRE }
+    public enum Operation { REFERENCE, LINK, ADOPT, CHANNEL, REMOVE_CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY, RETIRE }
 
     public static Map<String, Object> parse(String json) { return object(json); }
 
@@ -297,6 +297,16 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             if (op == Operation.REFERENCE || op == Operation.LINK || op == Operation.ADOPT) {
                 if (definitions == null) throw new Failure(404, "definitions_disabled");
                 reference(op, id, input, definitions);
+                return view();
+            }
+            if (op == Operation.REMOVE_CHANNEL) {
+                fields(input, "revision", "confirmation");
+                if (!id.equals(input.get("confirmation"))) throw invalid("confirmation");
+                var channels = new LinkedHashMap<>(saved.channels);
+                if (channels.remove(id) == null) throw new Failure(404, "unknown_channel");
+                for (var instance : saved.specs.values())
+                    if (id.equals(instance.get("apiProvider"))) throw new Failure(409, "channel_not_empty");
+                save(snapshot(revision + 1, channels, saved.specs), null);
                 return view();
             }
             if (op == Operation.CHANNEL) {

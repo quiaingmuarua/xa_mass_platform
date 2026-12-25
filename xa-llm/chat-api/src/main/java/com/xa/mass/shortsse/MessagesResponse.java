@@ -224,6 +224,28 @@ final class MessagesResponse {
         error(code);
     }
 
+    void deny(String reason) throws IOException {
+        String detail = switch (reason) {
+            case "key_required" -> "Use a valid personal API key as a Bearer token, or select one in Playground.";
+            case "unexpected_selector" -> "Use the personal API key without a Playground key selector.";
+            case "group_required" -> "Ask an administrator to assign your account to a model group.";
+            case "group_disabled" -> "Your model group is disabled.";
+            case "channel_required" -> "Select an available channel for this maker on your personal API key.";
+            case "model_not_granted" -> "Check the models allowed for your personal key's selected channel.";
+            case "coding_only" -> "This model requires a supported coding client.";
+            case "channel_changed" -> "Refresh the selected key and channel before submitting.";
+            case "channel_denied" -> "Your key or channel access changed. Check your current assignments.";
+            default -> null;
+        };
+        if (detail == null) {
+            reject(403);
+            return;
+        }
+        if (observation != null) observation.fail(CallObserver.Outcome.rejected, reason);
+        response.setHeader("X-XA-Access-Reason", reason);
+        error(403, detail);
+    }
+
     void oversize(int limit) throws IOException {
         if (observation != null) observation.rejected(413);
         error(413, "XA LLM Messages input exceeds " + limit + " bytes. Shorten the conversation or reduce attachments.");

@@ -51,6 +51,36 @@ function install(wire: string) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
+it.each([
+  ["coding_only", "编码客户端"],
+  ["channel_required", "选择获准的渠道"],
+  ["model_not_granted", "用户组的模型范围"],
+  ["group_disabled", "用户组已停用"],
+  ["unknown", "请求被拒绝"]
+])("explains access failure %s without reading upstream errors", async (code, hint) => {
+  const fetcher = vi.fn(
+    async () =>
+      new Response("private body", {
+        status: 403,
+        headers: { "X-XA-Access-Reason": code }
+      })
+  );
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    chatApi(OPERATOR_A, "/api").stream(
+      model,
+      request,
+      new AbortController().signal,
+      {},
+      vi.fn(),
+      undefined,
+      "personal-1",
+      "direct"
+    )
+  ).rejects.toThrow(hint);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("explains an oversized request without echoing an upstream body or retrying", async () => {
   const fetcher = vi.fn(async () => new Response("private detail", { status: 413 }));
   vi.stubGlobal("fetch", fetcher);

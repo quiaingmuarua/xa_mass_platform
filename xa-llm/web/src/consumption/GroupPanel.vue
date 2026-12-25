@@ -24,11 +24,13 @@ const groups = computed(() => props.live.groups);
 const emit = defineEmits<{ consumed: []; saved: [] }>();
 const start = props.start;
 const query = ref("");
-const status = ref("");
+const status = ref("enabled");
+const enabledCount = computed(() => groups.value.filter((g) => g.enabled).length);
 const expanded = ref("");
 const saved = ref("");
 const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
+const removing = ref(false);
 const directory = computed(() => props.live.directory);
 const routes = computed(() => makerRoutes(directory.value));
 const recommended = computed(() => props.live.recommended);
@@ -89,12 +91,13 @@ const cards = computed(() => {
 });
 function open(
   g?: ModelGroup,
-  action: "edit" | "copy" | "toggle" = "edit",
+  action: "edit" | "copy" | "toggle" | "delete" = "edit",
   seed?: GroupStart
 ) {
   const service = seed?.service;
   const create = !g || action === "copy";
-  confirmOnly.value = action === "toggle";
+  removing.value = action === "delete";
+  confirmOnly.value = action === "toggle" || removing.value;
   draft.value = {
     id: create ? "group-" + crypto.randomUUID() : g!.id,
     revision: create ? 0 : g!.revision,
@@ -118,7 +121,8 @@ function applied(next: ModelGroup, joinSelf: boolean) {
   draft.value = undefined;
   saved.value = next.id;
   expanded.value = next.revision === 1 ? next.id : "";
-  query.value = status.value = "";
+  query.value = "";
+  status.value = next.enabled ? "enabled" : "disabled";
   emit("saved");
   if (joinSelf && next.enabled)
     journey.openGroups?.({
@@ -172,9 +176,9 @@ onMounted(() => {
           placeholder="搜索分组、厂商、渠道或型号"
       /></label>
       <select v-model="status" aria-label="分组状态">
-        <option value="">全部状态</option>
-        <option value="enabled">已启用</option>
-        <option value="disabled">已停用</option>
+        <option value="enabled">已启用 ({{ enabledCount }})</option>
+        <option value="disabled">已停用 ({{ groups.length - enabledCount }})</option>
+        <option value="">全部状态 ({{ groups.length }})</option>
       </select>
     </div>
     <p v-if="saved" role="status" class="result">
@@ -233,6 +237,15 @@ onMounted(() => {
           <button class="llm-text" @click="open(g, 'toggle')">
             {{ g.enabled ? "停用" : "恢复" }}
           </button>
+          <button
+            type="button"
+            class="llm-text remove"
+            :disabled="members > 0"
+            :title="members ? '请先移出组内全部成员' : '删除空组'"
+            @click="open(g, 'delete')"
+          >
+            删除分组
+          </button>
           <button v-if="g.enabled" class="llm-button" @click="grant(g)">
             分配给用户
           </button>
@@ -240,13 +253,22 @@ onMounted(() => {
       </article>
     </div>
     <p v-if="!cards.length" class="llm-panel llm-empty">未找到匹配的分组</p>
+    <p v-if="groups.length" class="llm-muted">
+      移出全部成员后即可删除分组。停用的分组可以从状态筛选中查看和恢复。
+    </p>
     <GroupEditor
       v-if="draft"
       :initial="draft"
       :live="live"
       :confirm-only="confirmOnly"
+      :removing="removing"
       :routes="routes"
       @close="draft = undefined"
+      @removed="
+        draft = undefined;
+        saved = '';
+        emit('saved');
+      "
       @saved="applied"
     />
   </section>
@@ -410,6 +432,13 @@ footer {
 }
 footer .llm-button {
   margin-left: auto;
+}
+.remove:not(:disabled) {
+  color: var(--el-color-danger);
+}
+.remove:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 @media (max-width: 580px) {
   header {

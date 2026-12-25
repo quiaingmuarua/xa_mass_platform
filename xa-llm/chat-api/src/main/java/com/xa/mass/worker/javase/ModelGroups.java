@@ -85,6 +85,14 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         return id == null ? null : groups.get(id);
     }
 
+    ModelGroups deleteEmpty(String id) {
+        if (!groups.containsKey(id)) throw new Failure(404, "group_unavailable");
+        if (members.containsValue(id)) throw new Failure(409, "group_not_empty");
+        var next = new HashMap<>(groups);
+        next.remove(id);
+        return new ModelGroups(next, members, recommended.equals(id) ? "" : recommended);
+    }
+
     ModelGroups assign(String user, String id) {
         var next = new HashMap<>(members);
         if (id.isEmpty()) next.remove(user);

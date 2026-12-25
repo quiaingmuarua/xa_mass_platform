@@ -70,7 +70,10 @@ export async function loadPolicy(
     throw new WorkspaceApiError("revision_conflict");
   const { revision, definitionRevision } = policy;
   async function inspect(
-    change: { group: GroupDraft } | { userId: string; groupId: string }
+    change:
+      | { group: GroupDraft }
+      | { userId: string; groupId: string }
+      | { deleteGroupId: string }
   ) {
     const body = { revision, definitionRevision, ...change };
     const result = review.parse(await transport(base, signal, path + "/review", body));

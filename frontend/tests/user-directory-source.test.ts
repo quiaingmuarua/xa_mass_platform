@@ -9,9 +9,58 @@ import {
 import { accessKeyStorageKey, createConsoleIdentity } from "@/console-identity";
 import { developmentRoles, developmentUsers } from "@/development-users";
 import { TaskApiError } from "@/task-caller";
-import { ADMIN, devKey } from "./identity-fixture";
+import { ADMIN, OPERATOR_A, devKey } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("explains a concurrent Worker grant edit without retrying the replacement", async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response("{}", { status: 409 }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    new ApiUserDirectorySource().replaceWorkerGroups(
+      ADMIN,
+      "supplier",
+      [],
+      ["chat-workers"]
+    )
+  ).rejects.toThrow("Worker 授权已变化");
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+    workerGroupIds: [],
+    expectedWorkerGroupIds: ["chat-workers"]
+  });
+});
+
+it("separates Worker grants from user edits, key changes and disabled groups", async () => {
+  const mock = new MockUserDirectorySource();
+  const id = "1002";
+  const all = [...(await mock.providerGroups(ADMIN))];
+  await expect(mock.replaceWorkerGroups(OPERATOR_A, id, all)).rejects.toThrow();
+  await expect(mock.replaceWorkerGroups(ADMIN, ADMIN.userId, all)).rejects.toThrow();
+  await expect(mock.replaceWorkerGroups(ADMIN, id, ["other"])).rejects.toThrow();
+  const user = await mock.replaceWorkerGroups(ADMIN, id, all);
+  const changed = await mock.save(
+    ADMIN,
+    { ...user, displayName: "Supplier", projectIds: [], workerGroupIds: [] },
+    id
+  );
+  expect(changed.workerGroupIds).toEqual(all);
+  const key = await mock.issueKey(ADMIN, id);
+  expect((await mock.authenticate(key)).user.workerGroupIds).toEqual(all);
+  vi.spyOn(mock, "providerGroups").mockResolvedValue(["llm-host-managers"]);
+  const reduced = await mock.replaceWorkerGroups(ADMIN, id, ["llm-host-managers"]);
+  expect(reduced.workerProvider).toBe(true);
+  await expect(mock.replaceWorkerGroups(ADMIN, id, all)).rejects.toThrow();
+  await mock.replaceWorkerGroups(ADMIN, id, [], ["llm-host-managers"]);
+  await expect(
+    mock.replaceWorkerGroups(ADMIN, id, ["llm-host-managers"], ["llm-host-managers"])
+  ).rejects.toThrow("Worker 授权已变更");
+  expect((await mock.authenticate(key)).user).toMatchObject({
+    workerProvider: false,
+    workerGroupIds: []
+  });
+});
+
 it("a stale directory read cannot remove a just-confirmed user", async () => {
   const mock = new MockUserDirectorySource();
   let resolve!: (value: UserDirectory) => void;
@@ -20,6 +69,9 @@ it("a stale directory read cannot remove a just-confirmed user", async () => {
   const source: UserDirectorySource = {
     authenticate: (key) => mock.authenticate(key),
     createRole: (caller, input) => mock.createRole(caller, input),
+    providerGroups: (caller) => mock.providerGroups(caller),
+    replaceWorkerGroups: (caller, id, groups) =>
+      mock.replaceWorkerGroups(caller, id, groups),
     load: (key) =>
       hold
         ? new Promise((done) => {
@@ -85,8 +137,13 @@ it("independent API clients authenticate by key and read the shared Server direc
       return Response.json(user);
     }
     if (init?.method === "PUT") {
-      const userId = url.split("/").at(-1);
-      const changed = { userId, ...JSON.parse(String(init.body)), hasAccessKey: true };
+      const grants = url.endsWith("/worker-groups");
+      const userId = url.split("/").at(grants ? -2 : -1);
+      const changed = {
+        ...users.find((entry) => entry.userId === userId),
+        ...JSON.parse(String(init.body))
+      };
+      if (grants) changed.workerProvider = changed.workerGroupIds.length > 0;
       users = users.map((entry) => (entry.userId === userId ? changed : entry));
       return Response.json(changed);
     }
@@ -98,6 +155,7 @@ it("independent API clients authenticate by key and read the shared Server direc
         displayName: user.displayName,
         role,
         projectIds: user.projectIds,
+        workerGroupIds: user.workerGroupIds,
         workerProvider: user.workerProvider
       });
     }
@@ -114,9 +172,11 @@ it("independent API clients authenticate by key and read the shared Server direc
     displayName: "C",
     role: "operator" as const,
     projectIds: ["messages"],
-    workerProvider: true
+    workerProvider: true,
+    workerGroupIds: ["chat-workers"]
   };
   await first.saveUser(user);
+  await first.replaceWorkerGroups("userc", user.workerGroupIds);
   const key = await first.issueAccessKey("userc");
   const tabStorage = storage();
   const second = createConsoleIdentity(tabStorage, [], new ApiUserDirectorySource());
@@ -139,14 +199,19 @@ it("independent API clients authenticate by key and read the shared Server direc
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method);
   expect(writes.map(([url, init]) => [url, init!.method])).toEqual([
     ["/api/v1/users", "POST"],
+    ["/api/v1/users/userc/worker-groups", "PUT"],
     ["/api/v1/users/userc/access-key", "POST"],
     ["/api/v1/users/userc", "PUT"]
   ]);
-  expect(writes[2]![1]!.headers).toMatchObject({
+  expect(writes[3]![1]!.headers).toMatchObject({
     Authorization: `Bearer ${devKey("1000")}`
   });
-  expect(JSON.parse(String(writes[2]![1]!.body))).not.toHaveProperty("userId");
-  expect(JSON.parse(String(writes[2]![1]!.body)).workerProvider).toBe(true);
+  expect(JSON.parse(String(writes[3]![1]!.body))).not.toHaveProperty("userId");
+  expect(JSON.parse(String(writes[3]![1]!.body))).not.toHaveProperty("workerProvider");
+  expect(JSON.parse(String(writes[3]![1]!.body))).not.toHaveProperty("workerGroupIds");
+  expect(JSON.parse(String(writes[1]![1]!.body))).toEqual({
+    workerGroupIds: ["chat-workers"]
+  });
   for (const [, init] of fetcher.mock.calls)
     expect(String(init?.body ?? "")).not.toContain("xak_");
 });

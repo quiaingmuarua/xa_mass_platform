@@ -57,8 +57,12 @@ applications:
   llm:
     enabled: true
     usage: true
+    # Enable for GCP Release Preview. Read models.dev once before switching a new release.
+    refresh-model-reference: false
     personal-consumption: true
     managed-supply: true
+    # Optional for managed instances only. Default excludes local and private targets.
+    # upstream-access: public-only
     remote-supply: true
     remote-management: true
     member-creation-enabled: true

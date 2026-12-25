@@ -51,6 +51,9 @@ Server 与 Worker Host 独立运行。环境提供 PostgreSQL 和 Redis，独立
 Worker 保持原认证。实际消费需独立授权。工作台和持久化调用证据通过后才开放入口。
 ## Release Preview
 
+启用 XA LLM 时，在部署配置中设置 `applications.llm.refresh-model-reference: true`。
+每次新版本切换前核对[参考目录](../../../xa-llm/deployment/README.md#usage-storage)的日期和文件摘要，切换后检查模型库与新调用估值。旧用量按原快照保留。
+
 GCP 是长期 Release Preview 环境，用于固定版本的真实部署与小规模使用验收，不承担客户生产 SLA。
 日常代码任务在本地与 CI 验证后以 PR 交付；明确的环境任务才包含部署、现场诊断或公网验收。
 GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码或重复完整 CI。

@@ -50,7 +50,7 @@ def sql(text, role="migrator", config=None):
         return db.query(env, text)
 
 
-def inspect(config):
+def inspect(config, prior_database=None):
     try:
         state = sql(
             """SELECT CASE WHEN current_setting('server_version_num')::int / 10000 <> 17 THEN 'wrong'
@@ -76,7 +76,7 @@ def inspect(config):
         need(usable == "t", "DATABASE_ROLE", "Use a restricted Runtime role without DDL privileges.")
         if state == "empty":
             return None
-        data = db.check()
+        data = db.check(migrating_from=prior_database)
         live = (
             sql(
                 """SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND granted
@@ -139,10 +139,31 @@ def compare(data, required, contract):
     return "compatible" if installed.keys() > required.keys() else "verify"
 
 
-def command(config, action, *args):
+def previous_provider_groups(runtime):
+    """The verified prior installation writes canonical JSON to runtime.yaml."""
+    try:
+        mass = json.loads(runtime.read_bytes())["xa"]["mass"]
+        section = mass.get("worker-provider", {})
+        one, groups = section.get("group-id", ""), section.get("group-ids", [])
+        if (not isinstance(one, str) or not isinstance(groups, list)
+                or one and groups and groups != [one]):
+            raise ValueError
+        ids = [one] if one else groups
+        if (len(ids) > 100 or len(set(ids)) != len(ids)
+                or any(not isinstance(g, str) or not g for g in ids)):
+            raise ValueError
+        return sorted(ids)
+    except (AttributeError, KeyError, TypeError, OSError, ValueError) as exc:
+        raise Problem("SUPPLIER_SCOPE_UNKNOWN", "Reconcile the previous Runtime Provider groups.") from exc
+
+
+def command(config, action, *args, previous_groups=None):
+    env = config.env()
+    if previous_groups is not None:
+        env["XA_MASS_PREVIOUS_PROVIDER_GROUPS"] = json.dumps(previous_groups)
     execute(
         ["java", "-jar", config.jar, "db", action, *args],
-        env=config.env(),
+        env=env,
         timeout=180,
         code="DATABASE_" + action.upper(),
     )
@@ -162,14 +183,14 @@ def takeover(config):
     )
 
 
-def initialize(config, action):
+def initialize(config, action, previous_groups=None):
     if action == "init":
         seeds = [private(absolute(config.bootstrap["administrator-seed"]))]
         if config.apps["batch-checks"]:
             seeds.append(absolute(config.bootstrap["batch-seed"]))
         command(config, action, *seeds)
     elif action == "migrate":
-        command(config, action)
+        command(config, action, previous_groups=previous_groups)
     command(config, "compatible" if action == "compatible" else "verify")
     result = inspect(config)
     need(result and not result["running"], "DATABASE_NOT_STOPPED", "Check exclusive ownership.")

@@ -24,7 +24,7 @@ mod = _load_module()
 
 class VerifyUpgradeTest(unittest.TestCase):
     def _fake_requester(self, *, pool_status: int = 200, hot_count: int = 1000):
-        def requester(url: str, *, method: str = "GET", headers: dict | None = None, body=None, timeout=10):
+        def requester(url: str, *, method: str = "GET", headers: dict | None = None, body=None, timeout=10, response_headers=None):
             auth = (headers or {}).get("Authorization", "")
             if url.endswith("/actuator/health/readiness"):
                 return 200, json.dumps({"status": "UP"})
@@ -33,6 +33,8 @@ class VerifyUpgradeTest(unittest.TestCase):
                     return 200, "xa_mass_pacer_rounds_total 42\n"
                 return 404, "not found"
             if any(url.endswith(p) for p in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/batch-checks")):
+                self.assertEqual(headers, {"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"})
+                response_headers["cache-control"] = "no-store"
                 return 200, "<html>ok</html>"
             if url.endswith("/api/v1/worker-groups"):
                 return (200, "{}") if auth else (401, "unauthorized")
@@ -92,7 +94,7 @@ class VerifyUpgradeTest(unittest.TestCase):
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
                   "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
         member = dict(userId="private-user", role="llm-member", hasAccessKey=True)
-        supplier = dict(userId=target["providerUserId"], workerProvider=True, hasAccessKey=True)
+        supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
                            apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
@@ -130,6 +132,11 @@ class VerifyUpgradeTest(unittest.TestCase):
                 return 200, "<html>" if fault == "asset" else "application"
             if url == "/llm/undeclared" or url == fault:
                 return 404, ""
+            self.assertEqual(headers, {"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"})
+            if fault == "stale:" + url:
+                return 304, ""
+            if fault != "cacheable-page:" + url:
+                response_headers["cache-control"] = "no-store"
             return 200, console if url == "/" or fault == "shared" else llm
 
         required = ["managed-supply", "remote-supply", "remote-management"]
@@ -143,7 +150,7 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertEqual(not failures, passed)
             return report
 
-        for fault in ("shared", "asset", "platform-discovery", "/llm/usage", "/llm/keys",
+        for fault in ("shared", "asset", "stale:/llm/keys", "cacheable-page:/", "platform-discovery", "/llm/usage", "/llm/keys",
                       "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
                       "/llm/providers?tab=remote-approvals", "/llm/providers?tab=instances",
                       "/llm/providers?tab=hosts", "/llm/configuration", "/llm/scheduling?tab=traces",
@@ -175,6 +182,8 @@ class VerifyUpgradeTest(unittest.TestCase):
         # Only a separately deployed Manager is registered. No per-Host ACL or join.
         with patch.dict(manager["managers"][0], dict(hostKey="another", providerUserId="other")):
             check(True)
+        with patch.dict(supplier, dict(workerGroupIds=[], workerProvider=False)):
+            check(True)
         with patch.dict(manager, dict(enabled=False, managers=[])):
             remote = check(True, features=["remote-supply"])
             self.assertNotIn("/llm/supply", remote["reads"])
@@ -202,7 +211,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 (catalog, dict(requireQualifiedChannels=False)), (config, dict(maxRequestBytes=33554433)),
                 (config, dict(maxInflightInputBytes=100)), (config, dict(builtInSupply=dict(deployment="remote"))),
                 (manager, dict(enabled=False)), (manager, dict(truncated=True)), (manager, dict(managers=[])),
-                (supplier, dict(workerProvider=False)), (approval, dict(review=None)), (approval, dict(providerUserId="another")),
+                (approval, dict(review=None)), (approval, dict(providerUserId="another")),
                 (team, dict(enabled=False)), (route, dict(models=["b"])), (team, dict(channels={"other": route})), (route, dict(scope="unknown")),
                 (member, dict(role="admin")), (policy, dict(members=[])), (row, dict(receiptVerified=False)),
                 (row, dict(terminalWritten=False)), (row, dict(writeFailed=True)), (row, dict(startedAt=0)),

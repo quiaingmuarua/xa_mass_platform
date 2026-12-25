@@ -67,7 +67,7 @@ public final class ConsumptionController {
     public record GroupDraft(String id, String name, String description, long revision, boolean enabled,
                              boolean recommended, Map<String, ModelGroups.Grant> channels, Map<String,String> defaults) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
-                               String userId, String groupId, String confirmation) {}
+                               String userId, String groupId, String deleteGroupId, String confirmation) {}
     public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId,
             com.xa.mass.worker.javase.ChannelReview review) {}
 
@@ -144,8 +144,8 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/consumption/groups/review", consumes = "application/json")
-    @Operation(summary = "Preview a group edit or membership replacement",
-            description = "Submit a group draft or userId and groupId. Empty groupId unassigns. Requires platform administration.",
+    @Operation(summary = "Preview a group edit, empty group deletion or membership replacement",
+            description = "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires platform administration.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = PolicyChange.class))))
     @ApiResponse(responseCode = "200", description = "Changed destinations, affected members and confirmation")

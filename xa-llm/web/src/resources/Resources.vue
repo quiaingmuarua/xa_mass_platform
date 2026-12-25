@@ -125,7 +125,8 @@ function finish() {
 }
 
 function saved(v: Management, targetId: string, kind: string) {
-  retiring.value = manage.value?.action === "retire";
+  retiring.value =
+    manage.value?.action === "retire" || manage.value?.action === "remove-channel";
   const inlineEdit = manage.value?.action === "configure" && !focus.value;
   reference.value = undefined;
   setActual(v);
@@ -236,6 +237,20 @@ const pane = computed(() => {
     ? "hosts"
     : "instances";
 });
+
+const reviews = computed(() =>
+  [...inv.value.ownerReviews].filter(([, review]) => {
+    if (review === selectedReview.value || tab.value === "overview") return true;
+    if (!accounts.value) return false;
+    const builtin = pane.value === "instances";
+    return (
+      deploymentOf(review.host) === (builtin ? "built-in" : "remote") ||
+      review.workers.some(
+        (worker) => (worker.providerOwnerStatus === "built-in") === builtin
+      )
+    );
+  })
+);
 
 watch(
   [accounts, pane],
@@ -365,22 +380,15 @@ watch(
     </div>
   </template>
   <template v-else>
-    <section v-if="inv.ownerReviews.size" class="llm-panel" role="status">
-      <strong>{{ inv.ownerReviews.size }} 处资源的供给归属需要核对</strong>
-      <p class="llm-muted">以下样本按 Worker ID 保留，未并入实例或配置容量。</p>
-      <details
-        v-for="[key, review] in inv.ownerReviews"
-        :key="key"
-        :open="review === selectedReview"
-      >
-        <summary>
-          {{ review.host }} / {{ review.id }} ·
-          {{ review.conflict ? "供给归属冲突" : "归属未知" }} ·
-          {{ review.workers.length }} 个样本
-        </summary>
+    <details v-if="reviews.length" class="owner-review" :open="!!selectedReview">
+      <summary>{{ reviews.length }} 个实例的供给归属待确认</summary>
+      <p>这些 Worker 单独展示，未计入实例供给。</p>
+      <article v-for="[key, review] in reviews" :key="key">
+        <strong>{{ review.host }} / {{ review.id }}</strong>
+        <span>{{ review.conflict ? "供给归属冲突" : "归属读取失败" }}</span>
         <OwnerSamples :workers="review.workers" :data="data" />
-      </details>
-    </section>
+      </article>
+    </details>
     <p
       v-if="accounts && (inv.unassigned || data.sample?.unreadableCount)"
       class="llm-muted"
@@ -570,6 +578,22 @@ watch(
           </template>
         </Instances>
       </template>
+      <details
+        v-if="tab === 'overview' && inv.unassociated.length"
+        class="registration-note"
+      >
+        <summary>
+          未关联供给用户的登记 · {{ inv.unassociated.length }} 个 Worker
+        </summary>
+        <p>保留原登记供排查，不计入当前实例和模型供给。可在调度观测中核对连接状态。</p>
+        <div v-for="worker in inv.unassociated" :key="worker.workerId">
+          <span
+            >{{ worker.workerProperties["llm.hostKey"] ?? "—" }} /
+            {{ worker.workerProperties["llm.providerId"] ?? "—" }}</span
+          >
+          <code>{{ worker.workerId }}</code>
+        </div>
+      </details>
       <footer v-if="data.sample && !accounts" class="sample-note">
         {{ isPreview ? "演示数据" : "观察仅覆盖当前样本" }} · Worker 样本
         {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }}
@@ -619,6 +643,36 @@ watch(
   </template>
 </template>
 <style scoped>
+.owner-review,
+.registration-note {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  overflow-wrap: anywhere;
+}
+.owner-review {
+  padding: 12px 16px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 10px;
+}
+.owner-review summary,
+.registration-note summary {
+  cursor: pointer;
+}
+.owner-review summary,
+.owner-review strong {
+  color: var(--rv-text);
+  font-weight: 600;
+}
+.owner-review article,
+.registration-note > div {
+  padding: 8px 0;
+  border-top: 1px solid var(--rv-border);
+}
+.owner-review span,
+.registration-note code {
+  margin-inline-start: 12px;
+}
 .file-action,
 .managed-panel {
   margin-left: auto;

@@ -81,9 +81,17 @@ const initial = props.view;
 const { action } = props.edit;
 const draft = props.adding?.draft;
 const id = draft?.id ?? props.edit.id ?? crypto.randomUUID();
-const old = props.edit.id ? initial.providers[props.edit.id] : undefined;
+const old =
+  action !== "remove-channel" && props.edit.id
+    ? initial.providers[props.edit.id]
+    : undefined;
 const channel = ref(
-  old?.apiProvider ?? props.edit.channel ?? Object.keys(initial.apiProviders)[0] ?? ""
+  action === "remove-channel"
+    ? id
+    : (old?.apiProvider ??
+        props.edit.channel ??
+        Object.keys(initial.apiProviders)[0] ??
+        "")
 );
 const route = computed(() =>
   Object.hasOwn(initial.apiProviders, channel.value)
@@ -310,7 +318,6 @@ function quotaInput(): QuotaSettings {
   return { mode: mode.value };
 }
 const locked = !!initial.requireQualifiedChannels && action === "configure";
-const retireId = ref("");
 const needsKey = computed(
   () =>
     (action === "create" || props.edit.replace) &&
@@ -339,7 +346,8 @@ const title = {
   create: "添加账号",
   enable: "启用实例",
   disable: "停用实例",
-  retire: "永久退役账号",
+  retire: "删除账号",
+  "remove-channel": "删除空渠道",
   verify: "验证上游",
   configure: quotaOnly
     ? "额度设置"
@@ -354,7 +362,8 @@ const submitTitle = {
   create: "保存账号",
   enable: "启用并参与调度",
   disable: "停用并排空",
-  retire: "确认永久退役",
+  retire: "确认删除账号",
+  "remove-channel": "确认删除空渠道",
   verify: "确认验证一次",
   configure: quotaOnly ? "保存额度设置" : old?.enabled ? "保存并恢复服务" : "保存修改"
 }[action];
@@ -390,8 +399,7 @@ onBeforeUnmount(() => {
 function input(edit: EditSupply) {
   const data: Record<string, unknown> = { revision: initial.revision };
   if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
-  if (edit.action === "retire") {
-    if (retireId.value !== id) throw new InputError("请完整输入账号 ID");
+  if (edit.action === "retire" || edit.action === "remove-channel") {
     return { ...data, confirmation: id };
   }
   if (edit.quotaOnly) {
@@ -492,14 +500,16 @@ async function submit(stop = false) {
     if (!props.guided && !props.adding)
       ElMessage.success(
         edit.action === "retire"
-          ? "账号已永久退役"
-          : edit.action === "channel"
-            ? "渠道已创建"
-            : edit.action === "create"
-              ? "实例已保存，默认停用"
-              : stop
-                ? "已停止接收，请排空后重新编辑"
-                : "已更新，请核对当前路由"
+          ? "账号已删除，原 ID 已保留"
+          : edit.action === "remove-channel"
+            ? "已删除本机空渠道"
+            : edit.action === "channel"
+              ? "渠道已创建"
+              : edit.action === "create"
+                ? "实例已保存，默认停用"
+                : stop
+                  ? "已停止接收，请排空后重新编辑"
+                  : "已更新，请核对当前路由"
       );
     emit("saved", result, id, edit.action === "channel" ? "channels" : "instances");
   } catch (e) {
@@ -602,7 +612,22 @@ async function submit(stop = false) {
         {{ initial.hostKey }}</small
       >
       <fieldset class="edit-body" :disabled="saving || stale">
-        <template v-if="action === 'channel'">
+        <template v-if="action === 'remove-channel' || action === 'retire'">
+          <strong>{{ action === "retire" ? "账号" : "Host 渠道" }} · {{ id }}</strong>
+          <code>{{ route?.endpoint }}</code>
+          <template v-if="action === 'retire'">
+            <p>已停用，当前无在途请求。删除后释放 {{ count }} 份配置并发。</p>
+            <p>
+              此操作会移除账号配置、本机凭据和额度设置。历史记录和原 ID
+              保留，无法恢复。上游 Key 仍需在供应商处撤销。
+            </p>
+          </template>
+          <p v-else>
+            此渠道没有账号。仅删除当前 Host 的本地引用，保留全局 API 渠道、其他 Host
+            配置和历史记录。
+          </p>
+        </template>
+        <template v-else-if="action === 'channel'">
           <small>本机渠道 ID 自动生成。保存服务后，再为它添加账号。</small>
           <label
             >API 地址<input
@@ -690,23 +715,6 @@ async function submit(stop = false) {
             >
           </div>
           <small v-if="old">账号 ID · {{ id }}</small>
-          <template v-if="action === 'retire'">
-            <p>
-              已停用 · 在途执行 {{ old?.activeExecutions }} · 释放
-              {{ count }} 份配置并发
-            </p>
-            <p class="llm-warning">
-              移除当前凭据、额度设置和实例配置，保留历史记录并永久占用此
-              ID。工作台无法恢复。备份中的凭据仍须由部署者处理，请另行撤销供应商 Key。
-            </p>
-            <label
-              >请输入账号 ID 确认<input
-                v-model="retireId"
-                required
-                autocomplete="off"
-                :placeholder="id"
-            /></label>
-          </template>
           <template v-if="editing">
             <div
               v-if="needsKey && demo && !needsSelection && !targetIssue"
@@ -1093,7 +1101,6 @@ async function submit(stop = false) {
             !!targetIssue ||
             (adding && (!countValid || !confirmed || (needsKey && !demo && !key))) ||
             (action === 'verify' && !model) ||
-            (action === 'retire' && retireId !== id) ||
             (locked && !quotaOnly && !needsKey && !countValid) ||
             (editing && !models.length)
           "

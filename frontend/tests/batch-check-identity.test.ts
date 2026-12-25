@@ -260,17 +260,32 @@ describe("console login and shared task access", () => {
     await settle();
     input("userId", "userc");
     input("用户名称", "消息用户 C");
-    document.querySelector<HTMLInputElement>('input[name="workerProvider"]')!.click();
+    expect(document.querySelector('input[name="workerProvider"]')).toBeNull();
     await select("支持的 Project", "messages");
     document
       .getElementById("console-user-form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Worker 授权 userc"]')!
+      .click();
+    await settle();
+    expect(document.querySelector("h1")?.textContent).toBe("Worker 授权");
+    document
+      .querySelector<HTMLInputElement>('input[aria-label="chat-workers"]')!
+      .click();
+    await settle();
+    button("保存授权").click();
+    await settle();
+    expect(document.body.textContent).toContain("chat-workers");
+    button("用户管理").click();
     await settle();
     expect(consoleIdentity.users.find((user) => user.userId === "userc")).toMatchObject(
       {
         role: "operator",
         projectIds: ["messages"],
         workerProvider: true,
+        workerGroupIds: ["chat-workers"],
         hasAccessKey: false
       }
     );

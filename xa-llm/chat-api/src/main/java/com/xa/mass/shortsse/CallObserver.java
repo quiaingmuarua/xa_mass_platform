@@ -20,7 +20,7 @@ interface CallObserver {
                     String requestedApiProvider, String requestedApiProviderName, String actualApiProvider, Long appliedDefinitionRevision,
                     String entrypoint, String desktopModelProvider) {}
 
-    default UsagePricing.Price price(String model) { return UsagePricing.NONE; }
+    default UsagePricing.Price price(String maker, String model) { return UsagePricing.NONE; }
     default void finished(String id, Finished call, UsagePricing.Price price) { onFinished(call); }
     default void onStarted(String userId, long startedAt) {}
     default void onFinished(Finished call) {}

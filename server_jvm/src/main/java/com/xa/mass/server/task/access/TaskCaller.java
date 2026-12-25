@@ -21,7 +21,7 @@ public final class TaskCaller {
     private final @Nullable String serviceProject;
     private final UserDirectory.@Nullable Role access;
     private final List<String> projectIds;
-    private final boolean workerProvider;
+    private final List<String> workerGroupIds;
 
     private TaskCaller(UserDirectory.User user, UserDirectory.Role access) {
         this.userId = user.userId();
@@ -29,7 +29,7 @@ public final class TaskCaller {
         if (!role.equals(access.id())) throw new IllegalArgumentException("Role differs from user directory");
         this.access = access;
         this.projectIds = List.copyOf(user.projectIds());
-        this.workerProvider = user.workerProvider();
+        this.workerGroupIds = user.workerGroupIds();
         this.serviceProject = null;
     }
 
@@ -44,7 +44,7 @@ public final class TaskCaller {
         this.serviceProject = Objects.requireNonNull(project, "project").projectId();
         this.access = null;
         this.projectIds = List.of();
-        this.workerProvider = false;
+        this.workerGroupIds = List.of();
     }
 
     public static TaskCaller forProjectService(ProjectDefinition project) { return new TaskCaller(project); }
@@ -53,8 +53,8 @@ public final class TaskCaller {
     public String role() { return role; }
     public String identityKey() { return serviceProject == null ? "user:" + userId : "service:" + serviceProject; }
     public boolean isService() { return serviceProject != null; }
-    public boolean workerProvider() { return workerProvider; }
-    public void requireWorkerProvider() { if (!workerProvider) throw forbidden(); }
+    public List<String> workerGroupIds() { return workerGroupIds; }
+    public boolean workerProvider() { return !workerGroupIds.isEmpty(); }
     public void requireAdmin() { if (!"admin".equals(role)) throw forbidden(); }
     public boolean hasPermission(String permission) {
         return access != null && access.permissions().contains(permission);
@@ -107,9 +107,9 @@ public final class TaskCaller {
         return other instanceof TaskCaller caller && Objects.equals(userId, caller.userId)
                 && role.equals(caller.role) && Objects.equals(serviceProject, caller.serviceProject)
                 && Objects.equals(access, caller.access) && projectIds.equals(caller.projectIds)
-                && workerProvider == caller.workerProvider;
+                && workerGroupIds.equals(caller.workerGroupIds);
     }
-    @Override public int hashCode() { return Objects.hash(userId, role, serviceProject, access, projectIds, workerProvider); }
+    @Override public int hashCode() { return Objects.hash(userId, role, serviceProject, access, projectIds, workerGroupIds); }
     private static ServerException forbidden() {
         return new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "taskAccess.require", null, null);
     }

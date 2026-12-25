@@ -2,10 +2,12 @@
 import { computed, ref, watch } from "vue";
 
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
-import { label, type Price } from "./pricing";
+import { referenceModel, suggested } from "./pricing";
+import { useReference } from "../reference/catalog";
 import { resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
 import type { Directory } from "./definitions";
+const { snapshot } = useReference();
 const props = defineProps<{
   directory: Directory;
   inventory: Inventory;
@@ -13,10 +15,9 @@ const props = defineProps<{
   search: string;
   filter: string;
   defaultId?: string;
-  prices?: Record<string, Price>;
   priceFilter?: string;
 }>();
-defineEmits<{ price: [id: string]; add: [maker: string] }>();
+defineEmits<{ add: [maker: string] }>();
 const folded = ref(new Set<string>());
 watch(
   () => [props.search, props.filter],
@@ -26,6 +27,15 @@ function toggle(id: string) {
   if (folded.value.has(id)) folded.value.delete(id);
   else folded.value.add(id);
 }
+const facts = computed(
+  () =>
+    new Map(
+      Object.entries(props.directory.actualModels).map(([id, m]) => {
+        const spec = referenceModel(snapshot.value, m.modelProvider, id);
+        return [id, { spec, rates: suggested(spec?.prices ?? []) }];
+      })
+    )
+);
 const groups = computed(() => {
   const q = props.search.toLowerCase();
   const matches = (id: string, name?: string | null) =>
@@ -40,7 +50,7 @@ const groups = computed(() => {
     const models = all.filter((key) => {
       if (
         props.priceFilter &&
-        (props.priceFilter === "priced") !== !!props.prices?.[key]?.rates
+        (props.priceFilter === "priced") !== !!facts.value.get(key)?.rates
       )
         return false;
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
@@ -110,6 +120,10 @@ const groups = computed(() => {
                 "
                 >{{ key }}</code
               >
+              <small v-if="facts.get(key)?.spec" class="specs">
+                上下文 {{ facts.get(key)?.spec?.context?.toLocaleString() ?? "未知" }} ·
+                {{ facts.get(key)?.spec?.images ? "文本、图片" : "文本" }}
+              </small>
             </div>
             <span
               >{{ directory.actualModels[key].codingOnly ? "仅编码" : "通用" }}
@@ -117,15 +131,14 @@ const groups = computed(() => {
             >
             <ArrowRight />
           </router-link>
-          <button
-            v-if="prices"
-            class="llm-text price-cell"
-            type="button"
-            :aria-label="'设置价格 ' + key"
-            @click="$emit('price', key)"
-          >
-            {{ label(prices[key]?.rates) }}
-          </button>
+          <span class="price-cell">
+            <template v-if="facts.get(key)?.rates"
+              >${{ Number(facts.get(key)?.rates?.input) }} / ${{
+                Number(facts.get(key)?.rates?.output)
+              }}</template
+            >
+            <template v-else>{{ snapshot ? "暂无参考价" : "—" }}</template>
+          </span>
         </div>
       </template>
     </section>
@@ -189,7 +202,13 @@ svg {
   align-items: center;
   padding-right: 18px;
 }
+.specs {
+  display: block;
+  margin-top: 4px;
+  color: var(--rv-text-secondary);
+}
 .price-cell {
+  min-width: 108px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: normal;

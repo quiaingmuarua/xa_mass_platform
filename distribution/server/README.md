@@ -4,7 +4,9 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-For the current XA LLM upgrade start with [External Host handoff](#external-host-handoff).
+For v5.1.0 use the [Release notes](RELEASE-5.1.md) and the target ZIP's
+[DEPLOY.md](src/main/dist/DEPLOY.md). For XA LLM also check the
+[External Host handoff](#external-host-handoff).
 Use the historical `RELEASE-*.md` files only for their own versions.
 The [standalone Chat Host](../../xa-llm/acceptance/README.md#standalone-candidate)
 uses the verified Preview JAR.
@@ -41,6 +43,10 @@ Distribution consumes that composition without creating platform Owners or
 another maintained YAML default.
 
 ## Source launch
+
+The default XA LLM Preview uses the [loopback Provider gateway](PREVIEW.md#console-chat)
+with Nginx, OpenSSL and JDK keytool. Supply accounts use explicit WorkerGroup grants.
+Deployment upgrades preserve their prior scope via the [database migration](POSTGRESQL.md#workergroup-grants).
 
 `run_local_runtime.py` owns one local Server/Adapter and its optional Java and
 Android Workers. Install `distribution/server/requirements-preview.txt` once.
@@ -370,6 +376,9 @@ The [bundled operator guide](src/main/dist/DEPLOY.md) and
 entry for a dedicated single-host installation. Verify the target ZIP externally
 first. Its `payload.sha256` covers every other file, including the launcher,
 tools, Boot JAR, frontend, examples and [database operations](POSTGRESQL.md).
+The archive verifier requires the packaged model reference tool
+`tools/xa_llm_reference.py` even for offline installations. Only an explicit
+reference refresh uses the network during Prepare.
 A local hash index detects drift within a verified package. It cannot authenticate
 a download. The raw launch examples above are for independent consumers.
 
@@ -379,7 +388,12 @@ Probe and Prepare reconcile the binding, history, inputs and exact installed
 bytes. Drain restricts ingress and waits for service shutdown. Backup, Database,
 Install and Configure prepare verified bytes and only the required database changes.
 Start checks the actual command, readiness and database ownership. Verify checks the
-enabled capabilities. Complete records the deployment and tests public access.
+enabled capabilities. Page checks send the reproducible ZIP modification date
+as `If-Modified-Since` and require fresh HTML with `200` and `no-store`.
+Complete records the deployment and tests public access. For browser acceptance,
+keep the previous release open on `/` and, when enabled, `/llm/keys`.
+Refresh normally without clearing the cache. Confirm that the application
+or its login page appears and that the entry modules load successfully.
 A stopped or ambiguous owner requires reconciliation. A crash after a confirmed
 migration reuses the bound recovery point. Keep the database closed to other
 writers until the operation finishes.
@@ -401,6 +415,10 @@ recovery points. The legacy `upgrade_host.py` is reserved for old unmanaged reco
 It shares the deployment lock and cannot mutate a managed installation.
 
 ### External Host handoff
+
+For Release Preview set `applications.llm.refresh-model-reference: true` in
+deployment.yaml. Follow [Usage storage](../../xa-llm/deployment/README.md#usage-storage)
+to check the installed snapshot and preserve its identity across retries.
 
 Release Preview has one XA LLM path. Platform accounts sign in and manage the
 workspace. Members select one channel per maker on each key within their user group's grants.

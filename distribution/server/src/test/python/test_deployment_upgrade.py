@@ -48,6 +48,45 @@ class MasterCredentialTest(unittest.TestCase):
 
 
 class SchemaTest(unittest.TestCase):
+    def test_previous_groups_are_taken_only_from_installed_runtime(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "runtime.yaml"
+            def read(groups):
+                runtime.write_text(json.dumps({"xa": {"mass": {"worker-provider": groups}}}))
+                return database.previous_provider_groups(runtime)
+            self.assertEqual(read({"group-id": "old"}), ["old"])
+            self.assertEqual(read({"group-ids": ["two", "one"]}), ["one", "two"])
+            self.assertEqual(read({}), [])
+            with self.assertRaises(Problem):
+                read({"group-id": "old", "group-ids": ["new"]})
+            runtime.unlink()
+            with self.assertRaises(Problem):
+                database.previous_provider_groups(runtime)
+
+    def test_unconfirmed_suffix_is_only_valid_against_the_stopped_backup(self):
+        import json
+        from contextlib import nullcontext
+        from deployment import database as pg
+
+        history = [[4, "4", "SQL", "V4__runtime.sql", 1, True]]
+        prior = dict(version=170012, ready=True, deployment="preview", scope="test_preview",
+                     minimumRuntimeContract=1, running=False, history=history, migration=4, validatedRank=4)
+        current = dict(prior, history=history + [[5, "5", "SQL", "V5__groups.sql", 2, True]], migration=5)
+        with patch.object(pg.db, "native", return_value=nullcontext({})), \
+             patch.object(pg.db, "identity", return_value=dict(deployment="preview",scope="test_preview")), \
+             patch.object(pg.db, "query", side_effect=lambda *args: json.dumps(current)):
+            with self.assertRaises(ValueError):
+                pg.db.check()
+            for invalid in (dict(prior, scope="test_other"), dict(prior, history=[]),
+                            dict(prior, running=True), dict(prior, validatedRank=3)):
+                with self.assertRaises(ValueError):
+                    pg.db.check(migrating_from=invalid)
+            self.assertEqual(pg.db.check(migrating_from=prior), current)
+            current["running"] = True
+            with self.assertRaises(ValueError):
+                pg.db.check(migrating_from=prior)
+
     def test_confirmed_prefix_and_minimum(self):
         versions = {f"V{i}__migration.sql": i for i in range(1, 4)}
         rows = [[n, str(n), "SQL", name, n, True] for name, n in versions.items()]
@@ -86,6 +125,7 @@ class InterruptedDeployment(unittest.TestCase):
             op=root / "operation.json",
             receipt=root / "release.json",
             runtime_id="r1",
+            reference=None,
             audit=root / "operations.log",
             tls=True,
             port=4567,
@@ -173,7 +213,7 @@ class InterruptedDeployment(unittest.TestCase):
                     validatedRank=1,
                 )
 
-        def initialize(_, action):
+        def initialize(_, action, previous_groups=None):
             if action == "init":
                 self.assertFalse(flags["db"])
                 flags["db"] = True
@@ -213,6 +253,76 @@ class InterruptedDeployment(unittest.TestCase):
             )
         )
         return cfg, flags, calls
+
+    def test_reference_is_pinned_before_drain_and_reused_on_resume(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.reference = cfg.etc / "models-v1.2.3.catalog"
+            docs = []
+            def fetch():
+                docs.append("download")
+                return b"test"
+            source = SimpleNamespace(download=fetch, convert=lambda raw, date: dict(date=date, sha256=digest(raw)),
+                                     render=lambda doc: b"validated reference")
+            stack.enter_context(patch.dict(sys.modules, {"xa_llm_reference": source}))
+            flow.Pipeline(cfg).run(True, True)
+            self.assertFalse(docs)
+            with patch.object(source,"download",side_effect=OSError("offline")), self.assertRaisesRegex(Problem, "REFERENCE_DOWNLOAD"):
+                flow.Pipeline(cfg).run()
+            self.assertNotIn("install", calls)
+            self.assertFalse(cfg.op.exists())
+            self.assertFalse(cfg.audit.exists())
+            with patch.object(flow.Pipeline, "step", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                flow.Pipeline(cfg).run()
+            pinned = read_json(cfg.op)["modelReference"]
+            self.assertEqual(pinned["sha256"],digest(cfg.reference.read_bytes()))
+            self.assertEqual(flow.Pipeline(cfg).run()["status"], "completed")
+            self.assertEqual(read_json(cfg.state)["modelReference"],pinned)
+            self.assertEqual(flow.Pipeline(cfg).run()["code"], "NO_CHANGE")
+            self.assertEqual(docs, ["download"])
+            cfg.reference.write_bytes(b"changed")
+            with self.assertRaisesRegex(Problem,"REFERENCE_DRIFT"):
+                flow.Pipeline(cfg).run(True)
+
+    def test_interrupted_grant_conversion_reenters_migrate_with_the_original_groups(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            flow.Pipeline(cfg).run()
+            flags["live"] = False
+            cfg.runtime = cfg.etc / "runtime.yaml"
+            atomic(cfg.runtime, {"xa": {"mass": {"worker-provider": {"group-id": "original"}}}})
+            previous = database.inspect(cfg)
+            pending = dict(previous, migration=2, history=previous["history"] + [[2, "2", "SQL", "V2__grant.sql", 9, True]])
+            stack.enter_context(patch.object(database, "packaged_migrations", return_value={
+                "V1__init.sql": 42, "V2__grant.sql": 9}))
+            stack.enter_context(patch.object(database, "sql", return_value="1"))
+            attempts = []
+
+            def migrate(_, action, groups):
+                attempts.append((action, groups))
+                if len(attempts) == 1:
+                    raise InterruptedError()
+                return dict(pending, validatedRank=2)
+
+            def recovery(p):
+                point = cfg.home / "recovery" / p.op["operationId"]
+                if not point.exists():
+                    (point / "postgresql").mkdir(parents=True)
+                    atomic(point / "postgresql/backup.json", previous)
+                    calls.append("backup")
+                p.op["recoveryPoint"] = str(point)
+
+            stack.enter_context(patch.object(flow.Pipeline, "recovery", recovery))
+            stack.enter_context(patch.object(database, "initialize", migrate))
+            with self.assertRaises(InterruptedError):
+                flow.Pipeline(cfg).run()
+            self.assertEqual(read_json(cfg.op)["stage"], "Database")
+            running = dict(pending, running=True, validatedRank=2)
+            with patch.object(database, "inspect", side_effect=[pending, running]) as probe:
+                self.assertEqual(flow.Pipeline(cfg).run()["status"], "completed")
+                self.assertEqual(probe.call_args_list[0].args[1], previous)
+            self.assertEqual(attempts, [("migrate", ["original"])] * 2)
+            self.assertEqual(calls.count("backup"), 1)
 
     def test_each_side_effect_survives_a_fresh_invocation(self):
         for point in (

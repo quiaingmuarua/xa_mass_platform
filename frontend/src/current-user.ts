@@ -55,6 +55,7 @@ const me = z
     displayName: z.string().min(1).max(80),
     role,
     projectIds: z.array(z.string().min(1)).max(100),
+    workerGroupIds: z.array(z.string().min(1)).max(100).optional(),
     workerProvider: z.boolean().default(false)
   })
   .strict();

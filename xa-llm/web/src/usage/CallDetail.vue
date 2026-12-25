@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accessReasons } from "../shared/api";
 import { supplyKey, origin } from "../supply/summary";
 import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
@@ -53,7 +54,8 @@ const current = computed(() => {
 defineEmits<{ close: [] }>();
 const reasons: Record<string, string> = {
   input: "输入格式或模型无效",
-  model_access: "模型权限或用途限制",
+  ...accessReasons,
+  model_access: "个人 Key、模型授权或客户端用途受限，旧记录未细分原因",
   input_limit: "超过输入上限",
   input_budget: "输入预算不足",
   session_limit: "会话额度不足",
@@ -104,6 +106,10 @@ const reasons: Record<string, string> = {
         }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
+      <p v-if="call.gatewayStatus === 403 && !call.submitted && !call.upstreamStatus">
+        请求在平台准入时被拒绝，未交给 Worker。
+        <router-link to="/llm/keys">核对个人 Key 与渠道</router-link>
+      </p>
       <dl class="identifier">
         <dt>Message ID</dt>
         <dd>
@@ -125,7 +131,17 @@ const reasons: Record<string, string> = {
         <p>{{ pricingLabels[line.pricing] }} · 按当次价格折算，不产生扣款</p>
         <dl v-if="line.price.rates">
           <dt>USD / 1M Tokens</dt>
-          <dd>价格修订 {{ line.price.revision }}</dd>
+          <dd>
+            <template v-if="line.price.revision >= 20000101"
+              >参考快照
+              {{
+                String(line.price.revision).replace(
+                  /^(\d{4})(\d{2})(\d{2})$/,
+                  "$1-$2-$3"
+                )
+              }}</template
+            ><template v-else>价格修订 {{ line.price.revision }}</template>
+          </dd>
           <dt>普通输入</dt>
           <dd>
             {{ number(call.tokens.input) }} × {{ usd(line.price.rates.input, true) }}

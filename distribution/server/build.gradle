@@ -191,6 +191,10 @@ tasks.register('stageRuntime', Sync) {
     )
     into stagedDirectory
     from(['xa_mass_db.py', 'verify_upgrade.py', 'POSTGRESQL.md']) { into 'tools' }
+    from(rootProject.file('xa-llm/web/tools/catalog.py')) {
+        rename { 'xa_llm_reference.py' }
+        into 'tools'
+    }
     from('deployment') {
         include '*.py'
         into 'tools/deployment'
@@ -410,6 +414,11 @@ tasks.register('previewManifest') {
         files['chat_upstream.py'] = hash(previewDirectory.get().file('chat_upstream.py').asFile)
         files['run_preview.py'] = hash(file('run_preview.py'))
         files['local_runtime.py'] = hash(file('local_runtime.py'))
+        files['preview_supplier.py'] = hash(file('preview_supplier.py'))
+        for (name in ['__init__', 'gateway', 'renderer']) {
+            def path = "staging_ingress/${name}.py".toString()
+            files[path] = hash(file(path))
+        }
         files['requirements.txt'] = hash(file('requirements-preview.txt'))
         fileTree(previewDirectory.get().dir('config').asFile).files.each { files['config/' + it.name] = hash(it) }
         def manifest = [version: previewVersion, platformVersion: runtimeVersion,
@@ -431,6 +440,8 @@ tasks.register('previewZip', Zip) {
         from('run_preview.py')
         from(previewDirectory.map { it.file('chat_upstream.py') })
         from('local_runtime.py')
+        from('preview_supplier.py')
+        from('staging_ingress') { include '__init__.py', 'gateway.py', 'renderer.py'; into 'staging_ingress' }
         from('test_postgres.py')
         from('requirements-preview.txt') { rename { 'requirements.txt' } }
         from('PREVIEW.md') { rename { 'README.md' } }

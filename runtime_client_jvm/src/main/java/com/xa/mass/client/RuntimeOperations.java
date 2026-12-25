@@ -64,14 +64,28 @@ public final class RuntimeOperations {
                 "role", role, "projectIds", projectIds));
     }
 
-    /** Creates a user with independent Project grants and Worker Provider qualification. */
+    public List<String> providerGroups() { return client.providerGroups(); }
+
+    public Map<String, Object> replaceWorkerGroups(String userId, List<String> groups) {
+        return client.put("/api/v1/users/" + RuntimeClient.segment(userId) + "/worker-groups",
+                Map.of("workerGroupIds", List.copyOf(groups)));
+    }
+
+    public Map<String, Object> updateUser(String userId, String displayName, String role, List<String> projectIds) {
+        return client.put("/api/v1/users/" + RuntimeClient.segment(userId), Map.of("displayName", displayName,
+                "role", role, "projectIds", projectIds));
+    }
+
+    /** @deprecated Create without grants and call replaceWorkerGroups. */
+    @Deprecated
     public Map<String, Object> createUser(String userId, String displayName, String role, List<String> projectIds,
                                           boolean workerProvider) {
         return client.post("/api/v1/users", Map.of("userId", userId, "displayName", displayName,
                 "role", role, "projectIds", projectIds, "workerProvider", workerProvider));
     }
 
-    /** Edits another user's grants, including their platform Worker Provider qualification. */
+    /** @deprecated Only an unchanged workerProvider value is accepted. */
+    @Deprecated
     public Map<String, Object> updateUser(String userId, String displayName, String role, List<String> projectIds,
                                           boolean workerProvider) {
         return client.put("/api/v1/users/" + RuntimeClient.segment(userId), Map.of("displayName", displayName,

@@ -124,9 +124,9 @@ determine ownership.
   boundaries. Remote Host credentials stay with the supplier.
 
 Use the [Server ownership table](server_jvm/README.md#storage-and-runtime-data-ownership)
-to place new state. Preserve compatibility with Production by default. Append
-migrations and verify the [upgrade boundary](distribution/server/POSTGRESQL.md#migration-compatibility)
-before retiring old structures.
+to place new state. Release Preview permits coordinated program and schema
+changes before the Production baseline is declared. Append migrations, preserve
+business data and verify the [upgrade boundary](distribution/server/POSTGRESQL.md#migration-compatibility).
 
 ## Main Paths
 

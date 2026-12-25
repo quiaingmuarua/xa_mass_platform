@@ -219,21 +219,33 @@ class ScenarioCompositionIntegrationTest {
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/llm/v1/messages")).isEqualTo(preview);
-            String index = get(client, base, "/").body();
-            assertThat(index).contains("/static/js/");
+            String index = currentPage(client, base, "/");
             DocumentationDelivery.verify(client, base);
-            String llm = get(client, base, "/llm/").body();
+            String llm = currentPage(client, base, "/llm/");
             assertThat(llm).contains("XA LLM", "/static/js/").isNotEqualTo(index);
-            for (String page : List.of("/llm", "/llm?view=chat", "/chat", "/chat/", "/llm/login", "/llm/guide",
+            for (String page : List.of("/llm", "/llm/index.html", "/llm?view=chat", "/chat", "/chat/", "/llm/login", "/llm/guide", "/llm/keys",
                     "/llm/members", "/llm/usage", "/llm/playground", "/llm/providers", "/llm/scheduling", "/llm/configuration")) {
-                assertThat(get(client, base, page).body()).isEqualTo(llm);
+                assertThat(currentPage(client, base, page)).as(page).isEqualTo(llm);
             }
-            for (String page : List.of("/messages", "/messages/",
+            for (String page : List.of("/index.html", "/runtime/projects", "/runtime/tasks", "/runtime/workers",
+                    "/storage/tasks", "/api-reference", "/reference/error-codes", "/messages", "/messages/",
                     "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
                     "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
-                var response = get(client, base, page);
-                assertThat(response.statusCode()).as(page).isEqualTo(200);
-                assertThat(response.body()).isEqualTo(index);
+                assertThat(currentPage(client, base, page)).as(page).isEqualTo(index);
+            }
+            for (String path : List.of("/docs/", "/docs/doc/guide/first-task.html", "/reference/openapi.json")) {
+                currentPage(client, base, path);
+            }
+            var assets = java.util.regex.Pattern.compile("(?:src|href)=\"(/static/(?:js|css)/[^\"?#]+)\"");
+            for (String html : List.of(index, llm)) {
+                var paths = assets.matcher(html).results().map(m -> m.group(1)).toList();
+                assertThat(paths).anyMatch(p -> p.endsWith(".js")).anyMatch(p -> p.endsWith(".css"));
+                for (String path : paths) {
+                    var asset = get(client, base, path);
+                    assertThat(asset.statusCode()).as(path).isEqualTo(200);
+                    assertThat(asset.headers().firstValue("Cache-Control").orElse("")).as(path)
+                            .contains("max-age=31536000", "immutable").doesNotContain("no-store");
+                }
             }
             for (String unknown : List.of("/llm/unknown", "/chat/unknown", "/api/v1/llm/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
                     "/api/v1/messages/unknown", "/api/v1/sms/unknown", "/static/missing.js",
@@ -252,6 +264,18 @@ class ScenarioCompositionIntegrationTest {
             } finally { client.shutdown(Duration.ZERO, Duration.ofSeconds(3)); }
         }
     }
+
+    private static String currentPage(HttpClient client, URI base, String path) throws Exception {
+        var request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(5))
+                .header("If-Modified-Since", "Fri, 01 Feb 1980 00:00:00 GMT").build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        assertThat(response.headers().firstValue("Last-Modified")).as(path).isEmpty();
+        assertThat(response.headers().firstValue("Cache-Control").orElse("")).as(path).contains("no-store");
+        assertThat(response.body()).as(path).isNotEmpty();
+        return response.body();
+    }
+
     private static HttpResponse<String> get(HttpClient client, URI base, String path) throws Exception {
         return client.send(TaskObservations.request(base, path, CALLER).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofString());
     }

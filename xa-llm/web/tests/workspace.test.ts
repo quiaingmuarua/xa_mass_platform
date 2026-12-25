@@ -576,6 +576,50 @@ async function groupedServices(host: HTMLElement) {
   );
   expect(host.querySelector(".host-tabs,.provider-table,.remote-hosts")).toBeNull();
 }
+it("keeps old registrations out of the active Host list and scopes real conflicts to their pane", async () => {
+  const registered = {
+    ...replicaRow("lab", "direct", "1", ["small"]),
+    providerOwnerStatus: "registered" as const,
+    providerUserId: "alice"
+  };
+  const old = {
+    ...replicaRow("lab", "direct", "1", ["small"]),
+    workerId: "pre-provider",
+    providerOwnerStatus: "unassociated" as const
+  };
+  const onOtherHost = { ...registered, ...replicaRow("shared", "one", "1", ["large"]) };
+  const api = source([
+    old,
+    registered,
+    onOtherHost,
+    {
+      ...onOtherHost,
+      workerId: "other",
+      providerUserId: "bob"
+    }
+  ]);
+  const { host, router } = await mount("/providers?tab=hosts", true, api);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".host-key")?.textContent).toContain("lab")
+  );
+  expect(host.querySelector(".host-state.attention")).toBeNull();
+  expect(host.querySelector(".owner-review")?.textContent).toContain("shared / one");
+  expect(host.querySelector(".owner-review")?.textContent).not.toContain(
+    "lab / direct"
+  );
+  await router.push("/llm/providers?tab=instances");
+  await vi.waitFor(() => expect(host.querySelector(".owner-review")).toBeNull());
+  expect(host.textContent).not.toContain("pre-provider");
+  await router.push("/llm/providers?tab=overview");
+  await vi.waitFor(() =>
+    expect(host.querySelector(".registration-note")?.textContent).toContain(
+      "pre-provider"
+    )
+  );
+  expect(api.network).not.toHaveBeenCalled();
+  expect(api.scheduling).not.toHaveBeenCalled();
+});
+
 it("opens one row per remote Host and scopes repeated channel and account links to that Host", async () => {
   const sample = seven.map((row) => ({
     ...row,
@@ -2101,6 +2145,63 @@ describe("Channel model selection and account onboarding", () => {
       expect(input()?.checked).toBe(true);
     }
   }
+  it("removes a drained built-in account and its empty Host channel without changing another Host", async () => {
+    const demo = createDemo({ strict: true });
+    const id = "gateway-01";
+    const view = demo.managed();
+    const definition = demo.data.value.directory;
+    const channel = view.providers[id].apiProvider;
+    const removeChannel = () =>
+      demo.modify(
+        { action: "remove-channel", id: channel },
+        { revision: demo.managed().revision, confirmation: channel }
+      );
+    demo.modify({ action: "disable", id }, { revision: view.revision });
+    expect(() => removeChannel()).toThrow();
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source([]),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const button = (label: string) =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]');
+    await vi.waitFor(() => expect(host.querySelector(".services")).not.toBeNull());
+    const expand = host.querySelector<HTMLButtonElement>(
+      '.services .stopped[aria-expanded="false"]'
+    );
+    expand?.click();
+    await vi.waitFor(() => expect(button("删除账号 " + id)).not.toBeNull());
+    expect(button("删除账号 direct-01")).toBeNull();
+    expect(button("删除空渠道 " + channel)).toBeNull();
+    // The submit button lives in the drawer footer and targets the form by ID.
+    document.body.append(host);
+    try {
+      button("删除账号 " + id)!.click();
+      await click(host, "确认删除账号");
+      await vi.waitFor(() =>
+        expect(
+          demo.managed().retiredIds,
+          host.querySelector('[role="alert"]')?.textContent ?? ""
+        ).toContain(id)
+      );
+      await vi.waitFor(() => expect(button("删除空渠道 " + channel)).not.toBeNull());
+      button("删除空渠道 " + channel)!.click();
+      await click(host, "确认删除空渠道");
+      await vi.waitFor(() =>
+        expect(demo.managed().apiProviders[channel]).toBeUndefined()
+      );
+      expect(demo.data.value.directory).toEqual(definition);
+      expect(
+        demo.data.value.instances.some((p) => p.id === id && p.host !== view.hostKey)
+      ).toBe(true);
+    } finally {
+      host.remove();
+    }
+  });
   it("imports multiple Magpie channels at one address, keeps one model and skips existing accounts", async () => {
     const demo = createDemo();
     const { host } = await mount(
@@ -3000,6 +3101,50 @@ describe("Channel model selection and account onboarding", () => {
     expect(demo.managed().revision).toEqual(prior.revision);
     expect(api.preview).not.toHaveBeenCalled();
   });
+  it("shows the installed model facts, protects channel references and deletes an unused model", async () => {
+    const demo = createDemo();
+    demo.define(
+      "actualModels",
+      "unused",
+      { modelProvider: "Anthropic", aliases: ["discard-this"] },
+      demo.data.value.directory.revision
+    );
+    const { host, router } = await mount(
+      "/providers?tab=actual-models&definition=claude-haiku-5-5",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const remove = () =>
+      [...host.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "删除实际模型"
+      )!;
+    await vi.waitFor(() =>
+      expect(host.querySelector(".facts")?.textContent).toContain("上下文窗口")
+    );
+    const facts = host.querySelector(".facts")!.textContent!;
+    expect(facts).toContain("文本、图片");
+    expect(facts).toContain("厂商参考价");
+    expect(facts).toContain("models.dev");
+    expect(host.textContent).not.toContain("设置价格");
+    expect(remove().disabled).toBe(true);
+    await router.push("/llm/providers?tab=actual-models&definition=unused");
+    await vi.waitFor(() => expect(remove().disabled).toBe(false));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    remove().click();
+    expect(demo.data.value.directory.actualModels.unused).toBeDefined();
+    confirm.mockReturnValue(true);
+    remove().click();
+    await vi.waitFor(() =>
+      expect(demo.data.value.directory.actualModels.unused).toBeUndefined()
+    );
+    expect(catalogOf(demo.data.value, false).models).not.toContain("unused");
+    expect(demo.data.value.directory.actualModels["claude-haiku-5-5"]).toBeDefined();
+    confirm.mockRestore();
+  });
   it("uses registered models immediately and has no publication toggle", async () => {
     const demo = createDemo();
     const before = demo.data.value;
@@ -3809,6 +3954,38 @@ it("takes an unassigned administrator back to the first Key without provisioning
   await press("确认保存");
   await vi.waitFor(() => expect(host.querySelector("#key-assignment")).not.toBeNull());
   expect(writes).toEqual(["review", "groups"]);
+});
+
+it("deletes an enabled empty group after review and keeps the populated group", async () => {
+  const demo = createDemo();
+  const { host, router } = await mount(
+    "",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin",
+    demo
+  );
+  await router.push("/llm/providers?tab=model-groups");
+  const remove = (name: string) =>
+    [...host.querySelectorAll(".group-panel article")]
+      .find((a) => a.querySelector("h3")?.textContent === name)
+      ?.querySelector<HTMLButtonElement>(".remove");
+  await vi.waitFor(() => expect(remove("默认分组")?.disabled).toBe(true));
+  expect(remove("轻量接入")?.disabled).toBe(false);
+  remove("轻量接入")!.click();
+  const confirm = () =>
+    [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "确认删除分组"
+    );
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  expect(demo.keyGroups.some((g) => g.id === "light")).toBe(true);
+  confirm()!.click();
+  await vi.waitFor(() =>
+    expect(demo.keyGroups.some((g) => g.id === "light")).toBe(false)
+  );
+  expect(demo.groups.groupFor("first")?.id).toBe("default");
 });
 
 it("reviews and commits a live single membership against the same definition snapshot", async () => {

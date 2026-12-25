@@ -351,6 +351,9 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## frontend
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
+- [Entry recovery](../../frontend/tests/entry-recovery.test.ts) covers missing modules,
+  slow startup and a failed lazy import with mounted work. [Boot composition](../../server_boot_jvm/README.md#build-and-verification)
+  exercises conditional requests to built pages and cache headers on their bundles.
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
   Host-scoped Provider counts, separate built-in service and remote Host views,
   cross-Host search, paging and instance-only results for 200 simulated remote
@@ -424,7 +427,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Release Preview handoff:** [Distribution checks](../../distribution/server/README.md#external-host-handoff)
   use temporary installations and mocked HTTP to cover retained configuration,
   pending activation, rollback, report binding, explicit acceptance, cleanup,
-  separate HTML entries and private usage reads. Live identity reconciliation,
+  separate HTML entries, stale conditional requests and private usage reads. Live identity reconciliation,
   browser use, Qwen receipts and public canary require dated deployment evidence.
 
 ## docs_contract
@@ -469,9 +472,9 @@ separates the initial storage cutover from subsequent schema changes.
 | Migration Integrity | SQL changes select [immutable Git history checks](../../.github/scripts/check_migrations.py). Flyway validates the migration history against a real PostgreSQL 17 database in JVM Contracts. |
 | Migration Safety | Proof selection runs pinned Squawk on added SQL. The reviewed empty-database exceptions apply only to initial V1–V4. |
 | [Operator Journey](#xa-llm-operator-journey) | Existing Nightly uses the latest checkout and its Runtime. |
-| Backward Compatibility | Today `RuntimeDatabaseTest` applies a future migration, tests unconfirmed and incompatible starts, and verifies a compatible restart and write. A full previous-release journey remains pending the first deployed PostgreSQL baseline. |
+| Backward Compatibility | Today `RuntimeDatabaseTest` applies a future migration, tests unconfirmed and incompatible starts, and verifies a compatible restart and write. A full previous-release journey starts with the declared Production baseline. |
 
-After the first PostgreSQL deployment, the intended migration PR check uses
+After declaring the Production baseline, the intended migration PR check uses
 the actual Production Runtime and its matching Journey on an upgraded test
 database. Include a new-version write followed by an old-version update and
 verify that new data survives. No CI result establishes which compatibility
@@ -485,6 +488,14 @@ IDs. It also rejects invalid seeds, mismatched migration ranks and changed check
 and restores both stopped and online snapshots without clearing the run marker.
 
 ## chat_provider
+
+[Local Supplier proof](../../distribution/server/supplier_proof.py) uses staged Preview artifacts,
+PostgreSQL 17, a dedicated Redis URL in `XA_MASS_REDIS_URL`, Nginx TLS, two Supplier
+accounts and the loopback model. Run `python distribution/server/supplier_proof.py`
+after staging Preview. It checks cross-group single and batch denials, loopback
+upstream receipts before and after withdrawing all WorkerGroup grants, successful
+owner reconnect and Manager RPC, and rejection of the same ID under a different
+user's key. Revoking the key separately prevents a fresh WSS upgrade.
 
 The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)
 checks a second process, scope mismatch, control-session loss, operator

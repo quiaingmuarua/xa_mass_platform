@@ -68,7 +68,7 @@ class LlmMemberDirectoryTest {
                 users.create(admin, new UserDirectory.User("owner", "Owner", "llm-admin", CHAT));
                 var owner = users.authenticate(users.issueAccessKey(admin, "owner").accessKey());
                 for (var bad : List.of(new UserDirectory.User("test1","X","llm-member",List.of()),
-                        new UserDirectory.User("test1","X","llm-member",CHAT,true),
+                        new UserDirectory.User("test1","X","llm-member",CHAT,List.of("supply")),
                         new UserDirectory.User("test1","X","llm-admin",List.of("chat","messages"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createMember(owner, "reserved", "Alice",connection -> null, () -> {}))
@@ -191,7 +191,7 @@ class LlmMemberDirectoryTest {
                 assertThatThrownBy(() -> users.createRole(caller, observer)).isInstanceOf(ServerException.class);
                 for (var bad : List.of(new UserDirectory.User("test1","X",lead.id(),List.of()),
                         new UserDirectory.User("test1","X",observer.id(),CHAT),
-                        new UserDirectory.User("test1","X",observer.id(),List.of(),true)))
+                        new UserDirectory.User("test1","X",observer.id(),List.of(),List.of("supply"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.update(admin,"lead1",new UserDirectory.UpdateUser("L",observer.id(),List.of())))
                         .isInstanceOf(ServerException.class);

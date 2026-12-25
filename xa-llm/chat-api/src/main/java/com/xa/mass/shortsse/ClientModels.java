@@ -24,7 +24,19 @@ final class ClientModels {
     }
 
     static boolean allows(ChatResources.Model model, boolean coding, Consumption.Scope scope) {
-        return model != null && (!model.codingOnly() || coding)
-                && scope != null && scope.channel(model.modelId()) != null;
+        return model != null && denial(model, coding, scope) == null;
+    }
+
+    // Explain the existing checks, using the same snapshot as model discovery.
+    static String denial(ChatResources.Model model, boolean coding, Consumption.Scope scope) {
+        if (scope == null) return "key_required";
+        if (scope.group() == null) return "group_required";
+        if (!scope.group().enabled()) return "group_disabled";
+        if (scope.channel(model.modelId()) == null) {
+            var maker = scope.maker(model.modelId());
+            return maker != null && !scope.key().assignments().containsKey(maker)
+                    ? "channel_required" : "model_not_granted";
+        }
+        return model.codingOnly() && !coding ? "coding_only" : null;
     }
 }

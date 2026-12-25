@@ -88,15 +88,47 @@ python3 tools/xa_mass_db.py verify-import /private/migration.json "$REVIEWED_DIG
 
 Review version and inventory before supplying the digest. Both import and verify-import compare the user and authorization fields, canonical checks and fingerprint, and the complete local channel definition including its adopted revision, endpoint, authentication, address mode and model exits. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
 
+## WorkerGroup grants
+
+V5 adds `platform.user_worker_groups`. Before switching, the installer captures the
+prior verified Runtime Provider group list in the operation record. For a manual
+stopped upgrade with legacy suppliers, set `XA_MASS_PREVIOUS_PROVIDER_GROUPS`
+to a JSON array from the **previous** deployed `xa.mass.worker-provider.group-ids`
+(or the single `group-id`). Use `[]` only for a confirmed empty list. If unknown,
+reconcile the old configuration before migration. Offline imports with a legacy
+Supplier require the same array in `previousProviderGroups` in the reviewed manifest.
+The migrator expands old grants once and clears the old booleans in the same
+transaction that confirms the schema. A restart never expands grants.
+V6 marks an old approved LLM route pending when the old supplier flag had
+already been withdrawn. It only interprets that flag before the first V5
+conversion. Later WorkerGroup changes govern registration only. For an old
+identity that must lose all reconnect access, revoke its platform key. The
+offline importer applies the same approval rule. Review the new digest.
+
+If Flyway committed but the grant conversion did not, rerun the same deploy.
+Only the stopped Database stage may continue from its recorded backup with
+the same deployment, verified migration prefix and prior group list. Normal
+startup and backup checks still reject an unconfirmed rank.
+
+Old binaries cannot represent subsets. The retained column disables legacy supply
+on rollback. Keep external admission closed and compare every assignment with
+the rollback deployment before restoring any supply access. If the older version
+cannot preserve those boundaries, use the matching pre-upgrade recovery point.
+Do not reset booleans to true to restore partial grants.
+
 ## Migration compatibility
 
-The SQLite and file cutover is an explicit storage boundary. It requires offline
-import. From the PostgreSQL baseline onward, preserve the running Production
-release by default. Append a versioned SQL file for every change. Never edit,
+The SQLite and file cutover requires offline import. GCP currently runs Release
+Preview. Until the reseller and pricing contracts settle and a Production baseline
+is declared, Preview upgrades may require the new program and tools together.
+Document incompatible changes, verify the forward migration and retain the
+pre-change recovery point. Preserve existing data, credentials and revocations.
+Append a versioned SQL file for every change. Never edit,
 rename, delete or repair an applied migration. The PR check also protects
 all versions already on the target branch, including unreleased ones.
 
-Use separate expansion and cleanup releases. Add structures that previous
+Once Production is declared, default to compatible changes and use separate
+expansion and cleanup releases. Add structures that previous
 readers and writers can tolerate, migrate data, then deploy code that no longer
 uses the old structure. Before a destructive migration record the minimum
 compatible release, actual Production upgrade evidence and recovery point.
@@ -119,9 +151,10 @@ integer fields, 6 indexes built before traffic and 8 timeout warnings covered
 by the migrator connection settings. These exceptions do not extend to later
 SQL. Static inspection cannot prove that old business operations remain valid.
 
-For the first PostgreSQL release use the offline cutover proofs. For later
-upgrades use the deployed Runtime and its corresponding journey against a
-disposable upgraded copy. Include an old write, a new write, an old read and
+For Preview, exercise affected upgrades with the target program on a disposable
+copy. The first PostgreSQL release also uses the offline cutover proofs.
+After declaring a Production baseline, run its Runtime and corresponding
+journey against a disposable upgraded copy. Include an old write, a new write, an old read and
 update, and a cold restart. Check that new fields survive. Never point a proof
 at Production. The latest nightly journey covers the current checkout only.
 

@@ -226,6 +226,7 @@ class ArchiveToolsTest(unittest.TestCase):
                     tools.verify_runtime(self.archive("server-runtime", files), self.version)
         with self.assertRaisesRegex(ValueError, "payload index"):
             tools.verify_runtime(self.archive("server-runtime", {**original,"payload.sha256":"bad"}), self.version)
+        self.assertIn("tools/xa_llm_reference.py", tools.DEPLOYMENT_TOOLS)
         for filename in ("frontend/dist/index.html", "manifest.json", "tools/xa-mass-import.jar", *tools.DEPLOYMENT_FILES):
             files = copy.deepcopy(original)
             del files[filename]

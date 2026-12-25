@@ -17,6 +17,7 @@ public final class TestDirectory {
                 catch (java.sql.SQLException failure) { throw new IOException(failure); }
             }
         };
-        return new UserDirectory(projects,store);
+        return new UserDirectory(projects,store,java.util.Map.of(),null,
+                new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"));
     }
 }

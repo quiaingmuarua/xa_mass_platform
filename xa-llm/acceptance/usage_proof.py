@@ -16,7 +16,7 @@ from sdk_evidence import client
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
 
-PRICES = API + "/supply/model-prices"
+REFERENCE = API + "/supply/model-reference"
 HISTORY = API + "/usage/history"
 STATS = API + "/usage/statistics"
 
@@ -36,7 +36,16 @@ def verify(args, root):
         require(identity["serverJarSha256"] == "1254c756776ab2ca95f55db17cb90ad3875c829af2b7e22a973fc1c3e42ee06f",
                 "Expected the verified #345 merge candidate")
         options.importer = args.importer or runtime[0] / "tools/xa-mass-import.jar"
-    catalog = {"enabled": True, "candidate-count": 16, "member-creation-enabled": True}
+    reference = work / "models.catalog"
+    def publish(day, rate):
+        offer = dict(provider="general", upstream="flash", conditional=False,
+                     rates=dict(input=str(rate),output="5"))
+        reference.write_text(json.dumps(dict(format=1, date=day, labs=[], providers={},
+                                             models={"general/flash":dict(name="Flash",context=65536,
+                                                                         images=True,prices=[offer])})))
+    publish("2026-12-23",1)
+    catalog = {"enabled": True, "candidate-count": 16, "member-creation-enabled": True,
+               "reference-file": str(reference.resolve())}
     markers = {name: "sk-fake-" + name for name in ("pro-a", "pro-b", "max")}
     with ExitStack() as stack:
         sim = Simulator(stack, work)
@@ -75,7 +84,7 @@ def verify(args, root):
 
         alice, secret = create("alice")
         bob, other = create("bobb")
-        http(PRICES, key=alice, expected=403)
+        http(REFERENCE, key=alice, expected=403)
         http(STATS+"?scope=global", key=bob, expected=403)
         http(HISTORY+"?host=remote-a", key=alice, expected=403)
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
@@ -99,17 +108,15 @@ def verify(args, root):
             require(row["pricing"] == "estimated" and expected == Decimal(row["valueUsd"]), "Incorrect valuation")
             return expected
 
-        unpriced = turn(other)
+        unpriced = turn(other,"pro")
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         ui = Workspace(stack, gate)
         page = ui.login(api.key, console=True)
         page.goto(run.url + "/llm/providers?tab=actual-models")
-        page.locator("button:enabled").filter(has_text="批量核对参考价格").wait_for()
-        page.get_by_role("button", name="设置价格 flash", exact=True).click()
-        page.get_by_label("普通输入单价", exact=True).fill("1")
-        page.get_by_label("输出单价", exact=True).fill("5")
-        click(page, "保存标准价格")
-        run.wait_for(lambda: http(PRICES)["prices"].get("flash"), 5, "browser price write")
+        page.locator(".model-row a").filter(has_text="flash").first.click()
+        facts = page.locator(".facts")
+        facts.get_by_text("文本、图片",exact=True).wait_for()
+        require("$1" in facts.inner_text() and "2026-12-23" in facts.inner_text(), "Browser model reference")
         first = turn(secret)
         amount = verify_value(first, 1)
         mid = first["call"]["messageId"]
@@ -117,14 +124,12 @@ def verify(args, root):
         (personal,) = history(alice,messageId=mid)
         require(all(not personal["call"].get(k) for k in ("taskId","workerId","provider","apiProvider")), "Technical leak")
         authorization = http(API+"/consumption", key=alice)["authorization"]
-        edit = dict(modelId="flash", revision=1, rates=dict(input="2",output="5"))
-        http(PRICES, edit)
-        http(PRICES, edit, expected=409)
-        require(authorization == http(API+"/consumption",key=alice)["authorization"], "Repricing changed authorization")
+        publish("2026-12-24",2)
+        require(http(REFERENCE)["date"]=="2026-12-23", "Running snapshot changed")
         second = turn(secret)
-        amount += verify_value(second, 2)
+        amount += verify_value(second, 1)
         require(turn(other, "reasoning")["call"]["actualApiProvider"] == "remote-b", "Wrong second Host")
-        print("PASS two Hosts, two members, independent price revision and SDK calls", flush=True)
+        print("PASS two Hosts, two members, fixed reference and SDK calls", flush=True)
 
         rev = http(API+"/supply/definitions")["revision"]
         http(API+"/supply/definitions/desktop/general", dict(revision=rev,enabled=True,models={"desktop-flash":"flash"}))
@@ -133,7 +138,7 @@ def verify(args, root):
         run.wait_for(lambda: history(alice, entrypoint="desktop"), 5, "desktop record")
         (desktop,) = history(alice, entrypoint="desktop")
         require(desktop["call"]["model"] == "flash", "Desktop alias")
-        amount += verify_value(desktop, 2)
+        amount += verify_value(desktop, 1)
         request.update(model="flash",stream=True)
         status, _, _ = gate.request("localhost","POST", API+"/playground/messages",alice,
             headers={"Content-Type":"application/json","X-XA-Expected-Channel":"remote-a",
@@ -142,7 +147,7 @@ def verify(args, root):
         require(status == 200, f"Playground returned {status}")
         run.wait_for(lambda: history(alice,entrypoint="playground"), 5, "playground record")
         (play,) = history(alice, entrypoint="playground")
-        amount += verify_value(play, 2)
+        amount += verify_value(play, 1)
         require(Decimal(http(STATS, key=alice)["totals"]["valueUsd"]) == amount, "Member totals")
         member = ui.login(alice)
         def safe_status(response):
@@ -196,7 +201,8 @@ def verify(args, root):
         for start, _ in children.values():
             start()
         require(totals() == expected, "History changed across restart")
-        require(http(PRICES)["prices"]["flash"]["revision"] == 2, "Price lost")
+        require(http(REFERENCE)["date"]=="2026-12-24", "New reference not loaded")
+        require(authorization == http(API+"/consumption",key=alice)["authorization"], "Reference changed authorization")
         require(history(alice,messageId=mid) == [personal], "Earlier price not frozen")
         require(history(bob,messageId=unpriced["call"]["messageId"])[0]["pricing"] == "unpriced", "Unexpected backfill")
         page.goto(run.url+"/llm/scheduling?tab=traces")

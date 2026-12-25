@@ -168,6 +168,21 @@ export default defineConfig(({ mode, command }) => {
     },
     plugins: [
       independentSite(),
+      {
+        name: "entry-recovery",
+        apply: "build",
+        async transformIndexHtml() {
+          // The failure UI must be executable even if no external module loads.
+          const file = new URL("./entry-recovery.js", import.meta.url);
+          return [
+            {
+              tag: "script",
+              injectTo: "head",
+              children: await readFile(file, "utf8")
+            }
+          ];
+        }
+      },
       vue(),
       platformDiagnosticCodesPlugin(),
       ...(skipDocs ? [] : [docsDeliveryPlugin()])

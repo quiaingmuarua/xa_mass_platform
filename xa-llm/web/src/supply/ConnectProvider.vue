@@ -695,7 +695,11 @@ function details(tab: "instances" | "channels") {
           账号已保存，请刷新模型库和渠道映射。
         </p>
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
-          本人暂无这些模型的使用资格，请联系管理员。
+          账号已保存。要用个人 Key 调用这些模型，请核对
+          <router-link v-if="journey.openGroups" :to="resourceLink('model-groups')"
+            >用户组的渠道授权</router-link
+          >
+          <template v-else>用户组的渠道授权</template>。
         </p>
 
         <details :open="instance.state !== 'enabled'">
@@ -727,14 +731,7 @@ function details(tab: "instances" | "channels") {
             >没有本人可验证的普通模型。仅编码模型需要通过合规编码客户端验收。</small
           >
         </details>
-        <template
-          v-if="
-            personal &&
-            defId &&
-            instance.state === 'enabled' &&
-            instance.models.some((m) => models.get(m)?.allowed)
-          "
-        >
+        <template v-if="personal && defId && instance.state === 'enabled'">
           <h3>个人消费</h3>
           <p v-if="error" role="alert" class="llm-warning">
             {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>

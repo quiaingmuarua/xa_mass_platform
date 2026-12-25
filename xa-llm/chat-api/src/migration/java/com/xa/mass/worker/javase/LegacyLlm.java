@@ -44,7 +44,8 @@ public final class LegacyLlm {
         return path.normalize();
     }
 
-    public LegacyLlm(JsonObject m, MessageDigest digest) throws Exception {
+    public LegacyLlm(JsonObject m, MessageDigest digest, Set<String> suppliers) throws Exception {
+        Consumption.State original;
         if (!Set.of("definitions","consumption","supply","hostKey","fileSupply","legacy").containsAll(m.keySet()))
             throw invalid("manifest");
         byte[] catalog = decrypt(file(m,"definitions"),"definitions","xa-llm:definitions:v1",digest);
@@ -53,13 +54,20 @@ public final class LegacyLlm {
         if (m.has("legacy")) {
             var result = CatalogMigration.translate(catalog,credentials,m.getAsJsonObject("legacy"));
             directory = result.directory();
-            state = result.state();
+            original = result.state();
         } else {
             directory = JSON.fromJson(new String(catalog,StandardCharsets.UTF_8),SupplyDefinitions.Directory.class);
-            state = credentials == null ? new Consumption.State(4,0,ModelGroups.EMPTY,Map.of(),
+            original = credentials == null ? new Consumption.State(4,0,ModelGroups.EMPTY,Map.of(),
                     new Consumption.Approvals(0,List.of())) :
                     JSON.fromJson(new String(credentials,StandardCharsets.UTF_8),Consumption.State.class);
         }
+        var approvals = original.remote().approvals().stream().map(a ->
+                a.review() == null || suppliers.contains(a.providerUserId()) ? a :
+                        new Consumption.Approval(a.providerUserId(), a.hostKey(), a.apiProvider(), a.definitionId(), null)
+        ).toList();
+        state = approvals.equals(original.remote().approvals()) ? original :
+                new Consumption.State(original.schemaVersion(), original.revision() + 1, original.policy(), original.keys(),
+                        new Consumption.Approvals(original.remote().revision() + 1, approvals));
         SupplyDefinitions.Catalog.build(directory, q -> {});
         state.policy().groups().values().forEach(g -> g.validate(directory));
         var hashes = new HashSet<String>();

@@ -857,6 +857,18 @@ export function createDemo({ prepared = true, official = false, strict = false }
         result: "verified"
       };
     }
+    if (action === "remove-channel") {
+      if (!Object.hasOwn(current.apiProviders, id) || body.confirmation !== id)
+        throw new SupplyFailure("invalid_supply");
+      if (Object.values(current.providers).some((p) => p.apiProvider === id))
+        throw new SupplyFailure("channel_not_empty");
+      data.value = {
+        ...state,
+        channels: state.channels.filter((c) => c.host !== local || c.id !== id)
+      };
+      version++;
+      return managed();
+    }
     if (action === "channel") {
       if (strict) throw new SupplyFailure("channel_unqualified");
       if (Object.hasOwn(current.apiProviders, id)) throw new SupplyFailure("duplicate");

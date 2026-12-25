@@ -38,7 +38,7 @@ public class ChatConfiguration {
                     @DefaultValue("true") boolean usageEnabled, @DefaultValue Usage usage,
                     @DefaultValue("false") boolean memberCreationEnabled, Encryption encryption, ManagedSupply managedSupply,
                     Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
-                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled) {
+                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled, Path referenceFile) {
         Settings {
             // The bare Preview may publish a catalog with no executable supply.
             if (consumption != null && consumption.enabled() || managedSupply != null && managedSupply.enabled()

@@ -49,27 +49,9 @@ function seed(prepared: boolean): ModelGroup[] {
       Google: route("aggregator", "gemini-3.1-flash-lite"),
       Qwen: route("local-qwen", "qwen3-1.7b", "qwen3-0.6b", "qwen-coder")
     }),
-    group("development", "开发与研究", {
-      DeepSeek: route("direct", flash, pro),
-      Qwen: route("research", "qwen3-1.7b")
-    }),
-    group("aggregate", "统一出口", {
-      DeepSeek: route("aggregator", flash, pro),
-      Anthropic: route("aggregator", "claude-haiku-4.5", "claude-haiku-5-5"),
-      Google: route("aggregator", "gemini-3.1-flash-lite")
-    }),
     group("light", "轻量接入", { DeepSeek: route("aggregator", flash) }),
     ...(prepared
       ? [
-          group("official", "官方直连", {
-            Anthropic: route(
-              "anthropic-direct",
-              "claude-sonnet-5-5",
-              "claude-haiku-5-5-general",
-              "claude-opus-5-5"
-            ),
-            DeepSeek: route("deepseek-direct", flash, pro)
-          }),
           group("coding", "编码订阅", {
             Zhipu: route("opencode-go", "glm-5.3-coding"),
             Moonshot: route("opencode-go", "kimi-k3.1-pro-coding")

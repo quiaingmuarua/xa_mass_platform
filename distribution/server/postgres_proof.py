@@ -24,7 +24,7 @@ def proof(jar, logs):
         scope = pg.name
         env = {**os.environ, **pg.environment(scope), "XA_MASS_REDIS_URL": "redis://127.0.0.1:6379/15"}
         admin = {**env, **pg.environment(scope, "migrator")}
-        server = [*java, f"--server.port={port}"]
+        server = [*java, f"--server.port={port}", "--xa.mass.worker-provider.group-id=sample"]
 
         def check(name, cmd, variables, success=True):
             log = logs / (name + ".log")
@@ -35,9 +35,9 @@ def proof(jar, logs):
                 raise RuntimeError(f"{name} unexpected exit {result.returncode}, see {log}")
             print(name, "OK", flush=True)
 
-        def request(path, key="xak_dev_1000", data=None):
+        def request(path, key="xak_dev_1000", data=None, method=None):
             req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/" + path,
-                                         data=None if data is None else json.dumps(data).encode(),
+                                         method=method, data=None if data is None else json.dumps(data).encode(),
                                          headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=3) as response:
                 return json.load(response)
@@ -74,13 +74,14 @@ def proof(jar, logs):
             assert pg.sql("SELECT has_schema_privilege('xa_mass_runtime','platform','CREATE');").strip() == "f"
             with running("first"):
                 request("users", data={"userId": "1321", "displayName": "PG Proof", "role": "operator",
-                                       "projectIds": [], "workerProvider": True})
+                                       "projectIds": []})
+                request("users/1321/worker-groups", data={"workerGroupIds": ["sample"]}, method="PUT")
                 key = request("users/1321/access-key", data={})["accessKey"]
                 assert request("me", key)["userId"] == "1321"
                 check("duplicate", server, env, False)
             check("wrong-scope", server, {**env, "XA_MASS_REDIS_SCOPE": scope + "_other"}, False)
             with running("restart") as process:
-                assert request("me", key)["workerProvider"]
+                assert request("me", key)["workerGroupIds"] == ["sample"]
                 run_id = pg.sql("SELECT run_id FROM platform.deployment;").strip()
                 assert pg.sql("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' "
                               "AND objid=1480674643 AND granted;").strip() == "t"

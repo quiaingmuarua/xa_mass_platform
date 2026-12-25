@@ -93,8 +93,8 @@ class RedisWorkerIdentityRegistryIntegrationTest {
 
     @Test
     void previewReadsPersistedRegistrationAcrossClientKeyReuseAndReopeningTheRegistry() {
-        var users = TaskCallers.directory(new UserDirectory.User("alice", "Supplier", "operator", List.of(), true),
-                new UserDirectory.User("bobb", "Supplier", "operator", List.of(), true));
+        var users = TaskCallers.directory(new UserDirectory.User("alice", "Supplier", "operator", List.of(), List.of("supply")),
+                new UserDirectory.User("bobb", "Supplier", "operator", List.of(), List.of("supply")));
         var admin = TaskCallers.caller("1000", "admin");
         var socket = WorkerTransportType.WEBSOCKET;
         var directory = new WorkerEndpointDirectory(Map.of("ws", new Endpoint(socket, URI.create("ws://127.0.0.1:18183"))),

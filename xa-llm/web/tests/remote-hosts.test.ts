@@ -40,7 +40,36 @@ const instance = {
   connected: 2,
   active: 0
 };
+const managerApp = () => createApp(RemoteManagement, { base: "" });
 beforeEach(() => api.mockReset());
+it.each([
+  [false, "当前部署未开启远程管理"],
+  [true, "尚未发现 Manager Worker"],
+  [403, "需要平台管理员账号"],
+  [503, "请检查连接后刷新"]
+] as const)(
+  "explains Host management state %s without sending an operation",
+  async (state, hint) => {
+    if (typeof state === "boolean")
+      api.mockResolvedValueOnce({
+        enabled: state,
+        truncated: false,
+        unreadable: 0,
+        managers: [],
+        scheduling: {}
+      });
+    else api.mockRejectedValueOnce(new SupplyFailure("", state));
+    const root = document.createElement("div");
+    const app = managerApp();
+    try {
+      app.mount(root);
+      await vi.waitFor(() => expect(root.textContent).toContain(hint));
+      expect(api).toHaveBeenCalledTimes(1);
+    } finally {
+      app.unmount();
+    }
+  }
+);
 it("reloads both edit fields after a conflict without restoring models removed in another tab", async () => {
   const disabled = { ...instance, enabled: false, state: "disabled", connected: 0 };
   const view = {
@@ -74,7 +103,7 @@ it("reloads both edit fields after a conflict without restoring models removed i
     }));
   const root = document.createElement("div");
   document.body.append(root);
-  const app = createApp(RemoteManagement, { base: "" });
+  const app = managerApp();
   const click = async (selector: string, label: string) => {
     const button = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(
       (b) => b.textContent?.includes(label) && !b.disabled

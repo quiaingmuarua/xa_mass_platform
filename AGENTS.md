@@ -153,9 +153,12 @@ and proof surfaces retain their [existing Owners](README.md#authority-and-dispat
   Each Owner controls its schema, constraints, transactions and access logic.
   Use platform migrations, backups and recovery. Justify a different store
   against the existing facilities and its ongoing operating cost.
-- Preserve Production compatibility by default. Append new migrations only.
-  Destructive cleanup requires evidence of a completed compatibility release
-  under [migration compatibility](distribution/server/POSTGRESQL.md#migration-compatibility).
+- Release Preview is currently a pre-delivery environment. Prefer one working
+  path and a tested forward upgrade. Do not add compatibility layers solely to
+  keep older Preview binaries working. Keep applied migrations immutable and
+  preserve data and revocations. Declare a Production compatibility baseline
+  after reseller and pricing contracts settle, as described in
+  [migration compatibility](distribution/server/POSTGRESQL.md#migration-compatibility).
 - Preserve Redis Runtime Data ownership and atomic operations across restarts.
   Never mirror Redis state or introduce SQL in Kernel, Pacer, Matching or Transport.
   Use immutable snapshots for hot authorization, routing, pricing and refill.

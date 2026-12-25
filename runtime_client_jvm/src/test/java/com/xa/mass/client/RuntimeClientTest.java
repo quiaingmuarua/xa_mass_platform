@@ -82,24 +82,30 @@ class RuntimeClientTest {
 
     @Test void providerGrantIsReadAndWrittenIndependentlyOfProjectGrants() {
         server.createContext("/api/v1/me", exchange -> respond(exchange, 200, """
-                {"userId":"1002","displayName":"Provider","projectIds":[],"workerProvider":true,
+                {"userId":"1002","displayName":"Provider","projectIds":[],"workerProvider":true,"workerGroupIds":["chat-workers"],
                 "role":{"id":"operator","permissions":[],"taskScope":"own","projectScope":"assigned"}}
                 """));
         var identity = client.me();
         assertTrue(identity.workerProvider());
         assertTrue(identity.projectIds().isEmpty());
         var methods = new CopyOnWriteArrayList<String>();
-        var grants = new CopyOnWriteArrayList<Boolean>();
+        assertEquals(List.of("chat-workers"), identity.workerGroupIds());
+        server.createContext("/api/v1/worker-provider-groups", exchange -> respond(exchange, 200, "[\"chat-workers\"]"));
+        assertEquals(identity.workerGroupIds(), client.operations().providerGroups());
+        var grants = new CopyOnWriteArrayList<String>();
         server.createContext("/api/v1/users", exchange -> {
             methods.add(exchange.getRequestMethod());
             var user = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
-            grants.add(user.get("workerProvider").getAsBoolean());
+            if (user.has("workerGroupIds")) grants.add(user.get("workerGroupIds").toString());
+            assertFalse(user.has("workerProvider"));
             respond(exchange, 200, "{}");
         });
-        client.operations().createUser("1002", "Provider", "operator", List.of(), true);
-        client.operations().updateUser("1002", "Provider", "operator", List.of(), false);
-        assertEquals(List.of("POST", "PUT"), methods);
-        assertEquals(List.of(true, false), grants);
+        client.operations().createUser("1002", "Provider", "operator", List.of());
+        client.operations().replaceWorkerGroups("1002", List.of("chat-workers"));
+        client.operations().updateUser("1002", "Provider", "operator", List.of());
+        client.operations().replaceWorkerGroups("1002", List.of());
+        assertEquals(List.of("POST", "PUT", "PUT", "PUT"), methods);
+        assertEquals(List.of("[\"chat-workers\"]", "[]"), grants);
     }
 
     @Test void provisionsResourcesAndIssuesANewUsersFirstKeyWithNamedOperations() {

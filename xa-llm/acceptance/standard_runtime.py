@@ -24,7 +24,12 @@ FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 
 def create_user(module, run, witness, user, *, supply=False, projects=()):
     module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
-                "projectIds": list(projects), "workerProvider": supply})
+                "projectIds": list(projects)})
+    if supply:
+        available = module.http(run.url, "/api/v1/worker-provider-groups")
+        groups = [g for g in ("chat-workers", "llm-host-managers") if g in available]
+        require("chat-workers" in groups, "Missing inference Provider group")
+        module.http(run.url, f"/api/v1/users/{user}/worker-groups", {"workerGroupIds": groups}, method="PUT")
     key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
     witness.add_credentials({user: key})
     return key

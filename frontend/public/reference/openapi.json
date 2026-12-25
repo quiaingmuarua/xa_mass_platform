@@ -905,6 +905,12 @@
           "userId" : {
             "type" : "string"
           },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "workerProvider" : {
             "type" : "boolean"
           }
@@ -2202,17 +2208,6 @@
         },
         "type" : "object"
       },
-      "ModelPrices" : {
-        "properties" : {
-          "prices" : {
-            "additionalProperties" : {
-              "$ref" : "#/components/schemas/Price"
-            },
-            "type" : "object"
-          }
-        },
-        "type" : "object"
-      },
       "ModelView" : {
         "properties" : {
           "aliases" : {
@@ -2320,6 +2315,39 @@
         "required" : [ "id", "label", "permissions" ],
         "type" : "object"
       },
+      "NewUser" : {
+        "properties" : {
+          "displayName" : {
+            "maxLength" : 80,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "projectIds" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "role" : {
+            "minLength" : 1,
+            "pattern" : "[a-z][a-z0-9-]{2,47}",
+            "type" : "string"
+          },
+          "userId" : {
+            "minLength" : 1,
+            "pattern" : "[1-9a-z][0-9a-z]{3,8}",
+            "type" : "string"
+          },
+          "workerProvider" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "displayName", "projectIds", "role", "userId" ],
+        "type" : "object"
+      },
       "PageTaskHistoryEntry" : {
         "properties" : {
           "entries" : {
@@ -2415,6 +2443,9 @@
           "definitionRevision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "deleteGroupId" : {
+            "type" : "string"
           },
           "group" : {
             "$ref" : "#/components/schemas/GroupDraft"
@@ -3409,24 +3440,6 @@
           },
           "taskScope" : {
             "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "SetPrice" : {
-        "properties" : {
-          "clear" : {
-            "type" : "boolean"
-          },
-          "modelId" : {
-            "type" : "string"
-          },
-          "rates" : {
-            "$ref" : "#/components/schemas/Rates"
-          },
-          "revision" : {
-            "format" : "int64",
-            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4443,39 +4456,6 @@
         },
         "type" : "object"
       },
-      "User" : {
-        "properties" : {
-          "displayName" : {
-            "maxLength" : 80,
-            "minLength" : 0,
-            "type" : "string"
-          },
-          "projectIds" : {
-            "items" : {
-              "minLength" : 1,
-              "type" : "string"
-            },
-            "maxItems" : 100,
-            "minItems" : 0,
-            "type" : "array"
-          },
-          "role" : {
-            "minLength" : 1,
-            "pattern" : "[a-z][a-z0-9-]{2,47}",
-            "type" : "string"
-          },
-          "userId" : {
-            "minLength" : 1,
-            "pattern" : "[1-9a-z][0-9a-z]{3,8}",
-            "type" : "string"
-          },
-          "workerProvider" : {
-            "type" : "boolean"
-          }
-        },
-        "required" : [ "displayName", "projectIds", "role", "userId" ],
-        "type" : "object"
-      },
       "UserUsage" : {
         "properties" : {
           "summary" : {
@@ -4506,6 +4486,12 @@
           },
           "userId" : {
             "type" : "string"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "workerProvider" : {
             "type" : "boolean"
@@ -4744,6 +4730,30 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "WorkerGrants" : {
+        "properties" : {
+          "expectedWorkerGroupIds" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [ "workerGroupIds" ],
         "type" : "object"
       },
       "WorkerGroupBatchGetResponse" : {
@@ -5855,7 +5865,7 @@
     },
     "/api/v1/llm/consumption/groups/review" : {
       "post" : {
-        "description" : "Submit a group draft or userId and groupId. Empty groupId unassigns. Requires platform administration.",
+        "description" : "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires platform administration.",
         "operationId" : "review",
         "requestBody" : {
           "content" : {
@@ -5942,7 +5952,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Preview a group edit or membership replacement",
+        "summary" : "Preview a group edit, empty group deletion or membership replacement",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7474,9 +7484,110 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/supply/channels/{id}/remove" : {
+      "post" : {
+        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
+        "operationId" : "removeChannel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RetireInstance"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/View"
+                }
+              }
+            },
+            "description" : "Local operation result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Remove an empty managed Host channel reference",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/supply/cooldowns" : {
       "post" : {
-        "operationId" : "change_2",
+        "operationId" : "change_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8104,7 +8215,7 @@
     },
     "/api/v1/llm/supply/definitions/models" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
         "operationId" : "defineModel",
         "requestBody" : {
           "content" : {
@@ -8201,7 +8312,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Create or edit actual model",
+        "summary" : "Create, edit or delete an actual model",
         "tags" : [ "Tasks" ]
       }
     },
@@ -8257,7 +8368,7 @@
     },
     "/api/v1/llm/supply/hosts/instances" : {
       "post" : {
-        "operationId" : "change_1",
+        "operationId" : "change",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -9080,15 +9191,16 @@
         "tags" : [ "Tasks" ]
       }
     },
-    "/api/v1/llm/supply/model-prices" : {
+    "/api/v1/llm/supply/model-reference" : {
       "get" : {
-        "operationId" : "prices",
+        "operationId" : "modelReference",
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ModelPrices"
+                  "additionalProperties" : { },
+                  "type" : "object"
                 }
               }
             },
@@ -9118,58 +9230,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read confirmed standard prices per million Tokens (USD)",
-        "tags" : [ "Tasks" ]
-      },
-      "post" : {
-        "description" : "Same HTTPS admin admission as supply definitions. Decimal strings (up to six decimals), revision zero for a new price. Send rates or clear=true.",
-        "operationId" : "change",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/SetPrice"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Price"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        } ],
-        "summary" : "Set or clear a standard price for future requests",
+        "summary" : "Read the installed models.dev reference and dated base price offers",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13147,7 +13208,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/User"
+                "$ref" : "#/components/schemas/NewUser"
               }
             }
           },
@@ -13208,7 +13269,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Add a user without an access key. Administrators can grant Worker Provider access.",
+        "summary" : "Add a user without an access key or Worker grants. Use the Worker groups operation to grant access.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -13288,7 +13349,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Update another user's name, role and Projects. Administrators may set workerProvider; omit it to retain the grant.",
+        "summary" : "Update another user's name, role and Projects. Worker grants are managed separately.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -13792,6 +13853,86 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Read immutable credit transactions in descending account sequence",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/users/{userId}/worker-groups" : {
+      "put" : {
+        "operationId" : "workerGroups",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WorkerGrants"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description" : "Current directory value"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid user, role, Project or update"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Worker grants changed since the supplied expected set was read"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace another user's Worker group grants. An empty list revokes all grants.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -15155,6 +15296,61 @@
         } ],
         "summary" : "Register a WorkerGroup",
         "tags" : [ "Worker Resources" ]
+      }
+    },
+    "/api/v1/worker-provider-groups" : {
+      "get" : {
+        "operationId" : "providerGroups",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "WorkerGroups open to external registration"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid user, role, Project or update"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List groups open to external Worker Providers. Administrator only.",
+        "tags" : [ "Development Users" ]
       }
     }
   },
