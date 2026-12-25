@@ -324,6 +324,16 @@ class InterruptedDeployment(unittest.TestCase):
             self.assertEqual(attempts, [("migrate", ["original"])] * 2)
             self.assertEqual(calls.count("backup"), 1)
 
+    def test_confirmation_cannot_start_an_install(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            with self.assertRaises(Problem) as error:
+                flow.Pipeline(cfg).run(accept_calls=["0" * 16])
+            self.assertEqual("CALL_SELECTION", error.exception.fields["code"])
+            self.assertFalse(cfg.op.exists())
+            self.assertFalse(flags["live"])
+            self.assertNotIn("init", calls)
+
     def test_each_side_effect_survives_a_fresh_invocation(self):
         for point in (
             "Drain",
@@ -517,7 +527,7 @@ class CallSelectionTest(unittest.TestCase):
         self.rows = [
             dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,
-                                        streaming=True, model="flash"))
+                                        streaming=True, model="flash", actualApiProvider="direct"))
             for entry in ("playground", "native")
         ]
         folder = tempfile.TemporaryDirectory()
@@ -558,6 +568,13 @@ class CallSelectionTest(unittest.TestCase):
             self.select()
         chosen = ["message-native", "message-playground"]
         self.assertEqual((chosen, None), self.select(chosen))
+
+    def test_missing_playground_is_distinguished_from_a_missing_native_call(self):
+        self.rows.pop(0)
+        with self.assertRaises(Problem) as problem:
+            self.select()
+        self.assertEqual({"native": 1, "playground": 0},
+                         problem.exception.fields["actual"]["recentCandidates"])
 
     @unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
     def test_previous_private_file_cannot_authorize_a_new_activation(self):

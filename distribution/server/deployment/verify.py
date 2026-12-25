@@ -176,6 +176,7 @@ def discover_calls(read, activation, users):
     members = {u["userId"] for u in users if u["role"] != "admin" and u["hasAccessKey"]}
     page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")
     groups = {}
+    counts = {"native": 0, "playground": 0}
     for line in page["rows"]:
         call = line["call"]
         entry = call["entrypoint"]
@@ -185,11 +186,13 @@ def discover_calls(read, activation, users):
             continue
         pair = groups.setdefault((call["userId"], call["consumptionKeyId"]), {"native": [], "playground": []})
         pair[entry].append(line)
+        counts[entry] += 1
     pairs = [pair for pair in groups.values() if pair["native"] and pair["playground"]]
     if not pairs:
-        pending("No matching pair yet. Check committed Usage first. If still needed and authorized, complete "
-                "one Native and one streaming Playground call after activation. See examples/xa-llm/README.md. "
-                + SELECT_CALLS, actual={"activatedAt": activation["activatedAt"]})
+        pending("No matching member and Key pair yet. Check committed Usage before sending any missing "
+                "authorized call. Do not repeat completed calls. See examples/xa-llm/README.md. "
+                + SELECT_CALLS, expected={"native": 1, "playground": 1},
+                actual={"activatedAt": activation["activatedAt"], "recentCandidates": counts})
     if len(pairs) != 1 or any(len(rows) != 1 for rows in pairs[0].values()):
         pending("Several calls match this activation. " + SELECT_CALLS)
     return [pairs[0][entry][0] for entry in ("native", "playground")]
@@ -216,7 +219,7 @@ def confirm_calls(activation, proposal, result, selection):
     summary = []
     for line in proposal:
         call = line["call"]
-        summary.append(dict(entrypoint=call["entrypoint"], model=call["model"],
+        summary.append(dict(entrypoint=call["entrypoint"], model=call["model"], channel=call["actualApiProvider"],
                             startedAt=datetime.fromtimestamp(call["startedAt"] / 1000, timezone.utc).isoformat(),
                             messageDigest=digest(call["messageId"].encode())[:12]))
     raise Problem("CONFIRM_CALLS",

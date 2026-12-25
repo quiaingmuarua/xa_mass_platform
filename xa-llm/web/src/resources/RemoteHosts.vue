@@ -22,7 +22,7 @@ const props = defineProps<{
   configure: boolean;
 }>();
 defineEmits<{
-  import: [];
+  importSummary: [];
   configure: [host?: string, channel?: string];
   expandSample: [];
 }>();
@@ -130,7 +130,11 @@ function turn(page: number) {
         >
       </div>
       <div v-if="configure" class="detail-actions">
-        <button class="llm-button" :disabled="data.loading" @click="$emit('import')">
+        <button
+          class="llm-button"
+          :disabled="data.loading"
+          @click="$emit('importSummary')"
+        >
           导入校验摘要
         </button>
         <button class="llm-button primary-action" @click="$emit('configure')">

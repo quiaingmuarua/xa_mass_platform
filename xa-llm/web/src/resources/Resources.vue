@@ -478,7 +478,7 @@ watch(
           :approval-base="snapshots && (personal || strict) ? base : undefined"
           :configure="!!snapshots"
           @expand-sample="emit('expandSample')"
-          @import="file?.click()"
+          @import-summary="file?.click()"
           @configure="(h, c) => start(h, c, undefined, 'remote')"
         />
         <Instances
