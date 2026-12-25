@@ -432,6 +432,8 @@ class Pipeline:
                 "stage": "Prepare",
                 "createdAt": now(),
                 "source": (self.previous or {}).get("operationId"),
+                "previousProviderGroups": (database.previous_provider_groups(c.runtime)
+                                           if self.previous and self.action == "migrate" else None),
                 "restart": self.runtime_change,
                 "reload": self.gateway_change,
                 "importVerified": self.kind == "takeover",
@@ -459,7 +461,7 @@ class Pipeline:
                 self.recovery()
             self.step("Database")
             if op["restart"]:
-                self.db = database.initialize(c, self.action)
+                self.db = database.initialize(c, self.action, op.get("previousProviderGroups"))
                 if self.action in ("init", "migrate"):
                     self.changes.append(self.action)
             op["initialized"] = True

@@ -4,7 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import tempfile
 import threading
 import unittest
@@ -56,6 +56,25 @@ class ChatLauncherTest(unittest.TestCase):
         cls.local = importlib.util.module_from_spec(launcher)
         launcher.loader.exec_module(cls.local)
 
+    def supply(self, run):
+        with patch("sys.path", [str(SRC), *__import__("sys").path]):
+            from preview_supplier import PreviewSupplier
+        supplier = run.supplier = PreviewSupplier.__new__(PreviewSupplier)
+        supplier.private = run.chat_private = run.output / "chat-private"
+        run.chat_private.mkdir()
+        supplier.state = run.output
+        supplier.gateway = Mock(worker_url="https://127.0.0.1:18501")
+        supplier.account = Mock(return_value=run.output / "supplier.key")
+        supplier.approve = lambda path: ["java","-jar",str(run.chat_jar),"--config",str(path)]
+        def api(path, data=None):
+            catalog = dict(revision=0, modelProviders={}, actualModels={}, apiProviders={})
+            if data:
+                data["definitionRevision"] = 1
+                for bucket in ("modelProviders", "actualModels", "apiProviders"):
+                    catalog[bucket][data["id"]] = data
+            return catalog
+        supplier.api = api
+
     def test_partial_worker_start_releases_private_credentials(self):
         local = self.local
         with tempfile.TemporaryDirectory() as temp:
@@ -66,6 +85,7 @@ class ChatLauncherTest(unittest.TestCase):
             run = local.LocalRun(dict(settings, chat_workers=True), output=work / "run")
             run.output.mkdir()
             run.chat_jar, run.chat_fake = work / "llm-worker.jar", FAKE
+            self.supply(run)
             def launch(name, args, env):
                 if name == "chat-upstream":
                     upstream = json.loads(Path(args[-2]).read_text())
@@ -74,11 +94,13 @@ class ChatLauncherTest(unittest.TestCase):
                     Path(args[-1]).write_text('{"port": 12345}', encoding="utf-8")
                     return
                 self.assertEqual("chat-host", name)
-                config = json.loads(Path(args[-1]).read_text())["providers"]["preview-fixture"]
-                self.assertEqual(["preview-chat-alpha", "preview-chat-beta"], config["clientWorkerKeys"])
-                self.assertEqual(2, len(set(config["apiKeys"])))
-                for key in config["apiKeys"]:
-                    self.assertNotIn(key, str(args) + str(env))
+                config = json.loads(Path(args[-1]).read_text())
+                self.assertTrue(config["requireQualifiedChannels"])
+                self.assertEqual(set(config["providers"]), {"preview-chat-alpha", "preview-chat-beta"})
+                keys = {(run.chat_private / p["apiKeyFile"]).read_text() for p in config["providers"].values()}
+                self.assertEqual(2, len(keys))
+                for key in keys:
+                    self.assertNotIn(key, str(config) + str(args) + str(env))
                 raise RuntimeError("fixture launch failure")
             with patch.object(run, "launch", side_effect=launch):
                 with self.assertRaisesRegex(RuntimeError, "fixture launch failure"):
@@ -100,6 +122,7 @@ class ChatLauncherTest(unittest.TestCase):
                 run = local.LocalRun(local.resolve(args, product=SRC), output=work / "run")
                 run.output.mkdir()
                 run.chat_jar = work / "llm-worker.jar"
+                self.supply(run)
                 launched = []
 
                 def launch(name, command, env):
@@ -108,9 +131,13 @@ class ChatLauncherTest(unittest.TestCase):
                     private = Path(command[-1])
                     self.assertEqual(run.output / "chat-private", private.parent)
                     host = json.loads(private.read_text(encoding="utf-8"))
-                    self.assertEqual({"endpoint": config["endpoint"], "models": [config["model"]], "apiKeys": config["apiKey"],
-                                      "clientWorkerKeys": ["preview-chat-alpha", "preview-chat-beta"], "maxParallel": 2,
-                                      "awaitHealth": False}, host["providers"]["preview-local"])
+                    self.assertEqual(host["apiProviders"]["preview-local"]["endpoint"], config["endpoint"])
+                    self.assertEqual(len(host["providers"]), 2)
+                    for seat in host["providers"].values():
+                        self.assertEqual(seat["models"], [config["model"]])
+                        self.assertEqual(seat["maxParallel"], 1)
+                        self.assertFalse(seat["awaitHealth"])
+                        self.assertEqual((private.parent / seat["apiKeyFile"]).read_text(), config["apiKey"])
                     self.assertNotIn(config["apiKey"], str(command) + str(env))
                     if fail:
                         raise RuntimeError("Host launch failed")
@@ -159,6 +186,7 @@ class ChatLauncherTest(unittest.TestCase):
                                  output=work / "run")
             run.output.mkdir()
             run.chat_jar = work / "llm-worker.jar"
+            self.supply(run)
             launched = {}
 
             def launch(name, args, env):
@@ -166,7 +194,7 @@ class ChatLauncherTest(unittest.TestCase):
                 self.assertEqual(run.output / "chat-private", private.parent)
                 launched[name] = json.loads(private.read_text(encoding="utf-8"))
                 for p in launched[name]["providers"].values():
-                    self.assertNotIn(p["apiKeys"], str(args) + str(env))
+                    self.assertNotIn((private.parent / p["apiKeyFile"]).read_text(), str(args) + str(env))
                 self.snapshot(private, launched[name])
 
             try:
@@ -174,9 +202,14 @@ class ChatLauncherTest(unittest.TestCase):
                     run.start_chat_workers()
                 self.assertEqual({"chat-host"}, set(launched))
                 for id_, model, aliases in (("provider-a", "qwen3-0.6b", ["alpha", "beta"]), ("provider-b", "qwen3-1.7b", ["gamma"])):
-                    self.assertEqual({"endpoint": models[model]["endpoint"], "models": [model], "apiKeys": models[model]["apiKey"],
-                                      "maxParallel": len(aliases), "awaitHealth": True,
-                                      "clientWorkerKeys": ["preview-chat-" + a for a in aliases]}, launched["chat-host"]["providers"][id_])
+                    host = launched["chat-host"]
+                    self.assertEqual(host["apiProviders"][id_]["endpoint"], models[model]["endpoint"])
+                    for alias in aliases:
+                        client = "preview-chat-" + alias
+                        self.assertEqual({"apiProvider": id_, "models": [model], "apiKeyFile": client+".key",
+                                          "maxParallel": 1, "awaitHealth": True, "clientWorkerKeys": [client]},
+                                         host["providers"][client])
+                        self.assertEqual((run.chat_private / (client+".key")).read_text(), models[model]["apiKey"])
             finally:
                 run.close()
             self.assertFalse(run.chat_private.exists())

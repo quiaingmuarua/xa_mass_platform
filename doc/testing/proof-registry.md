@@ -489,6 +489,14 @@ and restores both stopped and online snapshots without clearing the run marker.
 
 ## chat_provider
 
+[Local Supplier proof](../../distribution/server/supplier_proof.py) uses staged Preview artifacts,
+PostgreSQL 17, a dedicated Redis URL in `XA_MASS_REDIS_URL`, Nginx TLS, two Supplier
+accounts and the loopback model. Run `python distribution/server/supplier_proof.py`
+after staging Preview. It checks cross-group single and batch denials, loopback
+upstream receipts before and after withdrawing all WorkerGroup grants, successful
+owner reconnect and Manager RPC, and rejection of the same ID under a different
+user's key. Revoking the key separately prevents a fresh WSS upgrade.
+
 The [PostgreSQL recovery proof](../../distribution/server/postgres_proof.py)
 checks a second process, scope mismatch, control-session loss, operator
 reconciliation and login after restore. The [v4.29.0 proof](../../xa-llm/acceptance/postgres_legacy_proof.py)

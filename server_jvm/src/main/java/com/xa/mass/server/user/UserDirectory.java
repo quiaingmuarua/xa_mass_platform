@@ -8,6 +8,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import com.xa.mass.server.task.directory.TaskUserId;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -73,16 +74,17 @@ public final class UserDirectory implements AutoCloseable {
     private final Map<String, List<String>> deploymentGrants;
     private final ProjectDirectory projects;
     private final UserDirectoryStore store;
+    private final WorkerProviderAdmission providers;
     private volatile Snapshot snapshot;
     private boolean closed;
 
     @Autowired
     public UserDirectory(ObjectMapper mapper, ProjectDirectory projects, RuntimeDatabase database,
             @Value("${xa.mass.users.role-permission-grants-json:}") String deploymentGrants,
-            @Autowired(required = false) @Nullable ApplicationRoles members) throws IOException {
+            @Autowired(required = false) @Nullable ApplicationRoles members, WorkerProviderAdmission providers) throws IOException {
         this(projects, new PostgresUserDirectoryStore(database, mapper),
                 deploymentGrants.isBlank() ? Map.of()
-                        : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}), members);
+                        : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}), members, providers);
     }
 
     public static void initialize(java.sql.Connection connection, ObjectMapper mapper, byte[] input)
@@ -123,6 +125,12 @@ public final class UserDirectory implements AutoCloseable {
 
     UserDirectory(ProjectDirectory projects, UserDirectoryStore store, Map<String, List<String>> deploymentGrants,
             @Nullable ApplicationRoles members) throws IOException {
+        this(projects, store, deploymentGrants, members, new WorkerProviderAdmission(""));
+    }
+
+    UserDirectory(ProjectDirectory projects, UserDirectoryStore store, Map<String, List<String>> deploymentGrants,
+            @Nullable ApplicationRoles members, WorkerProviderAdmission providers) throws IOException {
+        this.providers = Objects.requireNonNull(providers);
         this.members = members;
         if (deploymentGrants == null) throw new IllegalArgumentException("Missing role grants");
         this.deploymentGrants = new LinkedHashMap<>();
@@ -224,12 +232,6 @@ public final class UserDirectory implements AutoCloseable {
         return TaskCaller.fromDirectory(entry.user(), snapshot.effectiveRoles().get(entry.user().role()));
     }
 
-    /** A route checks this immutable projection without waiting behind directory persistence. */
-    public boolean activeProvider(String userId) {
-        var entry = snapshot.users().get(userId);
-        return entry != null && entry.user().workerProvider() && entry.accessKeySha256() != null;
-    }
-
     /** One request's immutable identity and grants, resolved from its access key from one snapshot. */
     public TaskCaller authenticate(@Nullable String accessKey) {
         var snapshot = this.snapshot;
@@ -253,13 +255,14 @@ public final class UserDirectory implements AutoCloseable {
         }
         var user = entry.user();
         return new CurrentUser(user.userId(), user.displayName(), snapshot.effectiveRoles().get(user.role()), user.projectIds(),
-                user.workerProvider());
+                user.workerGroupIds(), user.workerProvider());
     }
 
     public synchronized UserView create(TaskCaller caller, User input) {
         caller.requirePermission("users.manage");
         var user = normalize(input);
-        if (user.workerProvider() || !"operator".equals(user.role())) caller.requireAdmin();
+        if (!"operator".equals(user.role()) || user.workerProvider()) caller.requireAdmin();
+        if (user.workerProvider()) throw rejected("Grant Worker groups separately");
         checkAssignment(user.role());
         if (snapshot.users().containsKey(user.userId())) {
             throw rejected("User already exists");
@@ -273,8 +276,12 @@ public final class UserDirectory implements AutoCloseable {
 
     public synchronized UserView update(TaskCaller caller, String userId, UpdateUser input) {
         var existing = target(caller, userId);
+        if (input.workerProvider() != null && input.workerProvider() != existing.user().workerProvider()) {
+            caller.requireAdmin();
+            throw new ServerException(ServerErrorCode.WORKER_GROUP_GRANTS_REQUIRED, "userDirectory.update", null, null);
+        }
         var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
-                input.workerProvider() == null ? existing.user().workerProvider() : input.workerProvider()));
+                existing.user().workerGroupIds()));
         if (!PLATFORM.contains(existing.user().role()) || !PLATFORM.contains(user.role())) {
             caller.requireAdmin();
             if (!existing.user().role().equals(user.role())) {
@@ -282,11 +289,33 @@ public final class UserDirectory implements AutoCloseable {
                 checkAssignment(user.role());
             }
         }
-        if (user.workerProvider() != existing.user().workerProvider() || "admin".equals(user.role())) caller.requireAdmin();
+        if ("admin".equals(user.role())) caller.requireAdmin();
         user.projectIds().forEach(projects::require);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(userId, new Entry(user, existing.accessKeySha256()));
         return persist("update", next, nextSeed -> store.updateUser(user, nextSeed))
+                .users().get(userId).view();
+    }
+
+    public List<String> providerGroups(TaskCaller caller) {
+        caller.requirePermission("users.manage");
+        caller.requireAdmin();
+        return providers.groups();
+    }
+
+    public synchronized UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids) {
+        caller.requireAdmin();
+        var existing = target(caller, userId);
+        var user = existing.user();
+        if (!PLATFORM.contains(user.role())) throw rejected("Restricted roles cannot supply Workers");
+        if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null ||
+                !providers.accepts(id) && !user.workerGroupIds().contains(id)))
+            throw rejected("Only enabled Provider groups may be added");
+        var updated = normalize(new User(userId, user.displayName(), user.role(), user.projectIds(), ids));
+        if (updated.equals(user)) return existing.view();
+        var next = new LinkedHashMap<>(snapshot.users());
+        next.put(userId, new Entry(updated, existing.accessKeySha256()));
+        return persist("workerGroups", next, seed -> store.replaceWorkerGroups(userId, updated.workerGroupIds()))
                 .users().get(userId).view();
     }
 
@@ -308,7 +337,7 @@ public final class UserDirectory implements AutoCloseable {
         if (!canCreateMember(caller))
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
         caller.requireProject(members.project());
-        var user = normalize(new User(userId, displayName, members.member().id(), List.of(members.project()), false));
+        var user = normalize(new User(userId, displayName, members.member().id(), List.of(members.project())));
         if (members.reservedIds().contains(user.userId()) || snapshot.users().containsKey(user.userId()))
             throw new ServerException(ServerErrorCode.USER_ID_UNAVAILABLE, "userDirectory.createMember", null, null);
         projects.require(members.project());
@@ -490,7 +519,7 @@ public final class UserDirectory implements AutoCloseable {
         var keyIndex = new LinkedHashMap<String, String>();
         for (var input : Objects.requireNonNull(seed.users(), "users")) {
             var user = validate(members, new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
-                    input.workerProvider()), roles);
+                    input.workerGroupIds()), roles);
             if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256())) != null) {
                 throw new IllegalArgumentException("Duplicate user");
             }
@@ -515,7 +544,7 @@ public final class UserDirectory implements AutoCloseable {
         for (var entry : users) {
             var user = entry.user();
             entries.add(new SeedUser(user.userId(), user.displayName(), user.role(), user.projectIds(),
-                    entry.accessKeySha256(), user.workerProvider()));
+                    entry.accessKeySha256(), user.workerGroupIds()));
         }
         return new Seed(List.copyOf(roles), entries);
     }
@@ -538,7 +567,7 @@ public final class UserDirectory implements AutoCloseable {
         if (roles.get(input.role()).projectScope().equals("all") && !grants.isEmpty()) {
             throw new IllegalArgumentException("Role already grants all Projects");
         }
-        return new User(id, name, input.role(), grants, input.workerProvider());
+        return new User(id, name, input.role(), grants, checkedGroups(input.workerGroupIds()));
     }
 
     /** Explicit offline bootstrap. Never overwrite a previous one-time credential. */
@@ -593,7 +622,7 @@ public final class UserDirectory implements AutoCloseable {
     private record Entry(User user, @Nullable String accessKeySha256) {
         UserView view() {
             return new UserView(user.userId(), user.displayName(), user.role(), user.projectIds(), accessKeySha256 != null,
-                    user.workerProvider());
+                    user.workerGroupIds(), user.workerProvider());
         }
     }
 
@@ -601,9 +630,12 @@ public final class UserDirectory implements AutoCloseable {
     public record Seed(List<Role> roles, List<SeedUser> users) {}
     public record SeedUser(String userId, String displayName, String role, List<String> projectIds,
             @Nullable @JsonInclude(JsonInclude.Include.NON_NULL) String accessKeySha256,
-            @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {
+            @JsonSetter(nulls = Nulls.AS_EMPTY) List<String> workerGroupIds) {
+        public SeedUser {
+            workerGroupIds = checkedGroups(workerGroupIds);
+        }
         public SeedUser(String userId, String displayName, String role, List<String> projectIds, @Nullable String accessKeySha256) {
-            this(userId, displayName, role, projectIds, accessKeySha256, false);
+            this(userId, displayName, role, projectIds, accessKeySha256, List.of());
         }
     }
     public record Role(String id, String label, List<String> permissions, String taskScope, String projectScope, String home) {
@@ -615,14 +647,28 @@ public final class UserDirectory implements AutoCloseable {
             }
         }
     }
-    public record User(@NotBlank @jakarta.validation.constraints.Pattern(regexp = "[1-9a-z][0-9a-z]{3,8}") String userId,
-            @NotBlank @Size(max = 80) String displayName,
-            @NotBlank @jakarta.validation.constraints.Pattern(regexp = ROLE_ID) String role,
-            @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
-            @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {
-        public User(String userId, String displayName, String role, List<String> projectIds) {
-            this(userId, displayName, role, projectIds, false);
+    private static final Pattern GROUP_ID = Pattern.compile("[A-Za-z0-9_.:-]+");
+
+    private static List<String> checkedGroups(List<String> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        if (ids.size() > 100) throw new IllegalArgumentException("Too many Worker grants");
+        var sorted = new ArrayList<>(ids);
+        if (sorted.stream().anyMatch(id -> id == null || !GROUP_ID.matcher(id).matches()))
+            throw new IllegalArgumentException("Invalid Worker group");
+        sorted.sort(String::compareTo);
+        for (int i = 1; i < sorted.size(); i++)
+            if (sorted.get(i).equals(sorted.get(i - 1))) throw new IllegalArgumentException("Duplicate Worker group");
+        return List.copyOf(sorted);
+    }
+
+    public record User(String userId, String displayName, String role, List<String> projectIds, List<String> workerGroupIds) {
+        public User {
+            workerGroupIds = List.copyOf(workerGroupIds);
         }
+        public User(String userId, String displayName, String role, List<String> projectIds) {
+            this(userId, displayName, role, projectIds, List.of());
+        }
+        public boolean workerProvider() { return !workerGroupIds.isEmpty(); }
     }
     public record UpdateUser(@NotBlank @Size(max = 80) String displayName,
             @NotBlank @jakarta.validation.constraints.Pattern(regexp = ROLE_ID) String role,
@@ -633,8 +679,8 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
     public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey,
-            boolean workerProvider) {}
-    public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, boolean workerProvider) {}
+            List<String> workerGroupIds, boolean workerProvider) {}
+    public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, List<String> workerGroupIds, boolean workerProvider) {}
     public record IssuedAccessKey(String userId, String accessKey) {
         @Override public String toString() { return "IssuedAccessKey[" + userId + "]"; }
     }

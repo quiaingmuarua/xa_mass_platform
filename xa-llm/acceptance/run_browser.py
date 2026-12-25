@@ -247,7 +247,8 @@ def main():
                 with RedisWitness(client, markers, result["redis"]) as observer:
                     with preview(args.root.resolve(), work, url, controls=controls) as (module, run), sync_playwright() as pw:
                         host = json.loads((run.chat_private / "worker.json").read_text(encoding="utf-8"))
-                        credentials = dict(zip(("alpha", "beta"), host["providers"]["preview-fixture"]["apiKeys"], strict=True))
+                        credentials = {alias: (run.chat_private / host["providers"]["preview-chat-" + alias]["apiKeyFile"]).read_text()
+                                       for alias in ("alpha", "beta")}
                         require(len(set(credentials.values())) == 2 and
                                 all(key.startswith(markers["credentialPrefix"]) for key in credentials.values()),
                                 "Expected distinct private fake credentials")

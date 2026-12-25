@@ -23,6 +23,7 @@ ADMIN_OPERATIONS = (
     ("PUT", "/api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy"),
     ("GET", "/api/v1/me"),
     ("GET", "/api/v1/users"), ("POST", "/api/v1/users"),
+    ("GET", "/api/v1/worker-provider-groups"), ("PUT", "/api/v1/users/{userId}/worker-groups"),
     ("PUT", "/api/v1/users/{userId}"), ("GET", "/api/v1/roles"), ("POST", "/api/v1/roles"),
     ("POST", "/api/v1/users/{userId}/access-key"), ("DELETE", "/api/v1/users/{userId}/access-key"),
     ("GET", "/api/v1/users/{userId}/credits"),

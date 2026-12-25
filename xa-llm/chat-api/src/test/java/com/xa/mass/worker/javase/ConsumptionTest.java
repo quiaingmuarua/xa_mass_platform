@@ -29,7 +29,7 @@ class ConsumptionTest {
 
     private void configure(SupplyDefinitions defs) {
         when(users.containsUser("alice")).thenReturn(true);
-        when(users.activeProvider("supplier")).thenReturn(true);
+        when(users.containsUser("supplier")).thenReturn(true);
         for (String id : List.of("one", "two"))
             defs.change(SupplyDefinitions.Kind.MAKER, Map.of("operation","create","id",id,
                     "displayName",id,"revision",defs.read().revision()));

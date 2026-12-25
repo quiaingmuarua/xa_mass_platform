@@ -94,21 +94,22 @@ public final class RuntimeCaller {
             require(project.equals(createdProject.get("projectId")) && List.of().equals(createdProject.get("poolBindings"))
                     && targetedBindings().equals(createdProject.get("targetedBindings")), "Unexpected initial Project bindings");
             operation = "operator-create";
-            var user = ops.createUser(owner, "Invoice consumer", "operator", List.of(project), false);
+            var user = ops.createUser(owner, "Invoice consumer", "operator", List.of(project));
             require(owner.equals(user.get("userId")) && "operator".equals(user.get("role"))
                     && Boolean.FALSE.equals(user.get("workerProvider"))
                     && List.of(project).equals(user.get("projectIds")) && Boolean.FALSE.equals(user.get("hasAccessKey")),
                     "Unexpected initial operator grants or key");
             operation = "provider-create";
-            var supplier = ops.createUser(provider, "Invoice provider", "operator", List.of(), true);
-            require(provider.equals(supplier.get("userId")) && Boolean.TRUE.equals(supplier.get("workerProvider"))
+            ops.createUser(provider, "Invoice provider", "operator", List.of());
+            var supplier = ops.replaceWorkerGroups(provider, List.of(group));
+            require(provider.equals(supplier.get("userId")) && List.of(group).equals(supplier.get("workerGroupIds"))
                     && List.of().equals(supplier.get("projectIds")), "Unexpected Provider grants");
             operation = "key-issue";
             storeKey(keyFile, ops.issueAccessKey(owner));
             storeKey(Path.of(env("PROVIDER_KEY_FILE")), ops.issueAccessKey(provider));
             if ("true".equals(System.getenv("XA_NIGHTLY_CROSS_PLATFORM"))) {
                 String operator = env("BATCH_OWNER");
-                ops.createUser(operator, "Batch Checks consumer", "operator", List.of("batch-checks"), false);
+                ops.createUser(operator, "Batch Checks consumer", "operator", List.of("batch-checks"));
                 storeKey(Path.of(env("BATCH_KEY_FILE")), ops.issueAccessKey(operator));
                 ops.adjustCredits(operator, java.util.UUID.randomUUID().toString(), 10000L, "Isolated Batch Checks acceptance");
             }

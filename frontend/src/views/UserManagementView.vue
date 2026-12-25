@@ -6,6 +6,7 @@ import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/message-box/style/css";
 import CreditAccountPanel from "@/credits/CreditAccountPanel.vue";
+import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
 import { can } from "@/access-policy";
 import { normalizeTaskUserId } from "@/task-user-id";
@@ -62,16 +63,19 @@ const form = reactive({
   userId: "",
   displayName: "",
   role: "operator" as RoleId,
-  projectIds: [] as string[],
-  workerProvider: false
+  projectIds: [] as string[]
 });
 const allProjects = computed(() => projectScope(form) === "all");
-const tab = ref<"users" | "roles">("users");
+const tab = ref<"users" | "roles" | "workers">("users");
+const target = ref<string>();
+function showGrants(userId?: string) {
+  target.value = userId;
+  tab.value = "workers";
+}
 const definition = computed(() => roles[form.role]);
 const restricted = computed(() => !can(form, "platform.use"));
 function roleChanged() {
   form.projectIds = restricted.value && can(form, "chat.use") ? ["chat"] : [];
-  if (restricted.value) form.workerProvider = false;
 }
 const roleOptions = computed(() =>
   Object.entries(roles)
@@ -125,8 +129,7 @@ function open(user?: ConsoleUser) {
     userId: user?.userId ?? "",
     displayName: user?.displayName ?? "",
     role: user?.role ?? "operator",
-    projectIds: [...(user?.projectIds ?? [])],
-    workerProvider: user?.workerProvider ?? false
+    projectIds: [...(user?.projectIds ?? [])]
   });
   error.value = "";
   notice.value = "";
@@ -223,13 +226,20 @@ function projectLabel(projectId: string) {
     >
       <button :aria-pressed="tab === 'users'" @click="tab = 'users'">用户管理</button>
       <button :aria-pressed="tab === 'roles'" @click="tab = 'roles'">角色管理</button>
+      <button :aria-pressed="tab === 'workers'" @click="showGrants()">
+        Worker 授权
+      </button>
     </div>
     <RoleManagement v-if="tab === 'roles'" />
+    <WorkerGrants
+      v-else-if="tab === 'workers' && consoleIdentity.current.value?.role === 'admin'"
+      :initial-user="target"
+    />
     <template v-else>
       <header class="user-management__heading">
         <div>
           <h1>用户管理</h1>
-          <p>配置用户角色、Project 授权、Worker 接入资格和访问密钥。</p>
+          <p>配置用户角色、Project 授权和访问密钥。</p>
         </div>
         <div>
           <el-button
@@ -293,9 +303,29 @@ function projectLabel(projectId: string) {
             (row as ConsoleUser).hasAccessKey ? "已签发" : "未签发"
           }}</template></el-table-column
         >
-        <el-table-column label="Worker 接入" min-width="142">
+        <el-table-column label="Worker 授权" min-width="160">
           <template #default="{ row }">
-            <span>{{ row.workerProvider ? "已授权" : "未授权" }}</span>
+            <el-button
+              v-if="
+                consoleIdentity.current.value?.role === 'admin' &&
+                ['admin', 'operator'].includes(row.role) &&
+                row.userId !== consoleIdentity.current.value?.userId
+              "
+              link
+              type="primary"
+              :aria-label="'Worker 授权 ' + row.userId"
+              @click="showGrants(row.userId)"
+              >{{
+                row.workerGroupIds?.length
+                  ? "已授权 " + row.workerGroupIds.length + " 组"
+                  : "未授权"
+              }}</el-button
+            >
+            <span v-else>{{
+              row.workerGroupIds?.length
+                ? "已授权 " + row.workerGroupIds.length + " 组"
+                : "未授权"
+            }}</span>
             <router-link
               v-if="canViewWorkers"
               style="margin-left: 8px"
@@ -474,19 +504,6 @@ function projectLabel(projectId: string) {
                 />
               </el-select>
             </label>
-            <label class="user-management__provider">
-              <input
-                v-model="form.workerProvider"
-                type="checkbox"
-                name="workerProvider"
-                :disabled="consoleIdentity.current.value?.role !== 'admin'"
-              />
-              允许向平台提供 Worker
-            </label>
-            <p>
-              获得接入资格的用户可用自己的访问密钥接入部署指定的 WorkerGroup，可不分配
-              Project。
-            </p>
           </template>
           <el-alert
             v-if="error"
@@ -565,10 +582,6 @@ function projectLabel(projectId: string) {
 .user-management__form label {
   display: grid;
   gap: 8px;
-}
-.user-management__form .user-management__provider {
-  display: flex;
-  align-items: center;
 }
 .user-management__form p {
   margin: 0;

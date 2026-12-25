@@ -643,6 +643,7 @@ def verify_preview(archive, frontend):
         if any(is_application_configuration(name) and name != "config/application-preview.yaml" for name in files):
             raise ValueError("Preview contains unexpected external application configuration")
         required = {"run_preview.py", "local_runtime.py", "chat_upstream.py", "requirements.txt", "README.md", "preview-manifest.json", "config/application-preview.yaml"}
+        required.update(PROVIDER_GATEWAY_FILES | {"preview_supplier.py"})
         required.update("worker-simulator/config/" + name + ".json" for name in ("lab", "messages", "products"))
         if not required <= files.keys():
             raise ValueError("Incomplete Preview entrypoints")

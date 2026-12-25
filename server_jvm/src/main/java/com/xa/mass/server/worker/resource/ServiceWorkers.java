@@ -3,7 +3,6 @@ package com.xa.mass.server.worker.resource;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
-import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.workermatching.WorkerProperties;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -15,16 +14,14 @@ public final class ServiceWorkers {
     private final WorkerResourceCatalog catalog;
     private final WorkerProperties properties;
     private final WorkerIdentityService identities;
-    private final UserDirectory users;
     private final WorkerSchedulingService scheduling;
 
     public ServiceWorkers(WorkerResourceCatalog catalog, WorkerProperties properties,
-                          WorkerIdentityService identities, UserDirectory users, WorkerSchedulingService scheduling) {
+                          WorkerIdentityService identities, WorkerSchedulingService scheduling) {
         this.scheduling = scheduling;
         this.catalog = catalog;
         this.properties = properties;
         this.identities = identities;
-        this.users = users;
     }
 
     public record Entry(String workerId, String user, Map<String, Object> facts, String scheduling) {}
@@ -44,7 +41,7 @@ public final class ServiceWorkers {
             var states = scheduling.observe(group, page).statesByWorkerId();
             for (String id : page) {
                 String user = owners.get(id);
-                if (user != null && users.activeProvider(user) && facts.get(id) != null)
+                if (user != null && facts.get(id) != null)
                     entries.add(new Entry(id, user, facts.get(id).workerProperties(), states.get(id).name()));
             }
         }

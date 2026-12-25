@@ -73,7 +73,8 @@ class PostgresUserDirectoryTest {
         var loader = new DefaultResourceLoader();
 
         try (var db = PgFixture.open(dbPath,seedFile);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(Files.exists(temp.resolve("users.json.lock"))).isFalse();
             assertThat(Files.readAllBytes(seedFile)).isEqualTo(devBytes);
             assertThat(directory.users()).hasSize(3);
@@ -88,7 +89,8 @@ class PostgresUserDirectoryTest {
         // Remove the original seed file; subsequent consumer restart loads directly from PostgreSQL even with blank seed.
         Files.delete(seedFile);
         try (var db = PgFixture.open(dbPath);
-             var restarted = new UserDirectory(MAPPER,projects(),db,"",null)) {
+             var restarted = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(restarted.users()).extracting(UserDirectory.UserView::userId)
                     .containsExactly("1000", "1001", "1002", "userc");
             assertThat(restarted.authenticate(devKey("1001")).userId()).isEqualTo("1001");
@@ -100,16 +102,20 @@ class PostgresUserDirectoryTest {
         Path dbPath = temp.resolve("crud-pg");
         String issuedKey;
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             var mvc = client(directory);
             mvc.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":[],"workerProvider":true}
+                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":[]}
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.userId").value("userc"))
                     .andExpect(jsonPath("$.hasAccessKey").value(false));
 
+            mvc.perform(put("/api/v1/users/userc/worker-groups").header("Authorization", bearer("1000"))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"workerGroupIds\":[\"supply\"]}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.workerGroupIds[0]").value("supply"));
             mvc.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
                             {"displayName":"User C updated","role":"operator","projectIds":["batch-checks","messages"]}
@@ -153,7 +159,8 @@ class PostgresUserDirectoryTest {
         }
 
         try (var db = PgFixture.open(dbPath);
-             var restarted = new UserDirectory(MAPPER,projects(),db,"",null)) {
+             var restarted = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(restarted.authenticate(issuedKey).userId()).isEqualTo("userc");
             assertThat(restarted.users()).filteredOn(u -> u.userId().equals("userc")).singleElement()
                     .satisfies(user -> {
@@ -173,7 +180,8 @@ class PostgresUserDirectoryTest {
     void hotPathReadsUseInMemorySnapshotWithoutPostgresIoAndFailedWritesKeepSnapshotIntact() throws Exception {
         Path dbPath = temp.resolve("snapshot-reads-pg");
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null)) {
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             // Close the underlying PostgreSQL connection while UserDirectory remains active.
             db.close();
             // Hot-path reads and authentication still succeed with zero PostgreSQL I/O.
@@ -185,6 +193,42 @@ class PostgresUserDirectoryTest {
             assertThatThrownBy(() -> directory.clearAccessKey(directory.authenticate(devKey("1000")), "1001"))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
             assertThat(directory.authenticate(devKey("1001")).userId()).isEqualTo("1001");
+        }
+    }
+
+    @Test
+    void closedGroupsAreRetainedButCannotBeAddedAndFailuresDoNotPublish() throws Exception {
+        Path path = temp.resolve("provider-grants");
+        try (var db = PgFixture.open(path)) {
+            var store = new PostgresUserDirectoryStore(db, MAPPER);
+            var open = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("chat-workers");
+            var users = new UserDirectory(projects(), store, java.util.Map.of(), null, open);
+            var admin = users.authenticate(devKey("1000"));
+            assertThatThrownBy(() -> users.replaceWorkerGroups(admin, "1000", List.of("chat-workers")))
+                    .isInstanceOf(ServerException.class);
+            var before = users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"));
+            assertThat(users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"))).isEqualTo(before);
+            assertThat(open.requireUser(users.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            var unavailable = new UserDirectory(projects(), new PostgresUserDirectoryStore(db, MAPPER) {
+                @Override public void replaceWorkerGroups(String id, List<String> groups) throws IOException {
+                    throw new IOException("rejection before commit");
+                }
+            }, java.util.Map.of(), null, open);
+            assertThatThrownBy(() -> unavailable.replaceWorkerGroups(admin,"1001", List.of()))
+                    .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
+            assertThat(open.requireUser(unavailable.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            var managers = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("llm-host-managers");
+            var closed = new UserDirectory(projects(), store, java.util.Map.of(), null, managers);
+            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(devKey("1001")), "chat-workers")).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(devKey("1001")), "llm-host-managers")).isInstanceOf(ServerException.class);
+            assertThat(closed.findCaller("1001").workerGroupIds()).containsExactly("chat-workers");
+            closed.replaceWorkerGroups(admin, "1001", List.of("chat-workers", "llm-host-managers"));
+            var reopened = new UserDirectory(projects(), store, java.util.Map.of(), null, open);
+            assertThat(open.requireUser(reopened.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            closed.replaceWorkerGroups(admin, "1001", List.of("llm-host-managers"));
+            assertThat(managers.requireUser(closed.authenticate(devKey("1001")), "llm-host-managers")).isEqualTo("1001");
+            assertThatThrownBy(() -> closed.replaceWorkerGroups(admin, "1001", List.of("chat-workers")))
+                    .isInstanceOf(ServerException.class);
         }
     }
 
@@ -213,7 +257,8 @@ class PostgresUserDirectoryTest {
     void concurrentDuplicateCreatesHaveOneWinnerAndMalformedSeedLeavesDatabaseEmpty() throws Exception {
         Path dbPath = temp.resolve("concurrent-pg");
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null);
+             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+                     new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"));
              var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var admin = directory.authenticate(devKey("1000"));
             var results = executor.invokeAll(IntStream.range(0, 8)

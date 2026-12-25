@@ -168,7 +168,7 @@ class Upstream(BaseHTTPRequestHandler):
 
 def main():
     config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as server:
+    with ThreadingHTTPServer(("127.0.0.1", config.get("port", 0)), Upstream) as server:
         server.keys = config["keys"]
         server.model = config.get("model", "preview-chat")
         server.probe = Path(config["probe"]) if "probe" in config else None

@@ -432,7 +432,7 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
         http(
             "users",
             data=dict(
-                userId="1321", displayName="Example", role="operator", projectIds=[], workerProvider=True
+                userId="1321", displayName="Example", role="operator", projectIds=[]
             ),
         )
         issued = http("users/1321/access-key", data={})["accessKey"]

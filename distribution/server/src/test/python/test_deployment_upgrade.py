@@ -48,6 +48,22 @@ class MasterCredentialTest(unittest.TestCase):
 
 
 class SchemaTest(unittest.TestCase):
+    def test_previous_groups_are_taken_only_from_installed_runtime(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "runtime.yaml"
+            def read(groups):
+                runtime.write_text(json.dumps({"xa": {"mass": {"worker-provider": groups}}}))
+                return database.previous_provider_groups(runtime)
+            self.assertEqual(read({"group-id": "old"}), ["old"])
+            self.assertEqual(read({"group-ids": ["two", "one"]}), ["one", "two"])
+            self.assertEqual(read({}), [])
+            with self.assertRaises(Problem):
+                read({"group-id": "old", "group-ids": ["new"]})
+            runtime.unlink()
+            with self.assertRaises(Problem):
+                database.previous_provider_groups(runtime)
+
     def test_confirmed_prefix_and_minimum(self):
         versions = {f"V{i}__migration.sql": i for i in range(1, 4)}
         rows = [[n, str(n), "SQL", name, n, True] for name, n in versions.items()]
@@ -174,7 +190,7 @@ class InterruptedDeployment(unittest.TestCase):
                     validatedRank=1,
                 )
 
-        def initialize(_, action):
+        def initialize(_, action, previous_groups=None):
             if action == "init":
                 self.assertFalse(flags["db"])
                 flags["db"] = True

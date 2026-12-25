@@ -83,9 +83,11 @@ public final class DatabaseCommand {
                         if (update.executeUpdate() != 1) throw new SQLException("Stopped run ID mismatch");
                     }
                 } else if (action.equals("migrate")) {
+                    var groups = previousGroups(connection, env.get("XA_MASS_PREVIOUS_PROVIDER_GROUPS"));
                     flyway.migrate();
                     flyway.validate();
                     connection.setAutoCommit(false);
+                    if (groups != null) expandProviderGrants(connection, groups);
                     grant(connection);
                     connection.commit();
                 }
@@ -119,6 +121,44 @@ public final class DatabaseCommand {
         }
     }
 
+    // The old flag is consumed only by a stopped upgrade. Never infer its scope from the target deployment.
+    static java.util.List<String> previousGroups(Connection connection, String json) throws SQLException {
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT 1 FROM platform.users WHERE worker_provider LIMIT 1")) {
+            if (!rows.next()) return null;
+        }
+        return parsePreviousGroups(json);
+    }
+
+    static java.util.List<String> parsePreviousGroups(String json) throws SQLException {
+        if (json == null) throw new SQLException("Missing previous Provider groups for legacy Worker grants");
+        var input = new ObjectMapper().readTree(json);
+        var groups = new java.util.LinkedHashSet<String>();
+        if (!input.isArray() || input.size() > 100) throw new SQLException("Invalid previous Worker groups");
+        for (var group : input) {
+            if (!group.isString() || !group.asString().matches("[A-Za-z0-9_.:-]+") || !groups.add(group.asString()))
+                throw new SQLException("Invalid previous Worker group");
+        }
+        return java.util.List.copyOf(groups);
+    }
+
+    static void expandProviderGrants(Connection connection, java.util.List<String> groups) throws SQLException {
+        try (var insert = connection.prepareStatement("""
+                INSERT INTO platform.user_worker_groups(user_id, worker_group_id)
+                SELECT user_id, ? FROM platform.users WHERE worker_provider
+                """)) {
+            for (var group : groups) {
+                insert.setString(1, group);
+                insert.addBatch();
+            }
+            insert.executeBatch();
+        }
+        // Older binaries cannot express per-group grants. Fail closed if they read these rows.
+        try (var statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE platform.users SET worker_provider = false WHERE worker_provider");
+        }
+    }
+
     static void grant(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             try (var mark = connection.prepareStatement("""
@@ -135,7 +175,7 @@ public final class DatabaseCommand {
             statement.execute("GRANT SELECT ON platform.flyway_schema_history, platform.deployment TO xa_mass_runtime");
             statement.execute("GRANT UPDATE(run_id) ON platform.deployment TO xa_mass_runtime");
             statement.execute("""
-                    GRANT SELECT,INSERT,UPDATE,DELETE ON platform.roles, platform.users, platform.user_projects,
+                    GRANT SELECT,INSERT,UPDATE,DELETE ON platform.roles, platform.users, platform.user_projects, platform.user_worker_groups,
                         platform.projects, platform.project_bootstrap, platform.pools, platform.pool_refill_policies
                     TO xa_mass_runtime
                     """);

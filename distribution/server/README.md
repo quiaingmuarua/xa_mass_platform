@@ -42,6 +42,10 @@ another maintained YAML default.
 
 ## Source launch
 
+The default XA LLM Preview uses the [loopback Provider gateway](PREVIEW.md#console-chat)
+with Nginx, OpenSSL and JDK keytool. Supply accounts use explicit WorkerGroup grants.
+Deployment upgrades preserve their prior scope via the [database migration](POSTGRESQL.md#workergroup-grants).
+
 `run_local_runtime.py` owns one local Server/Adapter and its optional Java and
 Android Workers. Install `distribution/server/requirements-preview.txt` once.
 The default `preview` keeps the five Batch Checks capabilities, Chat and Messages,

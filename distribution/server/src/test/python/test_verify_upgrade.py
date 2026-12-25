@@ -94,7 +94,7 @@ class VerifyUpgradeTest(unittest.TestCase):
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
                   "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
         member = dict(userId="private-user", role="llm-member", hasAccessKey=True)
-        supplier = dict(userId=target["providerUserId"], workerProvider=True, hasAccessKey=True)
+        supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
                            apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
@@ -182,6 +182,8 @@ class VerifyUpgradeTest(unittest.TestCase):
         # Only a separately deployed Manager is registered. No per-Host ACL or join.
         with patch.dict(manager["managers"][0], dict(hostKey="another", providerUserId="other")):
             check(True)
+        with patch.dict(supplier, dict(workerGroupIds=[], workerProvider=False)):
+            check(True)
         with patch.dict(manager, dict(enabled=False, managers=[])):
             remote = check(True, features=["remote-supply"])
             self.assertNotIn("/llm/supply", remote["reads"])
@@ -209,7 +211,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 (catalog, dict(requireQualifiedChannels=False)), (config, dict(maxRequestBytes=33554433)),
                 (config, dict(maxInflightInputBytes=100)), (config, dict(builtInSupply=dict(deployment="remote"))),
                 (manager, dict(enabled=False)), (manager, dict(truncated=True)), (manager, dict(managers=[])),
-                (supplier, dict(workerProvider=False)), (approval, dict(review=None)), (approval, dict(providerUserId="another")),
+                (approval, dict(review=None)), (approval, dict(providerUserId="another")),
                 (team, dict(enabled=False)), (route, dict(models=["b"])), (team, dict(channels={"other": route})), (route, dict(scope="unknown")),
                 (member, dict(role="admin")), (policy, dict(members=[])), (row, dict(receiptVerified=False)),
                 (row, dict(terminalWritten=False)), (row, dict(writeFailed=True)), (row, dict(startedAt=0)),

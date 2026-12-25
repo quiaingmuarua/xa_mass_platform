@@ -329,7 +329,7 @@ Manager Worker does not require a channel.
 5. Install the approved candidate on its original machine and reconnect.
    Only fresh complete properties acquire a grant. Re-approving an identical
    tuple cannot revive its old grant. The Server checks the current route,
-   approvals and active account before handing off private input. Already
+   approvals before handing off private input. Supplier group grants govern new registrations only. Already
    dispatched calls can finish. Inspect actual Worker IDs and recheck Hourly
    authorization since Provider registration may assign new IDs. Check
    both success and refusal at the destination before reopening traffic.
@@ -1293,8 +1293,8 @@ Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
 Give the member `chat.use`, Project `chat` and an enabled user group with
 the intended channel grants. The member issues a personal API key. For
-external Workers grant a dedicated supply user `workerProvider` without
-Project grants. Use that user's Access Key for Worker registration.
+external Workers grant the supply user `chat-workers` for inference and
+`llm-host-managers` for management as needed. A Supplier can have no Project grants. Use that user's Access Key for Worker registration.
 Open `/llm` for the personal model catalog or `/chat` for Playground.
 Management observations additionally require `runtime.view`. Verify the
 consumer's model access before checking actual supply. Use the release's exact

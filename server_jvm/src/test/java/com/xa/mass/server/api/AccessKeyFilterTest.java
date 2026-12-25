@@ -78,13 +78,13 @@ class AccessKeyFilterTest {
         assertThat(AccessKeyFilter.exemptTemplate("GET", "/api/v1/worker-groups/{workerGroupId}/workers:prepare")).isFalse();
     }
 
-    @Test void onlyAnAuthenticatedProviderCanEstablishAnUpgradeSession(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+    @Test void upgradeAuthenticatesTheOwnerEvenAfterWithdrawalOfRegistrationGrants(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
         var admission = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply");
         var projects = new com.xa.mass.server.project.ProjectDirectory(
                 new com.xa.mass.server.project.ProjectAssemblyProperties(List.of()), List.of());
         try (var users = TaskCallers.writableDevelopmentDirectory(tmp, projects)) {
             var admin = users.findCaller("1000");
-            users.update(admin, "1002", new UserDirectory.UpdateUser("Provider", "operator", List.of(), true));
+            users.replaceWorkerGroups(admin, "1002", List.of("supply"));
             var client = MockMvcBuilders.standaloneSetup(new Routes(),
                             new com.xa.mass.server.api.v1.controller.WorkerProviderSessionController(admission))
                     .setControllerAdvice(new ApiExceptionHandler()).setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
@@ -92,7 +92,7 @@ class AccessKeyFilterTest {
             String path = "/api/v1/worker-provider/session";
             client.perform(get(path)).andExpect(status().isUnauthorized());
             client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1000")))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1000"));
             client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
                     .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
             for (String action : List.of("prepare", "prepare-batch"))
@@ -100,9 +100,8 @@ class AccessKeyFilterTest {
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare")).andExpect(status().isOk());
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare").header("Authorization", "Bearer invalid"))
                     .andExpect(status().isUnauthorized());
-            assertThat(users.activeProvider("1002")).isTrue();
+            assertThat(admission.requireUser(users.authenticate(TaskCallers.devKey("1002")), "supply")).isEqualTo("1002");
             users.clearAccessKey(admin, "1002");
-            assertThat(users.activeProvider("1002")).isFalse();
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> users.applicationCaller("1002"))
                     .isInstanceOf(com.xa.mass.server.error.ServerException.class);
             var replacement = users.issueAccessKey(admin, "1002").accessKey();
@@ -111,8 +110,11 @@ class AccessKeyFilterTest {
                     .andExpect(status().isUnauthorized());
             client.perform(get(path).header("Authorization", "Bearer " + replacement))
                     .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
-            users.update(admin, "1002", new UserDirectory.UpdateUser("Provider", "operator", List.of(), false));
-            client.perform(get(path).header("Authorization", "Bearer " + replacement)).andExpect(status().isForbidden());
+            users.replaceWorkerGroups(admin, "1002", List.of());
+            client.perform(get(path).header("Authorization", "Bearer " + replacement))
+                    .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> admission.requireUser(users.authenticate(replacement), "supply"))
+                    .isInstanceOf(com.xa.mass.server.error.ServerException.class);
         }
     }
 }

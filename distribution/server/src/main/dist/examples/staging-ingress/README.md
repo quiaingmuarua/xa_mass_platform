@@ -135,6 +135,8 @@ a change. Provider and trusted Basic groups must be disjoint.
 For a single group, set the optional `provider_group` to the same Group as
 the Server's `xa.mass.worker-provider.group-id`. Keep this Group distinct from
 the Basic Host `worker_groups`. Leaving the field absent disables this branch.
+An administrator assigns each Supplier its allowed subset under **用户管理 → Worker 授权**.
+Removing a grant blocks subsequent Prepare. Registered Workers retain their identity.
 The external Java Host uses its Provider user's access key for HTTPS Prepare
 and same-origin WSS; the Consumer uses its own key at the management hostname.
 
@@ -144,8 +146,8 @@ verified user ID to the loopback Adapter. Incoming identity headers are
 overwritten. The Server route check ties the identified Worker to that user,
 its Endpoint Binding and connection control before the Adapter admits work.
 Per-Provider and shared Host connection limits apply after authentication.
-Each reconnect repeats admission; clearing a key or withdrawing Provider
-qualification takes effect on the next Prepare or physical connection.
+Each reconnect checks the valid account key and registered owner. Group grants
+are checked only on Prepare, including a Host restart that repeats Prepare.
 
 The deployment JSON accepts these optional capacity fields. Omitting them preserves
 the existing defaults; each supplied value must be a positive JSON integer (not a

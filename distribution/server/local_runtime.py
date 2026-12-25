@@ -467,6 +467,7 @@ class LocalRun(Processes):
         self.database_environment = {}
         self.chat_workers = {}
         self.chat_private = None
+        self.supplier = None
 
     def preflight(self):
         s = self.settings
@@ -555,20 +556,28 @@ class LocalRun(Processes):
                    "--server.tomcat.accesslog.rotate=false", "--server.tomcat.accesslog.directory=" + str(self.output),
                    "--server.tomcat.accesslog.prefix=runtime-http", "--server.tomcat.accesslog.suffix=.log",
                    "--server.tomcat.accesslog.pattern=%m %U %s"]
+        additional = []
+        if self.supplier:
+            command[command.index("--spring.profiles.active=preview")] = "--spring.profiles.active=default"
+            additional.append(self.supplier.config.as_uri())
         if s["runtime_config"]:
-            command.append("--spring.config.additional-location=" + getattr(self, "frozen_runtime", s["runtime_config"]).as_uri())
+            additional.append(getattr(self, "frozen_runtime", s["runtime_config"]).as_uri())
+        if additional:
+            command.append("--spring.config.additional-location=" + ",".join(additional))
         if s["groups"] is not None:
             command.append("--xa.mass.worker-assembly.group-config-json=" + json.dumps(s["groups"], separators=(",", ":")))
         mass = at(s["runtime"], "xa", "mass", default={})
         external = s["profile"] == "preview" and not (s["java_config"] or s["chat_workers"] or s["android_count"])
         if s["adapter_port"] is not None:
             public = f"ws://127.0.0.1:{s['adapter_port']}/api/v1/worker-delivery/websocket"
-            if external:
+            if self.supplier:
+                public = self.supplier.gateway.websocket_url
+            elif external:
                 public = at(mass, "worker-endpoints", "endpoints", self.adapter, "public-uri", default=public)
             command += [f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-port={s['adapter_port']}",
                         f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-host=127.0.0.1",
                         f"--xa.mass.worker-endpoints.endpoints.{self.adapter}.public-uri={public}"]
-        if s["profile"] == "preview":
+        if s["profile"] == "preview" and not self.supplier:
             models = (CHAT_REFERENCE_MODELS if s.get("chat_reference") else
                       [s["chat_upstream"]["model"]] if s.get("chat_upstream") else [])
             if models:
@@ -587,12 +596,19 @@ class LocalRun(Processes):
         # Only a proof takes ownership of temporary infrastructure. Local launch uses the configured deployment.
         if self.settings.get("temporary_scope"):
             self.initialize_proof_database()
+        if s.get("chat_workers"):
+            from preview_supplier import PreviewSupplier
+            self.chat_private = self.output / "chat-private"
+            self.chat_private.mkdir(mode=0o700)
+            self.supplier = PreviewSupplier(self, DEVELOPMENT_ADMIN_KEY)
         self.launch("server", self.server_arguments(), self.server_process_environment())
         self.wait_for(lambda: http(self.url, "/actuator/health/readiness").get("status") == "UP", 90, "Server readiness")
+        if self.supplier:
+            self.supplier.gateway.start()
         if s["java_config"]:
             self.worker_config_path = self.output / "worker-simulator.json"
             self.worker_config_path.write_text(json.dumps(s["java_config"], indent=2) + "\n", encoding="utf-8")
-            self.launch("host", [shutil.which("java"), "-XX:ActiveProcessorCount=8", "-XX:+ExitOnOutOfMemoryError", "-Xmx1g",
+            self.launch("host", [shutil.which("java"), *(self.supplier.java if self.supplier else []), "-XX:ActiveProcessorCount=8", "-XX:+ExitOnOutOfMemoryError", "-Xmx1g",
                                 "-cp", str(self.host_lib / "*"), "com.xa.mass.workersimulator.WorkerSimulatorMain",
                                 "--config", str(self.worker_config_path)], dict(self.environment))
             self.wait_for(self.host_ready, 90, "Java Worker identities")
@@ -606,9 +622,7 @@ class LocalRun(Processes):
         return self
 
     def start_chat_workers(self):
-        private = self.output / "chat-private"
-        private.mkdir(mode=0o700)
-        self.chat_private = private
+        private = self.chat_private
         def write_config(filename, values):
             path = private / filename
             with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w",
@@ -634,20 +648,25 @@ class LocalRun(Processes):
         else:
             keys = {alias: "xa_chat_fixture_" + secrets.token_urlsafe(32) for alias in aliases}
             upstream = {"keys": keys}
+            # Keep the loopback endpoint stable across restarts of this reviewed fixture.
+            port_file = self.supplier.state / "upstream.port"
+            if port_file.exists():
+                upstream["port"] = port(int(port_file.read_text()), "Preview model port")
             if probe := self.settings.get("chat_proof_dir"):
                 upstream["probe"] = str(Path(probe).resolve())
             address = private / "upstream-ready.json"
             self.launch("chat-upstream", [sys.executable, str(self.chat_fake),
                         str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
             self.wait_for(address.is_file, 15, "Chat upstream")
-            endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/messages"
+            model_port = file_object(address)["port"]
+            if not port_file.exists():
+                port_file.write_text(str(model_port))
+            endpoint = f"http://127.0.0.1:{model_port}/v1/messages"
             providers = {"preview-fixture": provider({"endpoint": endpoint, "model": "preview-chat",
                          "apiKey": [keys[alias] for alias in aliases]}, aliases, True)}
         status = private / "worker-status.json"
-        config = write_config("worker.json", {"hostKey": "preview-chat", "runtimeApiBaseUrl": self.url,
-                              "statusFile": status.name, "providers": providers})
-        self.launch("chat-host", [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
-                    "-jar", str(self.chat_jar), "--config", str(config)], dict(self.environment))
+        config = write_config("worker.json", self.supplier.configure(providers))
+        self.launch("chat-host", self.supplier.approve(config), dict(self.environment))
 
         def connected():
             if not status.is_file():
@@ -718,6 +737,9 @@ class LocalRun(Processes):
                       temporaryScope=s["temporary_scope"],
                       runtimeConfig=str(s["runtime_config"]) if s["runtime_config"] else None,
                       groupsFile=str(s["groups_file"]) if s["groups_file"] else None)
+        if self.supplier:
+            record["consoleHttps"] = self.supplier.gateway.admin_url
+            print("Preview HTTPS: " + record["consoleHttps"], flush=True)
         (self.output / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
     def close(self):
@@ -728,6 +750,8 @@ class LocalRun(Processes):
         if self.android:
             failures += self.android.close()
         failures += self.close_processes()
+        if self.supplier:
+            self.supplier.gateway.stop()
         if self.chat_private is not None:
             try:
                 shutil.rmtree(self.chat_private)

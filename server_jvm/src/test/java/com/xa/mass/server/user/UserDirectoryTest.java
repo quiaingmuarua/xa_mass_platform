@@ -143,6 +143,15 @@ class UserDirectoryTest {
             mvc.perform(put("/api/v1/users/1002").header("Authorization", bearer("1001"))
                     .contentType(MediaType.APPLICATION_JSON).content(grant)).andExpect(status().isForbidden());
             mvc.perform(update.header("Authorization", bearer("1000")).content(grant))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(18022));
+            String path = "/api/v1/users/1002/worker-groups";
+            mvc.perform(get("/api/v1/worker-provider-groups").header("Authorization", bearer("1000")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value("supply"));
+            for (var invalid : List.of("{}", "{\"workerGroupIds\":[\"closed\"]}", "{\"workerGroupIds\":[\"supply\",\"supply\"]}"))
+                mvc.perform(put(path).header("Authorization", bearer("1000"))
+                        .contentType(MediaType.APPLICATION_JSON).content(invalid)).andExpect(status().isBadRequest());
+            mvc.perform(put(path).header("Authorization", bearer("1000"))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"workerGroupIds\":[\"supply\"]}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.workerProvider").value(true));
             mvc.perform(put("/api/v1/users/1002").header("Authorization", bearer("1000"))
                     .contentType(MediaType.APPLICATION_JSON).content(base)).andExpect(status().isOk())
@@ -151,13 +160,12 @@ class UserDirectoryTest {
         }
         try (var restarted = TestDirectory.open(temp.resolve("users.json"),projects())) {
             var provider = restarted.authenticate(key);
-            provider.requireWorkerProvider();
+            assertThat(provider.workerGroupIds()).containsExactly("supply");
             assertThatThrownBy(() -> provider.requireProject("messages")).isInstanceOf(ServerException.class);
             client(restarted).perform(get("/api/v1/me").header("Authorization", "Bearer " + key))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.workerProvider").value(true));
-            restarted.update(restarted.authenticate(devKey("1000")), "1002",
-                    new UserDirectory.UpdateUser("Former supplier", "operator", List.of(), false));
-            assertThatThrownBy(() -> restarted.authenticate(key).requireWorkerProvider()).isInstanceOf(ServerException.class);
+            restarted.replaceWorkerGroups(restarted.authenticate(devKey("1000")), "1002", List.of());
+            assertThat(restarted.authenticate(key).workerGroupIds()).isEmpty();
         }
     }
 
@@ -298,7 +306,7 @@ class UserDirectoryTest {
                 new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of()));
         var operator = state.authenticate(devKey("1001"));
         operator.requirePermission("runtime.view");
-        assertThatThrownBy(() -> state.create(operator, new UserDirectory.User("hostb", "Host B", "operator", List.of(), true)))
+        assertThatThrownBy(() -> state.create(operator, new UserDirectory.User("hostb", "Host B", "operator", List.of(), List.of("supply"))))
                 .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         assertThat(operator.canRead("1002")).isTrue();
         assertThat(operator.selectUser("1002")).isEqualTo("1002");

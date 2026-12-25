@@ -31,7 +31,9 @@ public final class LegacyImport {
         var bytes = Files.readAllBytes(path);
         digest.update(bytes);
         manifest = JsonParser.parseString(new String(bytes,StandardCharsets.UTF_8)).getAsJsonObject();
-        if (!DOMAINS.equals(manifest.keySet())) throw new IllegalArgumentException("Explicit source inventory required");
+        var required = new HashSet<>(manifest.keySet());
+        required.remove("previousProviderGroups");
+        if (!DOMAINS.equals(required)) throw new IllegalArgumentException("Explicit source inventory required");
         deployment = manifest.get("deployment").getAsString();
         scope = manifest.get("scope").getAsString();
         new com.xa.mass.kernel.redis.RedisKeyspace(scope);
@@ -51,6 +53,53 @@ public final class LegacyImport {
         }
         llm = has("llm") ? new LegacyLlm(manifest.getAsJsonObject("llm"),digest) : null;
         if (llm != null) counts.putAll(llm.report());
+    }
+
+    private List<String> previousGroups() throws SQLException {
+        return DatabaseCommand.parsePreviousGroups(manifest.has("previousProviderGroups")
+                ? manifest.get("previousProviderGroups").toString() : null);
+    }
+
+    private byte[] convertedUsers() throws Exception {
+        var seed = JsonParser.parseString(Files.readString(source("users"))).getAsJsonObject();
+        for (var item : seed.getAsJsonArray("users")) {
+            var user = item.getAsJsonObject();
+            var old = user.remove("workerProvider");
+            if (old == null) continue;
+            if (!old.isJsonPrimitive() || !old.getAsJsonPrimitive().isBoolean() || user.has("workerGroupIds"))
+                throw new IllegalArgumentException("Ambiguous Worker grant");
+            if (old.getAsBoolean()) user.add("workerGroupIds", JSON.toJsonTree(previousGroups()));
+        }
+        return JSON.toJson(seed).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void sqliteWorkerGroups(Connection src, Connection target, boolean verify) throws SQLException {
+        var expected = new HashMap<String,Set<String>>();
+        try (var q=src.createStatement(); var rows=q.executeQuery("SELECT user_id FROM cp_users WHERE worker_provider=1")) {
+            while (rows.next()) {
+                var groups=previousGroups();
+                if (!groups.isEmpty()) expected.put(rows.getString(1), new HashSet<>(groups));
+            }
+        }
+        counts.put("platform.user_worker_groups",expected.values().stream().mapToLong(Set::size).sum());
+        if (target == null) return;
+        if (!verify) {
+            try (var insert=target.prepareStatement("INSERT INTO platform.user_worker_groups VALUES (?, ?)")) {
+                for (var entry:expected.entrySet()) for (String group:entry.getValue()) {
+                    insert.setString(1,entry.getKey());
+                    insert.setString(2,group);
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+        }
+        try (var q=target.createStatement(); var rows=q.executeQuery("SELECT user_id, worker_group_id FROM platform.user_worker_groups")) {
+            while (rows.next()) {
+                var groups=expected.get(rows.getString(1));
+                if (groups==null || !groups.remove(rows.getString(2))) throw new SQLException("Unexpected Worker grant");
+            }
+            if (expected.values().stream().anyMatch(groups -> !groups.isEmpty())) throw new SQLException("Missing Worker grant");
+        }
     }
 
     private boolean has(String key) { return !manifest.get(key).isJsonNull(); }
@@ -149,10 +198,11 @@ public final class LegacyImport {
                 if (name.equals("pool_refill_policies") && counts.get("controlPlaneSchema")==5) continue;
                 if (has("users") && Set.of("roles","users","user_projects").contains(name)) continue;
                 copy(src,c,"cp_"+name,"platform."+name,verify);
+                if (name.equals("users")) sqliteWorkerGroups(src,c,verify);
             }
         }
         if (has("users")) {
-            var input = Files.readAllBytes(source("users"));
+            var input = convertedUsers();
             var mapper = new ObjectMapper();
             var roles = com.xa.mass.shortsse.ChatScenarioConfiguration.roles(false, null);
             counts.put("platform.users", (long) UserDirectory.transferSeed(c, mapper, input, roles, verify));
@@ -242,7 +292,7 @@ public final class LegacyImport {
         if (field.equals("call_id")) return UUID.fromString(value.toString());
         if (FLAGS.contains(field)) {
             if (!Set.of("0","1").contains(value.toString())) throw new SQLException("Invalid boolean");
-            return rows.getBoolean(i);
+            return !field.equals("worker_provider") && rows.getBoolean(i);
         }
         return value;
     }

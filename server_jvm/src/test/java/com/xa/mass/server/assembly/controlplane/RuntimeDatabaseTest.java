@@ -9,6 +9,31 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void supplierExpansionRequiresOldScopeAndIsAtomicAcrossRetries() throws Exception {
+        var settings = PgFixture.initialize(directory, null, null, c -> {});
+        try (var pool = PgFixture.migrator(settings).pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            sql.executeUpdate("UPDATE platform.users SET worker_provider=true WHERE user_id='1001'");
+            assertThatThrownBy(() -> DatabaseCommand.previousGroups(c, null)).isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> DatabaseCommand.previousGroups(c, "[\"a\",\"a\"]")).isInstanceOf(SQLException.class);
+            var groups = DatabaseCommand.previousGroups(c, "[\"chat-workers\",\"llm-host-managers\"]");
+            c.setAutoCommit(false);
+            DatabaseCommand.expandProviderGrants(c, groups);
+            c.rollback();
+            assertThat(DatabaseCommand.previousGroups(c, "[\"chat-workers\",\"llm-host-managers\"]")).isEqualTo(groups);
+            DatabaseCommand.expandProviderGrants(c, groups);
+            c.commit();
+            assertThat(DatabaseCommand.previousGroups(c, "[\"new-group\"]")).isNull();
+            try (var rows = sql.executeQuery("SELECT user_id, worker_group_id FROM platform.user_worker_groups ORDER BY worker_group_id")) {
+                for (String group : groups) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("1001");
+                    assertThat(rows.getString(2)).isEqualTo(group);
+                }
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
     @Test void acceptsOnlyValidatedCompatibleFutureMigrations() throws Exception {
         var settings = PgFixture.initialize(directory, null, null, c -> {});
         try (var pool = PgFixture.migrator(settings).pool(true); var c = pool.getConnection()) {

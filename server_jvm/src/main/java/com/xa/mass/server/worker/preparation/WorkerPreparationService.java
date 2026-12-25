@@ -63,7 +63,7 @@ public final class WorkerPreparationService {
         String operation = "workerPreparation.prepareAll";
         String providerUser = null;
         if (providers.accepts(workerGroupId)) {
-            providerUser = providers.requireUser(caller);
+            providerUser = providers.requireUser(caller, workerGroupId);
             if (workerKind != WorkerRegistrationKind.CLIENT_KEY || transportType != WorkerTransportType.WEBSOCKET)
                 throw invalidRequest(operation, "Provider Workers require CLIENT_KEY and WEBSOCKET");
         } else if (caller != null) {

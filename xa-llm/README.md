@@ -1221,8 +1221,10 @@ count separately. Use Runtime observations for individual Worker state.
 
 Set `requireQualifiedChannels: true` in the reviewed Host file. Set `runtimeApiBaseUrl` to the Worker origin (for example
 `https://workers.example.com`) and `providerAccessKeyFile` to `./provider.key`.
-An administrator grants the supply user `workerProvider=true` with no Project
-grants and issues an access key. This supply role does not grant model use.
+In **用户管理 → Worker 授权**, grant the Supplier `chat-workers` for inference.
+Grant `llm-host-managers` separately for remote management. A Host running both
+needs both grants. Issue one platform access key. No Project grant or new role
+is required. These grants alone do not authorize model consumption or a channel.
 
 In a dedicated Chat deployment set Runtime `xa.mass.worker-provider.group-id`
 and ingress `provider_group` to `chat-workers`. Exclude that Group from the Basic
@@ -1234,7 +1236,9 @@ other deployments' existing Group and credentials intact. See the
 Provider credentials authenticate HTTPS Prepare and each same-origin WSS connection.
 The Host reads credentials at startup. Remote edits validate the local files
 again. Stop the Host before rotating its credentials and restart it afterwards.
-Revocation applies to new requests and physical connections.
+Key revocation applies to new requests and physical connections. WorkerGroup
+grant withdrawal only blocks subsequent Prepare. Registered Workers retain
+the approved route until the channel approval or another routing fact changes.
 
 Each replica admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.

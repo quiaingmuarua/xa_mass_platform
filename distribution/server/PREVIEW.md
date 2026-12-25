@@ -94,8 +94,26 @@ A hard-killed launcher may leave owned processes requiring explicit cleanup.
 
 ## Console Chat
 
+The default executable Preview uses the standard loopback TLS gateway and needs
+Nginx with HTTP/2 and auth_request, OpenSSL and JDK keytool on PATH. Use a Linux
+shell or WSL. The launcher prints the HTTPS Console URL and records it in `run.json`
+as `consoleHttps`. Keep certificate trust local to the run. HTTP remains available
+for local Console pages. Use HTTPS for personal keys and XA LLM management.
+
+Preview creates a dedicated `supply01` operator with no Projects and only
+`chat-workers`. The protected Supplier credential and the selected mock port
+stay in `<work-dir>/data/preview-supplier` for restart with the same database.
+Keep that directory private. If a grant or credential changes, reconcile it with
+the administrator. The launcher does not rotate an existing user's credential.
+It uses each loopback endpoint's reviewed channel configuration and independent
+credential files. The Simulator uses the gateway's separate Basic groups.
+The executable configuration uses the Preview topology with definitions, personal
+consumption, qualified matching and remote management enabled. Assembly-only
+catalog previews retain the original profile. For a new database, assign a
+consumption group and issue a personal key to exercise Playground.
+
 Preview flags describe individual upstream endpoints with a single `model`.
-The launcher writes one-element `models` arrays into the private Host file.
+The launcher writes one-element `models` arrays and one private credential file per authenticated instance.
 For a Provider with shared slots across models, use the [standalone Host](../../xa-llm/README.md#shared-model-capacity).
 
 

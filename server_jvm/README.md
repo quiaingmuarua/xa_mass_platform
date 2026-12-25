@@ -140,7 +140,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 ### User directory and access keys
 
-- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), custom roles, users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
+- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), custom roles, users, Project grants, per-user WorkerGroup grants and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
 - Initialize users explicitly with the deployment tool. Login reads an immutable snapshot. Empty or uninitialized databases cannot bootstrap credentials at Runtime startup.
 - User mutations validate the complete next snapshot before committing changed rows. Enrollment publishes group membership before exposing the new account. A failed group write rolls back the login hash and user together.
 - An installation may add effective permissions to the two platform roles at startup with `xa.mass.users.role-permission-grants-json`, a JSON object mapping role IDs to permission arrays. The grants apply to caller admission and role views and have the lifetime of the deployment configuration. User writes persist the base roles. Invalid grants fail startup.
@@ -151,11 +151,17 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 | `GET /users`, `/roles` | `users.manage` | Directory views with effective roles and key presence only |
 | `POST /roles` | `admin` with `users.manage` | Create a role once, return 201. Duplicate or reserved ID and store conflicts return 409 |
 | `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
-| `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. An explicit `workerProvider` changes supply access; omission preserves the prior value and the access key |
+| `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. Preserve the access key and WorkerGroup grants. An unchanged legacy flag is accepted |
+| `GET /worker-provider-groups` | Admin with `users.manage` | List the deployed external Provider groups |
+| `PUT /users/{userId}/worker-groups` | Admin with `users.manage`, another platform user | Replace `workerGroupIds` as one set. An empty array revokes all grants |
 | `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
 | `DELETE /users/{userId}/access-key` | `users.manage`; another existing user | Clear key; subsequent requests return `401` |
 
-Worker Providers can hold zero Project grants. Both `/me` and `/users` expose `workerProvider`. A missing seed field and a migrated pre-v5 database grant no supply access. Key rotation keeps the qualification attached to the same user.
+Worker Providers can hold zero Project grants. Both `/me` and `/users` return the sorted assigned `workerGroupIds` and the compatibility flag
+`workerProvider` derived from a nonempty assignment. Attempts to change supply via that flag
+return 400/18022. The deployed Group list bounds admissions. A temporarily closed Group
+remains visible and removable and becomes effective again when reopened. Restricted roles
+cannot hold Worker grants. Key rotation preserves assignments.
 
 ### Capability roles
 
@@ -574,11 +580,13 @@ concurrent re-registration is outside this maintenance contract.
 
 ### External Worker Providers
 
-An administrator grants `workerProvider` on a User, independently of Project grants.
+An administrator grants individual WorkerGroups to a Supplier independently of Project grants.
+Supplier is a capability of an existing user. The Server persists one row per assignment in
+`platform.user_worker_groups` and publishes the new directory snapshot after commit.
 The deployment explicitly names supply Groups with
 `xa.mass.worker-provider.group-ids`. A single legacy `group-id` is accepted.
-Conflicting declarations fail startup. A Provider is entitled to prepare
-Workers in each of these Groups. Each Group’s
+Conflicting declarations fail startup. Provider Prepare checks the requested Group against both the deployment and the user's
+assignment before allocating an identity, including for a whole batch. Each Group’s
 single and batch Prepare endpoints accept Provider Bearer, `CLIENT_KEY` and
 `WEBSOCKET`. The supplied credential resolves the user for the whole request.
 For each client registration key the Server writes a namespaced mapping and
@@ -589,13 +597,16 @@ reads this registration independently of the current Access Key, supply
 privilege, connection and Worker-reported properties. Removing an offline Worker preserves its identity;
 deleting the Group removes all its identity fields.
 
-On each physical upgrade the trusted TLS gateway authenticates the Provider key
-through the private `GET /api/v1/worker-provider/session` subrequest and supplies
-the authenticated user to the loopback Adapter. The Server checks the first
-Worker identity against its Provider, current Group, Endpoint Binding and
-cooldown before installing a route. Credential rotation or grant withdrawal
-affects subsequent Prepare and upgrade requests. Existing routes use their
-normal lifecycle and the administrative connection-control operation.
+On physical upgrade the trusted gateway authenticates the account key via
+`GET /api/v1/worker-provider/session`. The Server compares the authenticated
+user with the registered owner in its existing batch read and checks the
+WorkerGroup, Endpoint Binding and cooldown. No user group grant is checked
+on this path. A valid key from another account cannot claim the ID.
+Removing a grant stops subsequent single and batch Prepare requests, including
+a process restart that prepares again. It does not revoke a registered identity,
+disconnect routes or suspend authorized XA LLM channels. Existing Workers with
+the owner's valid credential may reconnect and receive work. Clearing the key
+blocks new authenticated connections. Existing connections keep their lifecycle.
 
 ### Worker connection cooldown
 

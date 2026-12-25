@@ -13,9 +13,10 @@ An administrator can register a Group with `registerWorkerGroup`, create a Pool 
 existing editable Project, `updateProject` replaces both the Pool and unpooled Targeted
 bindings. Include the bindings that should continue to apply in both lists.
 Pool and Project creation require a writable control-plane database. Create a new operator
-with its initial Project grants using `createUser`. The overload with a final
-`workerProvider` boolean can grant supply access to a user with an empty Project list.
-`updateUser` changes that grant and `me().workerProvider()` reads the effective value.
+with its initial Project grants using `createUser`. An administrator calls `providerGroups()` and
+`replaceWorkerGroups(userId, List.of(group))` separately, including for users with no Project.
+An empty list revokes all groups. Read assignments from `me().workerGroupIds()`.
+The deprecated boolean overloads can only echo an unchanged grant summary.
 A caller with `users.manage` can then
 use `issueAccessKey` once and pass that credential privately to the operator.
 Each issuance replaces the user's previous key.

@@ -66,9 +66,9 @@ class WorkerPreparationServiceTest {
     @Test
     void providerRegistrationRequiresAUserGrantAndUsesOnlyItsConfiguredWebSocketGroup() {
         var restricted = new WorkerPreparationService(identities, endpoints, catalog, controls,
-                new WorkerProviderAdmission("group"));
+                new WorkerProviderAdmission("", List.of("group", "other")));
         var directory = com.xa.mass.server.testing.TaskCallers.directory(
-                new com.xa.mass.server.user.UserDirectory.User("1002", "Provider", "operator", List.of(), true));
+                new com.xa.mass.server.user.UserDirectory.User("1002", "Provider", "operator", List.of(), List.of("group")));
         var provider = directory.findCaller("1002");
         var properties = List.of(Map.<String, Object>of("clientWorkerKey", "blue"));
         var kind = WorkerRegistrationKind.CLIENT_KEY;

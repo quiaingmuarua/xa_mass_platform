@@ -178,11 +178,10 @@ def verify(svc, activation, accepted=None):
     reviewed = set()
     if "remote-supply" in cfg.checks:
         approvals = read("/llm/supply/approvals")["approvals"]
-        suppliers = {u["userId"] for u in read("/users") if u.get("workerProvider") and u.get("hasAccessKey")}
         reviewed = {
             (a["providerUserId"], a["hostKey"], a["apiProvider"], a["definitionId"])
             for a in approvals
-            if a.get("review") and a["providerUserId"] in suppliers
+            if a.get("review") and a["providerUserId"]
         }
     fleet = inventory(read, cfg.inventory, reviewed) if "remote-supply" in cfg.checks or cfg.inventory else None
     if fleet and "managed-supply" in cfg.checks:

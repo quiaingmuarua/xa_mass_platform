@@ -5,7 +5,7 @@ sidecars from the same Release onto the Worker machine. Check the sidecars
 with `sha256sum -c *.sha256`, then unzip the Host alongside the archives.
 The machine needs Java 21, Python 3, Docker Engine, Compose v2 and systemd.
 
-Use a dedicated Provider account with `workerProvider=true` and no Project
+Use a dedicated Provider account with an explicit `chat-workers` grant and no Project
 grants. Configure the Runtime and Worker gateway for Provider admission to
 `chat-workers`. Reserve a stable `CHAT_HOST_KEY`. Store one Provider key in a
 private UTF-8 file outside the kit. Back up existing private files and stop

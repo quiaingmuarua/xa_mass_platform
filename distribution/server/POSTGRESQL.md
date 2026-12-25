@@ -88,6 +88,24 @@ python3 tools/xa_mass_db.py verify-import /private/migration.json "$REVIEWED_DIG
 
 Review version and inventory before supplying the digest. Both import and verify-import compare the user and authorization fields, canonical checks and fingerprint, and the complete local channel definition including its adopted revision, endpoint, authentication, address mode and model exits. Verify-import runs before new writes. A failed import leaves an unready target. Preserve the failure and use a fresh empty target. After import, isolate old data files and check the same login keys, permissions, pending and published history, original Worker registration, channel constraints, retired identities, standard price snapshots and consumption evidence. Runtime performs no SQLite fallback. The SQLite driver and old decoders belong exclusively to the import JAR.
 
+## WorkerGroup grants
+
+V5 adds `platform.user_worker_groups`. Before switching, the installer captures the
+prior verified Runtime Provider group list in the operation record. For a manual
+stopped upgrade with legacy suppliers, set `XA_MASS_PREVIOUS_PROVIDER_GROUPS`
+to a JSON array from the **previous** deployed `xa.mass.worker-provider.group-ids`
+(or the single `group-id`). Use `[]` only for a confirmed empty list. If unknown,
+reconcile the old configuration before migration. Offline imports with a legacy
+Supplier require the same array in `previousProviderGroups` in the reviewed manifest.
+The migrator expands old grants once and clears the old booleans in the same
+transaction that confirms the schema. A restart never expands grants.
+
+Old binaries cannot represent subsets. The retained column disables legacy supply
+on rollback. Keep external admission closed and compare every assignment with
+the rollback deployment before restoring any supply access. If the older version
+cannot preserve those boundaries, use the matching pre-upgrade recovery point.
+Do not reset booleans to true to restore partial grants.
+
 ## Migration compatibility
 
 The SQLite and file cutover is an explicit storage boundary. It requires offline

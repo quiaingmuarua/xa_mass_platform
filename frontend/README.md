@@ -17,7 +17,12 @@ Only identities with `users.manage` then read `/api/v1/users` and `/api/v1/roles
 Server owns the user directory. Its built-in development
 directory includes `1000` (管理员), `1001` (用户 A) and `1002` (用户 B) with public keys
 `xak_dev_<userId>` for local runs only. Admin manages users at `/?view=users`: userId,
-name, role, Project grants, access keys and the independent Worker Provider qualification.
+name, role, Project grants and access keys. In **用户管理 → Worker 授权**, an administrator
+selects an existing platform account and assigns one or more deployment-enabled WorkerGroups.
+Search or filter the Supplier list, or open a user's grant summary directly. Closed groups
+remain removable. Clear the selection and confirm to revoke all new Worker registration rights while keeping
+the account and its key. Existing Worker IDs can still reconnect under the original
+owner and receive work. Only this tab writes group membership. A failed write reloads the directory.
 A Provider can have an empty Project list. POST `/users`, PUT `/users/{userId}`
 and the `access-key` operations persist through the Server directory; a built-in
 classpath directory is read-only and reports that. User IDs cannot be changed after creation; the

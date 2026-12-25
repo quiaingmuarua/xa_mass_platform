@@ -520,7 +520,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             var prior = snapshot().providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider));
             if (prior == null || !prior.definitionId.equals(a.definitionId) || !list.remove(prior)) throw new Failure(404, "unknown_approval");
         } else {
-            if (!accounts().activeProvider(a.providerUserId) || !ApiProviderConfig.validId(a.apiProvider)
+            if (!accounts().containsUser(a.providerUserId) || !ApiProviderConfig.validId(a.apiProvider)
                     || a.hostKey.length() > 128 || a.hostKey.contains("/") || a.hostKey.chars().anyMatch(Character::isISOControl)
                     || !definitions.routing().apiProviders().containsKey(a.definitionId)) throw invalid("approval");
             if (snapshot().providers.containsKey(List.of(a.providerUserId, a.hostKey, a.apiProvider)))
@@ -586,7 +586,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             if (!local) {
                 approval = index.providers.get(List.of(providerUser, text(facts.get("llm.hostKey")),
                         text(facts.get("llm.apiProvider"))));
-                if (approval == null || !approval.definitionId.equals(id) || !accounts().activeProvider(providerUser))
+                if (approval == null || !approval.definitionId.equals(id))
                     return null;
             }
             var models = MessagesProvider.advertisedModels(facts);
@@ -639,8 +639,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             } catch (Failure unavailable) { return false; }
             var a = r.approval;
             // Object identity fences a removed approval even if an identical tuple is re-added later.
-            return a == null || index.providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider)) == a
-                    && accounts().activeProvider(a.providerUserId);
+            return a == null || index.providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider)) == a;
         }
 
         @Override public void delivered(TaskRpcStreamService.Grant grant) { actual = (Route) grant; }

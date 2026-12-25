@@ -241,7 +241,7 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
     if "remote-supply" in llm_checks:
         def reviewed(obj):
             channels = reads["/llm/supply/definitions"]["apiProviders"]
-            providers = {u["userId"] for u in reads["/users"] if u.get("workerProvider") is True and u["hasAccessKey"]}
+            providers = {u["userId"] for u in reads["/users"]}
             return any(a["providerUserId"] in providers and a["hostKey"] and a["apiProvider"]
                        and a["definitionId"] in channels and a.get("review")
                        and a["review"]["definitionId"] == a["definitionId"]
