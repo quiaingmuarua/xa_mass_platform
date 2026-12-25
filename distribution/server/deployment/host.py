@@ -124,6 +124,11 @@ class Services:
         self.unit = Path("/etc/systemd/system") / self.name
         self.webunit = self.unit.with_name(self.web)
         credential_lines = "\n".join(f"LoadCredential={key}:{path}" for key, path in cfg.credentials.items())
+        # On systemd 255 LoadCredential may use a named ACL (mode 0440).
+        # InstanceRows requires owner-only access. Keep the original credential
+        # read-only and give only this service a private view for its lifetime.
+        if "master" in cfg.credentials:
+            credential_lines += f"\nRuntimeDirectory={cfg.service}-llm-key\nRuntimeDirectoryMode=0700"
         parameters = {
             "port": cfg.port,
             "adapter": cfg.adapter,
@@ -468,6 +473,32 @@ WantedBy=multi-user.target
         )
 
 
+def private_master(credentials):
+    source = credentials / "master"
+    if source.is_symlink() or not source.is_file():
+        raise PermissionError("Expected a regular systemd credential")
+    mode = source.stat().st_mode & 0o777
+    if mode == 0o400:
+        return source
+    if mode != 0o440:
+        raise PermissionError("Unexpected systemd master credential permissions")
+    # Some systemd versions only populate credentials during ExecStart.
+    # Never fall back to changing the permissions of the supplied key.
+    directory = Path(os.environ["RUNTIME_DIRECTORY"])
+    info = directory.stat()
+    if (
+        not directory.is_absolute()
+        or directory.is_symlink()
+        or info.st_uid != os.geteuid()
+        or info.st_mode & 0o077
+    ):
+        raise PermissionError("Expected a private systemd RuntimeDirectory")
+    target = directory / "master"
+    with os.fdopen(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o400), "wb") as output:
+        output.write(source.read_bytes())
+    return target
+
+
 def serve(path):
     """Called as the non-root Runtime user by the generated unit."""
     p = json.loads(path.read_bytes())
@@ -497,5 +528,5 @@ def serve(path):
         "--spring.web.resources.static-locations=" + (Path.cwd() / "frontend/dist").as_uri() + "/",
     ]
     if p["master"]:
-        command.append("--xa.mass.scenarios.llm.encryption.key-file=" + str(credentials / "master"))
+        command.append("--xa.mass.scenarios.llm.encryption.key-file=" + str(private_master(credentials)))
     os.execve(command[0], command, env)

@@ -165,6 +165,13 @@ def takeover(stack, release, pg, scope, redis_url, gate, admin, master, host, ma
         and data["stage"] == "Verify"
         and data["nextAction"].startswith("Check managed credentials")
     ), (data["code"], data["stage"], data.get("nextAction"))
+    process_root = Path(f"/proc/{data['runtimePid']}/root")
+    args = (process_root.parent / "cmdline").read_bytes().split(b"\0")
+    (key_arg,) = [a for a in args if a.startswith(b"--xa.mass.scenarios.llm.encryption.key-file=")]
+    private_key = process_root / key_arg.split(b"=", 1)[1].decode().lstrip("/")
+    assert private_key.stat().st_mode & 0o777 == 0o400
+    assert private_key.read_bytes() == Path(master).read_bytes()
+    assert (process_root / "run" / (d.name + "-llm-key")).stat().st_mode & 0o777 == 0o700
     print(
         "PASS installed imported PG with Messages and Batch Checks, ordinary traffic remains restricted",
         flush=True,

@@ -385,7 +385,11 @@ migration reuses the bound recovery point. Keep the database closed to other
 writers until the operation finishes.
 
 Deployment files belong to root. Keep the Runtime unprivileged and its active
-credentials in systemd credentials. Keep its HTTP and adapter ports on loopback.
+credentials in systemd credentials. For managed LLM supply, systemd can expose
+a root-owned credential through an ACL whose group mask appears as 0440. The
+launcher in that case copies only the master key into a service-owned 0700 RuntimeDirectory
+on /run at startup with mode 0400. systemd removes this directory on stop.
+Keep the HTTP and adapter ports on loopback.
 Only the dedicated ingress unit owns the two public listeners. The server checks
 its certificate and configuration revision over TLS after a reload. The host must
 not expose any second application listener that bypasses this boundary.

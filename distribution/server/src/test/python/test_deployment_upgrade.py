@@ -17,6 +17,36 @@ from deployment.verify import inventory, history
 from deployment.common import digest
 
 
+@unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
+class MasterCredentialTest(unittest.TestCase):
+    def test_owner_only_view_of_systemd_credential(self):
+        from deployment.host import private_master
+
+        with tempfile.TemporaryDirectory() as temp:
+            credentials = Path(temp)
+            source = credentials / "master"
+            source.write_bytes(os.urandom(32))
+            source.chmod(0o400)
+            self.assertEqual(private_master(credentials), source)
+            runtime = credentials / "private"
+            runtime.mkdir(mode=0o700)
+            with patch.dict(os.environ, RUNTIME_DIRECTORY=str(runtime)):
+                source.chmod(0o444)
+                with self.assertRaises(PermissionError):
+                    private_master(credentials)
+                source.chmod(0o440)
+                runtime.chmod(0o750)
+                with self.assertRaises(PermissionError):
+                    private_master(credentials)
+                runtime.chmod(0o700)
+                view = private_master(credentials)
+                self.assertEqual(view.stat().st_mode & 0o777, 0o400)
+                self.assertEqual(source.stat().st_mode & 0o777, 0o440)
+                self.assertTrue(view.read_bytes() == source.read_bytes())
+                with self.assertRaises(FileExistsError):
+                    private_master(credentials)
+
+
 class SchemaTest(unittest.TestCase):
     def test_confirmed_prefix_and_minimum(self):
         versions = {f"V{i}__migration.sql": i for i in range(1, 4)}
