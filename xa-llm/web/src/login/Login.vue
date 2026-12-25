@@ -54,6 +54,7 @@ const demo = [
   ["admin", "平台管理员"],
   ["viewer", "资源观察员"],
   ["llm-admin", "应用管理员"],
+  ["agent", "代理商"],
   ["member", "普通成员"],
   ["empty", "空受管 Host"],
   ["fleet", "30 台远程 Host"],

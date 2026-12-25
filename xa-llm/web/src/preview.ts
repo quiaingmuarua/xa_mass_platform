@@ -12,13 +12,19 @@ export const previewKeys = {
   admin: "xak_dev_1000",
   viewer: "xak_dev_viewer",
   "llm-admin": "xak_dev_owner",
+  agent: "xak_dev_agent",
   member: "xak_dev_alice",
   consumer: "xak_dev_first",
   guide: "xak_dev_guide",
   empty: "xak_dev_empty",
   fleet: "xak_dev_fleet"
 };
-const temporary = new Map<string, { userId: string; displayName: string }>();
+const temporary = new Map<
+  string,
+  { userId: string; displayName: string; agent?: boolean }
+>();
+export const previewAgents = new Map([["east", { name: "华东团队", enabled: true }]]);
+let originalAgentKey = true;
 async function previewHash(key: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
   return new Uint8Array(bytes).join("-");
@@ -35,7 +41,30 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
     };
   }
   const viewer = key === previewKeys.viewer;
-  const created = temporary.get(await previewHash(key));
+  const created =
+    key === previewKeys.agent && originalAgentKey
+      ? { userId: "east", displayName: "华东团队", agent: true }
+      : temporary.get(await previewHash(key));
+  if (created?.agent) {
+    const agent = previewAgents.get(created.userId);
+    if (!agent?.enabled) throw new TaskApiError(401, "无效的预览密钥");
+    return {
+      user: {
+        userId: created.userId,
+        displayName: agent.name,
+        role: "llm-agent",
+        projectIds: []
+      },
+      role: {
+        id: "llm-agent",
+        label: "代理商",
+        permissions: ["chat.customers.view"],
+        home: "/llm/",
+        taskScope: "own",
+        projectScope: "assigned"
+      }
+    };
+  }
   const consumer = key === previewKeys.consumer,
     guide = key === previewKeys.guide;
   const admin =
@@ -107,14 +136,29 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
         }
   };
 }
-export async function previewCreate(userId: string, displayName: string) {
+export async function previewCreate(
+  userId: string,
+  displayName: string,
+  agent = false
+) {
   if (
     ["1000", "owner", "alice", "viewer", "first", "guide"].includes(userId) ||
+    previewAgents.has(userId) ||
     [...temporary.values()].some((u) => u.userId === userId)
   )
     throw new TaskApiError(409, "用户 ID 不可用于开通");
+  if (agent) previewAgents.set(userId, { name: displayName, enabled: true });
+  return previewIssue(userId, displayName, agent);
+}
+export async function previewIssue(
+  userId: string,
+  displayName: string,
+  agent: boolean
+) {
+  if (userId === "east") originalAgentKey = false;
+  for (const [hash, u] of temporary) if (u.userId === userId) temporary.delete(hash);
   const accessKey = "xak_preview_" + crypto.randomUUID();
-  temporary.set(await previewHash(accessKey), { userId, displayName });
+  temporary.set(await previewHash(accessKey), { userId, displayName, agent });
   return { userId, displayName, accessKey };
 }
 

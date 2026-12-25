@@ -42,6 +42,8 @@ const groups = z.strictObject({
       id: z.string(),
       name: z.string(),
       groupId: optionalId,
+      agentId: z.string().nullish(),
+      customer: z.boolean().optional(),
       keys: revision
     })
   )

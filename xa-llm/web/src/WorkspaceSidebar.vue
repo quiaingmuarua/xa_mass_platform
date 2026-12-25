@@ -7,11 +7,15 @@ import {
   Connection,
   Cpu,
   DataAnalysis,
+  Document,
+  User,
   FolderOpened,
   Share
 } from "@element-plus/icons-vue";
 import AppSwitch from "@/layouts/AppSwitch.vue";
 import {
+  customerTabs,
+  customerTab,
   executionSections,
   pagePaths,
   resourceLink,
@@ -36,6 +40,7 @@ defineProps<{
   groupsEnabled: boolean;
   canCreateMembers: boolean;
   canConfigure: boolean;
+  agent?: boolean;
   view: string;
   activeTab: Tab;
   section?: keyof typeof executionSections;
@@ -143,6 +148,28 @@ const icons = {
             @click="emit('close')"
             ><component :is="icons[key]" />{{ label }}</router-link
           >
+        </template>
+        <template v-else-if="item.id === 'customers' && agent">
+          <router-link
+            v-for="(label, key) in customerTabs"
+            :key="key"
+            :to="{
+              path: pagePaths.customers,
+              query: {
+                tab: key,
+                period: $route.query.period,
+                from: $route.query.from,
+                to: $route.query.to
+              }
+            }"
+            :aria-current="customerTab($route.query.tab) === key ? 'page' : 'false'"
+            :class="{ selected: customerTab($route.query.tab) === key }"
+            @click="emit('close')"
+          >
+            <component
+              :is="key === 'overview' ? DataAnalysis : key === 'list' ? User : Document"
+            />{{ label }}
+          </router-link>
         </template>
         <router-link
           v-else

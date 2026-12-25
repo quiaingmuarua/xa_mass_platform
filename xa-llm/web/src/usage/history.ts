@@ -1,16 +1,21 @@
 import { z } from "zod";
 import type { Call } from "./usage";
 import { priceSchema, multiplierSchema } from "../shared/pricing";
+import { count, consumptionAmount as consumption } from "../shared/agents";
 export { usd } from "../shared/pricing";
 
-const count = z.number().int().nonnegative().safe();
+export const periods = {
+  today: "今天",
+  yesterday: "昨天",
+  "7d": "近7天",
+  "30d": "近30天",
+  month: "本月",
+  previous: "上月",
+  custom: "自定义"
+};
 const money = z
   .string()
   .regex(/^\d+(\.\d{1,12})?$/)
-  .nullish();
-const consumption = z
-  .string()
-  .regex(/^\d+(\.\d{1,16})?$/)
   .nullish();
 const optional = z
   .string()
@@ -26,6 +31,7 @@ const bucket = z.object({
   id: z.string().nullish(),
   name: z.string().nullish(),
   groupId: z.string().nullish(),
+  activeCustomers: count.nullish(),
   requests: count,
   completed: count,
   tokens: count.nullish(),

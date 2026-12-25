@@ -17,6 +17,15 @@ const props = defineProps<{
 }>();
 const journey = inject(journeyKey, null);
 const groupUsers = computed(() => props.live.members);
+const ownership = ref("");
+const affiliation = (u: LivePolicy["members"][number]) =>
+  u.agentId ? "agent:" + u.agentId : u.customer ? "direct" : "other";
+const agentIds = computed(() =>
+  [...new Set(groupUsers.value.flatMap((u) => (u.agentId ? [u.agentId] : [])))].sort()
+);
+const filteredMembers = computed(() =>
+  groupUsers.value.filter((u) => !ownership.value || affiliation(u) === ownership.value)
+);
 const byUser = computed(
   () => new Map(props.live.members.map((member) => [member.id, member]))
 );
@@ -74,6 +83,13 @@ function choose(next: typeof user.value) {
   user.value = next;
   restore(!start?.user);
   search.value = "";
+}
+function narrow() {
+  if (
+    filteredMembers.value.length &&
+    !filteredMembers.value.some((p) => p.id === user.value.id)
+  )
+    choose(filteredMembers.value[0]);
 }
 const channel = (id?: string) =>
   id ? directory.value.apiProviders[id]?.displayName || id : "未开放";
@@ -148,15 +164,37 @@ async function save() {
       <h2>成员分组</h2>
       <p>每位成员只属于一个用户组。个人 Key 可在组内选择渠道。</p>
     </header>
+    <label v-if="agentIds.length" class="ownership"
+      >客户归属
+      <select
+        v-model="ownership"
+        aria-label="筛选客户归属"
+        :disabled="busy || dirty"
+        @change="narrow"
+      >
+        <option value="">全部账号</option>
+        <option value="direct">直营</option>
+        <option v-for="id in agentIds" :key="id" :value="'agent:' + id">
+          代理商 · {{ id }}
+        </option>
+        <option value="other">其他账号</option>
+      </select>
+      <small v-if="!filteredMembers.length">没有匹配的成员</small>
+    </label>
     <div class="people" role="group" aria-label="选择成员">
       <button
-        v-for="p in groupUsers"
+        v-for="p in filteredMembers"
         :key="p.id"
         :aria-pressed="user.id === p.id"
         @click="choose(p)"
       >
         {{ p.name }}{{ live ? " · " + p.id : ""
-        }}<small>{{ groupFor(p.id)?.name ?? "未分配" }}</small>
+        }}<small
+          >{{ groupFor(p.id)?.name ?? "未分配" }}
+          <template v-if="p.customer">
+            · {{ p.agentId ? "代理商 " + p.agentId : "直营" }}</template
+          >
+        </small>
       </button>
     </div>
     <p v-if="start?.group || service" class="hint">
@@ -166,7 +204,7 @@ async function save() {
           : "分组 · " + keyGroups.find((g) => g.id === start?.group)?.name
       }}。换组将替换所选成员的整个模型范围。
     </p>
-    <div class="grant-layout">
+    <div v-if="filteredMembers.length" class="grant-layout">
       <section class="llm-panel options">
         <header>
           <h3>选择一个分组</h3>
@@ -331,6 +369,19 @@ async function save() {
   </section>
 </template>
 <style scoped>
+.ownership {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ownership select {
+  padding: 7px;
+  background: var(--rv-surface);
+  color: inherit;
+  border: 1px solid var(--rv-border);
+  border-radius: 7px;
+}
 .review-actions {
   display: flex;
   justify-content: flex-end;

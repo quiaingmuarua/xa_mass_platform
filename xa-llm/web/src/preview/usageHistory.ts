@@ -1,6 +1,7 @@
 import type { Call } from "../usage/usage";
 import { recentMetrics } from "../usage/metrics";
 import { previewUsage } from "../usage/preview";
+import { accountType } from "./customers";
 
 // Preview history predates group pricing. Never relabel it with the current policy.
 export function usagePreview(
@@ -10,7 +11,8 @@ export function usagePreview(
   admin: boolean,
   observe: boolean,
   models: string[],
-  calls: Call[]
+  calls: Call[],
+  agents: ReadonlyMap<string, string> = new Map()
 ) {
   const now = Date.now(),
     zone = "Asia/Shanghai",
@@ -19,7 +21,13 @@ export function usagePreview(
     return { status: "ready", pending: 0, dropped: 0, zone, createdAt };
   const q = new URLSearchParams(p);
   const global = admin && p.get("scope") === "global";
-  if (!global && (p.has("group") || p.get("groupBy") === "group"))
+  if (
+    !global &&
+    (p.has("group") ||
+      p.has("agentId") ||
+      p.has("customerKind") ||
+      ["agent", "group"].includes(p.get("groupBy") ?? ""))
+  )
     throw new Error("global_only");
   q.set("limit", "100");
   if (q.get("key")) q.set("consumptionKeyId", q.get("key")!);
@@ -35,6 +43,10 @@ export function usagePreview(
   };
   const rows = result.recent.filter(
     (c) =>
+      (!p.has("agentId") || agents.get(c.userId) === p.get("agentId")) &&
+      (!p.has("customerKind") ||
+        p.get("customerKind") ===
+          (agents.has(c.userId) ? "managed" : accountType(c.userId, agents))) &&
       (!p.has("group") || p.get("group") === "legacy") &&
       (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy") &&
       (!p.has("pricing") ||
@@ -81,7 +93,11 @@ export function usagePreview(
   }
   const key = fields[p.get("groupBy") ?? "model"];
   const ids = rows.map((c) =>
-    p.get("groupBy") === "group" ? "legacy" : String(c[key] ?? "") || null
+    p.get("groupBy") === "group"
+      ? "legacy"
+      : p.get("groupBy") === "agent"
+        ? accountType(c.userId, agents)
+        : String(c[key] ?? "") || null
   );
   return {
     snapshot,

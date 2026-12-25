@@ -10,6 +10,7 @@ export type Permission =
   | "runtime.view"
   | "chat.use"
   | "chat.members.create"
+  | "chat.customers.view"
   | "messages.use"
   | "batch-checks.tasks"
   | "batch-checks.configuration"
@@ -87,6 +88,7 @@ export function canUseConsole(
   );
 }
 export function consoleHome(subject: ProjectAccessSubject): string {
+  if (canUseConsole(subject, "chat.customers.view")) return "/llm/customers";
   const home = (subject.access ?? roles[subject.role]).home;
   if (home === "/llm/" && canUseConsole(subject, "chat.use")) return home;
   const preferred = home === "/chat" || home === "/chat/" ? "/llm" : home;

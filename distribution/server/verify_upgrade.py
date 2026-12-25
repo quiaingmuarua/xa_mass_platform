@@ -166,7 +166,7 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
         return {"passed": False}
     scripts = {}
     pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
-             "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
+             "/llm/agents", "/llm/customers", "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
              "/llm/providers?tab=api-providers",
              "/llm/providers?tab=overview", "/llm/providers?tab=instances",
              "/llm/scheduling", "/llm/scheduling?tab=traces", "/llm/configuration")

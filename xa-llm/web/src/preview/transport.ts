@@ -1,6 +1,7 @@
 import { routeChanges, type GroupDraft } from "../consumption/groups";
 import { llmIdentity } from "../identity";
-import { previewCreate } from "../preview";
+import { previewAgents, previewCreate } from "../preview";
+import { customerPreview, agentPreview, accountType } from "./customers";
 import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
 import { directorySchema } from "../supply/definitions";
 import type { Action } from "../supply/managed";
@@ -21,12 +22,30 @@ function confirmationToken(payload: unknown): string {
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   let reference: ReturnType<typeof indexSnapshot> | undefined;
+  const customers = new Map([["alice", "east"]]);
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
     const userId = caller?.userId ?? current?.userId ?? "";
     const role = caller?.role ?? current?.role ?? "admin";
     const [pathname, queryString] = suffix.split("?", 2);
+    if (
+      pathname.startsWith("/customers") &&
+      !body &&
+      (role === "llm-agent" || role === "admin")
+    )
+      return customerPreview(
+        demo,
+        customers,
+        role === "admin" ? "" : userId,
+        pathname,
+        new URLSearchParams(queryString)
+      );
+    if (role === "llm-agent") throw new WorkspaceApiError("usage_access_denied", 403);
+    if (pathname === "/agents" || pathname.startsWith("/agents/")) {
+      if (role !== "admin") throw new WorkspaceApiError("usage_access_denied", 403);
+      return agentPreview(demo, customers, pathname, body);
+    }
 
     // Consumption keys
     if (pathname === "/keys" || pathname.startsWith("/keys/")) {
@@ -70,6 +89,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           id: u.id,
           name: u.name,
           groupId: demo.groups.groupFor(u.id)?.id ?? "",
+          agentId: customers.get(u.id),
+          customer: accountType(u.id, customers) !== "other",
           keys: demo.groups.keyCount(u.id)
         }))
       });
@@ -239,7 +260,11 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const newUserId = String(body.userId ?? "");
       const displayName = String(body.displayName ?? "");
       const groupId = body.groupId ? String(body.groupId) : "";
+      const agent = String(body.agentId ?? "");
+      if (agent && (role !== "admin" || !previewAgents.get(agent)?.enabled))
+        throw new WorkspaceApiError("agent_unavailable", 409);
       const result = await previewCreate(newUserId, displayName);
+      if (agent) customers.set(newUserId, agent);
       demo.groups.addMember(newUserId, displayName);
       if (groupId) {
         demo.groups.assign(newUserId, groupId, demo.groups.version, demo.data.value);
@@ -265,7 +290,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           role === "admin",
           role === "admin" || role === "viewer",
           demo.data.value.models.map((m) => m.id),
-          demo.records.value
+          demo.records.value,
+          customers
         )
       );
     }

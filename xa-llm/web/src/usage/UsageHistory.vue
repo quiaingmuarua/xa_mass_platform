@@ -14,6 +14,7 @@ import {
   pricingLabels,
   consumptionLabels,
   groupName,
+  periods,
   usd,
   until
 } from "./history";
@@ -49,22 +50,14 @@ const tokenNames = {
   cacheRead: "缓存读取",
   cacheWrite: "缓存写入"
 } as const;
-const periods = {
-  today: "今天",
-  yesterday: "昨天",
-  "7d": "近7天",
-  "30d": "近30天",
-  month: "本月",
-  previous: "上月",
-  custom: "自定义"
-};
 const groupNames = {
   model: "模型",
   maker: "模型厂商",
   key: "个人 Key",
   channel: "实际渠道",
   user: "用户",
-  group: "用户组"
+  group: "用户组",
+  agent: "代理商"
 };
 const series = {
   consumption: "实际消费",
@@ -257,7 +250,10 @@ function scope(all: boolean) {
 }
 function drill(id?: string | null) {
   if (!id) return;
-  filters.value[group.value] = id;
+  if (group.value === "agent") {
+    filters.value.agentId = id.startsWith("agent:") ? id.slice(6) : "";
+    filters.value.customerKind = filters.value.agentId ? "" : id;
+  } else filters.value[group.value] = id;
   opened.value = true;
   void load();
 }
@@ -313,6 +309,25 @@ onBeforeUnmount(() => controller?.abort());
       </template>
       <template v-if="opened">
         <label v-if="global">用户 ID<input v-model.trim="filters.user" /></label>
+        <label v-if="global"
+          >客户归属<select
+            v-model="filters.customerKind"
+            aria-label="客户归属"
+            @change="filters.agentId = ''"
+          >
+            <option value="">全部账号</option>
+            <option value="managed">代理商客户</option>
+            <option value="direct">直营</option>
+            <option value="other">其他账号</option>
+          </select></label
+        >
+        <label v-if="global"
+          >代理商 ID<input
+            v-model.trim="filters.agentId"
+            maxlength="9"
+            aria-label="代理商 ID"
+            @input="filters.customerKind = ''"
+        /></label>
         <label v-if="global"
           >用户组
           <select v-model="filters.group" aria-label="历史用户组">
@@ -569,7 +584,7 @@ onBeforeUnmount(() => controller?.abort());
               >
                 <template v-for="(name, id) in groupNames" :key="id"
                   ><option
-                    v-if="global || (id !== 'user' && id !== 'group')"
+                    v-if="global || !['user', 'group', 'agent'].includes(id)"
                     :value="id"
                   >
                     按{{ name }}
@@ -592,6 +607,7 @@ onBeforeUnmount(() => controller?.abort());
                 <thead>
                   <tr>
                     <th>{{ groupNames[group] }}</th>
+                    <th v-if="group === 'agent'">活跃客户</th>
                     <th>成功 / 请求</th>
                     <th>Token</th>
                     <th>标准价值</th>
@@ -605,13 +621,22 @@ onBeforeUnmount(() => controller?.abort());
                         {{
                           group === "group"
                             ? groupName(r.id, r.name)
-                            : r.name || r.id || "未归属"
+                            : group === "agent"
+                              ? r.id === "direct"
+                                ? "直营"
+                                : r.id === "other"
+                                  ? "其他账号"
+                                  : r.name || r.id?.slice(6)
+                              : r.name || r.id || "未归属"
                         }}</button
                       ><small v-if="group === 'group' && r.groupId" :title="r.id ?? ''"
                         >{{ r.groupId }} · {{ r.id?.slice(0, 8) }}</small
                       >
-                      <small v-else-if="r.name && r.name !== r.id">{{ r.id }}</small>
+                      <small v-else-if="r.name && r.name !== r.id">{{
+                        group === "agent" ? r.id?.slice(6) : r.id
+                      }}</small>
                     </td>
+                    <td v-if="group === 'agent'">{{ number(r.activeCustomers) }}</td>
                     <td>{{ number(r.completed) }} / {{ number(r.requests) }}</td>
                     <td>{{ number(r.tokens) }}</td>
                     <td>{{ usd(r.valueUsd) }}</td>

@@ -5,12 +5,22 @@ export const pagePaths = {
   guide: "/llm/guide",
   keys: "/llm/keys",
   members: "/llm/members",
+  agents: "/llm/agents",
+  customers: "/llm/customers",
   providers: "/llm/providers",
   scheduling: "/llm/scheduling",
   configuration: "/llm/configuration",
   login: "/llm/login"
 } as const;
 export type Page = keyof typeof pagePaths;
+export const customerTabs = {
+  overview: "客户概览",
+  list: "客户列表",
+  history: "消费明细"
+} as const;
+export function customerTab(tab: unknown): keyof typeof customerTabs {
+  return tab === "list" || tab === "history" ? tab : "overview";
+}
 export const oldPaths = ["/llm", "/chat", "/chat/"];
 export const sitePaths = [...Object.values(pagePaths), ...oldPaths] as string[];
 export const definitionTabs = {

@@ -22,6 +22,7 @@ const permission = z.enum([
   "messages.use",
   "chat.use",
   "chat.members.create",
+  "chat.customers.view",
   "batch-checks.tasks",
   "batch-checks.configuration",
   "batch-checks.diagnostics",

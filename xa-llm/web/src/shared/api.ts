@@ -16,6 +16,13 @@ export const accessReasons: Record<string, string> = {
 };
 
 export const apiErrors: Record<string, string> = {
+  agent_unavailable: "代理商不存在或已停用，请刷新后重新选择。",
+  customer_unavailable: "当前范围内没有该客户，请返回客户列表核对。",
+  usage_disabled: "此部署未启用历史消费统计。",
+  usage_unavailable: "历史消费暂时无法读取，请稍后刷新或缩短时间范围。",
+  usage_sum_overflow: "数据超出可统计范围，请缩短时间范围后重试。",
+  invalid_usage_query: "查询条件或客户名单已变化，请刷新后重试。",
+  incomplete_export: "导出内容不完整，未保存文件。请刷新后重新导出。",
   magpie_disabled: "部署未允许此网关读取额度。",
   magpie_confirmation: "额度或账号归属已变化，请刷新实例后重新确认窗口。",
   magpie_authentication: "Gateway Key 验证失败，请检查密钥。",
@@ -120,12 +127,51 @@ export async function workspaceRequest(
   });
   if (signal.aborted) throw new WorkspaceApiError("expired");
   if (response.status === 401) expireLogin(caller.accessKey);
+  if (response.ok && !body && suffix.startsWith("/customers/export?")) {
+    const rows = response.headers.get("X-XA-Export-Rows");
+    const gap = response.headers.get("X-XA-Usage-Gap");
+    if (
+      !response.headers.get("Content-Type")?.startsWith("text/csv") ||
+      !rows ||
+      !/^\d+$/.test(rows) ||
+      (gap !== "false" && gap !== "true")
+    )
+      throw new WorkspaceApiError("incomplete_export");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (signal.aborted) throw new WorkspaceApiError("expired");
+    return customerCsv(bytes, Number(rows), gap === "true");
+  }
   if (response.status === 204 && suffix.endsWith("/revoke")) return;
   if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json().catch(() => null);
   if (!response.ok) throw new WorkspaceApiError(json?.code ?? "", response.status);
   if (signal.aborted) throw new WorkspaceApiError("expired");
   return json;
+}
+
+// Do not publish a download if a streaming query or the connection ended mid-file.
+// Quoted customer names may contain commas, escaped quotes and line breaks.
+export function customerCsv(bytes: Uint8Array, rows: number, gap: boolean) {
+  let quoted = false,
+    lines = 0;
+  for (const byte of bytes) {
+    if (byte === 34) quoted = !quoted;
+    else if (byte === 10 && !quoted) lines++;
+  }
+  if (
+    bytes[0] !== 239 ||
+    bytes[1] !== 187 ||
+    bytes[2] !== 191 ||
+    bytes.at(-1) !== 10 ||
+    quoted ||
+    lines !== rows + 1
+  )
+    throw new WorkspaceApiError("incomplete_export");
+  return {
+    csv: new Blob([bytes.slice()], { type: "text/csv;charset=utf-8" }),
+    rows,
+    gap
+  };
 }
 
 export async function supplyRequest(

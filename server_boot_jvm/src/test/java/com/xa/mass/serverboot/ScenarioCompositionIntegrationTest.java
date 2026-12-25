@@ -224,7 +224,8 @@ class ScenarioCompositionIntegrationTest {
             String llm = currentPage(client, base, "/llm/");
             assertThat(llm).contains("XA LLM", "/static/js/").isNotEqualTo(index);
             for (String page : List.of("/llm", "/llm/index.html", "/llm?view=chat", "/chat", "/chat/", "/llm/login", "/llm/guide", "/llm/keys",
-                    "/llm/members", "/llm/usage", "/llm/playground", "/llm/providers", "/llm/scheduling", "/llm/configuration")) {
+                    "/llm/members", "/llm/agents", "/llm/customers", "/llm/usage", "/llm/playground",
+                    "/llm/providers", "/llm/scheduling", "/llm/configuration")) {
                 assertThat(currentPage(client, base, page)).as(page).isEqualTo(llm);
             }
             for (String page : List.of("/index.html", "/runtime/projects", "/runtime/tasks", "/runtime/workers",
