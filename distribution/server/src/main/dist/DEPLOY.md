@@ -1,5 +1,11 @@
 # XA Mass single-host deployment
 
+**Existing installation** — From the verified target package, use the site's
+original configuration and go to [Install or upgrade](#install-or-upgrade).
+**New installation** — Prepare the dependencies below and create one initial
+administrator. For XA LLM, [choose the supply mode](examples/xa-llm/README.md#choose-the-supply-mode)
+before copying the [template](templates/deployment.yaml).
+
 This guide travels with the Runtime. No checkout or package registry access is needed at deploy time. The target is one dedicated Linux installation with systemd with LoadCredential, /run on tmpfs, Java 21 at /usr/bin/java, Python 3.10+, PostgreSQL 17 client tools, Redis CLI, unzip, and Nginx with HTTP/2, TLS, geo and auth_request support. Basic Worker Groups additionally require the www-data system user. Provide a dedicated non-root Runtime user, a PostgreSQL 17 database, Redis, available ports, real DNS names and certificates. The installer does not provision cloud infrastructure.
 
 ## Get the target
@@ -43,10 +49,11 @@ For a strict cutover, set `acceptance.worker-inventory-file` to a private, revie
 
 Set the exact target tag from the verified package and run as administrator.
 
-    VERSION=v5.1.0  # match manifest.json
-    ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml --dry-run
-    ./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml
-    ./xa-mass status --config /etc/xa-mass/deployment.yaml
+    VERSION=$(python3 -c 'import json; print("v" + json.load(open("manifest.json"))["version"])')
+    CONFIG=/etc/xa-mass/deployment.yaml
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --dry-run
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG"
+    ./xa-mass status --config "$CONFIG"
 
 Use the actual configuration path on the host in all three commands. On an existing installation run the dry run before stopping anything. Expect an update, the intended database action and the existing service identity. An unexpected first install or takeover is a reason to check the configuration path.
 
@@ -58,13 +65,15 @@ For an upgrade run these commands from the newly verified package with your exis
 
 Until the requested checks pass, the console is limited to loopback and configured trusted source networks. Keep 127.0.0.2 free for the admission probe. Reach the configured hostname over a trusted local tunnel with its original TLS name. Worker endpoints keep their own authentication. The normal member origin returns 503 during maintenance.
 
-Install supply through the workspace, approve the required channels, set up groups and issue a member key. For an LLM activation, use an authorized member to complete one Native request and one streaming Playground request on the same key. No deploy command issues inference. Put their Message IDs and the pending operation ID in a private calls.json in acceptance.evidence-directory.
+Follow the [XA LLM checklist](examples/xa-llm/README.md) for restricted access, Host diagnostics and member calls. Only with authorization, complete one Native call and one streaming Playground call using the same ordinary member and personal Key after activation. No deploy command issues inference. Keep the member's grants in place for verification.
 
-    {"operationId":"...","native":"...","playground":"..."}
+Run deploy again. It checks up to 100 recent completed calls, live receipts and committed Usage. If `CONFIRM_CALLS` describes the intended pair, replace CODE with `actual.confirmation` and run
 
-Use the operationId reported by this deployment and the two distinct Message IDs from the new Runtime's call history. Check the entrypoints, selected channel, user and Key in the workspace. Save calls.json with mode 0600, keeping any previous evidence separately. If persistence is still catching up, reread the existing calls. Do not submit them again. Keep the member's group and selected channel in place for the initial verification.
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls CODE
 
-Run the same deploy command to verify the actual receipts and PG historical Usage. Keep the evidence private. Confirm a registered supplier is visible and connected in the bounded deployment observation. When remote management is required, the tool reads a live DESCRIBE page from a registered Manager. Independently check every intended Host. Do not repeat paid requests on an uncertain response.
+For ambiguous results, append `--accept-calls NATIVE_ID PLAYGROUND_ID` instead, using two distinct Message IDs from 使用情况. If persistence is catching up, reread the existing calls. Never resubmit an uncertain request. If the SSH session disconnects, use status to retrieve the last result. A pending operation can still use a private `calls.json` bound to its operationId. A new installation needs no hand-written evidence file.
+
+For Worker shortfalls compare the per-Host counts in `actual.hosts` with the reviewed inventory. When remote management is required the tool additionally reads a live DESCRIBE page from each registered Manager. Independently check every intended Host.
 
 For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. Revoke the temporary key, confirm the rejection, restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
 

@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 from pathlib import Path, PurePosixPath
 import re
 import stat
@@ -41,6 +42,31 @@ STAGING_INGRESS_EXAMPLES = {"README.md", "deployment.example.json",
                           "staging_ingress/__init__.py", "staging_ingress/__main__.py",
                           "staging_ingress/renderer.py"}
 DOCUMENTATION_PAGES = ("docs/index.html", "docs/doc/guide/first-task.html")
+
+
+def verify_operator_links(runtime: zipfile.ZipFile, root: str, names: set[str]) -> None:
+    """Resolve the operator guides' inline links against the ZIP, never a checkout."""
+    guides = {}
+    for name in names:
+        if name in {f"{root}/DEPLOY.md", f"{root}/tools/POSTGRESQL.md"} or (
+            name.startswith(f"{root}/examples/") and name.endswith(".md")
+        ):
+            source = runtime.read(name).decode("utf-8")
+            guides[name] = re.sub(r"(?ms)^```.*?^```[^\n]*", "", source)
+    for name, text in guides.items():
+        for href in re.findall(r"\[[^\]\n]*\]\(([^\s)]+)\)", text):
+            url = urlsplit(href)
+            if url.scheme in ("https", "http", "mailto"):
+                continue
+            path = unquote(url.path)
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), path)) if path else name
+            reason = f"Broken operator link in {name}: {href}"
+            _runtime_require(not url.scheme and not url.netloc and target in names
+                             and target.startswith(root + "/"), reason)
+            if url.fragment and target in guides:
+                headings = re.findall(r"^#{1,6}\s+(.+)$", guides[target], re.MULTILINE)
+                anchors = {re.sub(r"[^\w -]", "", h.lower()).strip().replace(" ", "-") for h in headings}
+                _runtime_require(unquote(url.fragment) in anchors, reason)
 
 
 class DocumentationPage(HTMLParser):
@@ -168,6 +194,7 @@ def verify_runtime(archive: Path, version: str) -> None:
         }
         missing = required - set(names)
         _runtime_require(not missing, f"runtime archive is missing: {sorted(missing)}")
+        verify_operator_links(runtime, root, set(names))
         for directory, expected in (("batch-checks", BATCH_CHECK_EXAMPLES), ("messages", MESSAGES_EXAMPLES),
                                     ("consumer-business", CONSUMER_BUSINESS_EXAMPLES),
                                     ("xa-llm", LLM_EXAMPLES),

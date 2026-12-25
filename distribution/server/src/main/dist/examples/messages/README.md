@@ -9,7 +9,7 @@ Messages contributes its own Project. Registration does not install a Handler,
 connect a Worker or prove that stock is available.
 
 Copy the inputs outside the extraction before editing. Messages alone needs no Batch Checks seed.
-Provision PostgreSQL 17 using the [database guide](../../../../../POSTGRESQL.md#provisioning)
+Provision PostgreSQL 17 using `tools/POSTGRESQL.md` in the [Runtime package](../../DEPLOY.md#prepare-one-environment)
 (packaged as `frontend/dist/docs/distribution/server/POSTGRESQL.html`).
 Set the migrator connection variables and choose a stable deployment ID. Prepare
 a private users seed with the required Project grants. For a **new, empty database

@@ -1,0 +1,91 @@
+# XA LLM deployment and acceptance
+
+Start with [DEPLOY.md](../../DEPLOY.md). Use the verified Runtime package and the
+site's deployment.yaml. The YAML and JSON examples next to this guide illustrate
+custom topologies. A standard installation needs no extra overlay.
+
+## Choose the supply mode
+
+For an upgrade keep the existing application flags. For a new site choose the
+row matching the resources you will actually install. The template enables all
+three checks. Set any unused flag to false.
+
+| Resources | managed-supply | remote-supply | remote-management |
+| --- | --- | --- | --- |
+| Built-in only | true | false | false |
+| Independent Host | false | true | false |
+| Both, managed on their own machines | true | true | false |
+| Both, with a remote Manager Worker | true | true | true |
+
+Use `applications.llm.enabled`, `personal-consumption` and `usage` for member access.
+Keep the original master key for managed supply. Remote management also requires
+`management.enabled` on participating Hosts and a supplier grant for `llm-host-managers`.
+External inference only needs `chat-workers`. Never disable a required check to open traffic.
+
+## Reach the restricted console
+
+Use an existing trusted operator network or an SSH tunnel to the Runtime host.
+During acceptance a public 503 is expected. For a console on port 443 run the
+following from the operator machine, substituting the actual SSH destination and
+console hostname. Keep the tunnel open in a separate terminal.
+
+    ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18443:127.0.0.1:443 USER@RUNTIME_HOST
+    curl --connect-to CONSOLE_HOST:443:127.0.0.1:18443 https://CONSOLE_HOST/llm/
+
+For the browser use a fresh Chromium profile with
+`--host-resolver-rules="MAP CONSOLE_HOST 127.0.0.1:18443"` and open
+`https://CONSOLE_HOST/llm/`. Retain the original TLS name, certificate
+verification and trusted sources. Use a different local port if 18443 is busy.
+
+## Configure supply
+
+On an existing installation check these settings without recreating them.
+
+1. Sign in as the platform administrator. Check 模型库 for the actual model
+   and API 渠道 for its channel and upstream model mapping.
+2. For managed supply, open Provider 管理 → 内置供给. Add or check an enabled
+   account with the intended model, credentials and parallelism. Keep upstream
+   secrets out of deployment.yaml. Confirm installed Workers before testing.
+3. For a remote Host, use the independent Worker Host ZIP and its README on the
+   resource machine. Keep its existing supplier, Host key, worker.json, instance
+   IDs, replica order and secret files. Check `java -jar llm-worker.jar --config
+   worker.json --check --channel-review` there. In 用户管理 → Worker 授权 verify
+   the supplier's groups. In API 渠道 → 远程渠道审批 check the exact supplier,
+   Host, local channel and approved revision. Only approve reviewed inputs.
+4. In Provider 管理 → 远程 Host, an approval alone gives no connection or
+   capacity evidence. Expand a full sample when needed. On a connection shortfall,
+   check the reported Host's `statusFile` and its actual unit, for example
+
+       systemctl status xa-mass-llm-worker.service
+       journalctl -u xa-mass-llm-worker.service --since "10 minutes ago" --no-pager
+
+   Reconnecting replicas can recover without intervention. For exhausted replicas,
+   confirm the Runtime is ready, check connectivity and any in-flight work, then
+   restart only the affected Host service if authorized. For rejected replicas
+   check the supplier key and group grant. Rerun deploy to read current evidence.
+   The independent Host needs its own JAR upgrade to adopt new retry behavior.
+
+## Verify member access
+
+1. In 用户组 and 成员管理 check that an approved ordinary member belongs to
+   an enabled group granting the chosen channel and models. Sign in as that
+   member in a separate browser profile. In 个人 API Key check the selected
+   channel for each model maker. The platform login key is for the workspace,
+   the member's personal key is for inference and the supplier key is for Workers.
+2. Check 接入指南 and model discovery at `GET /api/v1/llm/v1/models` on
+   the console origin. A missing model or 403 calls for checking group grants,
+   Key selection and model restrictions before inspecting Worker connectivity.
+3. **Only with authorization**, submit one Native request using the example
+   from 接入指南 at `POST /api/v1/llm/v1/messages` and one streaming Playground
+   request in a fresh conversation. Use the same personal Key and the authorized
+   channels. After an interruption inspect 使用情况 first. Never resend an
+   uncertain request. The deployment tool only reads existing calls.
+4. Rerun the original deploy command. For `CONFIRM_CALLS` compare the two
+   entrypoints, models and UTC start times against 使用情况. Append
+   `--accept-calls CODE` using the returned confirmation only for the intended
+   pair. If several calls match, use `--accept-calls NATIVE_ID PLAYGROUND_ID`
+   with the two Message IDs from call details. A call ID is a different identifier.
+   The final check requires both live receipts and committed history.
+5. Follow [acceptance and restart instructions](../../DEPLOY.md#accept).
+   Check status, public access and one unchanged deploy. Revoke only temporary
+   acceptance credentials and verify their rejection. Close the test tunnel.

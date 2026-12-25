@@ -554,9 +554,17 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
             sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xa-llm/acceptance"))
             from deployment_calls import approve_and_exercise
 
-            approve_and_exercise(d, host, stack, http, admin, result["operationId"])
+            messages = approve_and_exercise(d, host, stack, http, admin)
+            proposal, _ = cli(code=2)
+            assert proposal["code"] == "CONFIRM_CALLS" and proposal["operationId"] == result["operationId"]
+            assert [v["messageDigest"] for v in proposal["actual"]["calls"]] == [
+                hashlib.sha256(mid.encode()).hexdigest()[:12] for mid in messages
+            ]
+            assert not (d / "evidence/calls.json").exists()
+            http("me", issued, source="127.0.0.2", expected=503)
             for attempt in range(2):
-                held, _ = cli(code=2)
+                args = ["--accept-calls", proposal["actual"]["confirmation"]] if attempt == 0 else []
+                held, _ = cli(*args, code=2)
                 assert held["code"] == "RESTART_VERIFICATION_REQUIRED" and pid() == previous
                 http("me", issued, source="127.0.0.2", expected=503)
             run("systemctl", "restart", name)

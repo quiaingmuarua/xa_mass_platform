@@ -213,6 +213,18 @@ class ArchiveToolsTest(unittest.TestCase):
                                             "--consumer-project", str(self.root)]))
             consume.assert_called_once_with(sdk.resolve(), self.version, self.root.resolve())
 
+    def test_operator_links_resolve_inside_the_release_without_a_checkout(self):
+        files = self.runtime_files()
+        files["DEPLOY.md"] = "## Accept\n[template](templates/deployment.yaml)"
+        guide = "examples/xa-llm/README.md"
+        files[guide] = "[steps](../../DEPLOY.md#accept)\n```sh\n[fixture](missing)\n```"
+        tools.verify_runtime(self.archive("server-runtime", files), self.version)
+        for link in ("../../distribution/server/README.md", "../../DEPLOY.md#typo",
+                     "../../../README.md", "file:///etc/hosts"):
+            with self.subTest(link=link), self.assertRaisesRegex(ValueError, "Broken operator link"):
+                files[guide] = f"[steps]({link})"
+                tools.verify_runtime(self.archive("server-runtime", files), self.version)
+
     def test_runtime_rejects_identity_and_packaging_regressions(self):
         original = self.runtime_files()
         for field, value in (("schemaVersion", 5), ("version", "2.0.0"), ("gitCommit", "short"),

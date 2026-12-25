@@ -32,8 +32,7 @@ Only the management origin admits the exact XA LLM supply and definition
 reads, definition edits, channel creation, reference, link and adopt operations,
 instance creation, configure, enable, disable and verify POST paths,
 and POST `/api/v1/llm/supply/magpie/discover` for one directory preview.
-The Runtime independently checks [definition access](../../../../../../../xa-llm/deployment/README.md#global-definitions)
-and [managed supply](../../../../../../../xa-llm/deployment/README.md#managed-supply)
+The Runtime independently checks [definition and managed supply](../xa-llm/README.md#configure-supply)
 authorization. Keep its listener on trusted loopback behind TLS. Management
 requests have a 128 KiB body limit, no proxy request buffering and no retries.
 Do not log request bodies or authorization headers.
@@ -101,13 +100,13 @@ application provisioning is a separate Host concern; this example installs no Wo
 
 Personal Bearer tokens (`xllm_`) pass only to model discovery and external Messages.
 Key management, grants, remote approvals and Playground use platform login.
-The Runtime enforces [personal mode](../../../../../../../xa-llm/deployment/README.md#personal-consumption).
+The Runtime enforces [personal mode](../xa-llm/README.md#verify-member-access).
 Personal mode also accepts GET `/api/v1/llm/desktop/{modelProvider}/v1/models`
 and POST `/api/v1/llm/desktop/{modelProvider}/v1/messages`. The maker is a
 single case-sensitive ID, 1–64 ASCII letters, digits, underscores or hyphens.
 Only POST to those Desktop Messages paths, `/api/v1/llm/v1/messages` and `/api/v1/llm/playground/messages` accepts bodies up to
 32 MiB. Larger bodies receive HTTP 413 with a JSON `request_too_large` error.
-The Runtime enforces its own [input budget](../../../../../../../xa-llm/README.md#messages-input-admission)
+The Runtime enforces its own input budget
 (default 4 MiB). The general ingress limit remains 16 MiB. The managed supply
 route stays at 128 KiB.
 

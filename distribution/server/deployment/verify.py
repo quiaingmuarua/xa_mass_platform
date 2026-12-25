@@ -2,13 +2,37 @@
 
 import json
 import re
+from datetime import datetime, timezone
 
 from verify_upgrade import request_page, verify_llm
 from .common import Problem, canonical, digest, need, private, read_json, secret, wait_for
 
 
-def pending(reason):
-    raise Problem("BUSINESS_EVIDENCE", reason, status="pending_acceptance", retryable=True)
+def pending(reason, *, actual=None, expected=None):
+    raise Problem("BUSINESS_EVIDENCE", reason, status="pending_acceptance", retryable=True,
+                  actual=actual, expected=expected)
+
+
+def host_counts(targets, seen, network):
+    """Use the reviewed inventory for expected counts, never infer capacity from a sample."""
+    hosts = {}
+    for sha, (host, owner) in targets.items():
+        if not owner:
+            continue
+        row = hosts.setdefault((host, owner), dict(
+            host=host if re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", host) else "unrecognized",
+            supplierDigest=digest(owner.encode())[:12], total=0, registered=0, connected=0))
+        row["total"] += 1
+        row["registered"] += sha in seen
+        row["connected"] += network.get(seen.get(sha)) == "connected"
+    return sorted(hosts.values(), key=lambda row: (row["host"], row["supplierDigest"]))
+
+
+HOST_CHECK = (
+    "Allow reconnects, then rerun deploy. On the affected Host check its statusFile and "
+    "systemctl status xa-mass-llm-worker.service (or its configured unit). "
+    "Check exhausted replicas separately from registration or approval errors."
+)
 
 
 def observe(read, path, ids):
@@ -29,6 +53,7 @@ def inventory(read, expected, reviewed):
         pending("Incomplete Worker inventory. Resolve unreadable or truncated registration evidence.")
     active = {}
     external = []
+    registered = {}
     coordinates = set()
     seen = {}
     recovery = set(expected["recovery"]) if expected else set()
@@ -54,9 +79,11 @@ def inventory(read, expected, reviewed):
                 or (owner, host, local, definition) not in reviewed
             ):
                 if expected:
-                    pending("Check channel approval and supplier for Worker digest " + sha[:12])
+                    pending("Check Provider registration and channel approval for Worker digest " + sha[:12]
+                            + " in XA LLM > Remote Host. Verify the supplier's chat-workers grant.")
                 continue
             external.append(wid)
+            registered[sha] = (host, owner)
         elif not expected:
             continue
         elif (
@@ -83,7 +110,10 @@ def inventory(read, expected, reviewed):
     connected = sum(v == "connected" for v in network.values())
     if not expected:
         if not connected:
-            pending("Check approved, connected suppliers in the bounded Worker preview.")
+            if not registered:
+                pending("No approved external Worker found. Check remote supply, channel approval and the "
+                        "supplier's chat-workers grant. See examples/xa-llm/README.md.")
+            pending(HOST_CHECK, actual={"registeredHosts": host_counts(registered, seen, network)})
         return None
     missing = expected["workers"].keys() - active.keys()
     unexpected = seen.keys() - expected["workers"].keys() - recovery
@@ -93,10 +123,15 @@ def inventory(read, expected, reviewed):
     absent = recovery - seen.keys()
     failures = missing | unexpected | changed | absent
     if failures or connected != len(external):
+        targets = {sha: (item[0], item[7]) for sha, item in expected["workers"].items()}
+        hosts = host_counts(targets, seen, network)
+        total = sum(h["total"] for h in hosts)
         pending(
             f"Worker inventory mismatch. Missing {len(missing)}, unexpected {len(unexpected)}, "
-            f"changed {len(changed)}, missing recovery {len(absent)}, connected {connected}/{len(external)}. "
-            f"Check {next(iter(sorted(failures)), '')[:12]}"
+            f"changed {len(changed)}, missing recovery {len(absent)}, connected {connected}/{total}. "
+            + (f"Check Worker digest {min(failures)[:12]} against the reviewed inventory. " if failures else "")
+            + HOST_CHECK,
+            expected={"externalWorkers": total}, actual={"connected": connected, "hosts": hosts}
         )
     states = observe(read, "/worker-groups/chat-workers/workers:scheduling-observe", list(seen.values()))
     for sha, wid in seen.items():
@@ -128,7 +163,70 @@ def history(read, calls):
     return digest(canonical(lines))
 
 
-def verify(svc, activation, accepted=None):
+SELECT_CALLS = (
+    "Open /llm/usage on the trusted console. Check the same member and personal Key, then append "
+    "--accept-calls NATIVE_ID PLAYGROUND_ID to the same deploy command. Use Message IDs, not call IDs. "
+    "Never resend an uncertain request."
+)
+
+
+def discover_calls(read, activation, users):
+    """Propose one unambiguous pair. The normal live and historical verifier still decides eligibility."""
+    since = round(datetime.fromisoformat(activation["activatedAt"].replace("Z", "+00:00")).timestamp() * 1000)
+    members = {u["userId"] for u in users if u["role"] != "admin" and u["hasAccessKey"]}
+    page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")
+    groups = {}
+    for line in page["rows"]:
+        call = line["call"]
+        entry = call["entrypoint"]
+        if (entry not in ("native", "playground") or call["startedAt"] < since
+                or call["userId"] not in members or not call.get("consumptionKeyId")
+                or not call.get("messageId") or entry == "playground" and not call.get("streaming")):
+            continue
+        pair = groups.setdefault((call["userId"], call["consumptionKeyId"]), {"native": [], "playground": []})
+        pair[entry].append(line)
+    pairs = [pair for pair in groups.values() if pair["native"] and pair["playground"]]
+    if not pairs:
+        pending("No matching pair yet. Check committed Usage first. If still needed and authorized, complete "
+                "one Native and one streaming Playground call after activation. See examples/xa-llm/README.md. "
+                + SELECT_CALLS, actual={"activatedAt": activation["activatedAt"]})
+    if len(pairs) != 1 or any(len(rows) != 1 for rows in pairs[0].values()):
+        pending("Several calls match this activation. " + SELECT_CALLS)
+    return [pairs[0][entry][0] for entry in ("native", "playground")]
+
+
+def select_calls(read, activation, users, path, selection):
+    if selection and len(selection) == 2:
+        return selection, None
+    if not selection and path.exists():
+        data = read_json(private(path))
+        if data.get("operationId") == activation["operationId"]:
+            return [data.get("native"), data.get("playground")], None
+    proposal = discover_calls(read, activation, users)
+    return [line["call"]["messageId"] for line in proposal], proposal
+
+
+def confirm_calls(activation, proposal, result, selection):
+    ids = [line["callId"] for line in proposal]
+    if ids != result["callIds"]:
+        pending("Usage changed during verification. " + SELECT_CALLS)
+    code = digest(canonical([activation["operationId"], activation["activatedAt"], ids]))[:16]
+    if selection == [code]:
+        return
+    summary = []
+    for line in proposal:
+        call = line["call"]
+        summary.append(dict(entrypoint=call["entrypoint"], model=call["model"],
+                            startedAt=datetime.fromtimestamp(call["startedAt"] / 1000, timezone.utc).isoformat(),
+                            messageDigest=digest(call["messageId"].encode())[:12]))
+    raise Problem("CONFIRM_CALLS",
+                  ("The previous selection changed. " if selection else "")
+                  + f"Review these verified calls. If intended, rerun the same deploy command with "
+                    f"--accept-calls {code}. No inference will be sent.",
+                  status="pending_acceptance", retryable=True, actual={"calls": summary, "confirmation": code})
+
+
+def verify(svc, activation, accepted=None, *, accept_calls=None):
     cfg = svc.cfg
     key = secret(cfg.admin)
     headers = {"Authorization": "Bearer " + key}
@@ -146,7 +244,8 @@ def verify(svc, activation, accepted=None):
         status, page, no_store = request_page(svc.request, route)
         if status != 200 or not no_store or "<html" not in page:
             pending("Check packaged HTML and Cache-Control at " + route)
-    for route in ("/users", "/projects", "/worker-groups", "/pools"):
+    users = read("/users")
+    for route in ("/projects", "/worker-groups", "/pools"):
         read(route)
     if cfg.apps["batch-checks"]:
         data = read("/batch-checks/configuration")
@@ -205,15 +304,11 @@ def verify(svc, activation, accepted=None):
             pending("Historical Usage or Worker identities changed since activation.")
         return accepted
 
-    path = cfg.evidence / "calls.json"
-    if not path.exists():
-        pending("Supply the two authorized Message IDs and operationId in calls.json, then rerun deploy.")
-    data = read_json(private(path))
-    calls = [data.get("native"), data.get("playground")]
-    if data.get("operationId") != activation["operationId"] or not all(
+    calls, proposal = select_calls(read, activation, users, cfg.evidence / "calls.json", accept_calls)
+    if not all(
         isinstance(mid, str) and re.fullmatch("[a-zA-Z0-9_.:-]{1,128}", mid) for mid in calls
-    ):
-        pending("Check the acceptance operation and Message IDs.")
+    ) or calls[0] == calls[1]:
+        pending("Expected two different Message IDs. " + SELECT_CALLS)
     if not wait_for(
         lambda: all(read("/llm/usage/history?scope=global&messageId=" + mid)["rows"] for mid in calls), 8
     ):
@@ -235,7 +330,9 @@ def verify(svc, activation, accepted=None):
         persistent=True,
     )
     if not result["passed"]:
-        pending("Verify the member's channel, execution receipt and historical Usage. " + failures[0])
+        pending("Verify the member's channel, execution receipt and historical Usage. " + failures[0] + ". " + SELECT_CALLS)
+    if proposal:
+        confirm_calls(activation, proposal, result, accept_calls)
     return dict(
         {k: result[k] for k in ("journeySha256", "callIds", "llmChecks")},
         inventory=fleet,
