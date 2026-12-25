@@ -147,8 +147,16 @@ reinterpret it as a customer grant.
 The table starts empty. Existing group terms, credentials, Usage values and
 revocations stay in place. The Runtime can select and insert assignments.
 There is no online update or delete. On restart, account enrollment installs
-the protected preset alongside the existing pair. Verify the login and
-[customer report](../../xa-llm/README.md#customer-operations) after switching.
+the protected preset alongside the existing pair.
+
+If the deployment uses XA LLM customer reporting, check that the platform
+administrator can open `/llm/agents` and that existing members are direct.
+With an authorized agent login, open `/llm/customers`. Compare the customer
+list, successful USD amount and CSV against the administrator's view filtered
+to that agent. An agent with no assignments should see an empty list. The
+model catalog and global Usage must remain inaccessible to that login.
+Use existing evidence. These checks require no inference or credential rotation.
+
 After restore compare assignments, account roles and key revocations as well
 as the V7 checks above. A contract 2 binary must refuse this database.
 
