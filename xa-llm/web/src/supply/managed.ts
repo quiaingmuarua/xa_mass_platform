@@ -153,6 +153,15 @@ export function hostTargetIssue(view: Management, endpoint: string) {
     ? apiErrors.private_http_disabled
     : "";
 }
+export function canRemoveAccount(p: Management["providers"][string]) {
+  return (
+    p.state === "disabled" &&
+    !p.enabled &&
+    !p.verifying &&
+    !p.activeExecutions &&
+    !p.installedWorkers
+  );
+}
 export const states = {
   enabled: "已启用",
   disabled: "已停用",
@@ -166,6 +175,7 @@ export type Action =
   | "verify"
   | "enable"
   | "retire"
+  | "remove-channel"
   | "disable"
   | "configure";
 export type EditSupply = {
@@ -221,9 +231,11 @@ export function online(
       ? ""
       : edit.action === "channel"
         ? "/channels"
-        : edit.action === "create"
-          ? "/instances"
-          : "/instances/" + encodeURIComponent(edit.id!) + "/" + edit.action;
+        : edit.action === "remove-channel"
+          ? "/channels/" + encodeURIComponent(edit.id!) + "/remove"
+          : edit.action === "create"
+            ? "/instances"
+            : "/instances/" + encodeURIComponent(edit.id!) + "/" + edit.action;
     const json = await supplyRequest(
       base,
       signal,

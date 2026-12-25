@@ -1522,11 +1522,11 @@ python -B -u xa-llm/acceptance/usage_proof.py \
   --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
 ```
 
-The packaged model library writes a standard price. Two supplier processes
+The packaged model library shows the installed fixture snapshot and base price. Two supplier processes
 and two members exercise Native, Desktop and Playground. Match six successful
 Token vectors against the simulator, separate cancellation and upstream
 failure, then restart the Runtime and suppliers with the same PostgreSQL
-database, Redis scope and supplier inputs. Compare all historical totals, the
+database, Redis scope and supplier inputs but a new reference snapshot. Compare all historical totals, the
 initial unpriced record, a priced record, member scope and administrator trace.
 Wait for the previous recovery deadline and scheduling eligibility before
 locking `llm.usage_calls` in the disposable deployment. Verify a ninth

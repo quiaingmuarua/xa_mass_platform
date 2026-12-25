@@ -14,9 +14,9 @@ final class MessageObservation {
     private final String callId = java.util.UUID.randomUUID().toString();
     private UsagePricing.Price price = UsagePricing.NONE;
 
-    void resolved(String actual) {
+    void resolved(String maker, String actual) {
         model = actual;
-        try { price = observer.price(actual); }
+        try { price = observer.price(maker, actual); }
         catch (RuntimeException ignored) { warn(); }
     }
     private final CallObserver observer;

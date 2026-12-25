@@ -108,6 +108,9 @@ final class InstanceRows {
                 UPDATE llm.settings SET builtin_host=?,supply_revision=? WHERE supply_revision=?
                 AND (builtin_host IS NULL OR builtin_host=?) AND NOT readonly_supply
                 """,host,next.revision(),prior.revision(),host));
+        for (var id : prior.channels().keySet())
+            if (!next.channels().containsKey(id))
+                revision(update(c,"DELETE FROM llm.builtin_channels WHERE id=?",id));
         changed(prior.channels(),next.channels(),(id,p) -> update(c,"""
                 INSERT INTO llm.builtin_channels VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                 definition=excluded.definition,revision=excluded.revision,endpoint=excluded.endpoint,

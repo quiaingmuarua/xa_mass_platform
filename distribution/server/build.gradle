@@ -191,6 +191,10 @@ tasks.register('stageRuntime', Sync) {
     )
     into stagedDirectory
     from(['xa_mass_db.py', 'verify_upgrade.py', 'POSTGRESQL.md']) { into 'tools' }
+    from(rootProject.file('xa-llm/web/tools/catalog.py')) {
+        rename { 'xa_llm_reference.py' }
+        into 'tools'
+    }
     from('deployment') {
         include '*.py'
         into 'tools/deployment'

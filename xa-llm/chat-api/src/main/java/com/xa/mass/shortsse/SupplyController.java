@@ -256,6 +256,19 @@ public final class SupplyController {
     public record RetireInstance(long revision, String confirmation) {}
 
     @Capability("runtime.view")
+    @PostMapping(value = "/channels/{id}/remove", consumes = "application/json")
+    @Operation(summary = "Remove an empty managed Host channel reference", description = ADMIN
+            + " Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = RetireInstance.class))))
+    @ApiResponse(responseCode = "200", description = "Local operation result",
+            content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.View.class)))
+    public ResponseEntity<?> removeChannel(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
+        return execute(caller, request, response, ManagedBuiltInChatHost.Operation.REMOVE_CHANNEL, id);
+    }
+
+    @Capability("runtime.view")
     @PostMapping(value = "/instances/{id}/retire", consumes = "application/json")
     @Operation(summary = "Permanently retire a stopped, drained managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -332,7 +345,8 @@ public final class SupplyController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/definitions/models", consumes = "application/json")
-    @Operation(summary = "Create or edit actual model", description = DEFINITION_ACCESS,
+    @Operation(summary = "Create, edit or delete an actual model", description = DEFINITION_ACCESS
+            + " To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = DefineModel.class))))
     @ApiResponse(responseCode = "200", description = "Saved configuration",

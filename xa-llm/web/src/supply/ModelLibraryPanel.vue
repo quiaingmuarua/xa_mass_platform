@@ -1,31 +1,23 @@
 <script setup lang="ts">
-import {
-  computed,
-  defineAsyncComponent,
-  inject,
-  onBeforeUnmount,
-  ref,
-  watch
-} from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { Plus, Search } from "@element-plus/icons-vue";
 import { useRoute, useRouter } from "vue-router";
 import { definitionTabs, resourceLink } from "../pages";
 import type { Inventory } from "../resources/inventory";
 import { useWorkspaceApi } from "../shared/api";
-import { previewModeKey } from "../shared/context";
 import type { Model } from "../shared/observations";
 import ModelGroups from "./ModelGroups.vue";
-import ModelPrices from "./ModelPrices.vue";
-import type { Price } from "./pricing";
+import { useReference } from "../reference/catalog";
+import { referenceModel } from "./pricing";
+import ModelFacts from "./ModelFacts.vue";
 import "./definitions.css";
 import { definitionWriter, directorySchema, type Directory } from "./definitions";
 import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 
-const prices = ref<Record<string, Price>>({});
+const { snapshot, failed: referenceError } = useReference();
 const priceFilter = ref("");
-const pricing = ref<InstanceType<typeof ModelPrices>>();
 const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
 
 const props = defineProps<{
@@ -42,7 +34,6 @@ const emit = defineEmits<{
 }>();
 
 const { transport, supply } = useWorkspaceApi();
-const isPreview = inject(previewModeKey, false);
 const route = useRoute();
 const router = useRouter();
 const codingOnly = ref(false);
@@ -80,6 +71,67 @@ const selected = computed(() =>
   Object.hasOwn(entries.value, target.value) ? target.value : ""
 );
 const model = computed(() => props.directory.actualModels[selected.value]);
+const spec = computed(() =>
+  referenceModel(snapshot.value, model.value?.modelProvider, selected.value)
+);
+const blockers = computed(() => {
+  const key = selected.value;
+  if (!key || makers.value) return [];
+  return [
+    ...Object.entries(props.directory.apiProviders)
+      .filter(([, v]) => Object.hasOwn(v.modelMapping, key))
+      .map(([, v]) => "API 渠道 · " + v.displayName),
+    ...Object.entries(props.directory.desktopMappings ?? {})
+      .filter(([, v]) => Object.values(v.models).includes(key))
+      .map(([k]) => "Desktop · " + k)
+  ];
+});
+async function deleteModel() {
+  const key = selected.value,
+    revision = props.directory.revision;
+  if (
+    !key ||
+    saving.value ||
+    makers.value ||
+    blockers.value.length ||
+    checkRequired.value
+  )
+    return;
+  if (
+    !window.confirm(
+      "删除实际模型 " +
+        key +
+        "？" +
+        (props.directory.defaultModel === key ? "同时清除默认型号。" : "") +
+        (model.value.aliases?.length ? "此模型的原生别名也会删除。" : "") +
+        "历史用量保留。此操作无法撤销。"
+    )
+  )
+    return;
+  saving.value = true;
+  try {
+    const next = directorySchema.parse(
+      await supply(props.base, signal.signal, "/definitions/models", {
+        revision,
+        operation: "delete",
+        id: key
+      })
+    );
+    if (signal.signal.aborted) return;
+    if (Object.hasOwn(next.actualModels, key) || next.revision !== revision + 1)
+      throw new Error();
+    emit("changed", next);
+    ElMessage.success("已删除实际模型 " + key);
+    if (target.value === key) void router.replace(resourceLink("actual-models"));
+  } catch (e) {
+    if (signal.signal.aborted) return;
+    checkRequired.value = true;
+    error.value =
+      e instanceof SupplyFailure ? e.message : "删除结果未确认，请重新读取并核对。";
+  } finally {
+    saving.value = false;
+  }
+}
 const byMaker = computed(() => {
   const groups = new Map<string, string[]>();
   for (const [key, m] of Object.entries(props.directory.actualModels)) {
@@ -146,6 +198,7 @@ watch(
   () => {
     editing.value = false;
     batch.value = undefined;
+    checkRequired.value = false;
     error.value = "";
   }
 );
@@ -161,6 +214,8 @@ async function recheck() {
     );
     if (signal.signal.aborted) return;
     emit("changed", next);
+    checkRequired.value = false;
+    error.value = "";
     editing.value = false;
     ElMessage.info("已重新读取模型库，请核对已保存的厂商和模型。");
   } catch {
@@ -234,9 +289,7 @@ async function save() {
         <span>{{
           emptyLibrary
             ? "选择厂商和型号，或粘贴已有清单。也可以直接接入 API 渠道，保存时补齐模型。"
-            : isPreview
-              ? "新模型默认启用。禁用后停止接受新请求，保留渠道和账号配置。"
-              : "登记后可直接添加到 API 渠道，成员通过用户组获得授权。"
+            : "登记后可直接添加到 API 渠道，成员通过用户组获得授权。"
         }}</span>
       </div>
       <div class="detail-actions">
@@ -270,36 +323,30 @@ async function save() {
           {{ v.displayName }}
         </option>
       </select>
-      <select
-        v-model="priceFilter"
-        aria-label="价格状态"
-        :disabled="pricing?.phase !== 'ready'"
-      >
+      <select v-model="priceFilter" aria-label="价格状态" :disabled="!snapshot">
         <option value="">全部价格状态</option>
-        <option value="missing">未配置标准价格</option>
-        <option value="priced">已配置标准价格</option>
+        <option value="missing">暂无参考价</option>
+        <option value="priced">有参考价</option>
       </select>
-      <ModelPrices
-        ref="pricing"
-        v-model:prices="prices"
-        :base="base"
-        :directory="directory"
-      />
     </div>
     <p v-if="!emptyLibrary" class="llm-muted">
-      标准价格 · USD / 1M Tokens 普通输入 / 输出 / 缓存读 / 缓存写
+      <template v-if="snapshot"
+        >厂商参考价 · 输入 / 输出（美元 / 百万 Token） · models.dev
+        {{ snapshot.date }} · 仅供估值</template
+      >
+      <template v-else>{{
+        referenceError ? "参考资料读取失败，请刷新后重试。" : "正在读取参考资料…"
+      }}</template>
     </p>
     <ModelGroups
       v-if="!emptyLibrary"
       :directory="directory"
       :inventory="inventory"
-      :prices="pricing?.phase === 'ready' ? prices : undefined"
-      :price-filter="pricing?.phase === 'ready' ? priceFilter : ''"
+      :price-filter="snapshot ? priceFilter : ''"
       :by-maker="byMaker"
       :search="search"
       :filter="filter"
       :default-id="directory.defaultModel"
-      @price="pricing?.open($event)"
       @add="batch = { maker: $event }"
     />
 
@@ -314,7 +361,6 @@ async function save() {
       @changed="emit('changed', $event)"
       @close="batch = undefined"
       @done="finishBatch"
-      @priced="pricing?.refresh()"
     />
     <ElDrawer
       v-else-if="editing || target"
@@ -425,7 +471,35 @@ async function save() {
           <small>{{ selected }}</small>
           <h2>{{ entries[selected].displayName || selected }}</h2>
         </div>
-        <button class="llm-button" @click="open(selected)">修改{{ label }}</button>
+        <div class="detail-actions">
+          <button
+            class="llm-button"
+            :disabled="saving || checkRequired"
+            @click="open(selected)"
+          >
+            修改{{ label }}
+          </button>
+          <button
+            v-if="checkRequired"
+            class="llm-button"
+            :disabled="saving"
+            @click="recheck"
+          >
+            重新读取模型库
+          </button>
+          <button
+            v-else-if="!makers"
+            class="llm-button delete-model"
+            :disabled="!!blockers.length || saving"
+            @click="deleteModel"
+          >
+            删除实际模型
+          </button>
+        </div>
+        <p v-if="blockers.length" class="llm-muted">
+          仍被 {{ blockers.join("、") }} 引用，无法删除。
+        </p>
+        <p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
         <template v-if="makers">
           <button class="solid-action" @click="batch = { maker: selected }">
             <Plus />在此厂商下新增模型
@@ -452,6 +526,13 @@ async function save() {
             {{ model.codingOnly ? "仅编码" : "通用" }} · 客户端别名
             {{ model.aliases?.join("、") || "无" }}
           </p>
+          <ModelFacts v-if="spec && snapshot" :model="spec" :date="snapshot.date" />
+          <p v-else-if="snapshot" class="llm-muted">
+            未匹配到该厂商和型号的参考资料。此型号暂不估值。
+          </p>
+          <p v-else class="llm-muted">
+            {{ referenceError ? "参考资料读取失败" : "正在读取参考资料…" }}
+          </p>
           <router-link :to="resourceLink('models', undefined, selected)"
             >查看模型供给和调度观察 →</router-link
           >
@@ -462,6 +543,12 @@ async function save() {
   </section>
 </template>
 <style scoped>
+.delete-model:not(:disabled) {
+  color: var(--el-color-danger);
+}
+.definition-form p {
+  margin: 0;
+}
 .new-maker {
   display: grid;
   gap: 12px;

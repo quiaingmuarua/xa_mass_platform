@@ -390,7 +390,13 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             ModelGroups.Group before, after;
             var bound = new TreeSet<String>();
             String member = null;
-            if (input.get("group") instanceof Map<?, ?> draft) {
+            if (input.containsKey("deleteGroupId")) {
+                fields(input, "revision", "definitionRevision", "deleteGroupId", "confirmation");
+                String id = text(input.get("deleteGroupId"));
+                next = policy.deleteEmpty(id);
+                before = policy.groups().get(id);
+                after = null;
+            } else if (input.get("group") instanceof Map<?, ?> draft) {
                 fields(input, "revision", "definitionRevision", "group", "confirmation");
                 next = policy.edit(draft, d);
                 String id = text(draft.get("id"));

@@ -125,7 +125,17 @@ const reasons: Record<string, string> = {
         <p>{{ pricingLabels[line.pricing] }} · 按当次价格折算，不产生扣款</p>
         <dl v-if="line.price.rates">
           <dt>USD / 1M Tokens</dt>
-          <dd>价格修订 {{ line.price.revision }}</dd>
+          <dd>
+            <template v-if="line.price.revision >= 20000101"
+              >参考快照
+              {{
+                String(line.price.revision).replace(
+                  /^(\d{4})(\d{2})(\d{2})$/,
+                  "$1-$2-$3"
+                )
+              }}</template
+            ><template v-else>价格修订 {{ line.price.revision }}</template>
+          </dd>
           <dt>普通输入</dt>
           <dd>
             {{ number(call.tokens.input) }} × {{ usd(line.price.rates.input, true) }}

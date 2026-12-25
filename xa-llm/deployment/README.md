@@ -29,8 +29,17 @@ Provider user authenticates each Worker. The Host key identifies a deployment.
 
 ## Usage storage
 
-The llm schema stores the active price for each actual model, immutable per-call
-facts and a recovery marker. The bounded writer submits batches asynchronously.
+For Release Preview enable **applications.llm.refresh-model-reference** in
+deployment.yaml. A new release fetches the models.dev catalog once before
+Drain. The installer validates and filters it, writes a versioned file outside
+the release and pins the source digest, file digest and UTC date in the
+operation. Retry with the same configuration after an interrupted download.
+A resumed operation reuses its confirmed file. Preserve the file for rollback.
+Other installations can use the bundled offline copy. Boot reads the selected
+snapshot once at startup. There is no scheduled sync or inference-time lookup
+over the network.
+
+The llm schema stores immutable per-call price and usage facts and a recovery marker. The bounded writer submits batches asynchronously.
 [PostgreSQL operations](../../distribution/server/POSTGRESQL.md) describes initialization,
 role separation and restoration. Keep the original deployment identity and master key.
 ```yaml
@@ -489,7 +498,7 @@ xa:
 ```
 
 The catalog stores models, aliases and provider mappings in relational tables.
-Save definitions separately from prices. Workers receive existing business properties only.
+Reference prices never change model authorization. Workers receive existing business properties only.
 
 Sign in through the protected HTTPS workspace as a platform administrator
 with chat Project access, `chat.use` and `runtime.view`.

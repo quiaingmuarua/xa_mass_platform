@@ -17,7 +17,6 @@ function confirmationToken(payload: unknown): string {
 }
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
-  const prices = new Map<string, { revision: number; rates: unknown }>();
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
@@ -72,6 +71,38 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         throw new WorkspaceApiError("revision_conflict");
       }
       const isCommit = pathname === "/consumption/groups";
+
+      if (typeof body.deleteGroupId === "string") {
+        const id = body.deleteGroupId;
+        const prior = demo.keyGroups.find((g) => g.id === id);
+        if (!prior) throw new WorkspaceApiError("group_unavailable");
+        if (demo.groupUsers.some((u) => demo.groups.groupFor(u.id)?.id === id))
+          throw new WorkspaceApiError("group_not_empty");
+        const confirmation = confirmationToken({
+          deleteGroupId: id,
+          expectedRev,
+          expectedDefRev
+        });
+        const recommended =
+          demo.groups.recommended.value === id ? "" : demo.groups.recommended.value;
+        if (isCommit) {
+          if (body.confirmation !== confirmation)
+            throw new WorkspaceApiError("revision_conflict");
+          demo.groups.directory.value = demo.keyGroups.filter((g) => g.id !== id);
+          demo.groups.recommended.value = recommended;
+          demo.groups.keyChanged();
+        }
+        return {
+          confirmation,
+          recommended,
+          bound: 0,
+          boundKeys: 0,
+          users: [],
+          keys: 0,
+          changes: routeChanges(prior, undefined, demo.data.value.directory),
+          available: 0
+        };
+      }
 
       if (body.group && typeof body.group === "object") {
         const draft = body.group as GroupDraft;
@@ -199,16 +230,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
 
     // Usage
-    if (pathname === "/supply/model-prices") {
-      if (!body) return cloneJson({ prices: Object.fromEntries(prices) });
-      const model = String(body.modelId),
-        revision = prices.get(model)?.revision ?? 0;
-      if (body.revision !== revision)
-        throw new WorkspaceApiError("revision_conflict", 409);
-      const next = { revision: revision + 1, rates: body.rates ?? null };
-      prices.set(model, next);
-      return cloneJson(next);
-    }
+    if (pathname === "/supply/model-reference" && !body)
+      return JSON.parse((await import("../reference/models.catalog?raw")).default);
     if (
       ["/usage/storage", "/usage/history", "/usage/statistics"].includes(pathname) &&
       !body
@@ -268,6 +291,33 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           : "apiProviders";
       const id = String(body.id ?? "");
       const rev = Number(body.revision);
+      if (kind === "actualModels" && body.operation === "delete") {
+        const data = demo.data.value;
+        const d = data.directory;
+        if (rev !== d.revision || !Object.hasOwn(d.actualModels, id))
+          throw new WorkspaceApiError("revision_conflict");
+        if (
+          Object.values(d.apiProviders).some((c) => Object.hasOwn(c.modelMapping, id))
+        )
+          throw new WorkspaceApiError("model_in_channel");
+        if (
+          Object.values(d.desktopMappings ?? {}).some((m) =>
+            Object.values(m.models).includes(id)
+          )
+        )
+          throw new WorkspaceApiError("model_in_desktop");
+        const actualModels = { ...d.actualModels };
+        delete actualModels[id];
+        const defaultModel = data.defaultModel === id ? "" : data.defaultModel;
+        const directory = { ...d, actualModels, defaultModel, revision: rev + 1 };
+        demo.data.value = {
+          ...data,
+          directory,
+          defaultModel,
+          models: data.models.filter((m) => m.id !== id)
+        };
+        return cloneJson(directory);
+      }
       const values = { ...body };
       delete values.operation;
       delete values.id;
@@ -319,6 +369,14 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       return cloneJson(demo.useDefinition(host, local, defId, endpoint, {}));
     }
 
+    const removeChannel = pathname.match(/^\/supply\/channels\/([^/]+)\/remove$/);
+    if (removeChannel && body)
+      return cloneJson(
+        demo.modify(
+          { action: "remove-channel", id: decodeURIComponent(removeChannel[1]) },
+          body
+        )
+      );
     const channelOp = pathname.match(/^\/supply\/channels\/([^/]+)\/(link|adopt)$/);
     if (channelOp && body) {
       const host = demo.managed().hostKey;

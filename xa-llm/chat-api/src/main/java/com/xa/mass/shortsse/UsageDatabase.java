@@ -59,25 +59,6 @@ final class UsageDatabase {
         }
     }
 
-    Map<String,Price> prices() throws SQLException {
-        var result = new HashMap<String,Price>();
-        try (var db = reader(); var s = db.createStatement(); var row = s.executeQuery("SELECT * FROM llm.model_prices")) {
-            while (row.next()) result.put(row.getString(1), price(row,2));
-        }
-        return Map.copyOf(result);
-    }
-
-    void save(String model, Price price) throws SQLException {
-        try (var db = database.connection(); var p = db.prepareStatement("INSERT INTO llm.model_prices VALUES(?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET "
-                + "revision=excluded.revision,input=excluded.input,output=excluded.output,"
-                + "cache_read=excluded.cache_read,cache_write=excluded.cache_write WHERE model_prices.revision=excluded.revision-1")) {
-            var r = price.rates();
-            bind(p, model, price.revision(), r == null ? null : r.input(), r == null ? null : r.output(),
-                    r == null ? null : r.cacheRead(), r == null ? null : r.cacheWrite());
-            if (p.executeUpdate() != 1) throw new SQLException("Concurrent price change");
-        }
-    }
-
     private static Price price(ResultSet r, int i) throws SQLException {
         return new Price(r.getLong(i),r.getString(i+1) == null ? null : new Rates(
                 r.getString(i+1),r.getString(i+2),r.getString(i+3),r.getString(i+4)));

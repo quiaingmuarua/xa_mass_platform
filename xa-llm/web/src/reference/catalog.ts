@@ -1,4 +1,5 @@
-import { shallowRef } from "vue";
+import { inject, onBeforeUnmount, provide, shallowRef, type InjectionKey } from "vue";
+import { useWorkspaceApi } from "../shared/api";
 import type { Directory } from "../supply/definitions";
 import { makers } from "../supply/references";
 import type { Pair } from "../supply/onboarding";
@@ -55,6 +56,7 @@ export type Outlet = { upstream: string; name: string; model?: Standard };
 export function indexSnapshot(data: Snapshot) {
   if (data.format !== 1) throw new Error("Unsupported reference version");
   const models = new Map<string, Standard>();
+  const actual = new Map<string, Standard | null>();
   const byMaker = new Map<string, Standard[]>();
   for (const [canonical, facts] of Object.entries(data.models)) {
     const pos = canonical.indexOf("/");
@@ -82,6 +84,10 @@ export function indexSnapshot(data: Snapshot) {
         .toLowerCase()
     };
     models.set(canonical, model);
+    for (const identity of [id, canonical]) {
+      const key = maker.toLowerCase() + ":" + identity;
+      actual.set(key, actual.has(key) ? null : model);
+    }
     const group = byMaker.get(maker) ?? [];
     group.push(model);
     byMaker.set(maker, group);
@@ -114,23 +120,41 @@ export function indexSnapshot(data: Snapshot) {
     hint(item.canonical, item.maker, item.name);
     hint(item.id + "-coding", item.maker, item.name);
   }
-  return { models, byMaker, providers, order, hints, date: data.date };
+  return { models, byMaker, providers, order, hints, actual, date: data.date };
 }
 export type Reference = ReturnType<typeof indexSnapshot>;
-const snapshot = shallowRef<Reference>();
-const failed = shallowRef(false);
-let loading: Promise<void> | undefined;
-export function useReference() {
-  if (!loading)
-    loading = import("./models.catalog?raw")
-      .then(({ default: source }) => {
-        snapshot.value = indexSnapshot(JSON.parse(source));
+const referenceKey: InjectionKey<
+  () => {
+    snapshot: ReturnType<typeof shallowRef<Reference>>;
+    failed: ReturnType<typeof shallowRef<boolean>>;
+  }
+> = Symbol("llm-model-reference");
+
+export function provideReference(base: string) {
+  const { supply } = useWorkspaceApi();
+  const snapshot = shallowRef<Reference>();
+  const failed = shallowRef(false);
+  const controller = new AbortController();
+  onBeforeUnmount(() => controller.abort());
+  let loading: Promise<void> | undefined;
+  provide(referenceKey, () => {
+    loading ??= supply(base, controller.signal, "/model-reference")
+      .then((source) => {
+        snapshot.value = indexSnapshot(source as Snapshot);
       })
       .catch(() => {
         failed.value = true;
       });
-  return { snapshot, failed };
+    return { snapshot, failed };
+  });
 }
+
+export function useReference() {
+  const load = inject(referenceKey);
+  if (!load) throw new Error("Missing model reference provider");
+  return load();
+}
+
 export function localIndex(directory: Directory, catalog: Model[]) {
   const published = new Map(catalog.map((m) => [m.modelId, m]));
   const aliases = new Set(catalog.flatMap((m) => m.aliases ?? []));

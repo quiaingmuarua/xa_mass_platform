@@ -1,11 +1,9 @@
 package com.xa.mass.shortsse;
 
-import static com.xa.mass.shortsse.UsagePricing.*;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
-import com.xa.mass.worker.javase.SupplyDefinitions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -27,12 +25,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/llm")
 public final class UsageHistoryController {
     private final UsageStore store;
-    private final SupplyDefinitions definitions;
+    private final ModelReference reference;
     private final UsageQueries queries;
 
-    UsageHistoryController(UsageStore store, SupplyDefinitions definitions) {
+    UsageHistoryController(UsageStore store, ModelReference reference) {
         this.store = store;
-        this.definitions = definitions;
+        this.reference = reference;
         queries = store == null ? null : new UsageQueries(store);
     }
 
@@ -88,43 +86,13 @@ public final class UsageHistoryController {
         return store.health();
     }
 
-    private void requirePrices(TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+    @GetMapping(value="/supply/model-reference", produces="application/json")
+    @Capability("runtime.view")
+    @Operation(summary="Read the installed models.dev reference and dated base price offers")
+    public Map<String,Object> modelReference(@Parameter(hidden=true) TaskCaller caller,
+            HttpServletRequest req, HttpServletResponse res) {
         SupplyController.authorize(caller,req,res);
-        if (store == null) throw new Failure(404,"usage_disabled");
-        if (definitions == null) throw new Failure(404,"definitions_disabled");
-    }
-
-    public record ModelPrices(Map<String,Price> prices) {}
-    public record SetPrice(String modelId, long revision, Rates rates, boolean clear) {}
-
-    @GetMapping("/supply/model-prices")
-    @Capability("runtime.view")
-    @Operation(summary="Read confirmed standard prices per million Tokens (USD)")
-    public ModelPrices prices(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
-        requirePrices(caller,req,res);
-        return new ModelPrices(store.prices());
-    }
-
-    @PostMapping(value="/supply/model-prices", consumes="application/json")
-    @Capability("runtime.view")
-    @Operation(summary="Set or clear a standard price for future requests",description="Same HTTPS admin admission as supply definitions. Decimal strings (up to six decimals), revision zero for a new price. Send rates or clear=true.",
-            requestBody=@RequestBody(required=true,content=@Content(mediaType="application/json",schema=@Schema(implementation=SetPrice.class))))
-    public Price change(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
-        requirePrices(caller,req,res);
-        try {
-            var data = SupplyController.input(req);
-            if (!(data.get("modelId") instanceof String id) || !(data.get("revision") instanceof Long revision)
-                    || revision < 0 || !definitions.read().actualModels().containsKey(id)) throw new IllegalArgumentException();
-            if (data.keySet().equals(Set.of("modelId","revision","clear")) && Boolean.TRUE.equals(data.get("clear")))
-                return store.change(id,revision,null);
-            if (!data.keySet().equals(Set.of("modelId","revision","rates")) || !(data.get("rates") instanceof Map<?,?> r)
-                    || !Set.of("input","output","cacheRead","cacheWrite").containsAll(r.keySet()))
-                throw new IllegalArgumentException();
-            return store.change(id,revision,new Rates((String)r.get("input"),(String)r.get("output"),
-                    (String)r.get("cacheRead"),(String)r.get("cacheWrite")));
-        } catch (IOException | IllegalArgumentException | ClassCastException invalid) {
-            throw new Failure(400,"invalid_price");
-        }
+        return reference.document();
     }
 
     @ExceptionHandler(Failure.class)

@@ -7,21 +7,15 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
     record Item(String id, CallObserver.Finished call, Price price) {}
-    private record Edit(String model, Price price, CompletableFuture<Price> result) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone) {}
     private record Gap(Long from, Long to) {}
@@ -31,7 +25,6 @@ public final class UsageStore implements AutoCloseable {
     private final ArrayBlockingQueue<Object> queue;
     private final Semaphore readers = new Semaphore(2);
     private final AtomicLong dropped = new AtomicLong();
-    private volatile Map<String,Price> prices = Map.of();
     private volatile boolean closing, ready, fault;
     private volatile Gap gap = new Gap(null,null);
     private volatile Long created, last;
@@ -48,7 +41,6 @@ public final class UsageStore implements AutoCloseable {
         db = new UsageDatabase(database);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {
-            prices = db.prices();
             var state = db.start(System.currentTimeMillis());
             created = state.created();
             last = state.last();
@@ -64,10 +56,10 @@ public final class UsageStore implements AutoCloseable {
         System.getLogger(UsageStore.class.getName()).log(System.Logger.Level.WARNING, "XA LLM Usage: " + text);
     }
 
-    CallObserver observing(InMemoryCallObserver live) {
+    CallObserver observing(InMemoryCallObserver live, ModelReference reference) {
         return new CallObserver() {
             @Override public void onStarted(String user, long time) { live.onStarted(user,time); }
-            @Override public Price price(String model) { return prices.getOrDefault(model, NONE); }
+            @Override public Price price(String maker, String model) { return reference.price(maker, model); }
             @Override public void finished(String id, Finished call, Price price) {
                 try { offer(new Item(id,call,price)); }
                 finally { live.onFinished(call); }
@@ -122,47 +114,6 @@ public final class UsageStore implements AutoCloseable {
                 pending,dropped.get(),g.from,g.to,bytes,zone.getId());
     }
 
-    Map<String,Price> prices() {
-        if (!ready) throw unavailable();
-        return prices;
-    }
-
-    Price change(String model, long revision, Rates rates) {
-        Edit edit = new Edit(model,new Price(revision,rates),new CompletableFuture<>());
-        if (!enqueue(edit)) throw unavailable();
-        try {
-            return edit.result.get(5,TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof Failure failure) throw failure;
-        } catch (TimeoutException timeout) {
-            // The transaction may be committed. Read the current revision before another edit.
-        }
-        throw unavailable();
-    }
-
-    private void apply(Edit edit) {
-        long current = prices.getOrDefault(edit.model,NONE).revision();
-        if (edit.price.revision() != current) {
-            edit.result.completeExceptionally(new Failure(409,"revision_conflict"));
-            return;
-        }
-        try {
-            var next = new Price(Math.incrementExact(current),edit.price.rates());
-            var changed = new HashMap<>(prices);
-            changed.put(edit.model,next);
-            var snapshot = Map.copyOf(changed);
-            db.save(edit.model,next);
-            prices = snapshot;
-            edit.result.complete(next);
-        } catch (SQLException | RuntimeException error) {
-            try { prices = db.prices(); }
-            catch (SQLException | RuntimeException failed) { ready = false; closing = true; }
-            edit.result.completeExceptionally(unavailable());
-        }
-    }
-
     private void flush(List<Item> batch) {
         writing = batch.size();
         for (int i=0; i<3; i++) {
@@ -187,7 +138,6 @@ public final class UsageStore implements AutoCloseable {
             while (!closing || !queue.isEmpty()) {
                 Object entry = queue.take();
                 if (entry == this) break;
-                if (entry instanceof Edit edit) { apply(edit); continue; }
                 batch.add((Item) entry);
                 long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
                 while (batch.size() < 100) {
@@ -199,7 +149,6 @@ public final class UsageStore implements AutoCloseable {
                 flush(batch);
                 batch.clear();
                 writing = 0;
-                if (entry instanceof Edit edit) apply(edit);
                 if (entry == this) break;
             }
             var g = gap;

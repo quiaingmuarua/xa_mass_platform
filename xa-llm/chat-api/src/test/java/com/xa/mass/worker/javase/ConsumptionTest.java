@@ -79,6 +79,59 @@ class ConsumptionTest {
         apply(c, Map.of("userId","alice","groupId",channel));
     }
 
+    @Test void deleteGroupRequiresOnlyEmptyMembershipAndCurrentReview() {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            var initial = draft("direct","direct",0L,true,List.of("flash"));
+            var recommended = new java.util.HashMap<Object,Object>((Map<?,?>) initial.get("group"));
+            recommended.put("recommended",true);
+            apply(c,Map.of("group", recommended));
+            var delete = Map.<String,Object>of("deleteGroupId","direct");
+            var reviewed = input(c,delete);
+            reviewed.put("confirmation",c.change(reviewed,false).confirmation());
+            assign(c,"direct");
+            assertThatThrownBy(() -> c.change(reviewed,true)).hasMessageContaining("revision_conflict");
+            assertThatThrownBy(() -> c.change(input(c,delete),false)).hasMessageContaining("group_not_empty");
+            assertThat(c.access("alice").enabled()).isTrue();
+            assign(c,"");
+            assertThatThrownBy(() -> c.change(input(c,delete),true)).hasMessageContaining("revision_conflict");
+            assertThat(apply(c,delete).recommended()).isEmpty();
+            apply(c,draft("spare","direct",0L,false,List.of("flash")));
+            apply(c,Map.of("deleteGroupId","spare"));
+            assertThat(c.policy().groups()).isEmpty();
+        }
+        try (var defs = definitions(); var c = open(defs)) {
+            assertThat(c.policy().groups()).isEmpty();
+            assertThat(c.policy().recommended()).isEmpty();
+            assertThat(defs.read().apiProviders()).containsKeys("direct","gateway");
+        }
+    }
+
+    @Test void deleteUnusedModelClearsAliasesAndDefaultButPreservesRoutesAcrossRestart() {
+        var kind = SupplyDefinitions.Kind.MODEL;
+        try (var defs = definitions()) {
+            configure(defs);
+            var added = defs.change(kind,Map.of("operation","create","id","vendor/unused","modelProvider","one",
+                    "aliases",List.of("alias"),"defaultModel",true,"revision",defs.read().revision()));
+            assertThatThrownBy(() -> defs.change(kind, Map.of("revision",added.revision(),"operation","delete",
+                    "id","flash"))).hasMessageContaining("model_in_channel");
+            var mapped = defs.desktop("one",Map.of("revision",added.revision(),"enabled",false,
+                    "models",Map.of("compat","vendor/unused")));
+            assertThatThrownBy(() -> defs.change(kind,Map.of("revision",mapped.revision(),"operation","delete",
+                    "id","vendor/unused"))).hasMessageContaining("model_in_desktop");
+            var cleared = defs.desktop("one",Map.of("revision",mapped.revision(),"enabled",false,
+                    "models",Map.of(),"confirmChange",true));
+            assertThatThrownBy(() -> defs.change(kind,Map.of("revision",added.revision(),"operation","delete",
+                    "id","vendor/unused"))).hasMessageContaining("revision_conflict");
+            defs.change(kind,Map.of("revision",cleared.revision(),"operation","delete","id","vendor/unused"));
+            assertThat(defs.catalog().names()).doesNotContainKeys("vendor/unused","alias");
+        }
+        try (var defs = definitions()) {
+            assertThat(defs.read().defaultModel()).isEmpty();
+            assertThat(defs.catalog().names()).doesNotContainKeys("vendor/unused","alias").containsKey("flash");
+        }
+    }
+
     @Test void ownershipIntersectionOverlappingChannelsAndRestart() throws Exception {
         String token, id;
         try (var defs = definitions(); var c = open(defs)) {

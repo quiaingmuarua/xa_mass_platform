@@ -5,6 +5,7 @@ import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
 import {
   states,
+  canRemoveAccount,
   SupplyFailure,
   modeLabel,
   presetLabel,
@@ -197,6 +198,17 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
                   : "关联全局渠道"
             }}
           </button>
+          <button
+            v-if="
+              local &&
+              Object.hasOwn(local.apiProviders, group.id) &&
+              !Object.values(local.providers).some((p) => p.apiProvider === group?.id)
+            "
+            class="llm-button"
+            @click="$emit('manage', { action: 'remove-channel', id: group.id })"
+          >
+            删除空渠道
+          </button>
         </template>
         <button
           v-if="tab === 'hosts' && local"
@@ -347,13 +359,11 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             创建替代账号
           </button>
           <button
-            v-if="
-              local.requireQualifiedChannels && !live.enabled && !live.activeExecutions
-            "
+            v-if="local.requireQualifiedChannels && canRemoveAccount(live)"
             class="llm-button"
             @click="$emit('manage', { action: 'retire', id: p.id })"
           >
-            永久退役
+            删除账号
           </button>
           <button
             v-if="live.enabled"

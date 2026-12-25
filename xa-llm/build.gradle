@@ -9,6 +9,9 @@ sourceSets {
     main.java.setSrcDirs(['chat-api/src/main/java', 'worker-host/src/provider/java'])
     test.java.setSrcDirs(['chat-api/src/test/java'])
 }
+tasks.named('processResources') {
+    from('web/src/reference') { include 'models.catalog', 'LICENSE.models.dev' }
+}
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

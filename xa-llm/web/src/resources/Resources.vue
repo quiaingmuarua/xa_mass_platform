@@ -125,7 +125,8 @@ function finish() {
 }
 
 function saved(v: Management, targetId: string, kind: string) {
-  retiring.value = manage.value?.action === "retire";
+  retiring.value =
+    manage.value?.action === "retire" || manage.value?.action === "remove-channel";
   const inlineEdit = manage.value?.action === "configure" && !focus.value;
   reference.value = undefined;
   setActual(v);

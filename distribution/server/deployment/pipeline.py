@@ -334,6 +334,35 @@ class Pipeline:
             )
         )
 
+    def prepare_reference(self):
+        """Pin one catalog to this operation before restricting traffic. Never redownload on resume."""
+        path = self.cfg.reference
+        if path is None:
+            return
+        if "modelReference" not in self.op:
+            if self.previous and self.previous["target"] == self.cfg.identity and self.previous.get("modelReference"):
+                self.op["modelReference"] = self.previous["modelReference"]
+            else:
+                from xa_llm_reference import convert, download, render
+
+                try:
+                    doc = convert(download(), datetime.now(timezone.utc).date().isoformat())
+                    data = render(doc)
+                    need(len(data) <= 20_000_000, "REFERENCE_SIZE", "Check the model reference size.")
+                except Exception as error:
+                    raise Problem("REFERENCE_DOWNLOAD", "Check models.dev access and catalog format before retrying.") from error
+                atomic(path, data, 0o644)
+                self.op["modelReference"] = {"date": doc["date"], "sourceSha256": doc["sha256"], "sha256": digest(data)}
+            self.save()
+        self.check_reference(self.op)
+
+    def check_reference(self, record):
+        path = self.cfg.reference
+        if path is not None:
+            need(path.is_file() and not path.is_symlink()
+                 and checksum(path) == record.get("modelReference", {}).get("sha256"),
+                 "REFERENCE_DRIFT", "Restore the model reference pinned to this operation.")
+
     def prepare(self):
         c = self.cfg
         self.stage = "Prepare"
@@ -363,6 +392,7 @@ class Pipeline:
         self.probe()
         self.prepare()
         if self.healthy:
+            self.check_reference(self.previous)
             self.stage = "Verify"
             try:
                 verify(svc, self.previous, self.previous["acceptance"])
@@ -409,6 +439,7 @@ class Pipeline:
             self.save()
             audit(c, self.op, "start")
         op = self.op
+        self.prepare_reference()
         # A process killed after committing the deployment record only needs final reconciliation.
         if self.previous and self.previous["operationId"] == op["operationId"]:
             need(self.same and ready(c.port), "ACTIVATION_UNCERTAIN", "Reconcile the installed process.")

@@ -51,6 +51,7 @@ import Guide from "./resources/Guide.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
 import Providers from "./resources/Resources.vue";
 import Scheduling from "./scheduling/SchedulingView.vue";
+import { provideReference } from "./reference/catalog";
 import { qualifiedChannelsKey } from "./shared/context";
 import "./shared/layout.css";
 import { clock, createObservations, observationSource } from "./shared/observations";
@@ -258,6 +259,7 @@ const base = new URL(
   (runtime?.apiBaseUrl ?? "/api").replace(/\/$/, "") + "/v1/llm",
   window.location.origin
 ).href;
+provideReference(base);
 function changeModel(model: string, keyId?: string, channel?: string) {
   if (!catalog.value?.playgroundModels.includes(model)) return;
   play({ model, keyId, channel });

@@ -86,6 +86,7 @@ class InterruptedDeployment(unittest.TestCase):
             op=root / "operation.json",
             receipt=root / "release.json",
             runtime_id="r1",
+            reference=None,
             audit=root / "operations.log",
             tls=True,
             port=4567,
@@ -213,6 +214,34 @@ class InterruptedDeployment(unittest.TestCase):
             )
         )
         return cfg, flags, calls
+
+    def test_reference_is_pinned_before_drain_and_reused_on_resume(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.reference = cfg.etc / "models-v1.2.3.catalog"
+            docs = []
+            def fetch():
+                docs.append("download")
+                return b"test"
+            source = SimpleNamespace(download=fetch, convert=lambda raw, date: dict(date=date, sha256=digest(raw)),
+                                     render=lambda doc: b"validated reference")
+            stack.enter_context(patch.dict(sys.modules, {"xa_llm_reference": source}))
+            flow.Pipeline(cfg).run(True, True)
+            self.assertFalse(docs)
+            with patch.object(source,"download",side_effect=OSError("offline")), self.assertRaisesRegex(Problem, "REFERENCE_DOWNLOAD"):
+                flow.Pipeline(cfg).run()
+            self.assertNotIn("install", calls)
+            with patch.object(flow.Pipeline, "step", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                flow.Pipeline(cfg).run()
+            pinned = read_json(cfg.op)["modelReference"]
+            self.assertEqual(pinned["sha256"],digest(cfg.reference.read_bytes()))
+            self.assertEqual(flow.Pipeline(cfg).run()["status"], "completed")
+            self.assertEqual(read_json(cfg.state)["modelReference"],pinned)
+            self.assertEqual(flow.Pipeline(cfg).run()["code"], "NO_CHANGE")
+            self.assertEqual(docs, ["download"])
+            cfg.reference.write_bytes(b"changed")
+            with self.assertRaisesRegex(Problem,"REFERENCE_DRIFT"):
+                flow.Pipeline(cfg).run(True)
 
     def test_each_side_effect_survives_a_fresh_invocation(self):
         for point in (

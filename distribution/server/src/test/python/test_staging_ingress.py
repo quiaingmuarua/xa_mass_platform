@@ -92,10 +92,10 @@ class StagingIngressTest(unittest.TestCase):
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"), ADMIN_OPERATIONS)
 
     def test_history_and_price_routes_are_explicit(self):
-        for tail in ("usage/statistics", "usage/history", "usage/storage", "supply/model-prices"):
+        for tail in ("usage/statistics", "usage/history", "usage/storage", "supply/model-reference"):
             path = "/api/v1/llm/" + tail
             self.assertIn(("GET", path), ADMIN_OPERATIONS)
-            self.assertEqual(("POST", path) in ADMIN_OPERATIONS, tail == "supply/model-prices")
+            self.assertEqual(("POST", path) in ADMIN_OPERATIONS, False)
             self.assertNotIn(("DELETE", path), ADMIN_OPERATIONS)
 
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
@@ -110,7 +110,7 @@ class StagingIngressTest(unittest.TestCase):
         self.assertNotIn(("POST", "/api/v1/llm/members/groups"), ADMIN_OPERATIONS)
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/channels/review"), ADMIN_OPERATIONS)
         for path in ("definitions/model-providers", "definitions/models", "definitions/channels",
-                     "channels/reference", "channels/{id}/link", "channels/{id}/adopt"):
+                     "channels/reference", "channels/{id}/link", "channels/{id}/adopt", "channels/{id}/remove"):
             self.assertIn(("POST", "/api/v1/llm/supply/" + path), ADMIN_OPERATIONS)
         for action in ("enable", "disable", "configure", "verify", "retire"):
             self.assertIn(("POST", "/api/v1/llm/supply/instances/{id}/" + action), ADMIN_OPERATIONS)

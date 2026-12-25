@@ -62,37 +62,54 @@ class UsageStoreTest {
             assertThatThrownBy(() -> new Rates(s,"1",null,null)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    private static ModelReference reference() {
+        return new ModelReference("""
+                {"format":1,"date":"2026-12-24","models":{
+                "lab/model":{"prices":[{"provider":"lab","rates":{"input":"1","output":"5"}}]},
+                "lab/other":{"prices":[{"provider":"lab","rates":{"input":"2","output":"6"}}]},
+                "lab/ambiguous":{"prices":[{"provider":"lab","rates":{"input":"1","output":"5"}},
+                                           {"provider":"lab","rates":{"input":"2","output":"6"}}]}}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test void onlyUniqueOfficialPricesAreApplied() throws Exception {
+        var reference = reference();
+        var expected = new Price(20261224L, new Rates("1","5",null,null));
+        assertThat(reference.price("LAB","model")).isEqualTo(expected);
+        assertThat(reference.price("lab","lab/model-coding")).isEqualTo(expected);
+        assertThat(reference.price("lab","ambiguous")).isEqualTo(NONE);
+        assertThat(reference.price("other","model")).isEqualTo(NONE);
+        assertThat(reference.price("lab","proxy/model")).isEqualTo(NONE);
+        assertThat(ModelReference.load("").document()).containsKeys("date","models","providers");
+    }
+
     @Test void priceIsFrozenOnAdmissionAndSuccessfulUsageIsSeparate() throws Exception {
         var json = new ObjectMapper();
         try (var store = new UsageStore(database(),ZONE)) {
-            var observer = store.observing(new InMemoryCallObserver());
+            var observer = store.observing(new InMemoryCallObserver(), reference());
             var pending = new MessageObservation(observer,USER);
-            pending.resolved("model");
+            pending.resolved("lab","missing");
             pending.message(json.readTree("{\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}"),false);
-            store.change("model",0,RATES);
             pending.terminalWritten = pending.receiptVerified = true;
             pending.finish(200);
             var priced = new MessageObservation(observer,USER);
-            priced.resolved("model");
-            store.change("model",1,new Rates("2","6",null,null));
+            priced.resolved("lab","model");
             priced.message(json.readTree("{\"usage\":{\"input_tokens\":10000,\"output_tokens\":20}}"),false);
             priced.message(json.readTree("{\"usage\":{\"output_tokens\":2000}}"),true);
             priced.terminalWritten = priced.receiptVerified = true;
             priced.finish(200);
             var partial = new MessageObservation(observer,USER);
-            partial.resolved("model");
+            partial.resolved("lab","other");
             partial.message(json.readTree("{\"usage\":{\"output_tokens\":1000}}"),false);
             partial.fail(Outcome.interrupted,"delivery");
             partial.finish(200);
             var rejected = new MessageObservation(observer,USER);
             rejected.fail(Outcome.rejected,"input");
             rejected.finish(400);
-            assertThatThrownBy(() -> store.change("model",1,null)).isInstanceOf(Failure.class);
         }
         database.close();
         database = null;
         try (var store = new UsageStore(database(),ZONE)) {
-            assertThat(store.prices().get("model").revision()).isEqualTo(2);
             var q = new UsageQueries(store);
             var caller = UsageTest.user(USER,false,"chat.use");
             var t = q.statistics(caller,Map.of()).totals();
@@ -104,8 +121,16 @@ class UsageStoreTest {
             assertThat(t.cacheRatio()).isNull();
             assertThat(t.unpriced()).isOne();
             assertThat(q.history(caller,Map.of()).rows()).extracting(UsageQueries.Line::callId).doesNotHaveDuplicates();
-            store.change("model",2,null);
             assertThat(q.statistics(caller,Map.of()).totals()).isEqualTo(t);
+        }
+    }
+
+    private static void awaitCalls(UsageQueries q, com.xa.mass.server.task.access.TaskCaller caller,
+                                   Map<String,String> period, int count) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (q.statistics(caller,period).totals().requests() < count) {
+            if (System.nanoTime() >= deadline) fail("Timed out waiting for usage rows");
+            java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L);
         }
     }
 
@@ -122,8 +147,8 @@ class UsageStoreTest {
             store.offer(item("2",USER,midnight,2));
             store.offer(item("3",USER,midnight-1,3));
             store.offer(item("4","1002",midnight,4));
-            store.change("model",0,RATES);
             var q = new UsageQueries(store);
+            awaitCalls(q,me,period,2);
             var report = q.statistics(me,period);
             assertThat(report.gap()).isFalse();
             assertThat(report.trend()).hasSize(24);
@@ -133,7 +158,7 @@ class UsageStoreTest {
             assertThat(report.totals().speedP50()).isEqualTo(1500);
             assertThat(report.totals().firstP90()).isEqualTo(200);
             store.offer(item("5",USER,midnight,1));
-            store.change("model",1,RATES);
+            awaitCalls(q,me,period,3);
             var p = new java.util.HashMap<>(period);
             p.put("snapshot",report.snapshot());
             p.put("limit","1");
@@ -166,20 +191,17 @@ class UsageStoreTest {
         }
     }
 
-    @Test void databaseBusyDoesNotBlockObservationOrOverwritePrices() throws Exception {
+    @Test void databaseBusyDoesNotBlockObservation() throws Exception {
         try (var store = new UsageStore(database(),ZONE,2)) {
-            store.change("model",0,RATES);
             try (var lock = database().connection(); var stmt=lock.createStatement()) {
                 lock.setAutoCommit(false);
-                stmt.execute("LOCK TABLE llm.usage_calls, llm.model_prices IN SHARE MODE");
+                stmt.execute("LOCK TABLE llm.usage_calls IN SHARE MODE");
                 long now = System.currentTimeMillis();
                 for(int i=0;i<200;i++) store.offer(item("id"+i,USER,now,1));
                 assertThat(System.currentTimeMillis()-now).isLessThan(500);
                 assertThat(store.health().dropped()).isPositive();
-                assertThatThrownBy(() -> store.change("model",1,null)).isInstanceOf(Failure.class);
                 lock.rollback();
             }
-            assertThat(store.prices().get("model")).isEqualTo(PRICE);
         }
         try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.health().gapFrom()).isNotNull();
@@ -218,7 +240,7 @@ class UsageStoreTest {
         database.close();
         try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.health().status()).isEqualTo("error");
-            assertThatThrownBy(store::prices).isInstanceOf(Failure.class);
+            assertThatThrownBy(() -> new UsageQueries(store).statistics(UsageTest.user(USER,false,"chat.use"),Map.of())).isInstanceOf(Failure.class);
             var request = new MockHttpServletRequest();
             var api = new UsageHistoryController(store,null);
             assertThatThrownBy(() -> api.storage(UsageTest.user(USER,false,"chat.use"),request,

@@ -84,6 +84,8 @@ class QualifiedChannelsTest {
                 assertThat(first.enabled()).isFalse();
                 assertThat(h.view().apiProviders().get("first").definitionRevision()).isEqualTo(1);
                 var retire = Map.<String,Object>of("revision",4L,"confirmation","p1");
+                assertThatThrownBy(() -> h.apply(REMOVE_CHANNEL,"first",Map.of("revision",4L,"confirmation","first")))
+                        .hasMessageContaining("channel_not_empty");
                 when(routes.observe(anyString())).thenReturn(new BuiltInWorkerHost.Observation(0,1,true));
                 assertThatThrownBy(()->h.apply(RETIRE,"p1",retire)).hasMessageContaining("busy");
                 when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
@@ -109,7 +111,18 @@ class QualifiedChannelsTest {
                 next.put("maxParallel",15000L);
                 h.apply(CREATE,null,next);
                 assertThat(h.view().providers()).containsOnlyKeys("p2");
+                assertThatThrownBy(() -> h.apply(REMOVE_CHANNEL,"first",Map.of("revision",6L,"confirmation","first")))
+                        .hasMessageContaining("revision_conflict");
+                h.apply(REMOVE_CHANNEL,"first",Map.of("revision",7L,"confirmation","first"));
+                assertThat(h.view().apiProviders()).containsOnlyKeys("latest");
+                assertThat(d.read().apiProviders()).containsKey("gateway");
                 verify(routes,never()).install(any(),any());
+            }
+            try (var h = host(access)) {
+                h.started(routes);
+                assertThat(h.view().apiProviders()).containsOnlyKeys("latest");
+                assertThat(h.view().providers()).containsOnlyKeys("p2");
+                assertThat(h.view().retiredIds()).contains("p1");
             }
         }
     }

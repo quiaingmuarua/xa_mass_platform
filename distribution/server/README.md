@@ -402,6 +402,10 @@ It shares the deployment lock and cannot mutate a managed installation.
 
 ### External Host handoff
 
+For Release Preview set `applications.llm.refresh-model-reference: true` in
+deployment.yaml. Follow [Usage storage](../../xa-llm/deployment/README.md#usage-storage)
+to check the installed snapshot and preserve its identity across retries.
+
 Release Preview has one XA LLM path. Platform accounts sign in and manage the
 workspace. Members select one channel per maker on each key within their user group's grants.
 The remote process uses the supply user's access key for Worker registration,

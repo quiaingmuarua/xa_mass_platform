@@ -16,10 +16,12 @@ const props = defineProps<{
   live: LivePolicy;
   routes: MakerRoutes;
   confirmOnly: boolean;
+  removing?: boolean;
 }>();
 const joinSelf = ref(false);
 const emit = defineEmits<{
   saved: [group: ModelGroup, joinSelf: boolean];
+  removed: [];
   close: [];
 }>();
 const draft = ref<GroupDraft>(JSON.parse(JSON.stringify(props.initial)));
@@ -31,13 +33,7 @@ const defaultGroup = groups.find((g) => g.id === recommended);
 const error = ref("");
 const busy = ref(false);
 type PolicyInspection = Awaited<ReturnType<LivePolicy["inspect"]>>;
-interface GroupReview {
-  changes: PolicyInspection["changes"];
-  defaultId: string;
-  impact: PolicyInspection;
-  commit: () => Promise<ModelGroup>;
-}
-const review = shallowRef<GroupReview>();
+const review = shallowRef<PolicyInspection>();
 const makerTitle = (maker: string) =>
   directory.modelProviders[maker]?.displayName || maker;
 const channelTitle = (id?: string) =>
@@ -85,15 +81,19 @@ function setScope(id: string, models: string[], limited: boolean) {
     : { scope: "all", models: [] };
   prune();
 }
-const problem = computed(() => groupProblem(draft.value, groups, props.routes));
+const problem = computed(() =>
+  props.removing ? "" : groupProblem(draft.value, groups, props.routes)
+);
 const title = computed(() =>
-  props.confirmOnly
-    ? draft.value.enabled
-      ? "恢复分组"
-      : "停用分组"
-    : prior
-      ? "编辑分组"
-      : "创建分组"
+  props.removing
+    ? "删除分组"
+    : props.confirmOnly
+      ? draft.value.enabled
+        ? "恢复分组"
+        : "停用分组"
+      : prior
+        ? "编辑分组"
+        : "创建分组"
 );
 const dirty = computed(
   () => JSON.stringify(draft.value) !== JSON.stringify(props.initial)
@@ -109,16 +109,9 @@ async function check() {
   busy.value = true;
   try {
     const group = JSON.parse(JSON.stringify(draft.value)) as GroupDraft;
-    const details = await props.live.inspect({ group });
-    review.value = {
-      changes: details.changes,
-      defaultId: details.recommended,
-      impact: details,
-      async commit() {
-        await details.commit();
-        return { ...group, revision: group.revision + 1 };
-      }
-    };
+    review.value = await props.live.inspect(
+      props.removing ? { deleteGroupId: group.id } : { group }
+    );
   } catch (e) {
     error.value = policyError(e);
   } finally {
@@ -129,7 +122,14 @@ async function commit() {
   if (!review.value || busy.value) return;
   busy.value = true;
   try {
-    emit("saved", await review.value.commit(), joinSelf.value);
+    await review.value.commit();
+    if (props.removing) emit("removed");
+    else
+      emit(
+        "saved",
+        { ...draft.value, revision: draft.value.revision + 1 },
+        joinSelf.value
+      );
   } catch (e) {
     review.value = undefined;
     error.value = policyError(e);
@@ -160,9 +160,13 @@ if (props.confirmOnly) check();
     <div class="editor-body">
       <template v-if="review">
         <h3>{{ draft.name }}</h3>
-        <p v-if="review.defaultId !== recommended">
+        <p v-if="removing">
+          此组没有成员。删除后将移除分组及其授权配置，无法恢复。原有 API
+          渠道和模型保留。
+        </p>
+        <p v-if="review.recommended !== recommended">
           默认推荐 · {{ defaultGroup?.name || "未设置" }} →
-          {{ review.defaultId ? draft.name : "未设置" }}
+          {{ review.recommended ? draft.name : "未设置" }}
         </p>
         <div v-for="c in review.changes" :key="c.model + c.from + c.to" class="change">
           <strong>{{ titleOf(c.model) }}</strong>
@@ -172,16 +176,14 @@ if (props.confirmOnly) check();
           >
           <small>{{ c.model }} · {{ c.from || "—" }} → {{ c.to || "—" }}</small>
         </div>
-        <p v-if="!review.impact.bound">当前没有成员使用此组。推荐不会自动授权。</p>
+        <p v-if="removing">分组 ID · {{ draft.id }}</p>
+        <p v-else-if="!review.bound">当前没有成员使用此组。推荐不会自动授权。</p>
         <div v-else-if="review.changes.length" class="impact">
           <strong
-            >{{ review.impact.bound }} 位组内成员 · {{ review.impact.boundKeys }} 把 Key
-            · 当前影响 {{ review.impact.users.length }} 位成员、{{
-              review.impact.keys
-            }}
-            把 Key</strong
+            >{{ review.bound }} 位组内成员 · {{ review.boundKeys }} 把 Key · 当前影响
+            {{ review.users.length }} 位成员、{{ review.keys }} 把 Key</strong
           >
-          <p v-if="review.impact.users.length">{{ review.impact.users.join("、") }}</p>
+          <p v-if="review.users.length">{{ review.users.join("、") }}</p>
           <p>移除授权后，失效渠道需本人重新选择。只修改默认渠道不会改变已有 Key。</p>
           <p v-if="review.changes.some((c) => c.to && c.from)">
             外部客户端可能再次发送历史消息，请提醒成员在切换后新建会话。

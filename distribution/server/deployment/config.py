@@ -217,10 +217,11 @@ class Config:
             apps,
             "llm",
             "enabled personal-consumption managed-supply remote-supply remote-management usage "
-            "host-key master-key-file candidate-count channel-id member-creation-enabled",
+            "host-key master-key-file candidate-count channel-id member-creation-enabled refresh-model-reference",
             False,
         )
         self.apps["llm"] = flag(llm, "enabled")
+        self.reference = None
         self.checks = [k for k in ("managed-supply", "remote-supply", "remote-management") if flag(llm, k)]
         need(
             (not self.apps["llm"] and not self.checks)
@@ -295,6 +296,9 @@ class Config:
                 "remote-management-enabled": "remote-management" in self.checks,
                 "member-creation-enabled": flag(llm, "member-creation-enabled", True),
             }
+            if flag(llm, "refresh-model-reference"):
+                self.reference = self.etc / f"models-{identity['tag']}.catalog"
+                cfg["reference-file"] = str(self.reference)
             if llm.get("channel-id"):
                 cfg["channel-id"] = llm["channel-id"]
             if "managed-supply" in self.checks:

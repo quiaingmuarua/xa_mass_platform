@@ -50,6 +50,11 @@ final class DefinitionRows {
         changed(old.modelProviders(),next.modelProviders(),(id,m) ->
                 update(c,"INSERT INTO llm.model_providers VALUES(?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label",
                         id,m.displayName()));
+        for (var id : old.actualModels().keySet()) {
+            if (next.actualModels().containsKey(id)) continue;
+            update(c,"DELETE FROM llm.model_aliases WHERE model=?",id);
+            revision(update(c,"DELETE FROM llm.actual_models WHERE id=?",id));
+        }
         changed(old.actualModels(),next.actualModels(),(id,m) -> {
             update(c,"""
                     INSERT INTO llm.actual_models VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET

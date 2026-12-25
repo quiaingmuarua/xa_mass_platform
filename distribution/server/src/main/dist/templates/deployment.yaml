@@ -57,6 +57,8 @@ applications:
   llm:
     enabled: true
     usage: true
+    # Enable for GCP Release Preview. Read models.dev once before switching a new release.
+    refresh-model-reference: false
     personal-consumption: true
     managed-supply: true
     remote-supply: true

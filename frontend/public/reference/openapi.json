@@ -2202,17 +2202,6 @@
         },
         "type" : "object"
       },
-      "ModelPrices" : {
-        "properties" : {
-          "prices" : {
-            "additionalProperties" : {
-              "$ref" : "#/components/schemas/Price"
-            },
-            "type" : "object"
-          }
-        },
-        "type" : "object"
-      },
       "ModelView" : {
         "properties" : {
           "aliases" : {
@@ -2415,6 +2404,9 @@
           "definitionRevision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "deleteGroupId" : {
+            "type" : "string"
           },
           "group" : {
             "$ref" : "#/components/schemas/GroupDraft"
@@ -3409,24 +3401,6 @@
           },
           "taskScope" : {
             "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "SetPrice" : {
-        "properties" : {
-          "clear" : {
-            "type" : "boolean"
-          },
-          "modelId" : {
-            "type" : "string"
-          },
-          "rates" : {
-            "$ref" : "#/components/schemas/Rates"
-          },
-          "revision" : {
-            "format" : "int64",
-            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5855,7 +5829,7 @@
     },
     "/api/v1/llm/consumption/groups/review" : {
       "post" : {
-        "description" : "Submit a group draft or userId and groupId. Empty groupId unassigns. Requires platform administration.",
+        "description" : "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires platform administration.",
         "operationId" : "review",
         "requestBody" : {
           "content" : {
@@ -5942,7 +5916,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Preview a group edit or membership replacement",
+        "summary" : "Preview a group edit, empty group deletion or membership replacement",
         "tags" : [ "Tasks" ]
       }
     },
@@ -7474,9 +7448,110 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/supply/channels/{id}/remove" : {
+      "post" : {
+        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
+        "operationId" : "removeChannel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RetireInstance"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/View"
+                }
+              }
+            },
+            "description" : "Local operation result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Remove an empty managed Host channel reference",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/supply/cooldowns" : {
       "post" : {
-        "operationId" : "change_2",
+        "operationId" : "change_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8104,7 +8179,7 @@
     },
     "/api/v1/llm/supply/definitions/models" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
         "operationId" : "defineModel",
         "requestBody" : {
           "content" : {
@@ -8201,7 +8276,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Create or edit actual model",
+        "summary" : "Create, edit or delete an actual model",
         "tags" : [ "Tasks" ]
       }
     },
@@ -8257,7 +8332,7 @@
     },
     "/api/v1/llm/supply/hosts/instances" : {
       "post" : {
-        "operationId" : "change_1",
+        "operationId" : "change",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -9080,15 +9155,16 @@
         "tags" : [ "Tasks" ]
       }
     },
-    "/api/v1/llm/supply/model-prices" : {
+    "/api/v1/llm/supply/model-reference" : {
       "get" : {
-        "operationId" : "prices",
+        "operationId" : "modelReference",
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ModelPrices"
+                  "additionalProperties" : { },
+                  "type" : "object"
                 }
               }
             },
@@ -9118,58 +9194,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read confirmed standard prices per million Tokens (USD)",
-        "tags" : [ "Tasks" ]
-      },
-      "post" : {
-        "description" : "Same HTTPS admin admission as supply definitions. Decimal strings (up to six decimals), revision zero for a new price. Send rates or clear=true.",
-        "operationId" : "change",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/SetPrice"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Price"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        } ],
-        "summary" : "Set or clear a standard price for future requests",
+        "summary" : "Read the installed models.dev reference and dated base price offers",
         "tags" : [ "Tasks" ]
       }
     },

@@ -176,6 +176,20 @@ public final class SupplyDefinitions implements AutoCloseable {
         switch (text(input.get("operation"))) {
             case "create" -> { if (exists) throw new Failure(409, "duplicate"); }
             case "update" -> { if (!exists) throw new Failure(404, "unknown_definition"); }
+            case "delete" -> {
+                if (kind != Kind.MODEL) throw invalid("operation");
+                fields(input, "revision", "operation", "id");
+                if (!exists) throw new Failure(404, "unknown_definition");
+                if (current.apiProviders.values().stream().anyMatch(p -> p.modelMapping.containsKey(id)))
+                    throw new Failure(409, "model_in_channel");
+                if (current.desktopMappings.values().stream().anyMatch(m -> m.models.containsValue(id)))
+                    throw new Failure(409, "model_in_desktop");
+                var remaining = new HashMap<>(current.actualModels);
+                remaining.remove(id);
+                return save(new Directory(current.schemaVersion, current.revision + 1, current.modelProviders,
+                        remaining, current.apiProviders, current.makersLocked, current.desktopMappings,
+                        id.equals(current.defaultModel) ? "" : current.defaultModel));
+            }
             default -> throw invalid("operation");
         }
         var makers = new HashMap<>(current.modelProviders);

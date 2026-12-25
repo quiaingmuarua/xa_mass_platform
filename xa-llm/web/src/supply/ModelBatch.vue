@@ -9,8 +9,6 @@ import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 import { makers } from "./references";
 import type { Pair } from "./onboarding";
-import PriceFields from "./PriceFields.vue";
-import { draft, parseDraft, suggestions, suggested, price } from "./pricing";
 import ModelPicker from "../reference/ModelPicker.vue";
 import { useReference } from "../reference/catalog";
 import { quickFill } from "./quickFill";
@@ -24,7 +22,6 @@ const props = defineProps<{
   initial: { maker: string; model?: string; paste?: boolean };
 }>();
 const emit = defineEmits<{
-  priced: [];
   changed: [Directory];
   close: [];
   done: [maker: string];
@@ -202,46 +199,12 @@ const rows = computed(() =>
 );
 const pending = computed(() => rows.value.filter((r) => !r.skip && !r.error));
 const conflicts = computed(() => rows.value.filter((r) => r.error));
-const single = computed(() => (rows.value.length === 1 ? rows.value[0]?.id : ""));
-const offers = computed(() => suggestions(snapshot.value, maker.value, single.value));
-const rateForm = ref(draft()),
-  withPrice = ref(false),
-  pricePending = ref("");
-watch(
-  [single, maker, snapshot],
-  () => {
-    if (started.value) return;
-    const proposal = suggested(offers.value);
-    rateForm.value = draft(proposal);
-    withPrice.value = !!proposal;
-  },
-  { immediate: true }
-);
-async function savePrice(model: string) {
-  const next = parseDraft(rateForm.value);
-  if (!next.success) return;
-  pricePending.value = model;
-  try {
-    price.parse(
-      await supply(props.base, signal, "/model-prices", {
-        modelId: model,
-        revision: 0,
-        rates: next.data
-      })
-    );
-    pricePending.value = "";
-    emit("priced");
-  } catch {
-    // The separate definition is already durable. A retry cannot overwrite a confirmed price.
-  }
-}
 const blocked = computed(
   () =>
     busy.value ||
     !!makerError.value ||
     !!raw.value.trim() ||
     !!conflicts.value.length ||
-    (single.value && withPrice.value && !parseDraft(rateForm.value).success) ||
     !pending.value.length ||
     !!failure.value
 );
@@ -314,7 +277,6 @@ async function save() {
         throw new SupplyFailure("unknown");
       directory.value = next;
       saved.value.add(row.id);
-      if (single.value === row.id && withPrice.value) await savePrice(row.id);
     }
     complete.value = true;
     current.value = "";
@@ -526,27 +488,6 @@ async function recheck() {
             @click="selected.delete(row.id)"
           >
             移除
-          </button>
-        </div>
-      </section>
-      <section v-if="single && (pending.length || pricePending)" class="pricing-draft">
-        <label v-if="!pricePending"
-          ><input v-model="withPrice" type="checkbox" :disabled="busy" /> 保存此标准价格
-          {{ offers.length ? "· 可用参考报价" : "" }}</label
-        >
-        <PriceFields
-          v-if="withPrice"
-          v-model="rateForm"
-          :offers="offers"
-          :date="snapshot?.date"
-        />
-        <p v-if="withPrice && !parseDraft(rateForm).success" role="alert">
-          请填写有效的输入和输出单价。
-        </p>
-        <div v-if="pricePending && !busy" role="alert">
-          模型已添加，价格尚未确认。可重试价格保存，或返回模型库核对。
-          <button type="button" class="llm-text" @click="savePrice(pricePending)">
-            仅重试价格保存
           </button>
         </div>
       </section>

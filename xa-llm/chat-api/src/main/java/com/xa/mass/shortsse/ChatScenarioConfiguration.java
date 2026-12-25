@@ -235,15 +235,21 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper, consumption);
     }
 
+    @Bean ModelReference modelReference(
+            @org.springframework.beans.factory.annotation.Value("${xa.mass.scenarios.llm.reference-file:}") String path)
+            throws java.io.IOException {
+        return ModelReference.load(path);
+    }
+
     @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper,
-            java.util.Optional<UsageStore> store) {
+            java.util.Optional<UsageStore> store, ModelReference reference) {
         return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP :
-                store.<CallObserver>map(s -> s.observing(usage)).orElse(usage));
+                store.<CallObserver>map(s -> s.observing(usage, reference)).orElse(usage));
     }
 
     @Bean UsageHistoryController usageHistoryController(java.util.Optional<UsageStore> store,
-            java.util.Optional<SupplyDefinitions> definitions) {
-        return new UsageHistoryController(store.orElse(null),definitions.orElse(null));
+            ModelReference reference) {
+        return new UsageHistoryController(store.orElse(null),reference);
     }
 
     @Bean UsageController usageController(ChatChannel channel) {
