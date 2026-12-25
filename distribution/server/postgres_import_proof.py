@@ -1,4 +1,5 @@
 """Exercise packaged import/restore against synthetic, stopped sources in a disposable PG 17."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -55,13 +56,22 @@ def prove(jar, importer):
                  apiProviders={"test":dict(definitionId="direct",endpoint="https://example.com/v1/messages",**channel)},
                  providers={"demo":dict(apiProvider="test", enabled=False, models=["pro","flash"],
                                        apiKey="synthetic-marker", maxParallel=1)},retiredIds=["history"]))
+        endpoint = hashlib.sha256(b"https://example.com/v1/messages").hexdigest()
+        fields = f"xa-llm-channel-v1\ndirect\n1\nhost\n{endpoint}\nbearer\nflash\nflash-v1\npro\npro-v1\n"
+        evidence = dict(definitionId="direct", endpointDigest=endpoint,
+                        fingerprint="v1:" + hashlib.sha256(fields.encode()).hexdigest(), **channel)
+        approvals = [dict(providerUserId=uid, hostKey="remote", apiProvider="test",
+                          definitionId="direct", review=evidence) for uid in ("1001", "1002")]
+        envelope(d, "consumption", "xa-llm:consumption:v1", dict(schemaVersion=4, revision=7,
+                 policy=dict(groups={}, members={}, recommended=""), keys={},
+                 remote=dict(revision=3, approvals=approvals)))
         master = d/"master.key"
         master.write_bytes(os.urandom(32))
         master.chmod(0o600)
         scope = pg.name
         os.environ.update(pg.environment(scope, "migrator"), XA_MASS_LLM_MASTER_KEY_FILE=str(master))
         source = dict(deployment=scope, scope=scope, previousProviderGroups=["chat-workers"], controlPlane=None, users=str(users), batch=str(batch),
-                      history=None, usage=None, llm=dict(hostKey="local",definitions=str(d),supply=str(d)))
+                      history=None, usage=None, llm=dict(hostKey="local",definitions=str(d),consumption=str(d),supply=str(d)))
         manifest = d/"migration.json"
         manifest.write_text(json.dumps(source))
 
@@ -115,6 +125,10 @@ def prove(jar, importer):
         run("import",confirmation)
         run("verify",confirmation)
         assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
+        assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [
+            "1001|t", "1002|f"]
+        assert pg.sql("SELECT consumption_revision, approval_revision FROM llm.settings").strip() == "8|4"
+        print("PASS withdrawn supplier stays pending, active supplier keeps the reviewed route")
         assert pg.sql("SELECT model FROM llm.instance_models ORDER BY ordinal").splitlines()==["flash","pro"]
         print("PASS unsorted encrypted legacy model list retains both IDs in canonical order")
         for table, change in [

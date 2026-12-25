@@ -13,6 +13,24 @@ import { ADMIN, OPERATOR_A, devKey } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("explains a concurrent Worker grant edit without retrying the replacement", async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response("{}", { status: 409 }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    new ApiUserDirectorySource().replaceWorkerGroups(
+      ADMIN,
+      "supplier",
+      [],
+      ["chat-workers"]
+    )
+  ).rejects.toThrow("Worker 授权已变化");
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+    workerGroupIds: [],
+    expectedWorkerGroupIds: ["chat-workers"]
+  });
+});
+
 it("separates Worker grants from user edits, key changes and disabled groups", async () => {
   const mock = new MockUserDirectorySource();
   const id = "1002";
@@ -33,7 +51,10 @@ it("separates Worker grants from user edits, key changes and disabled groups", a
   const reduced = await mock.replaceWorkerGroups(ADMIN, id, ["llm-host-managers"]);
   expect(reduced.workerProvider).toBe(true);
   await expect(mock.replaceWorkerGroups(ADMIN, id, all)).rejects.toThrow();
-  await mock.replaceWorkerGroups(ADMIN, id, []);
+  await mock.replaceWorkerGroups(ADMIN, id, [], ["llm-host-managers"]);
+  await expect(
+    mock.replaceWorkerGroups(ADMIN, id, ["llm-host-managers"], ["llm-host-managers"])
+  ).rejects.toThrow("Worker 授权已变更");
   expect((await mock.authenticate(key)).user).toMatchObject({
     workerProvider: false,
     workerGroupIds: []

@@ -50,7 +50,7 @@ def sql(text, role="migrator", config=None):
         return db.query(env, text)
 
 
-def inspect(config):
+def inspect(config, prior_database=None):
     try:
         state = sql(
             """SELECT CASE WHEN current_setting('server_version_num')::int / 10000 <> 17 THEN 'wrong'
@@ -76,7 +76,7 @@ def inspect(config):
         need(usable == "t", "DATABASE_ROLE", "Use a restricted Runtime role without DDL privileges.")
         if state == "empty":
             return None
-        data = db.check()
+        data = db.check(migrating_from=prior_database)
         live = (
             sql(
                 """SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND granted

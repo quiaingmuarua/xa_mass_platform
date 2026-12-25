@@ -169,8 +169,25 @@ class Pipeline:
                 "OPERATION_DRIFT",
                 "Check the complete operation record and original target.",
             )
-        self.db = database.inspect(c)
+        # Only an interrupted, stopped upgrade may finish an unconfirmed
+        # Flyway suffix. Its source must still be the verified recovery point.
+        self.resume_migration = bool(
+            self.op and self.previous and self.op.get("kind") == "update"
+            and self.op.get("stage") == "Database" and not self.op.get("startIntent")
+            and self.op.get("previousProviderGroups") is not None
+        )
+        prior_database = None
+        if self.resume_migration:
+            point = c.home / "recovery" / self.op["operationId"]
+            need(str(point) == self.op.get("recoveryPoint") and point.is_dir()
+                 and self.op["previousProviderGroups"] == database.previous_provider_groups(c.runtime),
+                 "RECOVERY_DRIFT", "Reconcile the stopped upgrade and original supplier groups.")
+            prior_database = read_json(point / "postgresql" / "backup.json")
+        self.db = database.inspect(c, prior_database)
         self.action = database.compare(self.db, self.schema, c.contract)
+        if self.resume_migration and self.db and self.db["validatedRank"] < self.db["migration"]:
+            need(self.action != "compatible", "SCHEMA_DRIFT", "Unexpected migration beyond this package.")
+            self.action = "migrate"
         self.live = service_state(svc.name)
         web = service_state(svc.web) if c.tls else None
         active = self.live["ActiveState"] == "active"
@@ -353,7 +370,6 @@ class Pipeline:
                     raise Problem("REFERENCE_DOWNLOAD", "Check models.dev access and catalog format before retrying.") from error
                 atomic(path, data, 0o644)
                 self.op["modelReference"] = {"date": doc["date"], "sourceSha256": doc["sha256"], "sha256": digest(data)}
-            self.save()
         self.check_reference(self.op)
 
     def check_reference(self, record):
@@ -438,17 +454,21 @@ class Pipeline:
                 "reload": self.gateway_change,
                 "importVerified": self.kind == "takeover",
             }
+            # A failed reference download must not lock out the offline configuration.
+            self.prepare_reference()
             self.save()
             audit(c, self.op, "start")
+        else:
+            self.check_reference(self.op)
         op = self.op
-        self.prepare_reference()
         # A process killed after committing the deployment record only needs final reconciliation.
         if self.previous and self.previous["operationId"] == op["operationId"]:
             need(self.same and ready(c.port), "ACTIVATION_UNCERTAIN", "Reconcile the installed process.")
             verify(svc, op, self.previous["acceptance"])
             return self.complete(self.previous["acceptance"])
 
-        self.step("Drain")
+        if not self.resume_migration:
+            self.step("Drain")
         if c.tls:
             svc.restrict((self.previous or {}).get("listener"))
         if self.live["ActiveState"] == "active" and op["restart"] and not op.get("startIntent"):
@@ -456,7 +476,8 @@ class Pipeline:
             self.changes.append("runtime-stopped")
             self.db = database.inspect(c)
         if not op.get("startIntent"):
-            self.step("Backup")
+            if not self.resume_migration:
+                self.step("Backup")
             if self.previous and op["restart"]:
                 self.recovery()
             self.step("Database")

@@ -208,6 +208,13 @@ class PostgresUserDirectoryTest {
                     .isInstanceOf(ServerException.class);
             var before = users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"));
             assertThat(users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"))).isEqualTo(before);
+            var previous = before.workerGroupIds();
+            users.replaceWorkerGroups(admin, "1001", List.of(), previous);
+            assertThatThrownBy(() -> users.replaceWorkerGroups(admin, "1001",
+                    List.of("chat-workers", "llm-host-managers"), previous))
+                    .isInstanceOfSatisfying(ServerException.class, e ->
+                            assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT));
+            assertThat(users.replaceWorkerGroups(admin, "1001", previous, List.of())).isEqualTo(before);
             assertThat(open.requireUser(users.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
             var unavailable = new UserDirectory(projects(), new PostgresUserDirectoryStore(db, MAPPER) {
                 @Override public void replaceWorkerGroups(String id, List<String> groups) throws IOException {

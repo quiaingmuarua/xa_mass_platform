@@ -4734,6 +4734,15 @@
       },
       "WorkerGrants" : {
         "properties" : {
+          "expectedWorkerGroupIds" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
           "workerGroupIds" : {
             "items" : {
               "minLength" : 1,
@@ -13869,6 +13878,16 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description" : "Current directory value"
+          },
           "400" : {
             "content" : {
               "*/*" : {
@@ -13898,6 +13917,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Worker grants changed since the supplied expected set was read"
           }
         },
         "security" : [ {

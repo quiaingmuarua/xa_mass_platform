@@ -18,6 +18,7 @@ const dialog = ref(false);
 const editing = ref(false);
 const userId = ref("");
 const selected = ref<string[]>([]);
+let original: string[] = [];
 const target = computed(() => identity.users.find((u) => u.userId === userId.value));
 const suppliers = computed(() =>
   identity.users.filter((u) => u.workerGroupIds?.length)
@@ -78,7 +79,8 @@ function open(user?: ConsoleUser) {
   if (user && !editable(user)) return;
   editing.value = !!user;
   userId.value = user?.userId ?? "";
-  selected.value = [...(user?.workerGroupIds ?? [])];
+  original = [...(user?.workerGroupIds ?? [])];
+  selected.value = [...original];
   notice.value = error.value = "";
   dialog.value = true;
 }
@@ -89,7 +91,7 @@ async function save() {
   const id = userId.value,
     ids = [...selected.value].sort();
   try {
-    await identity.replaceWorkerGroups(id, ids);
+    await identity.replaceWorkerGroups(id, ids, original);
     notice.value = ids.length
       ? id + " 已授权 " + ids.length + " 个组"
       : id + " 的 Worker 授权已全部撤销";

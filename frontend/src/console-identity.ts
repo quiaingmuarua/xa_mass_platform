@@ -201,9 +201,9 @@ export function createConsoleIdentity(
         () => {}
       );
     },
-    replaceWorkerGroups(userId: string, groups: string[]) {
+    replaceWorkerGroups(userId: string, groups: string[], expected?: string[]) {
       return write(
-        (caller) => source.replaceWorkerGroups(caller, userId, groups),
+        (caller) => source.replaceWorkerGroups(caller, userId, groups, expected),
         replaceLocal
       );
     },

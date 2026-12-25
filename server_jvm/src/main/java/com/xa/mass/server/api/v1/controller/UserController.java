@@ -94,7 +94,8 @@ public final class UserController {
                           @NotBlank @Pattern(regexp = "[a-z][a-z0-9-]{2,47}") String role,
                           @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
                           @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {}
-    public record WorkerGrants(@NotNull @Size(max = 100) List<@NotBlank String> workerGroupIds) {}
+    public record WorkerGrants(@NotNull @Size(max = 100) List<@NotBlank String> workerGroupIds,
+                               @org.jspecify.annotations.Nullable @Size(max = 100) List<@NotBlank String> expectedWorkerGroupIds) {}
 
     @GetMapping("/worker-provider-groups")
     @Operation(summary = "List groups open to external Worker Providers. Administrator only.")
@@ -104,9 +105,12 @@ public final class UserController {
 
     @PutMapping("/users/{userId}/worker-groups")
     @Operation(summary = "Replace another user's Worker group grants. An empty list revokes all grants.")
+    @ApiResponse(responseCode = "200", description = "Current directory value")
+    @ApiResponse(responseCode = "409", description = "Worker grants changed since the supplied expected set was read",
+            content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public UserDirectory.UserView workerGroups(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId,
                                                @Valid @RequestBody WorkerGrants input) {
-        return directory.replaceWorkerGroups(caller, userId, input.workerGroupIds());
+        return directory.replaceWorkerGroups(caller, userId, input.workerGroupIds(), input.expectedWorkerGroupIds());
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")

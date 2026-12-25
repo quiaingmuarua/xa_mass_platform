@@ -58,7 +58,7 @@ def query(env, sql):
                                    env=env, text=True, timeout=15).strip()
 
 
-def check():
+def check(*, migrating_from=None):
     with native() as env:
         result = json.loads(query(env,"""
             SELECT json_build_object('deployment',deployment_id,'scope',redis_scope,'ready',ready,
@@ -71,11 +71,21 @@ def check():
                                             ORDER BY installed_rank) FROM platform.flyway_schema_history))
             FROM platform.deployment WHERE singleton
             """))
+        confirmed = result["validatedRank"] == result["migration"] > 0
+        if not confirmed and migrating_from:
+            old = migrating_from
+            confirmed = (
+                not result["running"] and not old["running"] and old["ready"]
+                and all(old[k] == result[k] for k in ("deployment", "scope", "minimumRuntimeContract"))
+                and 0 < old["migration"] == old["validatedRank"] == result["validatedRank"] < result["migration"]
+                and old["history"] and result["history"][:len(old["history"])] == old["history"]
+                and all(row[2] == "SQL" for row in result["history"][len(old["history"]):])
+            )
         if not (170000 <= result["version"] < 180000 and result["ready"]
                 and all(result[k] == v for k, v in identity().items())
                 and result["history"] and all(row[-1] is True for row in result["history"])
                 and result["minimumRuntimeContract"] > 0
-                and result["validatedRank"] == result["migration"] > 0):
+                and confirmed):
             raise ValueError("Deployment binding, schema or version mismatch")
         return result
 

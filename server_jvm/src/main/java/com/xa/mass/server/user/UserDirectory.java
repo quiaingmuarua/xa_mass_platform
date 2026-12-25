@@ -303,10 +303,19 @@ public final class UserDirectory implements AutoCloseable {
         return providers.groups();
     }
 
-    public synchronized UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids) {
+    public UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids) {
+        return replaceWorkerGroups(caller, userId, ids, null);
+    }
+
+    public synchronized UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids,
+                                                      @Nullable List<String> expected) {
         caller.requireAdmin();
         var existing = target(caller, userId);
         var user = existing.user();
+        if (expected != null && (expected.size() != user.workerGroupIds().size()
+                || !new java.util.HashSet<>(expected).containsAll(user.workerGroupIds())))
+            throw new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.workerGroups",
+                    "Worker grants changed. Refresh before saving.", null);
         if (!PLATFORM.contains(user.role())) throw rejected("Restricted roles cannot supply Workers");
         if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null ||
                 !providers.accepts(id) && !user.workerGroupIds().contains(id)))

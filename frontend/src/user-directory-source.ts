@@ -40,7 +40,8 @@ export interface UserDirectorySource {
   replaceWorkerGroups(
     caller: TaskCaller,
     userId: string,
-    workerGroupIds: string[]
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
   ): Promise<ConsoleUser>;
   createRole(caller: TaskCaller, input: NewRole): Promise<RoleDefinition>;
   save(
@@ -72,6 +73,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       ...options
     });
     if (!response.ok) {
+      if (response.status === 409 && path.endsWith("/worker-groups"))
+        throw new TaskApiError(409, "Worker 授权已变化，请核对最新分组后再保存。");
       throw new TaskApiError(
         response.status,
         response.status === 401
@@ -153,14 +156,15 @@ export class ApiUserDirectorySource implements UserDirectorySource {
   async replaceWorkerGroups(
     caller: TaskCaller,
     userId: string,
-    workerGroupIds: string[]
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
   ) {
     return this.write(
       caller,
       "users/" + encodeURIComponent(userId) + "/worker-groups",
       "PUT",
       user,
-      { workerGroupIds }
+      { workerGroupIds, expectedWorkerGroupIds }
     );
   }
   async issueKey(caller: TaskCaller, target: string) {
@@ -363,7 +367,8 @@ export class MockUserDirectorySource implements UserDirectorySource {
   async replaceWorkerGroups(
     caller: TaskCaller,
     userId: string,
-    workerGroupIds: string[]
+    workerGroupIds: string[],
+    expectedWorkerGroupIds?: string[]
   ) {
     const groups = await this.providerGroups(caller);
     this.target(caller, userId);
@@ -378,6 +383,12 @@ export class MockUserDirectorySource implements UserDirectorySource {
       )
     )
       throw new Error("用户或 WorkerGroup 不可授权");
+    if (
+      expectedWorkerGroupIds &&
+      JSON.stringify([...(target.workerGroupIds ?? [])].sort()) !==
+        JSON.stringify([...expectedWorkerGroupIds].sort())
+    )
+      throw new TaskApiError(409, "Worker 授权已变更，请刷新后核对");
     const saved = this.freeze({
       ...target,
       workerGroupIds: [...workerGroupIds].sort()

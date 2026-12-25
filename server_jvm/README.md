@@ -153,7 +153,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 | `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
 | `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. Preserve the access key and WorkerGroup grants. An unchanged legacy flag is accepted |
 | `GET /worker-provider-groups` | Admin with `users.manage` | List the deployed external Provider groups |
-| `PUT /users/{userId}/worker-groups` | Admin with `users.manage`, another platform user | Replace `workerGroupIds` as one set. An empty array revokes all grants |
+| `PUT /users/{userId}/worker-groups` | Admin with `users.manage`, another platform user | Replace `workerGroupIds` as one set. An empty array revokes all grants. The Console sends its original `expectedWorkerGroupIds` for a 409 on concurrent changes |
 | `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
 | `DELETE /users/{userId}/access-key` | `users.manage`; another existing user | Clear key; subsequent requests return `401` |
 

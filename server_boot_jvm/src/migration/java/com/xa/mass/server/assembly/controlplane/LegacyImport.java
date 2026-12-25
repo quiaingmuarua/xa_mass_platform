@@ -27,7 +27,7 @@ public final class LegacyImport {
     private LegacyImport(Path path) throws Exception {
         file = path;
         digest = MessageDigest.getInstance("SHA-256");
-        digest.update("xa-mass/offline/v1".getBytes(StandardCharsets.UTF_8));
+        digest.update("xa-mass/offline/v2".getBytes(StandardCharsets.UTF_8));
         var bytes = Files.readAllBytes(path);
         digest.update(bytes);
         manifest = JsonParser.parseString(new String(bytes,StandardCharsets.UTF_8)).getAsJsonObject();
@@ -51,8 +51,21 @@ public final class LegacyImport {
             }
             digest.update(hash.digest());
         }
-        llm = has("llm") ? new LegacyLlm(manifest.getAsJsonObject("llm"),digest) : null;
+        llm = has("llm") ? new LegacyLlm(manifest.getAsJsonObject("llm"),digest, legacySuppliers()) : null;
         if (llm != null) counts.putAll(llm.report());
+    }
+
+    private Set<String> legacySuppliers() throws Exception {
+        var suppliers = new HashSet<String>();
+        if (has("users")) {
+            var users = new ObjectMapper().readValue(convertedUsers(), UserDirectory.Seed.class);
+            for (var user : users.users())
+                if (!user.workerGroupIds().isEmpty()) suppliers.add(user.userId());
+        } else try (var src = open("controlPlane", Set.of(5,6)); var q = src.createStatement();
+                    var rows = q.executeQuery("SELECT user_id FROM cp_users WHERE worker_provider=1")) {
+            while (rows.next()) suppliers.add(rows.getString(1));
+        }
+        return suppliers;
     }
 
     private List<String> previousGroups() throws SQLException {
