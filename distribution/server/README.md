@@ -4,7 +4,7 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-For v5.1.0 use the [Release notes](RELEASE-5.1.md) and the target ZIP's
+For v5.2.0 use the [Release notes](RELEASE-5.2.md) and the target ZIP's
 [DEPLOY.md](src/main/dist/DEPLOY.md). For XA LLM also check the
 [External Host handoff](#external-host-handoff).
 Use the historical `RELEASE-*.md` files only for their own versions.
