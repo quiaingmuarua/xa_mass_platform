@@ -3,7 +3,7 @@
 import json
 import re
 
-from verify_upgrade import verify_llm
+from verify_upgrade import request_page, verify_llm
 from .common import Problem, canonical, digest, need, private, read_json, secret, wait_for
 
 
@@ -143,9 +143,9 @@ def verify(svc, activation, accepted=None):
     if read("/me").get("role", {}).get("id") != "admin":
         pending("Provide a valid administrator login.")
     for route in ("/", "/docs/", "/runtime/workers"):
-        status, page = svc.request(route)
-        if status != 200 or "<html" not in page:
-            pending("Check packaged pages at " + route)
+        status, page, no_store = request_page(svc.request, route)
+        if status != 200 or not no_store or "<html" not in page:
+            pending("Check packaged HTML and Cache-Control at " + route)
     for route in ("/users", "/projects", "/worker-groups", "/pools"):
         read(route)
     if cfg.apps["batch-checks"]:

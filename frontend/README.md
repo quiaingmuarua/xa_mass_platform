@@ -247,6 +247,13 @@ Runtime configuration blocks only Runtime/workbench pages; Messages and Referenc
 remain independent of that configuration. No background reads are started by
 the session provider.
 
+Both built HTML entries inline [a small recovery script](entry-recovery.js)
+that can run even when the application bundle is missing. A failed module or
+lazy import offers a manual reload. After 15 seconds without a Vue mount,
+the user can keep waiting or reload. The notice leaves an already mounted
+application intact. [Boot](../server_boot_jvm/README.md#pages-and-configuration)
+serves the current HTML for each network navigation and caches versioned assets.
+
 ## Documentation site
 
 Frontend owns the VitePress presentation, local search, Mermaid rendering and

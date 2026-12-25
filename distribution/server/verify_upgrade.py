@@ -48,6 +48,14 @@ def http_request(
         return err.code, err.read().decode("utf-8", errors="replace")
 
 
+def request_page(requester, url):
+    # An older reproducible ZIP can have the same mtime as the current one.
+    metadata = {}
+    status, html = requester(url, headers={"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"},
+                             response_headers=metadata)
+    return status, html, "no-store" in metadata.get("cache-control", "").lower()
+
+
 def read_key_file(path: Path) -> str:
     value = path.read_text(encoding="utf-8").strip()
     if not value:
@@ -167,10 +175,13 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
     if "remote-management" in llm_checks:
         pages += ("/llm/providers?tab=hosts",)
     for route in pages:
-        code, html = requester(base + route)
+        code, html, no_store = request_page(requester, base + route)
+        if code != 200 or not no_store:
+            failures.append(f"Expected fresh HTML with no-store at {route}, got HTTP {code}")
+            continue
         title = "XA Mass · Worker Runtime" if route == "/" else "XA LLM"
         entry = re.search(r'<script\b[^>]*\bsrc="(/static/js/[\w.-]+\.js)"', html)
-        if code != 200 or f"<title>{title}</title>" not in html or not entry:
+        if f"<title>{title}</title>" not in html or not entry:
             failures.append(f"Wrong HTML or missing entry at {route}")
             continue
         scripts[route] = entry[1]
@@ -313,10 +324,10 @@ def verify_upgrade(
     # 2. Public pages, auth, and retired route boundaries
     page_checks: dict[str, int] = {}
     for route in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/batch-checks"):
-        code, _ = requester(f"{public_base}{route}")
+        code, _, no_store = request_page(requester, public_base + route)
         page_checks[route] = code
-        if code != 200:
-            failures.append(f"public page {route} returned HTTP {code}")
+        if code != 200 or not no_store:
+            failures.append(f"Expected fresh HTML with no-store at {route}, got HTTP {code}")
 
     pub_prom_code, _ = requester(f"{public_base}/actuator/prometheus")
     if pub_prom_code != 404:

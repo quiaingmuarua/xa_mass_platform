@@ -351,6 +351,9 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## frontend
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
+- [Entry recovery](../../frontend/tests/entry-recovery.test.ts) covers missing modules,
+  slow startup and a failed lazy import with mounted work. [Boot composition](../../server_boot_jvm/README.md#build-and-verification)
+  exercises conditional requests to built pages and cache headers on their bundles.
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
   Host-scoped Provider counts, separate built-in service and remote Host views,
   cross-Host search, paging and instance-only results for 200 simulated remote
@@ -424,7 +427,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Release Preview handoff:** [Distribution checks](../../distribution/server/README.md#external-host-handoff)
   use temporary installations and mocked HTTP to cover retained configuration,
   pending activation, rollback, report binding, explicit acceptance, cleanup,
-  separate HTML entries and private usage reads. Live identity reconciliation,
+  separate HTML entries, stale conditional requests and private usage reads. Live identity reconciliation,
   browser use, Qwen receipts and public canary require dated deployment evidence.
 
 ## docs_contract

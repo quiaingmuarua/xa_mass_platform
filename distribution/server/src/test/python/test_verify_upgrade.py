@@ -24,7 +24,7 @@ mod = _load_module()
 
 class VerifyUpgradeTest(unittest.TestCase):
     def _fake_requester(self, *, pool_status: int = 200, hot_count: int = 1000):
-        def requester(url: str, *, method: str = "GET", headers: dict | None = None, body=None, timeout=10):
+        def requester(url: str, *, method: str = "GET", headers: dict | None = None, body=None, timeout=10, response_headers=None):
             auth = (headers or {}).get("Authorization", "")
             if url.endswith("/actuator/health/readiness"):
                 return 200, json.dumps({"status": "UP"})
@@ -33,6 +33,8 @@ class VerifyUpgradeTest(unittest.TestCase):
                     return 200, "xa_mass_pacer_rounds_total 42\n"
                 return 404, "not found"
             if any(url.endswith(p) for p in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/batch-checks")):
+                self.assertEqual(headers, {"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"})
+                response_headers["cache-control"] = "no-store"
                 return 200, "<html>ok</html>"
             if url.endswith("/api/v1/worker-groups"):
                 return (200, "{}") if auth else (401, "unauthorized")
@@ -130,6 +132,11 @@ class VerifyUpgradeTest(unittest.TestCase):
                 return 200, "<html>" if fault == "asset" else "application"
             if url == "/llm/undeclared" or url == fault:
                 return 404, ""
+            self.assertEqual(headers, {"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"})
+            if fault == "stale:" + url:
+                return 304, ""
+            if fault != "cacheable-page:" + url:
+                response_headers["cache-control"] = "no-store"
             return 200, console if url == "/" or fault == "shared" else llm
 
         required = ["managed-supply", "remote-supply", "remote-management"]
@@ -143,7 +150,7 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertEqual(not failures, passed)
             return report
 
-        for fault in ("shared", "asset", "platform-discovery", "/llm/usage", "/llm/keys",
+        for fault in ("shared", "asset", "stale:/llm/keys", "cacheable-page:/", "platform-discovery", "/llm/usage", "/llm/keys",
                       "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
                       "/llm/providers?tab=remote-approvals", "/llm/providers?tab=instances",
                       "/llm/providers?tab=hosts", "/llm/configuration", "/llm/scheduling?tab=traces",

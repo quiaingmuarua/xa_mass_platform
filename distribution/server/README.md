@@ -379,7 +379,12 @@ Probe and Prepare reconcile the binding, history, inputs and exact installed
 bytes. Drain restricts ingress and waits for service shutdown. Backup, Database,
 Install and Configure prepare verified bytes and only the required database changes.
 Start checks the actual command, readiness and database ownership. Verify checks the
-enabled capabilities. Complete records the deployment and tests public access.
+enabled capabilities. Page checks send the reproducible ZIP modification date
+as `If-Modified-Since` and require fresh HTML with `200` and `no-store`.
+Complete records the deployment and tests public access. For browser acceptance,
+keep the previous release open on `/` and, when enabled, `/llm/keys`.
+Refresh normally without clearing the cache. Confirm that the application
+or its login page appears and that the entry modules load successfully.
 A stopped or ambiguous owner requires reconciliation. A crash after a confirmed
 migration reuses the bound recovery point. Keep the database closed to other
 writers until the operation finishes.

@@ -186,6 +186,15 @@ The documentation site at `/docs/` is a static frontend artifact packaged by
 [Distribution](../distribution/server/README.md), with source content in the
 [repository documentation](../doc/README.md). It does not require a Scenario
 profile or add application Controllers; Frontend owns its rendering and navigation.
+
+Reproducible release archives give different versions the same file timestamps.
+Boot disables date-based validation for static resources and sends `Cache-Control: no-store`
+for HTML, forwarded pages, documentation and other unversioned files. A browser
+revalidating an earlier release therefore receives the current entry even if
+`If-Modified-Since` matches the archive timestamp. Only Vite's content-hashed
+`/static/js/` and `/static/css/` files are public and immutable for one year.
+These rules belong to the servlet application and do not change API responses.
+
 Boot supplies XA LLM's protected definitions to Server even with enrollment off
 so existing directories remain readable. Only explicit enrollment initializes
 a missing pair. Server validates [custom roles](../server_jvm/README.md#capability-roles)
@@ -320,7 +329,8 @@ checks that the XA LLM application consumes Server services and shared query
 inputs without reaching into scheduling, storage or delivery internals.
 [ScenarioCompositionIntegrationTest](src/test/java/com/xa/mass/serverboot/ScenarioCompositionIntegrationTest.java)
 tests real TARGET admission, startup rejection and zero-Worker readiness
-with the inference Task still absent.
+with the inference Task still absent. It also requests the built pages with
+the previous ZIP timestamp and checks their cache headers and referenced bundles.
 
 The composition tests build their frontend locally by default. Product CI
 passes `-PxaMassPreviewFrontend=<extracted Preview>/frontend/dist` to run the
