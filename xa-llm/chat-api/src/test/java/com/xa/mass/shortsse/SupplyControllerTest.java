@@ -185,6 +185,22 @@ class SupplyControllerTest {
         verify(host).apply(ManagedBuiltInChatHost.Operation.VERIFY, "one", java.util.Map.of("revision", 2L, "model", "a"));
     }
 
+    @Test void quoteOnlyPricesAccessibleModelsOnceEvenWithoutUsageRecording() {
+        var access = mock(com.xa.mass.worker.javase.Consumption.class);
+        var reference = mock(ModelReference.class);
+        var channel = new com.xa.mass.worker.javase.Consumption.EligibleChannel(
+                "Public",java.util.Map.of("flash","maker"),"0.6000");
+        when(access.access("reader")).thenReturn(new com.xa.mass.worker.javase.Consumption.Access("VIP",true,
+                java.util.Map.of("direct",channel,"second",channel),java.util.Map.of(),"auth"));
+        when(reference.price("maker","flash")).thenReturn(UsagePricing.NONE);
+        var control = new ConsumptionController(access,reference);
+        var offers = control.channels(caller("llm-member",List.of("chat.use"),CHAT),request(""),response);
+        assertThat(offers.prices()).containsOnlyKeys("flash");
+        assertThat(offers.access().channels().get("direct").multiplier()).isEqualTo("0.6000");
+        verify(reference).price("maker","flash");
+        verifyNoMoreInteractions(reference);
+    }
+
     @Test void consumptionManagementRequiresOwnerLoginAndAdminGrantsHaveSeparateAuthority() {
         var access = mock(com.xa.mass.worker.javase.Consumption.class);
         var control = new ConsumptionController(access, mock(ModelReference.class));

@@ -128,10 +128,12 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     }
 
     private void save(State state) {
-        var next = Snapshot.of(state);
+        var prior = snapshot();
+        var next = prior.state.keys == state.keys && prior.state.remote == state.remote
+                ? new Snapshot(state, prior.tokens, prior.providers) : Snapshot.of(state);
         try {
             database.inTransaction(connection -> {
-                ConsumptionRows.save(connection, snapshot().state, state);
+                ConsumptionRows.save(connection, prior.state, state);
                 return null;
             });
         }
@@ -428,12 +430,21 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             });
             var affected = new TreeSet<String>();
             if (!changes.isEmpty()) affected.addAll(bound);
-            var updated = new HashMap<>(state.keys);
+            var updated = state.keys;
+            // With the same grant revision, no Key needs pruning or a per-model comparison.
+            boolean unchangedAccess = member == null && before != null && after != null
+                    && before.revision() == after.revision();
+            var repriced = new HashSet<String>();
+            for (var change : multipliers) repriced.add(change.channel);
             int keys = 0, total = 0, priceKeys = 0, reconfigureKeys = 0;
             for (var entry : state.keys.entrySet()) {
                 var c = entry.getValue();
                 if (!bound.contains(c.owner)) continue;
                 total++;
+                if (unchangedAccess) {
+                    if (before.enabled() && !Collections.disjoint(repriced, c.key.assignments.values())) priceKeys++;
+                    continue;
+                }
                 var chosen = new TreeMap<>(c.key.assignments);
                 var lost = new TreeSet<>(c.key.unavailable);
                 boolean impact = false, priceImpact = false;
@@ -456,6 +467,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 if (priceImpact) priceKeys++;
                 if (chosen.size() != c.key.assignments.size()) {
                     reconfigureKeys++;
+                    if (updated == state.keys) updated = new HashMap<>(state.keys);
                     updated.put(entry.getKey(), new Credential(c.owner, c.hash, new PersonalKey(c.key.keyId,
                             c.key.name, c.key.revision + 1, c.key.createdAt, chosen, lost)));
                 }

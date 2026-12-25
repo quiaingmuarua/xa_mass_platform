@@ -91,9 +91,23 @@ final class ConsumptionRows {
                     INSERT INTO llm.group_members VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id
                     """,id,g));
         }
-        for (var id : old.keys().keySet())
-            if (!next.keys().containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
-        changed(old.keys(),next.keys(),(id,credential) -> {
+        if (old.keys() != next.keys()) saveKeys(c,old.keys(),next.keys());
+        if (old.remote() != next.remote()) {
+            var before = Set.copyOf(old.remote().approvals());
+            var after = Set.copyOf(next.remote().approvals());
+            for (var a : before) if (!after.contains(a))
+                update(c,"DELETE FROM llm.remote_approvals WHERE user_id=? AND host=? AND local_id=?",
+                        a.providerUserId(),a.hostKey(),a.apiProvider());
+            for (var a : after) if (!before.contains(a))
+                update(c,"INSERT INTO llm.remote_approvals VALUES(?,?,?,?,?)",a.providerUserId(),a.hostKey(),
+                        a.apiProvider(),a.definitionId(),a.review() == null ? null : JSON.toJson(a.review()));
+        }
+    }
+
+    private static void saveKeys(Connection c, Map<String,Credential> old, Map<String,Credential> next) throws SQLException {
+        for (var id : old.keySet())
+            if (!next.containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
+        changed(old,next,(id,credential) -> {
             var key = credential.key();
             revision(update(c,"""
                     INSERT INTO llm.personal_keys VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -106,15 +120,5 @@ final class ConsumptionRows {
             for (var maker : key.unavailable())
                 update(c,"INSERT INTO llm.key_assignments VALUES(?,?,NULL)",id,maker);
         });
-        if (old.remote() != next.remote()) {
-            var before = Set.copyOf(old.remote().approvals());
-            var after = Set.copyOf(next.remote().approvals());
-            for (var a : before) if (!after.contains(a))
-                update(c,"DELETE FROM llm.remote_approvals WHERE user_id=? AND host=? AND local_id=?",
-                        a.providerUserId(),a.hostKey(),a.apiProvider());
-            for (var a : after) if (!before.contains(a))
-                update(c,"INSERT INTO llm.remote_approvals VALUES(?,?,?,?,?)",a.providerUserId(),a.hostKey(),
-                        a.apiProvider(),a.definitionId(),a.review() == null ? null : JSON.toJson(a.review()));
-        }
     }
 }
