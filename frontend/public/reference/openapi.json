@@ -15302,6 +15302,19 @@
       "get" : {
         "operationId" : "providerGroups",
         "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "WorkerGroups open to external registration"
+          },
           "400" : {
             "content" : {
               "*/*" : {

@@ -376,6 +376,9 @@ The [bundled operator guide](src/main/dist/DEPLOY.md) and
 entry for a dedicated single-host installation. Verify the target ZIP externally
 first. Its `payload.sha256` covers every other file, including the launcher,
 tools, Boot JAR, frontend, examples and [database operations](POSTGRESQL.md).
+The archive verifier requires the packaged model reference tool
+`tools/xa_llm_reference.py` even for offline installations. Only an explicit
+reference refresh uses the network during Prepare.
 A local hash index detects drift within a verified package. It cannot authenticate
 a download. The raw launch examples above are for independent consumers.
 

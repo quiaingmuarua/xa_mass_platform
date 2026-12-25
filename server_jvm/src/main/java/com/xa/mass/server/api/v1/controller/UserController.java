@@ -99,6 +99,7 @@ public final class UserController {
 
     @GetMapping("/worker-provider-groups")
     @Operation(summary = "List groups open to external Worker Providers. Administrator only.")
+    @ApiResponse(responseCode = "200", description = "WorkerGroups open to external registration")
     public List<String> providerGroups(@Parameter(hidden = true) TaskCaller caller) {
         return directory.providerGroups(caller);
     }
