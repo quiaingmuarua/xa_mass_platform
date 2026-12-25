@@ -172,7 +172,9 @@ const quoteModels = ref<Record<string, string>>({});
 const openPrices = ref<Record<string, boolean>>({});
 function quoteId(maker: string, ids: string[]) {
   const id = quoteModels.value[maker];
-  return ids.includes(id) ? id : ids[0];
+  return ids.includes(id)
+    ? id
+    : (ids.find((model) => prices.value[model]?.rates) ?? ids[0]);
 }
 const showModelIds = ref(false);
 const reviewRows = computed(() =>
@@ -583,7 +585,7 @@ function revoke(key: PersonalKey) {
                   >{{ choices[id].displayName }} ·
                   {{ multiplierLabel(choices[id].multiplier) }}</b
                 >
-                <small v-if="defaults[maker] === id">默认</small>
+                <small v-if="defaults[maker] === id"> · 默认</small>
                 <small>{{
                   ids
                     .map(

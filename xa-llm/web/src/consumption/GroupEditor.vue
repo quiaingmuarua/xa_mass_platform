@@ -45,7 +45,8 @@ function modelsFor(c: { id: string; models: string[] }) {
 }
 function example(c: { id: string; models: string[] }) {
   const models = modelsFor(c);
-  return models.includes(examples.value[c.id]) ? examples.value[c.id] : models[0];
+  if (models.includes(examples.value[c.id])) return examples.value[c.id];
+  return models.find((id) => rates(id)) ?? models[0];
 }
 function rates(model: string) {
   return suggested(
@@ -480,7 +481,7 @@ if (props.confirmOnly) check();
   gap: 8px;
 }
 .multiplier-editor {
-  margin: 12px 0;
+  margin: 12px 14px;
   font-size: 13px;
   gap: 12px;
 }
@@ -493,7 +494,7 @@ if (props.confirmOnly) check();
   border-color: var(--el-color-danger);
 }
 .quote {
-  margin-bottom: 10px;
+  margin: 0 14px 12px;
 }
 .quote summary {
   color: var(--rv-primary);

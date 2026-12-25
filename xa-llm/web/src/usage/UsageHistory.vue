@@ -100,6 +100,22 @@ const coverage = computed(() => {
   const t = stats.value;
   return t && t.completed ? t.consumptionValued / t.completed : null;
 });
+const gaps = computed(() => {
+  const t = stats.value;
+  return t
+    ? [
+        { id: "legacy", label: "历史未启用", count: t.legacy },
+        { id: "unpriced", label: "缺少标准价", count: t.consumptionUnpriced },
+        { id: "incomplete", label: "计价不完整", count: t.consumptionIncomplete }
+      ].filter((g) => g.count > 0)
+    : [];
+});
+function inspectGap(status: string) {
+  filters.value.consumptionPricing = status;
+  filters.value.outcome = "completed";
+  opened.value = true;
+  void load();
+}
 const bins = computed(() => {
   const r = report.value;
   if (!r) return [];
@@ -386,7 +402,7 @@ onBeforeUnmount(() => controller?.abort());
           · {{ report.zone }}</span
         >
         <span
-          >历史起始 {{ day(report.createdAt) }} ·
+          >USD · 按准入价格折算，不扣款 · 历史起始 {{ day(report.createdAt) }} ·
           {{ number(stats.requests) }} 次请求</span
         >
       </div>
@@ -404,7 +420,10 @@ onBeforeUnmount(() => controller?.abort());
             <strong :title="stats.consumptionUsd ?? ''">{{
               usd(stats.consumptionUsd)
             }}</strong>
-            <small>计价覆盖率 {{ percent(coverage) }} · 免费 {{ stats.free }} 次</small>
+            <small
+              >计价覆盖率 {{ percent(coverage)
+              }}<span v-if="stats.free"> · 免费 {{ stats.free }} 次</span></small
+            >
           </div>
           <div>
             <small>官方标准价值</small
@@ -430,17 +449,34 @@ onBeforeUnmount(() => controller?.abort());
           </div>
           <div>
             <small>成功调用</small><strong>{{ number(stats.completed) }}</strong
-            ><small
+            ><small v-if="stats.consumptionEstimated"
               >其中简化估值 {{ stats.consumptionEstimated }} 次 ·
               {{ usd(stats.consumptionEstimatedUsd) }}</small
             >
+            <small v-else>已计价 {{ number(stats.consumptionValued) }} 次</small>
           </div>
         </section>
-        <p v-if="coverage != null && coverage < 1" role="status" class="llm-warning">
-          未计入实际消费的成功调用 · 历史未启用 {{ stats.legacy }} 次 · 缺少标准价
-          {{ stats.consumptionUnpriced }} 次 · 计价不完整
-          {{ stats.consumptionIncomplete }} 次
-        </p>
+        <div
+          v-if="coverage != null && coverage < 1"
+          role="status"
+          class="coverage-note"
+        >
+          <span
+            >{{
+              number(stats.completed - stats.consumptionValued)
+            }}
+            次成功调用未计入实际消费</span
+          >
+          <button
+            v-for="gap in gaps"
+            :key="gap.id"
+            class="llm-text"
+            :disabled="busy || changed"
+            @click="inspectGap(gap.id)"
+          >
+            {{ gap.label }} {{ number(gap.count) }} 次 <ArrowRight />
+          </button>
+        </div>
         <section v-if="bins.length" class="llm-panel chart">
           <div class="row">
             <h3>消费趋势</h3>
@@ -840,9 +876,28 @@ onBeforeUnmount(() => controller?.abort());
 }
 .summary > div {
   display: grid;
+  align-self: stretch;
+  align-content: start;
   gap: 8px;
   flex: 1;
   min-width: 146px;
+}
+.coverage-note {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  padding: 0 4px;
+}
+.coverage-note .llm-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.coverage-note .llm-text svg {
+  width: 12px;
 }
 .summary strong {
   font-size: clamp(20px, 2vw, 30px);

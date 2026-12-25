@@ -1667,6 +1667,14 @@ it("queries history by default, shares the snapshot and keeps raw evidence out o
   expect(host.textContent).toContain("历史未启用");
   expect(calls.mock.calls[0][0]).toContain("/usage/statistics?scope=me");
   expect(calls.mock.calls[1][0]).toContain("snapshot=preview");
+  const unvalued = host.querySelector<HTMLButtonElement>(".coverage-note button")!;
+  expect(unvalued.textContent).toContain("历史未启用");
+  unvalued.click();
+  await vi.waitFor(() =>
+    expect(calls.mock.calls.at(-1)?.[0]).toContain("consumptionPricing=legacy")
+  );
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  expect(calls.mock.calls.at(-1)?.[0]).toContain("outcome=completed");
   host.querySelector<HTMLElement>(".calls tbody tr")!.click();
   await nextTick();
   expect(host.querySelector(".usage-detail")!.textContent).not.toMatch(
