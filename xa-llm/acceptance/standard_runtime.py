@@ -6,8 +6,10 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -114,16 +116,40 @@ class Management:
         return json.loads(data) if data else None
 
 
+@contextmanager
+def reserve_runtime_ports(config):
+    # Keep PG and Redis from selecting a port already written into the rendered ingress.
+    with ExitStack() as reserved:
+        for port in (config.runtime_port, config.adapter_port):
+            sock = reserved.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", port))
+        yield reserved
+
+
+def runtime_exit(log_path, code, description):
+    # Never copy log messages, command lines or configuration into CI diagnostics.
+    with log_path.open("rb") as log:
+        log.seek(max(0, log.seek(0, os.SEEK_END) - 65536))
+        tail = log.read(65536)
+    causes = re.findall(rb"^Caused by: ((?:java|javax|org|com\.xa\.mass|io\.netty)\.[\w.$]{1,180}(?:Exception|Error))(?=[:\s])",
+                        tail, re.MULTILINE)
+    cause = causes[-1].decode("ascii") if causes else "unknown"
+    return ValueError(f"Packaged Runtime exited before {description} (exit={code}, cause={cause})")
+
+
 class StandardRuntime:
-    def __init__(self, process, management, environment):
+    def __init__(self, process, management, environment, log_path):
         self.process, self.management, self.environment = process, management, environment
+        self.log_path = log_path
         self.url = management.gate.admin_url
         self.chat_workers = {}
 
     def wait_for(self, predicate, seconds, description):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
-            require(self.process.poll() is None, "Packaged Runtime exited before " + description)
+            code = self.process.poll()
+            if code is not None:
+                raise runtime_exit(self.log_path, code, description)
             try:
                 if predicate():
                     return
@@ -342,7 +368,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         gate.configuration.write_text(config.replace(anchor, extra + anchor))
     scope = "test_llm_" + secrets.token_hex(10)
     budget = getattr(experiment, "budget", None)
-    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url), TestPostgres() as pg, gate:
+    with (gate, reserve_runtime_ports(gate.config) as reserved,
+          isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url),
+          TestPostgres() as pg):
         with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"],
                           collect_only=collect_redis_only) as witness:
             if experiment:
@@ -409,12 +437,13 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                                   for part in command]
                     return subprocess.Popen(launch, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
                 managed_units = ExitStack()
+                reserved.close()
                 process = start_runtime()
                 prior_ca = os.environ.get("SSL_CERT_FILE")
                 try:
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
-                    run = StandardRuntime(process, api, env)
+                    run = StandardRuntime(process, api, env, work / "server.log")
                     run.postgres = pg
                     if managed:
                         def restart():

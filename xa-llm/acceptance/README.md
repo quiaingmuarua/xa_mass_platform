@@ -24,6 +24,11 @@ properties and the transient Redis positive control where applicable.
 Proof CI uses controlled or local origins. Live inference requires authorization
 for that run, including auxiliary calls. No historical budget is reusable.
 
+The standard Runtime fixture reserves the HTTP and Adapter ports while
+Redis and PostgreSQL start, then releases both immediately before launching
+Java. On early exit the proof reports the exit code and the last recognized
+exception class. Raw Runtime logs stay in the private test directory.
+
 ## Streaming capacity
 
 [Local experiments](capacity/README.md) use release binaries for capacity and source builds
