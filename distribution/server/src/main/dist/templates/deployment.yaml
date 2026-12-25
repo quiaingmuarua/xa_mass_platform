@@ -60,6 +60,9 @@ applications:
     # Enable for GCP Release Preview. Read models.dev once before switching a new release.
     refresh-model-reference: false
     personal-consumption: true
+    # This example requires BOTH supply modes and a Manager. For a new install,
+    # choose only what you will provision. See examples/xa-llm/README.md.
+    # When upgrading, retain the installed settings.
     managed-supply: true
     # Optional for managed instances only. Default excludes local and private targets.
     # upstream-access: public-only

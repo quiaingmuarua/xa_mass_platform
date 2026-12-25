@@ -1,27 +1,61 @@
 <script setup lang="ts">
-import { computed, ref, watch, defineAsyncComponent } from "vue";
+import { computed, ref, shallowRef, watch, defineAsyncComponent } from "vue";
 import { ArrowDown, ArrowRight, Search } from "@element-plus/icons-vue";
 import { resourceLink } from "../pages";
 import { useJourney } from "../shared/journey";
 import { usageTypeLabel, type Observation } from "../shared/observations";
 import type { Inventory } from "./inventory";
 import type { Directory } from "../supply/definitions";
+import { useWorkspaceApi } from "../shared/api";
+import { approvals, type ApprovalsSnapshot } from "../supply/approvals";
 import { filterHosts, remoteDirectory } from "./hostDirectory";
 
 const RemoteManagement = defineAsyncComponent(() => import("./RemoteManagement.vue"));
 const live = ref(false);
 const props = defineProps<{
   onlineBase?: string;
+  approvalBase?: string;
   data: Observation;
   inventory: Inventory;
   directory?: Directory;
   managedHost?: string;
   configure: boolean;
 }>();
-defineEmits<{ import: []; configure: [host?: string, channel?: string] }>();
+defineEmits<{
+  importSummary: [];
+  configure: [host?: string, channel?: string];
+  expandSample: [];
+}>();
+const api = useWorkspaceApi();
+const bindings = shallowRef<ApprovalsSnapshot>();
+const approvalError = ref(false);
+watch(
+  [() => props.approvalBase, () => props.data.loading],
+  async ([base, loading], previous, onCleanup) => {
+    if (!base || base !== previous?.[0]) bindings.value = undefined;
+    approvalError.value = false;
+    if (!base || loading) return;
+    const request = new AbortController();
+    onCleanup(() => request.abort());
+    try {
+      const data = await api.supply(base, request.signal, "/approvals");
+      if (!request.signal.aborted) bindings.value = approvals.parse(data);
+    } catch {
+      if (request.signal.aborted) return;
+      bindings.value = undefined;
+      approvalError.value = true;
+    }
+  },
+  { immediate: true }
+);
 const filter = useJourney().filters.remote;
 const hosts = computed(() =>
-  remoteDirectory(props.inventory, props.directory, props.managedHost)
+  remoteDirectory(
+    props.inventory,
+    props.directory,
+    props.managedHost,
+    bindings.value?.approvals
+  )
 );
 const channels = computed(() =>
   [...new Set(hosts.value.flatMap((h) => [...h.channels.keys()]))].sort()
@@ -82,8 +116,8 @@ function turn(page: number) {
   >
     <RemoteManagement v-if="onlineBase" :base="onlineBase" @available="live = $event" />
     <details v-if="live" class="evidence">
-      <summary>Worker 样本与文件部署 · {{ hosts.length }} 台观测主机</summary>
-      <small>以下为注册样本和手工导入的摘要，与实时管理回执分开核对。</small>
+      <summary>Host 目录与 Worker 样本 · {{ hosts.length }} 台 Host</summary>
+      <small>审批和部署声明用于定位资源，实时状态见远程管理回执。</small>
     </details>
     <header class="remote-top">
       <div>
@@ -91,10 +125,16 @@ function turn(page: number) {
           >{{ limited ? "匹配 " : "" }}{{ filtered.length }} 台 Host ·
           {{ matchCount }} 个实例</strong
         >
-        <small v-if="configure">文件部署与注册样本 · 导入摘要仅供本页核对。</small>
+        <small v-if="configure"
+          >实例来自部署声明和本次登记样本。审批记录不计入容量。</small
+        >
       </div>
       <div v-if="configure" class="detail-actions">
-        <button class="llm-button" :disabled="data.loading" @click="$emit('import')">
+        <button
+          class="llm-button"
+          :disabled="data.loading"
+          @click="$emit('importSummary')"
+        >
           导入校验摘要
         </button>
         <button class="llm-button primary-action" @click="$emit('configure')">
@@ -102,6 +142,9 @@ function turn(page: number) {
         </button>
       </div>
     </header>
+    <small v-if="approvalError" role="status"
+      >审批目录读取失败，当前仅显示声明和样本。请刷新重试。</small
+    >
     <div class="filters">
       <label class="gateway-search"
         ><Search /><input
@@ -138,7 +181,15 @@ function turn(page: number) {
       v-if="data.sample && data.sample.sampledCount >= data.sample.sampleLimit"
       role="status"
     >
-      已达采样上限。仅列出本次观察和可读声明覆盖的资源，未观测到不代表离线。
+      已达采样上限（{{ data.sample.sampleLimit }} 条登记）。未采到的 Host 仍可能在线。
+      <button
+        v-if="data.sample.sampleLimit < 1000"
+        class="llm-text"
+        :disabled="data.loading"
+        @click="$emit('expandSample')"
+      >
+        扩大到 1,000 条
+      </button>
     </small>
     <small v-if="filter.attention"
       >仅展示存在差异或来源待核对的实例，点击名称查看详情。</small
@@ -154,18 +205,21 @@ function turn(page: number) {
       </div>
       <section
         v-for="{ host, matching, matchChannels } in pageRows"
-        :key="host.id"
+        :key="host.rowKey"
         class="host"
         :aria-label="host.id"
       >
         <div class="host-line">
           <button
             class="host-columns expand-host"
-            :aria-expanded="expanded(host.id)"
-            @click="toggle(host.id)"
+            :aria-expanded="expanded(host.rowKey)"
+            @click="toggle(host.rowKey)"
           >
             <span class="host-key"
-              ><ArrowDown /><b>{{ host.id }}</b></span
+              ><ArrowDown /><span
+                ><b>{{ host.id }}</b
+                ><small v-if="host.owner">供给用户 {{ host.owner }}</small></span
+              ></span
             >
             <span v-if="!compact" data-label="渠道">{{
               host.channels.size || "—"
@@ -173,7 +227,7 @@ function turn(page: number) {
             <span data-label="实例"
               ><template v-if="matching.length !== host.accounts.length"
                 ><b>{{ matching.length }}</b> / </template
-              >{{ host.accounts.length }}</span
+              >{{ host.approvalOnly ? "—" : host.accounts.length }}</span
             >
             <span v-if="!compact" data-label="模型">{{ host.modelCount || "—" }}</span>
             <span v-if="!compact && configure" data-label="声明并发">{{
@@ -186,13 +240,21 @@ function turn(page: number) {
               >{{ host.status }}</span
             >
           </button>
+          <router-link v-if="host.approvalOnly" :to="resourceLink('remote-approvals')"
+            >审批</router-link
+          >
           <router-link
+            v-else
             :to="resourceLink('hosts', host.id)"
             :aria-label="'查看 Host ' + host.id"
             >详情</router-link
           >
         </div>
-        <div v-if="expanded(host.id)" class="host-content">
+        <div v-if="expanded(host.rowKey) && host.approvalOnly" class="host-content">
+          <p>本次没有可关联的 Worker 样本，连接状态未知。</p>
+          <small>审批渠道 · {{ [...host.channels.keys()].join("、") }}</small>
+        </div>
+        <div v-else-if="expanded(host.rowKey)" class="host-content">
           <div v-if="!compact" class="host-actions">
             <small
               >{{ host.source }} · {{ matching.length }} 个{{
@@ -278,7 +340,7 @@ function turn(page: number) {
             ? "没有匹配的 Host 或实例"
             : !data.sample
               ? "当前无法取得资源观察。"
-              : "本次观察和声明中没有远程 Host。"
+              : "当前可见范围内没有远程 Host。"
       }}
     </div>
     <footer class="remote-foot">
@@ -349,6 +411,7 @@ function turn(page: number) {
   font-size: 17px;
 }
 .remote-top small,
+.host-key small,
 .account-link small,
 .channel small {
   display: block;

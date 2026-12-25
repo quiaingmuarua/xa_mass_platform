@@ -403,7 +403,7 @@ class Pipeline:
                 "Keep release bytes and state in distinct absolute paths.",
             )
 
-    def run(self, read_only=False, dry_run=False):
+    def run(self, read_only=False, dry_run=False, *, accept_calls=None):
         c, svc = self.cfg, self.services
         self.probe()
         self.prepare()
@@ -418,6 +418,9 @@ class Pipeline:
                 raise
             self.stage = "Complete"
             return self.report("completed", code="NO_CHANGE")
+        if accept_calls:
+            need(not read_only and self.op and self.op.get("activatedAt") and c.apps["llm"],
+                 "CALL_SELECTION", "Run deploy without --accept-calls first. Confirm calls only for a pending activation.")
         if read_only:
             if self.op and self.op.get("lastResult") and not dry_run:
                 self.stage = self.op["stage"]
@@ -517,7 +520,8 @@ class Pipeline:
         svc.activate_ingress(op["reload"] and not op.get("ingressApplied"))
         op["ingressApplied"] = True
         self.step("Verify")
-        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None))
+        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None),
+                          accept_calls=accept_calls)
         op["acceptance"] = evidence
         if c.restart_proof and not evidence.get("restartVerified"):
             invocation = self.live.get("InvocationID")

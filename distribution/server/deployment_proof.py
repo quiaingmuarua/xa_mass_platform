@@ -359,14 +359,14 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
                 raise AssertionError("Deployment command failed")
             return json.loads(p.stdout), time.monotonic() - t
 
-        def http(path, key=admin, data=None, source="127.0.0.1", expected=200, extra=None, stream=False):
+        def http(path, key=admin, data=None, source="127.0.0.1", expected=200, extra=None, stream=False, method=None):
             context = ssl.create_default_context(cafile=str(d / "cert.pem"))
             conn = HTTPSConnection("console.example.com", 18443, context=context, timeout=10)
             sock = socket.create_connection(("127.0.0.1", 18443), timeout=10, source_address=(source, 0))
             conn.sock = context.wrap_socket(sock, server_hostname="console.example.com")
             try:
                 conn.request(
-                    "GET" if data is None else "POST",
+                    method or ("GET" if data is None else "POST"),
                     "/api/v1/" + path,
                     body=None if data is None else json.dumps(data),
                     headers={
@@ -554,9 +554,17 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
             sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xa-llm/acceptance"))
             from deployment_calls import approve_and_exercise
 
-            approve_and_exercise(d, host, stack, http, admin, result["operationId"])
+            messages = approve_and_exercise(d, host, stack, http, admin)
+            proposal, _ = cli(code=2)
+            assert proposal["code"] == "CONFIRM_CALLS" and proposal["operationId"] == result["operationId"]
+            assert [v["messageDigest"] for v in proposal["actual"]["calls"]] == [
+                hashlib.sha256(mid.encode()).hexdigest()[:12] for mid in messages
+            ]
+            assert not (d / "evidence/calls.json").exists()
+            http("me", issued, source="127.0.0.2", expected=503)
             for attempt in range(2):
-                held, _ = cli(code=2)
+                args = ["--accept-calls", proposal["actual"]["confirmation"]] if attempt == 0 else []
+                held, _ = cli(*args, code=2)
                 assert held["code"] == "RESTART_VERIFICATION_REQUIRED" and pid() == previous
                 http("me", issued, source="127.0.0.2", expected=503)
             run("systemctl", "restart", name)

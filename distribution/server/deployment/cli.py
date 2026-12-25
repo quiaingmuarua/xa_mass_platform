@@ -51,7 +51,8 @@ def handle(root, options):
         os.environ.clear()
         os.environ.update(config.env())
         pipeline = Pipeline(config)
-        return pipeline.run(options.dry_run or options.command == "status", options.dry_run)
+        return pipeline.run(options.dry_run or options.command == "status", options.dry_run,
+                            accept_calls=options.accept_calls)
     except Problem as error:
         fields = error.fields
     except (
@@ -107,7 +108,7 @@ def main(root, argv):
         serve(Path(argv[1]))
     parser = argparse.ArgumentParser(prog="xa-mass", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-    parser.set_defaults(dry_run=False, version=None)
+    parser.set_defaults(dry_run=False, version=None, accept_calls=None)
     bootstrap = sub.add_parser("admin-seed")
     bootstrap.add_argument("--output", type=Path, required=True)
     for name in ("deploy", "status"):
@@ -116,9 +117,17 @@ def main(root, argv):
         if name == "deploy":
             p.add_argument("--version", required=True)
             p.add_argument("--dry-run", action="store_true")
+            p.add_argument("--accept-calls", nargs="+", metavar="ID",
+                           help="Confirm the proposed pair code or select Native and Playground Message IDs, in order.")
             p.add_argument("--internal-result", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
+        if args.accept_calls:
+            need(not args.dry_run and (
+                len(args.accept_calls) == 1 and re.fullmatch(r"[0-9a-f]{16}", args.accept_calls[0])
+                or len(args.accept_calls) == 2 and all(re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", mid)
+                                                       for mid in args.accept_calls)
+            ), "CALL_SELECTION", "Use deploy --accept-calls CODE or --accept-calls NATIVE_ID PLAYGROUND_ID.")
         if args.command == "admin-seed":
             target = args.output.absolute()
             info = package(root)
@@ -173,6 +182,7 @@ def main(root, argv):
                 args.config,
                 "--version",
                 args.version,
+                *(["--accept-calls", *args.accept_calls] if args.accept_calls else []),
                 "--internal-result",
                 report,
             ],
@@ -186,7 +196,7 @@ def main(root, argv):
                 busy = handle(
                     root,
                     argparse.Namespace(
-                        version=args.version, config=args.config, command="status", dry_run=False
+                        version=args.version, config=args.config, command="status", dry_run=False, accept_calls=None
                     ),
                 )
                 return show(

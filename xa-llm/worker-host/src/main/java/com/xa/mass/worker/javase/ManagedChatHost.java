@@ -1,6 +1,7 @@
 package com.xa.mass.worker.javase;
 
-import com.xa.mass.transport.client.TextMessageReconnectPolicy;
+import static com.xa.mass.worker.javase.ChatWorker.RECONNECT_POLICY;
+
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.error.WorkerException;
@@ -16,7 +17,6 @@ import java.util.concurrent.*;
 /** One control loop per Host. Only stopped runs are eligible for explicit preparation. */
 final class ManagedChatHost implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(ManagedChatHost.class.getName());
-    private static final TextMessageReconnectPolicy POLICY = TextMessageReconnectPolicy.defaults();
     private static final int BATCH = 100;
     private final Path status;
     private final String hostKey;
@@ -228,10 +228,10 @@ final class ManagedChatHost implements AutoCloseable {
         }
 
         void unavailable(long now) {
-            if (++failures >= POLICY.maxUnstableAttempts()) end("exhausted");
+            if (++failures >= RECONNECT_POLICY.maxUnstableAttempts()) end("exhausted");
             else {
                 state = "disconnected";
-                retryAt = now + POLICY.reconnectInterval().toMillis();
+                retryAt = now + RECONNECT_POLICY.reconnectDelayMillis(failures);
             }
         }
 

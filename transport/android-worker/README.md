@@ -142,6 +142,9 @@ endpoint retry exhausted
   -> wait for an explicit Host start
 ```
 
+The WebSocket client schedules the [configured reconnect delay](../worker-core/README.md#client-boundary)
+for each consecutive failure. The default interval stays fixed at 500 ms.
+
 The shared tagged preparation outcome and structured Adapter close payload can
 end the run with `Snapshot.stopReason() == COOLDOWN` and a Server deadline.
 No Client is created for a cooled Prepare. Temporary control I/O/service failure

@@ -479,8 +479,13 @@ terminal state and requesting socket teardown. Android follows the same
 serialization across physical Attempts. `send()` reports only whether the
 current network stack accepted the frame.
 
-`TextMessageReconnectPolicy` defaults to 20 unstable attempts, a 500
-millisecond interval, and a 10 second stable window. The threadless
+`TextMessageReconnectPolicy` defaults to 20 unstable attempts, a fixed
+500 ms interval and a 10 second stable window. `of(...)` keeps a fixed
+interval. Hosts can opt into `stepped(...)` to wait
+`base interval × ceil(consecutive failures / attempts per step)` after
+each failure below the limit. The first failure counts as one. Reaching
+the limit ends the run without scheduling another attempt. A stable
+connection resets the count and the delay together. The threadless
 `TextMessageReconnectState` remains an optional helper for concrete Clients;
 each Client still owns its timer and I/O actions.
 

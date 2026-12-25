@@ -18,7 +18,7 @@ Runtime extraction:
 Copy the inputs outside the installation. Prepare a private users seed with the
 operator's Project grants for `batch-checks` and `messages`. This example ships
 no users or credentials. Provision PostgreSQL 17 and set the migrator environment
-as described in the [database guide](../../../../../POSTGRESQL.md#provisioning)
+as described in `tools/POSTGRESQL.md` in the [Runtime package](../../DEPLOY.md#prepare-one-environment)
 (packaged as `frontend/dist/docs/distribution/server/POSTGRESQL.html`).
 
 For a **new, empty database only**, from the extracted Runtime root run

@@ -1,5 +1,5 @@
 """Provider-only activation, recovery at the host upgrade boundary."""
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import json
 import os
@@ -15,9 +15,9 @@ import chat_reference
 
 class ChatUpgradeTest(unittest.TestCase):
     def setUp(self):
-        context = tempfile.TemporaryDirectory()
-        self.addCleanup(context.cleanup)
-        self.root = Path(context.name)
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
 
     def provider_fixture(self):
         paths = self.paths()
@@ -37,8 +37,8 @@ class ChatUpgradeTest(unittest.TestCase):
             groups[0]: {"eventCodes": ["extension.worker.chat.turn"]},
             groups[1]: {"eventCodes": ["extension.worker.llm.host.manage"]},
         })
-        self.enterContext(patch.object(mod.xa_mass_db, "check", return_value={"running": True, "ready": True}))
-        self.backup = self.enterContext(patch.object(mod.xa_mass_db, "backup", return_value={"running": False}))
+        self.stack.enter_context(patch.object(mod.xa_mass_db, "check", return_value={"running": True, "ready": True}))
+        self.backup = self.stack.enter_context(patch.object(mod.xa_mass_db, "backup", return_value={"running": False}))
         master = self.root / "llm-master.key"
         master.write_bytes(os.urandom(32))
         master.chmod(0o600)
@@ -69,8 +69,8 @@ class ChatUpgradeTest(unittest.TestCase):
                                               "--sha256", digest, "--reason", "test"])
         def run(cmd, **kw):
             return subprocess.CompletedProcess(cmd, 0, "123" if "show" in cmd else "", "")
-        self.commands = self.enterContext(patch.object(mod, "run_cmd", side_effect=run))
-        self.ready = self.enterContext(patch.object(mod, "wait_for_readiness"))
+        self.commands = self.stack.enter_context(patch.object(mod, "run_cmd", side_effect=run))
+        self.ready = self.stack.enter_context(patch.object(mod, "wait_for_readiness"))
         return paths, args, old
 
     @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")

@@ -17,8 +17,11 @@ import okhttp3.OkHttpClient;
 
 /** Shared SDK assembly and the original four-argument launcher. */
 public final class ChatWorker {
+    static final TextMessageReconnectPolicy RECONNECT_POLICY = TextMessageReconnectPolicy.stepped(
+            100, 5, Duration.ofMillis(500), Duration.ofSeconds(10));
+
     static WorkerConnectionOptions options(WorkerGatewayCredential credential) {
-        var options = WorkerConnectionOptions.of(Duration.ofSeconds(5), TextMessageReconnectPolicy.defaults());
+        var options = WorkerConnectionOptions.of(Duration.ofSeconds(5), RECONNECT_POLICY);
         return credential == null ? options : options.withGatewayCredential(credential);
     }
 
@@ -72,7 +75,7 @@ public final class ChatWorker {
             ChatWorkerHost.runReplica(worker, (id, state) -> {
                 if ("socket_open".equals(state)) ChatWorkerHost.atomicJson(
                         Path.of(args[3]), Map.of("workerId", id, "clientKey", args[1]));
-            }, TextMessageReconnectPolicy.defaults());
+            }, RECONNECT_POLICY);
         } finally {
             MessagesProvider.close(http);
         }

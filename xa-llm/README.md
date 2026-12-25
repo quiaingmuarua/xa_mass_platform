@@ -484,7 +484,11 @@ The last four destinations require `runtime.view`. Restricted links return
 consumers to Models without management reads. Providers associates each
 `(hostKey, providerId)` with its optional `llm.apiProvider` and `llm.usageType`.
 The resource views join accessible declarations and one bounded observation of
-up to 100 Workers. Each instance contributes its declared concurrency once across
+up to 100 Workers. On Remote Host a full sample offers a one-time read of up
+to 1,000 registrations. A normal refresh returns to 100. Administrators can
+also see the existing channel approvals keyed by supplier and Host, even when
+the sample misses every Worker from that supplier. An approval alone adds no
+instances, model capacity, management rights or connection status. Each instance contributes its declared concurrency once across
 all of its models. Observations identify undeclared instances and inconsistent
 capabilities. A missing sample cannot establish that a Host is offline.
 Only Scheduling reads individual connection and scheduling states.
@@ -1273,9 +1277,15 @@ of up to 100 stopped replicas. Allow both `workers:prepare-batch` and WSS at the
 gateway. Size its connection limits for actual replicas. Each replica has one physical
 connection and an independent streaming slot.
 Transient loss cancels the old attempt. The SDK reconnects to the prepared Endpoint without a
-second Prepare. Explicit cooldown schedules a fresh start after the Runtime deadline. The Host
-retries temporary Prepare failures within the default finite budget. Rejection or exhaustion
-stops that replica. No second reconnect loop runs in the Host.
+second Prepare. The external Host retries temporary Prepare failures per replica. Both paths
+use the same [stepped policy](../transport/worker-core/README.md#client-boundary) with separate
+counters, including the Manager Worker. After failure `n`, the delay is
+`500 ms × ceil(n / 5)`. Failures 1–5 wait 500 ms each and failures 96–99 wait 10 seconds
+each. The 100th failure stops the replica. The 99 waits total 8 minutes 35 seconds
+before request time and scheduling overhead. An open socket resets the Prepare count.
+The SDK resets its count after 10 seconds of stable connection.
+Explicit cooldown follows the Runtime deadline. Prepare rejection stops the replica immediately.
+Endpoint exhaustion does not start another Prepare loop.
 A Host process failure disconnects all its replicas.
 
 The streaming SDK uses a 20-second WebSocket Ping interval. This protects idle

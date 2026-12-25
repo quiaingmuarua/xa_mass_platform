@@ -408,6 +408,12 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## runtime_distribution
 
+The Runtime archive checker resolves local operator links against the unpacked
+file names and Markdown headings. The optional two-Host exercise verifies a
+pending pair of Native and Playground receipts before approval, compares both
+Message ID digests, confirms the activation without a hand-written evidence
+file, and verifies committed history across restart without repeating inference.
+
 - **Single-host delivery:** [deployment_proof.py](../../distribution/server/deployment_proof.py) consumes the candidate ZIP in a private Linux network namespace and uses actual systemd, Nginx, PG 17 and Redis. Check client disconnect, mutual exclusion, ten no-change runs, issued login, certificate and port changes, missing supply and restricted public access. A synthetic later version adds one migration, interrupts the installer after commit, checks recovery reuse and exercises compatible and incompatible program rollback. It is a compatibility fixture without a Production baseline.
 - **Targeted extensions:** pass an independent LLM Host JAR to the same proof for browser login, two registered Managers, controlled HTTPS calls and historical receipts. `--scale` additionally measures an isolated million-row synthetic backup, restore and no-change path. The v4.29.0 [legacy proof](../../xa-llm/acceptance/postgres_legacy_proof.py) with `--deploy-import` hands the verified import to the packaged installer. With an independent Host JAR, the proof also holds ordinary traffic closed across repeated deployment and a real Runtime restart, then rechecks the same two committed calls. These are separate claims from the base CI lane.
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).

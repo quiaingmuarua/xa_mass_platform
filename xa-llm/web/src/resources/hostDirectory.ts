@@ -1,5 +1,6 @@
 import { coolingSamples } from "../shared/observations";
 import type { Directory } from "../supply/definitions";
+import type { ApprovalsSnapshot } from "../supply/approvals";
 import { capacity, origin } from "../supply/summary";
 import {
   channelName,
@@ -13,8 +14,17 @@ import {
 export function remoteDirectory(
   inv: Inventory,
   directory?: Directory,
-  managedHost?: string
+  managedHost?: string,
+  approvals: ApprovalsSnapshot["approvals"] = []
 ) {
+  // Approval identifies a supplier and a Host, never an instance, capacity or live connection.
+  const bindings = new Map<string, typeof approvals>();
+  for (const item of approvals) {
+    const key = coordinate(item.hostKey, item.providerUserId);
+    const list = bindings.get(key) ?? [];
+    list.push(item);
+    bindings.set(key, list);
+  }
   const result = [];
   for (const h of inv.hosts.values()) {
     const deployment = hostDeployment(inv, h.id, managedHost);
@@ -70,8 +80,16 @@ export function remoteDirectory(
       h.instances.some(
         (p) => p.channels < (inv.declarations.get(p.key)?.maxParallel ?? 0)
       );
+    const sample = h.instances.find((p) => p.workers.length)?.workers[0];
+    const owner =
+      sample?.providerOwnerStatus === "registered" ? sample.providerUserId : undefined;
+    const rowKey = owner ? coordinate(h.id, owner) : h.id;
+    if (owner) bindings.delete(rowKey);
     result.push({
       id: h.id,
+      rowKey,
+      owner,
+      approvalOnly: false,
       accounts,
       channels,
       modelCount: models.size,
@@ -92,6 +110,37 @@ export function remoteDirectory(
                 : "样本相符"
     });
   }
+  for (const [rowKey, entries] of bindings) {
+    const { hostKey: id, providerUserId: owner } = entries[0];
+    const channels = new Map(
+      entries.map(({ apiProvider, definitionId }) => {
+        const name = directory?.apiProviders[definitionId]?.displayName ?? apiProvider;
+        return [
+          apiProvider,
+          {
+            id: apiProvider,
+            name,
+            search: [apiProvider, definitionId, name].join(" ").toLowerCase()
+          }
+        ];
+      })
+    );
+    const pending = entries.some((entry) => !entry.review);
+    result.push({
+      id,
+      rowKey,
+      owner,
+      approvalOnly: true,
+      channels,
+      accounts: [],
+      modelCount: 0,
+      budget: undefined,
+      uncertain: true,
+      mismatch: pending,
+      source: "渠道审批",
+      status: pending ? "待核准" : "仅有审批"
+    });
+  }
   return result.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
@@ -105,7 +154,7 @@ export function filterHosts(
   return hosts.flatMap((host) => {
     if (attention && !host.mismatch) return [];
     if (channel && !host.channels.has(channel)) return [];
-    const key = host.id.toLowerCase();
+    const key = [host.id, host.owner].join(" ").toLowerCase();
     const remaining = words.filter((q) => !key.includes(q));
     const matches = (text: string) => remaining.every((q) => text.includes(q));
     const matching =

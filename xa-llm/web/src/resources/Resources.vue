@@ -41,6 +41,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   refresh: [];
+  expandSample: [];
   changed: [];
   issue: [KeySeed];
   empty: [];
@@ -474,8 +475,10 @@ watch(
           :directory="directory"
           :managed-host="managed?.hostKey"
           :online-base="snapshots && !isPreview ? base : undefined"
+          :approval-base="snapshots && (personal || strict) ? base : undefined"
           :configure="!!snapshots"
-          @import="file?.click()"
+          @expand-sample="emit('expandSample')"
+          @import-summary="file?.click()"
           @configure="(h, c) => start(h, c, undefined, 'remote')"
         />
         <Instances

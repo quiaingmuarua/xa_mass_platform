@@ -283,6 +283,13 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.subTest(version=version):
                 self._assert_draft_creation(version)
 
+    def test_deployment_handoff_release_contract(self):
+        notes = release.release_contract("5.2.0")
+        self.assertTrue(notes.startswith("# XA Mass v5.2.0"))
+        for expected in ("PostgreSQL 17", "xa-mass deploy", "--accept-calls",
+                         "CONFIRM_CALLS", "NO_CHANGE", "v5.1.0", "llm-worker.jar"):
+            self.assertIn(expected, notes)
+
     def test_group_grants_release_contract(self):
         notes = release.release_contract("5.1.0")
         self.assertTrue(notes.startswith("# XA Mass v5.1.0"))

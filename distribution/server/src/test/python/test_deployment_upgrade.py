@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from deployment import database
 from deployment.common import Problem, atomic, read_json
 from deployment import pipeline as flow
-from deployment.verify import inventory, history
+from deployment.verify import inventory, history, select_calls, confirm_calls
 from deployment.common import digest
 
 
@@ -225,7 +225,7 @@ class InterruptedDeployment(unittest.TestCase):
             calls.append("start")
             flags["live"] = True
 
-        def verify(svc, op, receipt):
+        def verify(svc, op, receipt, *, accept_calls=None):
             self.assertTrue(flags["live"])
             return receipt or {"callIds": ["one", "two"]}
 
@@ -323,6 +323,16 @@ class InterruptedDeployment(unittest.TestCase):
                 self.assertEqual(probe.call_args_list[0].args[1], previous)
             self.assertEqual(attempts, [("migrate", ["original"])] * 2)
             self.assertEqual(calls.count("backup"), 1)
+
+    def test_confirmation_cannot_start_an_install(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            with self.assertRaises(Problem) as error:
+                flow.Pipeline(cfg).run(accept_calls=["0" * 16])
+            self.assertEqual("CALL_SELECTION", error.exception.fields["code"])
+            self.assertFalse(cfg.op.exists())
+            self.assertFalse(flags["live"])
+            self.assertNotIn("init", calls)
 
     def test_each_side_effect_survives_a_fresh_invocation(self):
         for point in (
@@ -446,6 +456,30 @@ class FleetTest(unittest.TestCase):
         self.assertEqual((206, 205, 1), (result["registered"], result["connected"], result["recovery"]))
         self.assertEqual(self.batches, [100, 100, 5, 100, 100, 6])
 
+    def test_connection_shortfall_reports_each_reviewed_host_without_exposing_users(self):
+        row = self.rows[-1]
+        row["workerProperties"]["llm.hostKey"] = "small"
+        self.expected["workers"][digest(row["workerId"].encode())][0] = "small"
+        self.reviewed.add(("supplier", "small", "direct", "qwen"))
+        self.rows.pop(1)  # absent registration
+
+        def read(path, ids):
+            page = self.read(path, ids)
+            if "network-observe" in path and "worker1" in ids:
+                page["statesByWorkerId"]["worker1"] = "disconnected"
+            return page
+
+        with self.assertRaises(Problem) as problem:
+            inventory(read, self.expected, self.reviewed)
+        report = problem.exception.fields
+        self.assertEqual(205, report["expected"]["externalWorkers"])
+        self.assertEqual([("lab", 204, 203, 202), ("small", 1, 1, 1)], [
+            (h["host"], h["total"], h["registered"], h["connected"]) for h in report["actual"]["hosts"]
+        ])
+        self.assertIn("statusFile", report["nextAction"])
+        self.assertNotIn("'supplier'", str(report))
+        self.assertNotIn("worker1", str(report))
+
     def test_same_count_wrong_replica_or_supplier(self):
         for key, value in [
             ("llm.providerId", "first"),
@@ -484,3 +518,67 @@ class FleetTest(unittest.TestCase):
             history(read, ["a", "a"])
         with self.assertRaises(Problem):
             history(lambda _: {"rows": []}, ["a", "b"])
+
+
+class CallSelectionTest(unittest.TestCase):
+    def setUp(self):
+        self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
+        self.users = [dict(userId="member", hasAccessKey=True, role="llm-member")]
+        self.rows = [
+            dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
+                                        consumptionKeyId="private-key", messageId="message-" + entry,
+                                        streaming=True, model="flash", actualApiProvider="direct"))
+            for entry in ("playground", "native")
+        ]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "calls.json"
+
+    def select(self, selection=None):
+        def read(route):
+            self.assertEqual("/llm/usage/history?scope=global&outcome=completed&limit=100", route)
+            return dict(rows=self.rows)
+        return select_calls(read, self.activation, self.users, self.path, selection)
+
+    def test_proposal_is_not_consent_and_is_bound_to_activation_and_exact_persisted_rows(self):
+        calls, proposal = self.select()
+        self.assertEqual(["message-native", "message-playground"], calls)
+        result = dict(callIds=["native", "playground"])
+        with self.assertRaises(Problem) as problem:
+            confirm_calls(self.activation, proposal, result, None)
+        report = problem.exception.fields
+        self.assertEqual(("pending_acceptance", "CONFIRM_CALLS"), (report["status"], report["code"]))
+        self.assertNotIn("private-key", str(report))
+        self.assertNotIn("message-native", str(report))
+        choice = [report["actual"]["confirmation"]]
+        confirm_calls(self.activation, proposal, result, choice)
+        with self.assertRaises(Problem):
+            confirm_calls(dict(self.activation, operationId="two"), proposal, result, choice)
+        with self.assertRaises(Problem):
+            confirm_calls(self.activation, proposal, dict(callIds=["other", "playground"]), choice)
+        self.assertFalse(self.path.exists())
+
+    def test_only_one_complete_member_pair_is_eligible(self):
+        for change in (dict(startedAt=1767225599999), dict(consumptionKeyId="other"), dict(streaming=False),
+                       dict(userId="admin"), dict(entrypoint="desktop")):
+            with self.subTest(change=change), patch.dict(self.rows[0]["call"], change), self.assertRaises(Problem):
+                self.select()
+        self.rows.append(self.rows[0])
+        with self.assertRaises(Problem):
+            self.select()
+        chosen = ["message-native", "message-playground"]
+        self.assertEqual((chosen, None), self.select(chosen))
+
+    def test_missing_playground_is_distinguished_from_a_missing_native_call(self):
+        self.rows.pop(0)
+        with self.assertRaises(Problem) as problem:
+            self.select()
+        self.assertEqual({"native": 1, "playground": 0},
+                         problem.exception.fields["actual"]["recentCandidates"])
+
+    @unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
+    def test_previous_private_file_cannot_authorize_a_new_activation(self):
+        atomic(self.path, dict(operationId="one", native="first", playground="second"))
+        self.assertEqual((["first", "second"], None), self.select())
+        self.activation["operationId"] = "two"
+        self.assertIsNotNone(self.select()[1])

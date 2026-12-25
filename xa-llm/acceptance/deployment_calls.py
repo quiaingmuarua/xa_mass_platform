@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import json
 import os
 import subprocess
 import time
@@ -15,10 +14,12 @@ from simulator_proof import Simulator
 from candidate_host import stop_process
 
 
-def approve_and_exercise(root, jar, stack, http, admin, operation):
+def approve_and_exercise(root, jar, stack, http, admin):
     def api_request(url, route, body=None, method=None, key=None, **kwargs):
         assert route.startswith("/api/v1/")
-        return http(route[8:], key or admin, {} if method == "POST" and body is None else body, **kwargs)
+        if method == "POST" and body is None:
+            body = {}
+        return http(route[8:], key or admin, body, method=method, **kwargs)
 
     def read(path, body=None, **kw):
         return api_request("", "/api/v1/llm" + path, body, **kw)
@@ -153,7 +154,6 @@ http {{
         stream=True,
         extra={"X-XA-Expected-Channel": "remote-a", "X-XA-Consumption-Key-Id": call["consumptionKeyId"]},
     )
-    proof = root / "evidence/calls.json"
-    proof.write_text(json.dumps(dict(operationId=operation, native=native, playground=play)))
-    proof.chmod(0o600)
+    assert native and play and native != play
     read("/keys/" + call["consumptionKeyId"] + "/revoke", dict(revision=1), key=alice, expected=204)
+    return native, play

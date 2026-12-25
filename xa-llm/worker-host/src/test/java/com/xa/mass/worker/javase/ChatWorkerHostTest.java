@@ -237,6 +237,28 @@ class ChatWorkerHostTest {
         assertFalse(Files.exists(directory.resolve("status.json")));
     }
 
+    @Test void batchPrepareAndWebSocketUseFiveFailureStepsAndStopAtOneHundred() throws Exception {
+        var config = read(config(Map.of("first", small())));
+        var slot = new ManagedChatHost.Slot(config.replicas().getFirst());
+        var policy = ChatWorker.options(config.credential()).reconnectPolicy();
+        assertEquals(100, policy.maxUnstableAttempts());
+        assertEquals(Duration.ofSeconds(10), policy.stableConnectionDuration());
+
+        long now = 0;
+        for (int failure = 1; failure < 100; failure++) {
+            slot.unavailable(now);
+            assertFalse(slot.terminal);
+            long delay = 500L * Math.ceilDiv(failure, 5);
+            assertEquals(delay, policy.reconnectDelayMillis(failure));
+            assertEquals(now + delay, slot.retryAt);
+            now = slot.retryAt;
+        }
+        assertEquals(515_000, now);
+        slot.unavailable(now);
+        assertTrue(slot.terminal);
+        assertEquals("exhausted", slot.state);
+    }
+
     @Test void managedCooldownAndRejectionAreReplicaLocal() throws Exception {
         var config = read(config(Map.of("first", small())));
         var waiting = new ManagedChatHost.Slot(config.replicas().getFirst());

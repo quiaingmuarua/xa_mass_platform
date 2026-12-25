@@ -303,7 +303,7 @@ final class JavaOkHttpTextWebSocketClient
             } else {
                 schedule(
                         this::connect,
-                        reconnectPolicy.reconnectInterval().toMillis()
+                        reconnectPolicy.reconnectDelayMillis(unstableAttempts)
                 );
             }
             return;

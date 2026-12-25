@@ -179,7 +179,9 @@ load Properties
 -> return while the concrete Client connects asynchronously
 ```
 
-Temporary disconnects reuse the prepared URI. Reconnect exhaustion returns
+Temporary disconnects reuse the prepared URI. WebSocket and line-Socket
+clients use the [configured interval](../worker-core/README.md#client-boundary)
+for the current failure count. Reconnect exhaustion returns
 the Worker to `STOPPED`; only an explicit later `start()` performs another
 Prepare. The Worker persists no Endpoint URI and caches no Command or Result.
 Initial and runtime Properties use the shared reporting path below.

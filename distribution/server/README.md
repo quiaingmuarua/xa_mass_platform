@@ -4,7 +4,7 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-For v5.1.0 use the [Release notes](RELEASE-5.1.md) and the target ZIP's
+For v5.2.0 use the [Release notes](RELEASE-5.2.md) and the target ZIP's
 [DEPLOY.md](src/main/dist/DEPLOY.md). For XA LLM also check the
 [External Host handoff](#external-host-handoff).
 Use the historical `RELEASE-*.md` files only for their own versions.
@@ -159,8 +159,9 @@ default and has no private-key override; see the source-launch limitation above.
 
 ## External consumer workbench deployment
 
-The [XA LLM overlay](../../xa-llm/deployment/README.md) is delivered under
-`examples/xa-llm`. Combine it with the existing consumer-business inputs
+The [XA LLM checklist](src/main/dist/examples/xa-llm/README.md) and optional
+[custom topology](../../xa-llm/deployment/README.md) are delivered under
+`examples/xa-llm`. Combine the overlay with the existing consumer-business inputs
 to enable Chat in the same JVM. No model service or secret ships in the archive.
 The [built-in option](../../xa-llm/deployment/README.md#built-in-host) runs the
 Handler in the Runtime. The independent Host can supply the same pool from a
@@ -379,6 +380,8 @@ tools, Boot JAR, frontend, examples and [database operations](POSTGRESQL.md).
 The archive verifier requires the packaged model reference tool
 `tools/xa_llm_reference.py` even for offline installations. Only an explicit
 reference refresh uses the network during Prepare.
+It also resolves the local Markdown links in DEPLOY.md, the database guide and
+the example guides inside the ZIP. Keep these instructions usable without Git.
 A local hash index detects drift within a verified package. It cannot authenticate
 a download. The raw launch examples above are for independent consumers.
 
@@ -444,10 +447,17 @@ A Host name alone grants no authority.
 
 Use an explicitly authorized ordinary member. Issue a temporary personal key,
 check its Native discovery against the group's grants, then complete one Native
-call and one streaming Playground call. Record their Message IDs in the private
-acceptance file. Run the same deployment command while both live receipts remain
-available. It reconciles delivery, reported usage and committed historical call IDs
-before opening ingress. Use the optional restart check from DEPLOY.md for the first PG cutover. Compare the complete reviewed inventory, including recovery identities. Revoke the temporary key and verify rejection even on
+call and one streaming Playground call. Rerun deploy while both live receipts
+remain available. Verify looks for one pair in the latest 100 completed calls
+in the default seven-day window and checks delivery, channel grants and committed
+history. Review the returned models, times and Message ID digests. Confirm with
+`--accept-calls CODE`, bound to the operation, activation and both persisted call IDs.
+For an ambiguous or older pair select `--accept-calls NATIVE_ID PLAYGROUND_ID`
+explicitly. A matching operation's private calls.json still counts as explicit
+input. No discovery result can open ingress without confirmation.
+Use the optional restart check from DEPLOY.md for the first PG cutover.
+Compare the full inventory, including recovery identities. On a shortfall check
+the per-Host counts and supplier digests in the report. Revoke the temporary key and verify rejection even on
 failure. Review the remaining operator tasks in the [application guide](../../xa-llm/deployment/README.md).
 An unchanged healthy activation can subsequently reuse its verified historical
 calls. An uncertain result never authorizes another model request.

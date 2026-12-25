@@ -125,36 +125,39 @@ export function previewObservations(
     poolName = "chat-model-target",
     functionName = "worker.chat.model";
   const settings = catalogOf(data, false);
-  let remaining = 100;
-  const workers = data.instances.flatMap((p) => {
-    const count = p.disabled ? 0 : Math.min(remaining, p.count);
-    remaining -= count;
-    const definition = data.channels.find(
-      (c) => c.host === p.host && c.id === p.channel
-    )?.definitionId;
-    const models = JSON.stringify(p.models);
-    return Array.from({ length: count }, (_, j) => ({
-      workerGroupId,
-      endpointManagerId: p.host === hosts[0] ? "system-builtin" : "runtime-websocket",
-      workerId: workerId(p, j + 1),
-      workerProperties: {
-        "llm.hostKey": p.host,
-        "llm.providerId": p.id,
-        ...(data.strict && definition
-          ? { "llm.qualifiedApiProvider": definition }
-          : {}),
-        ...(p.channel ? { "llm.apiProvider": p.channel } : {}),
-        ...(p.usage ? { "llm.usageType": p.usage } : {}),
-        "llm.replica": String(j + 1),
-        "chat.models": models
-      },
-      platformProperties: p.cooldownUntil
-        ? { "llm.cooldownUntil": p.cooldownUntil }
-        : p.quota && j < p.quota.automatic
-          ? { "llm.cooldownUntil": Date.now() + p.quota.until - p.quota.now }
-          : ({} as Record<string, number>)
-    }));
-  });
+  function sampleWorkers(limit: number) {
+    let remaining = limit;
+    return data.instances.flatMap((p) => {
+      const count = p.disabled ? 0 : Math.min(remaining, p.count);
+      remaining -= count;
+      const definition = data.channels.find(
+        (c) => c.host === p.host && c.id === p.channel
+      )?.definitionId;
+      const models = JSON.stringify(p.models);
+      return Array.from({ length: count }, (_, j) => ({
+        workerGroupId,
+        endpointManagerId: p.host === hosts[0] ? "system-builtin" : "runtime-websocket",
+        workerId: workerId(p, j + 1),
+        workerProperties: {
+          "llm.hostKey": p.host,
+          "llm.providerId": p.id,
+          ...(data.strict && definition
+            ? { "llm.qualifiedApiProvider": definition }
+            : {}),
+          ...(p.channel ? { "llm.apiProvider": p.channel } : {}),
+          ...(p.usage ? { "llm.usageType": p.usage } : {}),
+          "llm.replica": String(j + 1),
+          "chat.models": models
+        },
+        platformProperties: p.cooldownUntil
+          ? { "llm.cooldownUntil": p.cooldownUntil }
+          : p.quota && j < p.quota.automatic
+            ? { "llm.cooldownUntil": Date.now() + p.quota.until - p.quota.now }
+            : ({} as Record<string, number>)
+      }));
+    });
+  }
+  const workers = sampleWorkers(100);
   const providers = data.instances.filter((p) =>
     workers.some((w) => w.workerId === workerId(p, 1))
   );
@@ -183,15 +186,18 @@ export function previewObservations(
         codingOnly: !settings.playgroundModels.includes(modelId)
       }))
     }),
-    preview: async () => ({
-      workerGroupId,
-      generatedAt: now(),
-      sampleLimit: 100,
-      sampledCount: workers.length,
-      returnedCount: workers.length,
-      unreadableCount: 0,
-      workers
-    }),
+    preview: async (_group, _signal, limit = 100) => {
+      const sample = limit === 100 ? workers : sampleWorkers(limit);
+      return {
+        workerGroupId,
+        generatedAt: now(),
+        sampleLimit: limit,
+        sampledCount: sample.length,
+        returnedCount: sample.length,
+        unreadableCount: 0,
+        workers: sample
+      };
+    },
     network: async (remote) =>
       remote.map(({ workerId, endpointManagerId }) => ({
         workerId,

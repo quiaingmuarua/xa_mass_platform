@@ -16,6 +16,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import okhttp3.Request;
@@ -439,6 +441,30 @@ class JavaOkHttpTextWebSocketClientTest {
         assertEquals(0, listener.opens.get());
         assertTrue(listener.messages.isEmpty());
         assertFalse(client.send("late"));
+    }
+
+    @Test
+    void schedulesSteppedDelaysOnlyUntilEndpointExhaustion() throws Exception {
+        var delays = new CopyOnWriteArrayList<Long>();
+        var sockets = new FakeConnector();
+        var policy = TextMessageReconnectPolicy.stepped(6, 2, Duration.ofMillis(500), Duration.ofSeconds(10));
+        try (var clock = new ScheduledThreadPoolExecutor(1) {
+            @Override public ScheduledFuture<?> schedule(Runnable action, long delay, TimeUnit unit) {
+                if (delay > 0) delays.add(unit.toMillis(delay));
+                return super.schedule(action, 0, unit);
+            }
+        }; var stepped = new JavaOkHttpTextWebSocketClient(
+                sockets, clock, URI.create("ws://127.0.0.1/worker"), policy)) {
+            var events = new RecordingListener();
+            stepped.start(events);
+            for (int i = 0; i < policy.maxUnstableAttempts(); i++) {
+                int attempt = i;
+                await(() -> sockets.connections.size() > attempt);
+                sockets.connections.get(i).fail();
+            }
+            assertEquals(1, events.terminations.get());
+            assertEquals(List.of(500L, 500L, 1000L, 1000L, 1500L), delays);
+        }
     }
 
     @Test
