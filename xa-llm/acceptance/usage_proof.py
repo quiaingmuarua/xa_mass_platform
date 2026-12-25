@@ -202,7 +202,14 @@ def verify(args, root):
         http(STATS+"?scope=global", key=bob, expected=403)
         http(HISTORY+"?host=remote-a", key=alice, expected=403)
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
+        # Revoking the agent must not interrupt an assigned customer's existing Key.
+        previous_west = west
+        http(API+"/agents/agentb/disable",{})
+        http(API+"/customers",key=previous_west,expected=401)
         unpriced = turn(other,"pro")
+        west = http(API+"/agents/agentb/access-key",{})["accessKey"]
+        witness.add_credentials({"westActive":west})
+        http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         page = ui.login(api.key, console=True)
         page.goto(run.url + "/llm/providers?tab=actual-models")
@@ -362,6 +369,12 @@ def verify(args, root):
         page.get_by_label("排行维度").select_option("user")
         page.locator(".rank").get_by_text("alice",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
+        click(page,"清空筛选")
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==9, 8, "all customer calls")
+        page.get_by_label("排行维度").select_option("agent")
+        page.locator(".rank").get_by_text("华东团队",exact=True).click()
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==6, 8, "agency drilldown")
+        require(page.get_by_label("代理商 ID", exact=True).input_value()=="agenta", "Agent filter lost")
         print("PASS Native, Desktop, Playground, browser drilldown and historical detail", flush=True)
 
         def totals():
@@ -435,7 +448,7 @@ def verify(args, root):
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()
         page.locator(".usage-detail.trace").get_by_text("首字前后耗时").wait_for()
         raw = run.postgres.sql("COPY llm.usage_calls TO STDOUT")
-        for marker in (alice,bob,secret,other,east,east_active,west,alt["token"],"xa-usage-private-marker",*markers.values()):
+        for marker in (alice,bob,secret,other,east,east_active,west,previous_west,alt["token"],"xa-usage-private-marker",*markers.values()):
             require(marker not in raw, "Private marker in Usage")
         print("PASS cancellation, controlled failure, successful totals, restart, trace and privacy", flush=True)
         ids = [r["call"]["workerId"] for r in persisted if r["call"]["model"] == "reasoning"]

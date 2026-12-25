@@ -21,20 +21,26 @@ def onboard(ui, gate, witness, admin_key):
     page.get_by_role("link", name="代理商管理").click()
     click(page, "创建代理商")
     page.get_by_label("代理商 ID", exact=True).fill("agenta")
-    page.get_by_label("代理商名称", exact=True).fill("华东团队")
+    page.get_by_label("代理商名称", exact=True).fill("East")
     click(page, "创建并签发密钥")
     click(page, "显示密钥")
     key = page.locator(".editor code").inner_text()
     witness.add_credentials({"agentLogin": key})
     click(page, "已保存密钥")
+    click(page, "改名")
+    page.get_by_label("代理商名称", exact=True).fill("华东团队")
+    click(page, "确认保存")
+    page.locator(".agency tbody").get_by_text("华东团队", exact=True).wait_for()
     agent = ManagementClient(gate, key)
     me = agent.request("/api/v1/me")
-    require(me["role"]["id"] == "llm-agent" and me["role"]["permissions"] == ["chat.customers.view"]
+    require(me["displayName"] == "华东团队" and me["role"]["id"] == "llm-agent"
+            and me["role"]["permissions"] == ["chat.customers.view"]
             and not me["projectIds"] and not me["workerProvider"], "Agent had additional permissions")
     for path in (BASE + "/catalog", BASE + "/keys", BASE + "/usage", BASE + "/usage/statistics?scope=global",
                  BASE + "/supply", AGENTS, "/api/v1/users", "/api/v1/roles"):
         agent.request(path, expected=403)
     agent.request(BASE + "/members", {"userId": "deny1", "displayName": "Denied"}, expected=403)
+    agent.request(AGENTS + "/agenta/access-key", {}, expected=403)
     page.get_by_role("link", name="开通客户").click()
     choice = page.get_by_label("客户归属", exact=True)
     choice.locator('option[value="agenta"]').wait_for(state="attached")
@@ -95,6 +101,13 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
             and not any("代理商" in c or "渠道" in c or "Key" in c for c in exported[0])
             and Decimal(next(r["实际消费 USD"] for r in exported if r["客户 ID"] == "alice")) == amount,
             "Export escaped the verified roster or changed the amount")
+    all_customers = admin.request(CUSTOMERS)
+    status, body_admin, _ = gate.request("localhost", "GET", CUSTOMERS + "/export?snapshot=" +
+                                          all_customers["snapshot"], admin_key)
+    require(status == 200, "Administrator export denied")
+    by_user = {r["客户 ID"]: r for r in csv.DictReader(io.StringIO(body_admin.decode("utf-8-sig")))}
+    require(by_user["david"]["归属类型"] == "直营" and by_user["charlie"]["代理商 ID"] == "agentb"
+            and by_user["alice"]["代理商名称"] == "华东团队", "CSV account ownership differs")
     view = ui.login(key)
     observed = []
     view.on("request", lambda req: observed.append(urlsplit(req.url).path))
