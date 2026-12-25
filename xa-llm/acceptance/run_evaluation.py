@@ -41,12 +41,12 @@ def public_workers(report):
     """Only use identities accepted for this staging installation, independent of the offline kit."""
     data = json.loads(DEPLOYMENT.read_text())
     runtime, host = data["runtime"], data["workerHost"]
-    check(data["status"] == "passed" and runtime["version"] == "4.29.0"
-          and runtime["commit"] == "0abf90e3128a1e86c6e2f7a8e705fdeaeac6dc95"
-          and runtime["jarSha256"] == "a3791d1cce524ef7e7911a75dae9becdebb5b496a86022f1bf47720a365f04a9"
+    check(data["status"] == "passed" and runtime["version"] == "5.0.0"
+          and runtime["commit"] == "7e578dbed96211d0c4867a347d0573f648a5fa7d"
+          and runtime["jarSha256"] == "07c0bc270409345e707b1191b52ef92ecdb271ee58993039bfaeb1345e88e5bc"
           and runtime["personalConsumption"] is True and host["authenticationMode"] == "provider"
           and host["version"] == runtime["version"] and host["commit"] == runtime["commit"]
-          and host["jarSha256"] == "151164091884cf758d8b7662e141f4dafcf7a85eebbf6104cc4cde4a35885448",
+          and host["jarSha256"] == "6d70cb58bff4f761f57b5cde1dfc82a2b8fd86191b5d90e7989a3b61192cdb78",
           "Invalid deployment baseline")
     workers = {}
 

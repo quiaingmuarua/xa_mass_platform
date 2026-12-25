@@ -481,6 +481,16 @@ Nginx to detect silent directional loss.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-25 first PostgreSQL deployment](observations/2026-12-25-v5.0.0-pg-staging/summary.json)
+retained the Redis scope and 403 Hourly identities. The two upgraded Hosts
+matched the Runtime on all 206 remote replicas. One Native 0.6B and one
+browser Playground 1.7B Qwen session completed on the same temporary key.
+The Runtime confirmed both terminal writes. The independent browser stream
+listener stalled, so only the Native client supplied a separate frame count.
+The signed-in browser opened the original Playground history detail. Both
+unpriced calls survived revocation and a restricted restart. No extra inference
+was issued for the restart or the Hourly baseline update.
+
 The [2026-12-23 personal consumption change](observations/2026-12-23-v4.29.0-personal-staging/summary.json)
 kept the v4.29.0 Runtime and shared scope, moved LLM to a separate channel and
 upgraded both remote Hosts to v4.29.0 Provider authentication. The two Host
@@ -1398,7 +1408,7 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Hourly uses the
-  [deployment and external Worker snapshot](observations/2026-12-23-v4.29.0-personal-staging/summary.json)
+  [deployment and external Worker snapshot](observations/2026-12-25-v5.0.0-pg-staging/summary.json)
   and a separate [built-in supply snapshot](hourly-builtin-workers.json).
   The 403 accepted identities cover 200 external and 200 built-in Flash replicas
   plus three Qwen replicas. Each list contains SHA-256 Worker IDs in one-based
@@ -1412,6 +1422,11 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   receipt verification.
 
 ### Operating Hourly
+
+The v5.0.0 cutover kept commercial Hourly paused. The updated deployment
+fixture and identity checks were exercised offline. Treat a live dispatch
+or a schedule change as a separate decision. Public Runtime Acceptance
+covers the standing RPC and Batch Checks fleet independently.
 
 Use the main-only GitHub Environment `xa-llm-hourly` with secret
 `XA_LLM_HOURLY_KEY` for the platform login of operator llmci, supply disabled,
@@ -1433,7 +1448,7 @@ expected population (maximum 1,000). The XA LLM workspace samples only 100.
 Check all declared replica ordinals, models, Host and Provider properties against
 the supply configuration. Reject incomplete, unreadable or duplicate observations.
 Check network and scheduling separately in batches of at most 100. Only external
-Workers have WebSocket connections. The 2026-12-23 review found 206 connected
+Workers have WebSocket connections. The 2026-12-25 review found 206 connected
 external Workers and 203 built-in registrations. Three external and three
 built-in Workers serve other models. Refresh changed snapshots from verified declarations and
 run `test_evaluation.py` before accepting changes. Keep prior release records intact.

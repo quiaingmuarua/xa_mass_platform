@@ -63,12 +63,16 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 
 | 权威记录 | 用途 |
 | --- | --- |
-| GCP `/etc/xa-mass/release.json` | 已安装 Runtime 版本、完整提交、来源与制品指纹 |
-| GCP `/etc/xa-mass/deployment.json` | 配置坐标与指纹、变更组件来源、已完成／待补验收 |
+| GCP `/etc/xa-mass-v5/release.json` | 已安装 Runtime 版本、完整提交、JAR 和交付内容指纹 |
+| GCP `/etc/xa-mass-v5/deployment.json`、`deployment-operation.json`、`operations.log` | 最近完成的安装和验收、未完成操作及部署日志 |
 | GCP `/etc/xa-mass/OPERATIONS.txt`、`operations.log` | 服务与日志入口、凭据位置、实际操作约定、是否有未结束操作 |
 | XA LLM 资源机（GCP Reference 和 LLM Lab） | 分机核对 `/opt/xa-mass-llm-worker/manifest.json`、`/etc/xa-mass-llm-worker/worker.json` 与 `/run/xa-mass-llm-worker/status.json`。状态文件只提供本机观察，另查 Runtime 核验的连接 |
 | Ali `/var/log/xa-mass-consumer/OPERATIONS.txt`、`operations.log` | 常驻 Host 安装、服务、当前问题和操作记录 |
 | Ali `/var/lib/xa-mass-performance/runs/<RunID>/` | 原 campaign 的私有收据、进程与结果，供接回同一 Run |
+
+首次 PG 切换后使用 `xa-mass-v5.service` 和 `xa-mass-v5-ingress.service`。从已验证的目标包运行 `./xa-mass status --config /etc/xa-mass-v5/deployment.yaml`。先核对两个目录中的操作记录。原路径下的 v4 安装记录和旧数据只用于追溯，不能启动第二个 Runtime。
+
+v5.0.0 在本机 systemd 255 下通过服务覆盖文件提供 `0400` 临时凭据。升级到已内置该处理的版本时，在停机期间核对并移除旧覆盖文件，检查实际生效的单元、私有权限和原始密钥连续性。不要修改密钥或用新密钥替代。
 
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
@@ -115,7 +119,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 接管旧环境时核对当时实际生效的 renderer。采用标准安装后，入口工具与目标 Runtime 随同一制品交付。
-staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 `nginx -t -g 'user www-data;'`。省略用户会改变临时目录属主，使需要落盘的请求返回 500。
+当前 staging 的 Nginx 使用独立配置，执行 `nginx -t -c /etc/xa-mass-v5/ingress.conf`。配置内已声明 `www-data`。续期钩子只重载 `xa-mass-v5-ingress`，保留旧配置供追溯。
 
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。

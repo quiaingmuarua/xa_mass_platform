@@ -171,9 +171,9 @@ class EvaluationTest(unittest.TestCase):
     def test_hourly_deployment(self):
         report = {}
         workers = public_workers(report)
-        self.assertEqual(report["expectedDeployment"]["runtime"], "4.29.0")
-        self.assertEqual(report["expectedDeployment"]["commit"], "0abf90e3128a1e86c6e2f7a8e705fdeaeac6dc95")
-        self.assertEqual(report["expectedDeployment"]["host"], "4.29.0")
+        self.assertEqual(report["expectedDeployment"]["runtime"], "5.0.0")
+        self.assertEqual(report["expectedDeployment"]["commit"], "7e578dbed96211d0c4867a347d0573f648a5fa7d")
+        self.assertEqual(report["expectedDeployment"]["host"], "5.0.0")
         self.assertEqual(report["expectedDeployment"]["workerIdentities"], 403)
         self.assertEqual(len(workers), 403)
         for model, host, provider, count in (

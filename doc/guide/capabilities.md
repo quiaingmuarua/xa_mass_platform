@@ -46,6 +46,10 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
+2026-12-25 的 [5.0 首次 PG 切换](../../xa-llm/acceptance/observations/2026-12-25-v5.0.0-pg-staging/summary.json)保留了 16 个账号、原个人 Key、206 个外置和 203 个内置执行身份。普通成员以同一把临时个人 Key 完成两次独立的自托管 Qwen 调用。撤销后重启 Runtime，复核原有两条未计价明细和回执。此次没有验证商业渠道推理或即时追问，商业 Hourly 保持暂停。
+
+[同期公网验收](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51697772358)核对了 300 条定向 RPC 结果和 1,000 条 Batch Checks 结果。两个常驻组的 1,200 个原身份均经 Lab 显式恢复，未重建清单。
+
 2026-12-23 的 [4.29 公网验收](../../xa-llm/acceptance/observations/2026-12-23-v4.29.0-staging/summary.json)
 核对了 13 个平台用户、两台 4.24 Basic Host 的 206 个外置 Worker 和 200 个内置 Worker。
 个人消费模式与远程管理保持关闭。Hourly 继续核对 403 个获准身份。
