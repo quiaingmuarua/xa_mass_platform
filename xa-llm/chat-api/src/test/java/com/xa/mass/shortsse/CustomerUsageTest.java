@@ -56,10 +56,9 @@ class CustomerUsageTest {
             var q=new UsageQueries(store,users);
             var customers=new CustomerUsage(store,q,users,()->Set.of("alice","bobby","charlie","david"));
             var stats=customers.statistics(a,Map.of());
-            var monthly=new HashMap<String,AgentController.AgentMonth>();
-            CustomerUsage.monthly(store,monthly);
-            assertThat(monthly.get("agenta").activeCustomers()).isEqualTo(2);
-            assertThat(monthly.get("agenta").consumptionUsd()).isEqualTo("0.0261");
+            var monthly=CustomerUsage.monthly(store);
+            assertThat(monthly.forAgent("agenta").activeCustomers()).isEqualTo(2);
+            assertThat(monthly.forAgent("agenta").consumptionUsd()).isEqualTo("0.0261");
             assertThat(stats.customers()).isEqualTo(3);
             assertThat(stats.activeCustomers()).isEqualTo(2);
             assertThat(stats.totals().consumptionUsd()).isEqualTo("0.0261");
@@ -121,6 +120,65 @@ class CustomerUsageTest {
             users.clearAccessKey(ADMIN,"agenta");
             assertThatThrownBy(() -> customers.list(a,Map.of())).isInstanceOf(Failure.class);
             assertThat(customers.statistics(ADMIN,Map.of("agentId","agenta")).totals().consumptionUsd()).isEqualTo("0.0435");
+        }
+    }
+
+    @Test void freeMissingLegacyAndFailedValuesStaySeparateAtTheReportingMidnight() throws Exception {
+        try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
+             var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
+            var agent=users.authenticate(users.createAgent(ADMIN,"direct","Direct Agency").accessKey());
+            consumption.enroll(ADMIN,"alice","Alice","","","direct");
+            var day=java.time.LocalDate.of(2026,10,1);
+            long midnight=day.atStartOfDay(ZONE).toInstant().toEpochMilli();
+            db.inTransaction(c -> {
+                try (var q=c.createStatement()) {
+                    q.executeUpdate("""
+                            INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,model,input,
+                                output,pricing,consumption_pricing,consumption_amount)
+                            SELECT gen_random_uuid(),'alice',%1$d-1,%1$d+t,1,kind,'actual',10,1,'estimated',status,amount
+                            FROM (VALUES(-1,'completed','estimated',1000),(0,'completed','free',0),
+                                         (1,'completed','estimated',75),(2,'completed','unpriced',NULL),
+                                         (3,'completed','incomplete',NULL),(4,'completed',NULL,NULL),
+                                         (5,'interrupted','estimated',8),(6,'timeout','estimated',15),
+                                         (86400000,'completed','estimated',1000)) AS v(t,kind,status,amount)
+                            """.formatted(midnight));
+                }
+                return null;
+            });
+            var q=new UsageQueries(store,users);
+            var reports=new CustomerUsage(store,q,users,Set::of);
+            var params=Map.of("from","2026-10-01","to","2026-10-02");
+            var stats=reports.statistics(agent,params);
+            var m=stats.totals();
+            assertThat(m.requests()).isEqualTo(7);
+            assertThat(m.completed()).isEqualTo(5);
+            assertThat(m.tokens()).isEqualTo(55);
+            assertThat(m.consumptionUsd()).isEqualTo("0.0000000000000075");
+            assertThat(m.failedUsd()).isEqualTo("0.0000000000000023");
+            assertThat(m.valued()).isEqualTo(2);
+            assertThat(List.of(m.free(),m.estimated(),m.incomplete(),m.unpriced(),m.legacy())).containsOnly(1L);
+            assertThat(stats.trend()).hasSize(24);
+            assertThat(stats.trend().getFirst().requests()).isEqualTo(7);
+            assertThat(reports.list(agent,params).rows().getFirst().usage()).isEqualTo(m);
+            var filtered=new HashMap<>(params);
+            filtered.put("outcome","failed");
+            assertThat(reports.history(agent,filtered).rows()).singleElement()
+                    .satisfies(line->assertThat(line.outcome()).isEqualTo("failed"));
+            filtered.remove("outcome");
+            filtered.put("consumptionPricing","free");
+            assertThat(reports.statistics(agent,filtered).totals().consumptionUsd()).isEqualTo("0");
+            filtered.put("consumptionPricing","legacy");
+            assertThat(reports.statistics(agent,filtered).totals().consumptionUsd()).isNull();
+            filtered.remove("consumptionPricing");
+            filtered.put("groupBy","agent");
+            filtered.put("scope","global");
+            assertThat(q.statistics(ADMIN,filtered).ranking()).extracting(UsageQueries.Bucket::id).containsExactly("agent:direct");
+            assertThatThrownBy(() -> reports.list(agent,Map.of("from","2026-01-01","to","2026-12-01")))
+                    .isInstanceOf(Failure.class);
+            var empty=reports.statistics(agent,Map.of("period","today","model","missing"));
+            assertThat(empty.activeCustomers()).isZero();
+            assertThat(empty.totals().consumptionUsd()).isNull();
+            assertThat(empty.users()).isEmpty();
         }
     }
 

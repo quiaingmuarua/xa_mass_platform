@@ -284,6 +284,8 @@ public final class UserDirectory implements AutoCloseable {
         var user = normalize(input);
         if (!"operator".equals(user.role()) || user.workerProvider()) caller.requireAdmin();
         if (user.workerProvider()) throw rejected("Grant Worker groups separately");
+        if (members != null && user.role().equals(members.agent().id()))
+            throw rejected("Create this account with the application enrollment operation");
         checkAssignment(user.role());
         if (snapshot.users().containsKey(user.userId())) {
             throw rejected("User already exists");

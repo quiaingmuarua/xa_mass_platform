@@ -7,6 +7,7 @@ import time
 from archives import require
 from .client import BASE, DEFS, GROUPS, SUPPLY, ManagementClient, SupplyChanges
 from .consumer import Consumer, native_id
+from .customers import onboard
 from .environment import ENDPOINT, FLASH, PRO, REASON, HOST
 from .evidence import fingerprint, reconcile, require_browser, verify_recovery
 
@@ -283,6 +284,13 @@ class Journey:
         )
         require(end.stop_reason == "end_turn", "Tool did not finish")
         self.sim.control("behavior", account="pro-b", tool=False)
+        # The delegated task above still creates only direct members. A separate platform
+        # administration flow adds a customer with no consumption permission or prior calls.
+        self.agent = self.as_user("agenta", onboard(self.ui, self.gate, self.witness, self.root))
+        self.manager.request(BASE + "/agents", expected=403)
+        self.manager.request(BASE + "/members", dict(userId="denya", displayName="Denied", agentId="agenta"), expected=403)
+        self.agent.request(BASE + "/customers/history?user=alice", expected=404)
+        self.operations["agentCustomerScope"] = True
 
     def manage(self, provider, action, **data):
         self.changes.edit(f"/instances/{provider}/{action}", draining=action == "disable", **data)
@@ -327,17 +335,20 @@ class Journey:
         self.fleet = {self.b: 4, "pro-a": 8, "free": 2, "balance": 2}
         self.ready(self.fleet)
         definitions = self.admin.request(DEFS)
+        users = {u["userId"] for u in self.admin.request("/api/v1/users")}
+        require(users == {self.admin.request("/api/v1/me")["userId"], "manager", "alice", "bob1", "guest", "viewer",
+                          "agenta", "eric"}, "Missing account or partial enrollment")
         self.operations.update(
             workers=sum(self.fleet.values()),
             channels=len(definitions["apiProviders"]),
             instances=len(self.fleet),
-            users=len(self.admin.request("/api/v1/users")),
+            users=len(users),
             makers=len(definitions["modelProviders"]),
             models=len(definitions["actualModels"]),
         )
         require(
             [self.operations[k] for k in ("workers", "channels", "instances", "users", "makers", "models")]
-            == [16, 3, 4, 6, 2, 3],
+            == [16, 3, 4, 8, 2, 3],
             "Directory drift",
         )
         sub = dict(channel=self.subscription, models=[FLASH, PRO])
@@ -501,6 +512,7 @@ class Journey:
             users=a("/api/v1/users"),
             roles=a("/api/v1/roles"),
             groups=a(GROUPS),
+            agentCustomers=self.agent.request(BASE + "/customers")["rows"],
             definitions=a(DEFS),
             channels=supply["apiProviders"],
             revision=supply["revision"],

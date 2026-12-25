@@ -1,0 +1,130 @@
+"""Customer operations through the installed workspace, real Access Keys and restricted report endpoints."""
+
+import csv
+import io
+from decimal import Decimal
+from urllib.parse import urlsplit
+
+from archives import require
+from .browser import click
+from .client import BASE, ManagementClient
+
+AGENTS = BASE + "/agents"
+CUSTOMERS = BASE + "/customers"
+SAFE_LINE = {"userId", "displayName", "finishedAt", "model", "input", "output", "cacheRead",
+             "cacheWrite", "consumptionUsd", "consumptionPricing", "outcome"}
+
+
+def onboard(ui, gate, witness, admin_key):
+    """Create a read-only identity and an ungrouped customer via the standard administrator UI."""
+    page = ui.login(admin_key)
+    page.get_by_role("link", name="代理商管理").click()
+    click(page, "创建代理商")
+    page.get_by_label("代理商 ID", exact=True).fill("agenta")
+    page.get_by_label("代理商名称", exact=True).fill("华东团队")
+    click(page, "创建并签发密钥")
+    click(page, "显示密钥")
+    key = page.locator(".editor code").inner_text()
+    witness.add_credentials({"agentLogin": key})
+    click(page, "已保存密钥")
+    agent = ManagementClient(gate, key)
+    me = agent.request("/api/v1/me")
+    require(me["role"]["id"] == "llm-agent" and me["role"]["permissions"] == ["chat.customers.view"]
+            and not me["projectIds"] and not me["workerProvider"], "Agent had additional permissions")
+    for path in (BASE + "/catalog", BASE + "/keys", BASE + "/usage", BASE + "/usage/statistics?scope=global",
+                 BASE + "/supply", AGENTS, "/api/v1/users", "/api/v1/roles"):
+        agent.request(path, expected=403)
+    agent.request(BASE + "/members", {"userId": "deny1", "displayName": "Denied"}, expected=403)
+    page.get_by_role("link", name="开通客户").click()
+    choice = page.get_by_label("客户归属", exact=True)
+    choice.locator('option[value="agenta"]').wait_for(state="attached")
+    require(choice.input_value() == "agenta", "Agent preselection lost")
+    page.get_by_placeholder("alice01", exact=True).fill("eric")
+    page.get_by_placeholder("Alice", exact=True).fill("Eric")
+    page.get_by_role("combobox", name="用户组", exact=True).select_option("")
+    click(page, "创建成员")
+    click(page, "显示密钥")
+    member = page.locator(".delivery code").filter(has_text="xak_").inner_text()
+    witness.add_credentials({"unassignedLogin": member})
+    page.close()
+    customer = ManagementClient(gate, member)
+    customer.request(CUSTOMERS, expected=403)
+    customer.request(AGENTS, expected=403)
+    require(not customer.request(BASE + "/consumption")["enabled"], "Ungrouped customer granted consumption")
+    empty = agent.request(CUSTOMERS)
+    require(empty["total"] == 1 and empty["rows"][0]["userId"] == "eric"
+            and not empty["rows"][0]["grouped"] and not empty["rows"][0]["usage"]["requests"],
+            "Missing ungrouped customer")
+    return key
+
+
+def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
+    """Use the consumer's original frozen amounts. No revaluation or additional inference."""
+    agent, other, admin = (ManagementClient(gate, k) for k in (key, other_key, admin_key))
+    stats = agent.request(CUSTOMERS + "/statistics")
+    expected = [r for r in rows if r["call"]["userId"] == "alice"]
+    amount = sum(Decimal(r["consumptionUsd"]) for r in expected if r.get("consumptionUsd") is not None)
+    require(stats["customers"] == 2 and stats["activeCustomers"] == 1
+            and Decimal(stats["totals"]["consumptionUsd"]) == amount, "Agent amount or population changed")
+    require({r["userId"] for r in other.request(CUSTOMERS)["rows"]} == {"bobb", "charlie"},
+            "Group membership broadened another agent")
+    snap = stats["snapshot"]
+    page = agent.request(CUSTOMERS + "/history?limit=1&snapshot=" + snap)
+    require(len(page["rows"]) == 1 and page.get("nextCursor"), "Missing customer cursor")
+    calls = page["rows"] + agent.request(CUSTOMERS + "/history?cursor=" + page["nextCursor"])["rows"]
+    require(len(calls) == len(expected) and all(set(c) <= SAFE_LINE and c["userId"] == "alice" for c in calls)
+            and sum(Decimal(c["consumptionUsd"]) for c in calls) == amount, "Customer detail projection")
+    other.request(CUSTOMERS + "/history?cursor=" + page["nextCursor"], expected=400)
+    other.request(CUSTOMERS + "?snapshot=" + snap, expected=400)
+    for path in ("", "/statistics", "/history", "/export"):
+        agent.request(CUSTOMERS + path + "?agentId=agentb", expected=400)
+        agent.request(CUSTOMERS + path + "?user=charlie&snapshot=" + snap, expected=404)
+    for field in ("scope=global", "messageId=other", "callId=fake", "key=unused", "worker=fake", "group=vip"):
+        agent.request(CUSTOMERS + "/history?" + field, expected=400)
+    other.request(CUSTOMERS + "/export?snapshot=" + snap, expected=400)
+    global_rank = admin.request(BASE + "/usage/statistics?scope=global&groupBy=agent&sort=consumption")
+    by_agent = {r["id"]: r for r in global_rank["ranking"]}
+    require(set(by_agent) == {"agent:agenta", "agent:agentb"} and
+            Decimal(by_agent["agent:agenta"]["consumptionUsd"]) == amount, "Incorrect administrator ranking")
+    require({u["userId"] for u in admin.request(CUSTOMERS + "?customerKind=direct")["rows"]} >= {"david"},
+            "Direct customer missing")
+    status, body, _ = gate.request("localhost", "GET", CUSTOMERS + "/export?snapshot=" + snap, key)
+    require(status == 200 and body.startswith(b"\xef\xbb\xbf"), "Invalid customer export")
+    exported = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
+    require(len(exported) == 2 and {r["客户 ID"] for r in exported} == {"alice", "eric"}
+            and not any("代理商" in c or "渠道" in c or "Key" in c for c in exported[0])
+            and Decimal(next(r["实际消费 USD"] for r in exported if r["客户 ID"] == "alice")) == amount,
+            "Export escaped the verified roster or changed the amount")
+    view = ui.login(key)
+    observed = []
+    view.on("request", lambda req: observed.append(urlsplit(req.url).path))
+    view.goto(ui.url + "/llm/providers?tab=hosts")
+    view.locator(".overview-figures").wait_for()
+    require(urlsplit(view.url).path == "/llm/customers", "Forbidden deep link")
+    labels = view.locator(".gateway-side nav a").all_inner_texts()
+    require([s.strip() for s in labels] == ["客户概览", "客户列表", "消费明细"], "Unexpected agency navigation")
+    view.get_by_role("link", name="客户列表").click()
+    view.locator(".customers table").get_by_text("Eric", exact=True).wait_for()
+    with view.expect_download() as pending:
+        click(view, "导出客户汇总")
+    require(pending.value.path().read_bytes() == body, "Browser CSV and ledger differ")
+    view.locator(".customers tbody tr").filter(has_text="alice").get_by_text("明细", exact=True).click()
+    view.locator(".customers tbody tr").first.wait_for()
+    require(view.locator(".customers tbody tr").count() == len(expected), "Missing historical customer calls")
+    require(all(path == "/api/v1/me" or path.startswith(CUSTOMERS)
+                for path in observed if path.startswith("/api/v1/")), "Agent loaded a privileged API")
+    admin.request(AGENTS + "/agenta/disable", {})
+    agent.request(CUSTOMERS, expected=401)
+    admin.request(BASE + "/members", dict(userId="deny1", displayName="Denied", agentId="agenta"), expected=409)
+    require(not any(u["userId"] == "deny1" for u in admin.request("/api/v1/users")), "Partial enrollment")
+    view.reload()
+    view.wait_for_url(lambda u: urlsplit(u).path == "/llm/login")
+    require(not view.locator(".customers").count(), "Previous identity retained after revocation")
+    view.close()
+    restored = admin.request(AGENTS + "/agenta/access-key", {})["accessKey"]
+    witness.add_credentials({"newAgentLogin": restored})
+    agent.request(CUSTOMERS, expected=401)
+    renewed = ManagementClient(gate, restored).request(CUSTOMERS + "/statistics")
+    require(renewed["totals"] == stats["totals"], "Reactivation changed historical consumption")
+    print("PASS Agent workspace, cross-agency denials, membership, CSV, disabled login and fixed consumption", flush=True)
+    return restored

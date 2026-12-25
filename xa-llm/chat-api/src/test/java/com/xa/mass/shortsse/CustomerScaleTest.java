@@ -82,13 +82,18 @@ class CustomerScaleTest {
                 print("global ranking",all);
                 print("csv",export);
                 store.read(c -> {
-                    try (var s=c.createStatement(); var r=s.executeQuery("""
-                            EXPLAIN (ANALYZE, BUFFERS) SELECT agent_user_id,count(DISTINCT user_id),sum(consumption_amount)
-                            FROM llm.usage_calls JOIN llm.customer_agents ON user_id=customer_user_id
-                            WHERE outcome='completed' AND finished>=%d AND finished<%d AND seq<=1000000
-                            GROUP BY agent_user_id
-                            """.formatted(base,base+30*86400000L))) {
-                        while (r.next()) System.out.println("customer plan "+r.getString(1));
+                    String range=" WHERE outcome='completed' AND finished>="+base+" AND finished<"+(base+30*86400000L)+
+                            " AND seq<=1000000";
+                    // Isolate the join cost using the same agents and facts. Timed reports above run the full projections.
+                    for (String query:List.of(
+                            "SELECT agent_user_id,count(DISTINCT user_id),sum(consumption_amount) FROM llm.usage_calls"+
+                            " JOIN llm.customer_agents ON user_id=customer_user_id"+range+" GROUP BY agent_user_id",
+                            "WITH per_user AS (SELECT user_id,sum(consumption_amount) AS consumption FROM llm.usage_calls"+
+                            range+" GROUP BY user_id) SELECT agent_user_id,count(*),sum(consumption) FROM per_user"+
+                            " JOIN llm.customer_agents ON user_id=customer_user_id GROUP BY agent_user_id")) {
+                        try (var s=c.createStatement(); var r=s.executeQuery("EXPLAIN (ANALYZE, BUFFERS) "+query)) {
+                            while (r.next()) System.out.println("customer plan "+r.getString(1));
+                        }
                     }
                     return null;
                 });

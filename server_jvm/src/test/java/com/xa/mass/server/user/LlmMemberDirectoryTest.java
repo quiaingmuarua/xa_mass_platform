@@ -162,6 +162,8 @@ class LlmMemberDirectoryTest {
                 assertThatThrownBy(() -> agent.requireProject("chat")).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createAgent(agent,"agentb","B")).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createAgent(admin,"alpha","Again")).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> users.create(admin, new UserDirectory.User("other","Other","llm-agent",List.of())))
+                        .isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createRole(admin, new UserDirectory.NewRole("mixed","Custom",
                         List.of("chat.use","chat.customers.view"),null))).isInstanceOf(ServerException.class);
                 var key = users.createMember(admin,"fixed","Client",c -> null,() -> {});

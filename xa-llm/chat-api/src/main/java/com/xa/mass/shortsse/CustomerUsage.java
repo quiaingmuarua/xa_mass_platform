@@ -130,9 +130,15 @@ public final class CustomerUsage {
                 usd(r.getBigDecimal("failed_amount"),16),lng(r,"last_call"));
     }
 
+    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap) {}
+    record Month(Map<String,AgentMonth> totals,boolean gap) {
+        AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,gap)); }
+    }
+
     // Read all agent summaries in one bounded report. The account picker never runs this query.
-    static boolean monthly(UsageStore store,Map<String,AgentController.AgentMonth> results) {
+    static Month monthly(UsageStore store) {
         return store.read(db -> {
+            var results = new HashMap<String,AgentMonth>();
             var window = UsageQueries.range(db,Map.of("period","month"),store.zone);
             boolean gap = store.uncertain(window.from(),window.to());
             try (var q = db.prepareStatement("""
@@ -146,11 +152,11 @@ public final class CustomerUsage {
                     """)) {
                 UsageDatabase.bind(q,window.from(),window.to(),window.high());
                 try (var r=q.executeQuery()) {
-                    while (r.next()) results.put(r.getString(1),new AgentController.AgentMonth(
+                    while (r.next()) results.put(r.getString(1),new AgentMonth(
                             r.getLong(2),r.getLong(3),r.getLong(4),usd(r.getBigDecimal(5),16),gap));
                 }
             }
-            return gap;
+            return new Month(results,gap);
         });
     }
 
@@ -166,7 +172,10 @@ public final class CustomerUsage {
                       SELECT CASE WHEN grouping(user_id)=0 THEN 'user' WHEN grouping(model)=0 THEN 'model'
                                   WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,
                              user_id,model,bin,
-                    """+METRICS+" FROM (SELECT *,"+time.expression()+" AS bin FROM llm.usage_calls"+f.where+"""
+                    """+METRICS+"""
+                    FROM (SELECT user_id,model,input,output,cache_read,cache_write,consumption_pricing,
+                                 consumption_amount,outcome,finished,
+                    """+time.expression()+" AS bin FROM llm.usage_calls"+f.where+"""
                     ) calls GROUP BY GROUPING SETS ((),(user_id),(model),(bin))
                     ), ranked AS (
                       SELECT *,count(*) FILTER(WHERE kind='user' AND completed>0) OVER() AS active,

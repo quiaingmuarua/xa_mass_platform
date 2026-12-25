@@ -28,8 +28,7 @@ import tools.jackson.databind.ObjectReader;
 @Tag(name = ApiTags.TASKS)
 @RequestMapping("/api/v1/llm/agents")
 public final class AgentController {
-    public record Agent(String userId, String displayName, boolean enabled, int customers, AgentMonth month) {}
-    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap) {}
+    public record Agent(String userId, String displayName, boolean enabled, int customers, CustomerUsage.AgentMonth month) {}
     public record NewAgent(String userId, String displayName) {}
     public record AgentName(String displayName) {}
     public record AgentStatus(String userId, String displayName, boolean enabled) {}
@@ -91,14 +90,11 @@ public final class AgentController {
         admin(caller,req,res);
         var counts = new HashMap<String,Integer>();
         consumption.affiliations().values().forEach(a -> counts.merge(a,1,Integer::sum));
-        var months = new HashMap<String,AgentMonth>();
-        if (req.getQueryString() != null && usage != null) {
-            var gap = CustomerUsage.monthly(usage,months);
-            directory.users().stream().filter(u -> "llm-agent".equals(u.role())).forEach(u ->
-                    months.putIfAbsent(u.userId(),new AgentMonth(0,0,0,null,gap)));
-        }
-        return directory.users().stream().filter(u -> "llm-agent".equals(u.role()))
-                .map(u -> new Agent(u.userId(),u.displayName(),u.hasAccessKey(),counts.getOrDefault(u.userId(),0),months.get(u.userId())))
+        var agents = directory.users().stream().filter(u -> "llm-agent".equals(u.role())).toList();
+        var months = req.getQueryString() != null && usage != null && !agents.isEmpty() ? CustomerUsage.monthly(usage) : null;
+        return agents.stream()
+                .map(u -> new Agent(u.userId(), u.displayName(), u.hasAccessKey(), counts.getOrDefault(u.userId(),0),
+                        months == null ? null : months.forAgent(u.userId())))
                 .sorted(Comparator.comparing(Agent::userId)).toList();
     }
 
