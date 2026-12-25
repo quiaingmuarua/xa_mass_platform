@@ -254,7 +254,12 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     }
 
     void updateUser(UserDirectory.User user) throws IOException {
+        updateUser(user, c -> null);
+    }
+
+    void updateUser(UserDirectory.User user, RuntimeDatabase.SqlTransaction<Void> check) throws IOException {
         run("update control-plane user", () -> database.inTransaction(connection -> {
+            check.execute(connection);
             try (var update = connection.prepareStatement(
                     "UPDATE platform.users SET display_name = ?, role_id = ? WHERE user_id = ?")) {
                 update.setString(1, user.displayName());

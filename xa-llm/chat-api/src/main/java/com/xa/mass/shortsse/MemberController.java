@@ -33,7 +33,8 @@ public final class MemberController {
     @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     public record NewMember(@Schema(pattern = "^[1-9a-z][0-9a-z]{3,8}$", requiredMode = Schema.RequiredMode.REQUIRED)
                             String userId, @Schema(maxLength = 80, requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
-                            String groupId, String authorization) {}
+                            String groupId, String authorization,
+                            @Schema(description="Platform administrator only. Fixed at creation.") String agentId) {}
     public record CreatedMember(String userId, String displayName, String accessKey, String groupId) {
         @Override public String toString() { return "CreatedMember[" + userId + "]"; }
     }
@@ -92,28 +93,40 @@ public final class MemberController {
         if (!directory.canCreateMember(caller))
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "llm.members", null, null);
         // Reject duplicate fields and coercion independently of the shared mapper defaults.
-        String id;
+        String id, agent = null;
         String name, group = "", version = "";
         try {
             var input = reader.readTree(request.getInputStream());
-            if (input == null || !input.isObject() || (input.size() != 2 && input.size() != 4) || !input.path("userId").isString()
+            if (input == null || !input.isObject() || !input.path("userId").isString()
                     || !input.path("displayName").isString() || !request.getParameterMap().isEmpty())
                 throw invalid();
-            if (input.size() == 4) {
+            int expected = 2;
+            if (input.has("agentId")) {
+                caller.requireAdmin();
+                caller.requirePermission("users.manage");
+                if (consumption == null || !input.path("agentId").isString()
+                        || !input.path("agentId").asString().matches("[1-9a-z][0-9a-z]{3,8}")) throw invalid();
+                agent = input.get("agentId").asString();
+                expected++;
+            }
+            if (input.has("groupId")) {
                 if (!input.path("groupId").isString() || !input.path("authorization").isString()) throw invalid();
                 group = input.get("groupId").asString();
                 version = input.get("authorization").asString();
                 if (group.isBlank() || version.isBlank() || consumption == null) throw invalid();
-                SupplyController.consumer(caller, request, response);
+                expected += 2;
             }
+            if (input.size() != expected) throw invalid();
+            if (agent != null || !group.isEmpty()) SupplyController.consumer(caller, request, response);
             id = input.get("userId").asString();
             name = input.get("displayName").asString().strip();
             if (!id.equals(id.strip())) throw invalid();
         } catch (tools.jackson.core.JacksonException malformed) {
             throw invalid();
         }
-        var issued = group.isEmpty() ? new Consumption.Enrollment(directory.createMember(caller, id, name, connection -> null, () -> {}).accessKey(), "")
-                : consumption.enroll(caller, id, name, group, version);
+        var issued = group.isEmpty() && agent == null
+                ? new Consumption.Enrollment(directory.createMember(caller, id, name, connection -> null, () -> {}).accessKey(), "")
+                : consumption.enroll(caller, id, name, group, version, agent);
         return ResponseEntity.status(201).body(new CreatedMember(id, name, issued.accessKey(), issued.groupId()));
     }
 

@@ -37,6 +37,72 @@
         },
         "type" : "object"
       },
+      "Agent" : {
+        "properties" : {
+          "customers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "month" : {
+            "$ref" : "#/components/schemas/AgentMonth"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AgentMonth" : {
+        "properties" : {
+          "activeCustomers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "valued" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AgentName" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AgentStatus" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiErrorResponse" : {
         "properties" : {
           "code" : {
@@ -143,6 +209,10 @@
       },
       "Bucket" : {
         "properties" : {
+          "activeCustomers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "completed" : {
             "format" : "int64",
             "type" : "integer"
@@ -897,6 +967,58 @@
         },
         "type" : "object"
       },
+      "Customer" : {
+        "properties" : {
+          "agentId" : {
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "grouped" : {
+            "type" : "boolean"
+          },
+          "usage" : {
+            "$ref" : "#/components/schemas/Metrics"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Customers" : {
+        "properties" : {
+          "from" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Customer"
+            },
+            "type" : "array"
+          },
+          "snapshot" : {
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DefineChannel" : {
         "properties" : {
           "addressMode" : {
@@ -1015,6 +1137,80 @@
               "type" : "string"
             },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "Detail" : {
+        "properties" : {
+          "cacheRead" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheWrite" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionPricing" : {
+            "type" : "string"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "finishedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "input" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "output" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Details" : {
+        "properties" : {
+          "from" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Detail"
+            },
+            "type" : "array"
+          },
+          "snapshot" : {
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "zone" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2175,6 +2371,12 @@
       },
       "Member" : {
         "properties" : {
+          "agentId" : {
+            "type" : "string"
+          },
+          "customer" : {
+            "type" : "boolean"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -2187,6 +2389,76 @@
           },
           "name" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Metrics" : {
+        "properties" : {
+          "cacheRead" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheWrite" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "estimated" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "estimatedUsd" : {
+            "type" : "string"
+          },
+          "failedUsd" : {
+            "type" : "string"
+          },
+          "free" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "incomplete" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "input" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "lastCall" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "legacy" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "output" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unpriced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "valued" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2303,9 +2575,24 @@
         },
         "type" : "object"
       },
+      "NewAgent" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "NewMember" : {
         "additionalProperties" : false,
         "properties" : {
+          "agentId" : {
+            "description" : "Platform administrator only. Fixed at creation.",
+            "type" : "string"
+          },
           "authorization" : {
             "type" : "string"
           },
@@ -2417,6 +2704,57 @@
         },
         "type" : "object"
       },
+      "Overview" : {
+        "properties" : {
+          "activeCustomers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "customers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Point"
+            },
+            "type" : "array"
+          },
+          "snapshot" : {
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/Metrics"
+          },
+          "trend" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Point"
+            },
+            "type" : "array"
+          },
+          "users" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Point"
+            },
+            "type" : "array"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PageTaskHistoryEntry" : {
         "properties" : {
           "entries" : {
@@ -2472,6 +2810,32 @@
             },
             "type" : "array",
             "uniqueItems" : true
+          }
+        },
+        "type" : "object"
+      },
+      "Point" : {
+        "properties" : {
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5624,6 +5988,266 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/llm/agents" : {
+      "get" : {
+        "operationId" : "list_2",
+        "parameters" : [ {
+          "description" : "Set to month for active customers and actual USD consumption this month",
+          "in" : "query",
+          "name" : "period"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Agent"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List Agent accounts and assigned customer counts (administrator only)",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "operationId" : "create_5",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewAgent"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IssuedAccessKey"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Create a read-only Agent with a one-time login key",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/agents/{id}/access-key" : {
+      "post" : {
+        "operationId" : "issue",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IssuedAccessKey"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Rotate or reactivate this Agent's login. The old key stops working immediately.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/agents/{id}/disable" : {
+      "post" : {
+        "operationId" : "disable",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AgentStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Revoke this Agent login while keeping assigned customers and their keys",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/agents/{id}/name" : {
+      "post" : {
+        "operationId" : "rename",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AgentName"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AgentStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Rename an Agent",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/catalog" : {
       "get" : {
         "description" : "Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.",
@@ -6076,6 +6700,179 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Preview a group edit, empty group deletion or membership replacement",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/customers" : {
+      "get" : {
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).",
+        "operationId" : "customers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Customers"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Current customer roster with period usage",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/customers/export" : {
+      "get" : {
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Requires an identical list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV.",
+        "operationId" : "customerExport",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "Customer summary CSV. X-XA-Export-Rows excludes header."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Export all matching customer summaries in USD",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/customers/history" : {
+      "get" : {
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Use cursor for later pages and limit (1-100).",
+        "operationId" : "customerHistory",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Details"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Redacted customer consumption",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/customers/statistics" : {
+      "get" : {
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind.",
+        "operationId" : "customerStatistics",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Customer totals, trend, customer and model rankings in USD",
         "tags" : [ "Tasks" ]
       }
     },
@@ -8441,7 +9238,7 @@
     },
     "/api/v1/llm/supply/hosts" : {
       "get" : {
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "parameters" : [ {
           "in" : "query",
           "name" : "workerId",
@@ -9472,7 +10269,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
         "operationId" : "history",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -9540,7 +10337,7 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
         "operationId" : "statistics",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -9557,7 +10354,7 @@
           "in" : "query",
           "name" : "groupBy",
           "schema" : {
-            "enum" : [ "user", "group", "model", "maker", "key", "channel" ],
+            "enum" : [ "user", "group", "model", "maker", "key", "channel", "agent" ],
             "type" : "string"
           }
         }, {
@@ -11833,7 +12630,7 @@
     "/api/v1/storage/tasks" : {
       "get" : {
         "description" : "Storage only. Authorization filters precede cursor pagination; no Runtime fallback.",
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "parameters" : [ {
           "in" : "query",
           "name" : "caller",

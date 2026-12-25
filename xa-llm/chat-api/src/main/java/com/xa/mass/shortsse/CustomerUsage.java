@@ -1,0 +1,304 @@
+package com.xa.mass.shortsse;
+
+import static com.xa.mass.shortsse.UsageDatabase.lng;
+import static com.xa.mass.shortsse.UsagePricing.usd;
+import static com.xa.mass.shortsse.UsageQueries.invalid;
+
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.sql.*;
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Customer reports share the Usage window and its ledger. Only this projection crosses the Agent boundary. */
+public final class CustomerUsage {
+    static final String OUTCOME = "(CASE outcome WHEN 'completed' THEN 'completed' " +
+            "WHEN 'interrupted' THEN 'interrupted' ELSE 'failed' END)";
+    private static final Set<String> COMMON = Set.of("period","from","to","user","model","outcome",
+            "consumptionPricing","snapshot","agentId","customerKind");
+    private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
+    private static final String METRICS = UsageQueries.ACTIVITY + "," + UsageQueries.VALUATION + """
+            ,sum(consumption_amount) FILTER(WHERE outcome='completed') AS consumption,
+             sum(input) FILTER(WHERE outcome='completed') AS input,
+             sum(output) FILTER(WHERE outcome='completed') AS output,
+             sum(cache_read) FILTER(WHERE outcome='completed') AS cache_read,
+             sum(cache_write) FILTER(WHERE outcome='completed') AS cache_write,
+             max(finished) AS last_call
+            """;
+
+    public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
+                          Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
+                          long unpriced,long incomplete,long legacy,String failedUsd,Long lastCall) {}
+    public record Customer(String userId,String displayName,boolean grouped,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           String agentId,Metrics usage) {}
+    public record Customers(long from,long to,String zone,String snapshot,boolean gap,long total,List<Customer> rows) {}
+    public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionUsd) {}
+    public record Overview(long from,long to,String zone,String snapshot,boolean gap,int customers,long activeCustomers,
+                           Metrics totals,List<Point> trend,List<Point> users,List<Point> models) {}
+    public record Detail(String userId,String displayName,long finishedAt,String model,Long input,Long output,
+                         Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome) {}
+    public record Details(long from,long to,String zone,String snapshot,boolean gap,List<Detail> rows,String nextCursor) {}
+
+    record Person(String id,String name,boolean grouped,String agentId,String agentName) {}
+    record Roster(boolean delegated,SortedMap<String,Person> entries) {
+        String[] ids() { return entries.keySet().toArray(String[]::new); }
+        void bindScope(StringBuilder key) {
+            key.append("|customers|").append(delegated);
+            for (var p : entries.values()) {
+                key.append('|').append(p.id).append(':').append(p.name.length()).append(':').append(p.name)
+                        .append(':').append(p.grouped).append(':').append(p.agentId);
+                if (p.agentName != null) key.append(':').append(p.agentName.length()).append(':').append(p.agentName);
+            }
+        }
+    }
+
+    private final UsageStore store;
+    private final UsageQueries queries;
+    private final UserDirectory users;
+    private final Supplier<Set<String>> grouped;
+
+    CustomerUsage(UsageStore store, UsageQueries queries, UserDirectory users, Supplier<Set<String>> grouped) {
+        this.store = store;
+        this.queries = queries;
+        this.users = users;
+        this.grouped = grouped;
+    }
+
+    private Roster roster(Connection db, TaskCaller caller, Map<String,String> params, Set<String> additional)
+            throws SQLException {
+        boolean delegated = "llm-agent".equals(caller.role());
+        if (delegated) {
+            caller.requirePermission("chat.customers.view");
+            if (params.containsKey("agentId") || params.containsKey("customerKind")) throw invalid();
+        } else {
+            caller.requireAdmin();
+            caller.requirePermission("users.manage");
+            caller.requirePermission("chat.use");
+            caller.requireProject(ChatChannel.PROJECT);
+        }
+        for (String field : params.keySet())
+            if (!COMMON.contains(field) && !additional.contains(field)) throw invalid();
+        if (params.containsKey("outcome") && !Set.of("completed","interrupted","failed").contains(params.get("outcome")))
+            throw invalid();
+        String owner = delegated ? caller.userId() : params.get("agentId");
+        String kind = params.get("customerKind");
+        if (kind != null && (owner != null || !Set.of("direct","managed").contains(kind))) throw invalid();
+        if (owner != null) {
+            var account = users.findUser(owner);
+            if (account == null || !"llm-agent".equals(account.role()) || delegated && !account.hasAccessKey())
+                throw new Failure(403,"usage_access_denied");
+        }
+        String requested = params.get("user");
+        String search = params.getOrDefault("search","").toLowerCase(Locale.ROOT);
+        var enrolled = grouped.get();
+        var result = new TreeMap<String,Person>();
+        // A scoped query never reads another partner's roster. Keep customers without calls.
+        var lookup = "SELECT customer_user_id,agent_user_id FROM llm.customer_agents";
+        var agents = new HashMap<String,String>();
+        try (var q = db.prepareStatement(lookup + (owner == null ? "" : " WHERE agent_user_id=?"))) {
+            if (owner != null) q.setString(1,owner);
+            q.setFetchSize(128);
+            try (var rows = q.executeQuery()) {
+                while (rows.next()) agents.put(rows.getString(1),rows.getString(2));
+            }
+        }
+        var candidates = owner == null ? users.users().stream() : agents.keySet().stream().map(users::findUser);
+        candidates.forEach(u -> {
+            if (u == null || !"llm-member".equals(u.role())) return;
+            String id=u.userId(), name=u.displayName(), agent=agents.get(id);
+            if (requested != null && !requested.equals(id)) return;
+            if ("direct".equals(kind) && agent != null || "managed".equals(kind) && agent == null) return;
+            if (!id.contains(search) && !name.toLowerCase(Locale.ROOT).contains(search)) return;
+            if ("unassigned".equals(params.get("activity")) && enrolled.contains(id)) return;
+            var account = delegated || agent == null ? null : users.findUser(agent);
+            result.put(id,new Person(id,name,enrolled.contains(id),delegated ? null : agent,
+                    account == null ? null : account.displayName()));
+        });
+        if (requested != null && !result.containsKey(requested)) throw new Failure(404,"customer_unavailable");
+        return new Roster(delegated,result);
+    }
+
+    private static Metrics metrics(ResultSet r) throws SQLException {
+        return new Metrics(r.getLong("requests"),r.getLong("completed"),lng(r,"input"),lng(r,"output"),
+                lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("consumption"),16),
+                r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
+                r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
+                usd(r.getBigDecimal("failed_amount"),16),lng(r,"last_call"));
+    }
+
+    // Read all agent summaries in one bounded report. The account picker never runs this query.
+    static boolean monthly(UsageStore store,Map<String,AgentController.AgentMonth> results) {
+        return store.read(db -> {
+            var window = UsageQueries.range(db,Map.of("period","month"),store.zone);
+            boolean gap = store.uncertain(window.from(),window.to());
+            try (var q = db.prepareStatement("""
+                    WITH per_user AS (
+                        SELECT user_id,count(*) AS completed,count(consumption_amount) AS valued,sum(consumption_amount) AS consumption
+                        FROM llm.usage_calls WHERE outcome='completed' AND finished>=? AND finished<? AND seq<=?
+                        GROUP BY user_id
+                    )
+                    SELECT agent_user_id,count(*),sum(completed),sum(valued),sum(consumption)
+                    FROM per_user JOIN llm.customer_agents ON customer_user_id=user_id GROUP BY agent_user_id
+                    """)) {
+                UsageDatabase.bind(q,window.from(),window.to(),window.high());
+                try (var r=q.executeQuery()) {
+                    while (r.next()) results.put(r.getString(1),new AgentController.AgentMonth(
+                            r.getLong(2),r.getLong(3),r.getLong(4),usd(r.getBigDecimal(5),16),gap));
+                }
+            }
+            return gap;
+        });
+    }
+
+    Overview statistics(TaskCaller caller, Map<String,String> params) {
+        return store.read(db -> {
+            var people = roster(db,caller,params,Set.of());
+            var f = queries.new Filter(db,caller,params,people);
+            var b = f.boundary;
+            var time = queries.timeline(b);
+            // One pass over the ledger. Rank after grouping so the active count includes the long tail.
+            var sql = """
+                    WITH grouped AS (
+                      SELECT CASE WHEN grouping(user_id)=0 THEN 'user' WHEN grouping(model)=0 THEN 'model'
+                                  WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,
+                             user_id,model,bin,
+                    """+METRICS+" FROM (SELECT *,"+time.expression()+" AS bin FROM llm.usage_calls"+f.where+"""
+                    ) calls GROUP BY GROUPING SETS ((),(user_id),(model),(bin))
+                    ), ranked AS (
+                      SELECT *,count(*) FILTER(WHERE kind='user' AND completed>0) OVER() AS active,
+                             row_number() OVER (PARTITION BY kind ORDER BY consumption DESC NULLS LAST,user_id,model) AS position
+                      FROM grouped
+                    )
+                    SELECT * FROM ranked WHERE position<=100 ORDER BY kind,position
+                    """;
+            var clients = new ArrayList<Point>();
+            var models = new ArrayList<Point>();
+            var trend = new ArrayList<Point>();
+            for (long start : time.starts()) trend.add(new Point(Long.toString(start),null,0,0,null,null));
+            Metrics totals=null;
+            long active=0;
+            try (var q=db.prepareStatement(sql)) {
+                UsageDatabase.bind(q,f.args.toArray());
+                try (var r=q.executeQuery()) {
+                    while (r.next()) {
+                        var metrics=metrics(r);
+                        switch (r.getString("kind")) {
+                            case "total" -> { totals=metrics; active=r.getLong("active"); }
+                            case "user" -> {
+                                var user=people.entries.get(r.getString("user_id"));
+                                clients.add(point(user.id,user.name,metrics));
+                            }
+                            case "model" -> models.add(point(r.getString("model"),null,metrics));
+                            case "time" -> {
+                                int index=r.getInt("bin")-1;
+                                trend.set(index,point(trend.get(index).id,null,metrics));
+                            }
+                        }
+                    }
+                }
+            }
+            return new Overview(b.from(),b.to(),store.zone.getId(),f.snapshot,store.uncertain(b.from(),b.to()),
+                    people.entries.size(),active,Objects.requireNonNull(totals),trend,clients,models);
+        });
+    }
+
+    private static Point point(String id,String name,Metrics m) {
+        return new Point(id,name,m.requests,m.completed,m.tokens,m.consumptionUsd);
+    }
+
+    Details history(TaskCaller caller, Map<String,String> params) {
+        return store.read(db -> {
+            var people = roster(db,caller,params,Set.of("cursor","limit"));
+            var f = queries.new Filter(db,caller,params,people);
+            var b = f.boundary;
+            var page = queries.page(db,f,params,"""
+                    seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,
+                    coalesce(consumption_pricing,'legacy') AS status,
+                    """ + OUTCOME + " AS result", (r,n) -> {
+                var user=people.entries.get(r.getString("user_id"));
+                return new Detail(user.id,user.name,r.getLong("finished"),r.getString("model"),lng(r,"input"),
+                        lng(r,"output"),lng(r,"cache_read"),lng(r,"cache_write"),
+                        usd(r.getBigDecimal("consumption_amount"),16),r.getString("status"),r.getString("result"));
+            });
+            return new Details(b.from(),b.to(),store.zone.getId(),f.snapshot,store.uncertain(b.from(),b.to()),
+                    page.rows(),page.nextCursor());
+        });
+    }
+
+    private static int positive(Map<String,String> params,String name,int defaultValue,int max) {
+        int n;
+        try { n=Integer.parseInt(params.getOrDefault(name,Integer.toString(defaultValue))); }
+        catch (NumberFormatException e) { throw invalid(); }
+        if (n<1 || n>max) throw invalid();
+        return n;
+    }
+
+    Customers list(TaskCaller caller,Map<String,String> params) {
+        return query(caller,params,null);
+    }
+
+    void export(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {
+        if (!params.containsKey("snapshot") || params.containsKey("page") || params.containsKey("limit")) throw invalid();
+        query(caller,params,csv);
+    }
+
+    // Pagination is over the already grouped directory. The ledger itself uses the shared time/sequence cursor.
+    private Customers query(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {
+        int limit=positive(params,"limit",50,100), page=positive(params,"page",1,Integer.MAX_VALUE);
+        String order = switch (params.getOrDefault("sort","consumption")) {
+            case "consumption" -> "consumption";
+            case "tokens" -> "tokens";
+            case "completed" -> "completed";
+            case "recent" -> "last_call";
+            default -> throw invalid();
+        };
+        String activity = switch (params.getOrDefault("activity","all")) {
+            case "all","unassigned" -> "";
+            case "active" -> " WHERE completed>0";
+            case "unused" -> " WHERE requests IS NULL";
+            default -> throw invalid();
+        };
+        var opts = new HashMap<>(params);
+        opts.remove("page");
+        return store.read(db -> {
+            var people = roster(db,caller,opts,LIST);
+            var f = queries.new Filter(db,caller,opts,people);
+            var b = f.boundary;
+            var rows = new ArrayList<Customer>();
+            var sql = "WITH ledger AS (SELECT user_id,"+METRICS+" FROM llm.usage_calls"+f.where+
+                    " GROUP BY user_id) SELECT customer_id,ledger.*,count(*) OVER() AS total FROM unnest(?::text[]) AS roster(customer_id)"+
+                    " LEFT JOIN ledger ON customer_id=user_id"+activity+" ORDER BY "+order+" DESC NULLS LAST,customer_id"+
+                    (csv == null ? " LIMIT ? OFFSET ?" : "");
+            long total=0;
+            boolean gap=store.uncertain(b.from(),b.to());
+            try (var q=db.prepareStatement(sql)) {
+                UsageDatabase.bind(q,f.args.toArray());
+                int i=f.args.size();
+                q.setArray(++i,db.createArrayOf("text",people.ids()));
+                if (csv == null) {
+                    q.setInt(++i,limit);
+                    q.setLong(++i,(page-1L)*limit);
+                }
+                q.setFetchSize(100);
+                try (var r=q.executeQuery()) {
+                    boolean more=r.next();
+                    if (more) total=r.getLong("total");
+                    if (csv != null) csv.start(b,store.zone,people.delegated,total,gap);
+                    while (more) {
+                        var user=people.entries.get(r.getString("customer_id"));
+                        var usage=metrics(r);
+                        if (csv == null) rows.add(new Customer(user.id,user.name,user.grouped,user.agentId,usage));
+                        else csv.row(user,usage);
+                        more=r.next();
+                    }
+                    if (csv != null) csv.finish();
+                }
+            } catch (IOException e) { throw new UncheckedIOException(e); }
+            return new Customers(b.from(),b.to(),store.zone.getId(),f.snapshot,gap,total,rows);
+        });
+    }
+}

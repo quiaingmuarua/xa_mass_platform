@@ -3,20 +3,20 @@ package com.xa.mass.shortsse;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,11 +27,14 @@ public final class UsageHistoryController {
     private final UsageStore store;
     private final ModelReference reference;
     private final UsageQueries queries;
+    private final CustomerUsage customers;
 
-    UsageHistoryController(UsageStore store, ModelReference reference) {
+    UsageHistoryController(UsageStore store, ModelReference reference, UserDirectory users, Consumption consumption) {
         this.store = store;
         this.reference = reference;
-        queries = store == null ? null : new UsageQueries(store);
+        queries = store == null ? null : new UsageQueries(store,users);
+        customers = queries == null || consumption == null ? null :
+                new CustomerUsage(store,queries,users,consumption::groupedUsers);
     }
 
     private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (admin). "
@@ -39,12 +42,19 @@ public final class UsageHistoryController {
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
             + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
             + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
+            + "Global only: agentId or customerKind (direct, managed or other). "
             + "host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.";
 
     private static Map<String,String> params(TaskCaller caller,HttpServletRequest request,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
+        var args = arguments(request);
+        if ("global".equals(args.get("scope"))) caller.requireAdmin();
+        return args;
+    }
+
+    private static Map<String,String> arguments(HttpServletRequest request) {
         var args = new HashMap<String,String>();
         request.getParameterMap().forEach((key, values) -> {
             if (values.length != 1 || values[0].isBlank() || values[0].length() > 256 ||
@@ -52,7 +62,6 @@ public final class UsageHistoryController {
                 throw new Failure(400,"invalid_usage_query");
             args.put(key,values[0]);
         });
-        if ("global".equals(args.get("scope"))) caller.requireAdmin();
         return args;
     }
 
@@ -74,12 +83,66 @@ public final class UsageHistoryController {
     @Operation(summary="Aggregate persisted calls by completion time",description=DESCRIPTION,parameters={
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
-            @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","group","model","maker","key","channel"})),
+            @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","group","model","maker","key","channel","agent"})),
             @Parameter(in=ParameterIn.QUERY,name="sort",schema=@Schema(allowableValues={"value","consumption","tokens","requests"}))})
     public UsageQueries.Report statistics(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = params(caller,req,res);
         if (queries == null) throw new Failure(404,"usage_disabled");
         return queries.statistics(caller,args);
+    }
+
+    private static final String CUSTOMERS = "HTTPS. Agent login or platform administrator with chat access and users.manage. "
+            + "The server restricts agents to their own customers. Optional period, from/to, user, model, outcome "
+            + "(completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind.";
+
+    private Map<String,String> customerParams(TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
+        res.setHeader("Cache-Control","no-store");
+        SupplyController.secureOrigin(req);
+        if ("llm-agent".equals(caller.role())) caller.requirePermission("chat.customers.view");
+        else {
+            caller.requireAdmin();
+            caller.requirePermission("chat.use");
+            caller.requirePermission("users.manage");
+            caller.requireProject(ChatChannel.PROJECT);
+        }
+        if (customers == null) throw new Failure(404,"usage_disabled");
+        return arguments(req);
+    }
+
+    @GetMapping("/customers")
+    @Capability("chat.customers.view")
+    @Operation(summary="Current customer roster with period usage",description=CUSTOMERS+
+            " Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).")
+    public CustomerUsage.Customers customers(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        var args = customerParams(caller,req,res);
+        return customers.list(caller,args);
+    }
+
+    @GetMapping("/customers/statistics")
+    @Capability("chat.customers.view")
+    @Operation(summary="Customer totals, trend, customer and model rankings in USD",description=CUSTOMERS)
+    public CustomerUsage.Overview customerStatistics(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        var args = customerParams(caller,req,res);
+        return customers.statistics(caller,args);
+    }
+
+    @GetMapping("/customers/history")
+    @Capability("chat.customers.view")
+    @Operation(summary="Redacted customer consumption",description=CUSTOMERS+" Use cursor for later pages and limit (1-100).")
+    public CustomerUsage.Details customerHistory(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        var args = customerParams(caller,req,res);
+        return customers.history(caller,args);
+    }
+
+    @GetMapping(value="/customers/export",produces="text/csv")
+    @Capability("chat.customers.view")
+    @Operation(summary="Export all matching customer summaries in USD",description=CUSTOMERS+
+            " Requires an identical list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV.")
+    @ApiResponse(responseCode="200",description="Customer summary CSV. X-XA-Export-Rows excludes header.",
+            content=@Content(mediaType="text/csv",schema=@Schema(type="string",format="binary")))
+    public void customerExport(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        var args = customerParams(caller,req,res);
+        customers.export(caller,args,new CustomerCsv(res));
     }
 
     @GetMapping("/usage/storage")
