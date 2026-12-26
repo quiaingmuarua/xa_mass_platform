@@ -1649,4 +1649,10 @@ test does not establish the capacity of a 186-million-call ledger. Neither
 study deletes any live data or runs on a recurring workflow. After a query
 change, `--full-window --repeat-mixed` repeats the complete 62-million-row
 comparison, query plans and independent reconciliation only. It does not
-substitute for the separate expansion and backup/restore proof.
+substitute for the separate expansion and backup/restore proof. To reduce
+repeated full-page images from bulk insertion into the UUID index, this
+mode starts the disposable PostgreSQL fixture with an 8 GiB WAL target for
+initial data generation only. It restores and checks the original value
+before starting the baseline. Both binaries then use the same settings.
+An unexpected analysis timeout is recorded separately and still fails the
+comparison after the remaining observations and reconciliation.

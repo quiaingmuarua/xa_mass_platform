@@ -115,6 +115,28 @@ def sizes(pg, relation):
     )
 
 
+def load_window(pg, rate, repeat):
+    if not repeat:
+        return seed(pg, rate)
+    # Only the disposable study cluster, with the Runtime stopped. Reduce repeat WAL
+    # amplification from frequent checkpoints without dropping any ledger indexes.
+    require(pg.root.parent == Path("/tmp") and pg.root.name.startswith("xa-test-pg-"), "Not the private test cluster")
+    require(pg.data == pg.root / "data" and pg.name.startswith("test_"), "Invalid test database")
+    original = pg.sql("SHOW max_wal_size").strip()
+
+    def restart(options):
+        flags = f"-p {pg.port} -k {pg.root} -h 127.0.0.1 {options}"
+        pg._run("pg_ctl", "-D", pg.data, "-l", pg.root / "server.log", "-m", "fast", "-w", "-o", flags, "restart")
+
+    restart("-c max_wal_size=8GB")
+    require(pg.sql("SHOW max_wal_size").strip() == "8GB", "Bulk-load checkpoint budget was not applied")
+    start = seed(pg, rate)
+    restart("")
+    require(pg.sql("SHOW max_wal_size").strip() == original, "Checkpoint configuration changed")
+    record("loadSettings", loading="8GB", serving=original)
+    return start
+
+
 def seed(pg, rate, *, extra=False):
     day = datetime.now(ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
     start_day = day - timedelta(days=DAYS - 1)
@@ -371,13 +393,24 @@ def reports(api, run, agent, member, label, times, deadline, stop):
         if label == "global":
             api.http(run.url, API + "/usage/statistics?scope=global&period=month&groupBy=agent")
         if label == "refusal":
-            refusal = api.http(
-                run.url, API + "/usage/statistics?scope=global&view=analysis&model=rare&period=30d", expected=422
-            )
-            require(refusal["code"] == "usage_analysis_too_large", "Rejected analysis did not hit candidate limit")
-            times["refusal"].append((time.monotonic() - begin) * 1000)
-            begin = time.monotonic()
-            api.http(run.url, API + "/usage/statistics?scope=global&view=analysis&user=c1001&period=30d")
+            for tag, selection in [("refusal", "model=rare"), ("analysis", "user=c1001")]:
+                path = API + "/usage/statistics?scope=global&view=analysis&period=30d&" + selection
+                issued = time.monotonic()
+                status, data, _ = api.gate.request(
+                    "localhost", "GET", path, api.key, headers={"Content-Type": "application/json"}
+                )
+                elapsed = (time.monotonic() - issued) * 1000
+                reply = json.loads(data)
+                if status == 422 and reply.get("code") == "usage_query_timeout":
+                    # Preserve this failure but still exercise the other cases and reconcile every call.
+                    record("queryTimeout", metric=tag, ms=round(elapsed, 2))
+                    times[tag + "Timeout"].append(elapsed)
+                    continue
+                if tag == "refusal":
+                    require(status == 422 and reply.get("code") == "usage_analysis_too_large", "Wrong refusal")
+                else:
+                    require(status == 200 and reply["totals"]["completed"] > 0, "Missing single-user model analysis")
+                times[tag].append(elapsed)
         if label == "trace":
             api.http(run.url, API + "/usage/history?scope=global&outcome=completed&limit=100")
         if label == "health":
@@ -389,7 +422,8 @@ def reports(api, run, agent, member, label, times, deadline, stop):
             times["rollupPendingMs"].append(max(0, elapsed))
             times["maxReadWait"].append(state["maxReadWaitMs"])
             times["maxPoolWait"].append(state["maxConnectionWaitMs"])
-        times["analysis" if label == "refusal" else label].append((time.monotonic() - begin) * 1000)
+        if label != "refusal":
+            times[label].append((time.monotonic() - begin) * 1000)
         stop.wait(max(0, 0.95 - (time.monotonic() - begin)))
 
 
@@ -517,6 +551,9 @@ def compare(results):
     base_rate = sum(rate for _, rate in results["A"]) / len(results["A"])
     for case in results:
         rate = sum(n for _, n in results[case]) / len(results[case])
+        for measure in ("analysisTimeout", "refusalTimeout"):
+            if any(times.get(measure) for times, _ in results[case]):
+                failures.append(case + " " + measure)
         if rate < base_rate * 0.95:
             failures.append(case + " throughput")
         for measure in ("auth", "directory", "enroll", "disable", "reissue", "reauth"):
@@ -551,6 +588,9 @@ def plans(pg):
         "WHERE report_day>=CURRENT_DATE-30 GROUP BY user_id ORDER BY 3 DESC LIMIT 101",
         "analysis": "SELECT 1 FROM llm.usage_calls WHERE finished>=(extract(epoch from CURRENT_DATE-29)*1000)::bigint "
         "AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
+        "customerBudget": "SELECT amount FROM llm.usage_calls WHERE user_id='c1001' "
+        "AND finished>=(extract(epoch from CURRENT_DATE-29)*1000)::bigint AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint "
+        "ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
         "progress": "SELECT seq FROM llm.usage_calls WHERE seq>(SELECT applied FROM llm.usage_rollup_state) ORDER BY seq LIMIT 16384",
     }
     for title, statement in statements.items():
@@ -634,7 +674,7 @@ def verify(args, root):
               FROM generate_series(1,2000) i;
         """,
         )
-        start = seed(pg, rate)
+        start = load_window(pg, rate, args.repeat_mixed)
         run.restart()
         children, _ = install(api, run, witness, gate, origin, work, args.host_jar.resolve(), stack, 12)
         member = issue(api, run, witness)
