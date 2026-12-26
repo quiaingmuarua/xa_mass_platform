@@ -80,6 +80,8 @@ describe("customer workspace", () => {
     expect(host.textContent).not.toContain("代理商管理");
     await router.push("/llm/customers?tab=history");
     await vi.waitFor(() => expect(host.textContent).toContain("选择一位客户"));
+    await vi.waitFor(() => expect(host.textContent).toContain("团队成员"));
+    expect(request.mock.calls.at(-1)?.[2]).toContain("view=directory");
     expect(
       request.mock.calls.some(([, , p]) => p.startsWith("/customers/history"))
     ).toBe(false);

@@ -56,6 +56,18 @@ class CustomerUsageTest {
             var q=new UsageQueries(store,users);
             var customers=new CustomerUsage(store,q,users,()->Set.of("alice","bobby","charlie","david"));
             awaitProjection(store);
+            try (var lock=com.xa.mass.server.assembly.controlplane.PgFixture.maintenance(root);
+                 var stmt=lock.createStatement()) {
+                lock.setAutoCommit(false);
+                stmt.execute("LOCK TABLE llm.usage_rollup_state,llm.usage_user_day IN ACCESS EXCLUSIVE MODE");
+                assertThat(customers.directory(a,Map.of("view","directory")).rows())
+                        .extracting(CustomerUsage.CustomerChoice::userId).containsExactly("alice","bobby","eric");
+                assertThat(customers.directory(b,Map.of("view","directory","search","alice")).rows()).isEmpty();
+                assertThatThrownBy(() -> customers.directory(a,Map.of("view","directory","agentId","agentb")))
+                        .isInstanceOf(Failure.class);
+                assertThat(customers.history(a,Map.of("user","alice")).rows()).hasSize(1);
+                lock.rollback();
+            }
             var stats=customers.statistics(a,Map.of());
             var monthly=CustomerUsage.monthly(store);
             assertThat(monthly.forAgent("agenta").activeCustomers()).isEqualTo(2);
@@ -283,6 +295,14 @@ class CustomerUsageTest {
             var refused=new MockHttpServletResponse();
             assertThatThrownBy(() -> new CustomerCsv(refused).start(new UsageQueries.Boundary(0,1,2,0,0),
                     ZONE,true,CustomerCsv.MAX_ROWS+1,false)).hasMessageContaining("customer_export_too_large");
+            var csv=new CustomerCsv(refused);
+            var row=new CustomerUsage.Person("alice","宽".repeat(1500),true,null,null);
+            var totals=customers.statistics(ADMIN,Map.of()).totals();
+            csv.start(new UsageQueries.Boundary(0,1,2,0,0),ZONE,true,1000,false);
+            assertThatThrownBy(() -> {
+                for (int i=0;i<1000;i++) csv.row(row,totals);
+                csv.finish();
+            }).hasMessageContaining("customer_export_too_large");
             assertThat(refused.getContentAsByteArray()).isEmpty();
             assertThat(refused.getHeader("X-XA-Export-Rows")).isNull();
         }

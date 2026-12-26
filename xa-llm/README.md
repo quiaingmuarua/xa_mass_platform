@@ -894,7 +894,10 @@ directory independently of the optional monthly report.
 
 Reports use the [Usage reporting window](#historical-usage-and-standard-value),
 defaulting to seven days. Select a customer in **客户列表** for the latest calls.
-Choose **核对本次累计** on a single-customer overview to read calls at its cutoff.
+With no customer selected, **消费明细** requests `GET /customers?view=directory`.
+The picker returns only authorized IDs and display names, supports search
+and pagination, and does not wait for a working daily report. Choose
+**核对本次累计** on a single-customer overview to read calls at its cutoff.
 Single-customer history and analysis accept `model`, `outcome`
 (`completed`, `failed` or `interrupted`) and `consumptionPricing`. Refresh
 after a roster change or restart. The snapshot binds the caller, roster,

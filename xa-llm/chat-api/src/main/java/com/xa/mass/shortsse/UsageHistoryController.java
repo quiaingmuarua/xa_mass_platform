@@ -116,9 +116,14 @@ public final class UsageHistoryController {
     @GetMapping("/customers")
     @Capability("chat.customers.view")
     @Operation(summary="Current customer roster with period usage",description=CUSTOMERS+
-            " Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).")
-    public CustomerUsage.Customers customers(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+            " Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100)."+
+            " Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
+            parameters=@Parameter(in=ParameterIn.QUERY,name="view",description="directory for selection without statistics"))
+    @ApiResponse(responseCode="200",description="Customer totals or directory",content=@Content(mediaType="application/json",
+            schema=@Schema(oneOf={CustomerUsage.Customers.class,CustomerUsage.CustomerDirectory.class})))
+    public CustomerUsage.CustomerList customers(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = customerParams(caller,req,res);
+        if ("directory".equals(args.get("view"))) return customers.directory(caller,args);
         return customers.list(caller,args);
     }
 

@@ -44,7 +44,13 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     if (role === "llm-agent") throw new WorkspaceApiError("usage_access_denied", 403);
     if (pathname === "/agents" || pathname.startsWith("/agents/")) {
       if (role !== "admin") throw new WorkspaceApiError("usage_access_denied", 403);
-      return agentPreview(demo, customers, pathname, body);
+      return agentPreview(
+        demo,
+        customers,
+        pathname,
+        body,
+        queryString === "period=month"
+      );
     }
 
     // Consumption keys

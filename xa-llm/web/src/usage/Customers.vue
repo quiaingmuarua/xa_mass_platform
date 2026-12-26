@@ -19,6 +19,7 @@ import {
   customerOutcomes,
   customerPrices,
   detailsSchema,
+  pickerSchema,
   overviewSchema,
   rosterSchema,
   exportSchema,
@@ -70,8 +71,16 @@ const options = () => {
 const fields = ref(options()),
   agents = shallowRef<Agent[]>([]);
 const overview = shallowRef<Overview>(),
+  picker = shallowRef<ReturnType<typeof pickerSchema.parse>>(),
   roster = shallowRef<Roster>(),
   details = shallowRef<Details>();
+const directory = computed(() => picker.value ?? roster.value);
+function includesUsage(row: {
+  userId: string;
+  displayName: string;
+}): row is Roster["rows"][number] {
+  return "usage" in row && "grouped" in row;
+}
 const report = computed(() => overview.value ?? roster.value ?? details.value);
 const active = ref(false),
   error = ref(""),
@@ -164,7 +173,11 @@ function apply() {
   try {
     const params = selected();
     if (choosing.value && params.user) return open("history");
-    visit({ tab: tab.value, ...params, view: analysis.value ? "analysis" : undefined });
+    visit({
+      tab: choosing.value ? "history" : tab.value,
+      ...params,
+      view: analysis.value ? "analysis" : undefined
+    });
   } catch {
     error.value = invalid;
   }
@@ -194,11 +207,12 @@ function reconcile() {
   open("history");
 }
 function reset() {
-  visit({ tab: tab.value, period: "7d" });
+  visit({ tab: choosing.value ? "history" : tab.value, period: "7d" });
 }
 function clear() {
   reading?.abort();
   overview.value = undefined;
+  picker.value = undefined;
   roster.value = undefined;
   details.value = undefined;
   download.value = exportingError.value = error.value = "";
@@ -227,6 +241,19 @@ async function load(fresh = false, at = 1, stack: string[] = []) {
     if (stack.length) params.set("cursor", stack[stack.length - 1]);
     else if (snapshot?.filter === query) params.set("snapshot", snapshot.value);
     const current = tab.value;
+    if (choosing.value) {
+      const names = new URLSearchParams({ view: "directory", page: String(at) });
+      for (const key of ["agentId", "customerKind", "search"]) {
+        const value = params.get(key);
+        if (value) names.set(key, value);
+      }
+      const data = await request(props.base, signal, "/customers?" + names);
+      if (!signal.aborted) {
+        picker.value = pickerSchema.parse(data);
+        page.value = at;
+      }
+      return;
+    }
     if (analysis.value) params.set("view", "analysis");
     if (current === "list") params.set("page", String(at));
     const path =
@@ -346,7 +373,7 @@ onBeforeUnmount(() => {
         <button
           v-for="(label, key) in customerTabs"
           :key="key"
-          :aria-pressed="tab === key"
+          :aria-pressed="customerTab(route.query.tab) === key"
           @click="open(key)"
         >
           {{ label }}
@@ -378,7 +405,7 @@ onBeforeUnmount(() => {
           <Refresh />刷新
         </button>
         <button
-          v-if="tab !== 'history' && !analysis"
+          v-if="tab !== 'history' && !analysis && !choosing"
           :disabled="!report || dirty || active || exporting"
           class="llm-button primary-action"
           @click="downloadRows"
@@ -484,12 +511,22 @@ onBeforeUnmount(() => {
             aria-label="搜索客户"
             maxlength="80"
           />
-          <select v-model="fields.activity" aria-label="客户状态" @change="apply">
+          <select
+            v-if="!choosing"
+            v-model="fields.activity"
+            aria-label="客户状态"
+            @change="apply"
+          >
             <option v-for="(label, id) in activities" :key="id" :value="id">
               {{ label }}
             </option>
           </select>
-          <select v-model="fields.sort" aria-label="客户排序" @change="apply">
+          <select
+            v-if="!choosing"
+            v-model="fields.sort"
+            aria-label="客户排序"
+            @change="apply"
+          >
             <option v-for="(label, id) in orders" :key="id" :value="id">
               {{ label }} ↓
             </option>
@@ -546,59 +583,72 @@ onBeforeUnmount(() => {
       @open="open"
       @drill="drill"
     />
-    <section v-else-if="roster" class="llm-panel">
+    <section v-else-if="directory" class="llm-panel">
       <header class="result-head">
-        <h2>{{ number(roster.total) }} 位客户</h2>
-        <small>金额与 Token 仅统计成功调用</small>
+        <h2>{{ number(directory.total) }} 位客户</h2>
+        <small v-if="roster">金额与 Token 仅统计成功调用</small>
       </header>
-      <div v-if="roster.rows.length" class="scroll">
+      <div v-if="directory.rows.length" class="scroll">
         <table>
           <thead>
             <tr>
               <th>客户</th>
-              <th v-if="admin">归属</th>
-              <th>分组状态</th>
-              <th>成功 / 请求</th>
-              <th>Token</th>
-              <th>实际消费 · USD</th>
-              <th>计价覆盖率</th>
-              <th>最近调用</th>
+              <template v-if="roster">
+                <th v-if="admin">归属</th>
+                <th>分组状态</th>
+                <th>成功 / 请求</th>
+                <th>Token</th>
+                <th>实际消费 · USD</th>
+                <th>计价覆盖率</th>
+                <th>最近调用</th>
+              </template>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in roster.rows" :key="r.userId">
+            <tr v-for="r in directory.rows" :key="r.userId">
               <td>
-                <button class="llm-text" @click="drill('user', r.userId)">
+                <button
+                  class="llm-text"
+                  @click="
+                    choosing
+                      ? open('history', { user: r.userId })
+                      : drill('user', r.userId)
+                  "
+                >
                   {{ r.displayName }}</button
                 ><small>{{ r.userId }}</small>
               </td>
-              <td v-if="admin">{{ ownerName("agentId" in r ? r.agentId : null) }}</td>
-              <td>
-                <span :class="{ unassigned: !r.grouped }">{{
-                  r.grouped ? "已分组" : "未分组"
-                }}</span>
-              </td>
-              <td>{{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}</td>
-              <td>{{ number(r.usage.tokens) }}</td>
-              <td :title="usd(r.usage.consumptionUsd, true)">
-                <b>{{ usd(r.usage.consumptionUsd) }}</b>
-                <small v-if="!r.usage.requests">无调用</small>
-                <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
-                  >免费</small
-                >
-                <small v-else-if="r.usage.valued < r.usage.completed"
-                  >{{ r.usage.completed - r.usage.valued }} 次未计入</small
-                >
-              </td>
-              <td>
-                {{
-                  percent(
-                    r.usage.completed ? r.usage.valued / r.usage.completed : undefined
-                  )
-                }}
-              </td>
-              <td>{{ stamp(r.usage.lastCall) }}</td>
+              <template v-if="includesUsage(r)">
+                <td v-if="admin">{{ ownerName("agentId" in r ? r.agentId : null) }}</td>
+                <td>
+                  <span :class="{ unassigned: !r.grouped }">{{
+                    r.grouped ? "已分组" : "未分组"
+                  }}</span>
+                </td>
+                <td>
+                  {{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}
+                </td>
+                <td>{{ number(r.usage.tokens) }}</td>
+                <td :title="usd(r.usage.consumptionUsd, true)">
+                  <b>{{ usd(r.usage.consumptionUsd) }}</b>
+                  <small v-if="!r.usage.requests">无调用</small>
+                  <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
+                    >免费</small
+                  >
+                  <small v-else-if="r.usage.valued < r.usage.completed"
+                    >{{ r.usage.completed - r.usage.valued }} 次未计入</small
+                  >
+                </td>
+                <td>
+                  {{
+                    percent(
+                      r.usage.completed ? r.usage.valued / r.usage.completed : undefined
+                    )
+                  }}
+                </td>
+                <td>{{ stamp(r.usage.lastCall) }}</td>
+              </template>
               <td>
                 <button class="llm-text" @click="open('history', { user: r.userId })">
                   明细
@@ -609,7 +659,7 @@ onBeforeUnmount(() => {
         </table>
       </div>
       <p v-else class="llm-empty">没有匹配的客户</p>
-      <footer v-if="roster.total > 50" class="pager">
+      <footer v-if="directory.total > 50" class="pager">
         <button
           class="llm-button"
           :disabled="page === 1 || dirty"
@@ -617,10 +667,10 @@ onBeforeUnmount(() => {
         >
           <ArrowLeft />上一页
         </button>
-        {{ page }} / {{ Math.ceil(roster.total / 50) }}
+        {{ page }} / {{ Math.ceil(directory.total / 50) }}
         <button
           class="llm-button"
-          :disabled="page * 50 >= roster.total || dirty"
+          :disabled="page * 50 >= directory.total || dirty"
           @click="load(false, page + 1)"
         >
           下一页<ArrowRight />

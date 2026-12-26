@@ -13,6 +13,19 @@ import org.junit.jupiter.api.io.TempDir;
 class UsageRollupTest {
     @TempDir Path dir;
 
+    @Test void consecutiveFullMonthsFitOnTheLastReportDay() {
+        var now=Instant.parse("2026-08-31T15:59:59Z");
+        var july=UsageQueries.range(Map.of("period","previous"),ZONE,10,now);
+        var august=UsageQueries.range(Map.of("period","month"),ZONE,10,now);
+        assertThat(UsageQueries.date(july.from(),ZONE)).isEqualTo(LocalDate.of(2026,7,1));
+        assertThat(july.to()).isEqualTo(august.from());
+        assertThat(UsageQueries.date(august.to(),ZONE)).isEqualTo(LocalDate.of(2026,9,1));
+        assertThat(UsageQueries.range(Map.of("from","2026-07-01","to","2026-09-01"),ZONE,10,now).from())
+                .isEqualTo(july.from());
+        assertThatThrownBy(() -> UsageQueries.range(Map.of("from","2026-07-01","to","2026-09-01"),
+                ZONE,10,now.plusSeconds(1))).hasMessageContaining("usage_date_range");
+    }
+
     @Test void anOrdinaryThirdReaderCanUseTheNextShortSlot() throws Exception {
         try (var db=PgFixture.open(dir); var store=new UsageStore(db,ZONE)) {
             awaitProjection(store);
@@ -55,6 +68,24 @@ class UsageRollupTest {
             // Simulate loss of the COMMIT acknowledgement, discarding all process-local progress.
             assertThat(new UsageRollup(db,ZONE,()->0).advance(true)).isFalse();
             assertThat(UsageDatabase.number(s,"SELECT sum(completed) FROM llm.usage_user_day")).isEqualTo(2);
+        }
+    }
+
+    @Test void timedOutAnalysisReleasesTheExecutionSlotAndTransaction() throws Exception {
+        try (var db=PgFixture.open(dir); var store=new UsageStore(db,ZONE)) {
+            awaitProjection(store);
+            String marker="SELECT pg_sleep(8) /* timeout proof */";
+            assertThatThrownBy(() -> store.read(true,c -> {
+                try (var s=c.createStatement()) { return s.execute(marker); }
+            })).hasMessageContaining("usage_query_timeout");
+            long running=store.read(true,c -> {
+                try (var q=c.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE "+
+                        "datname=current_database() AND state<>'idle' AND query=?")) {
+                    q.setString(1,marker);
+                    try (var r=q.executeQuery()) { r.next(); return r.getLong(1); }
+                }
+            });
+            assertThat(running).isZero();
         }
     }
 
@@ -107,7 +138,7 @@ class UsageRollupTest {
                 assertThat(r.totals().requests()).isOne();
                 assertThat(q.history(me,Map.of("callId",callId("out"))).rows()).hasSize(1);
                 assertThatThrownBy(() -> q.history(me,Map.of("from",day.minusDays(1).toString(),"to",end)))
-                        .hasMessageContaining("invalid_usage_query");
+                        .hasMessageContaining("usage_date_range");
                 var dst=LocalDate.of(2026,11,1);
                 var b=new UsageQueries.Boundary(0,dst.atStartOfDay(zone).toInstant().toEpochMilli(),
                         dst.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),0,0);

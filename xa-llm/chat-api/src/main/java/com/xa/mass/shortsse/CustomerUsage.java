@@ -26,8 +26,11 @@ public final class CustomerUsage {
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
+    public sealed interface CustomerList permits Customers,CustomerDirectory {}
     public record Customers(long from,long to,String zone,String snapshot,boolean gap,long total,List<Customer> rows,
-                            UsageQueries.Freshness freshness) {}
+                            UsageQueries.Freshness freshness) implements CustomerList {}
+    public record CustomerChoice(String userId,String displayName) {}
+    public record CustomerDirectory(long total,List<CustomerChoice> rows) implements CustomerList {}
     public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionUsd) {}
     public record Overview(long from,long to,String zone,String snapshot,boolean gap,int customers,long activeCustomers,
                            Metrics totals,List<Point> trend,List<Point> users,List<Point> models,
@@ -249,6 +252,20 @@ public final class CustomerUsage {
 
     Customers list(TaskCaller caller,Map<String,String> params) {
         return query(caller,params,null);
+    }
+
+    // Choosing a customer must not depend on a finished or healthy daily projection.
+    CustomerDirectory directory(TaskCaller caller,Map<String,String> params) {
+        if (!Set.of("view","search","page","limit","agentId","customerKind").containsAll(params.keySet()))
+            throw invalid();
+        int size=positive(params,"limit",50,100);
+        long offset=(long)(positive(params,"page",1,Integer.MAX_VALUE)-1)*size;
+        return store.history(db -> {
+            var people=roster(db,caller,params,Set.of("view","search","page","limit"));
+            var rows=people.entries.values().stream().skip(offset).limit(size)
+                    .map(p -> new CustomerChoice(p.id,p.name)).toList();
+            return new CustomerDirectory(people.entries.size(),rows);
+        });
     }
 
     void export(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {

@@ -42,6 +42,10 @@ const windowFields = {
   gap: z.boolean()
 };
 const person = { userId, displayName: z.string() };
+export const pickerSchema = z.strictObject({
+  total: count,
+  rows: z.array(z.strictObject(person)).max(100)
+});
 const customer = z.strictObject({ ...person, grouped: z.boolean(), usage: metrics });
 export const rosterSchema = (admin: boolean) =>
   z.strictObject({

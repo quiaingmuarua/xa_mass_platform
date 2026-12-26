@@ -27,6 +27,8 @@ STATS = API + "/usage/statistics"
 def restore_pricing(run, package, work):
     """Compare immutable group identities and every price snapshot after real pg_dump / pg_restore."""
     pg = run.postgres
+    run.wait_for(lambda: pg.sql("SELECT applied=(SELECT max(seq) FROM llm.usage_calls) "
+                                "FROM llm.usage_rollup_state").strip()=="t", 10, "durable reporting boundary")
     scope = pg.sql("SELECT redis_scope FROM platform.deployment").strip()
     target = pg.name + "_restore"
     env = {**os.environ, **pg.environment(scope, "migrator")}
@@ -362,6 +364,10 @@ def verify(args, root):
         member.locator(".chat-price summary").filter(has_text="输入 $0.5").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")
+        click(page,"核对本次累计")
+        page.get_by_text("按本次累计范围核对",exact=True).wait_for()
+        click(page,"查看最新明细")
+        page.get_by_text("最新已入库",exact=True).wait_for()
         page.locator(".coverage-note button").filter(has_text="缺少标准价").click()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==1, 5,"unpriced consumption status drilldown")
         require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")

@@ -245,10 +245,14 @@ public final class UsageQueries {
     }
 
     static Boundary range(Map<String,String> p, ZoneId zone,long high) {
+        return range(p,zone,high,Instant.now());
+    }
+
+    static Boundary range(Map<String,String> p, ZoneId zone,long high,Instant now) {
         if ((p.containsKey("messageId") || p.containsKey("callId")) &&
                 Collections.disjoint(p.keySet(),Set.of("from","to","period")))
             return new Boundary(high,0,ALL_HISTORY_END,0,0);
-        var today = LocalDate.now(zone);
+        var today = now.atZone(zone).toLocalDate();
         LocalDate start = today, end = today.plusDays(1);
         try {
             if (p.containsKey("from") || p.containsKey("to")) {
@@ -257,7 +261,7 @@ public final class UsageQueries {
                 end = LocalDate.parse(p.get("to"));
             } else switch (p.getOrDefault("period","7d")) {
                 case "15m" -> {
-                    long until=System.currentTimeMillis()+1;
+                    long until=now.toEpochMilli()+1;
                     return new Boundary(high,until-900_000L,until,0,0);
                 }
                 case "today" -> {}
@@ -269,10 +273,10 @@ public final class UsageQueries {
                 default -> throw invalid();
             }
             if (!end.isAfter(start) || start.isBefore(today.minusDays(UsageRollup.DAYS-1)) ||
-                    end.isAfter(today.plusDays(1))) throw invalid();
+                    end.isAfter(today.plusDays(1))) throw new Failure(400,"usage_date_range");
             return new Boundary(high,start.atStartOfDay(zone).toInstant().toEpochMilli(),
                     end.atStartOfDay(zone).toInstant().toEpochMilli(),0,0);
-        } catch (DateTimeException error) { throw invalid(); }
+        } catch (DateTimeException error) { throw new Failure(400,"usage_date_range"); }
     }
 
     History history(TaskCaller caller, Map<String,String> params) {

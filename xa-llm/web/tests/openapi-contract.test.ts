@@ -1,5 +1,10 @@
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
-import { overviewSchema, rosterSchema, detailsSchema } from "@/llm/usage/customers";
+import {
+  overviewSchema,
+  rosterSchema,
+  detailsSchema,
+  pickerSchema
+} from "@/llm/usage/customers";
 import { agentDirectory, issuedLogin, agentStatus } from "@/llm/shared/agents";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import fs from "node:fs";
@@ -289,6 +294,12 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         name: "usage/customers.ts#overview",
         zodSchema: overviewSchema,
         openapiName: "Overview",
+        strict: true
+      },
+      {
+        name: "usage/customers.ts#picker",
+        zodSchema: pickerSchema,
+        openapiName: "CustomerDirectory",
         strict: true
       },
       {

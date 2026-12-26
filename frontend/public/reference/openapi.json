@@ -990,6 +990,32 @@
         },
         "type" : "object"
       },
+      "CustomerChoice" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CustomerDirectory" : {
+        "properties" : {
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerChoice"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Customers" : {
         "properties" : {
           "freshness" : {
@@ -6771,18 +6797,27 @@
     },
     "/api/v1/llm/customers" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
         "operationId" : "customers",
+        "parameters" : [ {
+          "description" : "directory for selection without statistics",
+          "in" : "query",
+          "name" : "view"
+        } ],
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Customers"
+                  "oneOf" : [ {
+                    "$ref" : "#/components/schemas/Customers"
+                  }, {
+                    "$ref" : "#/components/schemas/CustomerDirectory"
+                  } ]
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Customer totals or directory"
           },
           "401" : {
             "content" : {

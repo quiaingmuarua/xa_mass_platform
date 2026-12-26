@@ -12,21 +12,26 @@ export async function agentPreview(
   demo: Demo,
   owners: Map<string, string>,
   path: string,
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  monthly = false
 ) {
   if (!body)
     return Array.from(previewAgents, ([userId, a]) => {
       const customers = Array.from(owners)
         .filter(([, id]) => id === userId)
         .map(([id]) => id);
+      const entry = {
+        userId,
+        displayName: a.name,
+        enabled: a.enabled,
+        customers: customers.length
+      };
+      if (!monthly) return entry;
       const done = demo.records.value.filter(
         (c) => c.outcome === "completed" && customers.includes(c.userId)
       );
       return {
-        userId,
-        displayName: a.name,
-        enabled: a.enabled,
-        customers: customers.length,
+        ...entry,
         month: {
           freshness: { status: "ready", updatedAt: Date.now() },
           activeCustomers: new Set(done.map((c) => c.userId)).size,
@@ -114,6 +119,15 @@ export function customerPreview(
   );
   if (p.has("user") && !roster.length)
     throw new WorkspaceApiError("customer_unavailable", 404);
+  if (path === "/customers" && p.get("view") === "directory") {
+    const start = (Number(p.get("page") ?? "1") - 1) * 50;
+    return {
+      total: roster.length,
+      rows: roster
+        .slice(start, start + 50)
+        .map((u) => ({ userId: u.id, displayName: u.name }))
+    };
+  }
   const names = new Map(roster.map((u) => [u.id, u.name]));
   const now = Date.now(),
     day = 86400000,
@@ -124,24 +138,30 @@ export function customerPreview(
   const first = month.getTime() - offset;
   month.setUTCMonth(month.getUTCMonth() - 1);
   const period = p.get("period");
-  const from = p.has("from")
-    ? Date.parse(p.get("from")!) - offset
-    : period === "today"
-      ? today
-      : period === "yesterday"
-        ? today - day
-        : period === "month"
-          ? first
+  const from =
+    period === "15m"
+      ? now - 900000
+      : p.has("from")
+        ? Date.parse(p.get("from")!) - offset
+        : period === "today"
+          ? today
+          : period === "yesterday"
+            ? today - day
+            : period === "month"
+              ? first
+              : period === "previous"
+                ? month.getTime() - offset
+                : today - (period === "30d" ? 29 : 6) * day;
+  const to =
+    period === "15m"
+      ? now
+      : p.has("to")
+        ? Date.parse(p.get("to")!) - offset
+        : period === "yesterday"
+          ? today
           : period === "previous"
-            ? month.getTime() - offset
-            : today - (period === "30d" ? 29 : 6) * day;
-  const to = p.has("to")
-    ? Date.parse(p.get("to")!) - offset
-    : period === "yesterday"
-      ? today
-      : period === "previous"
-        ? first
-        : today + day;
+            ? first
+            : today + day;
   const window = {
     snapshot: "preview-customers",
     zone: "Asia/Shanghai",
@@ -183,7 +203,8 @@ export function customerPreview(
       const { requests, completed, tokens } = metric(rows);
       return { id, requests, completed, tokens, name };
     }
-    const step = analysis && to - from === day ? 3600000 : day;
+    const step =
+      period === "15m" ? 60000 : analysis && to - from === day ? 3600000 : day;
     return {
       ...window,
       freshness,
