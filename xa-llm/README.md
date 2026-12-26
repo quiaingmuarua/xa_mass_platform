@@ -886,6 +886,12 @@ the result. Unrelated and missing IDs have the same response. Customer views
 and exports omit Key identity, standard prices, multipliers, group names,
 channels, providers, internal execution and message identifiers.
 
+Customer CSV generation accepts at most 5,000 customers and 4 MiB of encoded
+data. One download at a time can hold that buffer. The database transaction
+and analysis permit are released before the first HTTP byte is sent. A
+refused export never contains partial rows. Account operations load the
+directory independently of the optional monthly report.
+
 Reports use the [Usage reporting window](#historical-usage-and-standard-value),
 defaulting to seven days. Filters include `user`, `model`, `outcome`
 (`completed`, `failed` or `interrupted`) and `consumptionPricing`. Refresh
@@ -1002,6 +1008,10 @@ or time changes require a new boundary. Counts are by completion time. The
 same projected snapshot underlies usage and independent call tracing.
 First-text time includes waiting and delivery. Its split against total elapsed
 time cannot identify network or upstream causes.
+
+Runtime can read and append call rows. A reserved detail reader and a
+separate storage probe keep bulk reporting out of the receipt verification
+path. Optional size and age metrics can be absent during contention.
 
 The application writes bounded scalar evidence only. It never persists
 prompts, outputs, tools, session IDs, credentials or raw errors. See

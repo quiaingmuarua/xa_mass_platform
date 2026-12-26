@@ -227,7 +227,7 @@ public final class UsageQueries {
 
     History history(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("sort") || params.containsKey("groupBy")) throw invalid();
-        return store.read(db -> {
+        return store.history(db -> {
             var f = new Filter(db,caller,params);
             var page = page(db,f,params,"*",(row,n) -> line(row,f.details,f.global,n));
             return new History(page.rows,f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to));

@@ -17,6 +17,11 @@ public final class PgFixture {
         return open(identity,null);
     }
 
+    /** Inject database faults without widening grants on the Runtime under test. */
+    public static java.sql.Connection maintenance(Path identity) throws Exception {
+        return migrator(initialize(identity,null,null,c -> {})).exclusiveConnection();
+    }
+
     public static RuntimeDatabase open(Path identity, Path suppliedSeed) {
         var settings = initialize(identity, suppliedSeed,null,c -> {});
         try { return new RuntimeDatabase(settings,settings.deploymentId(),() -> {}); }

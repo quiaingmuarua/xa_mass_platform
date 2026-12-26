@@ -72,6 +72,8 @@ final class UsageDatabase {
         try (var db = database.connection()) {
             db.setAutoCommit(false);
             try (var timeout = db.createStatement()) { timeout.execute("SET LOCAL lock_timeout='350ms'"); }
+            // Serialize even a reconnect after an uncertain commit before assigning sequences.
+            state(db,last,from,to,false);
             try (var p = db.prepareStatement("""
                     INSERT INTO llm.usage_calls (
                     call_id,user_id,started,finished,duration,first_text,requested_model,model,streaming,input_bytes,
@@ -113,7 +115,6 @@ final class UsageDatabase {
                 }
                 p.executeBatch();
             }
-            state(db,last,from,to,false);
             db.commit();
         }
     }

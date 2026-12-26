@@ -241,6 +241,39 @@ class CustomerUsageTest {
         }
     }
 
+    @Test void slowClientCannotHoldTheReportConnectionAndHeavyReadersCannotStarveReceipts() throws Exception {
+        try (var db=PgFixture.open(root); var users=directory(db); var store=new UsageStore(db,ZONE)) {
+            var q=new UsageQueries(store,users);
+            var customers=new CustomerUsage(store,q,users,Set::of);
+            var args=Map.of("snapshot",customers.list(ADMIN,Map.of()).snapshot());
+            var slow=new MockHttpServletResponse() {
+                @Override public jakarta.servlet.ServletOutputStream getOutputStream() {
+                    // Pause HTTP delivery here. No connection or reporting permit may survive into the download.
+                    assertThatThrownBy(() -> customers.export(ADMIN,args,new CustomerCsv(new MockHttpServletResponse())))
+                            .hasMessageContaining("customer_export_busy");
+                    store.read(true,heavy -> store.read(first -> store.read(second -> {
+                        assertThatThrownBy(() -> store.read(ignored -> 1)).hasMessageContaining("usage_busy");
+                        assertThat(store.health().status()).isEqualTo("ready");
+                        assertThat(q.history(ADMIN,Map.of("scope","global","messageId","missing")).rows()).isEmpty();
+                        try (var s=heavy.createStatement()) {
+                            assertThat(UsageDatabase.number(s,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
+                                    +" AND usename=current_user AND state='idle in transaction'")).isEqualTo(2);
+                        }
+                        return null;
+                    })));
+                    return super.getOutputStream();
+                }
+            };
+            customers.export(ADMIN,args,new CustomerCsv(slow));
+            assertThat(slow.getContentLength()).isPositive();
+            var refused=new MockHttpServletResponse();
+            assertThatThrownBy(() -> new CustomerCsv(refused).start(new UsageQueries.Boundary(0,1,2,0,0),
+                    ZONE,true,CustomerCsv.MAX_ROWS+1,false)).hasMessageContaining("customer_export_too_large");
+            assertThat(refused.getContentAsByteArray()).isEmpty();
+            assertThat(refused.getHeader("X-XA-Export-Rows")).isNull();
+        }
+    }
+
     @Test void exportKeepsEveryMatchingCustomerIncludingZerosAndEscapesSpreadsheetInput() throws Exception {
         try (var db=PgFixture.open(root); var initial=directory(db)) {
             var issued=initial.createAgent(ADMIN,"agenta","North");

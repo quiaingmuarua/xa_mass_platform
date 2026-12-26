@@ -355,7 +355,14 @@ class UsageStoreTest {
 
     @Test void databaseBusyDoesNotBlockObservation() throws Exception {
         try (var store = new UsageStore(database(),ZONE,2)) {
-            try (var lock = database().connection(); var stmt=lock.createStatement()) {
+            try (var runtime = database().connection(); var s=runtime.createStatement()) {
+                assertThatThrownBy(() -> s.execute("DELETE FROM llm.usage_calls WHERE false"))
+                        .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("permission denied");
+                assertThatThrownBy(() -> s.execute("UPDATE llm.usage_calls SET amount=0 WHERE false"))
+                        .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("permission denied");
+            }
+            try (var lock = com.xa.mass.server.assembly.controlplane.PgFixture.maintenance(dir);
+                 var stmt=lock.createStatement()) {
                 lock.setAutoCommit(false);
                 stmt.execute("LOCK TABLE llm.usage_calls IN SHARE MODE");
                 long now = System.currentTimeMillis();

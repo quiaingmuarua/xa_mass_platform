@@ -172,6 +172,7 @@ public final class DatabaseCommand {
             }
             statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
             statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");
+            statement.execute("REVOKE UPDATE,DELETE ON llm.usage_calls FROM xa_mass_runtime");
             // Only enrollment may establish an affiliation. Runtime has no transfer or deletion operation.
             try (var tables = connection.getMetaData().getTables(null, "llm", "customer_agents", null)) {
                 if (tables.next()) statement.execute("REVOKE UPDATE,DELETE ON llm.customer_agents FROM xa_mass_runtime");

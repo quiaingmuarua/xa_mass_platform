@@ -220,7 +220,7 @@ public final class CustomerUsage {
     }
 
     Details history(TaskCaller caller, Map<String,String> params) {
-        return store.read(db -> {
+        return store.history(db -> {
             var people = roster(db,caller,params,Set.of("cursor","limit"));
             var f = queries.new Filter(db,caller,params,people);
             var b = f.boundary;
@@ -252,7 +252,11 @@ public final class CustomerUsage {
 
     void export(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {
         if (!params.containsKey("snapshot") || params.containsKey("page") || params.containsKey("limit")) throw invalid();
-        query(caller,params,csv);
+        store.export(() -> {
+            query(caller,params,csv);
+            try { csv.send(); }
+            catch (IOException failure) { throw new UncheckedIOException(failure); }
+        });
     }
 
     // Pagination is over the already grouped directory. The ledger itself uses the shared time/sequence cursor.
@@ -273,7 +277,7 @@ public final class CustomerUsage {
         };
         var opts = new HashMap<>(params);
         opts.remove("page");
-        return store.read(db -> {
+        return store.read(csv != null,db -> {
             var people = roster(db,caller,opts,LIST);
             var f = queries.new Filter(db,caller,opts,people);
             var b = f.boundary;
@@ -281,7 +285,7 @@ public final class CustomerUsage {
             var sql = "WITH ledger AS (SELECT user_id,"+METRICS+" FROM llm.usage_calls"+f.where+
                     " GROUP BY user_id) SELECT customer_id,ledger.*,count(*) OVER() AS total FROM unnest(?::text[]) AS roster(customer_id)"+
                     " LEFT JOIN ledger ON customer_id=user_id"+activity+" ORDER BY "+order+" DESC NULLS LAST,customer_id"+
-                    (csv == null ? " LIMIT ? OFFSET ?" : "");
+                    (csv == null ? " LIMIT ? OFFSET ?" : " LIMIT "+(CustomerCsv.MAX_ROWS+1));
             long total=0;
             boolean gap=store.uncertain(b.from(),b.to());
             try (var q=db.prepareStatement(sql)) {
