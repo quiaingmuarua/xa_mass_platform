@@ -1,7 +1,6 @@
 package com.xa.mass.shortsse;
 
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
@@ -16,6 +15,8 @@ class UsageScaleTest {
     @TempDir Path tmp;
 
     @Test void scale() throws Exception {
+        int multiplier = "3".equals(System.getenv("XA_USAGE_RATE_FACTOR")) ? 3 : 1;
+        int writes=36000*multiplier;
         try (var path = com.xa.mass.server.assembly.controlplane.PgFixture.open(tmp)) {
         var startDay=java.time.LocalDate.now(ZONE).minusDays(90);
         long base=startDay.atStartOfDay(ZONE).toInstant().toEpochMilli();
@@ -52,7 +53,7 @@ class UsageScaleTest {
                 return null;
             });
             var worker=Thread.ofPlatform().start(() -> {
-                for (int rate : new int[]{200,1000}) {
+                for (int rate : new int[]{200*multiplier,1000*multiplier}) {
                     long start = System.nanoTime();
                     for(int i=0;i<rate*30;i++) {
                         LockSupport.parkNanos(start + i*1_000_000_000L/rate-System.nanoTime());
@@ -64,7 +65,7 @@ class UsageScaleTest {
             var observer = java.util.concurrent.CompletableFuture.runAsync(() -> {
                 long next=1000000L;
                 long deadline = System.nanoTime() + 80_000_000_000L;
-                while(next<1036000L && System.nanoTime()<deadline) {
+                while(next<1000000L+writes && System.nanoTime()<deadline) {
                     long floor = next;
                     next=store.read(c -> {
                         long seq=floor;
@@ -100,16 +101,18 @@ class UsageScaleTest {
             }
             worker.join();
             observer.join();
-            assertThat(delays).hasSize(36000);
+            assertThat(delays).hasSize(writes);
             Collections.sort(delays);
-            System.out.println("usage visible age P99 ms "+delays.get((int)(delays.size()*.99))+" samples "+delays.size());
+            System.out.println("usage visible age P99 ms "+delays.get((int)(delays.size()*.99)-1)+" samples "+delays.size());
+            awaitProjection(store);
+            assertThat(store.rollup.health().through()).isEqualTo(1000000L+writes);
             assertThat(store.health().dropped()).isZero();
         }
         try (var store = new UsageStore(path, ZONE)) {
             long count=store.read(c -> {
                 try(var s=c.createStatement()) {return UsageDatabase.number(s,"SELECT count(*) FROM llm.usage_calls");}
             });
-            assertThat(count).isEqualTo(1036000L);
+            assertThat(count).isEqualTo(1000000L+writes);
         }
         }
     }

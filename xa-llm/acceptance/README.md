@@ -1580,6 +1580,8 @@ status and no group snapshot. The original Key must still work at the
 initial multiplier of 1× on the target. Restore into an empty PG database
 and compare the saved facts again.
 
+## Reporting at scale
+
 For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
 available to the [test fixture](../../distribution/server/test_postgres.py),
 set `XA_USAGE_SCALE=1` and run
@@ -1590,6 +1592,49 @@ one million synthetic calls over 90 days across 100 users. The seed uses
 most 100 rows per commit. Submit 200/s then 1,000/s for 30 seconds each.
 Measure time until each new row is visible to a separate reader sampling
 at 50 ms intervals. Compare all 36,000 records after reopening. Report the
-20 individual query durations per common interval and the 90-day reads or
-deadline. Report environment, concurrent work and failures separately.
+20 individual query durations over 7, 30 and 62 days. Set
+`XA_USAGE_RATE_FACTOR=3` together with `XA_USAGE_SCALE=1` to repeat with
+600/s and 3,000/s and reconcile 108,000 completed records. Report the
+environment, concurrent work and failures separately.
 This measures the history component, independent of inference capacity.
+
+For the end-to-end [reporting workload](usage_capacity.py) use an owned
+Linux test machine, a verified V8 Boot JAR from the baseline and the
+candidate ZIP and Worker Host JAR. Use the same Python and PostgreSQL 17
+tools as the packaged proof. Include the JDK's `jstat`, Nginx and Redis
+on PATH. The command below starts only disposable services inside a private
+network namespace. First omit `--full-window` to validate the fixture with
+124,000 calls and short samples.
+
+```sh
+sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
+  bash -ec 'ip link set lo up
+    python -B -u xa-llm/acceptance/usage_capacity.py \
+      --runtime-zip "$1" --host-jar "$2" --baseline-jar "$3" --full-window' \
+  study "$RUNTIME_ZIP" "$HOST_JAR" "$BASELINE_JAR"
+```
+
+Check **both** the backing disk and the disposable Linux filesystem first.
+Allow at least 220 GiB free for the full run, including a separate restored
+database. Keep the study within one Shanghai report date. The initial
+dataset contains one million calls per day for 62 days, 2,000 synthetic
+customers, 20 agencies, one large roster and both uniform and skewed days.
+The first application run uses the baseline JAR. Stop the owned process,
+run the candidate migration, then use the new JAR on the same database.
+
+Compare three rounds of 240 alternating Native and Playground calls per
+case. The sequential client targets five starts per second and records
+achieved throughput. A uses the previous binary, B adds the projection,
+C adds concurrent member, customer, agent and platform reports, D adds
+bounded analysis, a rejected sparse query, storage checks, trace reads and
+a throttled TLS download. R separately observes the initial rebuild.
+Every round checks authentication, enrollment, disable and reissue, and
+matches complete persisted receipts to the simulator's observed executions.
+The Java blocked-output test isolates the servlet boundary from Nginx buffering.
+
+Keep per-round and pooled latency, process cost, connection waits, WAL and
+query plans. Verify every user-day against independent ledger SQL, append a
+three-million-row expansion in the stopped fixture and repeat reconciliation.
+Exercise the packaged backup and restore into a fresh database. The expansion
+test does not establish the capacity of a 186-million-call ledger. Neither
+study deletes any live data or runs on a recurring workflow.
