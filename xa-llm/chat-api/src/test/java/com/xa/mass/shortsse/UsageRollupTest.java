@@ -89,6 +89,28 @@ class UsageRollupTest {
         }
     }
 
+    @Test void boundedPersonalAnalysisRespectsExplicitIoSettingsAndLeavesThePoolUnchanged() throws Exception {
+        try (var db=PgFixture.open(dir); var store=new UsageStore(db,ZONE)) {
+            awaitProjection(store);
+            var q=new UsageQueries(store,null);
+            var me=UsageTest.user(USER,false,"chat.use");
+            var params=Map.of("view","analysis","period","15m");
+            store.read(true, c -> {
+                try (var s=c.createStatement()) {
+                    long initial=UsageDatabase.number(s,"SHOW effective_io_concurrency");
+                    q.new Filter(c,me,params,null,UsageQueries.View.ANALYSIS);
+                    assertThat(UsageDatabase.number(s,"SHOW effective_io_concurrency")).isEqualTo(initial==1 ? 4 : initial);
+                    s.execute("SET LOCAL effective_io_concurrency=0");
+                    q.new Filter(c,me,params,null,UsageQueries.View.ANALYSIS);
+                    assertThat(UsageDatabase.number(s,"SHOW effective_io_concurrency")).isZero();
+                    c.rollback();
+                    assertThat(UsageDatabase.number(s,"SHOW effective_io_concurrency")).isEqualTo(initial);
+                }
+                return null;
+            });
+        }
+    }
+
     @Test void sparseFiltersCannotTurnAnUnboundedReportIntoAnApparentlyCheapQuery() throws Exception {
         try (var db=PgFixture.open(dir); var maintenance=PgFixture.maintenance(dir); var s=maintenance.createStatement()) {
             long now=System.currentTimeMillis();

@@ -239,8 +239,19 @@ public final class UsageQueries {
             } else if (options.containsKey("messageId")) {
                 index=" AND message_id=?"; value=options.get("messageId");
             }
-            // Without an order PG can start at the oldest heap page for a recent 30-day range.
-            var sql="SELECT 1 FROM llm.usage_calls WHERE finished>=? AND finished<?"+
+            boolean singleUser=user!=null && index.isEmpty();
+            if (singleUser) {
+                // One analysis permit. PG 17 prefetches bitmap heap reads only. Leave explicit
+                // DBA settings and platforms without asynchronous I/O unchanged.
+                try (var s=db.createStatement()) {
+                    s.execute("SELECT set_config(name,'4',true) FROM pg_settings "+
+                            "WHERE name='effective_io_concurrency' AND source='default' AND setting='1'");
+                }
+            }
+            // New calls on scattered pages may not be all-visible. Project a field required
+            // by the report so PG can choose a bitmap heap scan instead of serial visibility
+            // probes. Keep the time order for the global range and very active users.
+            var sql="SELECT "+(singleUser ? "amount" : "1")+" FROM llm.usage_calls WHERE finished>=? AND finished<?"+
                     (user==null ? "" : " AND user_id=?")+index+(index.isEmpty() ? RECENT : "")+
                     " LIMIT 1 OFFSET "+MAX_ANALYSIS;
             try (var q=db.prepareStatement(sql)) {

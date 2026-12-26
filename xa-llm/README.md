@@ -1022,7 +1022,12 @@ model or channel rankings can exceed the budget. This view also enables
 the historical group, maker and Key dimensions, precise first-text P90 and
 output speed P50. Use `period=15m` or narrow to one user. Up to 50,000
 indexed candidates are allowed **before** sparse filters and percentile
-sorts. Over-budget analysis returns 422 without a partial result.
+sorts. Over-budget analysis returns 422 without a partial result. The
+two-second deadline also applies to smaller inputs on a busy or cold disk.
+For single-user analysis only, a [transaction-local setting](https://www.postgresql.org/docs/17/sql-set.html)
+allows four concurrent [bitmap heap prefetches](https://www.postgresql.org/docs/17/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-ASYNC-BEHAVIOR)
+when PostgreSQL 17 reports its built-in default of one. An explicit setting
+or a platform default of zero is preserved.
 Bulk queries share one permit. Saturation returns 429 without queueing.
 Two ordinary readers absorb short bursts with up to four requests waiting
 at most 500 ms before borrowing a connection. History has an extra reserved
