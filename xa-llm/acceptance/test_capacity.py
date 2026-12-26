@@ -16,7 +16,7 @@ import zipfile
 import yaml
 
 from capacity import history, source
-from capacity.world import Environment
+from capacity.world import Environment, endpoint, provider
 from redis_witness import RedisWitness
 
 
@@ -28,6 +28,22 @@ class CapacityTests(unittest.TestCase):
                 deployment.handle(dict(sequence=2, action="start"))
             with self.assertRaisesRegex(ValueError, "Unexpected"):
                 deployment.handle(dict(sequence=2, action="unmonitor"))
+
+    def test_capacity_uses_loopback_origins_and_keeps_the_remote_key_on_the_host(self):
+        row = dict(url="http://127.0.0.1:18001", key="fixture-secret", seats=200, models=["model-a"])
+        self.assertEqual("http://127.0.0.1:18001/v1/messages", endpoint(row))
+        for invalid in ("http://127.0.0.1:0", "http://127.0.0.1:65536",
+                        "http://127.0.0.1:80/path", "https://example.org"):
+            with self.subTest(origin=invalid), self.assertRaises(ValueError):
+                endpoint(dict(row, url=invalid))
+        with tempfile.TemporaryDirectory() as folder:
+            host = Path(folder)
+            instance = provider(host, "remote", row)
+            self.assertEqual(dict(apiProvider="origin", apiKeyFile="remote.key", models=["model-a"],
+                                  maxParallel=200, awaitHealth=False), instance)
+            key = host / instance["apiKeyFile"]
+            self.assertEqual(row["key"], key.read_text())
+            self.assertEqual(0o600, key.stat().st_mode & 0o777)
 
     def test_no_consumer_dependencies_in_launcher(self):
         subprocess.run([sys.executable, "-B", "-c",

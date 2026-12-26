@@ -138,7 +138,7 @@ class GateTest {
         rec.addProperty("assignmentBatch", 200);
         assertTrue(Publication.eligible(rec));
         for (String key :
-                List.of("event", "status", "engine", "assignmentBatch", "machine", "settingsSha256", "sdk")) {
+                List.of("event", "status", "engine", "workload", "assignmentBatch", "machine", "settingsSha256", "sdk")) {
             var old = rec.deepCopy();
             old.addProperty(key, key.equals("status") ? "invalid" : "different");
             assertFalse(Publication.comparable(old, rec));
