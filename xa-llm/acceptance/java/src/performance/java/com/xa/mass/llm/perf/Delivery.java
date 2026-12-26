@@ -7,7 +7,7 @@ import static com.xa.mass.llm.perf.Workload.*;
 import static com.xa.mass.llm.perf.Metrics.*;
 
 final class Delivery {
-    static final String VERSION = "mixed-400-v3";
+    static final String VERSION = str(SPEC, "version");
     static final String ENGINE = "java-http1-v1";
     final Performance perf;
     final boolean smoke, interrupt;

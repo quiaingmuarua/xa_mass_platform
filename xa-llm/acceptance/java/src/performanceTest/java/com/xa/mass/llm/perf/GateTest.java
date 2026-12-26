@@ -134,6 +134,9 @@ class GateTest {
         rec.addProperty("eligible", true);
         rec.addProperty("smoke", false);
         rec.addProperty("engine", Delivery.ENGINE);
+        var spec = Delivery.spec(false, false);
+        assertEquals(str(spec.getAsJsonObject("tasks"), "version"), str(spec, "version"));
+        rec.addProperty("workload", str(spec, "version"));
         rec.add("calibration", obj("workload", "cpu", "parallelThreads", 4, "calibrationJarSha256", "fixture"));
         rec.addProperty("assignmentBatch", 200);
         assertTrue(Publication.eligible(rec));

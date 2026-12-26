@@ -12,7 +12,7 @@
     "pressure": {"inputKiB":4,   "firstMs":100, "durationMs":15000, "hz":80,"size":8192}
   },
   "delivery": {
-    "version":"mixed-400-v2", "assignmentBatch":200, "seconds":600, "guard":60, "taskDeadline":60,
+    "version":"mixed-400-v3", "assignmentBatch":200, "seconds":600, "guard":60, "taskDeadline":60,
     "rates":{"warmup":10,"main":30,"up":32,"down":25,"overload":40,"recovery":10},
     "short":{"rate":1010,"warmup":15,"seconds":90,"calibration":1250},
     "tasks":[
