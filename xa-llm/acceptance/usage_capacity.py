@@ -62,9 +62,7 @@ def tls_origin(stack, sim, gate, work):
           }}
         }}"""
     )
-    server = subprocess.Popen(
-        ["nginx", "-p", str(work), "-c", str(config), "-g", "daemon off; master_process off;"]
-    )
+    server = subprocess.Popen(["nginx", "-p", str(work), "-c", str(config), "-g", "daemon off; master_process off;"])
     stack.callback(stop_process, server)
     return Namespace(url=f"https://127.0.0.1:{number}")
 
@@ -192,9 +190,7 @@ def reconcile(pg):
 
 def backup(pg, package, work):
     # Exercise the packaged owner checks against an empty target, including the migration identity.
-    env = dict(
-        os.environ, **pg.environment(pg.sql("SELECT redis_scope FROM platform.deployment").strip(), "migrator")
-    )
+    env = dict(os.environ, **pg.environment(pg.sql("SELECT redis_scope FROM platform.deployment").strip(), "migrator"))
     command = ["python3", "-B", str(package / "tools/xa_mass_db.py")]
     archive = work / "recovery"
     target = pg.name + "_restored"
@@ -203,9 +199,7 @@ def backup(pg, package, work):
     saved = time.monotonic()
     pg.sql("CREATE DATABASE " + target + " OWNER xa_mass_owner", "postgres")
     env["XA_MASS_DATABASE_URL"] += "_restored"
-    subprocess.run(
-        [*command, "restore", str(archive)], env=env, check=True, stdout=subprocess.DEVNULL, timeout=7200
-    )
+    subprocess.run([*command, "restore", str(archive)], env=env, check=True, stdout=subprocess.DEVNULL, timeout=7200)
     record(
         "recovery",
         backupSeconds=round(saved - started, 3),
@@ -367,6 +361,9 @@ def reports(api, run, agent, member, label, times, deadline, stop):
                 len(result["rows"]) == 50 and all(r["userId"] == "c0001" for r in result["rows"]),
                 "Customer isolation",
             )
+        if label == "customerMonth":
+            detail = api.http(run.url, API + "/customers/statistics?period=month&user=c0001", key=agent)
+            require(detail["customers"] == 1 and detail["totals"]["completed"] > 0, "Missing monthly total")
         if label == "agency":
             overview = api.http(run.url, API + "/customers/statistics?period=month", key=agent)
             rows = api.http(run.url, API + "/customers?period=month&snapshot=" + overview["snapshot"], key=agent)
@@ -374,9 +371,10 @@ def reports(api, run, agent, member, label, times, deadline, stop):
         if label == "global":
             api.http(run.url, API + "/usage/statistics?scope=global&period=month&groupBy=agent")
         if label == "refusal":
-            api.http(
+            refusal = api.http(
                 run.url, API + "/usage/statistics?scope=global&view=analysis&model=rare&period=30d", expected=422
             )
+            require(refusal["code"] == "usage_analysis_too_large", "Rejected analysis did not hit candidate limit")
             times["refusal"].append((time.monotonic() - begin) * 1000)
             begin = time.monotonic()
             api.http(run.url, API + "/usage/statistics?scope=global&view=analysis&user=c1001&period=30d")
@@ -386,6 +384,9 @@ def reports(api, run, agent, member, label, times, deadline, stop):
             state = api.http(run.url, API + "/usage/storage")
             require(state["status"] == "ready" and not state["dropped"], "Storage degraded")
             times["backlog"].append(state["pending"])
+            pending = state["rollup"].get("pendingSince")
+            elapsed = int(time.time() * 1000) - pending if pending else 0
+            times["rollupPendingMs"].append(max(0, elapsed))
             times["maxReadWait"].append(state["maxReadWaitMs"])
             times["maxPoolWait"].append(state["maxConnectionWaitMs"])
         times["analysis" if label == "refusal" else label].append((time.monotonic() - begin) * 1000)
@@ -415,7 +416,12 @@ def operators(api, run, times, round_id, loops, stop):
     def timed(label, route, data=None, **options):
         now = time.monotonic()
         result = api.http(run.url, route, data, **options)
-        times[label].append(1000 * (time.monotonic() - now))
+        duration = 1000 * (time.monotonic() - now)
+        times[label].append(duration)
+        if duration > 100:
+            record(
+                "slowOperation", case=round_id, operation=label, endMs=int(time.time() * 1000), ms=round(duration, 2)
+            )
         return result
 
     for i in range(loops):
@@ -450,9 +456,10 @@ def exercise(api, run, gate, sim, member, agent, label, index, count):
         futures = [jobs.submit(monitor, run, times, stop)]
         deadline = begin_time + count / 5 + 15
         tasks = {
-            "C": ["member", "customer", "agency", "global"],
-            "D": ["member", "customer", "agency", "global", "refusal", "health", "trace"],
+            "C": ["member", "customer", "customerMonth", "agency", "global"],
+            "D": ["member", "customer", "customerMonth", "agency", "global", "refusal", "health", "trace"],
             "R": ["trace", "customer", "health", "refusal"],
+            "S": ["health", "customer", "customerMonth"],
         }.get(label, [])
         try:
             if label == "D":
@@ -491,9 +498,7 @@ def exercise(api, run, gate, sim, member, agent, label, index, count):
         rate=round(count / elapsed, 3),
         javaSeconds=round(end["java"] - begin["java"], 3),
         gcSeconds=round(end["gc"] - begin["gc"], 3),
-        io=dict(
-            zip(("blocksRead", "hits", "tempBytes", "deadlocks"), (b - a for a, b in zip(begin["io"], end["io"])))
-        ),
+        io=dict(zip(("blocksRead", "hits", "tempBytes", "deadlocks"), (b - a for a, b in zip(begin["io"], end["io"])))),
         rss=end["rss"],
         wal=lsn(pg) - wal,
         pgSurvivorSeconds=round(sum(value - begin["pg"].get(pid, 0) for pid, value in end["pg"].items()), 3),
@@ -514,6 +519,8 @@ def compare(results):
         rate = sum(n for _, n in results[case]) / len(results[case])
         if rate < base_rate * 0.95:
             failures.append(case + " throughput")
+        for measure in ("auth", "directory", "enroll", "disable", "reissue", "reauth"):
+            record("management", case=case, metric=measure, **stats(case, measure))
         for measure in ("first", "total"):
             base = stats("A", measure)
             observed = stats(case, measure)
@@ -522,7 +529,13 @@ def compare(results):
                 if observed[quantile] - base[quantile] > max(floor, ratio * base[quantile]):
                     failures.append(f"{case} {measure} {quantile}")
         if case in ("C", "D"):
-            for measure, limit in [("customer", 300), ("member", 500), ("agency", 1000), ("global", 2000)]:
+            for measure, limit in [
+                ("customer", 300),
+                ("customerMonth", 500),
+                ("member", 500),
+                ("agency", 1000),
+                ("global", 2000),
+            ]:
                 observed = stats(case, measure)
                 record("report", case=case, metric=measure, **observed)
                 if observed["p95"] >= limit:
@@ -536,7 +549,8 @@ def plans(pg):
         "customer": "SELECT * FROM llm.usage_calls WHERE user_id='c0001' AND finished>0 ORDER BY finished DESC,seq DESC LIMIT 51",
         "daily": "SELECT user_id,sum(completed),sum(consumption),sum(tokens) FROM llm.usage_user_day "
         "WHERE report_day>=CURRENT_DATE-30 GROUP BY user_id ORDER BY 3 DESC LIMIT 101",
-        "analysis": "SELECT 1 FROM llm.usage_calls WHERE finished>0 LIMIT 1 OFFSET 50000",
+        "analysis": "SELECT 1 FROM llm.usage_calls WHERE finished>=(extract(epoch from CURRENT_DATE-29)*1000)::bigint "
+        "AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
         "progress": "SELECT seq FROM llm.usage_calls WHERE seq>(SELECT applied FROM llm.usage_rollup_state) ORDER BY seq LIMIT 16384",
     }
     for title, statement in statements.items():
@@ -544,6 +558,8 @@ def plans(pg):
         print("PLAN", title, plan, flush=True)
         if title == "daily":
             require("usage_calls" not in plan, "Daily report reads ledger")
+        if title == "analysis":
+            require("usage_time" in plan, "Analysis guard missed the time index")
 
 
 def verify(args, root):
@@ -561,6 +577,7 @@ def verify(args, root):
         host=digest(args.host_jar),
         candidate=runtime[2],
         full=args.full_window,
+        repeatMixed=args.repeat_mixed,
         rate=rate,
         days=DAYS,
     )
@@ -674,8 +691,9 @@ def verify(args, root):
                 api.http(run.url, API + "/usage/storage")["rollup"]["status"] == "building",
                 "Rebuild pressure test missed the historical scan",
             )
-        if not settled():
-            phase("R", 0)
+        for i in range(rounds):
+            if not settled():
+                phase("R", i)
         deadline = time.monotonic() + 7200
         while not settled():
             require(time.monotonic() < deadline, "Rebuild exceeded the study window")
@@ -685,8 +703,35 @@ def verify(args, root):
         for i in range(rounds):
             for label in ("B", "C", "D"):
                 run.wait_for(settled, 30, "fresh projection before round")
+                issued = time.monotonic()
                 phase(label, i)
+                run.wait_for(settled, 30, "projection after round")
+                age = time.monotonic() - issued
+                record("caughtUp", case=label, round=i, upperSeconds=round(age, 3))
+                require(age <= 300, "Daily totals fell behind")
         failures = compare(results)
+        if args.full_window:
+            # Each A-D round is shorter than the coalescing timer. Check uninterrupted
+            # traffic separately, without adding these different samples to the comparison.
+            previous = api.http(run.url, API + "/usage/storage")["rollup"]["through"]
+            times, _ = exercise(api, run, gate, sim, member, agents[1], "S", 0, 1250)
+            applied = api.http(run.url, API + "/usage/storage")["rollup"]["through"]
+            require(applied > previous, "No increment was published during sustained traffic")
+            require(max(times["rollupPendingMs"]) < 300_000, "Projection exceeded five minutes")
+            run.wait_for(settled, 30, "sustained traffic tail")
+            record("sustained", appliedDuringTraffic=applied - previous)
+        for dimension in ("model", "channel"):
+            view = api.http(
+                run.url, API + "/usage/statistics?scope=global&view=analysis&period=15m&groupBy=" + dimension
+            )
+            require(view["ranking"] and view["totals"]["completed"] > 0, "Empty recent platform analysis")
+            record("interactive", dimension=dimension, completed=view["totals"]["completed"])
+        # There are no hits. Searching across all 30 days must not scan the full ledger
+        # or report success with a partial page, even if the analysis endpoint is protected.
+        begin = time.monotonic()
+        sparse = api.http(run.url, API + "/usage/history?scope=global&model=rare&period=30d", expected=422)
+        require(sparse["code"] == "usage_history_too_sparse", "Sparse history did not hit the page budget")
+        record("sparseHistory", ms=round(1000 * (time.monotonic() - begin), 2))
         run.wait_for(settled, 60, "last call")
         assert_counts = int(sql(pg, "SELECT count(*) FROM llm.usage_calls"))
         require(reconcile(pg) == assert_counts, "Reconciliation missed a call")
@@ -695,6 +740,10 @@ def verify(args, root):
         for child in active_hosts:
             stop_process(child)
         stop_process(run.process)
+        if args.repeat_mixed:
+            require(not failures, "Mixed workload targets missed: " + ", ".join(failures))
+            print("PASS repeated mixed workloads only (no expansion or recovery)", flush=True)
+            return
         sql(
             pg,
             """
@@ -709,8 +758,15 @@ def verify(args, root):
         )
         seed(pg, rate * 3, extra=True)
         # These inserts deliberately bypass the test application. A restart must rescan the committed tail.
+        restarting = time.monotonic()
         run.restart()
+        serving = time.monotonic()
         run.wait_for(settled, 1200, "triple-volume tail")
+        record(
+            "tail",
+            readySeconds=round(serving - restarting, 3),
+            projectedSeconds=round(time.monotonic() - restarting, 3),
+        )
         require(reconcile(pg) == assert_counts + rate * 3, "Expansion mismatched")
         record("expanded", **sizes(pg, REPORTS))
         start = time.monotonic()
@@ -729,7 +785,14 @@ if __name__ == "__main__":
     parser.add_argument("--host-jar", required=True, type=Path)
     parser.add_argument("--baseline-jar", required=True, type=Path)
     parser.add_argument("--full-window", action="store_true")
+    parser.add_argument(
+        "--repeat-mixed",
+        action="store_true",
+        help="Repeat the full-sized comparison and reconciliation without the separate expansion and backup",
+    )
+    args = parser.parse_args()
+    require(not args.repeat_mixed or args.full_window, "Repeating the comparison needs the full data window")
     os.umask(0o077)
     require(set(psutil.net_if_addrs()) == {"lo"}, "Run under unshare -n with loopback only")
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="xa-usage-study-") as directory:
-        verify(parser.parse_args(), Path(directory))
+        verify(args, Path(directory))

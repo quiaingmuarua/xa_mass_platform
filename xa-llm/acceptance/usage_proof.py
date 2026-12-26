@@ -200,19 +200,29 @@ def verify(args, root):
         witness.add_credentials({"west":west})
         alice, secret = create("alice","vip","agenta")
         bob, other = create("bobb","lab","agentb")
-        enroll("charlie","vip","agentb")
         enroll("david","vip")
         http(REFERENCE, key=alice, expected=403)
         http(STATS+"?scope=global", key=bob, expected=403)
         http(HISTORY+"?host=remote-a", key=alice, expected=403)
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
-        # Revoking the agent must not interrupt an assigned customer's existing Key.
-        previous_west = west
-        http(API+"/agents/agentb/disable",{})
-        http(API+"/customers",key=previous_west,expected=401)
-        unpriced = turn(other,"pro")
-        west = http(API+"/agents/agentb/access-key",{})["accessKey"]
-        witness.add_credentials({"westActive":west})
+        # Lock only the derivative. Keep the real member, credential and call paths available.
+        with run.postgres.lock_usage(projection=True):
+            http(API+"/agents?period=month",expected=503)
+            require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
+            enroll("charlie","vip","agentb")
+            previous_west = west
+            http(API+"/agents/agentb/disable",{})
+            http(API+"/customers",key=previous_west,expected=401)
+            unpriced = turn(other,"pro")
+            run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="error", 8, "projection error")
+            require(http(API+"/usage/storage")["status"]=="ready","Report contention marked the writer unhealthy")
+            west = http(API+"/agents/agentb/access-key",{})["accessKey"]
+            witness.add_credentials({"westActive":west})
+            detail = http(API+"/customers/history?user=bobb",key=west)
+            require(len(detail["rows"])==1,"Latest customer detail waited for the report")
+        run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="ready", 10, "projection recovery")
+        require(http(STATS,key=bob)["totals"]["completed"]==1,"Recovered wrong customer total")
+        print("PASS blocked daily reports, account changes, real inference, durable receipt and catch-up",flush=True)
         http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         page = ui.login(api.key, console=True)
@@ -373,6 +383,10 @@ def verify(args, root):
         require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")
         click(page,"清空筛选")
         click(page,"按模型或渠道分析")
+        page.locator(".rank").get_by_text("flash",exact=True).wait_for()
+        require(page.get_by_text("近 15 分钟",exact=True).get_attribute("aria-pressed")=="true",
+                "Platform analysis did not select its short default")
+        page.get_by_label("排行维度").select_option("group")
         page.locator(".rank").get_by_text("VIP",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==6,5,"stable VIP drilldown")
@@ -453,6 +467,11 @@ def verify(args, root):
         print("PASS free quotes, frozen member group and reference change after login",flush=True)
         page.goto(run.url+"/llm/scheduling?tab=traces")
         click(page,"全局调用")
+        page.get_by_label("历史用户组").locator("option").filter(has_text="VIP").first.wait_for(state="attached")
+        page.get_by_label("Call ID",exact=True).fill(first["callId"])
+        click(page,"应用筛选")
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==1 and mid in
+                     page.locator(".calls tbody tr").first.inner_text(), 8, "original Call ID after restart")
         page.get_by_label("Message ID",exact=True).fill(mid)
         click(page,"应用筛选")
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()

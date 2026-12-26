@@ -14,6 +14,81 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UsageScaleTest {
     @TempDir Path tmp;
 
+    private record Cost(long pgMillis,long javaMillis,long reads,long hits,long temp) {
+        static Cost current(java.sql.Statement s) throws java.sql.SQLException {
+            long pid=UsageDatabase.number(s,"SELECT pg_backend_pid()");
+            long cpu=ProcessHandle.of(pid).orElseThrow().parent().orElseThrow().children()
+                    .mapToLong(p->p.info().totalCpuDuration().orElse(java.time.Duration.ZERO).toMillis()).sum();
+            try (var r=s.executeQuery("SELECT blks_read,blks_hit,temp_bytes FROM pg_stat_database WHERE datname=current_database()")) {
+                r.next();
+                return new Cost(cpu,ProcessHandle.current().info().totalCpuDuration().orElseThrow().toMillis(),
+                        r.getLong(1),r.getLong(2),r.getLong(3));
+            }
+        }
+        Cost since(Cost first) {
+            return new Cost(pgMillis-first.pgMillis,javaMillis-first.javaMillis,reads-first.reads,
+                    hits-first.hits,temp-first.temp);
+        }
+    }
+
+    // Compress one tenth of a day into 36 applications of the continuous-traffic timer.
+    // Separate projection WAL from the inserts. No sleep, server throughput or wall-clock delivery claim.
+    @Test void incremental() throws Exception {
+        int rate = "3".equals(System.getenv("XA_USAGE_RATE_FACTOR")) ? 3_000_000 : 1_000_000;
+        long start=java.time.LocalDate.now(ZONE).minusDays(1).atStartOfDay(ZONE).toInstant().toEpochMilli();
+        try (var path=com.xa.mass.server.assembly.controlplane.PgFixture.open(tmp);
+             var rollup=new UsageRollup(path,ZONE,() -> 0)) {
+            var db=new UsageDatabase(path);
+            db.start(start);
+            assertThat(rollup.advance(true)).isFalse();
+            var random=new Random(17);
+            var durations=new ArrayList<Long>();
+            long inserts=0, projection=0, touched=0;
+            int calls=0;
+            try (var c=path.connection(); var s=c.createStatement()) {
+                String lsn="SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')";
+                var beforeCost=Cost.current(s);
+                long startNanos=System.nanoTime();
+                for (int window=1;window<=36;window++) {
+                    var users=new HashSet<String>();
+                    long before=UsageDatabase.number(s,lsn);
+                    var batch=new ArrayList<UsageStore.Item>(100);
+                    int until=rate*window/360;
+                    while (calls<until) {
+                        String user=String.valueOf(1000+random.nextInt(1800));
+                        users.add(user);
+                        long time=start+calls*86_400_000L/rate;
+                        batch.add(item("daily-"+calls++,user,time,1));
+                        if (batch.size()==100 || calls==until) {
+                            db.append(batch,time,null,null);
+                            batch.clear();
+                        }
+                    }
+                    long written=UsageDatabase.number(s,lsn);
+                    long begin=System.nanoTime();
+                    boolean more=rollup.advance(false);
+                    durations.add((System.nanoTime()-begin)/1_000_000);
+                    projection+=UsageDatabase.number(s,lsn)-written;
+                    inserts+=written-before;
+                    touched+=users.size();
+                    assertThat(more).isFalse();
+                    assertThat(rollup.health().through()).isEqualTo((long)calls);
+                }
+                assertThat(calls).isEqualTo(rate/10);
+                assertThat(UsageDatabase.number(s,"SELECT sum(completed) FROM llm.usage_user_day")).isEqualTo(calls);
+                assertThat(UsageDatabase.number(s,"SELECT sum(tokens) FROM llm.usage_user_day")).isEqualTo(102000L*calls);
+                assertThat(UsageDatabase.number(s,"SELECT sum(consumption)/10000 FROM llm.usage_user_day"))
+                        .isEqualTo(29_000_000_000L*calls);
+                System.out.println("usage incremental elapsed ms "+(System.nanoTime()-startNanos)/1_000_000+
+                        " "+Cost.current(s).since(beforeCost));
+            }
+            db.finish(start+calls*86_400_000L/rate,null,null);
+            Collections.sort(durations);
+            System.out.printf("usage incremental calls %d user-days touched %d insert WAL %d projection WAL %d ms %s%n",
+                    calls,touched,inserts,projection,durations);
+        }
+    }
+
     @Test void scale() throws Exception {
         int multiplier = "3".equals(System.getenv("XA_USAGE_RATE_FACTOR")) ? 3 : 1;
         int writes=36000*multiplier;

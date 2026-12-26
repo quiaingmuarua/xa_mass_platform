@@ -89,12 +89,14 @@ class TestPostgres:
         }
 
     @contextlib.contextmanager
-    def lock_usage(self):
+    def lock_usage(self, *, projection=False):
         cmd = [*self.prefix, self.bin / "psql", "-XAtq", "-h", self.root, "-p", str(self.port),
                "-U", "postgres", "-d", self.name, "-v", "ON_ERROR_STOP=1"]
         with subprocess.Popen(cmd, cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               env={"PATH": os.environ["PATH"]}, text=True) as lock:
-            lock.stdin.write("BEGIN; LOCK TABLE llm.usage_calls IN SHARE MODE; SELECT 42;\n")
+            lock_sql = ("LOCK TABLE llm.usage_user_day IN ACCESS EXCLUSIVE MODE" if projection
+                        else "LOCK TABLE llm.usage_calls IN SHARE MODE")
+            lock.stdin.write(f"BEGIN; {lock_sql}; SELECT 42;\n")
             lock.stdin.flush()
             if lock.stdout.readline().strip() != "42":
                 raise RuntimeError("Failed to hold Usage writer lock")

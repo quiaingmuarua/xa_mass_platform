@@ -1594,8 +1594,13 @@ Measure time until each new row is visible to a separate reader sampling
 at 50 ms intervals. Compare all 36,000 records after reopening. Report the
 20 individual query durations over 7, 30 and 62 days. Set
 `XA_USAGE_RATE_FACTOR=3` together with `XA_USAGE_SCALE=1` to repeat with
-600/s and 3,000/s and reconcile 108,000 completed records. Report the
-environment, concurrent work and failures separately.
+600/s and 3,000/s and reconcile 108,000 completed records. The same class
+also measures incremental work separately. It compresses 36 four-minute
+windows into 100,000 or 300,000 calls across 1,800 users, advancing the
+projection once per window. Compare WAL positions on both sides of
+the application inserts and of each projection commit. This includes
+unrelated activity in that test cluster and does not simulate real-time
+checkpoint frequency. Report the environment, concurrent work and failures separately.
 This measures the history component, independent of inference capacity.
 
 For the end-to-end [reporting workload](usage_capacity.py) use an owned
@@ -1627,7 +1632,11 @@ case. The sequential client targets five starts per second and records
 achieved throughput. A uses the previous binary, B adds the projection,
 C adds concurrent member, customer, agent and platform reports, D adds
 bounded analysis, a rejected sparse query, storage checks, trace reads and
-a throttled TLS download. R separately observes the initial rebuild.
+a throttled TLS download. R observes the initial rebuild in three separate
+rounds while unpublished reports are unavailable. S separately checks that
+a continuous 1,250-call stream publishes a new checkpoint within five minutes
+while customer reads continue. Check recent model and channel analysis,
+the actual rejection reason and the plan serving the 50,000-call guard.
 Every round checks authentication, enrollment, disable and reissue, and
 matches complete persisted receipts to the simulator's observed executions.
 The Java blocked-output test isolates the servlet boundary from Nginx buffering.
@@ -1637,4 +1646,7 @@ query plans. Verify every user-day against independent ledger SQL, append a
 three-million-row expansion in the stopped fixture and repeat reconciliation.
 Exercise the packaged backup and restore into a fresh database. The expansion
 test does not establish the capacity of a 186-million-call ledger. Neither
-study deletes any live data or runs on a recurring workflow.
+study deletes any live data or runs on a recurring workflow. After a query
+change, `--full-window --repeat-mixed` repeats the complete 62-million-row
+comparison, query plans and independent reconciliation only. It does not
+substitute for the separate expansion and backup/restore proof.
