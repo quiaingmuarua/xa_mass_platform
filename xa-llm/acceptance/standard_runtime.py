@@ -243,7 +243,7 @@ class StandardRuntime:
 
 @contextmanager
 def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None,
-                     collect_redis_only=False, qualified=False):
+                     collect_redis_only=False, qualified=False, usage_baseline=None):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
@@ -406,7 +406,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if frontend_dist:
                 require((static_dir / "llm/index.html").is_file(),
                         f"Missing built XA LLM entry under {static_dir}; run pnpm run build:lab first")
-            command = ["java", *flags, "-jar", str(jar),
+            command = ["java", *flags, "-jar", str(usage_baseline or jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",
                        "--spring.web.resources.static-locations=" + static_dir.as_uri() + "/"]
@@ -426,7 +426,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 cutover = Cutover(args.import_from, args.importer, work, getattr(args,"managed_host_key","quota-local"),
                                   scope, pg, env, getattr(args,"v429",False))
             else:
-                subprocess.run(["java", "-jar", str(jar), "db", "init", str(work / "users.json"),
+                subprocess.run(["java", "-jar", str(usage_baseline or jar), "db", "init", str(work / "users.json"),
                                 str(work / "inputs/batch-checks-configuration.json")], check=True, cwd=work,
                                timeout=60, env={**env, **pg.environment(scope, "migrator")})
             server_env.update(pg.environment(scope))
@@ -449,9 +449,14 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     run = StandardRuntime(process, api, env, work / "server.log")
                     run.postgres = pg
                     if managed:
-                        def restart():
+                        def restart(*, upgrade_usage=False):
                             nonlocal process
                             stop_process(process)
+                            if upgrade_usage:
+                                require(usage_baseline and str(usage_baseline) in command, "Missing V8 baseline")
+                                subprocess.run(["java", "-jar", str(jar), "db", "migrate"], cwd=work,
+                                               env={**env, **pg.environment(scope, "migrator")}, check=True, timeout=90)
+                                command[command.index(str(usage_baseline))] = str(jar)
                             if cutover and not cutover.complete:
                                 if getattr(args,"deploy_import",False):
                                     from deployment_proof import takeover

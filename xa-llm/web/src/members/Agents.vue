@@ -19,7 +19,8 @@ const list = shallowRef<Agent[]>([]);
 const search = ref(""),
   state = ref("all"),
   loading = ref(false),
-  failure = ref("");
+  failure = ref(""),
+  monthly = ref("");
 const error = ref(""),
   saving = ref(false),
   unconfirmed = ref(false),
@@ -59,19 +60,37 @@ async function load() {
   read = new AbortController();
   const signal = read.signal;
   loading.value = true;
-  failure.value = "";
+  failure.value = monthly.value = "";
   try {
-    const data = agentDirectory.parse(
-      await request(props.base, signal, "/agents?period=month")
-    );
-    if (!signal.aborted) list.value = data;
+    const data = agentDirectory.parse(await request(props.base, signal, "/agents"));
+    if (signal.aborted) return;
+    list.value = data;
   } catch (e) {
     if (signal.aborted) return;
     list.value = [];
     failure.value =
       e instanceof WorkspaceApiError ? e.message : "无法读取代理商，请重试。";
+    return;
   } finally {
     if (!signal.aborted) loading.value = false;
+  }
+  if (!list.value.length) return;
+  monthly.value = "本月累计加载中";
+  try {
+    const rows = agentDirectory.parse(
+      await request(props.base, signal, "/agents?period=month")
+    );
+    if (signal.aborted) return;
+    const totals = new Map(rows.map((row) => [row.userId, row.month]));
+    list.value = list.value.map((row) => ({ ...row, month: totals.get(row.userId) }));
+    const latest = rows.find((a) => a.month)?.month?.freshness;
+    monthly.value = latest
+      ? "本月累计更新于 " +
+        new Date(latest.updatedAt).toLocaleString("zh-CN") +
+        (latest.status === "delayed" ? " · 新调用尚未全部计入" : "")
+      : "";
+  } catch {
+    if (!signal.aborted) monthly.value = "本月累计暂不可用，账号管理仍可使用。";
   }
 }
 function close() {
@@ -195,7 +214,8 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <p v-if="failure" class="llm-warning" role="alert">{{ failure }}</p>
-    <p v-else-if="list.some((a) => a.month?.gap)" class="llm-warning" role="status">
+    <p v-else-if="monthly" class="llm-help" role="status">{{ monthly }}</p>
+    <p v-if="list.some((a) => a.month?.gap)" class="llm-warning" role="status">
       本月统计可能不完整，金额仅含已记录的成功消费。
     </p>
     <section class="llm-panel">
@@ -248,7 +268,7 @@ onBeforeUnmount(() => {
                 <small v-if="a.month && a.month.valued < a.month.completed"
                   >{{ a.month.completed - a.month.valued }} 次未计入</small
                 >
-                <small v-else-if="!a.month">未启用统计</small>
+                <small v-else-if="!a.month && !monthly">未启用统计</small>
               </td>
               <td>
                 <div class="agent-actions">

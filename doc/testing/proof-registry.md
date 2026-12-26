@@ -520,16 +520,21 @@ global drilldown, restart, a blocked writer and a separate restored database.
 Use `--import-from` with the pinned #345 source to verify the intact standard
 amounts and absence of invented consumption amounts. `ConsumptionTest` covers
 the admission snapshot, changed-grant writes and authorization revisions.
-`RuntimeDatabaseTest` exercises V6 and V7 upgrades to V8, including a
+`RuntimeDatabaseTest` exercises V6 and V7 upgrades through V8, including a
 reserved-role collision. `CustomerUsageTest` checks enrollment rollback,
 agent isolation, fixed amounts, roster-bound cursors and the full CSV.
 The packaged Usage proof covers customer login, reporting and key rotation.
 `CustomerScaleTest` measures the scoped reports and export on demand.
 `UsageStoreTest` covers exact sums
 above the long range, group identity reuse, isolation and faults.
-`UsageScaleTest` is an opt-in storage
-study, independent of inference capacity. Neither replaces the consumer
-repair or live evaluation evidence.
+`UsageRollupTest` interrupts the initial projection and a later checkpoint,
+checks ordered recovery across a sequence gap and a zone change, and reads
+the monthly total while the ledger is locked. Test sparse filters against a
+larger indexed range and keep customer export outside the database permit.
+`UsageScaleTest` measures storage visibility independently of inference.
+The optional [mixed usage study](../../xa-llm/acceptance/README.md#reporting-at-scale)
+compares V8 and the candidate using the same synthetic members, real Hosts
+and protected gateway. Neither replaces consumer repair or live evaluation.
 
 **PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
 on a candidate Runtime with two independently registered Java Hosts.

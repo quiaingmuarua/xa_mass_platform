@@ -20,25 +20,21 @@ public final class CustomerUsage {
     private static final Set<String> COMMON = Set.of("period","from","to","user","model","outcome",
             "consumptionPricing","snapshot","agentId","customerKind");
     private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
-    private static final String METRICS = UsageQueries.ACTIVITY + "," + UsageQueries.VALUATION + """
-            ,sum(consumption_amount) FILTER(WHERE outcome='completed') AS consumption,
-             sum(input) FILTER(WHERE outcome='completed') AS input,
-             sum(output) FILTER(WHERE outcome='completed') AS output,
-             sum(cache_read) FILTER(WHERE outcome='completed') AS cache_read,
-             sum(cache_write) FILTER(WHERE outcome='completed') AS cache_write,
-             max(finished) AS last_call
-            """;
-
     public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
                           Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
-                          long unpriced,long incomplete,long legacy,String failedUsd,Long lastCall) {}
+                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall) {}
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
-    public record Customers(long from,long to,String zone,String snapshot,boolean gap,long total,List<Customer> rows) {}
+    public sealed interface CustomerList permits Customers,CustomerDirectory {}
+    public record Customers(long from,long to,String zone,String snapshot,boolean gap,long total,List<Customer> rows,
+                            UsageQueries.Freshness freshness) implements CustomerList {}
+    public record CustomerChoice(String userId,String displayName) {}
+    public record CustomerDirectory(long total,List<CustomerChoice> rows) implements CustomerList {}
     public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionUsd) {}
     public record Overview(long from,long to,String zone,String snapshot,boolean gap,int customers,long activeCustomers,
-                           Metrics totals,List<Point> trend,List<Point> users,List<Point> models) {}
+                           Metrics totals,List<Point> trend,List<Point> users,List<Point> models,
+                           UsageQueries.Freshness freshness) {}
     public record Detail(String userId,String displayName,long finishedAt,String model,Long input,Long output,
                          Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome) {}
     public record Details(long from,long to,String zone,String snapshot,boolean gap,List<Detail> rows,String nextCursor) {}
@@ -97,16 +93,19 @@ public final class CustomerUsage {
         var enrolled = grouped.get();
         var result = new TreeMap<String,Person>();
         // A scoped query never reads another partner's roster. Keep customers without calls.
-        var lookup = "SELECT customer_user_id,agent_user_id FROM llm.customer_agents";
+        var lookup = "SELECT customer_user_id,agent_user_id FROM llm.customer_agents WHERE true"+
+                (owner==null ? "" : " AND agent_user_id=?")+(requested==null ? "" : " AND customer_user_id=?");
         var agents = new HashMap<String,String>();
-        try (var q = db.prepareStatement(lookup + (owner == null ? "" : " WHERE agent_user_id=?"))) {
+        try (var q = db.prepareStatement(lookup)) {
             if (owner != null) q.setString(1,owner);
+            if (requested != null) q.setString(owner==null ? 1 : 2,requested);
             q.setFetchSize(128);
             try (var rows = q.executeQuery()) {
                 while (rows.next()) agents.put(rows.getString(1),rows.getString(2));
             }
         }
-        var candidates = owner == null ? users.users().stream() : agents.keySet().stream().map(users::findUser);
+        var candidates = owner != null ? agents.keySet().stream().map(users::findUser) :
+                requested==null ? users.users().stream() : java.util.stream.Stream.of(users.findUser(requested));
         candidates.forEach(u -> {
             if (u == null || !"llm-member".equals(u.role())) return;
             String id=u.userId(), name=u.displayName(), agent=agents.get(id);
@@ -127,56 +126,60 @@ public final class CustomerUsage {
                 lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("consumption"),16),
                 r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
                 r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
-                usd(r.getBigDecimal("failed_amount"),16),lng(r,"last_call"));
+                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"));
     }
 
-    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap) {}
-    record Month(Map<String,AgentMonth> totals,boolean gap) {
-        AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,gap)); }
+    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap,
+                             UsageQueries.Freshness freshness) {}
+    record Month(Map<String,AgentMonth> totals,boolean gap,UsageQueries.Freshness freshness) {
+        AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,gap,freshness)); }
     }
 
     // Read all agent summaries in one bounded report. The account picker never runs this query.
     static Month monthly(UsageStore store) {
         return store.read(db -> {
             var results = new HashMap<String,AgentMonth>();
-            var window = UsageQueries.range(db,Map.of("period","month"),store.zone);
+            var progress=store.rollup.progress(db);
+            var window = UsageQueries.range(Map.of("period","month"),store.zone,progress.high());
             boolean gap = store.uncertain(window.from(),window.to());
             try (var q = db.prepareStatement("""
                     WITH per_user AS (
-                        SELECT user_id,count(*) AS completed,count(consumption_amount) AS valued,sum(consumption_amount) AS consumption
-                        FROM llm.usage_calls WHERE outcome='completed' AND finished>=? AND finished<? AND seq<=?
+                        SELECT user_id,sum(completed) AS completed,sum(valued) AS valued,sum(consumption) AS consumption
+                        FROM llm.usage_user_day WHERE completed>0 AND report_day>=? AND report_day<?
                         GROUP BY user_id
                     )
                     SELECT agent_user_id,count(*),sum(completed),sum(valued),sum(consumption)
                     FROM per_user JOIN llm.customer_agents ON customer_user_id=user_id GROUP BY agent_user_id
                     """)) {
-                UsageDatabase.bind(q,window.from(),window.to(),window.high());
+                UsageDatabase.bind(q,UsageQueries.date(window.from(),store.zone),UsageQueries.date(window.to(),store.zone));
                 try (var r=q.executeQuery()) {
                     while (r.next()) results.put(r.getString(1),new AgentMonth(
-                            r.getLong(2),r.getLong(3),r.getLong(4),usd(r.getBigDecimal(5),16),gap));
+                            r.getLong(2),r.getLong(3),r.getLong(4),usd(r.getBigDecimal(5),16),gap,progress.freshness()));
                 }
             }
-            return new Month(results,gap);
+            return new Month(results,gap,progress.freshness());
         });
     }
 
     Overview statistics(TaskCaller caller, Map<String,String> params) {
-        return store.read(db -> {
-            var people = roster(db,caller,params,Set.of());
-            var f = queries.new Filter(db,caller,params,people);
+        var mode=UsageQueries.view(params);
+        if (mode==UsageQueries.View.ANALYSIS && !params.containsKey("user")) throw new Failure(400,"customer_required");
+        return store.read(mode==UsageQueries.View.ANALYSIS,db -> {
+            var people = roster(db,caller,params,Set.of("view"));
+            var f = queries.new Filter(db,caller,params,people,mode);
             var b = f.boundary;
-            var time = queries.timeline(b);
-            // One pass over the ledger. Rank after grouping so the active count includes the long tail.
+            var time = queries.timeline(b,f.daily);
+            // Only an explicit single-customer analysis reads calls or ranks models.
+            var model=f.daily ? "null::text" : "model";
+            var kind=f.daily ? "" : "WHEN grouping(model)=0 THEN 'model' ";
+            var groups=f.daily ? "" : ",(model)";
             var sql = """
                     WITH grouped AS (
-                      SELECT CASE WHEN grouping(user_id)=0 THEN 'user' WHEN grouping(model)=0 THEN 'model'
-                                  WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,
-                             user_id,model,bin,
-                    """+METRICS+"""
-                    FROM (SELECT user_id,model,input,output,cache_read,cache_write,consumption_pricing,
-                                 consumption_amount,outcome,finished,
-                    """+time.expression()+" AS bin FROM llm.usage_calls"+f.where+"""
-                    ) calls GROUP BY GROUPING SETS ((),(user_id),(model),(bin))
+                      SELECT CASE WHEN grouping(user_id)=0 THEN 'user'
+                    """+kind+" WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,user_id,"+model+
+                    " AS model,bin,"+UsageSums.customers(f.daily)+
+                    " FROM (SELECT *,"+time.expression()+" AS bin FROM "+f.source+f.where+
+                    ") calls GROUP BY GROUPING SETS ((),(user_id),(bin)"+groups+")"+"""
                     ), ranked AS (
                       SELECT *,count(*) FILTER(WHERE kind='user' AND completed>0) OVER() AS active,
                              row_number() OVER (PARTITION BY kind ORDER BY consumption DESC NULLS LAST,user_id,model) AS position
@@ -211,7 +214,7 @@ public final class CustomerUsage {
                 }
             }
             return new Overview(b.from(),b.to(),store.zone.getId(),f.snapshot,store.uncertain(b.from(),b.to()),
-                    people.entries.size(),active,Objects.requireNonNull(totals),trend,clients,models);
+                    people.entries.size(),active,Objects.requireNonNull(totals),trend,clients,models,f.freshness);
         });
     }
 
@@ -220,9 +223,10 @@ public final class CustomerUsage {
     }
 
     Details history(TaskCaller caller, Map<String,String> params) {
-        return store.read(db -> {
+        if (!params.containsKey("user")) throw new Failure(400,"customer_required");
+        return store.history(UsageQueries.indexedHistory(params),db -> {
             var people = roster(db,caller,params,Set.of("cursor","limit"));
-            var f = queries.new Filter(db,caller,params,people);
+            var f = queries.new Filter(db,caller,params,people,UsageQueries.View.HISTORY);
             var b = f.boundary;
             var page = queries.page(db,f,params,"""
                     seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,
@@ -250,9 +254,27 @@ public final class CustomerUsage {
         return query(caller,params,null);
     }
 
+    // Choosing a customer must not depend on a finished or healthy daily projection.
+    CustomerDirectory directory(TaskCaller caller,Map<String,String> params) {
+        if (!Set.of("view","search","page","limit","agentId","customerKind").containsAll(params.keySet()))
+            throw invalid();
+        int size=positive(params,"limit",50,100);
+        long offset=(long)(positive(params,"page",1,Integer.MAX_VALUE)-1)*size;
+        return store.history(true,db -> {
+            var people=roster(db,caller,params,Set.of("view","search","page","limit"));
+            var rows=people.entries.values().stream().skip(offset).limit(size)
+                    .map(p -> new CustomerChoice(p.id,p.name)).toList();
+            return new CustomerDirectory(people.entries.size(),rows);
+        });
+    }
+
     void export(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {
         if (!params.containsKey("snapshot") || params.containsKey("page") || params.containsKey("limit")) throw invalid();
-        query(caller,params,csv);
+        store.export(() -> {
+            query(caller,params,csv);
+            try { csv.send(); }
+            catch (IOException failure) { throw new UncheckedIOException(failure); }
+        });
     }
 
     // Pagination is over the already grouped directory. The ledger itself uses the shared time/sequence cursor.
@@ -273,15 +295,15 @@ public final class CustomerUsage {
         };
         var opts = new HashMap<>(params);
         opts.remove("page");
-        return store.read(db -> {
+        return store.read(csv != null,db -> {
             var people = roster(db,caller,opts,LIST);
-            var f = queries.new Filter(db,caller,opts,people);
+            var f = queries.new Filter(db,caller,opts,people,UsageQueries.View.BASIC);
             var b = f.boundary;
             var rows = new ArrayList<Customer>();
-            var sql = "WITH ledger AS (SELECT user_id,"+METRICS+" FROM llm.usage_calls"+f.where+
+            var sql = "WITH ledger AS (SELECT user_id,"+UsageSums.customers(true)+" FROM "+f.source+f.where+
                     " GROUP BY user_id) SELECT customer_id,ledger.*,count(*) OVER() AS total FROM unnest(?::text[]) AS roster(customer_id)"+
                     " LEFT JOIN ledger ON customer_id=user_id"+activity+" ORDER BY "+order+" DESC NULLS LAST,customer_id"+
-                    (csv == null ? " LIMIT ? OFFSET ?" : "");
+                    (csv == null ? " LIMIT ? OFFSET ?" : " LIMIT "+(CustomerCsv.MAX_ROWS+1));
             long total=0;
             boolean gap=store.uncertain(b.from(),b.to());
             try (var q=db.prepareStatement(sql)) {
@@ -307,7 +329,7 @@ public final class CustomerUsage {
                     if (csv != null) csv.finish();
                 }
             } catch (IOException e) { throw new UncheckedIOException(e); }
-            return new Customers(b.from(),b.to(),store.zone.getId(),f.snapshot,gap,total,rows);
+            return new Customers(b.from(),b.to(),store.zone.getId(),f.snapshot,gap,total,rows,f.freshness);
         });
     }
 }

@@ -437,6 +437,12 @@ CSV completion and the customer views check strict response shapes, cancel
 stale reads and discard the previous login's data. Browser history may keep
 filters. No login key or snapshot is placed in the URL.
 
+Select a customer before opening history. History and call tracing use
+the latest committed facts independently of the delayed daily report.
+**核对本次累计** pins a detail page to a report. Request per-model or
+per-channel analysis explicitly. The account directory loads before the
+monthly report, so a busy report leaves management actions available.
+
 Platform administrators use **代理商管理** (`/llm/agents`) and **成员管理**.
 Keep customer assignment separate from consumption groups. **全局使用**
 can reconcile an agent, direct members and other accounts. The development

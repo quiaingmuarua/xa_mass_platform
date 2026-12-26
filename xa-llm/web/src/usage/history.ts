@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Call } from "./usage";
 import { priceSchema, multiplierSchema } from "../shared/pricing";
-import { count, consumptionAmount as consumption } from "../shared/agents";
+import { count, consumptionAmount as consumption, freshness } from "../shared/agents";
 export { usd } from "../shared/pricing";
 
 export const periods = {
@@ -39,6 +39,7 @@ const bucket = z.object({
   consumptionUsd: consumption
 });
 export const reportSchema = z.object({
+  freshness,
   snapshot: z.string(),
   from: count,
   to: count,
@@ -48,6 +49,8 @@ export const reportSchema = z.object({
   totals: z.object({
     requests: count,
     completed: count,
+    failures: count,
+    interruptions: count,
     activeUsers: count,
     priced: count,
     estimated: count,
@@ -189,6 +192,15 @@ export const historySchema = z.object({
   nextCursor: z.string().nullish()
 });
 export const healthSchema = z.object({
+  maxReadWaitMs: count,
+  maxConnectionWaitMs: count,
+  rollup: z.object({
+    status: z.enum(["ready", "delayed", "building", "error"]),
+    updatedAt: count.nullish(),
+    through: count.nullish(),
+    pendingSince: count.nullish(),
+    error: z.string().nullish()
+  }),
   status: z.enum(["ready", "delayed", "error"]),
   createdAt: count.nullish(),
   lastWrite: count.nullish(),

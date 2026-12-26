@@ -75,18 +75,20 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     require({r["userId"] for r in other.request(CUSTOMERS)["rows"]} == {"bobb", "charlie"},
             "Group membership broadened another agent")
     snap = stats["snapshot"]
-    page = agent.request(CUSTOMERS + "/history?limit=1&snapshot=" + snap)
+    agent.request(CUSTOMERS + "/history?limit=1", expected=400)
+    customer_snap = agent.request(CUSTOMERS + "/statistics?user=alice")["snapshot"]
+    page = agent.request(CUSTOMERS + "/history?user=alice&limit=1&snapshot=" + customer_snap)
     require(len(page["rows"]) == 1 and page.get("nextCursor"), "Missing customer cursor")
-    calls = page["rows"] + agent.request(CUSTOMERS + "/history?cursor=" + page["nextCursor"])["rows"]
+    calls = page["rows"] + agent.request(CUSTOMERS + "/history?user=alice&cursor=" + page["nextCursor"])["rows"]
     require(len(calls) == len(expected) and all(set(c) <= SAFE_LINE and c["userId"] == "alice" for c in calls)
             and sum(Decimal(c["consumptionUsd"]) for c in calls) == amount, "Customer detail projection")
-    other.request(CUSTOMERS + "/history?cursor=" + page["nextCursor"], expected=400)
+    other.request(CUSTOMERS + "/history?user=bobb&cursor=" + page["nextCursor"], expected=400)
     other.request(CUSTOMERS + "?snapshot=" + snap, expected=400)
     for path in ("", "/statistics", "/history", "/export"):
         agent.request(CUSTOMERS + path + "?agentId=agentb", expected=400)
         agent.request(CUSTOMERS + path + "?user=charlie&snapshot=" + snap, expected=404)
     for field in ("scope=global", "messageId=other", "callId=fake", "key=unused", "worker=fake", "group=vip"):
-        agent.request(CUSTOMERS + "/history?" + field, expected=400)
+        agent.request(CUSTOMERS + "/history?user=alice&" + field, expected=400)
     other.request(CUSTOMERS + "/export?snapshot=" + snap, expected=400)
     global_rank = admin.request(BASE + "/usage/statistics?scope=global&groupBy=agent&sort=consumption")
     by_agent = {r["id"]: r for r in global_rank["ranking"]}
@@ -121,9 +123,15 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     with view.expect_download() as pending:
         click(view, "导出客户汇总")
     require(pending.value.path().read_bytes() == body, "Browser CSV and ledger differ")
+    view.get_by_role("link", name="消费明细").click()
+    view.get_by_text("选择一位客户",exact=False).wait_for()
     view.locator(".customers tbody tr").filter(has_text="alice").get_by_text("明细", exact=True).click()
-    view.locator(".customers tbody tr").first.wait_for()
+    view.get_by_text("逐次消费 · 最新已入库", exact=True).wait_for()
     require(view.locator(".customers tbody tr").count() == len(expected), "Missing historical customer calls")
+    view.locator(".customers tbody tr").first.locator("button").first.click()
+    click(view,"核对本次累计")
+    view.get_by_text("逐次消费 · 核对本次累计",exact=True).wait_for()
+    require(view.locator(".customers tbody tr").count()==len(expected), "Reconciled customer count changed")
     require(all(path == "/api/v1/me" or path.startswith(CUSTOMERS)
                 for path in observed if path.startswith("/api/v1/")), "Agent loaded a privileged API")
     admin.request(AGENTS + "/agenta/disable", {})

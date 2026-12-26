@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Refresh, Filter, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
@@ -71,13 +71,14 @@ const range = ref("7d"),
 const group = ref<keyof typeof groupNames>("model"),
   sort = ref("consumption"),
   metric = ref<keyof typeof series>("consumption");
-const groupOptions = shallowRef<Report["ranking"]>([]);
+const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
 });
+const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
 const opened = ref(!!target || trace),
   busy = ref(false),
   error = ref(""),
@@ -86,6 +87,25 @@ const report = shallowRef<Report>(),
   health = shallowRef<ReturnType<typeof healthSchema.parse>>(),
   page = shallowRef<Page>();
 const stats = computed(() => report.value?.totals);
+// Historical identities come from authorized evidence, including on the report-free trace page.
+// Keep equally named groups distinct and do not substitute the current group directory.
+const groupOptions = computed(() => {
+  const groups = new Map<
+    string,
+    { id: string; name?: string | null; groupId?: string | null }
+  >();
+  for (const g of rankedGroups.value) if (g.id) groups.set(g.id, { ...g, id: g.id });
+  for (const row of page.value?.rows ?? []) {
+    const id =
+      row.groupIdentity ??
+      (row.consumptionPricing === "legacy" ? "legacy" : "unassigned");
+    if (!groups.has(id))
+      groups.set(id, { id, name: row.groupName, groupId: row.groupId });
+  }
+  const id = filters.value.group;
+  if (id && !groups.has(id)) groups.set(id, { id });
+  return Array.from(groups.values());
+});
 const previous = ref<string[]>([]);
 let controller: AbortController | undefined;
 const storageError = ref(false);
@@ -115,7 +135,7 @@ const bins = computed(() => {
   if (!r) return [];
   const fmt = new Intl.DateTimeFormat("zh-CN", {
     timeZone: r.zone,
-    ...(r.to - r.from <= 25 * 3600000
+    ...(r.freshness.status === "exact" && r.to - r.from <= 25 * 3600000
       ? { hour: "2-digit", minute: "2-digit", hour12: false as const }
       : { month: "numeric", day: "numeric" })
   });
@@ -143,13 +163,13 @@ const day = (n: number) =>
   new Date(n).toLocaleDateString("zh-CN", { timeZone: report.value?.zone });
 function filterString() {
   const params = new URLSearchParams({ scope: global.value ? "global" : "me" });
-  if (!filters.value.messageId) {
+  if (!exact.value) {
     if (range.value === "custom") {
       if (
         !from.value ||
         !to.value ||
         from.value > to.value ||
-        Date.parse(to.value) - Date.parse(from.value) > 92 * 86400000
+        Date.parse(to.value) - Date.parse(from.value) > 61 * 86400000
       )
         throw new RangeError();
       params.set("from", from.value);
@@ -167,26 +187,93 @@ const changed = computed(() => {
     return true;
   }
 });
+const analysis = ref(false);
+const reportBusy = ref(false),
+  reportError = ref("");
+const aligned = ref(false);
+let detailRead: AbortController | undefined;
+let firstPage = "";
+const detailed = computed(() =>
+  Object.entries(filters.value).some(
+    ([key, value]) =>
+      !!value?.trim() && !["user", "agentId", "customerKind"].includes(key)
+  )
+);
+function failure(e: unknown) {
+  if (e instanceof WorkspaceApiError) return e.message;
+  if (e instanceof RangeError) return "请选择最近 62 个报告日内的有效日期。";
+  return "暂时无法读取，请刷新或缩短时间范围。";
+}
+async function readPage(stack: string[] = [], snapshot = "") {
+  detailRead?.abort();
+  detailRead = new AbortController();
+  const { signal } = detailRead;
+  busy.value = true;
+  error.value = "";
+  focused.value = undefined;
+  page.value = undefined;
+  const cursor = stack.at(-1);
+  const token = cursor ? "&cursor=" + cursor : snapshot ? "&snapshot=" + snapshot : "";
+  const linked =
+    firstLinkedRead && !token && !global.value && filters.value.messageId === target;
+  firstLinkedRead = false;
+  const path = "/usage/history?" + query.value + token;
+  const read = async () => historySchema.parse(await request(props.base, signal, path));
+  try {
+    let data = await read();
+    if (signal.aborted) return;
+    // Playground can finish before its Usage batch commits. Never advance a pinned page.
+    if (linked && !data.rows.length && !changed.value) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (signal.aborted) return;
+      if (!changed.value) data = await read();
+      if (signal.aborted) return;
+    }
+    if (!stack.length) firstPage = data.snapshot;
+    previous.value = stack;
+    page.value = data;
+    if (target && filters.value.messageId === target && data.rows.length === 1)
+      focused.value = data.rows[0];
+  } catch (e) {
+    if (!signal.aborted) error.value = failure(e);
+  } finally {
+    if (!signal.aborted) busy.value = false;
+  }
+}
+const detailSection = ref<HTMLElement>();
+async function compare(current: boolean, reveal = false) {
+  aligned.value = current;
+  await readPage([], current ? report.value?.snapshot : "");
+  if (current && !page.value) aligned.value = false;
+  if (reveal && aligned.value === current) {
+    await nextTick();
+    detailSection.value?.scrollIntoView?.({ block: "start" });
+  }
+}
 async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []) {
+  if (mode === "page") return readPage(stack, firstPage);
   controller?.abort();
   controller = new AbortController();
   const { signal } = controller;
   const get = (suffix: string) => request(props.base, signal, suffix);
-  busy.value = true;
-  error.value = "";
-  focused.value = undefined;
   hover.value = undefined;
+  reportBusy.value = false;
+  reportError.value = "";
   if (mode === "all") {
-    report.value = undefined;
-    page.value = undefined;
+    detailRead?.abort();
+    focused.value = undefined;
+    report.value = page.value = health.value = undefined;
     previous.value = [];
-    health.value = undefined;
-    storageError.value = false;
-  }
-  try {
-    if (mode === "all") query.value = filterString();
-    const shared = query.value;
-    if (mode === "all" && props.admin && props.observe)
+    firstPage = "";
+    busy.value = storageError.value = false;
+    try {
+      query.value = filterString();
+    } catch (e) {
+      error.value = failure(e);
+      return;
+    }
+    compare(false);
+    if (props.admin && props.observe && !trace)
       void get("/usage/storage")
         .then((v) => {
           if (!signal.aborted) health.value = healthSchema.parse(v);
@@ -194,57 +281,43 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
         .catch(() => {
           if (!signal.aborted) storageError.value = true;
         });
-    if (mode !== "page") {
-      const token =
-        mode === "group" && report.value ? "&snapshot=" + report.value.snapshot : "";
-      const r = reportSchema.parse(
-        await get(
-          "/usage/statistics?" +
-            shared +
-            "&groupBy=" +
-            group.value +
-            "&sort=" +
-            sort.value +
-            token
-        )
-      );
-      if (signal.aborted) return;
-      report.value = r;
-      if (group.value === "group" && !filters.value.group)
-        groupOptions.value = r.ranking;
-      if (mode === "group") return;
+  }
+  if (trace || exact.value || (!analysis.value && detailed.value)) return;
+  reportBusy.value = true;
+  try {
+    const args = new URLSearchParams(query.value);
+    if (analysis.value) args.set("view", "analysis");
+    if (global.value || analysis.value) {
+      args.set("groupBy", group.value);
+      args.set("sort", sort.value);
     }
-    const cursor = stack.at(-1);
-    const q = cursor ? "&cursor=" + cursor : "&snapshot=" + report.value!.snapshot;
-    const data = historySchema.parse(await get("/usage/history?" + shared + q));
+    if (mode === "group" && report.value) args.set("snapshot", report.value.snapshot);
+    const r = reportSchema.parse(await get("/usage/statistics?" + args));
     if (signal.aborted) return;
-    // Playground can finish before its Usage batch commits. Never reuse the empty snapshot.
-    const linked =
-      firstLinkedRead && !global.value && filters.value.messageId === target;
-    firstLinkedRead = false;
-    if (linked && !data.rows.length && !changed.value) {
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      if (signal.aborted) return;
-      if (!changed.value) return void load();
-    }
-    previous.value = stack;
-    page.value = data;
-    if (target && filters.value.messageId === target && data.rows.length === 1)
-      focused.value = data.rows[0];
+    report.value = r;
+    if (group.value === "group" && !filters.value.group) rankedGroups.value = r.ranking;
   } catch (e) {
     if (signal.aborted) return;
-    if (mode === "group") report.value = undefined;
-    error.value =
-      e instanceof RangeError
-        ? "请选择最多 93 天的有效日期范围。"
-        : e instanceof WorkspaceApiError && e.code === "usage_disabled"
-          ? "未启用用量观测"
-          : e instanceof WorkspaceApiError && e.code === "usage_sum_overflow"
-            ? "累计数值超出范围，请缩小查询区间。"
-            : "历史统计暂时不可用，数据可能不完整。请重新读取或缩小时间范围。";
+    report.value = undefined;
+    reportError.value = failure(e);
   } finally {
-    if (!signal.aborted) busy.value = false;
+    if (!signal.aborted) reportBusy.value = false;
   }
+}
+let basicRange = "7d";
+function toggleAnalysis() {
+  analysis.value = !analysis.value;
+  group.value = analysis.value || !global.value ? "model" : "user";
+  if (analysis.value) {
+    basicRange = range.value;
+    if ((global.value && !filters.value.user) || (stats.value?.requests ?? 0) > 50_000)
+      range.value = "15m";
+  } else {
+    range.value = basicRange;
+    for (const key of Object.keys(filters.value))
+      if (!["user", "agentId", "customerKind"].includes(key)) delete filters.value[key];
+  }
+  void load();
 }
 function reset() {
   filters.value = {};
@@ -253,8 +326,10 @@ function reset() {
 function scope(all: boolean) {
   if (global.value === all) return;
   global.value = all;
-  group.value = all ? "group" : "model";
-  groupOptions.value = [];
+  analysis.value = false;
+  if (range.value === "15m") range.value = "7d";
+  group.value = all ? "user" : "model";
+  rankedGroups.value = [];
   sort.value = "consumption";
   reset();
 }
@@ -273,7 +348,18 @@ function close() {
     void router.replace({ path: route.path, query: trace ? { tab: "traces" } : {} });
 }
 onMounted(() => void load());
-onBeforeUnmount(() => controller?.abort());
+function leave() {
+  controller?.abort();
+  detailRead?.abort();
+  report.value = page.value = health.value = focused.value = undefined;
+  rankedGroups.value = [];
+  firstPage = "";
+}
+window.addEventListener("pagehide", leave);
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", leave);
+  leave();
+});
 </script>
 
 <template>
@@ -289,11 +375,24 @@ onBeforeUnmount(() => controller?.abort());
       </div>
       <div class="periods">
         <button
+          v-if="analysis || trace"
+          :aria-pressed="range === '15m' && !exact"
+          @click="
+            range = '15m';
+            filters.callId = '';
+            filters.messageId = '';
+            load();
+          "
+        >
+          近 15 分钟
+        </button>
+        <button
           v-for="(title, id) in periods"
           :key="id"
-          :aria-pressed="range === id && !filters.messageId"
+          :aria-pressed="range === id && !exact"
           @click="
             range = id;
+            filters.callId = '';
             filters.messageId = '';
             if (id !== 'custom') load();
           "
@@ -303,6 +402,19 @@ onBeforeUnmount(() => controller?.abort());
       </div>
       <button class="llm-button" @click="opened = !opened">
         <Filter />筛选 {{ Object.values(filters).filter(Boolean).length || "" }}
+      </button>
+      <button
+        v-if="!trace && !exact"
+        class="llm-button"
+        :aria-pressed="analysis"
+        :title="
+          global && !analysis
+            ? '全局分析默认查看近 15 分钟，可再选择日期或用户'
+            : undefined
+        "
+        @click="toggleAnalysis"
+      >
+        {{ analysis ? "返回基础累计" : "按模型或渠道分析" }}
       </button>
       <button class="llm-button refresh" :disabled="busy" @click="load()">
         <Refresh />刷新
@@ -338,8 +450,8 @@ onBeforeUnmount(() => controller?.abort());
             aria-label="代理商 ID"
             @input="filters.customerKind = ''"
         /></label>
-        <label v-if="global"
-          >用户组
+        <label v-if="global && groupOptions.length"
+          >用户组{{ trace ? "（本页）" : "（本页及排行）" }}
           <select v-model="filters.group" aria-label="历史用户组">
             <option value="">全部分组</option>
             <option v-for="g in groupOptions" :key="g.id ?? ''" :value="g.id">
@@ -402,6 +514,13 @@ onBeforeUnmount(() => controller?.abort());
           >Message ID<input
             v-model.trim="filters.messageId"
             placeholder="精确查询全部历史"
+            @input="filters.callId = ''"
+        /></label>
+        <label
+          >Call ID<input
+            v-model.trim="filters.callId"
+            placeholder="精确查询全部历史"
+            @input="filters.messageId = ''"
         /></label>
         <template v-if="trace">
           <label>请求渠道<input v-model.trim="filters.requestedChannel" /></label>
@@ -413,9 +532,29 @@ onBeforeUnmount(() => controller?.abort());
       <button class="solid-action" type="submit" :disabled="busy">应用筛选</button>
       <button type="button" class="llm-text" @click="reset">清空筛选</button>
     </form>
+    <p v-if="!trace && !exact && !changed && (analysis || detailed)" class="llm-muted">
+      {{
+        analysis
+          ? "按时间和用户限定最多 5 万条调用，再按模型、渠道等条件筛选。超出时可选近 15 分钟或单个用户。"
+          : "当前条件只查询明细。选择「按模型或渠道分析」可计算筛选后的金额和排行。"
+      }}
+    </p>
+    <p v-if="reportError" role="alert" class="llm-warning">{{ reportError }}</p>
+    <p v-if="reportBusy" role="status" class="llm-muted">
+      正在读取{{ analysis ? "分析结果" : "累计数据" }}…
+    </p>
+    <p
+      v-if="report?.gap || page?.gap || storageError || health?.status === 'error'"
+      role="alert"
+      class="llm-warning"
+    >
+      统计存储曾中断或暂时不可用，查询结果可能不完整。
+    </p>
     <p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
     <p v-if="busy" role="status">正在读取已提交的用量记录…</p>
-    <p v-if="changed && report" role="status">筛选尚未应用，当前显示上次查询结果。</p>
+    <p v-if="changed && (report || page)" role="status">
+      筛选尚未应用，当前显示上次查询结果。
+    </p>
     <template v-if="report && stats">
       <div class="stamp">
         <span
@@ -431,13 +570,26 @@ onBeforeUnmount(() => controller?.abort());
           {{ number(stats.requests) }} 次请求</span
         >
       </div>
-      <p
-        v-if="report.gap || page?.gap || storageError || health?.status === 'error'"
-        role="alert"
-        class="llm-warning"
-      >
-        统计存储曾中断或暂时不可用，查询结果可能不完整。
-      </p>
+      <div class="stamp">
+        <span
+          >{{
+            analysis
+              ? "精确分析"
+              : "累计更新于 " + stamp(report.freshness.updatedAt, true)
+          }}
+          {{
+            report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : ""
+          }}</span
+        >
+        <button
+          v-if="!aligned"
+          class="llm-text"
+          :disabled="busy || changed"
+          @click="compare(true, true)"
+        >
+          核对本次累计
+        </button>
+      </div>
       <template v-if="!trace">
         <section class="summary llm-panel">
           <div>
@@ -583,18 +735,22 @@ onBeforeUnmount(() => controller?.abort());
               >
             </p>
           </section>
-          <section class="llm-panel">
+          <section v-if="global || analysis" class="llm-panel">
             <div class="row">
               <h3>消费排行</h3>
               <select
                 v-model="group"
                 aria-label="排行维度"
-                :disabled="busy"
+                :disabled="reportBusy || changed"
                 @change="load('group')"
               >
                 <template v-for="(name, id) in groupNames" :key="id"
                   ><option
-                    v-if="global || !['user', 'group', 'agent'].includes(id)"
+                    v-if="
+                      analysis
+                        ? global || !['user', 'group', 'agent'].includes(id)
+                        : ['user', 'agent'].includes(id)
+                    "
                     :value="id"
                   >
                     按{{ name }}
@@ -604,7 +760,7 @@ onBeforeUnmount(() => controller?.abort());
               <select
                 v-model="sort"
                 aria-label="排行排序"
-                :disabled="busy"
+                :disabled="reportBusy || changed"
                 @change="load('group')"
               >
                 <option v-for="(name, id) of series" :key="id" :value="id">
@@ -670,11 +826,11 @@ onBeforeUnmount(() => controller?.abort());
             >{{ number(stats.completed) }} / {{ number(stats.requests) }} 次</small
           >
         </div>
-        <div>
+        <div v-if="analysis">
           <span>首字 P90</span><b>{{ duration(stats.firstP90) }}</b
           ><small>{{ stats.firstSamples }} 个流式正文样本</small>
         </div>
-        <div>
+        <div v-if="analysis">
           <span>输出速度 P50</span
           ><b>{{ stats.speedP50 == null ? "—" : speedLabel(stats.speedP50) }}</b
           ><small>{{ stats.speedSamples }} 次 · 含等待和交付</small>
@@ -686,7 +842,7 @@ onBeforeUnmount(() => controller?.abort());
       </section>
       <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
         <summary>
-          失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察消费
+          失败 {{ stats.failures }} 次 · 中断 {{ stats.interruptions }} 次 · 已观察消费
           {{ usd(stats.failedConsumptionUsd) }} · 标准价值
           {{ usd(stats.failedUsd) }}（未计入成功金额）
         </summary>
@@ -699,14 +855,23 @@ onBeforeUnmount(() => controller?.abort());
         </p>
       </details>
     </template>
-    <section v-if="page" class="llm-panel">
+    <section v-if="page" ref="detailSection" class="llm-panel call-page">
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
+        <small v-if="!trace">{{ aligned ? "按本次累计范围核对" : "最新已入库" }}</small>
+        <button
+          v-if="aligned"
+          class="llm-text"
+          :disabled="busy || changed"
+          @click="compare(false, true)"
+        >
+          查看最新明细
+        </button>
         <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
       </div>
       <p v-if="!page.rows.length">
         {{
-          filters.messageId
+          exact
             ? "未找到匹配调用。新记录可能正在写入，请刷新核对。"
             : "当前范围没有调用记录。"
         }}
@@ -803,6 +968,25 @@ onBeforeUnmount(() => controller?.abort());
         最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
         {{ stamp(health.lastWrite ?? undefined, true) }} · 调用明细及索引
         {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}
+      </p>
+      <p>
+        用户日累计 ·
+        {{
+          { ready: "正常", delayed: "更新中", building: "准备中", error: "暂不可用" }[
+            health.rollup.status
+          ]
+        }}
+        · 最近更新 {{ stamp(health.rollup.updatedAt ?? undefined, true) }}
+        <span v-if="health.rollup.pendingSince">
+          · 自 {{ stamp(health.rollup.pendingSince, true) }} 起有待处理记录</span
+        >
+        <span v-if="health.rollup.error">
+          · {{ health.rollup.error === "busy" ? "数据库繁忙" : "存储异常" }}</span
+        >
+      </p>
+      <p>
+        本次运行最长读取等候 {{ health.maxReadWaitMs }} ms · 最长读取连接等候
+        {{ health.maxConnectionWaitMs }} ms
       </p>
       <p v-if="health.gapFrom">
         可能缺失的时间范围 {{ stamp(health.gapFrom, true) }} 至
@@ -967,7 +1151,9 @@ onBeforeUnmount(() => controller?.abort());
   opacity: 0.78;
   width: min(85%, 46px);
   border-radius: 4px 4px 0 0;
-  min-height: 1px;
+}
+.call-page {
+  scroll-margin-top: 1rem;
 }
 .plot button .positive {
   min-height: 4px;
@@ -980,6 +1166,12 @@ onBeforeUnmount(() => controller?.abort());
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
   gap: 16px;
+}
+.distribution > :only-child {
+  grid-column: 1 / -1;
+}
+.ledger .metrics:has(> :nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .distribution > section,
 .overflow {

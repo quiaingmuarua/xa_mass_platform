@@ -1651,7 +1651,7 @@ it("shows a new member key once without replacing the issuer or fetching the dir
   expect(host.querySelector(".members form")).not.toBeNull();
 });
 
-it("queries history by default, shares the snapshot and keeps raw evidence out of member detail", async () => {
+it("loads latest history independently, reconciles on demand and keeps evidence out of member detail", async () => {
   const rows = sampleCalls(models).filter((r) => r.userId === "alice");
   const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
     const parsed = new URL(String(url));
@@ -1665,8 +1665,17 @@ it("queries history by default, shares the snapshot and keeps raw evidence out o
   expect(host.textContent).toContain("实际消费价值");
   expect(host.textContent).toContain("官方标准价值");
   expect(host.textContent).toContain("历史未启用");
-  expect(calls.mock.calls[0][0]).toContain("/usage/statistics?scope=me");
-  expect(calls.mock.calls[1][0]).toContain("snapshot=preview");
+  expect(calls.mock.calls[0][0]).toContain("/usage/history?scope=me");
+  expect(calls.mock.calls[0][0]).not.toContain("snapshot");
+  expect(calls.mock.calls[1][0]).toContain("/usage/statistics?scope=me");
+  expect(host.textContent).not.toContain("首字 P90");
+  [...host.querySelectorAll("button")]
+    .find((b) => b.textContent?.includes("核对本次累计"))!
+    .click();
+  await vi.waitFor(() =>
+    expect(calls.mock.calls.at(-1)?.[0]).toContain("snapshot=preview")
+  );
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
   const unvalued = host.querySelector<HTMLButtonElement>(".coverage-note button")!;
   expect(unvalued.textContent).toContain("历史未启用");
   unvalued.click();
@@ -1687,6 +1696,143 @@ it("queries history by default, shares the snapshot and keeps raw evidence out o
     )
   );
   expect(calls.mock.calls.at(-1)?.[0]).toContain("scope=me&messageId=");
+});
+
+it("keeps detail available if summaries are rebuilding and bypasses statistics on trace", async () => {
+  const rows = sampleCalls(models).filter((r) => r.userId === "alice");
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const parsed = new URL(String(url));
+    const path = parsed.pathname.replace("/api/v1/llm", "");
+    if (path === "/usage/statistics")
+      return Response.json({ code: "usage_building" }, { status: 503 });
+    return Response.json(
+      usagePreview(path, parsed.searchParams, "alice", true, true, models, rows)
+    );
+  });
+  const { host, router } = await mount("/usage", true);
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  expect(host.textContent).toContain("正在准备累计数据");
+  calls.mockClear();
+  await router.push("/llm/scheduling?tab=traces");
+  await vi.waitFor(() => expect(host.textContent).toContain("历史调用追踪"));
+  expect(
+    calls.mock.calls.some(([path]) => String(path).includes("/usage/statistics"))
+  ).toBe(false);
+  expect(
+    calls.mock.calls.some(([path]) => String(path).includes("/usage/history"))
+  ).toBe(true);
+});
+
+it("starts global analysis with a bounded interval and derives trace groups from the returned calls", async () => {
+  const rows = sampleCalls(models).filter((r) => r.userId === "alice");
+  const requested: URL[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const parsed = new URL(String(url));
+    requested.push(parsed);
+    const path = parsed.pathname.replace("/api/v1/llm", "");
+    const data = usagePreview(
+      path,
+      parsed.searchParams,
+      "alice",
+      true,
+      true,
+      models,
+      rows
+    );
+    if ("rows" in data && data.rows) {
+      for (const [index, row] of data.rows.entries()) {
+        Object.assign(row, {
+          groupName: "历史签约组",
+          groupId: "vip",
+          groupIdentity:
+            index % 2
+              ? "606b9646-bbbc-42ff-9707-78181bfb73f8"
+              : "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d"
+        });
+      }
+    }
+    return Response.json(data);
+  });
+  const { host, router } = await mount(
+    "/usage",
+    true,
+    source(),
+    vi.fn(),
+    catalog,
+    "admin"
+  );
+  function click(name: string) {
+    [...host.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === name)!
+      .click();
+  }
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  click("全局使用");
+  await vi.waitFor(() => expect(host.querySelector(".rank")).toBeTruthy());
+  click("按模型或渠道分析");
+  await vi.waitFor(() =>
+    expect(
+      requested.some(
+        (r) =>
+          r.searchParams.get("view") === "analysis" &&
+          r.searchParams.get("period") === "15m" &&
+          r.searchParams.get("groupBy") === "model"
+      )
+    ).toBe(true)
+  );
+  click("返回基础累计");
+  await vi.waitFor(() =>
+    expect(
+      requested
+        .filter((r) => r.pathname.endsWith("/usage/statistics"))
+        .at(-1)
+        ?.searchParams.get("period")
+    ).toBe("7d")
+  );
+  requested.length = 0;
+  await router.push("/llm/scheduling?tab=traces");
+  await vi.waitFor(() => expect(host.textContent).toContain("全局调用"));
+  click("全局调用");
+  const options = () => [
+    ...host.querySelectorAll<HTMLOptionElement>(
+      'select[aria-label="历史用户组"] option'
+    )
+  ];
+  await vi.waitFor(() => expect(options()).toHaveLength(3));
+  expect(
+    options()
+      .map((o) => o.textContent)
+      .join(" ")
+  ).toMatch(/606b9646/);
+  expect(
+    options()
+      .map((o) => o.textContent)
+      .join(" ")
+  ).toMatch(/04d7d705/);
+  expect(requested.some((r) => r.pathname.endsWith("/usage/statistics"))).toBe(false);
+});
+
+it("keeps account controls reachable when the monthly report fails", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).endsWith("/agents")
+      ? Response.json([
+          { userId: "east", displayName: "华东团队", enabled: true, customers: 12 }
+        ])
+      : Response.json({ code: "usage_busy" }, { status: 429 })
+  );
+  const { host } = await mount(
+    "/agents",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("本月累计暂不可用"));
+  const row = host.querySelector(".agency tbody tr");
+  expect(row?.textContent).toContain("华东团队");
+  expect(row?.textContent).toContain("停用");
+  expect(row?.textContent).toContain("重签密钥");
 });
 
 it("loads personal usage only on entry and aborts a pending page on departure", async () => {
@@ -1762,8 +1908,9 @@ it("rechecks an empty Playground link once using a fresh personal snapshot", asy
   await vi.waitFor(() =>
     expect(host.querySelector(".usage-detail")?.textContent).toContain(row.messageId!)
   );
+  expect(calls).toHaveBeenCalledTimes(2);
   expect(reads).toHaveLength(2);
-  expect(reads[1].get("snapshot")).not.toBe("pending");
+  expect(reads.every((q) => !q.has("snapshot") && !q.has("cursor"))).toBe(true);
   for (const q of reads) {
     expect(q.get("scope")).toBe("me");
     expect(q.get("messageId")).toBe(row.messageId);

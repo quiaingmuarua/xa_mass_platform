@@ -78,6 +78,13 @@ describe("customer workspace", () => {
     await vi.waitFor(() => expect(host.textContent).toContain("团队成员"));
     expect(router.currentRoute.value.query.agentId).toBeUndefined();
     expect(host.textContent).not.toContain("代理商管理");
+    await router.push("/llm/customers?tab=history");
+    await vi.waitFor(() => expect(host.textContent).toContain("选择一位客户"));
+    await vi.waitFor(() => expect(host.textContent).toContain("团队成员"));
+    expect(request.mock.calls.at(-1)?.[2]).toContain("view=directory");
+    expect(
+      request.mock.calls.some(([, , p]) => p.startsWith("/customers/history"))
+    ).toBe(false);
     await router.push("/llm/customers?tab=history&user=alice");
     await vi.waitFor(() => expect(host.textContent).toContain("逐次消费"));
     expect(host.textContent).not.toContain("Worker");
@@ -135,7 +142,10 @@ describe("customer workspace", () => {
         rows: [{ ...result.rows[0], agentId: "east" }]
       }).success
     ).toBe(false);
-    const details = detailsSchema.parse(await get("/customers/history"));
+    await expect(get("/customers/history")).rejects.toMatchObject({
+      code: "customer_required"
+    });
+    const details = detailsSchema.parse(await get("/customers/history?user=alice"));
     expect(details.rows.length).toBeGreaterThan(0);
     for (const field of [
       "valueUsd",

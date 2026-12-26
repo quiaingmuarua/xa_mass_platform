@@ -1548,6 +1548,11 @@ with the same PostgreSQL database, Redis scope and Host inputs. Sign in again
 and compare the new quote with both historical amounts, Key selections and
 the trace. Isolate the Desktop mapping revision from price-only edits.
 
+During the first unpriced call, hold an exclusive lock on the derived daily
+table. Check monthly report failure, account creation, revocation and key
+rotation, an independent committed receipt and customer detail, then
+recovery without double counting. Verify both identifiers after restart.
+
 Wait for scheduling eligibility, then lock `llm.usage_calls`. The twelfth
 call must still complete with a verified live receipt. Check the disclosed
 gap, unchanged totals and the packaged backup and restore tools against a
@@ -1583,6 +1588,16 @@ status and no group snapshot. The original Key must still work at the
 initial multiplier of 1× on the target. Restore into an empty PG database
 and compare the saved facts again.
 
+## Reporting at scale
+
+The [2026-12-26 study](observations/2026-12-26-usage-performance/summary.md)
+records capacity, operational latency and the interrupted trials. For an
+ordinary query change start with the affected Owner tests and query plans.
+Reuse an isolated, compatible fixture for read-only checks when available.
+Record schema, report dates and cache state. An old fixture may fall outside
+the reporting window. New upgrade or write comparisons need an equivalent
+clean starting point. Only use a full load for a specific scale question.
+
 For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
 available to the [test fixture](../../distribution/server/test_postgres.py),
 set `XA_USAGE_SCALE=1` and run
@@ -1593,6 +1608,67 @@ one million synthetic calls over 90 days across 100 users. The seed uses
 most 100 rows per commit. Submit 200/s then 1,000/s for 30 seconds each.
 Measure time until each new row is visible to a separate reader sampling
 at 50 ms intervals. Compare all 36,000 records after reopening. Report the
-20 individual query durations per common interval and the 90-day reads or
-deadline. Report environment, concurrent work and failures separately.
+20 individual query durations over 7, 30 and 62 days. Set
+`XA_USAGE_RATE_FACTOR=3` together with `XA_USAGE_SCALE=1` to repeat with
+600/s and 3,000/s and reconcile 108,000 completed records. The same class
+also measures incremental work separately. It compresses 36 four-minute
+windows into 100,000 or 300,000 calls across 1,800 users, advancing the
+projection once per window. Compare WAL positions on both sides of
+the application inserts and of each projection commit. This includes
+unrelated activity in that test cluster and does not simulate real-time
+checkpoint frequency. Report the environment, concurrent work and failures separately.
 This measures the history component, independent of inference capacity.
+
+For the end-to-end [reporting workload](usage_capacity.py) use an owned
+Linux test machine, a verified V8 Boot JAR from the baseline and the
+candidate ZIP and Worker Host JAR. Use the same Python and PostgreSQL 17
+tools as the packaged proof. Include the JDK's `jstat`, Nginx and Redis
+on PATH. The command below starts only disposable services inside a private
+network namespace. First omit `--full-window` to validate the fixture with
+124,000 calls and short samples.
+
+```sh
+sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
+  bash -ec 'ip link set lo up
+    python -B -u xa-llm/acceptance/usage_capacity.py \
+      --runtime-zip "$1" --host-jar "$2" --baseline-jar "$3" --full-window' \
+  study "$RUNTIME_ZIP" "$HOST_JAR" "$BASELINE_JAR"
+```
+
+Check **both** the backing disk and the disposable Linux filesystem first.
+Allow at least 220 GiB free for the full run, including a separate restored
+database. Keep the study within one Shanghai report date. The initial
+dataset contains one million calls per day for 62 days, 2,000 synthetic
+customers, 20 agencies, one large roster and both uniform and skewed days.
+The first application run uses the baseline JAR. Stop the owned process,
+run the candidate migration, then use the new JAR on the same database.
+
+Compare three rounds of 240 alternating Native and Playground calls per
+case. The sequential client targets five starts per second and records
+achieved throughput. A uses the previous binary, B adds the projection,
+C adds concurrent member, customer, agent and platform reports, D adds
+bounded analysis, a rejected sparse query, storage checks, trace reads and
+a throttled TLS download. R observes the initial rebuild in three separate
+rounds while unpublished reports are unavailable. S separately checks that
+a continuous 1,250-call stream publishes a new checkpoint within five minutes
+while customer reads continue. Check recent model and channel analysis,
+the actual rejection reason and the plan serving the 50,000-call guard.
+Every round checks authentication, enrollment, disable and reissue, and
+matches complete persisted receipts to the simulator's observed executions.
+The Java blocked-output test isolates the servlet boundary from Nginx buffering.
+
+Keep per-round and pooled latency, process cost, connection waits, WAL and
+query plans. Verify every user-day against independent ledger SQL, append a
+three-million-row expansion in the stopped fixture and repeat reconciliation.
+Exercise the packaged backup and restore into a fresh database. The expansion
+test does not establish the capacity of a 186-million-call ledger. Neither
+study deletes any live data or runs on a recurring workflow. After a query
+change, `--full-window --repeat-mixed` repeats the complete 62-million-row
+comparison, query plans and independent reconciliation only. It does not
+substitute for the separate expansion and backup/restore proof. To reduce
+repeated full-page images from bulk insertion into the UUID index, this
+mode starts the disposable PostgreSQL fixture with an 8 GiB WAL target for
+initial data generation only. It restores and checks the original value
+before starting the baseline. Both binaries then use the same settings.
+An unexpected analysis timeout is recorded separately and still fails the
+comparison after the remaining observations and reconciliation.

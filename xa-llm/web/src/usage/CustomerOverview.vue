@@ -16,7 +16,9 @@ const coverage = computed(() =>
   totals.value.completed ? totals.value.valued / totals.value.completed : undefined
 );
 const bins = computed(() => {
-  const hourly = props.report.to - props.report.from <= 25 * 3600000;
+  const hourly =
+    props.report.freshness.status === "exact" &&
+    props.report.to - props.report.from <= 25 * 3600000;
   const fmt = new Intl.DateTimeFormat("zh-CN", {
     timeZone: props.report.zone,
     ...(hourly
@@ -45,7 +47,9 @@ const groups = computed(() => [
   ...(!props.user
     ? [{ field: "user" as const, title: "客户排行", items: props.report.users }]
     : []),
-  { field: "model" as const, title: "模型排行", items: props.report.models }
+  ...(props.report.freshness.status === "exact"
+    ? [{ field: "model" as const, title: "模型排行", items: props.report.models }]
+    : [])
 ]);
 function label(point: CustomerPoint) {
   return point.name || point.id || "未确认模型";
@@ -170,7 +174,7 @@ const parts = {
       </div>
     </section>
   </div>
-  <div class="rankings">
+  <div v-if="groups.length" class="rankings">
     <section v-for="g in groups" :key="g.field" class="llm-panel">
       <header>
         <h2>{{ g.title }}</h2>
@@ -221,10 +225,15 @@ const parts = {
       >简化估值 {{ totals.estimated }} 次 · {{ usd(totals.estimatedUsd, true) }}</span
     >
     <span
-      >失败及中断 {{ number(totals.requests - totals.completed) }} 次 · 已观察消费
-      {{ usd(totals.failedUsd, true) }}</span
+      >失败及中断 {{ number(totals.requests - totals.completed) }} 次
+      <template v-if="totals.requests > totals.completed">
+        · 已报告 {{ number(totals.failedTokens) }} Token（{{
+          number(totals.failedSamples)
+        }}
+        次） · 已观察消费 {{ usd(totals.failedUsd, true) }}
+      </template></span
     >
-    <button class="llm-text" @click="emit('open', 'history')">
+    <button v-if="!user" class="llm-text" @click="emit('open', 'history')">
       查看消费明细 <ArrowRight />
     </button>
   </div>

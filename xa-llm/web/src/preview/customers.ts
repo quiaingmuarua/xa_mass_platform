@@ -12,22 +12,28 @@ export async function agentPreview(
   demo: Demo,
   owners: Map<string, string>,
   path: string,
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  monthly = false
 ) {
   if (!body)
     return Array.from(previewAgents, ([userId, a]) => {
       const customers = Array.from(owners)
         .filter(([, id]) => id === userId)
         .map(([id]) => id);
+      const entry = {
+        userId,
+        displayName: a.name,
+        enabled: a.enabled,
+        customers: customers.length
+      };
+      if (!monthly) return entry;
       const done = demo.records.value.filter(
         (c) => c.outcome === "completed" && customers.includes(c.userId)
       );
       return {
-        userId,
-        displayName: a.name,
-        enabled: a.enabled,
-        customers: customers.length,
+        ...entry,
         month: {
+          freshness: { status: "ready", updatedAt: Date.now() },
           activeCustomers: new Set(done.map((c) => c.userId)).size,
           completed: done.length,
           valued: 0,
@@ -69,6 +75,17 @@ function metric(rows: Call[]) {
     cacheWrite: sum("cacheCreation")
   };
   const all = Object.values(amounts).flatMap((v) => v ?? []);
+  const failed = rows
+    .filter((r) => r.outcome !== "completed")
+    .map((r) =>
+      [
+        r.tokens.input,
+        r.tokens.output,
+        r.tokens.cacheRead,
+        r.tokens.cacheCreation
+      ].flatMap((v) => v ?? [])
+    )
+    .filter((values) => values.length);
   return {
     requests: rows.length,
     completed: ok.length,
@@ -80,6 +97,8 @@ function metric(rows: Call[]) {
     unpriced: 0,
     incomplete: 0,
     legacy: ok.length,
+    failedSamples: failed.length,
+    failedTokens: failed.length ? failed.flat().reduce((a, b) => a + b, 0) : null,
     lastCall: rows[0]?.finishedAt
   };
 }
@@ -113,6 +132,15 @@ export function customerPreview(
   );
   if (p.has("user") && !roster.length)
     throw new WorkspaceApiError("customer_unavailable", 404);
+  if (path === "/customers" && p.get("view") === "directory") {
+    const start = (Number(p.get("page") ?? "1") - 1) * 50;
+    return {
+      total: roster.length,
+      rows: roster
+        .slice(start, start + 50)
+        .map((u) => ({ userId: u.id, displayName: u.name }))
+    };
+  }
   const names = new Map(roster.map((u) => [u.id, u.name]));
   const now = Date.now(),
     day = 86400000,
@@ -123,24 +151,30 @@ export function customerPreview(
   const first = month.getTime() - offset;
   month.setUTCMonth(month.getUTCMonth() - 1);
   const period = p.get("period");
-  const from = p.has("from")
-    ? Date.parse(p.get("from")!) - offset
-    : period === "today"
-      ? today
-      : period === "yesterday"
-        ? today - day
-        : period === "month"
-          ? first
+  const from =
+    period === "15m"
+      ? now - 900000
+      : p.has("from")
+        ? Date.parse(p.get("from")!) - offset
+        : period === "today"
+          ? today
+          : period === "yesterday"
+            ? today - day
+            : period === "month"
+              ? first
+              : period === "previous"
+                ? month.getTime() - offset
+                : today - (period === "30d" ? 29 : 6) * day;
+  const to =
+    period === "15m"
+      ? now
+      : p.has("to")
+        ? Date.parse(p.get("to")!) - offset
+        : period === "yesterday"
+          ? today
           : period === "previous"
-            ? month.getTime() - offset
-            : today - (period === "30d" ? 29 : 6) * day;
-  const to = p.has("to")
-    ? Date.parse(p.get("to")!) - offset
-    : period === "yesterday"
-      ? today
-      : period === "previous"
-        ? first
-        : today + day;
+            ? first
+            : today + day;
   const window = {
     snapshot: "preview-customers",
     zone: "Asia/Shanghai",
@@ -157,6 +191,8 @@ export function customerPreview(
       (!p.has("outcome") || p.get("outcome") === outcome(c)) &&
       (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy")
   );
+  if (path === "/customers/history" && !p.has("user"))
+    throw new WorkspaceApiError("customer_required", 400);
   if (path === "/customers/history")
     return {
       ...window,
@@ -173,14 +209,18 @@ export function customerPreview(
         model: c.model
       }))
     };
+  const analysis = p.get("view") === "analysis";
+  const freshness = { status: analysis ? "exact" : "ready", updatedAt: Date.now() };
   if (path === "/customers/statistics") {
     function point(id: string, rows: Call[], name?: string) {
       const { requests, completed, tokens } = metric(rows);
       return { id, requests, completed, tokens, name };
     }
-    const step = to - from === day ? 3600000 : day;
+    const step =
+      period === "15m" ? 60000 : analysis && to - from === day ? 3600000 : day;
     return {
       ...window,
+      freshness,
       customers: names.size,
       totals: metric(calls),
       activeCustomers: new Set(
@@ -193,13 +233,15 @@ export function customerPreview(
           names.get(id)
         )
       ),
-      models: [...new Set(calls.map((c) => c.model))].map((id) =>
-        point(
-          id || "",
-          calls.filter((c) => c.model === id)
-        )
-      ),
-      trend: Array.from({ length: Math.min(93, (to - from) / step) }, (_, i) =>
+      models: !analysis
+        ? []
+        : [...new Set(calls.map((c) => c.model))].map((id) =>
+            point(
+              id || "",
+              calls.filter((c) => c.model === id)
+            )
+          ),
+      trend: Array.from({ length: Math.min(62, (to - from) / step) }, (_, i) =>
         point(
           String(from + i * step),
           calls.filter((c) => Math.floor((c.finishedAt - from) / step) === i)
@@ -243,5 +285,5 @@ export function customerPreview(
         .join("");
     return customerCsv(new TextEncoder().encode(csv), rows.length, false);
   }
-  return { ...window, total: rows.length, rows };
+  return { ...window, freshness, total: rows.length, rows };
 }

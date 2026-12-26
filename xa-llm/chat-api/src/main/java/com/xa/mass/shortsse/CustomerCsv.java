@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import jakarta.servlet.http.HttpServletResponse;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -8,10 +9,19 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 
-/** Stream one customer per row, without retaining a file. A blank money field is not a zero. */
+/** Encode the complete bounded file before committing headers or waiting on a client. */
 final class CustomerCsv {
+    static final int MAX_ROWS = 5000;
+    static final int MAX_BYTES = 4 * 1024 * 1024;
     private final HttpServletResponse response;
+    private final ByteArrayOutputStream file = new ByteArrayOutputStream() {
+        @Override public void write(byte[] bytes, int offset, int length) {
+            if (length > MAX_BYTES - size()) throw new Failure(422,"customer_export_too_large");
+            super.write(bytes, offset, length);
+        }
+    };
     private Writer out;
+    private long rows;
     private String start, end, zone;
     private boolean delegated, gap;
 
@@ -19,16 +29,14 @@ final class CustomerCsv {
 
     void start(UsageQueries.Boundary window, ZoneId reportZone, boolean delegated, long count, boolean gap)
             throws IOException {
+        if (count > MAX_ROWS) throw new Failure(422,"customer_export_too_large");
+        rows = count;
         this.delegated = delegated;
         this.gap = gap;
         zone = reportZone.getId();
         start = Instant.ofEpochMilli(window.from()).atZone(reportZone).toLocalDate().toString();
         end = Instant.ofEpochMilli(window.to()).atZone(reportZone).toLocalDate().minusDays(1).toString();
-        response.setContentType("text/csv;charset=UTF-8");
-        response.setHeader("Content-Disposition","attachment; filename=\"customers-"+start+"-"+end+".csv\"");
-        response.setHeader("X-XA-Export-Rows",Long.toString(count));
-        response.setHeader("X-XA-Usage-Gap",Boolean.toString(gap));
-        out = new BufferedWriter(new OutputStreamWriter(response.getOutputStream(),StandardCharsets.UTF_8));
+        out = new BufferedWriter(new OutputStreamWriter(file,StandardCharsets.UTF_8));
         out.write('\uFEFF');
         var header = new ArrayList<>(List.of("开始日期","结束日期","报告时区","客户 ID","客户名称"));
         if (!delegated) header.addAll(List.of("归属类型","代理商 ID","代理商名称"));
@@ -67,4 +75,13 @@ final class CustomerCsv {
     }
 
     void finish() throws IOException { out.flush(); }
+
+    void send() throws IOException {
+        response.setContentType("text/csv;charset=UTF-8");
+        response.setHeader("Content-Disposition","attachment; filename=\"customers-"+start+"-"+end+".csv\"");
+        response.setHeader("X-XA-Export-Rows",Long.toString(rows));
+        response.setHeader("X-XA-Usage-Gap",Boolean.toString(gap));
+        response.setContentLength(file.size());
+        file.writeTo(response.getOutputStream());
+    }
 }

@@ -19,6 +19,7 @@ import {
   customerOutcomes,
   customerPrices,
   detailsSchema,
+  pickerSchema,
   overviewSchema,
   rosterSchema,
   exportSchema,
@@ -32,9 +33,20 @@ const props = defineProps<{ base: string; admin: boolean }>();
 const { request } = useWorkspaceApi();
 const route = useRoute(),
   router = useRouter();
-const tab = computed(() => customerTab(route.query.tab));
 const text = (key: string) =>
   typeof route.query[key] === "string" ? (route.query[key] as string) : "";
+const choosing = computed(
+  () => customerTab(route.query.tab) === "history" && !text("user")
+);
+const tab = computed(() => (choosing.value ? "list" : customerTab(route.query.tab)));
+const analysis = computed(
+  () => tab.value === "overview" && !!text("user") && text("view") === "analysis"
+);
+const ranges = computed(() =>
+  analysis.value || tab.value === "history"
+    ? { "15m": "近 15 分钟", ...periods }
+    : periods
+);
 const options = () => {
   const period = text("from") && text("to") ? "custom" : text("period");
   const owner = props.admin
@@ -43,7 +55,7 @@ const options = () => {
       : text("customerKind")
     : "";
   return {
-    period: Object.hasOwn(periods, period) ? period : "7d",
+    period: Object.hasOwn(ranges.value, period) ? period : "7d",
     from: text("from"),
     to: text("to"),
     owner,
@@ -59,8 +71,16 @@ const options = () => {
 const fields = ref(options()),
   agents = shallowRef<Agent[]>([]);
 const overview = shallowRef<Overview>(),
+  picker = shallowRef<ReturnType<typeof pickerSchema.parse>>(),
   roster = shallowRef<Roster>(),
   details = shallowRef<Details>();
+const directory = computed(() => picker.value ?? roster.value);
+function includesUsage(row: {
+  userId: string;
+  displayName: string;
+}): row is Roster["rows"][number] {
+  return "usage" in row && "grouped" in row;
+}
 const report = computed(() => overview.value ?? roster.value ?? details.value);
 const active = ref(false),
   error = ref(""),
@@ -74,6 +94,8 @@ const active = ref(false),
 let reading: AbortController | undefined;
 const lifetime = new AbortController();
 let snapshot: { filter: string; value: string } | undefined;
+let compareNext = false;
+const aligned = ref(false);
 const agentById = computed(() => new Map(agents.value.map((a) => [a.userId, a])));
 function ownerName(id?: unknown) {
   if (typeof id !== "string") return "直营";
@@ -102,7 +124,7 @@ function common() {
       !f.to ||
       f.from > f.to ||
       !Number.isFinite(Date.parse(f.to) - Date.parse(f.from)) ||
-      Date.parse(f.to) - Date.parse(f.from) > 92 * 86400000
+      Date.parse(f.to) - Date.parse(f.from) > 61 * 86400000
     )
       throw new RangeError();
     params.from = f.from;
@@ -112,8 +134,10 @@ function common() {
     if (f.owner.startsWith("agent:")) params.agentId = f.owner.slice(6);
     else params.customerKind = f.owner;
   }
-  for (const k of ["user", "model", "outcome", "consumptionPricing"] as const)
-    if (f[k].trim()) params[k] = f[k].trim();
+  if (f.user.trim()) params.user = f.user.trim();
+  if (tab.value === "history" || analysis.value)
+    for (const k of ["model", "outcome", "consumptionPricing"] as const)
+      if (f[k].trim()) params[k] = f[k].trim();
   return params;
 }
 function selected() {
@@ -139,7 +163,7 @@ const dirty = computed(() => {
     return true;
   }
 });
-const invalid = "请选择有效日期范围，最多 93 天。";
+const invalid = "请选择最近 62 个报告日内的有效日期。";
 function visit(query: LocationQueryRaw) {
   if (router.resolve({ path: pagePaths.customers, query }).fullPath === route.fullPath)
     void load(true);
@@ -147,7 +171,13 @@ function visit(query: LocationQueryRaw) {
 }
 function apply() {
   try {
-    visit({ tab: tab.value, ...selected() });
+    const params = selected();
+    if (choosing.value && params.user) return open("history");
+    visit({
+      tab: choosing.value ? "history" : tab.value,
+      ...params,
+      view: analysis.value ? "analysis" : undefined
+    });
   } catch {
     error.value = invalid;
   }
@@ -157,7 +187,14 @@ function open(
   patch: Record<string, string | undefined> = {}
 ) {
   try {
-    visit({ tab: next, ...common(), ...patch });
+    const args = common();
+    if (next !== "history" && patch.view !== "analysis") {
+      delete args.model;
+      delete args.outcome;
+      delete args.consumptionPricing;
+      if (args.period === "15m") args.period = "7d";
+    }
+    visit({ tab: next, ...args, ...patch });
   } catch {
     error.value = invalid;
   }
@@ -165,12 +202,26 @@ function open(
 function drill(key: "model" | "user", id: string) {
   open(key === "user" ? "overview" : "history", { [key]: id });
 }
+const shortAnalysis = computed(
+  () => !analysis.value && (overview.value?.totals.requests ?? 0) > 50_000
+);
+function toggleAnalysis() {
+  open("overview", {
+    view: analysis.value ? undefined : "analysis",
+    ...(shortAnalysis.value ? { period: "15m", from: undefined, to: undefined } : {})
+  });
+}
+function reconcile() {
+  compareNext = true;
+  open("history");
+}
 function reset() {
-  visit({ tab: tab.value, period: "7d" });
+  visit({ tab: choosing.value ? "history" : tab.value, period: "7d" });
 }
 function clear() {
   reading?.abort();
   overview.value = undefined;
+  picker.value = undefined;
   roster.value = undefined;
   details.value = undefined;
   download.value = exportingError.value = error.value = "";
@@ -185,7 +236,10 @@ watch(dirty, (changed) => {
 });
 async function load(fresh = false, at = 1, stack: string[] = []) {
   clear();
-  if (fresh) snapshot = undefined;
+  if (fresh) {
+    snapshot = undefined;
+    aligned.value = false;
+  }
   reading = new AbortController();
   const { signal } = reading;
   active.value = true;
@@ -196,6 +250,20 @@ async function load(fresh = false, at = 1, stack: string[] = []) {
     if (stack.length) params.set("cursor", stack[stack.length - 1]);
     else if (snapshot?.filter === query) params.set("snapshot", snapshot.value);
     const current = tab.value;
+    if (choosing.value) {
+      const names = new URLSearchParams({ view: "directory", page: String(at) });
+      for (const key of ["agentId", "customerKind", "search"]) {
+        const value = params.get(key);
+        if (value) names.set(key, value);
+      }
+      const data = await request(props.base, signal, "/customers?" + names);
+      if (!signal.aborted) {
+        picker.value = pickerSchema.parse(data);
+        page.value = at;
+      }
+      return;
+    }
+    if (analysis.value) params.set("view", "analysis");
     if (current === "list") params.set("page", String(at));
     const path =
       current === "overview" ? "/statistics" : current === "list" ? "" : "/history";
@@ -281,9 +349,13 @@ watch(
   () => {
     if (route.name !== "customers") return;
     fields.value = options();
+    aligned.value =
+      compareNext && tab.value === "history" && snapshot?.filter === filter();
+    if (!aligned.value) snapshot = undefined;
+    compareNext = false;
     expanded.value = !!(
       fields.value.model ||
-      fields.value.user ||
+      (props.admin && fields.value.user) ||
       fields.value.outcome ||
       fields.value.consumptionPricing
     );
@@ -310,7 +382,7 @@ onBeforeUnmount(() => {
         <button
           v-for="(label, key) in customerTabs"
           :key="key"
-          :aria-pressed="tab === key"
+          :aria-pressed="customerTab(route.query.tab) === key"
           @click="open(key)"
         >
           {{ label }}
@@ -342,7 +414,7 @@ onBeforeUnmount(() => {
           <Refresh />刷新
         </button>
         <button
-          v-if="tab !== 'history'"
+          v-if="tab !== 'history' && !analysis && !choosing"
           :disabled="!report || dirty || active || exporting"
           class="llm-button primary-action"
           @click="downloadRows"
@@ -355,7 +427,7 @@ onBeforeUnmount(() => {
       <div class="filter-bar">
         <div class="periods" role="group" aria-label="统计周期">
           <button
-            v-for="(label, id) in periods"
+            v-for="(label, id) in ranges"
             :key="id"
             type="button"
             :aria-pressed="fields.period === id"
@@ -400,7 +472,7 @@ onBeforeUnmount(() => {
       <div v-if="fields.period === 'custom'" class="filter-bar">
         <label>开始日期<input v-model="fields.from" type="date" required /></label>
         <label>结束日期<input v-model="fields.to" type="date" required /></label>
-        <small>最多 93 天</small>
+        <small>最近 62 个报告日内</small>
       </div>
       <div v-if="expanded" class="filter-bar">
         <label
@@ -410,29 +482,31 @@ onBeforeUnmount(() => {
             placeholder="完整用户 ID"
             maxlength="9"
         /></label>
-        <label
-          >实际模型<input
-            v-model.trim="fields.model"
-            placeholder="模型 ID"
-            aria-label="实际模型"
-            maxlength="128"
-        /></label>
-        <label
-          >结果<select v-model="fields.outcome" aria-label="结果">
-            <option value="">全部结果</option>
-            <option v-for="(label, key) in customerOutcomes" :key="key" :value="key">
-              {{ label }}
-            </option>
-          </select></label
-        >
-        <label
-          >计价状态<select v-model="fields.consumptionPricing" aria-label="计价状态">
-            <option value="">全部状态</option>
-            <option v-for="(label, key) in customerPrices" :key="key" :value="key">
-              {{ label }}
-            </option>
-          </select></label
-        >
+        <template v-if="tab === 'history' || analysis">
+          <label
+            >实际模型<input
+              v-model.trim="fields.model"
+              placeholder="模型 ID"
+              aria-label="实际模型"
+              maxlength="128"
+          /></label>
+          <label
+            >结果<select v-model="fields.outcome" aria-label="结果">
+              <option value="">全部结果</option>
+              <option v-for="(label, key) in customerOutcomes" :key="key" :value="key">
+                {{ label }}
+              </option>
+            </select></label
+          >
+          <label
+            >计价状态<select v-model="fields.consumptionPricing" aria-label="计价状态">
+              <option value="">全部状态</option>
+              <option v-for="(label, key) in customerPrices" :key="key" :value="key">
+                {{ label }}
+              </option>
+            </select></label
+          >
+        </template>
       </div>
       <div
         v-if="tab === 'list' || expanded || dirty || fields.period === 'custom'"
@@ -446,12 +520,22 @@ onBeforeUnmount(() => {
             aria-label="搜索客户"
             maxlength="80"
           />
-          <select v-model="fields.activity" aria-label="客户状态" @change="apply">
+          <select
+            v-if="!choosing"
+            v-model="fields.activity"
+            aria-label="客户状态"
+            @change="apply"
+          >
             <option v-for="(label, id) in activities" :key="id" :value="id">
               {{ label }}
             </option>
           </select>
-          <select v-model="fields.sort" aria-label="客户排序" @change="apply">
+          <select
+            v-if="!choosing"
+            v-model="fields.sort"
+            aria-label="客户排序"
+            @change="apply"
+          >
             <option v-for="(label, id) in orders" :key="id" :value="id">
               {{ label }} ↓
             </option>
@@ -462,6 +546,42 @@ onBeforeUnmount(() => {
         <small v-if="dirty && !active">条件已修改，请查询后查看结果</small>
       </div>
     </form>
+    <p v-if="choosing" class="llm-notice" role="status">
+      选择一位客户，点击「明细」查看最新已入库的消费。
+    </p>
+    <div
+      v-if="(report && 'freshness' in report) || (tab === 'overview' && text('user'))"
+      class="filter-bar"
+    >
+      <span v-if="report && 'freshness' in report" class="llm-muted updated">
+        {{ analysis ? "分析时间" : "累计更新于" }}
+        {{ stamp(report.freshness.updatedAt) }}
+        {{ report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : "" }}
+      </span>
+      <template v-if="tab === 'overview' && text('user')">
+        <button class="llm-button" :disabled="dirty || active" @click="toggleAnalysis">
+          {{
+            analysis
+              ? "返回基础累计"
+              : shortAnalysis
+                ? "按模型分析近 15 分钟"
+                : "按模型分析"
+          }}
+        </button>
+        <button
+          v-if="overview"
+          class="llm-text"
+          :disabled="dirty || active"
+          @click="reconcile"
+        >
+          核对本次累计
+        </button>
+        <button v-if="!overview" class="llm-text" @click="open('history')">
+          查看最新明细
+        </button>
+        <small v-if="analysis">按需分析最多核对 5 万条候选调用</small>
+      </template>
+    </div>
     <p v-if="directoryError" role="status">{{ directoryError }}</p>
     <p v-if="active" class="llm-notice" role="status">正在读取客户消费…</p>
     <p v-if="error" class="llm-warning" role="alert">
@@ -480,59 +600,72 @@ onBeforeUnmount(() => {
       @open="open"
       @drill="drill"
     />
-    <section v-else-if="roster" class="llm-panel">
+    <section v-else-if="directory" class="llm-panel">
       <header class="result-head">
-        <h2>{{ number(roster.total) }} 位客户</h2>
-        <small>金额与 Token 仅统计成功调用</small>
+        <h2>{{ number(directory.total) }} 位客户</h2>
+        <small v-if="roster">金额与 Token 仅统计成功调用</small>
       </header>
-      <div v-if="roster.rows.length" class="scroll">
+      <div v-if="directory.rows.length" class="scroll">
         <table>
           <thead>
             <tr>
               <th>客户</th>
-              <th v-if="admin">归属</th>
-              <th>分组状态</th>
-              <th>成功 / 请求</th>
-              <th>Token</th>
-              <th>实际消费 · USD</th>
-              <th>计价覆盖率</th>
-              <th>最近调用</th>
+              <template v-if="roster">
+                <th v-if="admin">归属</th>
+                <th>分组状态</th>
+                <th>成功 / 请求</th>
+                <th>Token</th>
+                <th>实际消费 · USD</th>
+                <th>计价覆盖率</th>
+                <th>最近调用</th>
+              </template>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in roster.rows" :key="r.userId">
+            <tr v-for="r in directory.rows" :key="r.userId">
               <td>
-                <button class="llm-text" @click="drill('user', r.userId)">
+                <button
+                  class="llm-text"
+                  @click="
+                    choosing
+                      ? open('history', { user: r.userId })
+                      : drill('user', r.userId)
+                  "
+                >
                   {{ r.displayName }}</button
                 ><small>{{ r.userId }}</small>
               </td>
-              <td v-if="admin">{{ ownerName("agentId" in r ? r.agentId : null) }}</td>
-              <td>
-                <span :class="{ unassigned: !r.grouped }">{{
-                  r.grouped ? "已分组" : "未分组"
-                }}</span>
-              </td>
-              <td>{{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}</td>
-              <td>{{ number(r.usage.tokens) }}</td>
-              <td :title="usd(r.usage.consumptionUsd, true)">
-                <b>{{ usd(r.usage.consumptionUsd) }}</b>
-                <small v-if="!r.usage.requests">无调用</small>
-                <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
-                  >免费</small
-                >
-                <small v-else-if="r.usage.valued < r.usage.completed"
-                  >{{ r.usage.completed - r.usage.valued }} 次未计入</small
-                >
-              </td>
-              <td>
-                {{
-                  percent(
-                    r.usage.completed ? r.usage.valued / r.usage.completed : undefined
-                  )
-                }}
-              </td>
-              <td>{{ stamp(r.usage.lastCall) }}</td>
+              <template v-if="includesUsage(r)">
+                <td v-if="admin">{{ ownerName("agentId" in r ? r.agentId : null) }}</td>
+                <td>
+                  <span :class="{ unassigned: !r.grouped }">{{
+                    r.grouped ? "已分组" : "未分组"
+                  }}</span>
+                </td>
+                <td>
+                  {{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}
+                </td>
+                <td>{{ number(r.usage.tokens) }}</td>
+                <td :title="usd(r.usage.consumptionUsd, true)">
+                  <b>{{ usd(r.usage.consumptionUsd) }}</b>
+                  <small v-if="!r.usage.requests">无调用</small>
+                  <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
+                    >免费</small
+                  >
+                  <small v-else-if="r.usage.valued < r.usage.completed"
+                    >{{ r.usage.completed - r.usage.valued }} 次未计入</small
+                  >
+                </td>
+                <td>
+                  {{
+                    percent(
+                      r.usage.completed ? r.usage.valued / r.usage.completed : undefined
+                    )
+                  }}
+                </td>
+                <td>{{ stamp(r.usage.lastCall) }}</td>
+              </template>
               <td>
                 <button class="llm-text" @click="open('history', { user: r.userId })">
                   明细
@@ -543,7 +676,7 @@ onBeforeUnmount(() => {
         </table>
       </div>
       <p v-else class="llm-empty">没有匹配的客户</p>
-      <footer v-if="roster.total > 50" class="pager">
+      <footer v-if="directory.total > 50" class="pager">
         <button
           class="llm-button"
           :disabled="page === 1 || dirty"
@@ -551,10 +684,10 @@ onBeforeUnmount(() => {
         >
           <ArrowLeft />上一页
         </button>
-        {{ page }} / {{ Math.ceil(roster.total / 50) }}
+        {{ page }} / {{ Math.ceil(directory.total / 50) }}
         <button
           class="llm-button"
-          :disabled="page * 50 >= roster.total || dirty"
+          :disabled="page * 50 >= directory.total || dirty"
           @click="load(false, page + 1)"
         >
           下一页<ArrowRight />
@@ -563,7 +696,10 @@ onBeforeUnmount(() => {
     </section>
     <section v-else-if="details" class="llm-panel">
       <header class="result-head">
-        <h2>逐次消费</h2>
+        <h2>逐次消费 · {{ aligned ? "核对本次累计" : "最新已入库" }}</h2>
+        <button v-if="aligned" class="llm-text" @click="load(true)">
+          查看最新明细
+        </button>
         <small>时间按 {{ details.zone }} 显示。失败及中断只列已观察金额。</small>
       </header>
       <div v-if="details.rows.length" class="scroll">
@@ -633,6 +769,9 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.updated {
+  margin-right: auto;
+}
 .customers,
 .filters {
   display: grid;

@@ -14,7 +14,7 @@ from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
 from operator_journey.customers import onboard, verify_scope
 from candidate_host import stop_process
-from remote_hosts import API, HOSTS, install
+from remote_hosts import API, HOSTS, install, managers_ready
 from sdk_evidence import client
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
@@ -27,6 +27,8 @@ STATS = API + "/usage/statistics"
 def restore_pricing(run, package, work):
     """Compare immutable group identities and every price snapshot after real pg_dump / pg_restore."""
     pg = run.postgres
+    run.wait_for(lambda: pg.sql("SELECT applied=(SELECT max(seq) FROM llm.usage_calls) "
+                                "FROM llm.usage_rollup_state").strip()=="t", 10, "durable reporting boundary")
     scope = pg.sql("SELECT redis_scope FROM platform.deployment").strip()
     target = pg.name + "_restore"
     env = {**os.environ, **pg.environment(scope, "migrator")}
@@ -40,7 +42,9 @@ def restore_pricing(run, package, work):
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
                   "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
                   "SELECT user_id,role_id,access_key_sha256 FROM platform.users ORDER BY user_id",
-                  "SELECT * FROM llm.usage_calls ORDER BY seq"):
+                  "SELECT * FROM llm.usage_calls ORDER BY seq",
+                  "SELECT * FROM llm.usage_user_day ORDER BY report_day,user_id",
+                  "SELECT * FROM llm.usage_rollup_state"):
         require(pg.sql(query) == pg.sql(query, target), "Restored pricing or call snapshot differs")
     print("PASS restored group identities, multipliers and immutable call facts",flush=True)
 
@@ -82,18 +86,7 @@ def verify(args, root):
             return api.http(run.url, path, body, **kw)
 
         def ready():
-            managers = http(HOSTS)["managers"]
-            ids = [m["workerId"] for m in managers]
-            if len(ids) != 2 or not run.network_connected(ids):
-                return False
-            # Registration can survive a restart while a previous Manager lease is still recovering.
-            states = run.observe("/worker-groups/llm-host-managers/workers:scheduling-observe", ids)
-            if not all(states.get(i) == "hot-score-overdue" for i in ids):
-                return False
-            return all(
-                sum(p["connected"] for p in http(HOSTS + "/observe", dict(
-                    **m, operation="DESCRIBE", offset=0))["providers"].values()) == (
-                        12 if m["hostKey"] == "remote-a" else 4) for m in managers)
+            return managers_ready(api, run, 12)
 
         run.wait_for(ready, 60, "two qualified Hosts")
 
@@ -174,7 +167,7 @@ def verify(args, root):
                         and after["consumptionPricing"]=="legacy", "Guessed consumption on imported row")
                 require(all(before.get(k)==after.get(k) for k in ("pricing","price","valueUsd"))
                         and before["call"]["tokens"]==after["call"]["tokens"],"Historical amount changed")
-            totals=http(STATS+"?scope=global&group=legacy")["totals"]
+            totals=http(STATS+"?scope=global&view=analysis&group=legacy")["totals"]
             require(totals["legacy"]==len(values) and totals.get("consumptionUsd") is None,
                     "Unknown historical consumption turned into zero")
             require(http(API+"/consumption")["channels"]["remote-a"]["multiplier"]=="1.0000",
@@ -196,19 +189,29 @@ def verify(args, root):
         witness.add_credentials({"west":west})
         alice, secret = create("alice","vip","agenta")
         bob, other = create("bobb","lab","agentb")
-        enroll("charlie","vip","agentb")
         enroll("david","vip")
         http(REFERENCE, key=alice, expected=403)
         http(STATS+"?scope=global", key=bob, expected=403)
         http(HISTORY+"?host=remote-a", key=alice, expected=403)
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
-        # Revoking the agent must not interrupt an assigned customer's existing Key.
-        previous_west = west
-        http(API+"/agents/agentb/disable",{})
-        http(API+"/customers",key=previous_west,expected=401)
-        unpriced = turn(other,"pro")
-        west = http(API+"/agents/agentb/access-key",{})["accessKey"]
-        witness.add_credentials({"westActive":west})
+        # Lock only the derivative. Keep the real member, credential and call paths available.
+        with run.postgres.lock_usage(projection=True):
+            http(API+"/agents?period=month",expected=503)
+            require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
+            enroll("charlie","vip","agentb")
+            previous_west = west
+            http(API+"/agents/agentb/disable",{})
+            http(API+"/customers",key=previous_west,expected=401)
+            unpriced = turn(other,"pro")
+            run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="error", 8, "projection error")
+            require(http(API+"/usage/storage")["status"]=="ready","Report contention marked the writer unhealthy")
+            west = http(API+"/agents/agentb/access-key",{})["accessKey"]
+            witness.add_credentials({"westActive":west})
+            detail = http(API+"/customers/history?user=bobb",key=west)
+            require(len(detail["rows"])==1,"Latest customer detail waited for the report")
+        run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="ready", 10, "projection recovery")
+        require(http(STATS,key=bob)["totals"]["completed"]==1,"Recovered wrong customer total")
+        print("PASS blocked daily reports, account changes, real inference, durable receipt and catch-up",flush=True)
         http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         page = ui.login(api.key, console=True)
@@ -232,7 +235,7 @@ def verify(args, root):
                 offers["channels"]["remote-a"]["multiplier"]=="0.3000", "Personal quote mismatch")
         require(http(API+"/consumption",key=bob)["channels"]["remote-a"]["multiplier"]=="1.0000",
                 "Existing channel without multiplier is not standard")
-        http(STATS+"?groupBy=group",key=alice,expected=400)
+        http(STATS+"?view=analysis&groupBy=group",key=alice,expected=400)
         http(HISTORY+"?group="+first["groupIdentity"],key=bob,expected=400)
         require(not personal.get("groupIdentity") and personal["groupName"]=="VIP", "Group scope leak")
         # Edit two prices in the real administrator UI. Existing Key ownership/choices must survive.
@@ -329,6 +332,7 @@ def verify(args, root):
         run.wait_for(lambda: history(alice,entrypoint="playground"), 5, "playground record")
         (play,) = history(alice, entrypoint="playground")
         amount += verify_value(play, 1, "0.5")
+        run.wait_for(lambda: http(STATS, key=alice)["totals"]["completed"]==6, 8, "member day projection")
         require(Decimal(http(STATS, key=alice)["totals"]["valueUsd"]) == amount, "Member totals")
         member = ui.login(alice)
         def safe_status(response):
@@ -359,10 +363,19 @@ def verify(args, root):
         member.locator(".chat-price summary").filter(has_text="输入 $0.5").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")
+        click(page,"核对本次累计")
+        page.get_by_text("按本次累计范围核对",exact=True).wait_for()
+        click(page,"查看最新明细")
+        page.get_by_text("最新已入库",exact=True).wait_for()
         page.locator(".coverage-note button").filter(has_text="缺少标准价").click()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==1, 5,"unpriced consumption status drilldown")
         require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")
         click(page,"清空筛选")
+        click(page,"按模型或渠道分析")
+        page.locator(".rank").get_by_text("flash",exact=True).wait_for()
+        require(page.get_by_text("近 15 分钟",exact=True).get_attribute("aria-pressed")=="true",
+                "Platform analysis did not select its short default")
+        page.get_by_label("排行维度").select_option("group")
         page.locator(".rank").get_by_text("VIP",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==6,5,"stable VIP drilldown")
@@ -382,7 +395,7 @@ def verify(args, root):
 
         persisted = history(scope="global")
         require(len(persisted) == 9, "Missing persisted call")
-        by_group = http(STATS+"?scope=global&groupBy=group&sort=consumption")
+        by_group = http(STATS+"?scope=global&view=analysis&groupBy=group&sort=consumption")
         require(len(by_group["ranking"])==3 and by_group["totals"]["free"]==1 and
                 by_group["totals"]["consumptionValued"]==8,"Missing group totals")
         actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)
@@ -443,6 +456,11 @@ def verify(args, root):
         print("PASS free quotes, frozen member group and reference change after login",flush=True)
         page.goto(run.url+"/llm/scheduling?tab=traces")
         click(page,"全局调用")
+        page.get_by_label("历史用户组").locator("option").filter(has_text="VIP").first.wait_for(state="attached")
+        page.get_by_label("Call ID",exact=True).fill(first["callId"])
+        click(page,"应用筛选")
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==1 and mid in
+                     page.locator(".calls tbody tr").first.inner_text(), 8, "original Call ID after restart")
         page.get_by_label("Message ID",exact=True).fill(mid)
         click(page,"应用筛选")
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()

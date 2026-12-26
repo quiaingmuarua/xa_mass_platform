@@ -17,14 +17,23 @@ import java.util.concurrent.atomic.AtomicLong;
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
     record Item(String id, CallObserver.Finished call, Price price, Terms terms) {}
+    public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
-                         int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone) {}
+                         int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
+                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs) {}
     private record Gap(Long from, Long to) {}
 
     final ZoneId zone;
+    final UsageRollup rollup;
     private final UsageDatabase db;
     private final ArrayBlockingQueue<Object> queue;
-    private final Semaphore readers = new Semaphore(2);
+    private final Semaphore readers = new Semaphore(2,true);
+    private final Semaphore waiting = new Semaphore(4);
+    private final AtomicLong maxReadWait = new AtomicLong(), maxConnectionWait = new AtomicLong();
+    private final Semaphore detail = new Semaphore(1);
+    private final Semaphore analysis = new Semaphore(1);
+    private final Semaphore exports = new Semaphore(1);
+    private final Semaphore diagnostics = new Semaphore(1);
     private final AtomicLong dropped = new AtomicLong();
     private volatile boolean closing, ready, fault;
     private volatile Gap gap = new Gap(null,null);
@@ -40,6 +49,7 @@ public final class UsageStore implements AutoCloseable {
         this.zone = zone;
         queue = new ArrayBlockingQueue<>(capacity);
         db = new UsageDatabase(database);
+        rollup = new UsageRollup(database,zone,this::pending);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {
             var state = db.start(System.currentTimeMillis());
@@ -48,6 +58,7 @@ public final class UsageStore implements AutoCloseable {
             gap = new Gap(state.from(),state.to());
             ready = true;
             writer.start();
+            rollup.start();
         } catch (SQLException | RuntimeException unavailable) {
             warn("Storage unavailable, check database connectivity and schema");
         }
@@ -95,24 +106,25 @@ public final class UsageStore implements AutoCloseable {
         var g = gap;
         Long oldest = null, bytes = null;
         boolean error = !ready || fault;
-        if (ready) {
+        if (ready && diagnostics.tryAcquire()) {
             try {
-                oldest = read(c -> {
-                    try (var s = c.createStatement(); var r = s.executeQuery("SELECT min(finished) AS oldest FROM llm.usage_calls")) {
-                        if (!r.next()) throw new SQLException("Missing Usage observation");
-                        return UsageDatabase.lng(r,"oldest");
+                // Probe storage independently of reporting capacity. Only size and age are optional.
+                try (var c = db.reader(); var s = c.createStatement()) {
+                    s.setQueryTimeout(1);
+                    UsageDatabase.number(s,"SELECT id FROM llm.storage_state WHERE id=1");
+                    try (var r = s.executeQuery("SELECT min(finished), pg_total_relation_size('llm.usage_calls') FROM llm.usage_calls")) {
+                        if (r.next()) { oldest = r.getObject(1,Long.class); bytes = r.getLong(2); }
+                    } catch (SQLException optional) {
+                        if (c.isClosed()) error = true;
                     }
-                });
-                bytes = read(c -> {
-                    try (var s = c.createStatement()) {
-                        return UsageDatabase.number(s, "SELECT pg_total_relation_size('llm.usage_calls')");
-                    }
-                });
-            } catch (Failure failure) { error = true; }
+                }
+            } catch (SQLException failure) { error = true; }
+            finally { diagnostics.release(); }
         }
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
-                pending,dropped.get(),g.from,g.to,bytes,zone.getId());
+                pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health(),
+                maxReadWait.get(),maxConnectionWait.get());
     }
 
     private void flush(List<Item> batch) {
@@ -122,6 +134,7 @@ public final class UsageStore implements AutoCloseable {
                 var g = gap;
                 long now = System.currentTimeMillis();
                 db.append(batch,now,g.from,g.to);
+                rollup.changed(batch.size());
                 last = now;
                 fault = false;
                 return;
@@ -163,22 +176,72 @@ public final class UsageStore implements AutoCloseable {
 
     interface Read<T> { T run(Connection c) throws SQLException; }
 
+    void export(Runnable action) {
+        if (!exports.tryAcquire()) throw new Failure(429,"customer_export_busy");
+        try { action.run(); }
+        finally { exports.release(); }
+    }
+
+    <T> T history(boolean priority,Read<T> action) {
+        if (priority && detail.tryAcquire()) return execute(detail,System.nanoTime(),action);
+        return read(action);
+    }
+
     <T> T read(Read<T> action) {
-        if (!ready || !readers.tryAcquire()) throw unavailable();
+        return read(false,action);
+    }
+
+    <T> T read(boolean expensive, Read<T> action) {
+        long start=System.nanoTime();
+        var permits = expensive ? analysis : readers;
+        if (expensive) {
+            if (pending()>1000 || !permits.tryAcquire()) throw new Failure(429,"usage_busy");
+        } else if (!takeReader()) {
+            throw new Failure(429,"usage_busy");
+        }
+        return execute(permits,start,action);
+    }
+
+    // Absorb short, simultaneous page opens without queuing unbounded servlet threads.
+    // Waiting never borrows a connection or the reserved receipt reader.
+    private boolean takeReader() {
+        if (!waiting.tryAcquire()) return false;
+        try { return readers.tryAcquire(500,TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+        finally { waiting.release(); }
+    }
+
+    int pending() { return queue.size()+writing; }
+
+    private <T> T execute(Semaphore permits,long start,Read<T> action) {
+        try {
+            if (!ready) throw unavailable();
+            maxReadWait.accumulateAndGet(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start),Math::max);
+            return transaction(permits == analysis,start,action);
+        } finally { permits.release(); }
+    }
+
+    private <T> T transaction(boolean expensive,long start,Read<T> action) {
+        long requested=System.nanoTime();
         try (var connection = db.reader()) {
+            maxConnectionWait.accumulateAndGet(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-requested),Math::max);
+            int remaining = (expensive ? 2000 : 3000) - (int)TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
+            if (remaining < 50) throw new Failure(429,"usage_busy");
             connection.setReadOnly(true);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             connection.setAutoCommit(false);
             try (var settings = connection.createStatement()) {
-                settings.execute("SET LOCAL statement_timeout = '10s'");
-                settings.execute("SET LOCAL work_mem = '16MB'");
+                // PG 17 limits the transaction as well as each statement (including cursor fetches).
+                settings.execute("SET LOCAL transaction_timeout="+remaining+"; SET LOCAL statement_timeout="+(remaining-25)+
+                        "; SET LOCAL lock_timeout=300; SET LOCAL work_mem='16MB'; SET LOCAL max_parallel_workers_per_gather=0");
             }
             return action.run(connection);
         } catch (SQLException failure) {
+            if ("57014".equals(failure.getSQLState()) || "25P04".equals(failure.getSQLState()))
+                throw new Failure(422,"usage_query_timeout");
             if ("22003".equals(failure.getSQLState()))
                 throw new Failure(422,"usage_sum_overflow");
             throw unavailable();
-        } finally {
-            readers.release();
         }
     }
 
@@ -194,5 +257,6 @@ public final class UsageStore implements AutoCloseable {
             writer.join(5000);
             if (writer.isAlive()) writer.interrupt();
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        finally { rollup.close(); }
     }
 }

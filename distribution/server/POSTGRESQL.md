@@ -160,6 +160,25 @@ Use existing evidence. These checks require no inference or credential rotation.
 After restore compare assignments, account roles and key revocations as well
 as the V7 checks above. A contract 2 binary must refuse this database.
 
+## Usage reporting cutover
+
+V9 adds `llm.usage_user_day` and `llm.usage_rollup_state` without copying
+calls during migration. After refreshing grants, verify that the Runtime
+role can select and insert `llm.usage_calls` and cannot update or delete it.
+
+When Usage is enabled, the first startup builds totals for the latest 62
+report dates in the background. As an administrator check the writer and
+the separate `rollup` status at `GET /api/v1/llm/usage/storage` over HTTPS.
+While totals are building, verify an existing receipt by Call ID or Message
+ID in the workspace. Wait for the checkpoint to catch up before comparing
+counts and USD amounts. Older calls remain on disk.
+
+Keep calls, prices, write-gap markers, daily rows and progress together in
+one database backup. If only the derived totals need rebuilding, stop the
+Runtime and preserve a recovery point. As the migrator remove only the
+singleton from `llm.usage_rollup_state`, restart and check progress.
+Rebuilding does not reissue requests or change historical prices.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

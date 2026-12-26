@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { userId } from "@/current-user";
-import { consumptionAmount, count } from "../shared/agents";
+import { consumptionAmount, count, freshness } from "../shared/agents";
 import { consumptionLabels } from "./history";
 
 const amounts = {
@@ -27,6 +27,8 @@ const metrics = z.strictObject({
   incomplete: count,
   legacy: count,
   failedUsd: consumptionAmount,
+  failedTokens: count.nullish(),
+  failedSamples: count,
   lastCall: count.nullish()
 });
 const point = z.strictObject({
@@ -42,15 +44,21 @@ const windowFields = {
   gap: z.boolean()
 };
 const person = { userId, displayName: z.string() };
+export const pickerSchema = z.strictObject({
+  total: count,
+  rows: z.array(z.strictObject(person)).max(100)
+});
 const customer = z.strictObject({ ...person, grouped: z.boolean(), usage: metrics });
 export const rosterSchema = (admin: boolean) =>
   z.strictObject({
     ...windowFields,
+    freshness,
     total: count,
     rows: z.array(admin ? customer.extend({ agentId: userId.nullish() }) : customer)
   });
 export const overviewSchema = z.strictObject({
   ...windowFields,
+  freshness,
   customers: count,
   activeCustomers: count,
   totals: metrics,
