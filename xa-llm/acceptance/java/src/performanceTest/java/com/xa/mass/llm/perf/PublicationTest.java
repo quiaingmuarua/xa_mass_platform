@@ -71,7 +71,8 @@ class PublicationTest {
                 400, "gateway", spec.get("ingress"), "eligibleAtStart", 400, "eligibleAfterDrain", 400,
                 "assignmentBatch", 200, "cleanup", true, "monitorDisabled", true, "clockErrorMs", .01, "redis",
                 obj("hashWrites", 2, "positiveControl", true, "complete", true, "hitCounts",
-                        obj("consumer", 0, "input", 0, "local-01", 0, "local-02", 0, "remote", 0)),
+                        obj("consumer", 0, "input", 0, "local-01", 0, "local-02", 0, "remote", 0,
+                                "personal", 0, "peer1", 0, "peerKey", 0, "provider", 0)),
                 "budget",
                 obj("final", counters, "limits", spec.get("resourceLimits"), "runtimeCPUs", List.of(0, 1),
                         "helperCPUs", List.of(2, 3), "redisMiB", 1024),
@@ -141,6 +142,10 @@ class PublicationTest {
             assertThrows(Failure.class, () -> Gate.verifyWorlds(copy, rows, spec));
         }
 
+        var missing = proof.deepCopy();
+        missing.getAsJsonArray("worlds").get(0).getAsJsonObject()
+                .getAsJsonObject("redis").getAsJsonObject("hitCounts").remove("peerKey");
+        assertThrows(Failure.class, () -> Gate.verifyWorlds(missing, rows, spec));
         tasks.getAsJsonObject("redis").getAsJsonObject("hitCounts").addProperty("consumer", 1);
         assertThrows(Failure.class, () -> Gate.deployment(tasks));
         Files.writeString(dir.resolve("cases.jsonl"), "\n", StandardOpenOption.APPEND);

@@ -4,6 +4,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import subprocess
 import tempfile
@@ -14,7 +15,9 @@ from archives import Platform, release_inputs, require
 from candidate_host import CandidateHost
 import coding_host
 from redis_witness import isolated_redis
-from standard_runtime import create_user, standard_runtime
+from fixture_channels import approve_host, release_session
+from operator_journey.client import BASE, ManagementClient, SupplyChanges
+from standard_runtime import create_user
 from . import budget, source
 
 REDIS = "redis:7.4.10"
@@ -57,8 +60,7 @@ class Environment:
         elif action == "budget" and self.active and self.budget:
             return self.budget.snapshot()
         elif action == "close" and self.active:
-            self.run.check_businesses()
-            self.active.close()
+            self.active.close()  # release_session rechecks the shared businesses before shutdown.
             self.active = None
             return dict(cleanup=True, budget=self.budget_record, redis=self.proof["redis"])
         elif action == "finish" and self.ready and not self.active:
@@ -110,28 +112,36 @@ class Environment:
             self.runtime_flags[0] = "-XX:ActiveProcessorCount=2"
         origins = request["origins"]
         models = sorted({model for row in origins.values() for model in row["models"]})
+        local = {name: spec for name, spec in origins.items() if spec["local"]}
         args = SimpleNamespace(gateway_fixture=self.fixture, capacity_experiment=self,
-                               model_targets=[(model, 1) for model in models], provider_affinity=bool(self.budget))
+                               model_targets=[(model, 1) for model in models], provider_affinity=bool(self.budget),
+                               managed=bool(local), managed_host_key="runtime-main")
         markers = {"input": request["marker"], **{k: v["key"] for k, v in origins.items()}}
-        local = {}
-        for name, row in origins.items():
-            if row["local"]:
-                local[name] = provider(path, name, row)
-        config = path / "builtin.json"
         if local:
-            config.write_text(json.dumps(dict(hostKey="runtime-main", providers=local)))
+            (path / "hosts").write_text("127.0.0.1 localhost\n")
         self.proof = {"redis": {}}
-        api, run, self.witness, gate, _ = self.active.enter_context(standard_runtime(
-            args, path, markers, self.proof, self.runtime, built_in=(lambda _: config) if local else None,
-            collect_redis_only=True))
-        self.run = run
-        run.consumer_key = create_user(api, run, self.witness, "consumer", projects=["chat"])
+        api, run, gate, supply, self.witness = self.active.enter_context(
+            release_session(args, path, markers, self.proof, self.runtime, collect_redis_only=True))
         denied = create_user(api, run, self.witness, "denied")
-        run.check_access(run.consumer_key, self.proof)
-        supply = create_user(api, run, self.witness, "provider", supply=True)
+        changes = SupplyChanges(ManagementClient(gate, api.key).request)
         users = [run.consumer_key]
         if self.budget:
-            users.append(create_user(api, run, self.witness, "peer1", projects=["chat"]))
+            login = create_user(api, run, self.witness, "peer1", projects=["chat"])
+            changes.apply(*changes.review(userId="peer1", groupId="lab"))
+            peer = ManagementClient(gate, login)
+            peer_key = peer.request(
+                BASE + "/keys",
+                dict(name="Peer", assignments={"fixture": "metered"},
+                     authorization=peer.request(BASE + "/consumption")["authorization"]),
+            )["token"]
+            self.witness.add_credentials({"peerKey": peer_key})
+            users.append(peer_key)
+        for name, row in local.items():
+            changes.edit("/channels/reference", id=name, definitionId="metered", definitionRevision=1,
+                         endpoint=endpoint(row))
+            changes.edit("/instances", id=name, apiProvider=name, models=row["models"],
+                         apiKey=row["key"], maxParallel=row["seats"])
+            changes.edit(f"/instances/{name}/enable")
         pids = dict(runtime=run.process.pid, nginx=gate.process.pid)
         started, progress, bound = time.monotonic(), {}, {}
         for name, row in origins.items():
@@ -143,13 +153,17 @@ class Environment:
             host = CandidateHost(directory, self.host, gate, supply, {}, {}, api, run)
             self.active.callback(host.stop)
             host.java[1:3] = flags("1g", self.output / f"host-{name}.jfr" if request["diagnostics"] else None)
-            host.config.update(hostKey="capacity-" + name, providers={name: provider(host.dir, name, row)})
+            channel = dict(definitionId="metered", definitionRevision=1, addressMode="host",
+                           endpoint=endpoint(row), authentication="bearer", modelMapping={m: m for m in models})
+            host.config.update(hostKey="capacity-" + name, requireQualifiedChannels=True,
+                               apiProviders={"origin": channel}, providers={name: provider(host.dir, name, row)})
             aliases = [name + str(i) for i in range(1, row["seats"] + 1)]
             host.aliases = {name: aliases}
             checked = subprocess.run([*host.java[:3], "-jar", host.jar, "--config",
                                       host.write("worker.json", host.config), "--check"],
                                      cwd=host.dir, capture_output=True, env=run.environment, timeout=20, check=True)
             require(json.loads(checked.stdout)["workers"] == row["seats"], "Offline Host check")
+            approve_host(host, "provider")
             host.start_host()
             pid = pids["host-" + name] = host.processes[0].pid
             if self.budget:
@@ -165,12 +179,15 @@ class Environment:
                     gateway={k: v for k,v in asdict(gate.config).items() if type(v) is int and "port" not in k})
 
 
+def endpoint(spec):
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", spec["url"])
+    require(match and int(match[1]) <= 65535, "Expected a loopback origin")
+    return spec["url"] + "/v1/messages"
+
+
 def provider(path, name, spec):
     key = path / f"{name}.key"
     key.write_text(spec["key"])
     key.chmod(0o600)
-    result = dict(endpoint=spec["url"] + "/v1/messages", authentication="bearer", apiKeyFile=key.name,
-                  models=spec["models"], maxParallel=spec["seats"])
-    if not spec["local"]:
-        result["awaitHealth"] = False
-    return result
+    return dict(apiProvider="origin", apiKeyFile=key.name, models=spec["models"],
+                maxParallel=spec["seats"], awaitHealth=False)

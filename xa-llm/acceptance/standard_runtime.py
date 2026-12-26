@@ -345,6 +345,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                          f"--xa.mass.kernel-pacer.assignment-batch-limit={scale['batch']}"])
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)
+        if getattr(args, "managed", False):
+            # Only this disposable capacity fixture calls synthetic HTTP origins on loopback.
+            settings.append("--xa.mass.scenarios.llm.managed-supply.upstream-access=private")
     if remote_management:
         gate.config = replace(gate.config, provider_group=None,
                               provider_groups=("chat-workers", "llm-host-managers"))

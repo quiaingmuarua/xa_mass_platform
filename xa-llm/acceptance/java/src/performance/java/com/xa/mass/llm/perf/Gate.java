@@ -129,6 +129,9 @@ final class Gate {
                     for (int i = 0; i < 2; i++) {
                         var w = worlds.get(i).getAsJsonObject();
                         deployment(w);
+                        check(w.getAsJsonObject("redis").getAsJsonObject("hitCounts").keySet().containsAll(
+                                        List.of("personal", "peer1", "peerKey", "provider")),
+                                "credential_coverage");
                         check(spec.get("topology").equals(w.get("topology")) && d(w, "clockErrorMs") < 1,
                                 "supply");
                         var budget = w.getAsJsonObject("budget");

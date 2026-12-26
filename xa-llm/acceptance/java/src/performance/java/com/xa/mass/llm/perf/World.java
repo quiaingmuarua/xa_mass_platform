@@ -90,6 +90,9 @@ final class World implements AutoCloseable {
         for (String k : List.of("admin", "denied", "supplier"))
             secrets.add(str(access, k));
         check(users.size() == (plan.mixed ? 2 : 1), "user_count");
+        check(users.stream().map(Transport.Target::key).distinct().count() == users.size()
+                        && users.stream().allMatch(u -> u.key().startsWith("xllm_")),
+                "personal_credentials");
         http.denied(new Transport.Target(api + "/llm", "invalid-" + token()), 401);
         for (String k : List.of("denied", "supplier"))
             http.denied(new Transport.Target(api + "/llm", str(access, k)), 403);
