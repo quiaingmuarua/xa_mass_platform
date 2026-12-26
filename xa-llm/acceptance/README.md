@@ -1545,6 +1545,11 @@ with the same PostgreSQL database, Redis scope and Host inputs. Sign in again
 and compare the new quote with both historical amounts, Key selections and
 the trace. Isolate the Desktop mapping revision from price-only edits.
 
+During the first unpriced call, hold an exclusive lock on the derived daily
+table. Check monthly report failure, account creation, revocation and key
+rotation, an independent committed receipt and customer detail, then
+recovery without double counting. Verify both identifiers after restart.
+
 Wait for scheduling eligibility, then lock `llm.usage_calls`. The twelfth
 call must still complete with a verified live receipt. Check the disclosed
 gap, unchanged totals and the packaged backup and restore tools against a
@@ -1581,6 +1586,14 @@ initial multiplier of 1× on the target. Restore into an empty PG database
 and compare the saved facts again.
 
 ## Reporting at scale
+
+The [2026-12-26 study](observations/2026-12-26-usage-performance/summary.md)
+records capacity, operational latency and the interrupted trials. For an
+ordinary query change start with the affected Owner tests and query plans.
+Reuse an isolated, compatible fixture for read-only checks when available.
+Record schema, report dates and cache state. An old fixture may fall outside
+the reporting window. New upgrade or write comparisons need an equivalent
+clean starting point. Only use a full load for a specific scale question.
 
 For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
 available to the [test fixture](../../distribution/server/test_postgres.py),
