@@ -99,19 +99,16 @@ class RunNightlyContractTest(unittest.TestCase):
             window_max_count=4,
             app_a_parameters=app_a,
             app_b_parameters=app_b,
-        ) as overrides:
+        ) as (overrides, seed):
             self.assertEqual(15000, overrides["xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.window-millis"])
             self.assertEqual(4, overrides["xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.max-count"])
             self.assertEqual(15000, overrides["xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].window-millis"])
             self.assertNotIn("xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count", overrides)
-            seed_uri = overrides["xa.mass.scenarios.batch-checks.configuration.seed"]
-            self.assertTrue(seed_uri.startswith("file:///"))
-            # Resolve file URI back to local path and confirm overrides landed.
-            from urllib.parse import urlparse
-            from urllib.request import url2pathname
-            seed_data = json.loads(Path(url2pathname(urlparse(seed_uri).path)).read_text(encoding="utf-8"))
+            self.assertFalse(any(key.startswith("xa.mass.scenarios.batch-checks.configuration") for key in overrides))
+            seed_data = json.loads(seed.read_text(encoding="utf-8"))
             self.assertEqual(app_a, seed_data["checks"]["app-a-registration"]["parameters"])
             self.assertEqual(app_b, seed_data["checks"]["app-b-registration"]["parameters"])
+        self.assertFalse(seed.exists())
 
     def test_stop_workers_chunks_at_host_limit_100(self):
         calls = []

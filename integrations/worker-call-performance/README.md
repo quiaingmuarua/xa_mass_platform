@@ -554,7 +554,9 @@ Build once with `:integrations:worker-call-performance:experimentDist`. The
 `xa-mass-call-experiment-*.zip` archive contains Server, Host, Harness, Python
 process choreography, configurations, provenance and `SHA256SUMS`. Extract it
 on a Linux filesystem (WSL ext4, not `/mnt/d`). Java 21, Python with
-`redis>=5,<8`, Docker, `taskset`, `prlimit` and Redis 7.4.10 are prerequisites.
+`redis>=5,<8`, PostgreSQL 17 server and client binaries, Docker, `taskset`,
+`prlimit` and Redis 7.4.10 are prerequisites. Set `XA_TEST_PG_BIN` if the
+PostgreSQL binaries are outside `/usr/lib/postgresql/17/bin`.
 No checkout, Git or Gradle is used when running the archive:
 
 ```bash
@@ -794,6 +796,9 @@ Git versions, OS/kernel, CPU count and the Redis image identity.
 
 Local runs use the [shared Worker Project fixture](../../TESTING.md#worker-project-fixture)
 before this lane's overlay/CLI flags; workload, budgets and assertions remain here.
+Open and saturation cases initialize an isolated PostgreSQL 17 database for
+the Runtime. Only the Server receives its connection settings. The database
+is stopped after its processes exit. External consumers use the deployed service.
 
 ## History
 

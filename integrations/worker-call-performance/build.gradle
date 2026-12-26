@@ -35,9 +35,13 @@ tasks.register('stageExperiment', Sync) {
         into 'integrations/worker-call-performance'
     }
     from(rootProject.file('integrations/worker_proof_support')) {
-        include 'scenario_inventory.py', '__init__.py'
+        include 'scenario_inventory.py', '__init__.py', 'platform-runtime.yaml'
         into 'integrations/worker_proof_support'
     }
+    from(rootProject.file('server_boot_jvm/src/main/resources/application.yaml')) {
+        into 'server_boot_jvm/src/main/resources'
+    }
+    from(rootProject.file('distribution/server/test_postgres.py')) { into 'distribution/server' }
     from('run-experiment.sh') { rename { 'run.sh' }; filePermissions { unix('rwxr-xr-x') } }
     outputs.upToDateWhen { false }
     doLast {
@@ -72,7 +76,7 @@ tasks.register('stageExperiment', Sync) {
 
 tasks.register('experimentDist', Zip) {
     group = 'distribution'
-    description = 'Packages the self-contained local capacity experiment (Java 21 and Docker required).'
+    description = 'Packages the local capacity experiment (Java 21, PostgreSQL 17 tools and Docker required).'
     dependsOn tasks.named('stageExperiment')
     archiveBaseName = 'xa-mass-call-experiment'
     destinationDirectory = layout.buildDirectory.dir('distributions')

@@ -430,6 +430,8 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 
 ## 1k-Worker Nightly 场景验收
 
+Nightly 和当前 Pool 对照实验将模拟规则作为临时 PostgreSQL 的一次性初始化输入。Server 的启动参数只覆盖本次实验的窗口与反馈配置。测试结束后释放临时库和输入文件。
+
 `.github/workflows/scenario-nightly.yml` 提供每日独立 Nightly 场景验证（错峰运行于 `20:00 UTC`，同时支持 `workflow_dispatch` 手动按子套件或 Worker 规模触发），不进入 PR Proof Gate。其核心 runner 为 `run_nightly.py`，默认以每组 1,000 台虚拟线程 Simulator Worker（`app-a-sim`、`app-b-sim`、`demo-sim` 共 3,000 台）遍历真实 Preview 装配、真实 `batch-check-target` 目标维度池限频窗口（默认 `30000 ms / 4 次`，不放大为 1000）、混合批量能力（`original-carrier`、`md5-prefix`）以及运行中途停/启 100 台 `app-a-sim` Worker 的网络扰动恢复，全程每秒采样 Server/Host 进程资源和 Redis 延迟并仅上传脱敏摘要（`summary.json`、`summary.md`、`process-resources.jsonl`）。
 
 ```powershell

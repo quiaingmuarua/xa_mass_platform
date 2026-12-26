@@ -33,7 +33,7 @@ def benchmark_configuration(baseline):
             configuration[f"{prefix}.window-millis"] = 60000
         os.environ["SPRING_APPLICATION_JSON"] = json.dumps(configuration)
         try:
-            yield {}
+            yield {}, None
         finally:
             if previous is None:
                 os.environ.pop("SPRING_APPLICATION_JSON", None)
@@ -66,8 +66,7 @@ def benchmark_configuration(baseline):
     with tempfile.TemporaryDirectory(prefix="batch-checks-benchmark-") as directory:
         seed = Path(directory) / "seed.json"
         seed.write_text(json.dumps(configuration), encoding="utf-8")
-        overrides["xa.mass.scenarios.batch-checks.configuration.seed"] = seed.as_uri()
-        yield overrides
+        yield overrides, seed
 
 
 def approval_input(run, api, task_id, item_count):
@@ -162,9 +161,10 @@ def benchmark(preview, root, output, port, baseline, *, redis_url="redis://127.0
             folder = output / ("run-" + str(repetition))
             inventory = folder / "private" / ("inventory-" + uuid.uuid4().hex) / "data/scenario-workers"
             run = ObservedPreview(1, port, root=root, output=folder / "private", sandbox_root=inventory, app_count=20, redis_url=redis_url)
-            with benchmark_configuration(baseline) as overrides:
-                if not baseline:
-                    run.server_overrides = overrides
+            with benchmark_configuration(baseline) as (overrides, seed):
+                if seed is not None:
+                    run.settings["batch_seed"] = seed
+                    run.server_overrides.update(overrides)
                 with run:
                     workers = preview.http(run.host, "/lab/v1/workers")["workers"]
                     ids = {worker["workerId"] for worker in workers if worker["workerGroupId"] == "app-a-sim"}

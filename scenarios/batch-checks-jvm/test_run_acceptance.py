@@ -8,8 +8,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 import pool_benchmark
 import run_acceptance as proof
@@ -282,9 +280,8 @@ class ConfiguredCheckLauncherTest(unittest.TestCase):
 
 class PoolBenchmarkConfigurationTest(unittest.TestCase):
     def test_current_fixture_pins_success_without_changing_other_check_parameters(self):
-        with pool_benchmark.benchmark_configuration(False) as overrides:
-            uri = urlparse(overrides["xa.mass.scenarios.batch-checks.configuration.seed"])
-            path = Path(url2pathname(uri.path))
+        with pool_benchmark.benchmark_configuration(False) as (overrides, path):
+            self.assertFalse(any(key.startswith("xa.mass.scenarios.batch-checks.configuration") for key in overrides))
             checks = json.loads(path.read_text(encoding="utf8"))["checks"]
             self.assertEqual({"ranges": {"registered": [0, 1000], "unregistered": [1000, 1000], "failed": [1000, 1000]},
                               "delayMs": [0, 0]}, checks["app-a-registration"]["parameters"])

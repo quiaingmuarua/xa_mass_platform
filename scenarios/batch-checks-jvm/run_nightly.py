@@ -134,7 +134,6 @@ def nightly_server_overrides(
         overrides = {
             f"{prefix}.window-millis": window_millis,
             f"{prefix}.max-count": window_max_count,
-            "xa.mass.scenarios.batch-checks.configuration.seed": seed_path.resolve().as_uri(),
         }
         for group in ("app-a-sim", "app-b-sim"):
             aw = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.assignment-windows[0]"
@@ -144,7 +143,7 @@ def nightly_server_overrides(
                 f"{aw}.window-millis": window_millis,
                 f"{aw}.message-events[0]": "extension.worker.app.registration.check",
             })
-        yield overrides
+        yield overrides, seed_path
 
 
 def phone_seeds(prefix_num: int, count: int) -> list[str]:
@@ -509,8 +508,9 @@ def run_nightly(args: argparse.Namespace) -> dict:
             window_max_count=args.window_max_count,
             app_a_parameters=app_a_params,
             app_b_parameters=app_b_params,
-        ) as overrides:
-            run.server_overrides = overrides
+        ) as (overrides, seed):
+            run.settings["batch_seed"] = seed
+            run.server_overrides.update(overrides)
             with run:
                 report["scope"] = run.scope
                 report["artifacts"] = run.artifacts
