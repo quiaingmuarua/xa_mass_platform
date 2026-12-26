@@ -14,7 +14,7 @@ from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
 from operator_journey.customers import onboard, verify_scope
 from candidate_host import stop_process
-from remote_hosts import API, HOSTS, install
+from remote_hosts import API, HOSTS, install, managers_ready
 from sdk_evidence import client
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
@@ -86,18 +86,7 @@ def verify(args, root):
             return api.http(run.url, path, body, **kw)
 
         def ready():
-            managers = http(HOSTS)["managers"]
-            ids = [m["workerId"] for m in managers]
-            if len(ids) != 2 or not run.network_connected(ids):
-                return False
-            # Registration can survive a restart while a previous Manager lease is still recovering.
-            states = run.observe("/worker-groups/llm-host-managers/workers:scheduling-observe", ids)
-            if not all(states.get(i) == "hot-score-overdue" for i in ids):
-                return False
-            return all(
-                sum(p["connected"] for p in http(HOSTS + "/observe", dict(
-                    **m, operation="DESCRIBE", offset=0))["providers"].values()) == (
-                        12 if m["hostKey"] == "remote-a" else 4) for m in managers)
+            return managers_ready(api, run, 12)
 
         run.wait_for(ready, 60, "two qualified Hosts")
 

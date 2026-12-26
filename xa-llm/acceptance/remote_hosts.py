@@ -20,6 +20,23 @@ HOSTS = API + "/supply/hosts"
 MODELS = {"flash": "fake-flash", "pro": "fake-pro", "reasoning": "fake-reasoning"}
 
 
+def managers_ready(api, run, slots):
+    # Registrations survive a restart. Only observe a pair of connected, dispatchable Managers.
+    managers = api.http(run.url, HOSTS)["managers"]
+    ids = [m["workerId"] for m in managers]
+    expected = {"remote-a": slots, "remote-b": 4}
+    if len(ids) != 2 or {m["hostKey"] for m in managers} != set(expected) or not run.network_connected(ids):
+        return False
+    states = run.observe("/worker-groups/llm-host-managers/workers:scheduling-observe", ids)
+    if not all(states.get(i) == "hot-score-overdue" for i in ids):
+        return False
+    for manager in managers:
+        view = api.http(run.url, HOSTS + "/observe", dict(**manager, operation="DESCRIBE", offset=0))
+        if sum(p["connected"] for p in view["providers"].values()) != expected[manager["hostKey"]]:
+            return False
+    return True
+
+
 def install(api, run, witness, gate, sim, root, jar, stack, slots, *, v429=False, administrator="root1", legacy_supplier=False):
     def post(path, expected=200, **body):
         return api.http(run.url, API + path, body, expected=expected)

@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import psutil
 from archives import digest, local_receipt, require, verified_runtime
 from candidate_host import stop_process
-from remote_hosts import API, HOSTS, install
+from remote_hosts import API, install, managers_ready
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
 
@@ -640,19 +640,7 @@ def verify(args, root):
         member = issue(api, run, witness)
 
         def ready():
-            managers = api.http(run.url, HOSTS)["managers"]
-            if len(managers) != 2:
-                return False
-            return all(
-                sum(
-                    p["connected"]
-                    for p in api.http(run.url, HOSTS + "/observe", dict(**m, operation="DESCRIBE", offset=0))[
-                        "providers"
-                    ].values()
-                )
-                == (12 if m["hostKey"] == "remote-a" else 4)
-                for m in managers
-            )
+            return managers_ready(api, run, 12)
 
         def warm():
             run.wait_for(ready, 90, "two Java Hosts")
