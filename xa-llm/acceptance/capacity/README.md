@@ -32,7 +32,7 @@ monotonic clocks with a measured offset and a one-millisecond uncertainty
 limit. The [deterministic tests](../java/src/performanceTest/java/com/xa/mass/llm/perf/)
 include inputs and verdicts frozen from `00698a99e`.
 
-The `mixed-400-v3` profile uses the standard consumption path. Each of two
+The `mixed-400-v4` profile keeps the standard consumption path. Each of two
 members gets a distinct personal key for the same model and channel. The
 deployment registers and enables both managed instances through the supply API.
 It reviews the independent Host's channel before admitting its Workers.
@@ -40,9 +40,12 @@ Synthetic model origins must use HTTP on 127.0.0.1 with an explicit port.
 The Redis witness checks both login and personal credentials. The installation
 starts empty and makes no inference during enrollment.
 
-This replaces the v2 static catalog, file-based supply and platform login
-path. Keep the two profiles separate in trend comparisons. The v3 profile
-retains the assignment limit of **200 Items per Task per round** for both
+The v2 profile used a static catalog, file-based supply and platform login.
+The v3 profile introduced personal consumption and managed supply. Version 4
+records the effective resource budget and reconciles PostgreSQL usage.
+Compare scheduled records only within one version, settings digest, execution
+engine, SDK and machine profile. All three versions use the assignment limit
+of **200 Items per Task per round** for both
 experiments. The test passes this override only to the
 disposable Runtime and checks the running JVM arguments. The packaged
 Runtime retains its own default. Keep the 1,000/s delivery target independent
@@ -64,6 +67,24 @@ STATUS=success GITHUB_SHA="$(git rev-parse HEAD)" python xa-llm/acceptance/run_c
 python xa-llm/acceptance/run_capacity.py gate build/streaming-public
 ```
 
+To investigate a short-stream failure without running the mixed tasks first,
+reuse the same verified inputs. Each invocation starts a new Runtime with
+its own database, Workers and test scope.
+
+```sh
+python -B -u xa-llm/acceptance/run_capacity.py --suite delivery-short-diagnostic \
+  --source-dir build/streaming-performance-inputs --output build/streaming-short
+```
+
+The diagnostic follows the full short-stream precheck, direct calibration,
+idle period, both guards and all three scoring windows. It stops before
+measurement on a broken calibration. Read `diagnostic.json` alongside
+`worlds.json` and `cases.jsonl` when available. A valid miss, an invalid
+measurement and an execution failure all exit nonzero. A passing diagnostic
+cannot produce a Nightly record. Only this command accepts `--budget` with
+one of the named settings in [profiles.json](profiles.json). Never select a
+different setting or a faster runner automatically after a failed attempt.
+
 Use `delivery-smoke` for the four-Worker, compressed-time wiring check.
 Use `delivery-smoke-down` to interrupt one final response at the client and
 check that the lower probe cannot rescue the main verdict. Neither smoke
@@ -71,8 +92,25 @@ run can certify capacity or pass the production gate. The measurement command
 produces evidence. The final gate checks its verdict after safe staging and
 artifact upload. Never reuse a previous output on a failed measurement.
 
-[Budget](budget.py) limits the Runtime including local Handlers to two logical
-CPUs, 4 GiB total memory and no swap. Its 2 GiB heap is inside that budget.
+The scheduled `pooled` setting in [profiles.json](profiles.json) applies to
+both deployments. [Budget](budget.py) shares the available CPU set across
+Runtime and the helpers, with a Runtime quota of three CPU equivalents.
+Runtime includes the local Handlers. It has 4 GiB total memory, a 2 GiB
+Java heap and no swap. The CLI checks the CPU sets, cgroup limits, the
+running command line and the JVM's own processor count at startup.
+
+The disposable Runtime uses `-XX:CompileThresholdScaling=0.1` to compile
+hot methods earlier during the existing workload. This can increase CPU
+time during startup. It preserves full optimization, the number of requests
+and the scoring schedule. Inspect pre-guard refusals even for passing runs.
+
+For diagnostics, `baseline`, `buffer` and `sessions` use a separate two-CPU
+Runtime. They respectively keep the old budgets, raise the shared output limit
+and then increase the session count. `shared` removes the CPU split.
+`elastic` allows three Runtime CPUs. `bounded` returns to 512 sessions.
+`compile` lowers the compilation threshold. The scheduled `pooled` profile
+also raises the idle connection limit from 256 to 512.
+
 Mixed and Scale fixtures need a soft file descriptor limit of at least 8,192
 for the configured gateway connections. The launcher raises it for the
 experiment within the inherited hard limit. Record the effective limit in
@@ -80,8 +118,8 @@ experiment within the inherited hard limit. Record the effective limit in
 fail before contacting Runtime. Inspect `withoutUpstreamStatus` alongside
 per-role descriptor peaks. These HTTP failures remain in the denominator.
 
-The remote Host, Nginx and Redis use the other CPUs with respective limits of
-2 CPUs / 2 GiB, 1 CPU / 512 MiB and 1 CPU / 1 GiB. Load and origin processes
+The remote Host, Nginx and Redis have respective limits of 2 CPUs / 2 GiB,
+1 CPU / 512 MiB and 1 CPU / 1 GiB. PostgreSQL, load and origin processes
 share the helper CPUs. Record effective limits, pressure, CPU model and
 calibration before comparing results. An invalid fixture cannot establish a
 capacity ceiling. Runtime exhaustion is a service failure.
@@ -89,12 +127,13 @@ capacity ceiling. Runtime exhaustion is a service failure.
 [Assembly](../java/src/performance/java/com/xa/mass/llm/perf/World.java) checks the full roster, replica ordinals, exact model,
 Host and Provider, the remote network observations and initial and final
 Worker scheduling states. The experiment enables affinity, 512 session
-reservations, virtual HTTP threads and 256 candidates. Its test-only ingress
+reservations, a 4 MiB aggregate output budget, virtual HTTP threads and
+256 candidates. Request and aggregate input limits remain 4 and 32 MiB.
+The per-frame and per-stream limits remain 32 and 64 KiB. Its test-only ingress
 allows 2,000 requests/s and 512 WebSockets per credential. Four logical
 shards admit at most 256 concurrent tasks each. A permit covers tool waits
-and dependent turns. All generators and origins share the helper CPUs with
-the remote Host, Redis and Nginx. On a four-CPU machine those are the two
-CPUs outside the Runtime allocation.
+and dependent turns. The scheduled client retains up to 512 idle HTTP/1.1
+connections. It does not preconnect or replay requests.
 
 [HTTP/1.1](../java/src/performance/java/com/xa/mass/llm/perf/Transport.java) is the sole load transport. The scorer
 uses the request header send event, the first decoded delta and the raw SSE
@@ -111,6 +150,39 @@ stay within 100 ms at p99. Sample idle cost for 20 seconds before load.
 Calibration failure makes the corresponding measurements diagnostic only.
 Do not retry automatically or change configuration, offered load or targets
 after seeing results.
+
+### Persistent consumption
+
+Both deployments exercise personal Keys and real asynchronous Usage writes.
+The deployment checks PostgreSQL identity during startup. Before measurement
+the launcher checks the Usage API and snapshots CPU counters and WAL position.
+After the last batch it waits at most 15 seconds for the queue and daily
+rollup, then reads one aggregate from the isolated database. These queries
+stay outside the scoring intervals.
+
+Each call finished by the Gateway contributes one unique row, including
+rejections and pre-binding failures. The live Usage counters must match
+persisted calls, verified receipts, successes and successful Tokens. The
+ingress log supplies a lower bound because a client deadline can leave an
+upstream status unknown. Only sends without an HTTP response can cover that
+difference. Direct controls and positions refused by the generator are
+excluded. Match
+verified receipts to Runtime verification logs and successful terminations
+to committed evidence. Check successful Tokens against the controlled model's
+one input token and one output token per delta for each complete client
+response. Account separately for server success after a client disconnect.
+The client must independently observe each scored stop. A receipt alone cannot score a stop. Require matching day and detail
+counts, successful Tokens and sequence progress, no known gaps or drops and a
+clean storage marker after shutdown.
+
+Usage thread CPU is a subset of Runtime CPU. PostgreSQL process deltas cover
+the dedicated postmaster and surviving child processes. Short-lived backends
+can be missed. The database footprint at drain includes the call table and
+its indexes. The optional process memory observation uses proportional set
+size to avoid counting shared memory once per process. WAL covers the
+cluster, including setup writes during the observation period. These measurements describe the full deployment interval,
+including prechecks, guards and idle time. They cannot isolate the marginal
+cost of one successful model request.
 
 ### Whole tasks
 
@@ -131,7 +203,9 @@ from planned arrival. Already-due positions enter the client loop without anothe
 yield. Preserve the original deadlines and lateness checks. Count any
 client-side admission refusal, release over 100 ms late or excessive p99
 timing error as an invalid measurement. Keep Runtime and gateway refusals
-in the service outcomes. A failed dependency blocks subsequent calls. Match each attempt across the test gateway, independent origin,
+in the service outcomes. The report also shows the subset of header sends
+that opened a new TLS session and its timing. Those calls remain in the
+overall latency distribution. A failed dependency blocks subsequent calls. Match each attempt across the test gateway, independent origin,
 Worker roster, single Runtime verification and client SSE terminal.
 A message ID alone proves neither dispatch nor completion. A verified receipt
 can precede a failed terminal write. Late or missing client evidence cannot
@@ -198,9 +272,9 @@ Read `summary.md` first, then `cases.jsonl` and `timeline.jsonl`. Use
 machine and workload. Platform costs include the Runtime once, the remote
 Host, Nginx and Redis. Exclude clients and origins. Sample simultaneous
 RSS and per-role CPU. Charge failed work. Report total and idle-adjusted CPU
-and Redis commands per completed task and per useful second. PostgreSQL runs
-outside the sampled processes, so these figures exclude its CPU, memory and I/O. A zero
-denominator gives no unit cost.
+and Redis commands per completed task and per useful second. PostgreSQL
+runs outside that accounting. Its [separate observations](#persistent-consumption)
+cover both direct and platform phases. A zero denominator gives no unit cost.
 
 The main and short gates are independent. Either can fail the job. A valid
 performance miss keeps its aggregate measurements and remains in scheduled

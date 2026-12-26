@@ -9,7 +9,7 @@ final class Attempt {
     final int step;
     double planned, offered, close, start, wire, head, first, last, gap, stop, end, wait, toolWait;
     int http, events, input, bytes, received, buffer;
-    boolean interrupt, receipt;
+    boolean interrupt, receipt, handshake;
     String worker, mid, selection, outcome = "blocked", upstream, limiter;
     Attempt(String cid, String task, String session, String model, double due, int step, Profile profile,
             String mode, String group) {

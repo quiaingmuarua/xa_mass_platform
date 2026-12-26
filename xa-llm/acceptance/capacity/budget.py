@@ -8,7 +8,16 @@ import subprocess
 import sys
 
 ROOT = Path("/sys/fs/cgroup")
-LIMITS = {"runtime": (2, 4096), "host": (2, 2048), "nginx": (1, 512)}
+
+
+def layout(allowed, scale):
+    cores = scale["runtimeCpus"]
+    shared = scale["shared"]
+    if len(allowed) < 4 or cores not in (2, 3) or not isinstance(shared, bool) or (not shared and cores != 2):
+        raise ValueError("Unsupported delivery CPU layout")
+    runtime = allowed if shared else allowed[:cores]
+    helpers = allowed if shared else allowed[cores:]
+    return runtime, helpers, {"runtime": (cores, 4096), "host": (2, 2048), "nginx": (1, 512)}
 
 
 def write(file, value):
@@ -37,7 +46,7 @@ def metrics(path):
 
 
 class Budget:
-    def __init__(self, stack, record):
+    def __init__(self, stack, record, scale):
         self.record = record
         allowed = sorted(os.sched_getaffinity(0))
         if len(allowed) < 4 or not (ROOT / "cgroup.controllers").is_file():
@@ -49,8 +58,7 @@ class Budget:
         memory = (ROOT / "memory.max").read_text().strip() if (ROOT / "memory.max").exists() else "max"
         if (quota != "max" and int(quota) < 4 * int(period)) or (memory != "max" and int(memory) < (8 << 30)):
             raise RuntimeError("Runner quota cannot accommodate the isolated experiment")
-        self.runtime = allowed[:2]
-        self.helpers = allowed[2:]
+        self.runtime, self.helpers, self.limits = layout(allowed, scale)
         self.redis_options = [
             "--cpuset-cpus",
             ",".join(map(str, self.helpers)),
@@ -62,7 +70,7 @@ class Budget:
             "1g",
         ]
         self.groups = {}
-        for role, (cpus, mib) in LIMITS.items():
+        for role, (cpus, mib) in self.limits.items():
             group = ROOT / ("xa-nightly-" + role + "-" + secrets.token_hex(8))
             subprocess.run(["sudo", "-n", "mkdir", str(group)], check=True, timeout=10)
             stack.callback(subprocess.run, ["sudo", "-n", "rmdir", str(group)], check=True, timeout=10)
@@ -70,10 +78,11 @@ class Budget:
             write(group / "cpu.max", f"{cpus * 100000} 100000")
             write(group / "memory.max", mib << 20)
             write(group / "memory.swap.max", 0)
-        # Helpers, including the load and origin subprocesses, inherit the remaining CPUs.
+        # Child services inherit this mask. The launcher also pins the already-running load JVM.
         os.sched_setaffinity(0, self.helpers)
         stack.callback(os.sched_setaffinity, 0, allowed)
-        record.update(runtimeCPUs=self.runtime, helperCPUs=self.helpers, limits=LIMITS, redisMiB=1024)
+        record.update(allowedCPUs=allowed, runtimeCPUs=self.runtime, helperCPUs=self.helpers,
+                      limits=self.limits, redisMiB=1024)
 
     def runtime_command(self, command):
         return [
@@ -84,6 +93,11 @@ class Budget:
             ",".join(map(str, self.runtime)),
             *command,
         ]
+
+    def verify_helpers(self, load, origin, postgres):
+        for pid in (load, origin, postgres):
+            if sorted(os.sched_getaffinity(pid)) != self.helpers:
+                raise RuntimeError("Helper CPU affinity mismatch")
 
     def verify_redis(self, container):
         pid = int(
@@ -107,7 +121,7 @@ class Budget:
         group = self.groups[role]
         if role != "runtime":
             write(group / "cgroup.procs", pid)
-        cpus, mib = LIMITS[role]
+        cpus, mib = self.limits[role]
         expected = self.runtime if role == "runtime" else self.helpers
         if (
             str(pid) not in (group / "cgroup.procs").read_text().split()
@@ -128,9 +142,9 @@ class Budget:
 
 
 @contextmanager
-def isolated(record):
+def isolated(record, scale):
     with ExitStack() as stack:
-        budget = Budget(stack, record)
+        budget = Budget(stack, record, scale)
         try:
             yield budget
         finally:

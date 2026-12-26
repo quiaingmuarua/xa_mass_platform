@@ -1,6 +1,7 @@
 package com.xa.mass.llm.perf;
 
 import com.google.gson.*;
+import java.nio.file.Files;
 import java.util.*;
 import static com.xa.mass.llm.perf.Data.*;
 import static com.xa.mass.llm.perf.Workload.*;
@@ -17,11 +18,15 @@ final class Delivery {
 
     Delivery(Performance perf) {
         this.perf = perf;
-        smoke = !perf.suite.equals("delivery");
+        smoke = perf.suite.startsWith("delivery-smoke");
         interrupt = perf.suite.equals("delivery-smoke-down");
     }
 
-    static World.Plan plan(boolean smoke) {
+    static JsonObject budgetConfig(String name) {
+        return CONFIG.getAsJsonObject("deliveryBudgets").getAsJsonObject(name);
+    }
+
+    static World.Plan plan(boolean smoke, String budget) {
         int n = smoke ? 1 : 100;
         var supply = new LinkedHashMap<String, World.Supply>();
         supply.put("local-01", new World.Supply(n, List.of(A), true));
@@ -31,9 +36,13 @@ final class Delivery {
         ingress.addProperty("worker_connection_limit", 512);
         ingress.addProperty("worker_total_connection_limit", 1024);
         ingress.addProperty("worker_connections", 8192);
-        return new World.Plan(supply, ingress, smoke ? 4 : 256,
-                obj("sessions", 512, "virtualThreads", true, "batch", num(SPEC, "assignmentBatch"), "tomcat", 640),
-                true, false);
+        var scale = budgetConfig(budget).deepCopy();
+        if (!scale.has("clientIdle")) scale.addProperty("clientIdle", 256);
+        scale.addProperty("virtualThreads", true);
+        scale.addProperty("batch", num(SPEC, "assignmentBatch"));
+        var runtime = SPEC.getAsJsonObject("runtime");
+        scale.addProperty("tomcat", num(runtime, "tomcat"));
+        return new World.Plan(supply, ingress, smoke ? 4 : num(runtime, "candidates"), scale, true, false);
     }
 
     static JsonObject templates() {
@@ -64,16 +73,26 @@ final class Delivery {
     }
 
     static JsonObject spec(boolean smoke, boolean interrupt) {
+        return spec(smoke, interrupt, str(SPEC, "budget"));
+    }
+
+    static JsonObject spec(boolean smoke, boolean interrupt, String budget) {
         check(!interrupt || smoke, "fault_in_measurement");
-        var config = plan(smoke);
-        return obj("version", VERSION, "engine", ENGINE, "smoke", smoke, "interrupt", interrupt, "tasks", SPEC,
-                "topology", config.topology(), "sessions", 512, "candidates", config.candidates(),
-                "assignmentBatch", num(SPEC, "assignmentBatch"), "virtualThreads", true, "leaseMs", 60000,
+        var config = plan(smoke, budget);
+        var tasks = SPEC.deepCopy();
+        tasks.addProperty("budget", budget);
+        return obj("version", VERSION, "engine", ENGINE, "smoke", smoke, "interrupt", interrupt, "tasks", tasks,
+                "topology", config.topology(), "sessions", num(config.scale(), "sessions"), "candidates", config.candidates(),
+                "outputBytes", num(config.scale(), "outputBytes"), "shared", yes(config.scale(), "shared"),
+                "tomcat", num(config.scale(), "tomcat"), "usageEnabled", true,
+                "assignmentBatch", num(SPEC, "assignmentBatch"), "virtualThreads", true, "leaseMs",
+                num(tasks.getAsJsonObject("runtime"), "leaseMs"),
                 "requestTemplateBytes", templates(), "ingress", config.ingress(), "rateProfiles",
                 CONFIG.get("profiles"), "seed", SEED, "clientShards", 4, "perShard", 256, "clientProcesses", 1,
-                "originProcesses", 1, "timeBase", "monotonic-calibrated-v1", "transport", "OkHttp/4.12.0",
+                "compileScale", config.scale().get("compileScale"), "originProcesses", 1,
+                "clientIdle", num(config.scale(), "clientIdle"), "timeBase", "monotonic-calibrated-v1", "transport", "OkHttp/4.12.0",
                 "resourceLimits",
-                obj("runtime", List.of(2, 4096), "host", List.of(2, 2048), "nginx", List.of(1, 512)));
+                obj("runtime", List.of(num(config.scale(), "runtimeCpus"), 4096), "host", List.of(2, 2048), "nginx", List.of(1, 512)));
     }
 
     static List<String> quality(JsonObject row, boolean smoke) {
@@ -234,21 +253,33 @@ final class Delivery {
             execute();
         } catch (Exception failure) {
             snapshot(failure);
+            var file = perf.out.resolve("diagnostic.json");
+            if (perf.shortDiagnostic && !Files.exists(file))
+                write(file, obj("status", "failed", "budget", perf.budget, "eligible", false));
             throw failure;
         }
     }
 
     private void execute() throws Exception {
-        var spec = spec(smoke, interrupt);
+        var spec = spec(smoke, interrupt, perf.budget);
+        if (perf.shortDiagnostic)
+            spec.addProperty("diagnosticOnly", true);
         write(perf.out.resolve("workload.json"), spec);
-        for (boolean multi : List.of(true, false)) {
+        for (boolean multi : perf.shortDiagnostic ? List.of(false) : List.of(true, false)) {
             var identity = obj("name", multi ? "tasks" : "short");
             worlds.add(identity);
             checkpoint("setup");
-            try (var w = new World(perf.bridge, plan(smoke), perf.out, identity)) {
+            try (var w = new World(perf.bridge, plan(smoke, perf.budget), perf.out, identity)) {
                 w.start();
                 var idle = preflight(w, multi);
                 identity.add("idle", idle);
+                if (perf.shortDiagnostic && !yes(identity, "calibrated")) {
+                    w.finish();
+                    Gate.verifyUsage(identity, num(identity.getAsJsonObject("precheck"), "complete"));
+                    write(perf.out.resolve("diagnostic.json"), obj("status", "invalid", "reason", "directCalibration",
+                            "eligible", false, "budget", perf.budget, "control", identity.get("direct")));
+                    throw new Failure("direct_calibration");
+                }
                 if (multi) {
                     if (!smoke)
                         identity.add("warmup", batch(w, "warmup", 10, 20, 0, 0, 1, true, false, false).proof);
@@ -268,6 +299,20 @@ final class Delivery {
         }
 
         checkpoint("publication");
-        Publication.publish(perf, spec, worlds, cases);
+        if (perf.shortDiagnostic) {
+            // Never emit the two-world publication or a historical run record.
+            Gate.verifyWorld(worlds.getFirst(), cases, spec, true);
+            check(worlds.getFirst().getAsJsonObject("budget").get("allowedCPUs")
+                            .equals(perf.environment.get("affinity")), "cpu_affinity");
+            var report = Gate.verdict(cases, false, true);
+            report.add("usage", worlds.getFirst().get("usage"));
+            report.addProperty("eligible", false);
+            report.addProperty("budget", perf.budget);
+            write(perf.out.resolve("diagnostic.json"), report);
+            System.err.println("Short diagnostic only: " + report.get("status") + " " + report.get("missed"));
+            check(str(report, "status").equals("passed"), "short_diagnostic");
+        } else {
+            Publication.publish(perf, spec, worlds, cases);
+        }
     }
 }

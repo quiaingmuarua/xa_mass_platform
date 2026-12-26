@@ -11,13 +11,15 @@ public final class Performance {
     final List<Path> scans = new ArrayList<>();
     final String suite;
     final Path out;
+    final boolean shortDiagnostic;
+    final String budget;
     JsonObject environment;
     static final Set<String> SUITES = Set.of("preflight", "smoke", "baseline", "challenge", "challenge-smoke",
-            "scale", "delivery", "delivery-smoke", "delivery-smoke-down");
+            "scale", "delivery-short-diagnostic", "delivery", "delivery-smoke", "delivery-smoke-down");
 
     Performance(String[] args) {
         check(args.length % 2 == 0, "option_value");
-        var flags = Set.of("--suite", "--case", "--source-dir", "--release-dir", "--history", "--repetitions",
+        var flags = Set.of("--suite", "--budget", "--case", "--source-dir", "--release-dir", "--history", "--repetitions",
                 "--output", "--scale-phase", "--scale-resume", "--start-at", "--diagnostics");
         for (int i = 0; i < args.length; i += 2) {
             if (args[i].equals("--scale-scan"))
@@ -38,6 +40,10 @@ public final class Performance {
         }
 
         check(SUITES.contains(suite), "unknown_suite");
+        shortDiagnostic = suite.equals("delivery-short-diagnostic");
+        check(shortDiagnostic || !options.containsKey("--budget"), "diagnostic_budget_only");
+        budget = options.getOrDefault("--budget", str(Workload.SPEC, "budget"));
+        check(Workload.CONFIG.getAsJsonObject("deliveryBudgets").has(budget), "unknown_budget");
         boolean source = options.containsKey("--source-dir");
         check(source != options.containsKey("--release-dir"), "artifact_source");
         boolean scale = suite.equals("scale"), delivery = suite.startsWith("delivery");
@@ -46,7 +52,7 @@ public final class Performance {
             check(suite.startsWith("challenge") && Set.of("1", "3").contains(options.get("--repetitions")),
                     "repetitions");
         if (options.containsKey("--history"))
-            check(delivery || suite.startsWith("challenge"), "history");
+            check((delivery && !shortDiagnostic) || suite.startsWith("challenge"), "history");
         if (options.containsKey("--diagnostics"))
             check(Set.of("off", "jfr").contains(options.get("--diagnostics"))
                             && (one != null || options.get("--diagnostics").equals("off")),
@@ -107,7 +113,9 @@ public final class Performance {
             var cpus = inputs.getAsJsonArray("affinity");
             check(cpus.size() >= 4, "insufficient_cpus");
             var list = new StringJoiner(",");
-            for (int i = 2; i < cpus.size(); i++)
+            var profile = Delivery.budgetConfig(budget);
+            int firstHelper = yes(profile, "shared") ? 0 : num(profile, "runtimeCpus");
+            for (int i = firstHelper; i < cpus.size(); i++)
                 list.add(cpus.get(i).getAsString());
             var taskset = new ProcessBuilder(
                     "taskset", "-apc", list.toString(), Long.toString(ProcessHandle.current().pid()))
@@ -128,6 +136,8 @@ public final class Performance {
                 System.out.println(
                         "Cases: " + ManualPlan.baseline(false).stream().map(ManualPlan.Case::name).toList()
                         + " and stream-{100,250,500,1000}");
+                System.out.println("Only delivery-short-diagnostic accepts --budget "
+                        + Workload.CONFIG.getAsJsonObject("deliveryBudgets").keySet());
                 System.out.println("Offline commands: stage SOURCE PUBLIC | gate PUBLIC | report DIR | plot DIR");
                 return;
             }

@@ -34,7 +34,8 @@ final class World implements AutoCloseable {
     private Transport.Target admin;
     private Generator generator;
     Resources monitor;
-    private int receipts;
+    private int receipts, upstreamResponses, sentWithoutResponse, delivered;
+    private long deliveredTokens;
     private boolean started;
     static final Pattern SESSIONS = Pattern.compile("LLM sessions \\{([^}\\n]+)}");
     static final Pattern COUNTER = Pattern.compile("(\\w+)=(\\d+)");
@@ -73,12 +74,13 @@ final class World implements AutoCloseable {
 
         access = bridge.ask("start",
                 obj("marker", marker, "origins", configs, "ingress", plan.ingress, "scale", plan.scale,
+                        "loadPid", ProcessHandle.current().pid(), "originPid", origins.pid(),
                         "candidates", plan.candidates, "mixed", plan.mixed, "diagnostics", plan.diagnostics));
         started = true;
         var work = Path.of(str(access, "work"));
         log = work.resolve("server.log");
         probes = work.resolve("probe.log");
-        http = new Transport(Path.of(str(access, "ca")));
+        http = new Transport(Path.of(str(access, "ca")), plan.mixed ? num(plan.scale, "clientIdle") : 256);
         String api = str(access, "url") + "/api/v1";
         admin = new Transport.Target(api, str(access, "admin"));
         List<Transport.Target> users = new ArrayList<>();
@@ -113,16 +115,46 @@ final class World implements AutoCloseable {
         var pids = access.getAsJsonObject("pids");
         var arguments =
                 Arrays.asList(Files.readString(Path.of("/proc/" + num(pids, "runtime") + "/cmdline")).split("\0"));
-        verifyArguments(arguments, plan.candidates);
+        verifyArguments(arguments, plan);
+        try (var lines = Files.lines(log)) {
+            int cpus = availableCpus(lines.limit(64).toList());
+            check(cpus == num(plan.scale, "runtimeCpus"), "processor_count");
+            identity.addProperty("runtimeCpus", cpus);
+        }
+        identity.add("runtime", access.get("runtime"));
+        identity.addProperty("clientIdle", http.idleConnections);
+        identity.add("compileScale", plan.scale.get("compileScale"));
+        identity.addProperty("outputBytes", num(plan.scale, "outputBytes"));
         identity.addProperty("assignmentBatch", num(SPEC, "assignmentBatch"));
     }
 
-    static void verifyArguments(List<String> arguments, int candidates) {
+    static int availableCpus(List<String> startup) {
+        var pattern = Pattern.compile("\\[gc,init] CPUs: \\d+ total, (\\d+) available$");
+        for (var line : startup) {
+            var m = pattern.matcher(line);
+            if (m.find()) return Integer.parseInt(m.group(1));
+        }
+        throw new Failure("missing_processor_count");
+    }
+
+    static void verifyArguments(List<String> arguments, Plan plan) {
+        var scale = plan.scale();
+        var compiler = scale.has("compileScale")
+                ? List.of("-XX:CompileThresholdScaling=" + str(scale, "compileScale"))
+                : List.of();
+        check(arguments.stream()
+                        .filter(v -> v.startsWith("-XX:CompileThresholdScaling=")
+                                || v.startsWith("-XX:TieredStopAtLevel=") || v.equals("-XX:-TieredCompilation"))
+                        .toList().equals(compiler),
+                "compiler_scale");
         for (var e :
-                Map.of("-XX:ActiveProcessorCount=", "2", "-Xmx", "2g",
+                Map.of("-XX:ActiveProcessorCount=", str(scale, "runtimeCpus"), "-Xmx", "2g",
+                           "--server.tomcat.threads.max=", str(scale, "tomcat"),
+                           "--xa.mass.scenarios.llm.usage-enabled=", "true",
+                           "--xa.mass.scenarios.llm.max-queued-output-bytes=", str(scale, "outputBytes"),
                            "--xa.mass.kernel-pacer.assignment-batch-limit=", "" + num(SPEC, "assignmentBatch"),
-                           "--xa.mass.scenarios.llm.max-active-sessions=", "512",
-                           "--xa.mass.scenarios.llm.candidate-count=", "" + candidates,
+                           "--xa.mass.scenarios.llm.max-active-sessions=", str(scale, "sessions"),
+                           "--xa.mass.scenarios.llm.candidate-count=", "" + plan.candidates,
                            "--spring.threads.virtual.enabled=", "true")
                         .entrySet())
             check(arguments.stream()
@@ -304,6 +336,16 @@ final class World implements AutoCloseable {
         String ingress = plan.candidates == null ? "" : tail(probes, probe);
         Batch batch = new Batch(attempts, calls, start, warm, seconds, direct);
         batch.reconcile(this, output, ingress);
+        if (plan.mixed && !direct) {
+            for (var r : attempts) {
+                // Nginx cannot always report upstream status after a client deadline.
+                if (r.upstream != null && !r.upstream.equals("-")) upstreamResponses++;
+                else if (r.wire != 0 && r.http == 0) sentWithoutResponse++;
+                // The controlled origin reports one input token and one output token per delta.
+                if (r.complete()) deliveredTokens += 1L + r.profile.count();
+            }
+            delivered += num(batch.proof, "complete");
+        }
         receipts += num(batch.proof, "receipts");
         return batch;
     }
@@ -334,6 +376,13 @@ final class World implements AutoCloseable {
             monitor = null;
         }
 
+        if (plan.mixed) {
+            identity.addProperty("upstreamResponses", upstreamResponses);
+            identity.addProperty("sentWithoutResponse", sentWithoutResponse);
+            identity.addProperty("clientStops", delivered);
+            identity.addProperty("clientTokens", deliveredTokens);
+            identity.add("usage", bridge.ask("usage", obj()));
+        }
         var seal = bridge.ask("close", obj());
         started = false;
         check(yes(seal, "cleanup"), "world_cleanup");
