@@ -33,12 +33,18 @@ final class Transport implements AutoCloseable {
     }
 
     final OkHttpClient client;
+    final int idleConnections;
     private final OkHttpClient slow;
     private final PressureSockets sockets = new PressureSockets();
     final X509TrustManager trust;
     final SSLSocketFactory tls;
 
     Transport(Path ca) throws Exception {
+        this(ca, 256);
+    }
+
+    Transport(Path ca, int idleConnections) throws Exception {
+        this.idleConnections = idleConnections;
         var ks = KeyStore.getInstance("PKCS12");
         ks.load(null, null);
         if (ca != null)
@@ -59,12 +65,17 @@ final class Transport implements AutoCloseable {
                          .retryOnConnectionFailure(false)
                          .followRedirects(false)
                          .followSslRedirects(false)
-                         .connectionPool(new ConnectionPool(256, 90, TimeUnit.SECONDS))
+                         .connectionPool(new ConnectionPool(idleConnections, 90, TimeUnit.SECONDS))
                          .callTimeout(Duration.ofSeconds(76))
                          .readTimeout(Duration.ofSeconds(76))
                          .writeTimeout(Duration.ofSeconds(76))
                          .connectTimeout(Duration.ofSeconds(76))
                          .eventListener(new okhttp3.EventListener() {
+                             @Override
+                             public void secureConnectStart(Call call) {
+                                 Attempt r = call.request().tag(Attempt.class);
+                                 if (r != null) r.handshake = true;
+                             }
                              @Override
                              public void requestHeadersEnd(Call call, Request request) {
                                  Attempt r = request.tag(Attempt.class);

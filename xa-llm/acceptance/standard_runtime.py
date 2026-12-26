@@ -337,12 +337,16 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         limits = json.loads((root / "examples/xa-llm/high-concurrency.ingress.json").read_text())
         gate.config = replace(gate.config, **limits)
     experiment = getattr(args, "capacity_experiment", None)
+    budget = getattr(experiment, "budget", None)
     scale = getattr(experiment, "scale", None)
     if scale:
         settings.extend([f"--xa.mass.scenarios.llm.max-active-sessions={scale['sessions']}",
                          f"--server.tomcat.threads.max={scale['tomcat']}",
                          f"--spring.threads.virtual.enabled={str(scale.get('virtualThreads', False)).lower()}",
                          f"--xa.mass.kernel-pacer.assignment-batch-limit={scale['batch']}"])
+    if budget:
+        settings.extend([f"--xa.mass.scenarios.llm.max-queued-output-bytes={scale['outputBytes']}",
+                         "--xa.mass.scenarios.llm.usage-enabled=true"])
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)
         if getattr(args, "managed", False):
@@ -370,7 +374,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                  f"    access_log {experiment.access} probe;\n    ")
         gate.configuration.write_text(config.replace(anchor, extra + anchor))
     scope = "test_llm_" + secrets.token_hex(10)
-    budget = getattr(experiment, "budget", None)
     with (gate, reserve_runtime_ports(gate.config) as reserved,
           isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url),
           TestPostgres() as pg):
@@ -551,4 +554,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                             redis.unlink(*keys)
                         if cursor == 0:
                             break
+                if budget:
+                    experiment.check_shutdown(pg)
         require(redis.dbsize() == 0, "Private Runtime Redis retained data")

@@ -45,6 +45,58 @@ class GateTest {
     }
 
     @Test
+    void diagnosticCannotReplaceTheTwoWorldsOrAverageAwayAMiss() {
+        var ok = rows(0).subList(4, 7);
+        assertEquals("passed", str(Gate.verdict(ok, false, true), "status"));
+        assertThrows(Failure.class, () -> Gate.verdict(ok, false));
+        var unbalanced = rows(1).subList(4, 7);
+        assertTrue(unbalanced.stream().mapToInt(r -> num(r, "completeInside")).sum() >= 90000);
+        assertEquals("miss", str(Gate.verdict(unbalanced, false, true), "status"));
+        for (var r : ok) {
+            r.addProperty("inside90", 89999);
+            r.addProperty("warmCarry90", 901);
+            r.add("failures", JSON.toJsonTree(Delivery.quality(r, false)));
+        }
+        assertEquals("miss", str(Gate.verdict(ok, false, true), "status"));
+        ok.getFirst().getAsJsonArray("issues").add("originLag");
+        assertEquals("invalid", str(Gate.verdict(ok, false, true), "status"));
+        var guard = ok.getFirst().getAsJsonObject("integrity");
+        guard.add("guards", obj("before", obj(), "after", obj()));
+        guard.addProperty("offered", 90900);
+        assertThrows(Failure.class, () -> Gate.verdict(ok, false, true));
+    }
+
+    @Test
+    void fixturePressureCannotBeHiddenByHighThroughput() {
+        for (var field : List.of("late", "refused", "senderLagMs", "originLagMs")) {
+            var row = rows(0).getLast();
+            if (field.endsWith("Ms"))
+                row.getAsJsonObject("timing").add(field, obj("p99", 100.001));
+            else
+                row.getAsJsonObject("outcomes").addProperty(field, 1);
+            assertThrows(Failure.class, () -> Gate.verifyTiming(row), field);
+        }
+    }
+
+    @Test
+    void diagnosticOptionsAreNeverAnOfficialOverride() {
+        var cli = new Performance(new String[]{"--suite", "delivery-short-diagnostic", "--budget", "buffer",
+                "--source-dir", ".", "--output", "out"});
+        assertTrue(cli.shortDiagnostic);
+        var scale = Delivery.plan(false, cli.budget).scale();
+        assertEquals(512, num(scale, "sessions"));
+        assertEquals(4194304, num(scale, "outputBytes"));
+        for (var suite : List.of("delivery", "delivery-smoke", "delivery-smoke-down", "baseline")) {
+            assertThrows(Failure.class, () -> new Performance(new String[]{"--suite", suite, "--budget",
+                    "baseline", "--source-dir", ".", "--output", "out"}));
+        }
+        for (var flag : List.of("--budget", "--history")) {
+            assertThrows(Failure.class, () -> new Performance(new String[]{"--suite", "delivery-short-diagnostic",
+                    flag, "unknown", "--source-dir", ".", "--output", "out"}));
+        }
+    }
+
+    @Test
     void exactThresholds() {
         var row = obj("case", "main", "planned", 18000, "successful", 17982, "issues", List.of(),
                 "additionalFirstP99", .5, "usefulSeconds", 204000);
@@ -99,11 +151,24 @@ class GateTest {
     void loadIdentity() {
         assertThrows(Failure.class, () -> Delivery.spec(false, true));
         var spec = Delivery.spec(false, false);
+        assertEquals("mixed-400-v4", str(spec, "version"));
+        assertEquals(obj("candidates", 256, "tomcat", 640, "requestBytes", 4194304,
+                        "inflightBytes", 33554432, "leaseMs", 60000),
+                spec.getAsJsonObject("tasks").get("runtime"));
+        assertEquals(obj("rate", 1010, "warmup", 15, "seconds", 90, "calibration", 1250),
+                spec.getAsJsonObject("tasks").get("short"));
+        assertTrue(yes(spec, "usageEnabled"));
+        assertEquals(4, num(spec, "clientShards"));
         assertEquals(256, num(spec, "candidates"));
         assertEquals(200, num(spec, "assignmentBatch"));
+        assertEquals("pooled", str(spec.getAsJsonObject("tasks"), "budget"));
+        assertTrue(yes(spec, "shared"));
+        assertEquals(.1, d(spec, "compileScale"));
+        assertEquals(4194304, num(spec, "outputBytes"));
         assertEquals(512, num(spec, "sessions"));
+        assertEquals(512, num(spec, "clientIdle"));
         assertEquals(256, num(spec, "perShard"));
-        assertEquals(List.of(2, 4096).toString().replace(" ", ""),
+        assertEquals(List.of(3, 4096).toString().replace(" ", ""),
                 spec.getAsJsonObject("resourceLimits").get("runtime").toString());
         assertEquals(1010, num(spec.getAsJsonObject("tasks").getAsJsonObject("short"), "rate"));
         assertEquals(obj("answer", List.of(4285, 10262), "coding", List.of(33096, 35487, 39022), "investigation",

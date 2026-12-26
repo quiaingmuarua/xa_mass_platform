@@ -22,7 +22,7 @@ before concluding that performance or recovery held steady.
 | First deployment, operator changes and continued member access | [Operator Journey](doc/testing/proof-registry.md#xa-llm-operator-journey) runs nightly and on manual dispatch. Use Chat Provider for the deterministic PR checks. |
 | Agent enrollment, customer isolation, historical USD and CSV | Run `CustomerUsageTest`, directory and migration tests, and `customers.test.ts` before the [packaged Usage proof](xa-llm/acceptance/README.md#persistent-usage). The existing Operator Journey also checks enrollment and restart. |
 | Usage storage, reporting pressure and recovery | Run `UsageRollupTest`, `UsageStoreTest` and `CustomerUsageTest` on PostgreSQL 17. Use the [opt-in reporting study](xa-llm/acceptance/README.md#reporting-at-scale) to test a full online window separately from PR checks. |
-| Mixed delivery and short streams | [Streaming Performance](xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly) rebuilds main for an independent Nightly. Both experiments use 2 CPUs, 4 GiB and an assignment batch of 200. Check the whole-task and 1,000 QPS gates, resource limits and measured cohorts before comparing runs. Only deterministic checks run in PRs. |
+| Mixed delivery and short streams | [Streaming Performance](xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly) rebuilds main for an independent Nightly. Both deployments share the runner CPUs, cap Runtime at 3 CPUs and 4 GiB, and use a 200 Item assignment batch. Check the whole-task and 1,000 QPS gates, Usage reconciliation, resource limits and measured cohorts before comparing runs. PR automation runs deterministic capacity checks. |
 | Scaling application sessions and Worker supply | [Local XA LLM sweep](xa-llm/acceptance/capacity/README.md#scale-exploration) uses verified source inputs and fresh confirmation runs. Keep the fixed Nightly and real model evaluation separate. |
 
 Proof CI selects jobs by the change. The candidate producers identify the bytes
@@ -741,7 +741,10 @@ The `llm_capacity_checks` filter adds no job or archive dependency. For capacity
 changes, Select proof lanes runs the Java 21 `performanceTest` and
 `installPerformance` tasks plus the Python deployment tests in `test_capacity`.
 The same selection step owns these checks when other jobs run. Performance-only
-source and test paths do not select Chat Provider.
+source and test paths do not select Chat Provider. For an assembly or capacity
+change, run the [four-Worker smoke and interruption control](xa-llm/acceptance/capacity/README.md#reproduce-and-interpret)
+on the candidate inputs. The optional short-only diagnostic shares the scoring
+path and is excluded from scheduled results. Full delivery runs on main.
 The explainer names the responsible job. A failed selection step fails Proof Gate.
 
 Chat Provider consumes the candidate Runtime and Worker SDK directly for ordinary

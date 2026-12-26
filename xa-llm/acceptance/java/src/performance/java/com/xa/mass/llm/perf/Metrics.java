@@ -167,7 +167,8 @@ final class Metrics {
                 ms(rows.stream().filter(r -> r.wait > 0).mapToDouble(r -> r.wait)), "toolWaitMs",
                 ms(rows.stream().filter(r -> r.toolWait > 0).mapToDouble(r -> r.toolWait)), "firstMs",
                 ms(rows.stream().filter(r -> r.first != 0).mapToDouble(r -> r.first - r.planned)), "senderLagMs",
-                ms(lag(rows)), "rawAdditionalP99", p99(Arrays.stream(extra)));
+                ms(lag(rows)), "freshTlsSenderLagMs", ms(lag(rows.stream().filter(r -> r.handshake).toList())),
+                "rawAdditionalP99", p99(Arrays.stream(extra)));
     }
 
     static JsonObject evaluate(World w, Batch batch, String label, double a, double b, double deadline,

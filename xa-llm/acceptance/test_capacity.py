@@ -15,12 +15,41 @@ import zipfile
 
 import yaml
 
-from capacity import history, source
+from capacity import budget, history, source, usage
 from capacity.world import Environment, endpoint, provider
 from redis_witness import RedisWitness
 
 
 class CapacityTests(unittest.TestCase):
+    def test_mixed_budgets_distinguish_affinity_and_quota(self):
+        available = [1, 3, 6, 7]
+        layouts = json.loads((Path(__file__).parent / "capacity/profiles.json").read_text())["deliveryBudgets"]
+        for name, scale in layouts.items():
+            runtime, helpers, limits = budget.layout(available, scale)
+            shared = name in {"shared", "elastic", "bounded", "compile", "pooled"}
+            self.assertEqual(runtime, available if shared else [1, 3])
+            self.assertEqual(helpers, available if shared else [6, 7])
+            self.assertEqual(limits, dict(runtime=(3 if name in {"elastic", "bounded", "compile", "pooled"} else 2, 4096),
+                                          host=(2, 2048), nginx=(1, 512)))
+        with self.assertRaises(ValueError):
+            budget.layout(available[:3], layouts["baseline"])
+        with self.assertRaises(ValueError):
+            budget.layout(available, dict(runtimeCpus=3, shared=False))
+
+    def test_wait_for_rollup_separates_lag_from_loss(self):
+        ready = dict(enabled=True, status="ready", pending=0, dropped=0, rollup=dict(status="ready"))
+        delayed = {**ready, "rollup": dict(status="delayed")}
+        with patch.object(usage, "storage", side_effect=[dict(ready, pending=1), delayed, ready]), \
+                patch.object(usage.time, "sleep") as wait:
+            self.assertEqual((ready, True), usage.wait_for_rollup(None))
+            self.assertEqual(2, wait.call_count)
+        with patch.object(usage, "storage", return_value=delayed), \
+                patch.object(usage.time, "monotonic", side_effect=[0, 16]):
+            self.assertEqual((delayed, False), usage.wait_for_rollup(None))
+        dropped = dict(delayed, dropped=1)
+        with patch.object(usage, "storage", return_value=dropped):
+            self.assertEqual((dropped, False), usage.wait_for_rollup(None))
+
     def test_reject_out_of_order_or_stale_handoffs(self):
         with ExitStack() as stack:
             deployment = Environment(stack, Path.cwd())

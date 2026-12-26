@@ -141,16 +141,35 @@ class ManualTest {
 
     @Test
     void launchArgsAndAuthority() {
+        var plan = Delivery.plan(false, "baseline");
         var flags = new ArrayList<>(List.of("-XX:ActiveProcessorCount=2", "-Xmx2g",
+                "--xa.mass.scenarios.llm.usage-enabled=true", "--server.tomcat.threads.max=640",
+                "--xa.mass.scenarios.llm.max-queued-output-bytes=262144",
                 "--xa.mass.kernel-pacer.assignment-batch-limit=200",
                 "--xa.mass.scenarios.llm.max-active-sessions=512", "--xa.mass.scenarios.llm.candidate-count=256",
                 "--spring.threads.virtual.enabled=true"));
-        World.verifyArguments(flags, 256);
+        World.verifyArguments(flags, plan);
+        assertEquals(3, World.availableCpus(List.of("[0.010s][info][gc,init] CPUs: 16 total, 3 available")));
+        assertThrows(Failure.class, () -> World.availableCpus(List.of("missing")));
+        for (var field : List.of("ActiveProcessorCount=2", "usage-enabled=true", "max-queued-output-bytes=262144",
+                     "max-active-sessions=512", "candidate-count=256", "assignment-batch-limit=200")) {
+            var altered = flags.stream().map(f -> f.replace(field, field + "0")).toList();
+            assertThrows(Failure.class, () -> World.verifyArguments(altered, plan), field);
+        }
+        var nightly = Delivery.plan(false, "pooled");
+        var active = new ArrayList<>(flags);
+        active.set(0, "-XX:ActiveProcessorCount=3");
+        active.set(4, "--xa.mass.scenarios.llm.max-queued-output-bytes=4194304");
+        assertThrows(Failure.class, () -> World.verifyArguments(active, nightly));
+        active.add("-XX:CompileThresholdScaling=0.1");
+        World.verifyArguments(active, nightly);
+        active.add("-XX:TieredStopAtLevel=1");
+        assertThrows(Failure.class, () -> World.verifyArguments(active, nightly));
         flags.add(flags.get(2));
-        assertThrows(Failure.class, () -> World.verifyArguments(flags, 256));
+        assertThrows(Failure.class, () -> World.verifyArguments(flags, plan));
         flags.removeLast();
         flags.remove(2);
-        assertThrows(Failure.class, () -> World.verifyArguments(flags, 256));
+        assertThrows(Failure.class, () -> World.verifyArguments(flags, plan));
         assertThrows(Failure.class,
                 ()
                         -> new Performance(

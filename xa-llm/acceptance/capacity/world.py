@@ -18,7 +18,7 @@ from redis_witness import isolated_redis
 from fixture_channels import approve_host, release_session
 from operator_journey.client import BASE, ManagementClient, SupplyChanges
 from standard_runtime import create_user
-from . import budget, source
+from . import budget, source, usage
 
 REDIS = "redis:7.4.10"
 
@@ -57,6 +57,8 @@ class Environment:
             self.witness.finish()
             return dict(redis=self.proof["redis"], monitorDisabled=not any(
                 "O" in item["flags"] for item in self.witness.client.client_list()))
+        elif action == "usage" and self.active and self.budget:
+            return usage.drained(self.run, self.usage_start)
         elif action == "budget" and self.active and self.budget:
             return self.budget.snapshot()
         elif action == "close" and self.active:
@@ -69,6 +71,12 @@ class Environment:
         else:
             raise ValueError("Unexpected deployment step")
         return {}
+
+    def check_shutdown(self, pg):
+        # The Runtime has exited, the private cluster is still alive.
+        self.budget_record["cleanShutdown"] = pg.sql(
+            "SELECT running_since IS NULL AND gap_from IS NULL AND gap_to IS NULL "
+            "FROM llm.storage_state WHERE id=1").strip() == "t"
 
     def prepare(self, request):
         directory = Path(request["directory"]).resolve()
@@ -102,14 +110,18 @@ class Environment:
         path = Path(self.temp.enter_context(tempfile.TemporaryDirectory(prefix="streaming-")))
         self.active = self.temp.enter_context(ExitStack())
         self.budget_record = {}
-        self.budget = self.active.enter_context(budget.isolated(self.budget_record)) if request["mixed"] else None
         self.ingress = request["ingress"]
         self.scale, self.candidates = request["scale"], request["candidates"]
+        self.budget = (self.active.enter_context(budget.isolated(self.budget_record, self.scale))
+                       if request["mixed"] else None)
         self.runtime_flags = flags("2g", self.output / "runtime.jfr" if request["diagnostics"] else None)
         if self.scale:
             self.runtime_flags.append("-Dxa.llm.measureSessions=true")
         if self.budget:
-            self.runtime_flags[0] = "-XX:ActiveProcessorCount=2"
+            self.runtime_flags[0] = f"-XX:ActiveProcessorCount={self.scale['runtimeCpus']}"
+            self.runtime_flags.append("-Xlog:gc+init=info")
+            if "compileScale" in self.scale:
+                self.runtime_flags.append(f"-XX:CompileThresholdScaling={self.scale['compileScale']}")
         origins = request["origins"]
         models = sorted({model for row in origins.values() for model in row["models"]})
         local = {name: spec for name, spec in origins.items() if spec["local"]}
@@ -122,6 +134,11 @@ class Environment:
         self.proof = {"redis": {}}
         api, run, gate, supply, self.witness = self.active.enter_context(
             release_session(args, path, markers, self.proof, self.runtime, collect_redis_only=True))
+        if self.budget:
+            self.run = run
+            pg_pid = int((run.postgres.data / "postmaster.pid").read_text().splitlines()[0])
+            self.budget.verify_helpers(request["loadPid"], request["originPid"], pg_pid)
+            self.usage_start = usage.mark(run)
         denied = create_user(api, run, self.witness, "denied")
         changes = SupplyChanges(ManagementClient(gate, api.key).request)
         users = [run.consumer_key]
@@ -173,7 +190,11 @@ class Environment:
             ids = host.connected(aliases, deadline=deadline, progress=progress[name])
             bound[name] = [ids[alias] for alias in aliases]
             progress[name].update(seconds=time.monotonic() - began, connected=len(ids))
-        return dict(work=str(path), pids=pids, redisPort=self.witness.client.connection_pool.connection_kwargs["port"],
+        # standard_runtime.check_access already checked the running declarations through the API.
+        runtime = (dict(candidates=run.candidate_count, tomcat=self.scale["tomcat"],
+                        requestBytes=run.input_limit, inflightBytes=run.input_total, leaseMs=run.lease)
+                   if self.budget else None)
+        return dict(work=str(path), pids=pids, runtime=runtime, redisPort=self.witness.client.connection_pool.connection_kwargs["port"],
                     url=gate.admin_url, ca=str(gate.ca_file), admin=api.key, users=users, denied=denied,
                     supplier=supply, workers=bound, startup=progress, startupSeconds=time.monotonic()-started,
                     gateway={k: v for k,v in asdict(gate.config).items() if type(v) is int and "port" not in k})

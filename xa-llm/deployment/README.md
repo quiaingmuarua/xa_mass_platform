@@ -113,6 +113,13 @@ settings. Do not enable it globally on a shared installation without
 checking the other applications. The HTTP executor changes for the entire
 process. Review the effective `maxActiveSessions` on **配置观测**.
 
+The [mixed delivery Nightly](../acceptance/capacity/README.md#mixed-delivery-nightly)
+uses its own limits for 400 Workers, a bounded load generator and a simulated
+8 ms origin. It records the client and server refusals separately. Use the
+same cold-start check before resizing a dedicated Runtime. More admissions can
+increase binding waits when CPU or supply is already saturated. The example
+overlay and the test budget leave the packaged defaults unchanged.
+
 An admitted JSON or SSE request holds a session through response delivery.
 Admission capacity does not provide Worker slots, candidate coverage or
 memory. Keep the input and stream budgets independent. The overlay leaves

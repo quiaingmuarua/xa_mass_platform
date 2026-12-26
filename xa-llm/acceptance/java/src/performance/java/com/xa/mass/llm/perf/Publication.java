@@ -111,6 +111,12 @@ final class Publication {
                 "build_identity");
         var proof = read(dir.resolve("reconciliation.json"));
         Gate.verifyWorlds(proof, rows, spec);
+        var costs = obj();
+        for (var item : proof.getAsJsonArray("worlds")) {
+            var world = item.getAsJsonObject();
+            check(world.getAsJsonObject("budget").get("allowedCPUs").equals(env.get("affinity")), "cpu_affinity");
+            costs.add(str(world, "name"), world.get("usage"));
+        }
         var decision = Gate.verdict(rows, smoke);
         if (yes(spec, "interrupt"))
             check(Gate.value(rows.getFirst().getAsJsonObject("outcomes"), "interrupted") == 1
@@ -120,7 +126,8 @@ final class Publication {
                 env.get("commit"), "seats", smoke ? 4 : 400, "smoke", smoke, "settingsSha256",
                 sha(JSON.toJson(spec)), "machine", machine(env), "inputs", env.get("releases"), "sdk",
                 env.get("sdk"), "cliSha256", env.get("cliSha256"), "assignmentBatch", 200, "calibration",
-                env.get("calibration"), "evidence", hashes(dir));
+                env.get("calibration"), "evidence", hashes(dir), "usage", costs,
+                "budget", spec.getAsJsonObject("tasks").get("budget"));
         decision.entrySet().forEach(e -> record.add(e.getKey(), e.getValue()));
         return record;
     }
@@ -154,7 +161,13 @@ final class Publication {
         int seats = num(summary, "seats");
         var s = new StringBuilder("# " + (yes(summary, "smoke") ? "Smoke only" : "XA LLM mixed delivery") + " · "
                 + str(summary, "status") + "\n\n");
-        s.append("Runtime 2 CPUs / 4 GiB · ")
+        var profile = Delivery.budgetConfig(str(summary, "budget"));
+        s.append("Runtime ").append(num(profile, "runtimeCpus"))
+                .append(yes(profile, "shared") ? " CPU quota on shared CPUs" : " dedicated CPUs")
+                .append(" / 4 GiB · compile threshold scale ").append(profile.get("compileScale"))
+                .append(" · ").append(num(profile, "sessions")).append(" sessions · ")
+                .append(num(profile, "outputBytes") / 1024).append(" KiB shared output · ")
+                .append(num(profile, "clientIdle")).append(" idle client connections · ")
                 .append(seats)
                 .append(" seats · assignment batch 200 · ")
                 .append(str(summary, "engine"))
@@ -225,10 +238,13 @@ final class Publication {
 
         s.append("\n## Measured cost of the clients and simulated models\n\n");
         s.append(
-                "| Window | Load CPU cores | Origin CPU cores | Header send p99 ms | Origin lag p99 ms | HTTP errors without upstream status |\n|---|---:|---:|---:|---:|---|\n");
+                "| Window | Load CPU cores | Origin CPU cores | Header send p99 ms | With new TLS | "
+                        + "Header p99 with new TLS (ms) | Origin lag p99 ms | HTTP errors without upstream status |\n"
+                        + "|---|---:|---:|---:|---:|---:|---:|---|\n");
         for (var row : rows) {
             var roles = row.getAsJsonObject("resources").getAsJsonObject("roles");
             var t = row.getAsJsonObject("timing");
+            var tls = t.getAsJsonObject("freshTlsSenderLagMs");
             s.append("| ")
                     .append(str(row, "case"))
                     .append(" | ")
@@ -237,6 +253,10 @@ final class Publication {
                     .append(cell(roles.getAsJsonObject("origin").get("cpuCores")))
                     .append(" | ")
                     .append(cell(t.getAsJsonObject("senderLagMs").get("p99")))
+                    .append(" | ")
+                    .append(num(tls, "n"))
+                    .append(" | ")
+                    .append(cell(tls.get("p99")))
                     .append(" | ")
                     .append(cell(t.getAsJsonObject("originLagMs").get("p99")))
                     .append(" | ")
@@ -247,6 +267,24 @@ final class Publication {
         s.append("\nShort Stream completed ")
                 .append(num(rows.getLast(), "inside90"))
                 .append(" requests planned and finished in the same interval.\n");
+        var guards = rows.getLast().getAsJsonObject("integrity").getAsJsonObject("guards");
+        s.append("\nShort guard outcomes before scoring ").append(guards.get("before"))
+                .append(" and after scoring ").append(guards.get("after")).append(".\n");
+        s.append("\n## Persistent usage\n\n")
+                .append("Whole deployments including prechecks, guards and idle time. ")
+                .append("Usage threads are part of Runtime CPU. PostgreSQL estimates cover live processes at drain.\n\n")
+                .append("| Deployment | Seconds | Calls | Completed | Successful tokens | Writer CPU s | ")
+                .append("Rollup CPU s | PostgreSQL CPU s | WAL MiB |\n")
+                .append("|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        for (var item : summary.getAsJsonObject("usage").entrySet()) {
+            var u = item.getValue().getAsJsonObject();
+            var cpu = u.getAsJsonObject("threadCpuSeconds");
+            s.append("| ").append(item.getKey()).append(" | ").append(cell(u.get("observationSeconds")))
+                    .append(" | ").append(u.get("calls")).append(" | ").append(u.get("completed"))
+                    .append(" | ").append(u.get("successfulTokens")).append(" | ").append(cell(cpu.get("writer")))
+                    .append(" | ").append(cell(cpu.get("rollup"))).append(" | ").append(cell(u.get("postgresCpuSeconds")))
+                    .append(String.format(Locale.ROOT, " | %.2f |%n", d(u, "walBytes") / (1 << 20)));
+        }
         s.append("\nComparable scheduled records available ")
                 .append(num(summary.getAsJsonObject("history"), "available"))
                 .append(".\n");

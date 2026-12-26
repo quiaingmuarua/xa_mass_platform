@@ -11,8 +11,19 @@
     "agent":    {"inputKiB":128, "firstMs":500, "durationMs":5000,  "hz":20,"size":256,"tool":true},
     "pressure": {"inputKiB":4,   "firstMs":100, "durationMs":15000, "hz":80,"size":8192}
   },
+  "deliveryBudgets": {
+    "baseline": {"runtimeCpus":2, "shared":false, "sessions":512, "outputBytes":262144},
+    "buffer":   {"runtimeCpus":2, "shared":false, "sessions":512, "outputBytes":4194304},
+    "sessions": {"runtimeCpus":2, "shared":false, "sessions":768, "outputBytes":4194304},
+    "shared":   {"runtimeCpus":2, "shared":true,  "sessions":768, "outputBytes":4194304},
+    "elastic":  {"runtimeCpus":3, "shared":true,  "sessions":768, "outputBytes":4194304},
+    "bounded": {"runtimeCpus":3, "shared":true,  "sessions":512, "outputBytes":4194304},
+    "compile": {"runtimeCpus":3, "shared":true,  "sessions":512, "outputBytes":4194304, "compileScale":0.1},
+    "pooled":  {"runtimeCpus":3, "shared":true,  "sessions":512, "outputBytes":4194304, "clientIdle":512, "compileScale":0.1}
+  },
   "delivery": {
-    "version":"mixed-400-v3", "assignmentBatch":200, "seconds":600, "guard":60, "taskDeadline":60,
+    "budget":"pooled", "version":"mixed-400-v4", "assignmentBatch":200, "seconds":600, "guard":60, "taskDeadline":60,
+    "runtime":{"candidates":256,"tomcat":640,"requestBytes":4194304,"inflightBytes":33554432,"leaseMs":60000},
     "rates":{"warmup":10,"main":30,"up":32,"down":25,"overload":40,"recovery":10},
     "short":{"rate":1010,"warmup":15,"seconds":90,"calibration":1250},
     "tasks":[
