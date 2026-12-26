@@ -118,11 +118,20 @@ class UsageRollupTest {
                     INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,pricing,model)
                     SELECT gen_random_uuid(),'1001',1,%d,1,'completed','unpriced',CASE WHEN i=1 THEN 'rare' END
                     FROM generate_series(1,%d) i
-                    """.formatted(now,UsageQueries.MAX_ANALYSIS+1));
+                    """.formatted(now,UsageQueries.MAX_ANALYSIS));
             try (var store=new UsageStore(db,ZONE)) {
                 awaitProjection(store);
                 var q=new UsageQueries(store,null);
                 var me=UsageTest.user(USER,false,"chat.use");
+                var original=q.statistics(me,Map.of("model","rare","view","analysis"));
+                assertThat(original.totals().requests()).isOne();
+                s.executeUpdate("INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,pricing) "+
+                        "VALUES(gen_random_uuid(),'1001',1,"+now+",1,'completed','unpriced')");
+                awaitProjection(store);
+                // A dimension switch is still inside the first report's 50,000-candidate budget.
+                var pinned=q.statistics(me,Map.of("model","rare","view","analysis","groupBy","key",
+                        "snapshot",original.snapshot()));
+                assertThat(pinned.totals()).isEqualTo(original.totals());
                 assertThatThrownBy(() -> q.statistics(me,Map.of("model","rare","view","analysis")))
                         .hasMessageContaining("usage_analysis_too_large");
                 assertThatThrownBy(() -> q.statistics(me,Map.of("model","rare")))

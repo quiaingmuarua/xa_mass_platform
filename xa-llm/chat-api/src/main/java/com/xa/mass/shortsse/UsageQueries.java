@@ -251,13 +251,12 @@ public final class UsageQueries {
             // New calls on scattered pages may not be all-visible. Project a field required
             // by the report so PG can choose a bitmap heap scan instead of serial visibility
             // probes. Keep the time order for the global range and very active users.
-            var sql="SELECT "+(singleUser ? "amount" : "1")+" FROM llm.usage_calls WHERE finished>=? AND finished<?"+
-                    (user==null ? "" : " AND user_id=?")+index+(index.isEmpty() ? RECENT : "")+
-                    " LIMIT 1 OFFSET "+MAX_ANALYSIS;
+            // Reuse the report's user, dates and committed sequence even when changing dimensions.
+            var sql="SELECT "+(singleUser ? "amount" : "1")+" FROM "+source+indexedWhere+index+
+                    (index.isEmpty() ? RECENT : "")+" LIMIT 1 OFFSET "+MAX_ANALYSIS;
             try (var q=db.prepareStatement(sql)) {
-                bind(q,boundary.from,boundary.to);
-                if (user!=null) q.setString(3,user);
-                if (value!=null) q.setObject(user==null ? 3 : 4,value);
+                bind(q,args.subList(0,indexedArgs).toArray());
+                if (value!=null) q.setObject(indexedArgs+1,value);
                 try (var r=q.executeQuery()) {
                     if (r.next()) throw new Failure(422,"usage_analysis_too_large");
                 }

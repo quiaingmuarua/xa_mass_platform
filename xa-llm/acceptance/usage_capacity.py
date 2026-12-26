@@ -582,15 +582,17 @@ def compare(results):
 
 
 def plans(pg):
+    high = int(sql(pg, "SELECT max(seq) FROM llm.usage_calls"))
     statements = {
         "customer": "SELECT * FROM llm.usage_calls WHERE user_id='c0001' AND finished>0 ORDER BY finished DESC,seq DESC LIMIT 51",
         "daily": "SELECT user_id,sum(completed),sum(consumption),sum(tokens) FROM llm.usage_user_day "
         "WHERE report_day>=CURRENT_DATE-30 GROUP BY user_id ORDER BY 3 DESC LIMIT 101",
         "analysis": "SELECT 1 FROM llm.usage_calls WHERE finished>=(extract(epoch from CURRENT_DATE-29)*1000)::bigint "
-        "AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
+        f"AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint AND seq<={high} "
+        "ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
         "customerBudget": "SELECT amount FROM llm.usage_calls WHERE user_id='c1001' "
         "AND finished>=(extract(epoch from CURRENT_DATE-29)*1000)::bigint AND finished<(extract(epoch from CURRENT_DATE+1)*1000)::bigint "
-        "ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
+        f"AND seq<={high} ORDER BY finished DESC,seq DESC LIMIT 1 OFFSET 50000",
         "progress": "SELECT seq FROM llm.usage_calls WHERE seq>(SELECT applied FROM llm.usage_rollup_state) ORDER BY seq LIMIT 16384",
     }
     for title, statement in statements.items():
