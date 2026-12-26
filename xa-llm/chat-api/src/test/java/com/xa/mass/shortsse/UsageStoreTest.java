@@ -23,6 +23,18 @@ class UsageStoreTest {
     static final Price PRICE = new Price(1,RATES);
     static final Tokens TOKENS = new Tokens(10000L,2000L,90000L,0L);
     static final String USER = "1001";
+
+    static void awaitProjection(UsageStore store) {
+        store.rollup.changed(UsageRollup.BATCH);
+        org.awaitility.Awaitility.await().atMost(60,java.util.concurrent.TimeUnit.SECONDS).until(() ->
+                "ready".equals(store.rollup.health().status()));
+    }
+
+    static Map<String,String> analysis(Map<String,String> filter) {
+        var args=new java.util.HashMap<>(filter);
+        args.put("view","analysis");
+        return args;
+    }
     @TempDir Path dir;
     private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database;
     private com.xa.mass.server.assembly.controlplane.RuntimeDatabase database() {
@@ -173,6 +185,7 @@ class UsageStoreTest {
         try (var store = new UsageStore(database(),ZONE)) {
             var q = new UsageQueries(store,null);
             var caller = UsageTest.user(USER,false,"chat.use");
+            awaitProjection(store);
             var t = q.statistics(caller,Map.of()).totals();
             assertThat(t.requests()).isEqualTo(4);
             assertThat(t.completed()).isEqualTo(2);
@@ -231,7 +244,7 @@ class UsageStoreTest {
         db.finish(now,null,null);
         try (var store = new UsageStore(database(),ZONE)) {
             var q = new UsageQueries(store,null);
-            var r = q.statistics(admin,Map.of("scope","global","groupBy","group","sort","consumption"));
+            var r = q.statistics(admin,Map.of("scope","global","groupBy","group","sort","consumption","view","analysis"));
             assertThat(r.totals().completed()).isEqualTo(5);
             assertThat(r.totals().valueUsd()).isEqualTo("0.116");
             assertThat(r.totals().consumptionUsd()).isEqualTo("0.0522");
@@ -246,7 +259,7 @@ class UsageStoreTest {
             assertThat(r.ranking().get(1).consumptionUsd()).isEqualTo("0");
             assertThat(r.ranking().getLast().consumptionUsd()).isNull();
             var f = Map.of("scope","global","group",id.toString(),"consumptionPricing","priced");
-            var totals = q.statistics(admin,f);
+            var totals = q.statistics(admin,analysis(f));
             assertThat(totals.totals().input().consumptionUsd()).isEqualTo("0.018");
             assertThat(totals.totals().cacheRead().consumptionUsd()).isEqualTo("0.0162");
             assertThat(totals.trend()).filteredOn(b -> b.completed()>0).extracting(UsageQueries.Bucket::consumptionUsd)
@@ -264,7 +277,7 @@ class UsageStoreTest {
                 assertThat(row.groupId()).isNull();
                 assertThat(row.groupName()).isEqualTo("Previous");
             });
-            assertThat(q.statistics(user,Map.of("consumptionPricing","legacy")).totals().consumptionUsd()).isNull();
+            assertThat(q.statistics(user,Map.of("consumptionPricing","legacy","view","analysis")).totals().consumptionUsd()).isNull();
         }
     }
 
@@ -278,7 +291,7 @@ class UsageStoreTest {
             }
             var q = new UsageQueries(store,null);
             awaitCalls(q,me,Map.of(),2);
-            var r = q.statistics(me,Map.of());
+            var r = q.statistics(me,analysis(Map.of()));
             assertThat(r.totals().valueUsd()).isEqualTo("18000000");
             assertThat(r.totals().input().valueUsd()).isEqualTo("18000000");
             assertThat(r.totals().consumptionUsd()).isEqualTo("1800000000");
@@ -290,15 +303,16 @@ class UsageStoreTest {
     private static void awaitCalls(UsageQueries q, com.xa.mass.server.task.access.TaskCaller caller,
                                    Map<String,String> period, int count) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-        while (q.statistics(caller,period).totals().requests() < count) {
+        while (q.statistics(caller,analysis(period)).totals().requests() < count) {
             if (System.nanoTime() >= deadline) fail("Timed out waiting for usage rows");
             java.util.concurrent.locks.LockSupport.parkNanos(10_000_000L);
         }
     }
 
     @Test void boundedHistoryAndSummaryRespectScopeSnapshotAndTimeZone() {
-        long midnight = Instant.parse("2026-01-31T16:00:00Z").toEpochMilli();
-        var period = Map.of("from","2026-02-01","to","2026-02-02");
+        var day=java.time.LocalDate.now(ZONE).minusDays(2);
+        long midnight = day.atStartOfDay(ZONE).toInstant().toEpochMilli();
+        var period = Map.of("from",day.toString(),"to",day.plusDays(1).toString());
         var me = UsageTest.user(USER,false,"chat.use");
         var bob = UsageTest.user("1002",false,"chat.use","runtime.view");
         var admin = UsageTest.user("1000",true,"chat.use","runtime.view");
@@ -311,7 +325,7 @@ class UsageStoreTest {
             store.offer(item("4","1002",midnight,4));
             var q = new UsageQueries(store,null);
             awaitCalls(q,me,period,2);
-            var report = q.statistics(me,period);
+            var report = q.statistics(me,analysis(period));
             assertThat(report.gap()).isFalse();
             assertThat(report.trend()).hasSize(24);
             assertThat(report.trend().getFirst().completed()).isEqualTo(2);
@@ -340,10 +354,11 @@ class UsageStoreTest {
             assertThatThrownBy(() -> q.statistics(me,Map.of("host","home"))).isInstanceOf(Failure.class);
             assertThatThrownBy(() -> q.statistics(bob,Map.of("scope","global"))).isInstanceOf(RuntimeException.class);
             assertThat(q.history(me,Map.of("messageId","msg-4")).rows()).isEmpty();
-            var exact = q.statistics(me,Map.of("messageId","msg-1"));
+            var exact = q.statistics(me,Map.of("messageId","msg-1","view","analysis"));
             assertThat(exact.to()).isLessThan(9_007_199_254_740_991L);
             assertThat(exact.totals().completed()).isOne();
-            var global = q.statistics(admin,Map.of("scope","global","groupBy","user","from","2026-02-01","to","2026-02-02"));
+            awaitProjection(store);
+            var global = q.statistics(admin,Map.of("scope","global","groupBy","user","from",period.get("from"),"to",period.get("to")));
             assertThat(global.ranking()).hasSize(2);
             assertThat(global.totals().requests()).isEqualTo(4);
             assertThat(q.history(admin,Map.of("scope","global","callId",callId("4"))).rows().getFirst().call().provider())
@@ -395,7 +410,7 @@ class UsageStoreTest {
         try (var store = new UsageStore(database(),ZONE)) {
             var q = new UsageQueries(store,null);
             var me = UsageTest.user(USER,false,"chat.use");
-            var r = q.statistics(me,Map.of("model","model","channel","channel","key","key-"+USER));
+            var r = q.statistics(me,Map.of("view","analysis","model","model","channel","channel","key","key-"+USER));
             assertThat(r.totals().completed()).isEqualTo(10001);
             assertThat(r.totals().valueUsd()).isEqualTo("0.00010001");
             assertThat(r.totals().consumptionUsd()).isEqualTo("0.000000010001");

@@ -17,7 +17,8 @@ class UsageScaleTest {
 
     @Test void scale() throws Exception {
         try (var path = com.xa.mass.server.assembly.controlplane.PgFixture.open(tmp)) {
-        long base=Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+        var startDay=java.time.LocalDate.now(ZONE).minusDays(90);
+        long base=startDay.atStartOfDay(ZONE).toInstant().toEpochMilli();
         long now=System.nanoTime();
         {
             var db = new UsageDatabase(path);
@@ -32,6 +33,7 @@ class UsageScaleTest {
         }
         System.out.println("usage million insert ms "+(System.nanoTime()-now)/1e6);
         try (var store = new UsageStore(path,ZONE)) {
+            awaitProjection(store);
             var q = new UsageQueries(store,null);
             var admin = UsageTest.user("1001",true,"chat.use","runtime.view");
             System.out.println("usage bytes "+store.health().bytes());
@@ -81,21 +83,13 @@ class UsageScaleTest {
                     LockSupport.parkNanos(50_000_000);
                 }
             });
-            for (var scope : List.of("me","global")) for (int days : List.of(7,30,90)) {
-                if (days==90 && scope.equals("me")) continue;
-                var filter=Map.of("scope",scope,"from","2026-01-01","to",
-                        java.time.LocalDate.parse("2026-01-01").plusDays(days).toString(),
-                        "groupBy",scope.equals("me") ? "model" : "user");
+            for (var scope : List.of("me","global")) for (int days : List.of(7,30,62)) {
+                var filter=Map.of("scope",scope,"from",startDay.plusDays(91-days).toString(),
+                        "to",startDay.plusDays(91).toString());
                 var times=new ArrayList<Long>();
-                for(int n=0;n<(days==90?2:20);n++) {
+                for(int n=0;n<20;n++) {
                     long t=System.nanoTime();
-                    UsageQueries.Report r;
-                    try { r=q.statistics(admin,filter); }
-                    catch(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure timeout) {
-                        if(days!=90 || System.nanoTime()-t<9_900_000_000L) throw timeout;
-                        System.out.println("usage 90 days query aborted at deadline");
-                        break;
-                    }
+                    var r=q.statistics(admin,filter);
                     times.add((System.nanoTime()-t)/1_000_000);
                     assertThat(r.totals().completed()).isPositive();
                     assertThat(r.totals().consumptionUsd()).isEqualTo(r.totals().valueUsd());

@@ -872,10 +872,10 @@ use a separate ordinary member account.
 | `POST /agents/{id}/name` | Change only the display name. |
 | `POST /agents/{id}/disable` | Clear the login key and block new assignments. Existing customers keep their access, history and ownership. |
 | `POST /agents/{id}/access-key` | Replace the key or reactivate a disabled account. The old credential stays invalid. |
-| `GET /customers/statistics` | Totals, trend, top 100 customers and models by actual consumption. A customer is active after at least one complete success in the period. |
+| `GET /customers/statistics` | Totals, daily trend and top 100 customers. A customer is active after at least one complete success in the period. Model analysis requires `user` and `view=analysis`. |
 | `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
-| `GET /customers/history` | Completion time, customer, actual model, four reported Token counts, actual USD amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
-| `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
+| `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, four reported Token counts, actual USD amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
+| `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current basic `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
 
 An agent logs in at `/llm/` and lands on **客户概览**. The only other views
 are **客户列表** and **消费明细**. Each request starts from that authenticated
@@ -893,10 +893,12 @@ refused export never contains partial rows. Account operations load the
 directory independently of the optional monthly report.
 
 Reports use the [Usage reporting window](#historical-usage-and-standard-value),
-defaulting to seven days. Filters include `user`, `model`, `outcome`
+defaulting to seven days. Select a customer in **客户列表** for the latest calls.
+Choose **核对本次累计** on a single-customer overview to read calls at its cutoff.
+Single-customer history and analysis accept `model`, `outcome`
 (`completed`, `failed` or `interrupted`) and `consumptionPricing`. Refresh
 after a roster change or restart. The snapshot binds the caller, roster,
-time range, filters and last committed sequence. Successful calls alone
+time range, filters and corresponding committed sequence. Successful calls alone
 contribute to the main USD value. Free calls show zero, unavailable amounts
 stay blank, estimates and failed observations are separate. A gap warning
 applies to both the view and export. These statistics do not issue charges,
@@ -986,8 +988,8 @@ Under `/api/v1/llm` the new endpoints are:
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /usage/statistics` | Personal by default. Global requires admin. Totals, trend and top 100 share both USD sums. Sort by `consumption`, `value` (standard), `tokens` or `requests`. Group by actual model, maker, delivered channel or Key. Only global accepts `groupBy=user` or `groupBy=group` and the corresponding filters. |
-| `GET /usage/history` | Same filters. Pass the statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
+| `GET /usage/statistics` | Personal by default. Global requires admin. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
+| `GET /usage/history` | Latest committed page by default. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator over HTTPS. Read the installed reference used for model details and Usage. |
 
@@ -997,13 +999,27 @@ or `other` for platform and other accounts. The latter has no customer count.
 Filter with `agentId` or `customerKind=managed|direct|other` in global statistics
 and history. See [customer operations](#customer-operations) for roster and CSV.
 
-Filter by `consumptionPricing` independently of `pricing`. Global `group`
+**基础累计** uses one derived row per active reporting date and consuming user.
+The response includes `freshness.status` and `updatedAt`. Latest history can
+include later commits. **核对本次累计** uses the report snapshot. A new
+checkpoint invalidates a previous daily report for paging and export
+(`409 usage_snapshot_changed`). Already issued call cursors still work.
+During rebuild the report returns `503 usage_building`. History stays independent.
+
+**按模型或渠道分析** requests `view=analysis` explicitly. This also enables
+the historical group, maker and Key dimensions, precise first-text P90 and
+output speed P50. Use `period=15m` or narrow to one user. Up to 50,000
+indexed candidates are allowed **before** sparse filters and percentile
+sorts. Over-budget analysis returns 422 without a partial result.
+Bulk queries share one permit. Saturation returns 429 without queueing.
+Analysis and history filter by `consumptionPricing` independently of `pricing`. Global `group`
 accepts a historical UUID, `legacy` or `unassigned`. Both reports require
 current chat.use and chat Project access. Only runtime.view
 readers can query Host, instance or Worker evidence. Exact messageId or callId
 without a period searches across dates within that scope. Model and Key filters
 use historical identities even after revocation. Explicit from and to are ISO
-local dates, end exclusive, up to 93 days. Default 7 days. Filter scope, role
+local dates, end exclusive, within today and the preceding 61 report days.
+This covers both the current and previous calendar month. Default 7 days. Filter scope, role
 or time changes require a new boundary. Counts are by completion time. The
 same projected snapshot underlies usage and independent call tracing.
 First-text time includes waiting and delivery. Its split against total elapsed

@@ -38,7 +38,7 @@ public final class UsageHistoryController {
     }
 
     private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (admin). "
-            + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. "
+            + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. "
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
             + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
             + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
@@ -80,7 +80,11 @@ public final class UsageHistoryController {
 
     @GetMapping("/usage/statistics")
     @Capability("chat.use")
-    @Operation(summary="Aggregate persisted calls by completion time",description=DESCRIPTION,parameters={
+    @Operation(summary="Read user-day totals or request a bounded exact analysis",description=DESCRIPTION+
+            " Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. "+
+            "Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. "+
+            "A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",parameters={
+            @Parameter(in=ParameterIn.QUERY,name="view",schema=@Schema(allowableValues={"basic","analysis"},defaultValue="basic")),
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
             @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","group","model","maker","key","channel","agent"})),
@@ -92,8 +96,8 @@ public final class UsageHistoryController {
     }
 
     private static final String CUSTOMERS = "HTTPS. Agent login or platform administrator with chat access and users.manage. "
-            + "The server restricts agents to their own customers. Optional period, from/to, user, model, outcome "
-            + "(completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind.";
+            + "The server restricts agents to their own customers. Optional period or from/to within 62 report days, user "
+            + "and snapshot. Only admins can specify agentId or customerKind.";
 
     private Map<String,String> customerParams(TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("Cache-Control","no-store");
@@ -120,7 +124,10 @@ public final class UsageHistoryController {
 
     @GetMapping("/customers/statistics")
     @Capability("chat.customers.view")
-    @Operation(summary="Customer totals, trend, customer and model rankings in USD",description=CUSTOMERS)
+    @Operation(summary="Customer totals, trend and rankings in USD",description=CUSTOMERS+
+            " Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, "+
+            "period=15m and model ranking within 50000 indexed candidates.",parameters={
+            @Parameter(in=ParameterIn.QUERY,name="view",schema=@Schema(allowableValues={"basic","analysis"},defaultValue="basic"))})
     public CustomerUsage.Overview customerStatistics(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = customerParams(caller,req,res);
         return customers.statistics(caller,args);
@@ -128,7 +135,9 @@ public final class UsageHistoryController {
 
     @GetMapping("/customers/history")
     @Capability("chat.customers.view")
-    @Operation(summary="Redacted customer consumption",description=CUSTOMERS+" Use cursor for later pages and limit (1-100).")
+    @Operation(summary="Redacted consumption for one authorized customer",description=CUSTOMERS+
+            " Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. "+
+            "Use cursor for later pages and limit (1-100).",parameters={@Parameter(in=ParameterIn.QUERY,name="user",required=true)})
     public CustomerUsage.Details customerHistory(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = customerParams(caller,req,res);
         return customers.history(caller,args);
@@ -137,7 +146,8 @@ public final class UsageHistoryController {
     @GetMapping(value="/customers/export",produces="text/csv")
     @Capability("chat.customers.view")
     @Operation(summary="Export all matching customer summaries in USD",description=CUSTOMERS+
-            " Requires an identical list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV.")
+            " Requires an identical basic list or overview snapshot and filters. Exclude page and limit. "+
+            "UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.")
     @ApiResponse(responseCode="200",description="Customer summary CSV. X-XA-Export-Rows excludes header.",
             content=@Content(mediaType="text/csv",schema=@Schema(type="string",format="binary")))
     public void customerExport(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {

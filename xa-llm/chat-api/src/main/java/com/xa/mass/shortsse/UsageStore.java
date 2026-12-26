@@ -17,11 +17,14 @@ import java.util.concurrent.atomic.AtomicLong;
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
     record Item(String id, CallObserver.Finished call, Price price, Terms terms) {}
+    public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
-                         int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone) {}
+                         int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
+                         RollupHealth rollup) {}
     private record Gap(Long from, Long to) {}
 
     final ZoneId zone;
+    final UsageRollup rollup;
     private final UsageDatabase db;
     private final ArrayBlockingQueue<Object> queue;
     private final Semaphore readers = new Semaphore(2);
@@ -44,6 +47,7 @@ public final class UsageStore implements AutoCloseable {
         this.zone = zone;
         queue = new ArrayBlockingQueue<>(capacity);
         db = new UsageDatabase(database);
+        rollup = new UsageRollup(database,zone,this::pending);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {
             var state = db.start(System.currentTimeMillis());
@@ -52,6 +56,7 @@ public final class UsageStore implements AutoCloseable {
             gap = new Gap(state.from(),state.to());
             ready = true;
             writer.start();
+            rollup.start();
         } catch (SQLException | RuntimeException unavailable) {
             warn("Storage unavailable, check database connectivity and schema");
         }
@@ -116,7 +121,7 @@ public final class UsageStore implements AutoCloseable {
         }
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
-                pending,dropped.get(),g.from,g.to,bytes,zone.getId());
+                pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health());
     }
 
     private void flush(List<Item> batch) {
@@ -126,6 +131,7 @@ public final class UsageStore implements AutoCloseable {
                 var g = gap;
                 long now = System.currentTimeMillis();
                 db.append(batch,now,g.from,g.to);
+                rollup.changed(batch.size());
                 last = now;
                 fault = false;
                 return;
@@ -232,5 +238,6 @@ public final class UsageStore implements AutoCloseable {
             writer.join(5000);
             if (writer.isAlive()) writer.interrupt();
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        finally { rollup.close(); }
     }
 }

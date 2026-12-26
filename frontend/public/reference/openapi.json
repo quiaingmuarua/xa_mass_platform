@@ -71,6 +71,9 @@
           "consumptionUsd" : {
             "type" : "string"
           },
+          "freshness" : {
+            "$ref" : "#/components/schemas/Freshness"
+          },
           "gap" : {
             "type" : "boolean"
           },
@@ -989,6 +992,9 @@
       },
       "Customers" : {
         "properties" : {
+          "freshness" : {
+            "$ref" : "#/components/schemas/Freshness"
+          },
           "from" : {
             "format" : "int64",
             "type" : "integer"
@@ -1513,6 +1519,18 @@
         },
         "type" : "object"
       },
+      "Freshness" : {
+        "properties" : {
+          "status" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "FunctionCapability" : {
         "properties" : {
           "name" : {
@@ -1665,6 +1683,9 @@
           "pending" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "rollup" : {
+            "$ref" : "#/components/schemas/RollupHealth"
           },
           "status" : {
             "type" : "string"
@@ -2714,6 +2735,9 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "freshness" : {
+            "$ref" : "#/components/schemas/Freshness"
+          },
           "from" : {
             "format" : "int64",
             "type" : "integer"
@@ -3705,6 +3729,9 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "freshness" : {
+            "$ref" : "#/components/schemas/Freshness"
+          },
           "from" : {
             "format" : "int64",
             "type" : "integer"
@@ -3890,6 +3917,29 @@
           },
           "taskScope" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RollupHealth" : {
+        "properties" : {
+          "error" : {
+            "type" : "string"
+          },
+          "pendingSince" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "through" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updatedAt" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4662,6 +4712,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "failures" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "firstP90" : {
             "format" : "double",
             "type" : "number"
@@ -4680,6 +4734,10 @@
           },
           "input" : {
             "$ref" : "#/components/schemas/Portion"
+          },
+          "interruptions" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "legacy" : {
             "format" : "int64",
@@ -6705,7 +6763,7 @@
     },
     "/api/v1/llm/customers" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100).",
         "operationId" : "customers",
         "responses" : {
           "200" : {
@@ -6748,7 +6806,7 @@
     },
     "/api/v1/llm/customers/export" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Requires an identical list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV.",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires an identical basic list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.",
         "operationId" : "customerExport",
         "responses" : {
           "200" : {
@@ -6792,8 +6850,13 @@
     },
     "/api/v1/llm/customers/history" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind. Use cursor for later pages and limit (1-100).",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100).",
         "operationId" : "customerHistory",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "user",
+          "required" : true
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -6829,14 +6892,23 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Redacted customer consumption",
+        "summary" : "Redacted consumption for one authorized customer",
         "tags" : [ "Tasks" ]
       }
     },
     "/api/v1/llm/customers/statistics" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period, from/to, user, model, outcome (completed/failed/interrupted), consumptionPricing and snapshot. Only admins can specify agentId or customerKind.",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, period=15m and model ranking within 50000 indexed candidates.",
         "operationId" : "customerStatistics",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "view",
+          "schema" : {
+            "default" : "basic",
+            "enum" : [ "basic", "analysis" ],
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -6872,7 +6944,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Customer totals, trend, customer and model rankings in USD",
+        "summary" : "Customer totals, trend and rankings in USD",
         "tags" : [ "Tasks" ]
       }
     },
@@ -10269,7 +10341,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
         "operationId" : "history",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -10337,9 +10409,17 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) up to 93 days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
         "operationId" : "statistics",
         "parameters" : [ {
+          "in" : "query",
+          "name" : "view",
+          "schema" : {
+            "default" : "basic",
+            "enum" : [ "basic", "analysis" ],
+            "type" : "string"
+          }
+        }, {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
           "in" : "query",
           "name" : "group"
@@ -10400,7 +10480,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Aggregate persisted calls by completion time",
+        "summary" : "Read user-day totals or request a bounded exact analysis",
         "tags" : [ "Tasks" ]
       }
     },

@@ -21,8 +21,8 @@ class CustomerScaleTest {
 
     @ParameterizedTest @ValueSource(booleans={false,true})
     void reports(boolean skew) throws Exception {
-        var start = LocalDate.of(2026,1,1);
-        long base = start.atStartOfDay(ZONE).toInstant().toEpochMilli();
+        var start = LocalDate.now(ZONE).minusDays(30);
+        long base = start.minusDays(60).atStartOfDay(ZONE).toInstant().toEpochMilli();
         var period = Map.of("from",start.toString(),"to",start.plusDays(30).toString());
         var global = Map.of("from",period.get("from"),"to",period.get("to"),
                 "scope","global","groupBy","agent","sort","consumption");
@@ -45,6 +45,7 @@ class CustomerScaleTest {
             }
             ledger.finish(base+999999L*7776L,null,null);
             try (var users=directory(db); var store=new UsageStore(db,ZONE)) {
+                awaitProjection(store);
                 var a=users.authenticate(login);
                 var q=new UsageQueries(store,users);
                 var reports=new CustomerUsage(store,q,users,Set::of);
@@ -62,11 +63,11 @@ class CustomerScaleTest {
                     rows.add(ms(t));
                     assertThat(page.rows()).hasSize(50);
                     assertThat(overview.activeCustomers()).isEqualTo(90);
-                    assertThat(overview.totals().completed()).isEqualTo(skew?166667:16667);
+                    assertThat(overview.totals().completed()).isEqualTo(skew?166666:16666);
                     t=System.nanoTime();
                     var rank=q.statistics(ADMIN,global);
                     all.add(ms(t));
-                    assertThat(rank.totals().completed()).isEqualTo(333334);
+                    assertThat(rank.totals().completed()).isEqualTo(333333);
                     assertThat(rank.ranking()).hasSize(20);
                     var out=new MockHttpServletResponse();
                     t=System.nanoTime();
@@ -82,7 +83,7 @@ class CustomerScaleTest {
                 print("global ranking",all);
                 print("csv",export);
                 store.read(c -> {
-                    String range=" WHERE outcome='completed' AND finished>="+base+" AND finished<"+(base+30*86400000L)+
+                    String range=" WHERE outcome='completed' AND finished>="+(base+60*86400000L)+" AND finished<"+(base+90*86400000L)+
                             " AND seq<=1000000";
                     // Isolate the join cost using the same agents and facts. Timed reports above run the full projections.
                     for (String query:List.of(

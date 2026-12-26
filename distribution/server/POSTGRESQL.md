@@ -160,6 +160,15 @@ Use existing evidence. These checks require no inference or credential rotation.
 After restore compare assignments, account roles and key revocations as well
 as the V7 checks above. A contract 2 binary must refuse this database.
 
+## Usage reporting cutover
+
+V9 adds the XA LLM [daily projection and checkpoint](../../xa-llm/deployment/README.md#usage-storage).
+No data copy runs during schema migration. Runtime may read and append
+the original calls. Its normal role cannot update or delete them. Verify
+this after refreshing grants. Preserve the call ledger, write-gap markers,
+daily rows and checkpoint together in a recovery point. An incomplete
+projection can be rebuilt without reissuing a request or changing a price.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

@@ -75,6 +75,28 @@ A timestamp range does not measure the number of lost calls. Visible statistics
 may lag a response. Refresh after commit. Monitor growth and free space.
 There is no automatic purge.
 
+V9 creates `llm.usage_user_day` and `llm.usage_rollup_state` without
+rewriting calls. Reporting reads at most 62 local calendar days. Earlier
+facts remain on disk and are searchable by exact call or message ID.
+Plan disk space for continued growth, WAL, temporary files and recovery copies.
+
+One background consumer starts with the committed high sequence. It scans
+the initial window in (finished, sequence) order, then processes newer rows
+in committed sequence order, including late completions. The single writer
+takes its state row before allocating sequences. Sequence gaps are harmless.
+Each transaction merges up to 16,384 calls and advances its checkpoint.
+Notifications coalesce until a second of quiet, 240 seconds or a batch.
+Idle consumers sleep. A delayed writer takes priority. A rebuild or an
+unavailable aggregate leaves raw history and inference independent.
+
+Inspect `GET /usage/storage` with the administrative session. `status`
+describes call storage and `rollup` describes the separate projection.
+With a verified backup and stopped Runtime, a migrator can invalidate just
+the derived checkpoint by deleting the singleton in `llm.usage_rollup_state`.
+Restart rebuilds the projection, as does a change of reporting zone or
+projection format. No call or rate is changed. Wait for the original
+checkpoint to catch up before comparing counts and amounts at that boundary.
+
 Stop new admissions and drain the writer for an upgrade recovery point.
 Verify row counts, original price snapshots, call IDs and existing gaps after restoration.
 A release without durable Usage contributes no historical facts. Disabling Usage

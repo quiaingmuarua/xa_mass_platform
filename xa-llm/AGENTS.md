@@ -101,7 +101,7 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 
 [独立 Host](README.md#standalone-worker-host) 使用 Java 21 和同一份已核验 JAR。根示例只引用凭据文件，`--check` 仅作离线检查。双 Qwen 参考安装在包内 `reference/`。默认整机复用一个 JavaWorkerManager，显式启用[远程管理](deployment/README.md#remote-instance-management)后按启用实例共享 SDK 资源、分批 Prepare，整机合并状态快照。管理 Worker 独立于推理副本，按供给身份和 Worker ID 定向。冲突或结果未知时重新读取主机配置，新修订不得沿用旧编辑内容。SDK 管连接、保活、重连、取消投递、截止时间及回执，Host 管启动、冷却后重启及就绪等待。保留独立单副本入口，不另建 WebSocket 或重连循环。
 
-[长期用量](README.md#historical-usage-and-standard-value)由应用独立持有。实际模型标准价格独立修订，准入时固定，完成时只投递一份有界调用事实。统计异步批量落库，按完成时间动态查询，成功与部分消耗分列。不得记录输入、输出、工具内容、会话或凭据，不以统计反推历史身份或影响本次推理。恢复、备份及异常窗口见[部署合同](deployment/README.md#usage-storage)。
+[长期用量](README.md#historical-usage-and-standard-value)由应用独立持有。标准价格和消费倍率在准入时固定，完成时只投递一份有界调用事实。明细按调用身份异步追加，基础累计按用户和报告日增量计算。累计和进度共同提交，允许延迟和重建。明细、账号管理及推理独立于统计。成功与部分消耗分列。不得记录输入、输出、工具内容、会话或凭据，不以统计反推历史身份或影响本次推理。恢复、备份及异常窗口见[部署合同](deployment/README.md#usage-storage)。
 
 ## 验证和故障定位
 
