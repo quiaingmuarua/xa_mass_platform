@@ -108,6 +108,11 @@ extracted Preview to exercise its packaged launcher. The dedicated
 proves 105,000 actual sends without waiting for receipts. CI uploads only safe
 summary/manifest evidence and bounded process-resource samples.
 
+Every Nightly job that starts a local Runtime prepares the
+[PostgreSQL 17 binaries](.github/actions/setup-postgresql/action.yml) on its own
+runner. This includes matrix jobs and consumers of staged archives. Each fixture
+starts and stops its own database. Public probes use the deployed Runtime.
+
 Scheduled 1,000-Worker-per-Group Batch Checks coverage runs separately in
 `.github/workflows/scenario-nightly.yml` (`cron: '0 20 * * *'` and manual
 `workflow_dispatch`, outside the pull-request Proof Gate). It stages Preview

@@ -73,6 +73,7 @@ const group = ref<keyof typeof groupNames>("model"),
   metric = ref<keyof typeof series>("consumption");
 const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
+let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
@@ -213,11 +214,21 @@ async function readPage(stack: string[] = [], snapshot = "") {
   page.value = undefined;
   const cursor = stack.at(-1);
   const token = cursor ? "&cursor=" + cursor : snapshot ? "&snapshot=" + snapshot : "";
+  const linked =
+    firstLinkedRead && !token && !global.value && filters.value.messageId === target;
+  firstLinkedRead = false;
+  const path = "/usage/history?" + query.value + token;
+  const read = async () => historySchema.parse(await request(props.base, signal, path));
   try {
-    const data = historySchema.parse(
-      await request(props.base, signal, "/usage/history?" + query.value + token)
-    );
+    let data = await read();
     if (signal.aborted) return;
+    // Playground can finish before its Usage batch commits. Never advance a pinned page.
+    if (linked && !data.rows.length && !changed.value) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (signal.aborted) return;
+      if (!changed.value) data = await read();
+      if (signal.aborted) return;
+    }
     if (!stack.length) firstPage = data.snapshot;
     previous.value = stack;
     page.value = data;

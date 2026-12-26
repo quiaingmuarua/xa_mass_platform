@@ -1431,10 +1431,13 @@ the [capacity experiment](capacity/README.md) for concurrent load.
 
 ### Operating Hourly
 
-The v5.0.0 cutover kept commercial Hourly paused. The updated deployment
-fixture and identity checks were exercised offline. Treat a live dispatch
-or a schedule change as a separate decision. Public Runtime Acceptance
-covers the standing RPC and Batch Checks fleet independently.
+Commercial Hourly resumed on 2026-12-26 after the
+[controlled evaluation](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51938471659)
+and [live batch](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/51938577662).
+All four Flash tasks passed, both Qwen probes completed and the temporary key
+was revoked. The v5.0.0 snapshot identifies the source of the Worker allowlist.
+It does not measure the currently installed release or exercise every replica.
+Public Runtime Acceptance covers the standing RPC and Batch Checks fleet independently.
 
 Use the main-only GitHub Environment `xa-llm-hourly` with secret
 `XA_LLM_HOURLY_KEY` for the platform login of operator llmci, supply disabled,

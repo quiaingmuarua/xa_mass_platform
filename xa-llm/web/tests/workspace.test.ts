@@ -1886,6 +1886,63 @@ it("opens only the exact personal Usage record from a shared call link", async (
   expect(host.querySelector(".usage-detail")).toBeNull();
   expect(api.preview).not.toHaveBeenCalled();
 });
+it("rechecks an empty Playground link once using a fresh personal snapshot", async () => {
+  const row = sampleCalls(models).find((r) => r.userId === "alice" && r.messageId)!;
+  const reads: URLSearchParams[] = [];
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const { pathname, searchParams } = new URL(String(url));
+    const visible = reads.length > 0;
+    if (pathname.endsWith("/usage/history")) reads.push(searchParams);
+    const data = usagePreview(
+      pathname.replace("/api/v1/llm", ""),
+      searchParams,
+      "alice",
+      false,
+      false,
+      models,
+      visible ? [row] : []
+    );
+    return Response.json({ ...data, snapshot: visible ? "committed" : "pending" });
+  });
+  const { host } = await mount("/usage?messageId=" + row.messageId, false);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".usage-detail")?.textContent).toContain(row.messageId!)
+  );
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(reads).toHaveLength(2);
+  expect(reads.every((q) => !q.has("snapshot") && !q.has("cursor"))).toBe(true);
+  for (const q of reads) {
+    expect(q.get("scope")).toBe("me");
+    expect(q.get("messageId")).toBe(row.messageId);
+  }
+  expect(calls.mock.calls.every(([url]) => String(url).includes("/usage/"))).toBe(true);
+});
+
+it("abandons a pending Playground lookup when leaving usage", async () => {
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const { pathname, searchParams } = new URL(String(url));
+    return Response.json(
+      usagePreview(
+        pathname.replace("/api/v1/llm", ""),
+        searchParams,
+        "alice",
+        false,
+        false,
+        models,
+        []
+      )
+    );
+  });
+  const { router } = await mount("/usage?messageId=missing", false);
+  await vi.waitFor(() =>
+    expect(calls.mock.calls.at(-1)?.[0]).toContain("/usage/history?")
+  );
+  await router.push("/llm/");
+  const sent = calls.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  expect(calls).toHaveBeenCalledTimes(sent);
+});
+
 it("keeps usage free of technical links and isolates trace by runtime permission and exact Host/Provider", async () => {
   const rows = sampleCalls(models)
     .slice(0, 15)

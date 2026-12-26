@@ -106,6 +106,29 @@ class ProofSelectionContractTest(unittest.TestCase):
         self.assertIn("services:", nightly_local)
         self.assertNotIn("schedule", nightly_local)
 
+    def test_nightly_local_runtime_jobs_provision_postgres_on_their_own_runner(self):
+        # Matrix legs and archive consumers do not inherit the build runner's binaries.
+        workflows = proof_selection.ROOT / ".github/workflows"
+        action = ".github/actions/setup-postgresql"
+        for workflow, jobs in {
+            "worker-loaded-recovery": ("worker-loaded-recovery", "worker-convergence-health",
+                                       "worker-dynamic-matching-1k"),
+            "worker-call-performance": ("lane", "lane-ab"),
+            "scenario-nightly": ("batch-checks-1k", "batch-checks-retention"),
+            "independent-runtime-nightly": ("nightly-local", "released-consumer"),
+            "xa-llm-streaming-performance": ("challenge",),
+            "xa-llm-operator-nightly": ("journey",),
+        }.items():
+            text = (workflows / f"{workflow}.yml").read_text(encoding="utf-8")
+            for job in jobs:
+                with self.subTest(workflow=workflow, job=job):
+                    body = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  [\w-]+:|\Z)", text).group(1)
+                    checkout, setup, _ = body.partition(f"- uses: ./{action}\n")
+                    self.assertTrue(setup)
+                    self.assertIn("uses: actions/checkout@", checkout)
+                    if "sparse-checkout:" in checkout:
+                        self.assertIn(action, checkout)
+
     def test_single_path_selects_its_evidence_and_producers(self):
         filters = proof_selection.load_filters()
         examples = [
