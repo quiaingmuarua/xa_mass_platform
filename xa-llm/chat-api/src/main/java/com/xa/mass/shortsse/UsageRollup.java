@@ -21,6 +21,7 @@ final class UsageRollup implements AutoCloseable {
     private volatile Long pendingSince;
     private volatile String error;
     private volatile Long applied, updated;
+    private volatile boolean catchingUp=true;
     private int changes;
     private long firstNanos, lastNanos;
 
@@ -91,7 +92,7 @@ final class UsageRollup implements AutoCloseable {
     private String status() {
         if (error!=null) return "error";
         if (applied==null) return "building";
-        return pendingSince==null ? "ready" : "delayed";
+        return !catchingUp && pendingSince==null ? "ready" : "delayed";
     }
 
     record Progress(long high, UsageQueries.Freshness freshness) {}
@@ -103,7 +104,7 @@ final class UsageRollup implements AutoCloseable {
             if (!r.next() || !valid(r) || lng(r,"applied")==null)
                 throw new Failure(503,error==null ? "usage_building" : "usage_rollup_unavailable");
             return new Progress(r.getLong("applied"),new UsageQueries.Freshness(
-                    error==null && pendingSince==null && applied!=null ? "ready" : "delayed",r.getLong("updated")));
+                    "ready".equals(status()) ? "ready" : "delayed",r.getLong("updated")));
         }
     }
 
@@ -134,6 +135,7 @@ final class UsageRollup implements AutoCloseable {
         });
         applied=result.high;
         updated=result.time;
+        catchingUp=result.more;
         return result.more;
     }
 

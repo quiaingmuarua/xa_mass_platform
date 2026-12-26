@@ -1676,6 +1676,14 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "maxConnectionWaitMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "maxReadWaitMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "oldestAt" : {
             "format" : "int64",
             "type" : "integer"

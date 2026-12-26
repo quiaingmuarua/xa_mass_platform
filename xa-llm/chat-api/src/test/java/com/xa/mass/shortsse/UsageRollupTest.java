@@ -13,6 +13,28 @@ import org.junit.jupiter.api.io.TempDir;
 class UsageRollupTest {
     @TempDir Path dir;
 
+    @Test void anOrdinaryThirdReaderCanUseTheNextShortSlot() throws Exception {
+        try (var db=PgFixture.open(dir); var store=new UsageStore(db,ZONE)) {
+            awaitProjection(store);
+            var started=new java.util.concurrent.CountDownLatch(1);
+            var waiting=store.read(first -> store.read(second -> {
+                var result=java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    started.countDown();
+                    return store.read(c -> {
+                        try (var s=c.createStatement()) { return UsageDatabase.number(s,"SELECT 42"); }
+                    });
+                });
+                try {
+                    assertThat(started.await(1,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                    assertThatThrownBy(() -> result.get(40,java.util.concurrent.TimeUnit.MILLISECONDS))
+                            .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                } catch (InterruptedException ex) { throw new AssertionError(ex); }
+                return result;
+            }));
+            assertThat(waiting.get(1,java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(42);
+        }
+    }
+
     @Test void aFailedCheckpointCannotPublishAPartialDayOrStopAppending() throws Exception {
         try (var db=PgFixture.open(dir); var maintenance=PgFixture.maintenance(dir);
              var s=maintenance.createStatement()) {

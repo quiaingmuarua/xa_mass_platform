@@ -1012,6 +1012,9 @@ output speed P50. Use `period=15m` or narrow to one user. Up to 50,000
 indexed candidates are allowed **before** sparse filters and percentile
 sorts. Over-budget analysis returns 422 without a partial result.
 Bulk queries share one permit. Saturation returns 429 without queueing.
+Two ordinary readers absorb short bursts with up to four requests waiting
+at most 500 ms before borrowing a connection. History has an extra reserved
+reader and bypasses aggregation. The storage page reports peak waits.
 Analysis and history filter by `consumptionPricing` independently of `pricing`. Global `group`
 accepts a historical UUID, `legacy` or `unassigned`. Both reports require
 current chat.use and chat Project access. Only runtime.view

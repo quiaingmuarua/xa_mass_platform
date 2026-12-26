@@ -2,7 +2,7 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
 -- Rebuildable application projections. No backfill or rewrite of the ledger during DDL.
-CREATE TABLE llm.usage_user_day (
+CREATE TABLE IF NOT EXISTS llm.usage_user_day (
     report_day date NOT NULL, user_id text NOT NULL,
     requests bigint NOT NULL, completed bigint NOT NULL, failures bigint NOT NULL, interruptions bigint NOT NULL,
     last_call bigint NOT NULL,
@@ -18,14 +18,15 @@ CREATE TABLE llm.usage_user_day (
     output numeric, output_samples bigint NOT NULL, output_value numeric, actual_output_value numeric,
     cache_read numeric, cache_read_samples bigint NOT NULL, read_value numeric, actual_read_value numeric,
     cache_write numeric, cache_write_samples bigint NOT NULL, write_value numeric, actual_write_value numeric,
-    PRIMARY KEY(report_day,user_id)
+    -- Global date ranges and per-customer reconciliation use opposite leading keys.
+    PRIMARY KEY(report_day,user_id),
+    CONSTRAINT usage_user_day_by_user UNIQUE(user_id,report_day)
 ) WITH (fillfactor = 80);
-CREATE INDEX usage_user_day_by_user ON llm.usage_user_day(user_id,report_day);
 
 -- NULL applied means that the initial (finished,seq) scan has not been published.
-CREATE TABLE llm.usage_rollup_state (
+CREATE TABLE IF NOT EXISTS llm.usage_rollup_state (
     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
-    zone text NOT NULL, format integer NOT NULL,
+    zone text NOT NULL, format bigint NOT NULL,
     base_high bigint NOT NULL, scan_time bigint NOT NULL, scan_seq bigint NOT NULL,
     applied bigint, updated bigint
 );

@@ -924,6 +924,10 @@ onBeforeUnmount(() => {
           · {{ health.rollup.error === "busy" ? "数据库繁忙" : "存储异常" }}</span
         >
       </p>
+      <p>
+        本次运行最长读取等候 {{ health.maxReadWaitMs }} ms · 最长读取连接等候
+        {{ health.maxConnectionWaitMs }} ms
+      </p>
       <p v-if="health.gapFrom">
         可能缺失的时间范围 {{ stamp(health.gapFrom, true) }} 至
         {{ stamp(health.gapTo ?? undefined, true) }}

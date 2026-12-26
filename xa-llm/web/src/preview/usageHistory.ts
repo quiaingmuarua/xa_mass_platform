@@ -20,6 +20,8 @@ export function usagePreview(
   if (path === "/usage/storage")
     return {
       status: "ready",
+      maxReadWaitMs: 0,
+      maxConnectionWaitMs: 0,
       pending: 0,
       dropped: 0,
       zone,

@@ -20,14 +20,16 @@ public final class UsageStore implements AutoCloseable {
     public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
-                         RollupHealth rollup) {}
+                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs) {}
     private record Gap(Long from, Long to) {}
 
     final ZoneId zone;
     final UsageRollup rollup;
     private final UsageDatabase db;
     private final ArrayBlockingQueue<Object> queue;
-    private final Semaphore readers = new Semaphore(2);
+    private final Semaphore readers = new Semaphore(2,true);
+    private final Semaphore waiting = new Semaphore(4);
+    private final AtomicLong maxReadWait = new AtomicLong(), maxConnectionWait = new AtomicLong();
     private final Semaphore detail = new Semaphore(1);
     private final Semaphore analysis = new Semaphore(1);
     private final Semaphore exports = new Semaphore(1);
@@ -121,7 +123,8 @@ public final class UsageStore implements AutoCloseable {
         }
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
-                pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health());
+                pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health(),
+                maxReadWait.get(),maxConnectionWait.get());
     }
 
     private void flush(List<Item> batch) {
@@ -180,7 +183,7 @@ public final class UsageStore implements AutoCloseable {
     }
 
     <T> T history(Read<T> action) {
-        if (detail.tryAcquire()) return execute(detail,action);
+        if (detail.tryAcquire()) return execute(detail,System.nanoTime(),action);
         return read(action);
     }
 
@@ -189,23 +192,39 @@ public final class UsageStore implements AutoCloseable {
     }
 
     <T> T read(boolean expensive, Read<T> action) {
+        long start=System.nanoTime();
         var permits = expensive ? analysis : readers;
-        if (expensive && pending() > 1000 || !permits.tryAcquire()) throw new Failure(429,"usage_busy");
-        return execute(permits,action);
+        if (expensive) {
+            if (pending()>1000 || !permits.tryAcquire()) throw new Failure(429,"usage_busy");
+        } else if (!takeReader()) {
+            throw new Failure(429,"usage_busy");
+        }
+        return execute(permits,start,action);
+    }
+
+    // Absorb short, simultaneous page opens without queuing unbounded servlet threads.
+    // Waiting never borrows a connection or the reserved receipt reader.
+    private boolean takeReader() {
+        if (!waiting.tryAcquire()) return false;
+        try { return readers.tryAcquire(500,TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+        finally { waiting.release(); }
     }
 
     int pending() { return queue.size()+writing; }
 
-    private <T> T execute(Semaphore permits, Read<T> action) {
+    private <T> T execute(Semaphore permits,long start,Read<T> action) {
         try {
             if (!ready) throw unavailable();
-            return transaction(permits == analysis,action);
+            maxReadWait.accumulateAndGet(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start),Math::max);
+            return transaction(permits == analysis,start,action);
         } finally { permits.release(); }
     }
 
-    private <T> T transaction(boolean expensive,Read<T> action) {
-        long start=System.nanoTime();
+    private <T> T transaction(boolean expensive,long start,Read<T> action) {
+        long requested=System.nanoTime();
         try (var connection = db.reader()) {
+            maxConnectionWait.accumulateAndGet(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-requested),Math::max);
             int remaining = (expensive ? 2000 : 3000) - (int)TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
             if (remaining < 50) throw new Failure(429,"usage_busy");
             connection.setReadOnly(true);

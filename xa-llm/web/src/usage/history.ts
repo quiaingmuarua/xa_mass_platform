@@ -192,6 +192,8 @@ export const historySchema = z.object({
   nextCursor: z.string().nullish()
 });
 export const healthSchema = z.object({
+  maxReadWaitMs: count,
+  maxConnectionWaitMs: count,
   rollup: z.object({
     status: z.enum(["ready", "delayed", "building", "error"]),
     updatedAt: count.nullish(),
