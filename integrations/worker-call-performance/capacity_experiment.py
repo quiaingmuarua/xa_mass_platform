@@ -41,6 +41,7 @@ def run_case(runner, root, config_path, config, profile, stage, path, repetition
              artifacts=None):
     """One fresh world; `artifacts` selects the checkout whose Server and Host run (default: current)."""
     import redis
+    from distribution.server.test_postgres import TestPostgres
     artifacts = artifacts or runner.ROOT
     root.mkdir()
     evidence, private = root / "evidence", root / "private"
@@ -51,15 +52,15 @@ def run_case(runner, root, config_path, config, profile, stage, path, repetition
     scope = "test_worker_call_capacity_" + uuid.uuid4().hex[:16]
     processes, errors = {}, []
     calibration = None
-    container = client = sampler = None
+    container = client = sampler = pg = None
     case = dict(status="failed", evidenceStatus="incomplete", invalidReasons=[])
     args = (f"--experiment-profile={profile['name']}", f"--experiment-stage={stage}")
     cpus = ",".join(map(str, cpu_ids))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("XA_MASS_", "SPRING_"))
            and k not in {"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"}}
 
-    def launch(role, command):
-        process = runner.start_process(command, private / (role + ".log"), env, cpu_ids, resources["fileDescriptors"])
+    def launch(role, command, process_env=env):
+        process = runner.start_process(command, private / (role + ".log"), process_env, cpu_ids, resources["fileDescriptors"])
         processes[role] = process
         if sampler:
             sampler.register(role, process)
@@ -140,7 +141,10 @@ def run_case(runner, root, config_path, config, profile, stage, path, repetition
             mechanismConstants=runner.LANE_MECHANISM_CONSTANTS,
             redisContainer=runner.command(["docker", "inspect", container, "--format",
                                           "{{json .HostConfig.CpusetCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}"])))
-        launch("server", ["java", *jvm("server"), *recording, "-jar", jars[0], *(f"--{k}={v}" for k, v in flags.items())])
+        pg = TestPostgres().__enter__()
+        runtime_env = {**env, **pg.initialize(jars[0], scope, env=env)}
+        launch("server", ["java", *jvm("server"), *recording, "-jar", jars[0],
+                          *(f"--{k}={v}" for k, v in flags.items())], runtime_env)
         runner.wait_http("http://127.0.0.1:18082/actuator/health/readiness", processes["server"], sampler,
                          min(deadline, time.monotonic() + 180))
         inventory = private / "data/scenario-workers"
@@ -177,6 +181,11 @@ def run_case(runner, root, config_path, config, profile, stage, path, repetition
                 runner.stop_process(process)
             except Exception as error:
                 errors.append("Cleanup " + type(error).__name__)
+        if pg:
+            try:
+                pg.close()
+            except Exception as error:
+                errors.append("PostgreSQL cleanup " + type(error).__name__)
         if client and diagnostics == "jfr":
             runner.write_redis_latency(client, evidence / "diagnostics/redis-latency.json")
         if client:

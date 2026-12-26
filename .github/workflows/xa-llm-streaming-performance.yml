@@ -29,6 +29,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.0.0

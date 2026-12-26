@@ -688,8 +688,8 @@ class LocalRun(Processes):
         fixture = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fixture)
         self.proof_database = fixture.TestPostgres().__enter__()
-        self.database_environment = self.proof_database.initialize(
-            self.server_jar,self.scope,batch="preview" if s["profile"] == "preview" else None)
+        batch = s.get("batch_seed", "preview") if s["profile"] == "preview" else None
+        self.database_environment = self.proof_database.initialize(self.server_jar, self.scope, batch=batch)
 
     def server_process_environment(self):
         env = dict(self.environment)

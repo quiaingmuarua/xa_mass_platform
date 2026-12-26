@@ -214,6 +214,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Select immutable Android application sources
         id: source
@@ -302,6 +303,8 @@ jobs:
           sparse-checkout: |
             .github/scripts
             .github/actions/setup-jvm
+            .github/actions/setup-postgresql
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
         with:
           gradle: 'false'

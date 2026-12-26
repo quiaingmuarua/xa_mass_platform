@@ -73,6 +73,7 @@ const group = ref<keyof typeof groupNames>("model"),
   metric = ref<keyof typeof series>("consumption");
 const groupOptions = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
+let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
@@ -217,6 +218,15 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
     const q = cursor ? "&cursor=" + cursor : "&snapshot=" + report.value!.snapshot;
     const data = historySchema.parse(await get("/usage/history?" + shared + q));
     if (signal.aborted) return;
+    // Playground can finish before its Usage batch commits. Never reuse the empty snapshot.
+    const linked =
+      firstLinkedRead && !global.value && filters.value.messageId === target;
+    firstLinkedRead = false;
+    if (linked && !data.rows.length && !changed.value) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (signal.aborted) return;
+      if (!changed.value) return void load();
+    }
     previous.value = stack;
     page.value = data;
     if (target && filters.value.messageId === target && data.rows.length === 1)
