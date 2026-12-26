@@ -4,6 +4,7 @@ import static com.xa.mass.shortsse.UsageDatabase.*;
 import static com.xa.mass.shortsse.UsagePricing.usd;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -33,7 +34,7 @@ public final class UsageQueries {
                          long consumptionEstimated, long free, long consumptionUnpriced, long consumptionIncomplete,
                          long legacy, String failedConsumptionUsd, long failedConsumptionValued) {}
     public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd,
-                         String consumptionUsd, String groupId) {}
+                         String consumptionUsd, String groupId, Long activeCustomers) {}
     public record Report(String snapshot, long from, long to, String zone, long createdAt, boolean gap,
                          Totals totals, List<Bucket> trend, List<Bucket> ranking, boolean truncated) {}
 
@@ -45,7 +46,7 @@ public final class UsageQueries {
             Map.entry("callId","call_id"), Map.entry("pricing","pricing"),
             Map.entry("consumptionPricing","coalesce(consumption_pricing,'legacy')"),
             Map.entry("group","coalesce(group_identity::text,CASE WHEN consumption_pricing IS NULL THEN 'legacy' ELSE 'unassigned' END)"));
-    private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user","group");
+    private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user","group","agent");
     // Exclusive end of 9999-12-31. Keep the exact-ID projection safe as a JS epoch.
     private static final long ALL_HISTORY_END = 253402300800000L;
     private static final String TOKENS = "(coalesce(input,0)+coalesce(output,0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
@@ -53,21 +54,24 @@ public final class UsageQueries {
     private static final String SPEED = "duration>0 AND output IS NOT NULL";
     private static final String FIRST = "streaming AND first_text IS NOT NULL";
     private static final String SUCCESS = "outcome='completed'";
-    private static final String COLUMNS = "count(*) AS requests,count(*) FILTER(WHERE " + SUCCESS +
+    static final String ACTIVITY = "count(*) AS requests,count(*) FILTER(WHERE " + SUCCESS +
             ") AS completed,sum(" + TOKENS + ") FILTER(WHERE " + SUCCESS + " AND " + HAS_TOKENS +
-            ") AS tokens,sum(amount) FILTER(WHERE " + SUCCESS + ") AS dollars," +
+            ") AS tokens";
+    static final String COLUMNS = ACTIVITY + ",sum(amount) FILTER(WHERE " + SUCCESS + ") AS dollars," +
             "sum(consumption_amount) FILTER(WHERE " + SUCCESS + ") AS consumption";
     private final SecretKey cursorKey;
     private final UsageStore store;
+    private final UserDirectory directory;
 
-    UsageQueries(UsageStore store) {
+    UsageQueries(UsageStore store, UserDirectory directory) {
         this.store = store;
+        this.directory = directory;
         try { cursorKey = KeyGenerator.getInstance("AES").generateKey(); }
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
 
-    private record Boundary(long high, long from, long to, long time, long seq) {}
-    private static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
+    record Boundary(long high, long from, long to, long time, long seq) {}
+    static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
 
     // The caller may not learn the global sequence, even from a personal cursor.
     private String seal(Boundary b, byte[] scope) {
@@ -95,7 +99,7 @@ public final class UsageQueries {
         } catch (GeneralSecurityException | IllegalArgumentException invalidCursor) { throw invalid(); }
     }
 
-    private final class Filter {
+    final class Filter {
         final List<Object> args = new ArrayList<>();
         final String where;
         final boolean details;
@@ -105,7 +109,11 @@ public final class UsageQueries {
         final String snapshot;
 
         Filter(Connection db, TaskCaller caller, Map<String,String> params) throws SQLException {
-            details = caller.hasPermission("runtime.view");
+            this(db,caller,params,null);
+        }
+
+        Filter(Connection db, TaskCaller caller, Map<String,String> params, CustomerUsage.Roster customers) throws SQLException {
+            details = customers == null && caller.hasPermission("runtime.view");
             var options = new TreeMap<>(params);
             String cursor = options.remove("cursor");
             String token = options.remove("snapshot");
@@ -116,7 +124,8 @@ public final class UsageQueries {
             if (!Set.of("me","global").contains(callerScope)) throw invalid();
             global = callerScope.equals("global");
             if (global) caller.requireAdmin();
-            if (!global && (options.containsKey("user") || options.containsKey("group"))) throw invalid();
+            if (!global && customers == null && (options.containsKey("user") || options.containsKey("group"))) throw invalid();
+            if (!global && customers == null && (options.containsKey("agentId") || options.containsKey("customerKind"))) throw invalid();
             try {
                 if (options.containsKey("consumptionPricing"))
                     UsagePricing.ConsumptionStatus.valueOf(options.get("consumptionPricing"));
@@ -127,22 +136,44 @@ public final class UsageQueries {
             if (!details && !Collections.disjoint(options.keySet(),Set.of("host","instance","worker")))
                 throw new Failure(403,"usage_access_denied");
             var key = new StringBuilder(caller.identityKey()).append('|').append(details);
+            if (customers != null) customers.bindScope(key);
             options.forEach((k,v) -> key.append('|').append(k).append(':').append(v.length()).append(':').append(v));
             scope = key.toString().getBytes(StandardCharsets.UTF_8);
             if (cursor != null && token != null) throw invalid();
-            boundary = cursor != null ? open(cursor,scope) : token != null ? open(token,scope) : range(db,options);
+            boundary = cursor != null ? open(cursor,scope) : token != null ? open(token,scope) : range(db,options,store.zone);
             snapshot = token != null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0),scope);
             StringBuilder sql = new StringBuilder(" WHERE finished>=? AND finished<? AND seq<=?");
             args.add(boundary.from);
             args.add(boundary.to);
             args.add(boundary.high);
-            if (!global) {
+            if (customers != null) {
+                // IDs come from the verified directory and the caller's assigned roster, never a client list.
+                sql.append(" AND user_id=ANY(?)");
+                args.add(db.createArrayOf("text",customers.ids()));
+                for (var option : List.of("search","activity","agentId","customerKind")) options.remove(option);
+            } else if (!global) {
                 sql.append(" AND user_id=?");
                 args.add(caller.userId());
+            } else if (options.containsKey("agentId") || options.containsKey("customerKind")) {
+                String agent = options.remove("agentId");
+                String kind = options.remove("customerKind");
+                if (agent != null) {
+                    if (kind != null || !agent.matches("[1-9a-z][0-9a-z]{3,8}")) throw invalid();
+                    sql.append(" AND user_id IN (SELECT customer_user_id FROM llm.customer_agents WHERE agent_user_id=?)");
+                    args.add(agent);
+                } else if ("managed".equals(kind)) {
+                    sql.append(" AND user_id IN (SELECT customer_user_id FROM llm.customer_agents)");
+                } else {
+                    if (!Set.of("direct","other").contains(kind)) throw invalid();
+                    sql.append(" AND user_id NOT IN (SELECT customer_user_id FROM llm.customer_agents)");
+                    sql.append("direct".equals(kind) ? " AND user_id=ANY(?)" : " AND user_id<>ALL(?)");
+                    args.add(memberIds(db));
+                }
             }
             for (var entry : options.entrySet()) {
                 if (Set.of("scope","period","from","to").contains(entry.getKey())) continue;
                 var col = FIELDS.get(entry.getKey());
+                if (customers != null && entry.getKey().equals("outcome")) col = CustomerUsage.OUTCOME;
                 if (col == null) throw invalid();
                 sql.append(" AND ").append(col).append("=?");
                 try {
@@ -160,13 +191,18 @@ public final class UsageQueries {
         }
     }
 
-    private Boundary range(Connection db, Map<String,String> p) throws SQLException {
+    private java.sql.Array memberIds(Connection db) throws SQLException {
+        return db.createArrayOf("text",directory.users().stream().filter(u -> "llm-member".equals(u.role()))
+                .map(UserDirectory.UserView::userId).toArray(String[]::new));
+    }
+
+    static Boundary range(Connection db, Map<String,String> p, ZoneId zone) throws SQLException {
         long high;
         try (var s = db.createStatement()) { high = number(s,"SELECT coalesce(max(seq),0) FROM llm.usage_calls"); }
         if ((p.containsKey("messageId") || p.containsKey("callId")) &&
                 Collections.disjoint(p.keySet(),Set.of("from","to","period")))
             return new Boundary(high,0,ALL_HISTORY_END,0,0);
-        var today = LocalDate.now(store.zone);
+        var today = LocalDate.now(zone);
         LocalDate start = today, end = today.plusDays(1);
         try {
             if (p.containsKey("from") || p.containsKey("to")) {
@@ -184,39 +220,47 @@ public final class UsageQueries {
             }
             if (!end.isAfter(start) || end.toEpochDay()-start.toEpochDay()>93 || start.getYear()<1970 ||
                     end.getYear()>9999) throw invalid();
-            return new Boundary(high,start.atStartOfDay(store.zone).toInstant().toEpochMilli(),
-                    end.atStartOfDay(store.zone).toInstant().toEpochMilli(),0,0);
+            return new Boundary(high,start.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    end.atStartOfDay(zone).toInstant().toEpochMilli(),0,0);
         } catch (DateTimeException error) { throw invalid(); }
     }
 
     History history(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("sort") || params.containsKey("groupBy")) throw invalid();
+        return store.read(db -> {
+            var f = new Filter(db,caller,params);
+            var page = page(db,f,params,"*",(row,n) -> line(row,f.details,f.global,n));
+            return new History(page.rows,f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to));
+        });
+    }
+
+    record Page<T>(List<T> rows,String nextCursor) {}
+    interface Projection<T> { T row(ResultSet row,long ordinal) throws SQLException; }
+
+    <T> Page<T> page(Connection db, Filter f, Map<String,String> params, String columns, Projection<T> projection) throws SQLException {
         int limit;
         try { limit = Integer.parseInt(params.getOrDefault("limit","50")); }
         catch (NumberFormatException invalid) { throw invalid(); }
         if (limit < 1 || limit > 100) throw invalid();
-        return store.read(db -> {
-            var f = new Filter(db,caller,params);
-            var b = f.boundary;
-            var rows = new ArrayList<Line>();
-            String next = null;
-            String suffix = " ORDER BY finished DESC,seq DESC LIMIT " + (limit+1);
-            try (var query = b.seq == 0 ? f.query(db,"*",suffix)
-                    : f.query(db,"*"," AND (finished,seq)<(?,?)"+suffix,b.time,b.seq);
-                 var r = query.executeQuery()) {
-                long time=0, seq=0;
-                while (r.next()) {
-                    if (rows.size() == limit) {
-                        next = seal(new Boundary(b.high,b.from,b.to,time,seq),f.scope);
-                        break;
-                    }
-                    time = r.getLong("finished");
-                    seq = r.getLong("seq");
-                    rows.add(line(r,f.details,f.global,rows.size()+1));
+        var b = f.boundary;
+        var rows = new ArrayList<T>();
+        String next = null;
+        String suffix = " ORDER BY finished DESC,seq DESC LIMIT " + (limit+1);
+        try (var query = b.seq == 0 ? f.query(db,columns,suffix)
+                : f.query(db,columns," AND (finished,seq)<(?,?)"+suffix,b.time,b.seq);
+             var r = query.executeQuery()) {
+            long time=0, seq=0;
+            while (r.next()) {
+                if (rows.size() == limit) {
+                    next = seal(new Boundary(b.high,b.from,b.to,time,seq),f.scope);
+                    break;
                 }
+                time = r.getLong("finished");
+                seq = r.getLong("seq");
+                rows.add(projection.row(r,rows.size()+1));
             }
-            return new History(rows,f.snapshot,next,store.uncertain(b.from,b.to));
-        });
+        }
+        return new Page<>(rows,next);
     }
 
     private static String portion(String field, String value) {
@@ -232,7 +276,19 @@ public final class UsageQueries {
                 usd(r.getBigDecimal("actual_"+value),16));
     }
 
-    private static Totals totals(Connection db, Filter f) throws SQLException {
+    static final String VALUATION = """
+                count(consumption_amount) FILTER(WHERE outcome='completed') AS valued,
+                sum(consumption_amount) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS estimated_amount,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS actual_estimated,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='free') AS free,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='unpriced') AS actual_unpriced,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='incomplete') AS actual_incomplete,
+                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing IS NULL) AS legacy,
+                sum(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_amount,
+                count(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_actual
+                """;
+
+    static Totals totals(Connection db, Filter f) throws SQLException {
         var sql = COLUMNS + """
                 ,count(DISTINCT user_id) FILTER(WHERE outcome='completed') AS active_users,
                 count(*) FILTER(WHERE outcome='completed' AND pricing='priced') AS priced,
@@ -242,15 +298,8 @@ public final class UsageQueries {
                 sum(amount) FILTER(WHERE outcome='completed' AND pricing='estimated') AS estimates,
                 sum(amount) FILTER(WHERE outcome!='completed') AS failed_usd,
                 count(amount) FILTER(WHERE outcome!='completed') AS failed_valued,
-                count(consumption_amount) FILTER(WHERE outcome='completed') AS valued,
-                sum(consumption_amount) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS estimated_amount,
-                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='estimated') AS actual_estimated,
-                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='free') AS free,
-                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='unpriced') AS actual_unpriced,
-                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing='incomplete') AS actual_incomplete,
-                count(*) FILTER(WHERE outcome='completed' AND consumption_pricing IS NULL) AS legacy,
-                sum(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_amount,
-                count(consumption_amount) FILTER(WHERE outcome!='completed') AS failed_actual,
+                """ + VALUATION + """
+                ,
                 count(input+cache_read+cache_write) FILTER(WHERE outcome='completed') AS cache_samples,
                 sum(cache_read) FILTER(WHERE outcome='completed' AND input IS NOT NULL AND cache_write IS NOT NULL) AS reads,
                 percentile_disc(0.90) WITHIN GROUP (ORDER BY first_text) FILTER
@@ -281,7 +330,7 @@ public final class UsageQueries {
         }
     }
 
-    private static List<Bucket> buckets(Connection db,Filter f,String by,String sort) throws SQLException {
+    List<Bucket> buckets(Connection db,Filter f,String by,String sort) throws SQLException {
         String label = switch (by) {
             case "key" -> "max(key_name)";
             case "channel" -> "max(CASE WHEN requested_channel=channel THEN channel_name END)";
@@ -290,24 +339,52 @@ public final class UsageQueries {
             default -> "null";
         };
         String code = by.equals("group") ? "max(group_id)" : "null";
-        String columns = FIELDS.get(by)+" AS bucket_id,"+label+" AS label,"+COLUMNS+","+code+" AS group_code";
         String suffix = " GROUP BY bucket_id ORDER BY "+sort+" DESC NULLS LAST,bucket_id LIMIT 101";
         var out = new ArrayList<Bucket>();
-        try (var q = f.query(db,columns,suffix); var r=q.executeQuery()) {
-            while (r.next()) out.add(new Bucket(r.getString(1),r.getString(2),r.getLong(3),r.getLong(4),
+        boolean agent = by.equals("agent");
+        try (var q = agent ? agents(db,f,suffix) :
+                f.query(db,FIELDS.get(by)+" AS bucket_id,"+label+" AS label,"+COLUMNS+","+code+" AS group_code",suffix);
+                var r=q.executeQuery()) {
+            while (r.next()) {
+                String id = r.getString(1);
+                String name = r.getString(2);
+                if (agent && id.startsWith("agent:")) {
+                    var owner = directory.findUser(id.substring(6));
+                    if (owner != null) name = owner.displayName();
+                }
+                out.add(new Bucket(id,name,r.getLong(3),r.getLong(4),
                     lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("consumption"),16),
-                    r.getString("group_code")));
+                    r.getString("group_code"),agent && !"other".equals(id) ? r.getLong("active_customers") : null));
+            }
         }
         return out;
     }
 
-    private List<Bucket> trend(Connection db, Filter f) throws SQLException {
-        var b = f.boundary;
-        if (b.to == ALL_HISTORY_END) return List.of();
+    private PreparedStatement agents(Connection db,Filter f,String suffix) throws SQLException {
+        // Join the current directory once per user, not once per call.
+        var sql = "WITH per_user AS (SELECT user_id,"+COLUMNS+" FROM llm.usage_calls"+f.where+" "+"""
+                GROUP BY user_id)
+                SELECT CASE WHEN agent_user_id IS NOT NULL THEN 'agent:'||agent_user_id
+                            WHEN member_id IS NOT NULL THEN 'direct' ELSE 'other' END AS bucket_id,
+                       null AS label,sum(requests) AS requests,sum(completed) AS completed,sum(tokens) AS tokens,
+                       sum(dollars) AS dollars,sum(consumption) AS consumption,
+                       null AS group_code,count(*) FILTER(WHERE completed>0) AS active_customers
+                FROM per_user LEFT JOIN llm.customer_agents ON customer_user_id=user_id
+                LEFT JOIN unnest(?::text[]) AS clients(member_id) ON member_id=user_id
+                """ + suffix;
+        var args = new ArrayList<>(f.args);
+        args.add(memberIds(db));
+        var query = db.prepareStatement(sql);
+        bind(query,args.toArray());
+        return query;
+    }
+
+    record Timeline(List<Long> starts,String expression) {}
+
+    Timeline timeline(Boundary b) {
         var date = Instant.ofEpochMilli(b.from).atZone(store.zone);
         boolean hourly = date.toLocalDate().plusDays(1).atStartOfDay(store.zone).toInstant().toEpochMilli() == b.to;
         // Boundaries come solely from the reporting zone, including 23/25 hour days.
-        var bins = new ArrayList<Bucket>();
         // All boundaries are application-generated epoch milliseconds. One scan, including DST transitions.
         var starts = new ArrayList<Long>();
         while (date.toInstant().toEpochMilli() < b.to) {
@@ -315,25 +392,32 @@ public final class UsageQueries {
             date = hourly ? date.plusHours(1) : date.toLocalDate().plusDays(1).atStartOfDay(store.zone);
         }
         var bounds = starts.stream().map(Object::toString).collect(java.util.stream.Collectors.joining(","));
-        String bucket = "width_bucket(finished,ARRAY[" + bounds + "]::bigint[])";
+        return new Timeline(starts, "width_bucket(finished,ARRAY[" + bounds + "]::bigint[])");
+    }
+
+    private List<Bucket> trend(Connection db, Filter f) throws SQLException {
+        if (f.boundary.to == ALL_HISTORY_END) return List.of();
+        var time = timeline(f.boundary);
+        var starts = time.starts;
+        var bins = new ArrayList<Bucket>();
         var grouped = new java.util.HashMap<Integer,Bucket>();
-        try (var q = f.query(db,bucket+" AS bin,"+COLUMNS," GROUP BY bin"); var r = q.executeQuery()) {
+        try (var q = f.query(db,time.expression+" AS bin,"+COLUMNS," GROUP BY bin"); var r = q.executeQuery()) {
             while (r.next()) {
                 int bin = r.getInt("bin") - 1;
                 grouped.put(bin,new Bucket(starts.get(bin).toString(),null,r.getLong("requests"),
                         r.getLong("completed"),lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),
-                        usd(r.getBigDecimal("consumption"),16),null));
+                        usd(r.getBigDecimal("consumption"),16),null,null));
             }
         }
         for (int i=0; i<starts.size(); i++)
-            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null,null,null)));
+            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null,null,null,null)));
         return bins;
     }
 
     Report statistics(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("cursor") || params.containsKey("limit")) throw invalid();
         String by=params.getOrDefault("groupBy","model");
-        if (!GROUPS.contains(by) || Set.of("user","group").contains(by) && !"global".equals(params.get("scope"))) throw invalid();
+        if (!GROUPS.contains(by) || Set.of("user","group","agent").contains(by) && !"global".equals(params.get("scope"))) throw invalid();
         String sort = switch (params.getOrDefault("sort","value")) {
             case "value" -> "dollars";
             case "consumption" -> "consumption";

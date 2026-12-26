@@ -41,7 +41,11 @@ export const llmIdentity = {
     const { user, role } = __LLM_DEMO__
       ? await (await import("./preview")).previewAccount(key)
       : await authenticate(key);
-    if (!canUseConsole({ ...user, access: role }, "chat.use"))
+    const account = { ...user, access: role };
+    if (
+      !canUseConsole(account, "chat.use") &&
+      !canUseConsole(account, "chat.customers.view")
+    )
       throw new TaskApiError(403, "当前账号没有 XA LLM 使用权限");
     installRoles([role]);
     remember(key);

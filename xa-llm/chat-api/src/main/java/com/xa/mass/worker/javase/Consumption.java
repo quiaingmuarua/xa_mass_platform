@@ -35,7 +35,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public record Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits) {}
     public record Access(String groupName, boolean enabled, Map<String, EligibleChannel> channels,
                          Map<String,String> defaults, String authorization) {}
-    public record Member(String id, String name, String groupId, int keys) {}
+    public record Member(String id, String name, String groupId, int keys, String agentId, boolean customer) {}
     public record Policy(long revision, long definitionRevision, List<ModelGroups.Group> groups,
                          String recommended, List<Member> members) {}
     public record Change(String model, String from, String to) {}
@@ -303,8 +303,26 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                         g.id().equals(policy.recommended()), authorization(g, d))).toList();
     }
 
+    public static boolean assignedCustomer(java.sql.Connection db, String id) throws java.sql.SQLException {
+        return ConsumptionRows.assignedCustomer(db, id);
+    }
+
+    public Set<String> groupedUsers() {
+        return snapshot().state.policy.members().keySet();
+    }
+
+    /** Only the administrator's directory views need the full list. */
+    public Map<String,String> affiliations() {
+        try { return database.inTransaction(ConsumptionRows::affiliations); }
+        catch (java.sql.SQLException e) { throw new Failure(503, "consumption_unavailable"); }
+    }
+
     public synchronized Enrollment enroll(com.xa.mass.server.task.access.TaskCaller caller, String id,
-                                          String name, String groupId, String version) {
+                                          String name, String groupId, String version, String agentId) {
+        if (agentId != null) {
+            caller.requireAdmin();
+            caller.requirePermission("users.manage");
+        }
         synchronized (definitions) {
             var state = read();
             if (!groupId.isEmpty()) {
@@ -312,11 +330,18 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                         .orElseThrow(() -> new Failure(403, "group_denied"));
                 if (!option.authorization.equals(version)) throw new Failure(409, "revision_conflict");
             }
-            var next = state.policy.assign(id, groupId);
             var publication = groupId.isEmpty() ? current :
-                    Snapshot.of(new State(4, state.revision + 1, next, state.keys, state.remote));
+                    new Snapshot(new State(4, state.revision + 1, state.policy.assign(id, groupId), state.keys, state.remote),
+                            current.tokens, current.providers);
             var issued = accounts().createMember(caller, id, name, connection -> {
                 if (!groupId.isEmpty()) ConsumptionRows.save(connection, state, publication.state);
+                // The directory serializes agent key changes and this callback, including ungrouped enrollments.
+                if (agentId != null) {
+                    var agent = accounts().findUser(agentId);
+                    if (agent == null || !"llm-agent".equals(agent.role()) || !agent.hasAccessKey())
+                        throw new Failure(409, "agent_unavailable");
+                    ConsumptionRows.assignCustomer(connection, id, agentId, caller.userId());
+                }
                 return null;
             }, () -> current = publication);
             return new Enrollment(issued.accessKey(), groupId);
@@ -327,8 +352,12 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         var state = read();
         var counts = new HashMap<String, Integer>();
         state.keys.values().forEach(k -> counts.merge(k.owner, 1, Integer::sum));
-        var members = accounts().users().stream().map(u -> new Member(u.userId(), u.displayName(),
-                state.policy.members().getOrDefault(u.userId(), ""), counts.getOrDefault(u.userId(), 0)))
+        var users = accounts().users();
+        var agents = affiliations();
+        var members = users.stream().filter(u -> !"llm-agent".equals(u.role()))
+                .map(u -> new Member(u.userId(), u.displayName(),
+                state.policy.members().getOrDefault(u.userId(), ""), counts.getOrDefault(u.userId(), 0),
+                        agents.get(u.userId()), "llm-member".equals(u.role())))
                 .sorted(Comparator.comparing(Member::id)).toList();
         return new Policy(state.revision, definitions.routing().revision(),
                 state.policy.groups().values().stream().sorted(Comparator.comparing(ModelGroups.Group::name)).toList(),
@@ -412,6 +441,8 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 fields(input, "revision", "definitionRevision", "userId", "groupId", "confirmation");
                 member = text(input.get("userId"));
                 if (!accounts().containsUser(member)) throw new Failure(404, "unknown_user");
+                var account = accounts().findUser(member);
+                if (account != null && "llm-agent".equals(account.role())) throw new Failure(403,"group_denied");
                 if (!(input.get("groupId") instanceof String id)) throw invalid("groupId");
                 next = policy.assign(member, id);
                 before = policy.forUser(member);

@@ -9,6 +9,27 @@ import static com.xa.mass.worker.javase.DefinitionRows.JSON;
 final class ConsumptionRows {
     private ConsumptionRows() {}
 
+    static boolean assignedCustomer(Connection db, String id) throws SQLException {
+        try (var q = db.prepareStatement("SELECT 1 FROM llm.customer_agents WHERE customer_user_id=?")) {
+            q.setString(1, id);
+            try (var r = q.executeQuery()) { return r.next(); }
+        }
+    }
+
+    static Map<String,String> affiliations(Connection db) throws SQLException {
+        var rows = new HashMap<String,String>();
+        read(db,"SELECT customer_user_id,agent_user_id FROM llm.customer_agents",
+                r -> rows.put(r.getString(1),r.getString(2)));
+        return rows;
+    }
+
+    static void assignCustomer(Connection db, String customer, String agent, String creator) throws SQLException {
+        revision(update(db,"""
+                INSERT INTO llm.customer_agents(customer_user_id,agent_user_id,created_at,created_by)
+                VALUES(?,?,?,?)
+                """,customer,agent,System.currentTimeMillis(),creator));
+    }
+
     static State load(Connection c) throws SQLException {
         var groups = new HashMap<String,ModelGroups.Group>();
         var defaults = new HashMap<String,Map<String,String>>();

@@ -835,15 +835,66 @@ permission. GET `/members/groups` lists enabled groups the caller can assign.
 An administrator can select any enabled group. A delegated creator can assign
 only their own enabled group. Both can leave a new member unassigned.
 Include the selected `groupId` and its `authorization` with the creation request.
-A 201 response delivers the initial login key once. If `pending` is true, save
-it and have an administrator complete membership separately. After a lost
-response check the account first. Never retry account or key creation blindly.
+A platform administrator can also send an independent `agentId` at creation.
+A 201 response delivers the initial login key once. The login, optional group
+and optional assignment commit together. After a lost response check the
+account first. Never retry account or key creation blindly.
 See [Server role rules](../server_jvm/README.md#llm-roles).
 
 The initial key signs the member into the workspace and authorizes
 [personal Usage](#usage) reads. Members issue a separate personal key for
 [SDK calls](#standard-sdk-without-session-headers). Creating an account
 grants the issuer no access to that member's call history.
+
+## Customer operations
+
+A platform administrator opens **代理商管理** in XA LLM, creates a separate
+login and delivers the one-time key privately. From that row choose **开通客户**,
+check the preselected agent in **成员管理**, then select a consumption group or
+leave it empty. An ungrouped customer can sign in and appears in the roster,
+but cannot issue a personal API Key yet. The group controls model access,
+channel selection and the price on future calls. Changing a group never
+changes the agent or the value of a past call.
+
+Only platform administrators with user management, `chat.use` and Project
+`chat` can name an agent. Ordinary delegated enrollment creates a direct
+member. A customer can have one immutable assignment, made only at creation.
+Existing ordinary members stay direct. There is no transfer, later attachment
+or ID reuse. This lets a query join customer IDs with the original ledger
+without copying commercial metadata into every call. The agent has no
+administration, Key issuance, model access or supply rights. To consume,
+use a separate ordinary member account.
+
+| Operation under `/api/v1/llm` over HTTPS | Result |
+| --- | --- |
+| `GET /agents` | Administrator directory with enabled state and all assigned counts. Add `period=month` for successful USD consumption and active customers. |
+| `POST /agents` | Create a read-only account using `userId` and `displayName`. Only the response contains the login key. |
+| `POST /agents/{id}/name` | Change only the display name. |
+| `POST /agents/{id}/disable` | Clear the login key and block new assignments. Existing customers keep their access, history and ownership. |
+| `POST /agents/{id}/access-key` | Replace the key or reactivate a disabled account. The old credential stays invalid. |
+| `GET /customers/statistics` | Totals, trend, top 100 customers and models by actual consumption. A customer is active after at least one complete success in the period. |
+| `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
+| `GET /customers/history` | Completion time, customer, actual model, four reported Token counts, actual USD amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
+| `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
+
+An agent logs in at `/llm/` and lands on **客户概览**. The only other views
+are **客户列表** and **消费明细**. Each request starts from that authenticated
+agent's rows in `llm.customer_agents`. An administrator can inspect all
+ordinary members, choose `agentId` or filter `customerKind=managed` or
+`direct`. The agent cannot supply either argument. A user filter only narrows
+the result. Unrelated and missing IDs have the same response. Customer views
+and exports omit Key identity, standard prices, multipliers, group names,
+channels, providers, internal execution and message identifiers.
+
+Reports use the [Usage reporting window](#historical-usage-and-standard-value),
+defaulting to seven days. Filters include `user`, `model`, `outcome`
+(`completed`, `failed` or `interrupted`) and `consumptionPricing`. Refresh
+after a roster change or restart. The snapshot binds the caller, roster,
+time range, filters and last committed sequence. Successful calls alone
+contribute to the main USD value. Free calls show zero, unavailable amounts
+stay blank, estimates and failed observations are separate. A gap warning
+applies to both the view and export. These statistics do not issue charges,
+convert currency, allocate supplier costs or settle commissions.
 
 ## Usage
 
@@ -933,6 +984,12 @@ Under `/api/v1/llm` the new endpoints are:
 | `GET /usage/history` | Same filters. Pass the statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator over HTTPS. Read the installed reference used for model details and Usage. |
+
+Global statistics also accept `groupBy=agent`. Each call goes into exactly
+one bucket, `agent:<userId>`, `direct` for current unassigned ordinary members,
+or `other` for platform and other accounts. The latter has no customer count.
+Filter with `agentId` or `customerKind=managed|direct|other` in global statistics
+and history. See [customer operations](#customer-operations) for roster and CSV.
 
 Filter by `consumptionPricing` independently of `pricing`. Global `group`
 accepts a historical UUID, `legacy` or `unassigned`. Both reports require

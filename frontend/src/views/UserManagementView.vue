@@ -80,9 +80,10 @@ function roleChanged() {
 const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
-      ([, role]) =>
-        role.permissions.includes("platform.use") ||
-        consoleIdentity.current.value?.role === "admin"
+      ([value, role]) =>
+        (role.permissions.includes("platform.use") ||
+          consoleIdentity.current.value?.role === "admin") &&
+        (value !== "llm-agent" || (editing.value && form.role === value))
     )
     .map(([value, role]) => ({
       value,
@@ -463,6 +464,7 @@ function projectLabel(projectId: string) {
             >角色<el-select
               v-model="form.role"
               aria-label="用户角色"
+              :disabled="form.role === 'llm-agent'"
               @change="roleChanged"
               ><el-option
                 v-for="role in roleOptions"
@@ -480,6 +482,16 @@ function projectLabel(projectId: string) {
                 : "无需授予 Project。"
             }}
             {{ can(form, "chat.members.create") ? "允许开通普通成员。" : "" }}
+            {{
+              can(form, "chat.customers.view")
+                ? "只读名下客户消费，代理商角色固定。"
+                : ""
+            }}
+            {{
+              editing && form.role === "llm-member"
+                ? "已归属代理商的客户不能变更角色。"
+                : ""
+            }}
             {{ can(form, "runtime.view") ? "可跨 Project 查看资源与调度信息。" : "" }}
             不提供 Worker。
           </p>

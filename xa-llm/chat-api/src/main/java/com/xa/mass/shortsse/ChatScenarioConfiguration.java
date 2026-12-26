@@ -40,8 +40,10 @@ public class ChatScenarioConfiguration {
                 "own", "assigned", "/llm/");
         var manager = new UserDirectory.Role("llm-admin", "XA LLM 管理员", List.of("chat.use", "chat.members.create"),
                 "own", "assigned", "/llm/");
-        return new UserDirectory.ApplicationRoles(member, manager, ChatChannel.PROJECT,
-                "chat.use", "chat.members.create", enabled, Set.of());
+        var agent = new UserDirectory.Role("llm-agent", "XA LLM 代理商", List.of("chat.customers.view"),
+                "own", "assigned", "/llm/");
+        return new UserDirectory.ApplicationRoles(member, manager, agent, ChatChannel.PROJECT,
+                "chat.use", "chat.members.create", enabled, Set.of(), Consumption::assignedCustomer);
     }
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
@@ -235,6 +237,10 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper, consumption);
     }
 
+    @Bean AgentController agentController(UserDirectory directory, ObjectMapper mapper, java.util.Optional<UsageStore> store) {
+        return new AgentController(directory, mapper, consumption,store.orElse(null));
+    }
+
     @Bean ModelReference modelReference(
             @org.springframework.beans.factory.annotation.Value("${xa.mass.scenarios.llm.reference-file:}") String path)
             throws java.io.IOException {
@@ -248,8 +254,8 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean UsageHistoryController usageHistoryController(java.util.Optional<UsageStore> store,
-            ModelReference reference) {
-        return new UsageHistoryController(store.orElse(null),reference);
+            ModelReference reference, UserDirectory users) {
+        return new UsageHistoryController(store.orElse(null),reference,users,consumption);
     }
 
     @Bean UsageController usageController(ChatChannel channel) {

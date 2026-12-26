@@ -12,6 +12,7 @@ from collections import Counter
 
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
+from operator_journey.customers import onboard, verify_scope
 from candidate_host import stop_process
 from remote_hosts import API, HOSTS, install
 from sdk_evidence import client
@@ -37,6 +38,8 @@ def restore_pricing(run, package, work):
     subprocess.run([*command, "restore", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
     for query in ("SELECT id,group_identity,revision FROM llm.user_groups ORDER BY id",
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
+                  "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
+                  "SELECT user_id,role_id,access_key_sha256 FROM platform.users ORDER BY user_id",
                   "SELECT * FROM llm.usage_calls ORDER BY seq"):
         require(pg.sql(query) == pg.sql(query, target), "Restored pricing or call snapshot differs")
     print("PASS restored group identities, multipliers and immutable call facts",flush=True)
@@ -101,10 +104,17 @@ def verify(args, root):
             review = http(API + "/consumption/groups/review", body)
             return http(API + "/consumption/groups", dict(**body, confirmation=review["confirmation"]))
 
-        def create(user, group):
-            login = http(API + "/members", dict(userId=user, displayName=user.title()), expected=201)["accessKey"]
+        def enroll(user, group, agent=None):
+            options = next(g for g in http(API + "/members/groups") if g["id"] == group)
+            data = dict(userId=user, displayName=user.title(), groupId=group, authorization=options["authorization"])
+            if agent:
+                data["agentId"] = agent
+            login = http(API + "/members", data, expected=201)["accessKey"]
             witness.add_credentials({user: login})
-            policy(userId=user,groupId=group)
+            return login
+
+        def create(user, group, agent):
+            login = enroll(user, group, agent)
             auth = http(API + "/consumption", key=login)["authorization"]
             token = http(API + "/keys", dict(name="Usage proof", assignments={"general": "remote-a",
                          "reason": "remote-b"}, authorization=auth), key=login)["token"]
@@ -180,15 +190,27 @@ def verify(args, root):
                               channels={"remote-a":dict(scope="all", multiplier=first_rate),
                                         "remote-b":dict(scope="selected",models=["reasoning","flash"],
                                                         multiplier=second_rate)}))
-        alice, secret = create("alice","vip")
-        bob, other = create("bobb","lab")
+        ui = Workspace(stack, gate)
+        east = onboard(ui, gate, witness, api.key)
+        west = http(API + "/agents", dict(userId="agentb", displayName="West"), expected=201)["accessKey"]
+        witness.add_credentials({"west":west})
+        alice, secret = create("alice","vip","agenta")
+        bob, other = create("bobb","lab","agentb")
+        enroll("charlie","vip","agentb")
+        enroll("david","vip")
         http(REFERENCE, key=alice, expected=403)
         http(STATS+"?scope=global", key=bob, expected=403)
         http(HISTORY+"?host=remote-a", key=alice, expected=403)
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
+        # Revoking the agent must not interrupt an assigned customer's existing Key.
+        previous_west = west
+        http(API+"/agents/agentb/disable",{})
+        http(API+"/customers",key=previous_west,expected=401)
         unpriced = turn(other,"pro")
+        west = http(API+"/agents/agentb/access-key",{})["accessKey"]
+        witness.add_credentials({"westActive":west})
+        http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
-        ui = Workspace(stack, gate)
         page = ui.login(api.key, console=True)
         page.goto(run.url + "/llm/providers?tab=actual-models")
         page.get_by_label("价格状态").select_option("official")
@@ -347,6 +369,12 @@ def verify(args, root):
         page.get_by_label("排行维度").select_option("user")
         page.locator(".rank").get_by_text("alice",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
+        click(page,"清空筛选")
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==9, 8, "all customer calls")
+        page.get_by_label("排行维度").select_option("agent")
+        page.locator(".rank").get_by_text("华东团队",exact=True).click()
+        run.wait_for(lambda: page.locator(".calls tbody tr").count()==6, 8, "agency drilldown")
+        require(page.get_by_label("代理商 ID", exact=True).input_value()=="agenta", "Agent filter lost")
         print("PASS Native, Desktop, Playground, browser drilldown and historical detail", flush=True)
 
         def totals():
@@ -359,6 +387,7 @@ def verify(args, root):
                 by_group["totals"]["consumptionValued"]==8,"Missing group totals")
         actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)
         require(Decimal(by_group["totals"]["consumptionUsd"])==actual, "Group value differs from detail")
+        east_active = verify_scope(ui, gate, witness, api.key, east, west, persisted)
         upstream = sim.control()["recent"]
         require(len(upstream) == 9 and Counter((r["input"], r["output"]) for r in upstream)
                 == Counter((r["call"]["tokens"]["input"], r["call"]["tokens"]["output"]) for r in persisted),
@@ -380,6 +409,7 @@ def verify(args, root):
         require(status >= 400, "Expected failure from controlled origin")
         run.wait_for(lambda: totals()["requests"] == 11, 5, "failed request")
         expected = totals()
+        east_totals = http(API + "/customers/statistics", key=east_active)["totals"]
         require(expected["completed"] == 9 and Decimal(expected["valueUsd"]) == amount + regular_amount
                 and Decimal(expected["consumptionUsd"])==actual,"Failed call entered main value")
         # Stop owned suppliers before restarting the Runtime. Reuse the exact local
@@ -390,6 +420,9 @@ def verify(args, root):
         for start, _ in children.values():
             start()
         require(totals() == expected, "History changed across restart")
+        http(API + "/customers", key=east, expected=401)
+        require(http(API + "/customers/statistics", key=east_active)["totals"] == east_totals,
+                "Agent summary or access changed after restart")
         require(http(REFERENCE)["date"]=="2026-12-24", "New reference not loaded")
         require(http(API+"/consumption",key=alice)["channels"]["remote-a"]["multiplier"]=="0.5000",
                 "Current multiplier not restored")
@@ -415,7 +448,7 @@ def verify(args, root):
         page.locator(".calls tbody tr").filter(has_text=mid).first.click()
         page.locator(".usage-detail.trace").get_by_text("首字前后耗时").wait_for()
         raw = run.postgres.sql("COPY llm.usage_calls TO STDOUT")
-        for marker in (alice,bob,secret,other,alt["token"],"xa-usage-private-marker",*markers.values()):
+        for marker in (alice,bob,secret,other,east,east_active,west,previous_west,alt["token"],"xa-usage-private-marker",*markers.values()):
             require(marker not in raw, "Private marker in Usage")
         print("PASS cancellation, controlled failure, successful totals, restart, trace and privacy", flush=True)
         ids = [r["call"]["workerId"] for r in persisted if r["call"]["model"] == "reasoning"]

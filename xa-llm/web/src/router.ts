@@ -19,6 +19,19 @@ function fields(page: Page, query: LocationQuery) {
     const value = query[key];
     if (typeof value === "string" && rule.test(value)) values[key] = value;
   }
+  if (page === "customers" || page === "members") {
+    take("agentId", /^[1-9a-z][a-z0-9]{3,8}$/);
+    if (page === "customers") {
+      take("tab", /^(overview|list|history)$/);
+      take("user", /^[1-9a-z][a-z0-9]{3,8}$/);
+      take("customerKind", /^(direct|managed)$/);
+      take("model", /^[\w./-]{1,128}$/);
+      take("period", /^(today|yesterday|7d|30d|month|previous)$/);
+      take("from", /^\d{4}-\d{2}-\d{2}$/);
+      take("to", /^\d{4}-\d{2}-\d{2}$/);
+    }
+    return values;
+  }
   if (page === "providers") {
     if (query.tab === "desktop") return desktopLink().query;
     const tab = resourceTab(query.tab);
@@ -106,6 +119,15 @@ router.beforeEach((to) => {
     };
   if (llmIdentity.current.value && to.name === "login")
     return destination(to.query.redirect);
+  if (canUseConsole(llmIdentity.current.value ?? null, "chat.customers.view")) {
+    if (to.name !== "customers") return { path: pagePaths.customers, replace: true };
+    if ("agentId" in to.query || "customerKind" in to.query) {
+      const query = fields("customers", to.query);
+      delete query.agentId;
+      delete query.customerKind;
+      return { path: pagePaths.customers, query, replace: true };
+    }
+  }
   if (to.name === "providers" && to.query.tab === "desktop")
     return { ...desktopLink(), replace: true };
 });

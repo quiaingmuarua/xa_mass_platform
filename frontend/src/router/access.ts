@@ -69,6 +69,10 @@ export function installConsoleAccess(router: Router) {
         to.path === "/llm" ||
         to.path === "/llm/")
     ) {
+      if (canUseConsole(user, "chat.customers.view")) {
+        window.location.replace("/llm/customers");
+        return false;
+      }
       if (canUseConsole(user, "chat.use")) {
         window.location.replace("/llm/");
         return false;

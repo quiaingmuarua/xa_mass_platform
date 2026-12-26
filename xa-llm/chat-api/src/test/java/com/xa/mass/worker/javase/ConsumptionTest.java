@@ -514,18 +514,18 @@ class ConsumptionTest {
             when(users.canCreateMember(actor)).thenReturn(true);
             assertThat(c.enrollmentGroups(actor)).extracting(Consumption.EnrollmentGroup::id).containsExactly("direct");
             var stamp = c.enrollmentGroups(actor).getFirst().authorization();
-            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","other",stamp)).hasMessageContaining("group_denied");
-            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","direct","old")).hasMessageContaining("revision_conflict");
+            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","other",stamp,null)).hasMessageContaining("group_denied");
+            assertThatThrownBy(() -> c.enroll(actor,"bobby","Bob","direct","old",null)).hasMessageContaining("revision_conflict");
             verify(users, never()).createMember(any(),any(),any(),any(),any());
             when(users.createMember(eq(actor),eq("bobby"),eq("Bob"),any(),any())).thenAnswer(invocation -> {
                 pg().database.inTransaction(invocation.getArgument(3));
                 invocation.<Runnable>getArgument(4).run();
                 return new UserDirectory.IssuedAccessKey("bobby","initial");
             });
-            assertThat(c.enroll(actor,"bobby","Bob","direct",stamp).accessKey()).isEqualTo("initial");
+            assertThat(c.enroll(actor,"bobby","Bob","direct",stamp,null).accessKey()).isEqualTo("initial");
             assertThat(c.access("bobby").enabled()).isTrue();
             when(users.createMember(eq(actor),eq("carol"),eq("Carol"),any(),any())).thenThrow(new IllegalStateException());
-            assertThatThrownBy(() -> c.enroll(actor,"carol","Carol","direct",stamp)).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> c.enroll(actor,"carol","Carol","direct",stamp,null)).isInstanceOf(IllegalStateException.class);
             assertThat(c.access("carol").enabled()).isFalse();
         }
     }

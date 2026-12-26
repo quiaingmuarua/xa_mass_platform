@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 /** Single deployment. A lost control session never elects a successor. */
 @Service
 public final class RuntimeDatabase implements AutoCloseable {
-    static final int CONTRACT = 2;
+    static final int CONTRACT = 3;
     static final int LOCK = 1480674643;
     private static final long VALID = Duration.ofSeconds(6).toNanos();
     private final HikariDataSource pool;

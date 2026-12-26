@@ -1,4 +1,6 @@
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
+import { overviewSchema, rosterSchema, detailsSchema } from "@/llm/usage/customers";
+import { agentDirectory, issuedLogin, agentStatus } from "@/llm/shared/agents";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import fs from "node:fs";
 import path from "node:path";
@@ -195,6 +197,15 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/keys/{keyId}/revoke", "post"],
       ["/api/v1/llm/members", "post"],
       ["/api/v1/llm/members/groups", "get"],
+      ["/api/v1/llm/agents", "get"],
+      ["/api/v1/llm/agents", "post"],
+      ["/api/v1/llm/agents/{id}/name", "post"],
+      ["/api/v1/llm/agents/{id}/access-key", "post"],
+      ["/api/v1/llm/agents/{id}/disable", "post"],
+      ["/api/v1/llm/customers", "get"],
+      ["/api/v1/llm/customers/history", "get"],
+      ["/api/v1/llm/customers/statistics", "get"],
+      ["/api/v1/llm/customers/export", "get"],
       ["/api/v1/llm/playground/messages", "post"],
       ["/api/v1/llm/supply", "get"],
       ["/api/v1/llm/supply/approvals", "get"],
@@ -274,6 +285,54 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       openapiName: string;
       strict: boolean;
     }> = [
+      {
+        name: "usage/customers.ts#overview",
+        zodSchema: overviewSchema,
+        openapiName: "Overview",
+        strict: true
+      },
+      {
+        name: "usage/customers.ts#roster",
+        zodSchema: rosterSchema(true),
+        openapiName: "Customers",
+        strict: true
+      },
+      {
+        name: "usage/customers.ts#details",
+        zodSchema: detailsSchema,
+        openapiName: "Details",
+        strict: true
+      },
+      {
+        name: "usage/customers.ts#detail",
+        zodSchema: detailsSchema.shape.rows.element,
+        openapiName: "Detail",
+        strict: true
+      },
+      {
+        name: "usage/customers.ts#metrics",
+        zodSchema: overviewSchema.shape.totals,
+        openapiName: "Metrics",
+        strict: true
+      },
+      {
+        name: "shared/agents.ts#directory",
+        zodSchema: agentDirectory.element,
+        openapiName: "Agent",
+        strict: true
+      },
+      {
+        name: "shared/agents.ts#status",
+        zodSchema: agentStatus,
+        openapiName: "AgentStatus",
+        strict: true
+      },
+      {
+        name: "shared/agents.ts#issued",
+        zodSchema: issuedLogin,
+        openapiName: "IssuedAccessKey",
+        strict: true
+      },
       {
         name: "consumption/keys.ts#accessSchema",
         zodSchema: accessSchema,

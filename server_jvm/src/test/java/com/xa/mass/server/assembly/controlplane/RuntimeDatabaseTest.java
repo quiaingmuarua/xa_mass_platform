@@ -65,11 +65,66 @@ class RuntimeDatabaseTest {
                       FROM platform.deployment
                     """)) {
                 assertThat(rows.next()).isTrue();
-                assertThat(rows.getInt(1)).isGreaterThanOrEqualTo(2);
+                assertThat(rows.getInt(1)).isEqualTo(3);
                 assertThat(rows.getInt(2)).isEqualTo(2);
                 assertThat(rows.getInt(3)).isEqualTo(2);
                 assertThat(rows.getInt(4)).isOne();
                 assertThat(rows.getInt(5)).isOne();
+            }
+            try (var rows=sql.executeQuery("""
+                    SELECT count(*), has_table_privilege('llm.customer_agents','INSERT'),
+                           has_table_privilege('llm.customer_agents','UPDATE'),
+                           has_table_privilege('llm.customer_agents','DELETE') FROM llm.customer_agents
+                    """)) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getLong(1)).isZero();
+                assertThat(rows.getBoolean(2)).isTrue();
+                assertThat(rows.getBoolean(3)).isFalse();
+                assertThat(rows.getBoolean(4)).isFalse();
+            }
+        }
+    }
+
+    @Test void v8DoesNotAdoptACustomAgentRoleOrRevalueV7Consumption() throws Exception {
+        var current = PgFixture.initialize(directory,null,null,c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId()+"_v7";
+        try (var c=migrator.exclusiveConnection(); var sql=c.createStatement()) {
+            sql.execute("CREATE DATABASE "+id+" OWNER xa_mass_owner");
+        }
+        var settings = new DatabaseProperties(current.url()+"_v7",migrator.username(),migrator.passwordFile(),id,12,null);
+        try (var pool=settings.pool(true); var c=pool.getConnection(); var sql=c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("7").load().migrate();
+            sql.executeUpdate("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                        VALUES('%s','%s',true,2);
+                    INSERT INTO platform.roles VALUES('llm-agent',1,'Custom','["runtime.view"]','own','assigned','/runtime/workers');
+                    INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,input,pricing,
+                        amount,multiplier_units,consumption_pricing,consumption_amount)
+                    VALUES(gen_random_uuid(),'alice',1,2,3,'completed',1,'estimated',1000000,6000,'estimated',6000000000);
+                    """.formatted(id,id));
+            var next=RuntimeDatabase.migrations(pool);
+            assertThatThrownBy(next::migrate).hasStackTraceContaining("Reserved XA LLM role llm-agent");
+            try (var row=sql.executeQuery("""
+                    SELECT minimum_runtime_contract, to_regclass('llm.customer_agents') IS NULL,
+                           (SELECT label FROM platform.roles WHERE role_id='llm-agent') FROM platform.deployment
+                    """)) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getInt(1)).isEqualTo(2);
+                assertThat(row.getBoolean(2)).isTrue();
+                assertThat(row.getString(3)).isEqualTo("Custom");
+            }
+            sql.executeUpdate("UPDATE platform.roles SET role_id='observer' WHERE role_id='llm-agent'");
+            next.migrate();
+            try (var row=sql.executeQuery("""
+                    SELECT minimum_runtime_contract,(SELECT count(*) FROM llm.customer_agents),
+                           (SELECT consumption_amount FROM llm.usage_calls WHERE user_id='alice'
+                             AND multiplier_units=6000 AND consumption_pricing='estimated') FROM platform.deployment
+                    """)) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getInt(1)).isEqualTo(3);
+                assertThat(row.getLong(2)).isZero();
+                assertThat(row.getLong(3)).isEqualTo(6000000000L);
             }
         }
     }

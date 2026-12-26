@@ -121,7 +121,7 @@ Do not reset booleans to true to restore partial grants.
 V7 is a Release Preview compatibility boundary. Preserve a recovery point
 and use the target Runtime and tools together. Contract 1 writers would
 replace a channel grant without preserving its price. Upgrade, initialization
-and offline import set `minimum_runtime_contract` to 2. An older binary cannot
+and offline import at V7 set `minimum_runtime_contract` to 2. An older binary cannot
 take ownership after this migration. Never lower that minimum to force a
 rollback. If interrupted after V7 commits, repeat the original deploy command.
 It checks the recovery point, ordered Flyway history, packaged checksums,
@@ -133,6 +133,32 @@ lifetimes. No history row is rewritten. SQLite import verifies the original
 columns and requires all six new consumption fields to be null. After a
 restore, compare group identities, multipliers, standard and consumption
 amounts, including unknown records, before admitting traffic.
+
+## Customer assignment cutover
+
+V8 adds `llm.customer_agents` keyed by the immutable customer ID, with a
+reverse index for the assigned agent. It raises `minimum_runtime_contract`
+to 3 because earlier account writers can change protected customer roles.
+Upgrade the tools and Runtime together using the standard deployment command.
+Keep a verified recovery point. The migration refuses a pre-existing custom
+`llm-agent` role. Resolve a conflict explicitly before proceeding. Never
+reinterpret it as a customer grant.
+
+The table starts empty. Existing group terms, credentials, Usage values and
+revocations stay in place. The Runtime can select and insert assignments.
+There is no online update or delete. On restart, account enrollment installs
+the protected preset alongside the existing pair.
+
+If the deployment uses XA LLM customer reporting, check that the platform
+administrator can open `/llm/agents` and that existing members are direct.
+With an authorized agent login, open `/llm/customers`. Compare the customer
+list, successful USD amount and CSV against the administrator's view filtered
+to that agent. An agent with no assignments should see an empty list. The
+model catalog and global Usage must remain inaccessible to that login.
+Use existing evidence. These checks require no inference or credential rotation.
+
+After restore compare assignments, account roles and key revocations as well
+as the V7 checks above. A contract 2 binary must refuse this database.
 
 ## Migration compatibility
 

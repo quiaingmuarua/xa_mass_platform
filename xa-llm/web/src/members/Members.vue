@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, inject, onBeforeUnmount, ref, shallowRef } from "vue";
+import { useRoute } from "vue-router";
+import { agentDirectory, agentName, type Agent } from "../shared/agents";
 import {
   Check,
   View,
@@ -20,6 +22,7 @@ const props = defineProps<{
   base: string;
   catalog?: ChatCatalog;
   canGrant?: boolean;
+  manageAgents?: boolean;
 }>();
 const emit = defineEmits<{ grant: [user: string] }>();
 const { request } = useWorkspaceApi();
@@ -46,6 +49,30 @@ type Enrollment = {
   channels: number;
 };
 const groupId = ref("");
+const route = props.manageAgents ? useRoute() : undefined;
+const agentPreset = typeof route?.query.agentId === "string" ? route.query.agentId : "";
+const agentId = ref(agentPreset);
+const agents = shallowRef<Agent[]>([]);
+const agentError = ref("");
+const loadingAgents = ref(false);
+async function loadAgents() {
+  if (!props.manageAgents) return;
+  loadingAgents.value = true;
+  agentError.value = "";
+  try {
+    const all = agentDirectory.parse(
+      await request(props.base, lifetime.signal, "/agents")
+    );
+    if (lifetime.signal.aborted) return;
+    agents.value = all.filter((a) => a.enabled);
+    if (agentId.value && !agents.value.some((a) => a.userId === agentId.value))
+      agentError.value = "指定代理商不可用。请重新选择归属。";
+  } catch {
+    agentError.value = "代理商名单读取失败。可重试，或明确选择直营。";
+  } finally {
+    loadingAgents.value = false;
+  }
+}
 const options = ref<Enrollment[]>([]);
 const pendingGroups = ref(false);
 async function loadGroups() {
@@ -70,6 +97,7 @@ async function loadGroups() {
   }
 }
 onMounted(loadGroups);
+onMounted(loadAgents);
 const issued = shallowRef<{
   groupId?: string;
   userId: string;
@@ -80,7 +108,14 @@ const lifetime = new AbortController();
 const unknown = "创建结果未确认。请联系平台管理员核对账号，避免重复开通。";
 const uncertain = ref(false);
 async function create() {
-  if (busy.value || issued.value || uncertain.value) return;
+  if (
+    busy.value ||
+    issued.value ||
+    uncertain.value ||
+    loadingAgents.value ||
+    agentError.value
+  )
+    return;
   const userId = id.value,
     displayName = name.value.trim();
   if (
@@ -102,6 +137,7 @@ async function create() {
       {
         userId,
         displayName,
+        ...(agentId.value ? { agentId: agentId.value } : {}),
         ...(groupId.value
           ? {
               groupId: groupId.value,
@@ -145,7 +181,10 @@ async function create() {
       404: "当前实例未启用成员开通。",
       409: "该 ID 不可用于开通，或用户目录无法写入。请核对后再试。"
     };
-    error.value = failures[status] ?? unknown;
+    if (e instanceof WorkspaceApiError && e.code === "agent_unavailable") {
+      error.value = e.message;
+      void loadAgents();
+    } else error.value = failures[status] ?? unknown;
     uncertain.value = !failures[status];
   } finally {
     busy.value = false;
@@ -162,6 +201,7 @@ async function copy() {
 }
 function clear() {
   issued.value = undefined;
+  agentId.value = agentPreset;
   visible.value = false;
   id.value = name.value = error.value = copied.value = "";
 }
@@ -193,6 +233,7 @@ onBeforeUnmount(() => {
       <template v-if="issued">
         <p>
           用户组 · {{ options.find((g) => g.id === issued?.groupId)?.name ?? "未分配" }}
+          <template v-if="manageAgents"> · 客户归属 {{ agentId || "直营" }}</template>
         </p>
         <div class="member-title">
           <span><Check /></span>
@@ -274,6 +315,39 @@ onBeforeUnmount(() => {
                 :disabled="busy || uncertain"
             /></label>
             <small>用于标识成员，最长 80 个字符。</small>
+            <template v-if="manageAgents">
+              <label
+                >客户归属
+                <select
+                  v-model="agentId"
+                  aria-label="客户归属"
+                  :disabled="busy || uncertain || loadingAgents"
+                  @change="agentError = ''"
+                >
+                  <option value="">直营</option>
+                  <option v-for="a in agents" :key="a.userId" :value="a.userId">
+                    {{ agentName(a) }}
+                  </option>
+                </select>
+              </label>
+              <small
+                >创建后不能变更归属。代理商可以查看该客户的消费，用户组决定消费权限和价格。</small
+              >
+              <p v-if="agentError" role="alert">
+                {{ agentError }}
+                <button type="button" class="llm-text" @click="loadAgents">重试</button>
+                <button
+                  type="button"
+                  class="llm-text"
+                  @click="
+                    agentId = '';
+                    agentError = '';
+                  "
+                >
+                  确认为直营
+                </button>
+              </p>
+            </template>
           </div>
           <aside>
             <strong><UserFilled />普通成员</strong>
@@ -311,7 +385,9 @@ onBeforeUnmount(() => {
           <small><Key />成功后仅展示一次密钥</small
           ><button
             class="llm-button primary"
-            :disabled="busy || uncertain || !id || !name.trim()"
+            :disabled="
+              busy || uncertain || loadingAgents || !!agentError || !id || !name.trim()
+            "
           >
             <User />{{ busy ? "正在创建…" : "创建成员" }}
           </button>

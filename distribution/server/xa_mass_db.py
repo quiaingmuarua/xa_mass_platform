@@ -75,11 +75,14 @@ def check(*, migrating_from=None):
         if not confirmed and migrating_from:
             old = migrating_from
             added = result["history"][len(old["history"]):]
-            # V7 can have committed just before interruption, before validated_rank was advanced.
-            compatible = old["minimumRuntimeContract"] == result["minimumRuntimeContract"] or (
-                old["minimumRuntimeContract"] == 1 and result["minimumRuntimeContract"] == 2
-                and any(row[1:4] == ["7", "SQL", "V7__group_channel_pricing.sql"] for row in added)
-            )
+            # Only a committed, ordered migration may advance the minimum before validated_rank.
+            floor = old["minimumRuntimeContract"]
+            for row in added:
+                if floor == 1 and row[1:4] == ["7", "SQL", "V7__group_channel_pricing.sql"]:
+                    floor = 2
+                elif floor == 2 and row[1:4] == ["8", "SQL", "V8__customer_agents.sql"]:
+                    floor = 3
+            compatible = floor == result["minimumRuntimeContract"]
             confirmed = (
                 not result["running"] and not old["running"] and old["ready"]
                 and compatible and all(old[k] == result[k] for k in ("deployment", "scope"))

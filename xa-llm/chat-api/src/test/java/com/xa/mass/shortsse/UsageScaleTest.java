@@ -32,7 +32,7 @@ class UsageScaleTest {
         }
         System.out.println("usage million insert ms "+(System.nanoTime()-now)/1e6);
         try (var store = new UsageStore(path,ZONE)) {
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             var admin = UsageTest.user("1001",true,"chat.use","runtime.view");
             System.out.println("usage bytes "+store.health().bytes());
             store.read(c -> {

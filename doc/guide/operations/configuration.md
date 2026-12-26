@@ -20,6 +20,7 @@ Status: current configuration ownership guide.
 | Messages 应用到 Group 的选择 | [Messages applications](../../../scenarios/message-campaigns-jvm/README.md#worker-供给与装配) | 新建 Task 解析；旧 Task 不随映射改写 |
 | 用户、角色、Project 授权与访问密钥 | [Server 用户目录](../../../server_jvm/README.md#user-directory-and-access-keys) | PostgreSQL 保存账号、权限和密钥哈希。提交成功后发布内存快照，鉴权使用该快照。 |
 | 模型、渠道、个人 Key、内置供给和消费明细 | [XA LLM](../../../xa-llm/README.md#historical-usage-and-standard-value) | 配置和历史在 `llm` 中。请求读取已确认的价格和权限快照，完成后异步批量写入用量。 |
+| 代理商和客户归属 | [客户运营](../../../xa-llm/README.md#customer-operations) | 平台管理员在 XA LLM 创建代理商，开通成员时选择归属。账号和登录凭据哈希属于 `platform`，固定关系在 `llm.customer_agents`。分组决定消费权限和价格。 |
 | 用户积分 | [Server 账户](../../../server_jvm/README.md#user-credit-accounts) | Server 自有 Redis 账本；与用户目录分开 |
 | 有限 Task 的归档与保留时间 | [Server retention](../../../server_jvm/README.md#finite-task-retention) | Boot 提供保留参数。历史发布到 `history`，Runtime 与历史独立到期。 |
 | RPC Result 空闲过期 | [Boot RPC Result 配置](../../../server_boot_jvm/README.md#rpc-result-configuration) | 实际 RPC Result 写入刷新整个 HASH 的 TTL；不回收 Item 或 Task |

@@ -56,18 +56,32 @@ public final class UserDirectory implements AutoCloseable {
     private static final String ROLE_ID = "[a-z][a-z0-9-]{2,47}";
     private static final String WORKERS = "/runtime/workers";
 
-    /** The application owns its two protected presets, including when enrollment is disabled. */
-    public record ApplicationRoles(Role member, Role manager, String project, String use, String delegate,
-                                   boolean enabled, Set<String> reservedIds) {
+    /** The application owns the relation and its SQL. Called only on a member role change. */
+    @FunctionalInterface
+    public interface MemberBinding {
+        boolean fixed(java.sql.Connection connection, String memberId) throws java.sql.SQLException;
+    }
+
+    /** Protected presets must remain recognizable even when enrollment is disabled. */
+    public record ApplicationRoles(Role member, Role manager, Role agent, String project, String use, String delegate,
+                                   boolean enabled, Set<String> reservedIds, MemberBinding binding) {
         public ApplicationRoles {
             reservedIds = Set.copyOf(reservedIds);
-            if (member.id().equals(manager.id()) || PLATFORM.contains(member.id()) || PLATFORM.contains(manager.id())
+            Objects.requireNonNull(binding);
+            if (!Collections.disjoint(Set.of(member.id(), manager.id(), agent.id()), PLATFORM)
                     || !member.permissions().equals(List.of(use)) || !manager.permissions().equals(List.of(use, delegate))
+                    || agent.permissions().size() != 1 || member.permissions().contains(agent.permissions().getFirst())
+                    || manager.permissions().contains(agent.permissions().getFirst())
+                    || !agent.taskScope().equals("own") || !agent.projectScope().equals("assigned")
+                    || !member.home().equals(agent.home())
                     || !member.home().equals(manager.home()))
                 throw new IllegalArgumentException("Invalid application presets");
         }
 
-        boolean reserved(String id) { return member.id().equals(id) || manager.id().equals(id); }
+        boolean reserved(String id) { return member.id().equals(id) || manager.id().equals(id) || agent.id().equals(id); }
+        boolean reservedPermission(List<String> grants) {
+            return grants.contains(delegate) || grants.contains(agent.permissions().getFirst());
+        }
     }
 
     private final @Nullable ApplicationRoles members;
@@ -146,12 +160,14 @@ public final class UserDirectory implements AutoCloseable {
                 if (memberCreationEnabled()) {
                     if (store instanceof UserDirectoryStore.ReadOnlyResourceStore)
                         throw new IllegalArgumentException("Member creation requires a writable user directory");
-                    if (candidate.roles().stream().noneMatch(r -> members.reserved(r.id()))) {
-                        var roles = new ArrayList<>(candidate.roles());
+                    var roles = new ArrayList<>(candidate.roles());
+                    if (roles.stream().noneMatch(r -> members.reserved(r.id()))) {
                         roles.add(members.manager());
                         roles.add(members.member());
-                        candidate = new Seed(roles, candidate.users());
                     }
+                    if (roles.stream().noneMatch(r -> r.id().equals(members.agent().id())))
+                        roles.add(members.agent());
+                    candidate = new Seed(roles, candidate.users());
                 }
                 loaded[0] = validateSeed(candidate);
                 return toSeed(loaded[0].roles().values(), loaded[0].users().values());
@@ -175,7 +191,7 @@ public final class UserDirectory implements AutoCloseable {
             var role = roles.get(entry.getKey());
             var additions = entry.getValue();
             if (role == null || !PLATFORM.contains(role.id()) || additions.contains("platform.use")
-                    || (members != null && additions.contains(members.delegate()))
+                    || (members != null && members.reservedPermission(additions))
                     || additions.stream()
                     .anyMatch(permission -> permission == null || !permission.matches("[a-z][a-z0-9.-]{0,79}"))) {
                 throw new IllegalArgumentException("Invalid deployment role permission grant");
@@ -212,6 +228,11 @@ public final class UserDirectory implements AutoCloseable {
     /** Point lookup only; account I/O must not hold the directory monitor. */
     public boolean containsUser(String userId) {
         return snapshot.users().containsKey(userId);
+    }
+
+    public @Nullable UserView findUser(String userId) {
+        var entry = snapshot.users().get(userId);
+        return entry == null ? null : entry.view();
     }
 
     /** Resolves an existing directory user as an immutable TaskCaller from the in-memory snapshot. */
@@ -263,6 +284,8 @@ public final class UserDirectory implements AutoCloseable {
         var user = normalize(input);
         if (!"operator".equals(user.role()) || user.workerProvider()) caller.requireAdmin();
         if (user.workerProvider()) throw rejected("Grant Worker groups separately");
+        if (members != null && user.role().equals(members.agent().id()))
+            throw rejected("Create this account with the application enrollment operation");
         checkAssignment(user.role());
         if (snapshot.users().containsKey(user.userId())) {
             throw rejected("User already exists");
@@ -285,6 +308,9 @@ public final class UserDirectory implements AutoCloseable {
         if (!PLATFORM.contains(existing.user().role()) || !PLATFORM.contains(user.role())) {
             caller.requireAdmin();
             if (!existing.user().role().equals(user.role())) {
+                if (members != null && (existing.user().role().equals(members.agent().id())
+                        || user.role().equals(members.agent().id())))
+                    throw rejected("Use a separate application account for this role");
                 if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role");
                 checkAssignment(user.role());
             }
@@ -293,7 +319,15 @@ public final class UserDirectory implements AutoCloseable {
         user.projectIds().forEach(projects::require);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(userId, new Entry(user, existing.accessKeySha256()));
-        return persist("update", next, nextSeed -> store.updateUser(user, nextSeed))
+        return persist("update", next, nextSeed -> {
+            if (members != null && existing.user().role().equals(members.member().id())
+                    && !user.role().equals(existing.user().role()) && store instanceof PostgresUserDirectoryStore db) {
+                db.updateUser(user, c -> {
+                    if (members.binding().fixed(c, userId)) throw rejected("Assigned customer role is fixed");
+                    return null;
+                });
+            } else store.updateUser(user, nextSeed);
+        })
                 .users().get(userId).view();
     }
 
@@ -347,9 +381,22 @@ public final class UserDirectory implements AutoCloseable {
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
         caller.requireProject(members.project());
         var user = normalize(new User(userId, displayName, members.member().id(), List.of(members.project())));
+        projects.require(members.project());
+        return enroll(user, membership, publishMembership);
+    }
+
+    public synchronized IssuedAccessKey createAgent(TaskCaller caller, String id, String name) {
+        caller.requireAdmin();
+        caller.requirePermission("users.manage");
+        if (!canCreateMember(caller))
+            throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createAgent", null, null);
+        caller.requireProject(members.project());
+        return enroll(normalize(new User(id, name, members.agent().id(), List.of())), c -> null, () -> {});
+    }
+
+    private IssuedAccessKey enroll(User user, RuntimeDatabase.SqlTransaction<Void> membership, Runnable publishMembership) {
         if (members.reservedIds().contains(user.userId()) || snapshot.users().containsKey(user.userId()))
             throw new ServerException(ServerErrorCode.USER_ID_UNAVAILABLE, "userDirectory.createMember", null, null);
-        projects.require(members.project());
         String key = uniqueKey();
         String keyHash = hash(key);
         var next = new LinkedHashMap<>(snapshot.users());
@@ -513,8 +560,10 @@ public final class UserDirectory implements AutoCloseable {
                 throw new IllegalArgumentException("Invalid or duplicate role");
             if (PLATFORM.contains(role.id())) {
                 if (role.permissions().contains("platform.use")
-                        || members != null && role.permissions().contains(members.delegate()))
+                        || members != null && members.reservedPermission(role.permissions()))
                     throw new IllegalArgumentException("Reserved permission");
+            } else if (members != null && role.id().equals(members.agent().id())) {
+                if (!role.equals(members.agent())) throw new IllegalArgumentException("Invalid protected viewer role");
             } else if (!role.equals(customRole(members, role.id(), role.label(), role.permissions(), role.home()))) {
                 throw new IllegalArgumentException("Invalid restricted role");
             }

@@ -82,6 +82,10 @@ for the lifecycle of its physical Tasks.
 The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
 The independent `xa.mass.scenarios.llm.member-creation-enabled` defaults to
 false. Boot supplies the XA LLM role presets and the enrollment setting.
+These include the read-only [customer operations](../xa-llm/README.md#customer-operations)
+role. A separate agent login needs no chat Project. Its reports use the
+existing consumption service and historical Usage store. The packaged
+workspace serves `/llm/agents` and `/llm/customers` with the same shell.
 Model access comes from [user group membership and personal key selections](../xa-llm/README.md#personal-api-keys).
 See [member creation](../xa-llm/deployment/README.md#member-creation).
 The [application observer](../xa-llm/README.md#usage) and its read endpoint

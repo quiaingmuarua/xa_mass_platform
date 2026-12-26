@@ -52,6 +52,17 @@ class OpenApiSnapshotTest {
         assertThat(members.path("responses").propertyNames()).contains("201","400","401","403","404","409","503");
         assertThat(members.at("/requestBody/content/application~1json/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/NewMember");
+        assertThat(reference.at("/components/schemas/NewMember/properties").has("agentId")).isTrue();
+        assertThat(paths.path("/api/v1/llm/agents").propertyNames()).containsExactlyInAnyOrder("get","post");
+        for (var action : List.of("name","access-key","disable"))
+            assertThat(paths.path("/api/v1/llm/agents/{id}/"+action).propertyNames()).containsExactly("post");
+        for (var action : List.of("","/statistics","/history","/export"))
+            assertThat(paths.path("/api/v1/llm/customers"+action).propertyNames()).containsExactly("get");
+        assertThat(paths.path("/api/v1/llm/customers/export").at("/get/responses/200/content/text~1csv/schema/format").asText())
+                .isEqualTo("binary");
+        assertThat(reference.at("/components/schemas/Detail/properties").propertyNames()).containsExactlyInAnyOrder(
+                "userId","displayName","model","finishedAt","outcome","input","output","cacheRead","cacheWrite",
+                "consumptionPricing","consumptionUsd");
         var discovery = paths.path("/api/v1/llm/v1/models").path("get");
         assertThat(discovery.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403", "503");
         assertThat(discovery.at("/responses/200/content/*~1*/schema/$ref").asText())

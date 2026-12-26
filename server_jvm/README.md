@@ -201,17 +201,31 @@ Transitions between the two platform roles keep their existing key behavior.
 
 ### LLM roles
 
-XA LLM supplies the protected pair `llm-member` and `llm-admin`. Both have
+XA LLM supplies three protected roles. `llm-member` and `llm-admin` have
 `chat.use`, Project `chat` only and home `/llm/`. The manager also has
 `chat.members.create`. Server validates both definitions together and rejects
 deployment grants to restricted roles. With enrollment enabled it adds the
 delegation permission to the effective platform administrator with
 `users.manage` and `chat.use`. All issuers pass the same application checks.
-Delegation always targets `llm-member`. Neither preset confers platform access.
+Delegation always targets `llm-member`. None of these roles confers platform access.
+
+`llm-agent` has only `chat.customers.view`, an empty Project list and no
+Worker grants. The application checks the [customer scope](../xa-llm/README.md#customer-operations)
+on every report. This grant is unavailable in custom roles and deployment
+overrides. Enabling enrollment on a directory with the original pair adds
+only the missing preset. Disabling enrollment keeps the stored roles.
+
+The administrator can rename, revoke or rotate the login. An agent cannot
+switch roles, even with no login key. On a change away from the ordinary
+member role, the directory asks the application to check for a fixed
+assignment in the account update transaction. A managed customer stays a
+member. The application owns the relation and its SQL. No part of this
+check runs on authentication, Key resolution or model delivery.
 
 The [delegated operation](../xa-llm/README.md#member-access) commits a new
-user, grants and initial hash in one store write before publishing the new
-snapshot. Existing or reserved IDs return 409/18021. A second request cannot
+user, initial hash, optional group and optional agent assignment in one
+transaction before publishing the new snapshot. Existing or reserved IDs
+return 409/18021. A second request cannot
 replace a key. Writes still serialize with directory authentication and rebuild
 the validated snapshot in proportion to directory size. Normal reads and
 authentication do no database I/O. See [activation and rollback](../xa-llm/deployment/README.md#member-creation).

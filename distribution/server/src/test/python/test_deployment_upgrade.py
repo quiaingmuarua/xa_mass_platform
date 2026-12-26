@@ -91,6 +91,15 @@ class SchemaTest(unittest.TestCase):
             current["minimumRuntimeContract"] = 3
             with self.assertRaises(ValueError):
                 pg.db.check(migrating_from=prior)
+            version7 = dict(current, minimumRuntimeContract=2, validatedRank=7)
+            current.update(migration=8, history=current["history"] + [[8, "8", "SQL", "V8__customer_agents.sql", 8, True]])
+            self.assertEqual(pg.db.check(migrating_from=prior), current)
+            current["validatedRank"] = 7
+            self.assertEqual(pg.db.check(migrating_from=version7), current)
+            current["minimumRuntimeContract"] = 4
+            with self.assertRaises(ValueError):
+                pg.db.check(migrating_from=version7)
+            current.update(migration=7, history=version7["history"], validatedRank=prior["validatedRank"])
             current["minimumRuntimeContract"] = 2
             current["running"] = True
             with self.assertRaises(ValueError):

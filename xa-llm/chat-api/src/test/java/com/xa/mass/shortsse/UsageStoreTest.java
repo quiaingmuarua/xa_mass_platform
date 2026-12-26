@@ -171,7 +171,7 @@ class UsageStoreTest {
         database.close();
         database = null;
         try (var store = new UsageStore(database(),ZONE)) {
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             var caller = UsageTest.user(USER,false,"chat.use");
             var t = q.statistics(caller,Map.of()).totals();
             assertThat(t.requests()).isEqualTo(4);
@@ -230,7 +230,7 @@ class UsageStoreTest {
         });
         db.finish(now,null,null);
         try (var store = new UsageStore(database(),ZONE)) {
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             var r = q.statistics(admin,Map.of("scope","global","groupBy","group","sort","consumption"));
             assertThat(r.totals().completed()).isEqualTo(5);
             assertThat(r.totals().valueUsd()).isEqualTo("0.116");
@@ -276,7 +276,7 @@ class UsageStoreTest {
                 var row = item("large"+i,USER,System.currentTimeMillis(),1);
                 store.offer(new UsageStore.Item(row.id(),row.call(),price,terms("large",1_000_000)));
             }
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             awaitCalls(q,me,Map.of(),2);
             var r = q.statistics(me,Map.of());
             assertThat(r.totals().valueUsd()).isEqualTo("18000000");
@@ -309,7 +309,7 @@ class UsageStoreTest {
             store.offer(item("2",USER,midnight,2));
             store.offer(item("3",USER,midnight-1,3));
             store.offer(item("4","1002",midnight,4));
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             awaitCalls(q,me,period,2);
             var report = q.statistics(me,period);
             assertThat(report.gap()).isFalse();
@@ -386,7 +386,7 @@ class UsageStoreTest {
             db.finish(now,null,null);
         }
         try (var store = new UsageStore(database(),ZONE)) {
-            var q = new UsageQueries(store);
+            var q = new UsageQueries(store,null);
             var me = UsageTest.user(USER,false,"chat.use");
             var r = q.statistics(me,Map.of("model","model","channel","channel","key","key-"+USER));
             assertThat(r.totals().completed()).isEqualTo(10001);
@@ -403,9 +403,9 @@ class UsageStoreTest {
         database.close();
         try (var store = new UsageStore(database(),ZONE)) {
             assertThat(store.health().status()).isEqualTo("error");
-            assertThatThrownBy(() -> new UsageQueries(store).statistics(UsageTest.user(USER,false,"chat.use"),Map.of())).isInstanceOf(Failure.class);
+            assertThatThrownBy(() -> new UsageQueries(store,null).statistics(UsageTest.user(USER,false,"chat.use"),Map.of())).isInstanceOf(Failure.class);
             var request = new MockHttpServletRequest();
-            var api = new UsageHistoryController(store,null);
+            var api = new UsageHistoryController(store,null,null,null);
             assertThatThrownBy(() -> api.storage(UsageTest.user(USER,false,"chat.use"),request,
                     new MockHttpServletResponse())).isInstanceOf(RuntimeException.class);
         }

@@ -22,6 +22,7 @@ import {
   Key,
   Reading,
   RefreshRight,
+  OfficeBuilding,
   SetUp,
   User,
   Warning
@@ -37,6 +38,8 @@ import KeyPanel from "./consumption/KeyPanel.vue";
 import { captureTaskCaller, llmIdentity } from "./identity";
 import Members from "./members/Members.vue";
 import {
+  customerTab,
+  customerTabs,
   executionSection,
   executionSections,
   isDefinitionTab,
@@ -66,6 +69,8 @@ import WorkspaceTopbar from "./WorkspaceTopbar.vue";
 const GroupManagement = defineAsyncComponent(
   () => import("./consumption/GroupManagement.vue")
 );
+const AgentManagement = defineAsyncComponent(() => import("./members/Agents.vue"));
+const CustomerUsage = defineAsyncComponent(() => import("./usage/Customers.vue"));
 
 const demo = inject(demoKey, null);
 const route = useRoute();
@@ -77,6 +82,13 @@ const identity = llmIdentity.requireCurrent();
 const theme = useThemeStore();
 
 const canObserve = canUseConsole(identity, "runtime.view");
+const agent = canUseConsole(identity, "chat.customers.view");
+const manageCustomers = computed(
+  () =>
+    identity.role === "admin" &&
+    canUseConsole(identity, "users.manage") &&
+    !!catalog.value?.consumptionEnabled
+);
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const consoleTarget = !canUseConsole(identity, "console.view")
@@ -138,6 +150,7 @@ const pages = [
   { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
   { id: "usage", title: "使用情况", icon: Histogram, group: "使用与接入" },
+  { id: "customers", title: "客户消费", icon: Histogram },
   { id: "keys", title: "个人 API Key", icon: Key },
   { id: "guide", title: "接入指南", icon: Reading },
   { id: "providers", title: "资源管理", icon: Cpu, restricted: true },
@@ -149,29 +162,36 @@ const pages = [
     restricted: true
   },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
-  { id: "members", title: "成员管理", icon: User, group: "管理" }
+  { id: "members", title: "成员管理", icon: User, group: "管理" },
+  { id: "agents", title: "代理商管理", icon: OfficeBuilding }
 ] as const satisfies readonly WorkspaceNavItem[];
 const visible = computed(() =>
-  pages.filter(
-    (p) =>
-      (!("restricted" in p) || canObserve) &&
-      (p.id !== "keys" || catalog.value?.consumptionEnabled) &&
-      (p.id !== "members" || catalog.value?.canCreateMembers)
+  pages.filter((p) =>
+    agent
+      ? p.id === "customers"
+      : (!("restricted" in p) || canObserve) &&
+        (!(p.id === "agents" || p.id === "customers") || manageCustomers.value) &&
+        (p.id !== "keys" || catalog.value?.consumptionEnabled) &&
+        (p.id !== "members" || catalog.value?.canCreateMembers)
   )
 );
-const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
+const page = computed(
+  () => visible.value.find((p) => p.id === route.name) ?? visible.value[0]
+);
 const view = computed(() => page.value.id);
 const tracing = computed(
   () => view.value === "scheduling" && route.query.tab === "traces"
 );
 const title = computed(() =>
-  tracing.value
-    ? "调用追踪"
-    : section.value
-      ? executionSections[section.value]
-      : view.value === "providers"
-        ? resourceTabs[activeTab.value]
-        : page.value.title
+  view.value === "customers" && agent
+    ? customerTabs[customerTab(route.query.tab)]
+    : tracing.value
+      ? "调用追踪"
+      : section.value
+        ? executionSections[section.value]
+        : view.value === "providers"
+          ? resourceTabs[activeTab.value]
+          : page.value.title
 );
 
 const consumption = provideKeys();
@@ -277,6 +297,8 @@ function observe() {
     id === "usage" ||
     tracing.value ||
     id === "members" ||
+    id === "agents" ||
+    id === "customers" ||
     id === "guide"
   )
     inspection.value?.clear();
@@ -353,13 +375,13 @@ function switchApp() {
 watch(inspection, (_, previous) => {
   previous?.clear();
   if (view.value === "providers") observe();
-  void session.load(true, view.value === "providers");
+  if (!agent) void session.load(true, view.value === "providers");
 });
 watch([view, availability, channelPolicy, browsingDefinitions, tracing], observe, {
   immediate: true
 });
 onBeforeUnmount(() => inspection.value?.clear());
-void session.load();
+if (!agent) void session.load();
 </script>
 
 <template>
@@ -392,6 +414,7 @@ void session.load();
       :groups-enabled="groupsEnabled"
       :can-create-members="!!catalog?.canCreateMembers"
       :can-configure="canConfigure"
+      :agent="agent"
       :view="view"
       :active-tab="activeTab"
       :section="section"
@@ -463,8 +486,9 @@ void session.load();
             >成员分组</router-link
           >
         </nav>
+        <CustomerUsage v-if="view === 'customers'" :base="base" :admin="!agent" />
         <section
-          v-if="availability !== 'enabled' || !catalog"
+          v-else-if="availability !== 'enabled' || !catalog"
           class="llm-panel llm-notice"
           role="status"
         >
@@ -525,9 +549,16 @@ void session.load();
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>
+        <AgentManagement
+          v-else-if="view === 'agents'"
+          :base="base"
+          :can-enroll="!!catalog.canCreateMembers"
+        />
         <Members
           v-else-if="view === 'members'"
+          :key="String(route.query.agentId ?? '')"
           :base="base"
+          :manage-agents="manageCustomers"
           :catalog="catalog"
           :can-grant="groupsEnabled"
           @grant="openGroups({ user: $event })"

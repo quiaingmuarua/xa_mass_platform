@@ -89,6 +89,10 @@ public final class SupplyController {
                 && "/api/v1/llm/supply/hosts".equals(request.getRequestURI())
                 && request.getQueryString().matches("workerId=[a-f0-9-]{36}")))
             throw new Failure(400, "invalid_request");
+        secureOrigin(request);
+    }
+
+    static void secureOrigin(HttpServletRequest request) {
         boolean proxy = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1").contains(request.getRemoteAddr())
                 && "https".equals(request.getHeader("X-Forwarded-Proto"));
         if (!request.isSecure() && !proxy || "cross-site".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site")))
