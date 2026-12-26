@@ -3,6 +3,10 @@ import { isAccessKey } from "@/access-session";
 import { userId } from "@/current-user";
 
 export const count = z.number().int().nonnegative().safe();
+export const freshness = z.strictObject({
+  status: z.enum(["ready", "delayed", "exact"]),
+  updatedAt: count
+});
 export const consumptionAmount = z
   .string()
   .regex(/^\d+(\.\d{1,16})?$/)
@@ -18,6 +22,7 @@ export const agentDirectory = z.array(
     month: z
       .strictObject({
         completed: count,
+        freshness,
         activeCustomers: count,
         consumptionUsd: consumptionAmount,
         valued: count,

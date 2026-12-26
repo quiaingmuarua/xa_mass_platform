@@ -114,7 +114,7 @@ const bins = computed(() => {
   if (!r) return [];
   const fmt = new Intl.DateTimeFormat("zh-CN", {
     timeZone: r.zone,
-    ...(r.to - r.from <= 25 * 3600000
+    ...(r.freshness.status === "exact" && r.to - r.from <= 25 * 3600000
       ? { hour: "2-digit", minute: "2-digit", hour12: false as const }
       : { month: "numeric", day: "numeric" })
   });
@@ -148,7 +148,7 @@ function filterString() {
         !from.value ||
         !to.value ||
         from.value > to.value ||
-        Date.parse(to.value) - Date.parse(from.value) > 92 * 86400000
+        Date.parse(to.value) - Date.parse(from.value) > 61 * 86400000
       )
         throw new RangeError();
       params.set("from", from.value);
@@ -166,26 +166,77 @@ const changed = computed(() => {
     return true;
   }
 });
+const analysis = ref(false);
+const reportBusy = ref(false),
+  reportError = ref("");
+const aligned = ref(false);
+let detailRead: AbortController | undefined;
+let firstPage = "";
+const detailed = computed(() =>
+  Object.entries(filters.value).some(
+    ([key, value]) =>
+      !!value?.trim() && !["user", "agentId", "customerKind"].includes(key)
+  )
+);
+function failure(e: unknown) {
+  if (e instanceof WorkspaceApiError) return e.message;
+  if (e instanceof RangeError) return "请选择最近 62 个报告日内的有效日期。";
+  return "暂时无法读取，请刷新或缩短时间范围。";
+}
+async function readPage(stack: string[] = [], snapshot = "") {
+  detailRead?.abort();
+  detailRead = new AbortController();
+  const { signal } = detailRead;
+  busy.value = true;
+  error.value = "";
+  focused.value = undefined;
+  page.value = undefined;
+  const cursor = stack.at(-1);
+  const token = cursor ? "&cursor=" + cursor : snapshot ? "&snapshot=" + snapshot : "";
+  try {
+    const data = historySchema.parse(
+      await request(props.base, signal, "/usage/history?" + query.value + token)
+    );
+    if (signal.aborted) return;
+    if (!stack.length) firstPage = data.snapshot;
+    previous.value = stack;
+    page.value = data;
+    if (target && filters.value.messageId === target && data.rows.length === 1)
+      focused.value = data.rows[0];
+  } catch (e) {
+    if (!signal.aborted) error.value = failure(e);
+  } finally {
+    if (!signal.aborted) busy.value = false;
+  }
+}
+function compare(current: boolean) {
+  aligned.value = current;
+  void readPage([], current ? report.value?.snapshot : "");
+}
 async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []) {
+  if (mode === "page") return readPage(stack, firstPage);
   controller?.abort();
   controller = new AbortController();
   const { signal } = controller;
   const get = (suffix: string) => request(props.base, signal, suffix);
-  busy.value = true;
-  error.value = "";
-  focused.value = undefined;
   hover.value = undefined;
+  reportBusy.value = false;
+  reportError.value = "";
   if (mode === "all") {
-    report.value = undefined;
-    page.value = undefined;
+    detailRead?.abort();
+    focused.value = undefined;
+    report.value = page.value = health.value = undefined;
     previous.value = [];
-    health.value = undefined;
-    storageError.value = false;
-  }
-  try {
-    if (mode === "all") query.value = filterString();
-    const shared = query.value;
-    if (mode === "all" && props.admin && props.observe)
+    firstPage = "";
+    busy.value = storageError.value = false;
+    try {
+      query.value = filterString();
+    } catch (e) {
+      error.value = failure(e);
+      return;
+    }
+    compare(false);
+    if (props.admin && props.observe && !trace)
       void get("/usage/storage")
         .then((v) => {
           if (!signal.aborted) health.value = healthSchema.parse(v);
@@ -193,48 +244,44 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
         .catch(() => {
           if (!signal.aborted) storageError.value = true;
         });
-    if (mode !== "page") {
-      const token =
-        mode === "group" && report.value ? "&snapshot=" + report.value.snapshot : "";
-      const r = reportSchema.parse(
-        await get(
-          "/usage/statistics?" +
-            shared +
-            "&groupBy=" +
-            group.value +
-            "&sort=" +
-            sort.value +
-            token
-        )
-      );
-      if (signal.aborted) return;
-      report.value = r;
-      if (group.value === "group" && !filters.value.group)
-        groupOptions.value = r.ranking;
-      if (mode === "group") return;
+  }
+  if (trace || filters.value.messageId || (!analysis.value && detailed.value)) return;
+  reportBusy.value = true;
+  try {
+    const args = new URLSearchParams(query.value);
+    if (analysis.value) args.set("view", "analysis");
+    if (global.value || analysis.value) {
+      args.set("groupBy", group.value);
+      args.set("sort", sort.value);
     }
-    const cursor = stack.at(-1);
-    const q = cursor ? "&cursor=" + cursor : "&snapshot=" + report.value!.snapshot;
-    const data = historySchema.parse(await get("/usage/history?" + shared + q));
+    if (mode === "group" && report.value) args.set("snapshot", report.value.snapshot);
+    const r = reportSchema.parse(await get("/usage/statistics?" + args));
     if (signal.aborted) return;
-    previous.value = stack;
-    page.value = data;
-    if (target && filters.value.messageId === target && data.rows.length === 1)
-      focused.value = data.rows[0];
+    report.value = r;
+    if (group.value === "group" && !filters.value.group) groupOptions.value = r.ranking;
   } catch (e) {
     if (signal.aborted) return;
-    if (mode === "group") report.value = undefined;
-    error.value =
-      e instanceof RangeError
-        ? "请选择最多 93 天的有效日期范围。"
-        : e instanceof WorkspaceApiError && e.code === "usage_disabled"
-          ? "未启用用量观测"
-          : e instanceof WorkspaceApiError && e.code === "usage_sum_overflow"
-            ? "累计数值超出范围，请缩小查询区间。"
-            : "历史统计暂时不可用，数据可能不完整。请重新读取或缩小时间范围。";
+    report.value = undefined;
+    reportError.value = failure(e);
   } finally {
-    if (!signal.aborted) busy.value = false;
+    if (!signal.aborted) reportBusy.value = false;
   }
+}
+function toggleAnalysis() {
+  analysis.value = !analysis.value;
+  group.value = analysis.value
+    ? global.value
+      ? "group"
+      : "model"
+    : global.value
+      ? "user"
+      : "model";
+  if (!analysis.value) {
+    if (range.value === "15m") range.value = "7d";
+    for (const key of Object.keys(filters.value))
+      if (!["user", "agentId", "customerKind"].includes(key)) delete filters.value[key];
+  }
+  void load();
 }
 function reset() {
   filters.value = {};
@@ -243,7 +290,9 @@ function reset() {
 function scope(all: boolean) {
   if (global.value === all) return;
   global.value = all;
-  group.value = all ? "group" : "model";
+  analysis.value = false;
+  if (range.value === "15m") range.value = "7d";
+  group.value = all ? "user" : "model";
   groupOptions.value = [];
   sort.value = "consumption";
   reset();
@@ -263,7 +312,18 @@ function close() {
     void router.replace({ path: route.path, query: trace ? { tab: "traces" } : {} });
 }
 onMounted(() => void load());
-onBeforeUnmount(() => controller?.abort());
+function leave() {
+  controller?.abort();
+  detailRead?.abort();
+  report.value = page.value = health.value = focused.value = undefined;
+  groupOptions.value = [];
+  firstPage = "";
+}
+window.addEventListener("pagehide", leave);
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", leave);
+  leave();
+});
 </script>
 
 <template>
@@ -279,6 +339,17 @@ onBeforeUnmount(() => controller?.abort());
       </div>
       <div class="periods">
         <button
+          v-if="analysis || trace"
+          :aria-pressed="range === '15m'"
+          @click="
+            range = '15m';
+            filters.messageId = '';
+            load();
+          "
+        >
+          近 15 分钟
+        </button>
+        <button
           v-for="(title, id) in periods"
           :key="id"
           :aria-pressed="range === id && !filters.messageId"
@@ -293,6 +364,14 @@ onBeforeUnmount(() => controller?.abort());
       </div>
       <button class="llm-button" @click="opened = !opened">
         <Filter />筛选 {{ Object.values(filters).filter(Boolean).length || "" }}
+      </button>
+      <button
+        v-if="!trace && !filters.messageId"
+        class="llm-button"
+        :aria-pressed="analysis"
+        @click="toggleAnalysis"
+      >
+        {{ analysis ? "返回基础累计" : "按模型或渠道分析" }}
       </button>
       <button class="llm-button refresh" :disabled="busy" @click="load()">
         <Refresh />刷新
@@ -403,9 +482,32 @@ onBeforeUnmount(() => controller?.abort());
       <button class="solid-action" type="submit" :disabled="busy">应用筛选</button>
       <button type="button" class="llm-text" @click="reset">清空筛选</button>
     </form>
+    <p
+      v-if="!trace && !filters.messageId && !changed && (analysis || detailed)"
+      class="llm-muted"
+    >
+      {{
+        analysis
+          ? "按需分析最多核对 5 万条候选调用。可选近 15 分钟或限定用户。"
+          : "当前条件只查询明细。选择「按模型或渠道分析」可计算筛选后的金额和排行。"
+      }}
+    </p>
+    <p v-if="reportError" role="alert" class="llm-warning">{{ reportError }}</p>
+    <p v-if="reportBusy" role="status" class="llm-muted">
+      正在读取{{ analysis ? "分析结果" : "累计数据" }}…
+    </p>
+    <p
+      v-if="report?.gap || page?.gap || storageError || health?.status === 'error'"
+      role="alert"
+      class="llm-warning"
+    >
+      统计存储曾中断或暂时不可用，查询结果可能不完整。
+    </p>
     <p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
     <p v-if="busy" role="status">正在读取已提交的用量记录…</p>
-    <p v-if="changed && report" role="status">筛选尚未应用，当前显示上次查询结果。</p>
+    <p v-if="changed && (report || page)" role="status">
+      筛选尚未应用，当前显示上次查询结果。
+    </p>
     <template v-if="report && stats">
       <div class="stamp">
         <span
@@ -421,13 +523,21 @@ onBeforeUnmount(() => controller?.abort());
           {{ number(stats.requests) }} 次请求</span
         >
       </div>
-      <p
-        v-if="report.gap || page?.gap || storageError || health?.status === 'error'"
-        role="alert"
-        class="llm-warning"
-      >
-        统计存储曾中断或暂时不可用，查询结果可能不完整。
-      </p>
+      <div class="stamp">
+        <span
+          >{{
+            analysis
+              ? "精确分析"
+              : "累计更新于 " + stamp(report.freshness.updatedAt, true)
+          }}
+          {{
+            report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : ""
+          }}</span
+        >
+        <button class="llm-text" :disabled="busy || changed" @click="compare(!aligned)">
+          {{ aligned ? "查看最新明细" : "核对本次累计" }}
+        </button>
+      </div>
       <template v-if="!trace">
         <section class="summary llm-panel">
           <div>
@@ -573,18 +683,22 @@ onBeforeUnmount(() => controller?.abort());
               >
             </p>
           </section>
-          <section class="llm-panel">
+          <section v-if="global || analysis" class="llm-panel">
             <div class="row">
               <h3>消费排行</h3>
               <select
                 v-model="group"
                 aria-label="排行维度"
-                :disabled="busy"
+                :disabled="reportBusy || changed"
                 @change="load('group')"
               >
                 <template v-for="(name, id) in groupNames" :key="id"
                   ><option
-                    v-if="global || !['user', 'group', 'agent'].includes(id)"
+                    v-if="
+                      analysis
+                        ? global || !['user', 'group', 'agent'].includes(id)
+                        : ['user', 'agent'].includes(id)
+                    "
                     :value="id"
                   >
                     按{{ name }}
@@ -594,7 +708,7 @@ onBeforeUnmount(() => controller?.abort());
               <select
                 v-model="sort"
                 aria-label="排行排序"
-                :disabled="busy"
+                :disabled="reportBusy || changed"
                 @change="load('group')"
               >
                 <option v-for="(name, id) of series" :key="id" :value="id">
@@ -660,11 +774,11 @@ onBeforeUnmount(() => controller?.abort());
             >{{ number(stats.completed) }} / {{ number(stats.requests) }} 次</small
           >
         </div>
-        <div>
+        <div v-if="analysis">
           <span>首字 P90</span><b>{{ duration(stats.firstP90) }}</b
           ><small>{{ stats.firstSamples }} 个流式正文样本</small>
         </div>
-        <div>
+        <div v-if="analysis">
           <span>输出速度 P50</span
           ><b>{{ stats.speedP50 == null ? "—" : speedLabel(stats.speedP50) }}</b
           ><small>{{ stats.speedSamples }} 次 · 含等待和交付</small>
@@ -676,7 +790,7 @@ onBeforeUnmount(() => controller?.abort());
       </section>
       <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
         <summary>
-          失败及中断 {{ stats.requests - stats.completed }} 次 · 已观察消费
+          失败 {{ stats.failures }} 次 · 中断 {{ stats.interruptions }} 次 · 已观察消费
           {{ usd(stats.failedConsumptionUsd) }} · 标准价值
           {{ usd(stats.failedUsd) }}（未计入成功金额）
         </summary>
@@ -692,6 +806,7 @@ onBeforeUnmount(() => controller?.abort());
     <section v-if="page" class="llm-panel">
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
+        <small v-if="!trace">{{ aligned ? "按本次累计范围核对" : "最新已入库" }}</small>
         <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
       </div>
       <p v-if="!page.rows.length">
@@ -793,6 +908,21 @@ onBeforeUnmount(() => controller?.abort());
         最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
         {{ stamp(health.lastWrite ?? undefined, true) }} · 调用明细及索引
         {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}
+      </p>
+      <p>
+        用户日累计 ·
+        {{
+          { ready: "正常", delayed: "更新中", building: "准备中", error: "暂不可用" }[
+            health.rollup.status
+          ]
+        }}
+        · 最近更新 {{ stamp(health.rollup.updatedAt ?? undefined, true) }}
+        <span v-if="health.rollup.pendingSince">
+          · 自 {{ stamp(health.rollup.pendingSince, true) }} 起有待处理记录</span
+        >
+        <span v-if="health.rollup.error">
+          · {{ health.rollup.error === "busy" ? "数据库繁忙" : "存储异常" }}</span
+        >
       </p>
       <p v-if="health.gapFrom">
         可能缺失的时间范围 {{ stamp(health.gapFrom, true) }} 至
@@ -970,6 +1100,12 @@ onBeforeUnmount(() => controller?.abort());
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
   gap: 16px;
+}
+.distribution > :only-child {
+  grid-column: 1 / -1;
+}
+.ledger .metrics:has(> :nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .distribution > section,
 .overflow {

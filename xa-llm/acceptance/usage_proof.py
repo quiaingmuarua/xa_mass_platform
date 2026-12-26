@@ -40,7 +40,9 @@ def restore_pricing(run, package, work):
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
                   "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
                   "SELECT user_id,role_id,access_key_sha256 FROM platform.users ORDER BY user_id",
-                  "SELECT * FROM llm.usage_calls ORDER BY seq"):
+                  "SELECT * FROM llm.usage_calls ORDER BY seq",
+                  "SELECT * FROM llm.usage_user_day ORDER BY report_day,user_id",
+                  "SELECT * FROM llm.usage_rollup_state"):
         require(pg.sql(query) == pg.sql(query, target), "Restored pricing or call snapshot differs")
     print("PASS restored group identities, multipliers and immutable call facts",flush=True)
 
@@ -174,7 +176,7 @@ def verify(args, root):
                         and after["consumptionPricing"]=="legacy", "Guessed consumption on imported row")
                 require(all(before.get(k)==after.get(k) for k in ("pricing","price","valueUsd"))
                         and before["call"]["tokens"]==after["call"]["tokens"],"Historical amount changed")
-            totals=http(STATS+"?scope=global&group=legacy")["totals"]
+            totals=http(STATS+"?scope=global&view=analysis&group=legacy")["totals"]
             require(totals["legacy"]==len(values) and totals.get("consumptionUsd") is None,
                     "Unknown historical consumption turned into zero")
             require(http(API+"/consumption")["channels"]["remote-a"]["multiplier"]=="1.0000",
@@ -232,7 +234,7 @@ def verify(args, root):
                 offers["channels"]["remote-a"]["multiplier"]=="0.3000", "Personal quote mismatch")
         require(http(API+"/consumption",key=bob)["channels"]["remote-a"]["multiplier"]=="1.0000",
                 "Existing channel without multiplier is not standard")
-        http(STATS+"?groupBy=group",key=alice,expected=400)
+        http(STATS+"?view=analysis&groupBy=group",key=alice,expected=400)
         http(HISTORY+"?group="+first["groupIdentity"],key=bob,expected=400)
         require(not personal.get("groupIdentity") and personal["groupName"]=="VIP", "Group scope leak")
         # Edit two prices in the real administrator UI. Existing Key ownership/choices must survive.
@@ -329,6 +331,7 @@ def verify(args, root):
         run.wait_for(lambda: history(alice,entrypoint="playground"), 5, "playground record")
         (play,) = history(alice, entrypoint="playground")
         amount += verify_value(play, 1, "0.5")
+        run.wait_for(lambda: http(STATS, key=alice)["totals"]["completed"]==6, 8, "member day projection")
         require(Decimal(http(STATS, key=alice)["totals"]["valueUsd"]) == amount, "Member totals")
         member = ui.login(alice)
         def safe_status(response):
@@ -363,6 +366,7 @@ def verify(args, root):
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==1, 5,"unpriced consumption status drilldown")
         require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")
         click(page,"清空筛选")
+        click(page,"按模型或渠道分析")
         page.locator(".rank").get_by_text("VIP",exact=True).click()
         page.locator(".calls tbody tr").first.wait_for()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==6,5,"stable VIP drilldown")
@@ -382,7 +386,7 @@ def verify(args, root):
 
         persisted = history(scope="global")
         require(len(persisted) == 9, "Missing persisted call")
-        by_group = http(STATS+"?scope=global&groupBy=group&sort=consumption")
+        by_group = http(STATS+"?scope=global&view=analysis&groupBy=group&sort=consumption")
         require(len(by_group["ranking"])==3 and by_group["totals"]["free"]==1 and
                 by_group["totals"]["consumptionValued"]==8,"Missing group totals")
         actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)

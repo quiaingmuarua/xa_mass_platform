@@ -32,9 +32,20 @@ const props = defineProps<{ base: string; admin: boolean }>();
 const { request } = useWorkspaceApi();
 const route = useRoute(),
   router = useRouter();
-const tab = computed(() => customerTab(route.query.tab));
 const text = (key: string) =>
   typeof route.query[key] === "string" ? (route.query[key] as string) : "";
+const choosing = computed(
+  () => customerTab(route.query.tab) === "history" && !text("user")
+);
+const tab = computed(() => (choosing.value ? "list" : customerTab(route.query.tab)));
+const analysis = computed(
+  () => tab.value === "overview" && !!text("user") && text("view") === "analysis"
+);
+const ranges = computed(() =>
+  analysis.value || tab.value === "history"
+    ? { "15m": "近 15 分钟", ...periods }
+    : periods
+);
 const options = () => {
   const period = text("from") && text("to") ? "custom" : text("period");
   const owner = props.admin
@@ -43,7 +54,7 @@ const options = () => {
       : text("customerKind")
     : "";
   return {
-    period: Object.hasOwn(periods, period) ? period : "7d",
+    period: Object.hasOwn(ranges.value, period) ? period : "7d",
     from: text("from"),
     to: text("to"),
     owner,
@@ -74,6 +85,8 @@ const active = ref(false),
 let reading: AbortController | undefined;
 const lifetime = new AbortController();
 let snapshot: { filter: string; value: string } | undefined;
+let compareNext = false;
+const aligned = ref(false);
 const agentById = computed(() => new Map(agents.value.map((a) => [a.userId, a])));
 function ownerName(id?: unknown) {
   if (typeof id !== "string") return "直营";
@@ -102,7 +115,7 @@ function common() {
       !f.to ||
       f.from > f.to ||
       !Number.isFinite(Date.parse(f.to) - Date.parse(f.from)) ||
-      Date.parse(f.to) - Date.parse(f.from) > 92 * 86400000
+      Date.parse(f.to) - Date.parse(f.from) > 61 * 86400000
     )
       throw new RangeError();
     params.from = f.from;
@@ -112,8 +125,10 @@ function common() {
     if (f.owner.startsWith("agent:")) params.agentId = f.owner.slice(6);
     else params.customerKind = f.owner;
   }
-  for (const k of ["user", "model", "outcome", "consumptionPricing"] as const)
-    if (f[k].trim()) params[k] = f[k].trim();
+  if (f.user.trim()) params.user = f.user.trim();
+  if (tab.value === "history" || analysis.value)
+    for (const k of ["model", "outcome", "consumptionPricing"] as const)
+      if (f[k].trim()) params[k] = f[k].trim();
   return params;
 }
 function selected() {
@@ -139,7 +154,7 @@ const dirty = computed(() => {
     return true;
   }
 });
-const invalid = "请选择有效日期范围，最多 93 天。";
+const invalid = "请选择最近 62 个报告日内的有效日期。";
 function visit(query: LocationQueryRaw) {
   if (router.resolve({ path: pagePaths.customers, query }).fullPath === route.fullPath)
     void load(true);
@@ -147,7 +162,9 @@ function visit(query: LocationQueryRaw) {
 }
 function apply() {
   try {
-    visit({ tab: tab.value, ...selected() });
+    const params = selected();
+    if (choosing.value && params.user) return open("history");
+    visit({ tab: tab.value, ...params, view: analysis.value ? "analysis" : undefined });
   } catch {
     error.value = invalid;
   }
@@ -157,13 +174,24 @@ function open(
   patch: Record<string, string | undefined> = {}
 ) {
   try {
-    visit({ tab: next, ...common(), ...patch });
+    const args = common();
+    if (next !== "history" && patch.view !== "analysis") {
+      delete args.model;
+      delete args.outcome;
+      delete args.consumptionPricing;
+      if (args.period === "15m") args.period = "7d";
+    }
+    visit({ tab: next, ...args, ...patch });
   } catch {
     error.value = invalid;
   }
 }
 function drill(key: "model" | "user", id: string) {
   open(key === "user" ? "overview" : "history", { [key]: id });
+}
+function reconcile() {
+  compareNext = true;
+  open("history");
 }
 function reset() {
   visit({ tab: tab.value, period: "7d" });
@@ -185,7 +213,10 @@ watch(dirty, (changed) => {
 });
 async function load(fresh = false, at = 1, stack: string[] = []) {
   clear();
-  if (fresh) snapshot = undefined;
+  if (fresh) {
+    snapshot = undefined;
+    aligned.value = false;
+  }
   reading = new AbortController();
   const { signal } = reading;
   active.value = true;
@@ -196,6 +227,7 @@ async function load(fresh = false, at = 1, stack: string[] = []) {
     if (stack.length) params.set("cursor", stack[stack.length - 1]);
     else if (snapshot?.filter === query) params.set("snapshot", snapshot.value);
     const current = tab.value;
+    if (analysis.value) params.set("view", "analysis");
     if (current === "list") params.set("page", String(at));
     const path =
       current === "overview" ? "/statistics" : current === "list" ? "" : "/history";
@@ -281,6 +313,10 @@ watch(
   () => {
     if (route.name !== "customers") return;
     fields.value = options();
+    aligned.value =
+      compareNext && tab.value === "history" && snapshot?.filter === filter();
+    if (!aligned.value) snapshot = undefined;
+    compareNext = false;
     expanded.value = !!(
       fields.value.model ||
       fields.value.user ||
@@ -342,7 +378,7 @@ onBeforeUnmount(() => {
           <Refresh />刷新
         </button>
         <button
-          v-if="tab !== 'history'"
+          v-if="tab !== 'history' && !analysis"
           :disabled="!report || dirty || active || exporting"
           class="llm-button primary-action"
           @click="downloadRows"
@@ -355,7 +391,7 @@ onBeforeUnmount(() => {
       <div class="filter-bar">
         <div class="periods" role="group" aria-label="统计周期">
           <button
-            v-for="(label, id) in periods"
+            v-for="(label, id) in ranges"
             :key="id"
             type="button"
             :aria-pressed="fields.period === id"
@@ -400,7 +436,7 @@ onBeforeUnmount(() => {
       <div v-if="fields.period === 'custom'" class="filter-bar">
         <label>开始日期<input v-model="fields.from" type="date" required /></label>
         <label>结束日期<input v-model="fields.to" type="date" required /></label>
-        <small>最多 93 天</small>
+        <small>最近 62 个报告日内</small>
       </div>
       <div v-if="expanded" class="filter-bar">
         <label
@@ -410,29 +446,31 @@ onBeforeUnmount(() => {
             placeholder="完整用户 ID"
             maxlength="9"
         /></label>
-        <label
-          >实际模型<input
-            v-model.trim="fields.model"
-            placeholder="模型 ID"
-            aria-label="实际模型"
-            maxlength="128"
-        /></label>
-        <label
-          >结果<select v-model="fields.outcome" aria-label="结果">
-            <option value="">全部结果</option>
-            <option v-for="(label, key) in customerOutcomes" :key="key" :value="key">
-              {{ label }}
-            </option>
-          </select></label
-        >
-        <label
-          >计价状态<select v-model="fields.consumptionPricing" aria-label="计价状态">
-            <option value="">全部状态</option>
-            <option v-for="(label, key) in customerPrices" :key="key" :value="key">
-              {{ label }}
-            </option>
-          </select></label
-        >
+        <template v-if="tab === 'history' || analysis">
+          <label
+            >实际模型<input
+              v-model.trim="fields.model"
+              placeholder="模型 ID"
+              aria-label="实际模型"
+              maxlength="128"
+          /></label>
+          <label
+            >结果<select v-model="fields.outcome" aria-label="结果">
+              <option value="">全部结果</option>
+              <option v-for="(label, key) in customerOutcomes" :key="key" :value="key">
+                {{ label }}
+              </option>
+            </select></label
+          >
+          <label
+            >计价状态<select v-model="fields.consumptionPricing" aria-label="计价状态">
+              <option value="">全部状态</option>
+              <option v-for="(label, key) in customerPrices" :key="key" :value="key">
+                {{ label }}
+              </option>
+            </select></label
+          >
+        </template>
       </div>
       <div
         v-if="tab === 'list' || expanded || dirty || fields.period === 'custom'"
@@ -462,6 +500,34 @@ onBeforeUnmount(() => {
         <small v-if="dirty && !active">条件已修改，请查询后查看结果</small>
       </div>
     </form>
+    <p v-if="choosing" class="llm-notice" role="status">
+      选择一位客户，点击「明细」查看最新已入库的消费。
+    </p>
+    <div v-if="tab === 'overview' && text('user')" class="filter-bar">
+      <button
+        class="llm-button"
+        :disabled="dirty || active"
+        @click="open('overview', { view: analysis ? undefined : 'analysis' })"
+      >
+        {{ analysis ? "返回基础累计" : "按模型分析" }}
+      </button>
+      <button
+        v-if="overview"
+        class="llm-text"
+        :disabled="dirty || active"
+        @click="reconcile"
+      >
+        核对本次累计
+      </button>
+      <button v-if="!overview" class="llm-text" @click="open('history')">
+        查看最新明细
+      </button>
+      <small v-if="analysis">按需分析最多核对 5 万条候选调用</small>
+    </div>
+    <p v-if="report && 'freshness' in report" class="llm-muted">
+      {{ analysis ? "分析时间" : "累计更新于" }} {{ stamp(report.freshness.updatedAt) }}
+      {{ report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : "" }}
+    </p>
     <p v-if="directoryError" role="status">{{ directoryError }}</p>
     <p v-if="active" class="llm-notice" role="status">正在读取客户消费…</p>
     <p v-if="error" class="llm-warning" role="alert">
@@ -563,7 +629,10 @@ onBeforeUnmount(() => {
     </section>
     <section v-else-if="details" class="llm-panel">
       <header class="result-head">
-        <h2>逐次消费</h2>
+        <h2>逐次消费 · {{ aligned ? "核对本次累计" : "最新已入库" }}</h2>
+        <button v-if="aligned" class="llm-text" @click="load(true)">
+          查看最新明细
+        </button>
         <small>时间按 {{ details.zone }} 显示。失败及中断只列已观察金额。</small>
       </header>
       <div v-if="details.rows.length" class="scroll">

@@ -18,7 +18,15 @@ export function usagePreview(
     zone = "Asia/Shanghai",
     createdAt = now - 86_400_000;
   if (path === "/usage/storage")
-    return { status: "ready", pending: 0, dropped: 0, zone, createdAt };
+    return {
+      status: "ready",
+      pending: 0,
+      dropped: 0,
+      zone,
+      createdAt,
+      rollup: { status: "ready", updatedAt: now }
+    };
+  const analysis = p.get("view") === "analysis";
   const q = new URLSearchParams(p);
   const global = admin && p.get("scope") === "global";
   if (
@@ -101,6 +109,7 @@ export function usagePreview(
   );
   return {
     snapshot,
+    freshness: { status: analysis ? "exact" : "ready", updatedAt: now },
     gap: false,
     from: createdAt,
     to: now,
@@ -110,6 +119,9 @@ export function usagePreview(
     totals: {
       requests: rows.length,
       completed: success.length,
+      failures: rows.filter((c) => !["completed", "interrupted"].includes(c.outcome))
+        .length,
+      interruptions: rows.filter((c) => c.outcome === "interrupted").length,
       priced: 0,
       estimated: 0,
       unpriced: success.length,
@@ -130,17 +142,20 @@ export function usagePreview(
       failedValued: 0,
       cacheRatio: metric.cacheRatio,
       cacheSamples: metric.cacheSamples,
-      firstP90: metric.p90,
-      firstSamples: metric.textSamples,
-      speedP50: metric.median,
-      speedSamples: metric.speedSamples
+      firstP90: analysis ? metric.p90 : null,
+      firstSamples: analysis ? metric.textSamples : 0,
+      speedP50: analysis ? metric.median : null,
+      speedSamples: analysis ? metric.speedSamples : 0
     },
-    ranking: [...new Set(ids)].map((id) =>
-      bucket(
-        id,
-        rows.filter((_, i) => ids[i] === id)
-      )
-    ),
+    ranking:
+      !analysis && !global
+        ? []
+        : [...new Set(ids)].map((id) =>
+            bucket(
+              id,
+              rows.filter((_, i) => ids[i] === id)
+            )
+          ),
     trend: [bucket(String(createdAt), rows)]
   };
 }

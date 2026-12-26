@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { userId } from "@/current-user";
-import { consumptionAmount, count } from "../shared/agents";
+import { consumptionAmount, count, freshness } from "../shared/agents";
 import { consumptionLabels } from "./history";
 
 const amounts = {
@@ -46,11 +46,13 @@ const customer = z.strictObject({ ...person, grouped: z.boolean(), usage: metric
 export const rosterSchema = (admin: boolean) =>
   z.strictObject({
     ...windowFields,
+    freshness,
     total: count,
     rows: z.array(admin ? customer.extend({ agentId: userId.nullish() }) : customer)
   });
 export const overviewSchema = z.strictObject({
   ...windowFields,
+  freshness,
   customers: count,
   activeCustomers: count,
   totals: metrics,

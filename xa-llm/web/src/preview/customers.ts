@@ -28,6 +28,7 @@ export async function agentPreview(
         enabled: a.enabled,
         customers: customers.length,
         month: {
+          freshness: { status: "ready", updatedAt: Date.now() },
           activeCustomers: new Set(done.map((c) => c.userId)).size,
           completed: done.length,
           valued: 0,
@@ -157,6 +158,8 @@ export function customerPreview(
       (!p.has("outcome") || p.get("outcome") === outcome(c)) &&
       (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy")
   );
+  if (path === "/customers/history" && !p.has("user"))
+    throw new WorkspaceApiError("customer_required", 400);
   if (path === "/customers/history")
     return {
       ...window,
@@ -173,14 +176,17 @@ export function customerPreview(
         model: c.model
       }))
     };
+  const analysis = p.get("view") === "analysis";
+  const freshness = { status: analysis ? "exact" : "ready", updatedAt: Date.now() };
   if (path === "/customers/statistics") {
     function point(id: string, rows: Call[], name?: string) {
       const { requests, completed, tokens } = metric(rows);
       return { id, requests, completed, tokens, name };
     }
-    const step = to - from === day ? 3600000 : day;
+    const step = analysis && to - from === day ? 3600000 : day;
     return {
       ...window,
+      freshness,
       customers: names.size,
       totals: metric(calls),
       activeCustomers: new Set(
@@ -193,13 +199,15 @@ export function customerPreview(
           names.get(id)
         )
       ),
-      models: [...new Set(calls.map((c) => c.model))].map((id) =>
-        point(
-          id || "",
-          calls.filter((c) => c.model === id)
-        )
-      ),
-      trend: Array.from({ length: Math.min(93, (to - from) / step) }, (_, i) =>
+      models: !analysis
+        ? []
+        : [...new Set(calls.map((c) => c.model))].map((id) =>
+            point(
+              id || "",
+              calls.filter((c) => c.model === id)
+            )
+          ),
+      trend: Array.from({ length: Math.min(62, (to - from) / step) }, (_, i) =>
         point(
           String(from + i * step),
           calls.filter((c) => Math.floor((c.finishedAt - from) / step) === i)
@@ -243,5 +251,5 @@ export function customerPreview(
         .join("");
     return customerCsv(new TextEncoder().encode(csv), rows.length, false);
   }
-  return { ...window, total: rows.length, rows };
+  return { ...window, freshness, total: rows.length, rows };
 }

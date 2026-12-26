@@ -83,7 +83,12 @@ async function load() {
     if (signal.aborted) return;
     const totals = new Map(rows.map((row) => [row.userId, row.month]));
     list.value = list.value.map((row) => ({ ...row, month: totals.get(row.userId) }));
-    monthly.value = "";
+    const latest = rows.find((a) => a.month)?.month?.freshness;
+    monthly.value = latest
+      ? "本月累计更新于 " +
+        new Date(latest.updatedAt).toLocaleString("zh-CN") +
+        (latest.status === "delayed" ? " · 新调用尚未全部计入" : "")
+      : "";
   } catch {
     if (!signal.aborted) monthly.value = "本月累计暂不可用，账号管理仍可使用。";
   }
@@ -210,7 +215,7 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="failure" class="llm-warning" role="alert">{{ failure }}</p>
     <p v-else-if="monthly" class="llm-help" role="status">{{ monthly }}</p>
-    <p v-else-if="list.some((a) => a.month?.gap)" class="llm-warning" role="status">
+    <p v-if="list.some((a) => a.month?.gap)" class="llm-warning" role="status">
       本月统计可能不完整，金额仅含已记录的成功消费。
     </p>
     <section class="llm-panel">
