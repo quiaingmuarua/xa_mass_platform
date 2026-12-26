@@ -16,7 +16,7 @@ mixed delivery Nightly. The temporary workload did not change the suites below.
 [Streaming Performance](../../../.github/workflows/xa-llm-streaming-performance.yml)
 rebuilds main once. It runs two serial experiments with fresh deployments from
 the same verified Runtime and independently built Host. Each uses a real
-Nginx gateway, Redis 7.4.10, the Messages API, one actual model and three
+Nginx gateway, Redis 7.4.10, PostgreSQL 17, the Messages API, one actual model and three
 Provider instances. A remote Host supplies 200 WebSocket Workers. Two local
 Providers supply 100 Workers each. Only the HTTP model origins and tools are
 simulated. The experiment measures delivery within one hosted runner. Model
@@ -32,8 +32,18 @@ monotonic clocks with a measured offset and a one-millisecond uncertainty
 limit. The [deterministic tests](../java/src/performanceTest/java/com/xa/mass/llm/perf/)
 include inputs and verdicts frozen from `00698a99e`.
 
-The `mixed-400-v2` profile fixes the assignment limit at **200 Items per Task
-per round** for both experiments. The test passes this override only to the
+The `mixed-400-v3` profile uses the standard consumption path. Each of two
+members gets a distinct personal key for the same model and channel. The
+deployment registers and enables both managed instances through the supply API.
+It reviews the independent Host's channel before admitting its Workers.
+Synthetic model origins must use HTTP on 127.0.0.1 with an explicit port.
+The Redis witness checks both login and personal credentials. The installation
+starts empty and makes no inference during enrollment.
+
+This replaces the v2 static catalog, file-based supply and platform login
+path. Keep the two profiles separate in trend comparisons. The v3 profile
+retains the assignment limit of **200 Items per Task per round** for both
+experiments. The test passes this override only to the
 disposable Runtime and checks the running JVM arguments. The packaged
 Runtime retains its own default. Keep the 1,000/s delivery target independent
 of this dispatch budget. Higher arrival rates remain manual diagnostics.
@@ -42,8 +52,8 @@ of this dispatch budget. Higher arrival rates remain manual diagnostics.
 
 Use the [source preparation command](#fixed-rate-challenge) below. Run on an
 isolated Linux machine with cgroup v2, at least four available logical CPUs,
-Docker and passwordless sudo for creating, configuring and removing the
-experiment's own cgroups. Install the same tools as the workflow. Use a new
+Docker, PostgreSQL 17 binaries and passwordless sudo for creating, configuring
+and removing the experiment's own cgroups. Install the same tools as the workflow. Use a new
 output directory for each run.
 
 ```sh
@@ -188,7 +198,8 @@ Read `summary.md` first, then `cases.jsonl` and `timeline.jsonl`. Use
 machine and workload. Platform costs include the Runtime once, the remote
 Host, Nginx and Redis. Exclude clients and origins. Sample simultaneous
 RSS and per-role CPU. Charge failed work. Report total and idle-adjusted CPU
-and Redis commands per completed task and per useful second. A zero
+and Redis commands per completed task and per useful second. PostgreSQL runs
+outside the sampled processes, so these figures exclude its CPU, memory and I/O. A zero
 denominator gives no unit cost.
 
 The main and short gates are independent. Either can fail the job. A valid
