@@ -43,6 +43,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - uses: actions/setup-python@v7.0.0
         with:
@@ -111,6 +112,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Prove Worker convergence health
         run: >-
@@ -155,6 +157,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Prove 1,000-Worker dynamic matching and Host restart identity retention
         run: >-
