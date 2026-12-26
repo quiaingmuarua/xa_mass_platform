@@ -901,7 +901,9 @@ and pagination, and does not wait for a working daily report. Choose
 Single-customer history and analysis accept `model`, `outcome`
 (`completed`, `failed` or `interrupted`) and `consumptionPricing`. Refresh
 after a roster change or restart. The snapshot binds the caller, roster,
-time range, filters and corresponding committed sequence. Successful calls alone
+time range, filters and corresponding committed sequence. The overview shows
+the reported Token count for interrupted and failed calls and how many
+supplied evidence. Successful calls alone
 contribute to the main USD value. Free calls show zero, unavailable amounts
 stay blank, estimates and failed observations are separate. A gap warning
 applies to both the view and export. These statistics do not issue charges,
@@ -1005,11 +1007,18 @@ and history. See [customer operations](#customer-operations) for roster and CSV.
 **基础累计** uses one derived row per active reporting date and consuming user.
 The response includes `freshness.status` and `updatedAt`. Latest history can
 include later commits. **核对本次累计** uses the report snapshot. A new
-checkpoint invalidates a previous daily report for paging and export
-(`409 usage_snapshot_changed`). Already issued call cursors still work.
+checkpoint invalidates a previous daily report if its underlying scope
+changed (`409 usage_snapshot_changed`). For customer paging and export the
+sealed boundary also includes the request count for the bound roster and
+dates. All appended calls increase that count, including late arrivals and
+failures. A change outside this scope leaves it intact. Already issued call
+cursors still work.
 During rebuild the report returns `503 usage_building`. History stays independent.
 
-**按模型或渠道分析** requests `view=analysis` explicitly. This also enables
+**按模型或渠道分析** requests `view=analysis` explicitly. Global analysis
+without a selected user starts with the last 15 minutes. Use a single
+customer for a longer interval. Whole-day or whole-month platform
+model or channel rankings can exceed the budget. This view also enables
 the historical group, maker and Key dimensions, precise first-text P90 and
 output speed P50. Use `period=15m` or narrow to one user. Up to 50,000
 indexed candidates are allowed **before** sparse filters and percentile
@@ -1017,12 +1026,20 @@ sorts. Over-budget analysis returns 422 without a partial result.
 Bulk queries share one permit. Saturation returns 429 without queueing.
 Two ordinary readers absorb short bursts with up to four requests waiting
 at most 500 ms before borrowing a connection. History has an extra reserved
-reader and bypasses aggregation. The storage page reports peak waits.
+reader for indexed lookups and the latest completed receipts and bypasses
+aggregation. A filtered page
+can stop as soon as the requested rows and one lookahead match. If a
+sparse filter would need to examine more than 50,000 candidates, the
+request returns `422 usage_history_too_sparse`. Narrow the time range or
+use the precise call or message ID where permitted. This check also
+applies to a single customer's filtered history. The storage page reports peak waits.
 Analysis and history filter by `consumptionPricing` independently of `pricing`. Global `group`
 accepts a historical UUID, `legacy` or `unassigned`. Both reports require
 current chat.use and chat Project access. Only runtime.view
 readers can query Host, instance or Worker evidence. Exact messageId or callId
-without a period searches across dates within that scope. Model and Key filters
+without a period searches across dates within that scope. Copy either ID
+from a persisted call. In global trace the historical group choices come from
+the current page, with distinct historical IDs for same-name groups. Model and Key filters
 use historical identities even after revocation. Explicit from and to are ISO
 local dates, end exclusive, within today and the preceding 61 report days.
 This covers both the current and previous calendar month. Default 7 days. Filter scope, role

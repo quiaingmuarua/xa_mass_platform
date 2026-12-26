@@ -2472,6 +2472,14 @@
           "estimatedUsd" : {
             "type" : "string"
           },
+          "failedSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failedTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "failedUsd" : {
             "type" : "string"
           },
@@ -6893,7 +6901,7 @@
     },
     "/api/v1/llm/customers/history" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100).",
+        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
         "operationId" : "customerHistory",
         "parameters" : [ {
           "in" : "query",
@@ -10384,7 +10392,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
         "operationId" : "history",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",

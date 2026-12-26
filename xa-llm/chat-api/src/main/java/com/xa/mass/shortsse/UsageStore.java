@@ -182,8 +182,8 @@ public final class UsageStore implements AutoCloseable {
         finally { exports.release(); }
     }
 
-    <T> T history(Read<T> action) {
-        if (detail.tryAcquire()) return execute(detail,System.nanoTime(),action);
+    <T> T history(boolean priority,Read<T> action) {
+        if (priority && detail.tryAcquire()) return execute(detail,System.nanoTime(),action);
         return read(action);
     }
 

@@ -1723,6 +1723,95 @@ it("keeps detail available if summaries are rebuilding and bypasses statistics o
   ).toBe(true);
 });
 
+it("starts global analysis with a bounded interval and derives trace groups from the returned calls", async () => {
+  const rows = sampleCalls(models).filter((r) => r.userId === "alice");
+  const requested: URL[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const parsed = new URL(String(url));
+    requested.push(parsed);
+    const path = parsed.pathname.replace("/api/v1/llm", "");
+    const data = usagePreview(
+      path,
+      parsed.searchParams,
+      "alice",
+      true,
+      true,
+      models,
+      rows
+    );
+    if ("rows" in data && data.rows) {
+      for (const [index, row] of data.rows.entries()) {
+        Object.assign(row, {
+          groupName: "历史签约组",
+          groupId: "vip",
+          groupIdentity:
+            index % 2
+              ? "606b9646-bbbc-42ff-9707-78181bfb73f8"
+              : "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d"
+        });
+      }
+    }
+    return Response.json(data);
+  });
+  const { host, router } = await mount(
+    "/usage",
+    true,
+    source(),
+    vi.fn(),
+    catalog,
+    "admin"
+  );
+  function click(name: string) {
+    [...host.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === name)!
+      .click();
+  }
+  await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  click("全局使用");
+  await vi.waitFor(() => expect(host.querySelector(".rank")).toBeTruthy());
+  click("按模型或渠道分析");
+  await vi.waitFor(() =>
+    expect(
+      requested.some(
+        (r) =>
+          r.searchParams.get("view") === "analysis" &&
+          r.searchParams.get("period") === "15m" &&
+          r.searchParams.get("groupBy") === "model"
+      )
+    ).toBe(true)
+  );
+  click("返回基础累计");
+  await vi.waitFor(() =>
+    expect(
+      requested
+        .filter((r) => r.pathname.endsWith("/usage/statistics"))
+        .at(-1)
+        ?.searchParams.get("period")
+    ).toBe("7d")
+  );
+  requested.length = 0;
+  await router.push("/llm/scheduling?tab=traces");
+  await vi.waitFor(() => expect(host.textContent).toContain("全局调用"));
+  click("全局调用");
+  const options = () => [
+    ...host.querySelectorAll<HTMLOptionElement>(
+      'select[aria-label="历史用户组"] option'
+    )
+  ];
+  await vi.waitFor(() => expect(options()).toHaveLength(3));
+  expect(
+    options()
+      .map((o) => o.textContent)
+      .join(" ")
+  ).toMatch(/606b9646/);
+  expect(
+    options()
+      .map((o) => o.textContent)
+      .join(" ")
+  ).toMatch(/04d7d705/);
+  expect(requested.some((r) => r.pathname.endsWith("/usage/statistics"))).toBe(false);
+});
+
 it("keeps account controls reachable when the monthly report fails", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
     String(url).endsWith("/agents")

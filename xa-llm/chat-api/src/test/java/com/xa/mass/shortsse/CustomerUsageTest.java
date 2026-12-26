@@ -121,7 +121,15 @@ class CustomerUsageTest {
                     .isInstanceOf(ServerException.class);
             assertThatThrownBy(() -> customers.export(b,Map.of("snapshot",stats.snapshot()),new CustomerCsv(new MockHttpServletResponse())))
                     .isInstanceOf(Failure.class);
-            ledger.append(List.of(priced("ae","alice",6000),priced("xx","1000",10000)),System.currentTimeMillis(),null,null);
+            // An unrelated customer's activity does not force an agent to start paging over.
+            ledger.append(List.of(priced("xx","1000",10000)),System.currentTimeMillis(),null,null);
+            awaitProjection(store);
+            assertThat(customers.list(a,Map.of("snapshot",stats.snapshot(),"page","2","limit","1")).rows())
+                    .singleElement().satisfies(row -> assertThat(row.userId()).isEqualTo("alice"));
+            var saved=new MockHttpServletResponse();
+            customers.export(a,Map.of("snapshot",stats.snapshot()),new CustomerCsv(saved));
+            assertThat(saved.getHeader("X-XA-Export-Rows")).isEqualTo("3");
+            ledger.append(List.of(priced("ae","alice",6000)),System.currentTimeMillis(),null,null);
             assertThat(customers.statistics(a,Map.of("snapshot",stats.snapshot())).totals().consumptionUsd()).isEqualTo("0.0261");
             var latest=customers.history(a,Map.of("user","alice","limit","1"));
             assertThat(latest.nextCursor()).isNotNull();
@@ -133,6 +141,8 @@ class CustomerUsageTest {
             assertThat(customers.history(a,Map.of("user","alice","snapshot",single.snapshot())).rows()).hasSize(1);
             assertThatThrownBy(() -> customers.statistics(a,Map.of("snapshot",stats.snapshot())))
                     .hasMessageContaining("usage_snapshot_changed");
+            assertThatThrownBy(() -> customers.export(a,Map.of("snapshot",stats.snapshot()),
+                    new CustomerCsv(new MockHttpServletResponse()))).hasMessageContaining("usage_snapshot_changed");
             assertThat(customers.statistics(a,Map.of()).totals().consumptionUsd()).isEqualTo("0.0435");
             assertThat(q.statistics(ADMIN,Map.of("scope","global","customerKind","other")).totals().consumptionUsd())
                     .isEqualTo("0.029");
@@ -179,6 +189,8 @@ class CustomerUsageTest {
             assertThat(m.tokens()).isEqualTo(55);
             assertThat(m.consumptionUsd()).isEqualTo("0.0000000000000075");
             assertThat(m.failedUsd()).isEqualTo("0.0000000000000023");
+            assertThat(m.failedTokens()).isEqualTo(22);
+            assertThat(m.failedSamples()).isEqualTo(2);
             assertThat(m.valued()).isEqualTo(2);
             assertThat(List.of(m.free(),m.estimated(),m.incomplete(),m.unpriced(),m.legacy())).containsOnly(1L);
             assertThat(stats.trend()).hasSize(1);
@@ -278,9 +290,12 @@ class CustomerUsageTest {
                     assertThatThrownBy(() -> customers.export(ADMIN,args,new CustomerCsv(new MockHttpServletResponse())))
                             .hasMessageContaining("customer_export_busy");
                     store.read(true,heavy -> store.read(first -> store.read(second -> {
-                        assertThatThrownBy(() -> store.read(ignored -> 1)).hasMessageContaining("usage_busy");
+                        assertThatThrownBy(() -> q.history(ADMIN,Map.of("scope","global","model","rare")))
+                                .hasMessageContaining("usage_busy");
                         assertThat(store.health().status()).isEqualTo("ready");
                         assertThat(q.history(ADMIN,Map.of("scope","global","messageId","missing")).rows()).isEmpty();
+                        assertThat(q.history(ADMIN,Map.of("scope","global","outcome","completed","limit","100")).rows())
+                                .isEmpty();
                         try (var s=heavy.createStatement()) {
                             assertThat(UsageDatabase.number(s,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
                                     +" AND usename=current_user AND state='idle in transaction'")).isEqualTo(2);

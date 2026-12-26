@@ -225,8 +225,13 @@ const parts = {
       >简化估值 {{ totals.estimated }} 次 · {{ usd(totals.estimatedUsd, true) }}</span
     >
     <span
-      >失败及中断 {{ number(totals.requests - totals.completed) }} 次 · 已观察消费
-      {{ usd(totals.failedUsd, true) }}</span
+      >失败及中断 {{ number(totals.requests - totals.completed) }} 次
+      <template v-if="totals.requests > totals.completed">
+        · 已报告 {{ number(totals.failedTokens) }} Token（{{
+          number(totals.failedSamples)
+        }}
+        次） · 已观察消费 {{ usd(totals.failedUsd, true) }}
+      </template></span
     >
     <button v-if="!user" class="llm-text" @click="emit('open', 'history')">
       查看消费明细 <ArrowRight />

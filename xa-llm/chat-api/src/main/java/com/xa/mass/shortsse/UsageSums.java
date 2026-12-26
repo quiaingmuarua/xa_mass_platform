@@ -67,7 +67,7 @@ final class UsageSums {
     }
     static String customers(boolean daily) {
         return projection(daily,"requests","completed","tokens","consumption","valued","free","actual_estimated",
-                "estimated_amount","actual_unpriced","actual_incomplete","legacy","failed_amount","input","output",
+                "estimated_amount","actual_unpriced","actual_incomplete","legacy","failed_amount","failed_tokens","failed_samples","input","output",
                 "cache_read","cache_write","last_call");
     }
 

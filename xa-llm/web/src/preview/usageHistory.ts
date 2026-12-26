@@ -53,6 +53,7 @@ export function usagePreview(
   };
   const rows = result.recent.filter(
     (c) =>
+      (!p.has("callId") || p.get("callId") === "preview-" + c.sequence) &&
       (!p.has("agentId") || agents.get(c.userId) === p.get("agentId")) &&
       (!p.has("customerKind") ||
         p.get("customerKind") ===

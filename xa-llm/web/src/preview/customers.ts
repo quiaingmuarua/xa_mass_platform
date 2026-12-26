@@ -75,6 +75,17 @@ function metric(rows: Call[]) {
     cacheWrite: sum("cacheCreation")
   };
   const all = Object.values(amounts).flatMap((v) => v ?? []);
+  const failed = rows
+    .filter((r) => r.outcome !== "completed")
+    .map((r) =>
+      [
+        r.tokens.input,
+        r.tokens.output,
+        r.tokens.cacheRead,
+        r.tokens.cacheCreation
+      ].flatMap((v) => v ?? [])
+    )
+    .filter((values) => values.length);
   return {
     requests: rows.length,
     completed: ok.length,
@@ -86,6 +97,8 @@ function metric(rows: Call[]) {
     unpriced: 0,
     incomplete: 0,
     legacy: ok.length,
+    failedSamples: failed.length,
+    failedTokens: failed.length ? failed.flat().reduce((a, b) => a + b, 0) : null,
     lastCall: rows[0]?.finishedAt
   };
 }

@@ -202,6 +202,15 @@ function open(
 function drill(key: "model" | "user", id: string) {
   open(key === "user" ? "overview" : "history", { [key]: id });
 }
+const shortAnalysis = computed(
+  () => !analysis.value && (overview.value?.totals.requests ?? 0) > 50_000
+);
+function toggleAnalysis() {
+  open("overview", {
+    view: analysis.value ? undefined : "analysis",
+    ...(shortAnalysis.value ? { period: "15m", from: undefined, to: undefined } : {})
+  });
+}
 function reconcile() {
   compareNext = true;
   open("history");
@@ -550,12 +559,14 @@ onBeforeUnmount(() => {
         {{ report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : "" }}
       </span>
       <template v-if="tab === 'overview' && text('user')">
-        <button
-          class="llm-button"
-          :disabled="dirty || active"
-          @click="open('overview', { view: analysis ? undefined : 'analysis' })"
-        >
-          {{ analysis ? "返回基础累计" : "按模型分析" }}
+        <button class="llm-button" :disabled="dirty || active" @click="toggleAnalysis">
+          {{
+            analysis
+              ? "返回基础累计"
+              : shortAnalysis
+                ? "按模型分析近 15 分钟"
+                : "按模型分析"
+          }}
         </button>
         <button
           v-if="overview"

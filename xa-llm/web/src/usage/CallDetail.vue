@@ -112,6 +112,10 @@ const reasons: Record<string, string> = {
         <router-link to="/llm/keys">核对个人 Key 与渠道</router-link>
       </p>
       <dl class="identifier">
+        <template v-if="line">
+          <dt>Call ID</dt>
+          <dd>{{ line.callId }} <CopyValue label="Call ID" :value="line.callId" /></dd>
+        </template>
         <dt>Message ID</dt>
         <dd>
           {{ call.messageId ?? "—" }}

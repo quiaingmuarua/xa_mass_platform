@@ -54,6 +54,12 @@ public final class UsageQueries {
     private static final String FIRST = "streaming AND first_text IS NOT NULL";
     private static final String SUCCESS = "outcome='completed'";
     static final int MAX_ANALYSIS = 50_000;
+    private static final String RECENT = " ORDER BY finished DESC,seq DESC";
+    private static final Set<String> INDEXED = Set.of("scope","user","period","from","to","snapshot","cursor","limit");
+
+    static boolean indexedHistory(Map<String,String> params) {
+        return params.containsKey("messageId") || params.containsKey("callId") || INDEXED.containsAll(params.keySet());
+    }
     enum View { HISTORY, BASIC, ANALYSIS }
 
     static View view(Map<String,String> params) {
@@ -74,7 +80,9 @@ public final class UsageQueries {
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
 
-    record Boundary(long high, long from, long to, long time, long seq) {}
+    record Boundary(long high, long from, long to, long time, long seq, long rosterCalls) {
+        Boundary(long high, long from, long to, long time, long seq) { this(high,from,to,time,seq,-1); }
+    }
     static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
 
     // The caller may not learn the global sequence, even from a personal cursor.
@@ -83,8 +91,8 @@ public final class UsageQueries {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,cursorKey);
             cipher.updateAAD(scope);
-            var bytes = ByteBuffer.allocate(40).putLong(b.high).putLong(b.from).putLong(b.to)
-                    .putLong(b.time).putLong(b.seq).array();
+            var bytes = ByteBuffer.allocate(48).putLong(b.high).putLong(b.from).putLong(b.to)
+                    .putLong(b.time).putLong(b.seq).putLong(b.rosterCalls).array();
             var result = cipher.doFinal(bytes);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(
                     ByteBuffer.allocate(12+result.length).put(cipher.getIV()).put(result).array());
@@ -94,12 +102,12 @@ public final class UsageQueries {
     private Boundary open(String ticket, byte[] scope) {
         try {
             var input = Base64.getUrlDecoder().decode(ticket);
-            if (input.length != 68) throw invalid();
+            if (input.length != 76) throw invalid();
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE,cursorKey,new GCMParameterSpec(128,input,0,12));
             cipher.updateAAD(scope);
             var b = ByteBuffer.wrap(cipher.doFinal(input,12,input.length-12));
-            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
+            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
         } catch (GeneralSecurityException | IllegalArgumentException invalidCursor) { throw invalid(); }
     }
 
@@ -114,6 +122,9 @@ public final class UsageQueries {
         final Freshness freshness;
         final boolean daily;
         final String source;
+        final String indexedWhere;
+        final int indexedArgs;
+        final boolean guardPage;
 
         Filter(Connection db, TaskCaller caller, Map<String,String> params, CustomerUsage.Roster customers, View view) throws SQLException {
             daily=view==View.BASIC;
@@ -150,9 +161,7 @@ public final class UsageQueries {
             freshness=daily ? state.freshness() : new Freshness("exact",System.currentTimeMillis());
             boundary = cursor != null ? open(cursor,scope) : token != null ? open(token,scope) :
                     range(options,store.zone,daily ? state.high() : latest(db));
-            if (daily && boundary.high!=state.high()) throw new Failure(409,"usage_snapshot_changed");
             if (daily && ("15m".equals(options.get("period")) || boundary.to==ALL_HISTORY_END)) throw invalid();
-            snapshot = token != null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0),scope);
             var sql = new StringBuilder(daily ? " WHERE report_day>=? AND report_day<?" : " WHERE finished>=? AND finished<? AND seq<=?");
             if (daily) {
                 args.add(date(boundary.from,store.zone));
@@ -162,16 +171,20 @@ public final class UsageQueries {
                 args.add(boundary.to);
                 args.add(boundary.high);
             }
-            if (customers != null) {
-                // IDs come from the verified directory and the caller's assigned roster, never a client list.
-                if (!options.containsKey("user")) {
-                    sql.append(" AND user_id=ANY(?)");
-                    args.add(db.createArrayOf("text",customers.ids()));
-                }
-                for (var option : List.of("search","activity","agentId","customerKind")) options.remove(option);
-            } else if (!global) {
+            // A requested customer has already been checked against the caller's authorized roster.
+            String user=!global && customers==null ? caller.userId() : options.remove("user");
+            if (user!=null) {
                 sql.append(" AND user_id=?");
-                args.add(caller.userId());
+                args.add(user);
+            } else if (customers!=null) {
+                sql.append(" AND user_id=ANY(?)");
+                args.add(db.createArrayOf("text",customers.ids()));
+            }
+            indexedWhere=sql.toString();
+            indexedArgs=args.size();
+            guardPage=view==View.HISTORY && !indexedHistory(params);
+            if (customers != null) {
+                for (var option : List.of("search","activity","agentId","customerKind")) options.remove(option);
             } else if (options.containsKey("agentId") || options.containsKey("customerKind")) {
                 String agent = options.remove("agentId");
                 String kind = options.remove("customerKind");
@@ -190,7 +203,7 @@ public final class UsageQueries {
             }
             for (var entry : options.entrySet()) {
                 if (Set.of("scope","period","from","to").contains(entry.getKey())) continue;
-                if (daily && !"user".equals(entry.getKey())) throw invalid();
+                if (daily) throw invalid();
                 var col = FIELDS.get(entry.getKey());
                 if (customers != null && entry.getKey().equals("outcome")) col = CustomerUsage.OUTCOME;
                 if (col == null) throw invalid();
@@ -200,8 +213,21 @@ public final class UsageQueries {
                 } catch (IllegalArgumentException malformed) { throw invalid(); }
             }
             where = sql.toString();
-            if (view==View.ANALYSIS)
-                checkCandidates(db,options,!global && customers==null ? caller.userId() : options.get("user"));
+            if (view==View.ANALYSIS) checkCandidates(db,options,user);
+            long calls=-1;
+            if (daily && customers!=null && (token==null || boundary.high!=state.high())) {
+                // For this fixed roster and date range every newly included call increments
+                // requests, even a late, failed, unpriced or zero-value call. An unrelated
+                // customer's activity cannot invalidate an unchanged list or export.
+                try (var q=query(db,"coalesce(sum(requests),0)",""); var r=q.executeQuery()) {
+                    r.next();
+                    calls=r.getLong(1);
+                }
+            }
+            if (daily && boundary.high!=state.high() &&
+                    (boundary.high>state.high() || calls<0 || boundary.rosterCalls!=calls))
+                throw new Failure(409,"usage_snapshot_changed");
+            snapshot = token!=null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0,calls),scope);
         }
 
         private void checkCandidates(Connection db,Map<String,String> options,String user) throws SQLException {
@@ -213,8 +239,10 @@ public final class UsageQueries {
             } else if (options.containsKey("messageId")) {
                 index=" AND message_id=?"; value=options.get("messageId");
             }
+            // Without an order PG can start at the oldest heap page for a recent 30-day range.
             var sql="SELECT 1 FROM llm.usage_calls WHERE finished>=? AND finished<?"+
-                    (user==null ? "" : " AND user_id=?")+index+" LIMIT 1 OFFSET "+MAX_ANALYSIS;
+                    (user==null ? "" : " AND user_id=?")+index+(index.isEmpty() ? RECENT : "")+
+                    " LIMIT 1 OFFSET "+MAX_ANALYSIS;
             try (var q=db.prepareStatement(sql)) {
                 bind(q,boundary.from,boundary.to);
                 if (user!=null) q.setString(3,user);
@@ -230,6 +258,25 @@ public final class UsageQueries {
             bind(p,args.toArray());
             for (int i=0;i<extra.length;i++) p.setObject(1+args.size()+i,extra[i]);
             return p;
+        }
+
+        PreparedStatement pageQuery(Connection db,String columns,int limit) throws SQLException {
+            String seek=boundary.seq==0 ? "" : " AND (finished,seq)<(?,?)";
+            String suffix=RECENT+" LIMIT "+(limit+1);
+            if (!guardPage) return query(db,columns,seek+suffix,
+                    boundary.seq==0 ? new Object[0] : new Object[]{boundary.time,boundary.seq});
+            // Stop as soon as a page fills. An extra row signals an unfinished search even if
+            // no predicate matched. Never return it as a receipt or silently truncate the range.
+            String predicates=where.substring(indexedWhere.length());
+            String sql="SELECT "+columns+("*".equals(columns) ? "" : ",candidate_no")+
+                    " FROM (SELECT *,row_number() OVER ("+RECENT+") AS candidate_no FROM "+source+
+                    indexedWhere+seek+RECENT+" LIMIT "+(MAX_ANALYSIS+1)+") candidates "+
+                    "WHERE candidate_no>"+MAX_ANALYSIS+" OR (true"+predicates+")"+suffix;
+            var values=new ArrayList<>(args);
+            if (boundary.seq!=0) values.addAll(indexedArgs,List.of(boundary.time,boundary.seq));
+            var query=db.prepareStatement(sql);
+            bind(query,values.toArray());
+            return query;
         }
     }
 
@@ -281,7 +328,11 @@ public final class UsageQueries {
 
     History history(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("sort") || params.containsKey("groupBy")) throw invalid();
-        return store.history(db -> {
+        // Deployment also checks the most recent completed calls. That query still
+        // has the page scan limit, but cannot be starved by two busy dashboards.
+        boolean completed="completed".equals(params.get("outcome")) &&
+                params.keySet().stream().allMatch(key->key.equals("outcome") || INDEXED.contains(key));
+        return store.history(indexedHistory(params) || completed,db -> {
             var f = new Filter(db,caller,params,null,View.HISTORY);
             var page = page(db,f,params,"*",(row,n) -> line(row,f.details,f.global,n));
             return new History(page.rows,f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to));
@@ -299,12 +350,11 @@ public final class UsageQueries {
         var b = f.boundary;
         var rows = new ArrayList<T>();
         String next = null;
-        String suffix = " ORDER BY finished DESC,seq DESC LIMIT " + (limit+1);
-        try (var query = b.seq == 0 ? f.query(db,columns,suffix)
-                : f.query(db,columns," AND (finished,seq)<(?,?)"+suffix,b.time,b.seq);
-             var r = query.executeQuery()) {
+        try (var query = f.pageQuery(db,columns,limit); var r = query.executeQuery()) {
             long time=0, seq=0;
             while (r.next()) {
+                if (f.guardPage && r.getLong("candidate_no")>MAX_ANALYSIS)
+                    throw new Failure(422,"usage_history_too_sparse");
                 if (rows.size() == limit) {
                     next = seal(new Boundary(b.high,b.from,b.to,time,seq),f.scope);
                     break;

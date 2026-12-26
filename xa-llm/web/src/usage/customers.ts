@@ -27,6 +27,8 @@ const metrics = z.strictObject({
   incomplete: count,
   legacy: count,
   failedUsd: consumptionAmount,
+  failedTokens: count.nullish(),
+  failedSamples: count,
   lastCall: count.nullish()
 });
 const point = z.strictObject({

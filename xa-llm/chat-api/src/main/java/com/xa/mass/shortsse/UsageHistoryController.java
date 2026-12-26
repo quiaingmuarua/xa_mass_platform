@@ -67,7 +67,8 @@ public final class UsageHistoryController {
 
     @GetMapping("/usage/history")
     @Capability("chat.use")
-    @Operation(summary="Read persisted XA LLM calls", description=DESCRIPTION, parameters={
+    @Operation(summary="Read persisted XA LLM calls", description=DESCRIPTION+
+            " Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.", parameters={
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
             @Parameter(in=ParameterIn.QUERY,name="cursor",description="Use nextCursor instead of snapshot for later pages"),
@@ -142,7 +143,8 @@ public final class UsageHistoryController {
     @Capability("chat.customers.view")
     @Operation(summary="Redacted consumption for one authorized customer",description=CUSTOMERS+
             " Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. "+
-            "Use cursor for later pages and limit (1-100).",parameters={@Parameter(in=ParameterIn.QUERY,name="user",required=true)})
+            "Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
+            parameters={@Parameter(in=ParameterIn.QUERY,name="user",required=true)})
     public CustomerUsage.Details customerHistory(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = customerParams(caller,req,res);
         return customers.history(caller,args);

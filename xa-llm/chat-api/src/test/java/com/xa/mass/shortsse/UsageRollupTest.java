@@ -105,8 +105,19 @@ class UsageRollupTest {
                         .hasMessageContaining("usage_analysis_too_large");
                 assertThatThrownBy(() -> q.statistics(me,Map.of("model","rare")))
                         .hasMessageContaining("invalid_usage_query");
+                // A sparse detail search gets an explicit refusal, never a false empty page.
+                assertThatThrownBy(() -> q.history(me,Map.of("model","rare")))
+                        .hasMessageContaining("usage_history_too_sparse");
+                var first=q.history(me,Map.of("outcome","completed","limit","1"));
+                var second=q.history(me,Map.of("outcome","completed","limit","1","cursor",first.nextCursor()));
+                assertThat(first.rows().getFirst().callId()).isNotEqualTo(second.rows().getFirst().callId());
+                try (var row=s.executeQuery("SELECT call_id FROM llm.usage_calls WHERE model='rare'")) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(q.history(me,Map.of("model","rare","callId",row.getString(1))).rows()).hasSize(1);
+                }
                 var other=UsageTest.user("1002",false,"chat.use");
                 assertThat(q.statistics(other,Map.of("view","analysis")).totals().requests()).isZero();
+                assertThat(q.history(other,Map.of("model","rare")).rows()).isEmpty();
                 // A report must still work when the original ledger cannot be opened.
                 maintenance.setAutoCommit(false);
                 s.execute("LOCK TABLE llm.usage_calls IN ACCESS EXCLUSIVE MODE");

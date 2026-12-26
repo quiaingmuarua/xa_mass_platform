@@ -25,6 +25,8 @@ export const apiErrors: Record<string, string> = {
   usage_rollup_unavailable: "累计数据暂不可用，最新明细仍可查询。",
   usage_snapshot_changed: "累计数据已更新，请刷新后再翻页或导出。",
   usage_analysis_too_large: "分析范围超过 5 万条，请缩短时间范围或选择单个用户。",
+  usage_history_too_sparse:
+    "前 5 万条调用不足以确定这一页的结果。请缩短时间范围或减少筛选条件。",
   usage_query_timeout: "查询超时，已停止计算。请缩短时间范围后重试。",
   usage_date_range: "请选择今天及此前 61 个报告日内的日期。",
   customer_required: "请先从客户列表选择一名客户。",

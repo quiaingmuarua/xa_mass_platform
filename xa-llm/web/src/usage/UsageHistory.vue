@@ -71,12 +71,13 @@ const range = ref("7d"),
 const group = ref<keyof typeof groupNames>("model"),
   sort = ref("consumption"),
   metric = ref<keyof typeof series>("consumption");
-const groupOptions = shallowRef<Report["ranking"]>([]);
+const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 const filters = ref<Record<string, string>>({
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
 });
+const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
 const opened = ref(!!target || trace),
   busy = ref(false),
   error = ref(""),
@@ -85,6 +86,25 @@ const report = shallowRef<Report>(),
   health = shallowRef<ReturnType<typeof healthSchema.parse>>(),
   page = shallowRef<Page>();
 const stats = computed(() => report.value?.totals);
+// Historical identities come from authorized evidence, including on the report-free trace page.
+// Keep equally named groups distinct and do not substitute the current group directory.
+const groupOptions = computed(() => {
+  const groups = new Map<
+    string,
+    { id: string; name?: string | null; groupId?: string | null }
+  >();
+  for (const g of rankedGroups.value) if (g.id) groups.set(g.id, { ...g, id: g.id });
+  for (const row of page.value?.rows ?? []) {
+    const id =
+      row.groupIdentity ??
+      (row.consumptionPricing === "legacy" ? "legacy" : "unassigned");
+    if (!groups.has(id))
+      groups.set(id, { id, name: row.groupName, groupId: row.groupId });
+  }
+  const id = filters.value.group;
+  if (id && !groups.has(id)) groups.set(id, { id });
+  return Array.from(groups.values());
+});
 const previous = ref<string[]>([]);
 let controller: AbortController | undefined;
 const storageError = ref(false);
@@ -142,7 +162,7 @@ const day = (n: number) =>
   new Date(n).toLocaleDateString("zh-CN", { timeZone: report.value?.zone });
 function filterString() {
   const params = new URLSearchParams({ scope: global.value ? "global" : "me" });
-  if (!filters.value.messageId) {
+  if (!exact.value) {
     if (range.value === "custom") {
       if (
         !from.value ||
@@ -251,7 +271,7 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
           if (!signal.aborted) storageError.value = true;
         });
   }
-  if (trace || filters.value.messageId || (!analysis.value && detailed.value)) return;
+  if (trace || exact.value || (!analysis.value && detailed.value)) return;
   reportBusy.value = true;
   try {
     const args = new URLSearchParams(query.value);
@@ -264,7 +284,7 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
     const r = reportSchema.parse(await get("/usage/statistics?" + args));
     if (signal.aborted) return;
     report.value = r;
-    if (group.value === "group" && !filters.value.group) groupOptions.value = r.ranking;
+    if (group.value === "group" && !filters.value.group) rankedGroups.value = r.ranking;
   } catch (e) {
     if (signal.aborted) return;
     report.value = undefined;
@@ -273,17 +293,16 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
     if (!signal.aborted) reportBusy.value = false;
   }
 }
+let basicRange = "7d";
 function toggleAnalysis() {
   analysis.value = !analysis.value;
-  group.value = analysis.value
-    ? global.value
-      ? "group"
-      : "model"
-    : global.value
-      ? "user"
-      : "model";
-  if (!analysis.value) {
-    if (range.value === "15m") range.value = "7d";
+  group.value = analysis.value || !global.value ? "model" : "user";
+  if (analysis.value) {
+    basicRange = range.value;
+    if ((global.value && !filters.value.user) || (stats.value?.requests ?? 0) > 50_000)
+      range.value = "15m";
+  } else {
+    range.value = basicRange;
     for (const key of Object.keys(filters.value))
       if (!["user", "agentId", "customerKind"].includes(key)) delete filters.value[key];
   }
@@ -299,7 +318,7 @@ function scope(all: boolean) {
   analysis.value = false;
   if (range.value === "15m") range.value = "7d";
   group.value = all ? "user" : "model";
-  groupOptions.value = [];
+  rankedGroups.value = [];
   sort.value = "consumption";
   reset();
 }
@@ -322,7 +341,7 @@ function leave() {
   controller?.abort();
   detailRead?.abort();
   report.value = page.value = health.value = focused.value = undefined;
-  groupOptions.value = [];
+  rankedGroups.value = [];
   firstPage = "";
 }
 window.addEventListener("pagehide", leave);
@@ -346,9 +365,10 @@ onBeforeUnmount(() => {
       <div class="periods">
         <button
           v-if="analysis || trace"
-          :aria-pressed="range === '15m'"
+          :aria-pressed="range === '15m' && !exact"
           @click="
             range = '15m';
+            filters.callId = '';
             filters.messageId = '';
             load();
           "
@@ -358,9 +378,10 @@ onBeforeUnmount(() => {
         <button
           v-for="(title, id) in periods"
           :key="id"
-          :aria-pressed="range === id && !filters.messageId"
+          :aria-pressed="range === id && !exact"
           @click="
             range = id;
+            filters.callId = '';
             filters.messageId = '';
             if (id !== 'custom') load();
           "
@@ -372,9 +393,14 @@ onBeforeUnmount(() => {
         <Filter />筛选 {{ Object.values(filters).filter(Boolean).length || "" }}
       </button>
       <button
-        v-if="!trace && !filters.messageId"
+        v-if="!trace && !exact"
         class="llm-button"
         :aria-pressed="analysis"
+        :title="
+          global && !analysis
+            ? '全局分析默认查看近 15 分钟，可再选择日期或用户'
+            : undefined
+        "
         @click="toggleAnalysis"
       >
         {{ analysis ? "返回基础累计" : "按模型或渠道分析" }}
@@ -413,8 +439,8 @@ onBeforeUnmount(() => {
             aria-label="代理商 ID"
             @input="filters.customerKind = ''"
         /></label>
-        <label v-if="global"
-          >用户组
+        <label v-if="global && groupOptions.length"
+          >用户组{{ trace ? "（本页）" : "（本页及排行）" }}
           <select v-model="filters.group" aria-label="历史用户组">
             <option value="">全部分组</option>
             <option v-for="g in groupOptions" :key="g.id ?? ''" :value="g.id">
@@ -477,6 +503,13 @@ onBeforeUnmount(() => {
           >Message ID<input
             v-model.trim="filters.messageId"
             placeholder="精确查询全部历史"
+            @input="filters.callId = ''"
+        /></label>
+        <label
+          >Call ID<input
+            v-model.trim="filters.callId"
+            placeholder="精确查询全部历史"
+            @input="filters.messageId = ''"
         /></label>
         <template v-if="trace">
           <label>请求渠道<input v-model.trim="filters.requestedChannel" /></label>
@@ -488,13 +521,10 @@ onBeforeUnmount(() => {
       <button class="solid-action" type="submit" :disabled="busy">应用筛选</button>
       <button type="button" class="llm-text" @click="reset">清空筛选</button>
     </form>
-    <p
-      v-if="!trace && !filters.messageId && !changed && (analysis || detailed)"
-      class="llm-muted"
-    >
+    <p v-if="!trace && !exact && !changed && (analysis || detailed)" class="llm-muted">
       {{
         analysis
-          ? "按需分析最多核对 5 万条候选调用。可选近 15 分钟或限定用户。"
+          ? "按时间和用户限定最多 5 万条调用，再按模型、渠道等条件筛选。超出时可选近 15 分钟或单个用户。"
           : "当前条件只查询明细。选择「按模型或渠道分析」可计算筛选后的金额和排行。"
       }}
     </p>
@@ -830,7 +860,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="!page.rows.length">
         {{
-          filters.messageId
+          exact
             ? "未找到匹配调用。新记录可能正在写入，请刷新核对。"
             : "当前范围没有调用记录。"
         }}

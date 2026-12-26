@@ -22,7 +22,7 @@ public final class CustomerUsage {
     private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
     public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
                           Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
-                          long unpriced,long incomplete,long legacy,String failedUsd,Long lastCall) {}
+                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall) {}
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
@@ -126,7 +126,7 @@ public final class CustomerUsage {
                 lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("consumption"),16),
                 r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
                 r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
-                usd(r.getBigDecimal("failed_amount"),16),lng(r,"last_call"));
+                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"));
     }
 
     public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap,
@@ -224,7 +224,7 @@ public final class CustomerUsage {
 
     Details history(TaskCaller caller, Map<String,String> params) {
         if (!params.containsKey("user")) throw new Failure(400,"customer_required");
-        return store.history(db -> {
+        return store.history(UsageQueries.indexedHistory(params),db -> {
             var people = roster(db,caller,params,Set.of("cursor","limit"));
             var f = queries.new Filter(db,caller,params,people,UsageQueries.View.HISTORY);
             var b = f.boundary;
@@ -260,7 +260,7 @@ public final class CustomerUsage {
             throw invalid();
         int size=positive(params,"limit",50,100);
         long offset=(long)(positive(params,"page",1,Integer.MAX_VALUE)-1)*size;
-        return store.history(db -> {
+        return store.history(true,db -> {
             var people=roster(db,caller,params,Set.of("view","search","page","limit"));
             var rows=people.entries.values().stream().skip(offset).limit(size)
                     .map(p -> new CustomerChoice(p.id,p.name)).toList();
