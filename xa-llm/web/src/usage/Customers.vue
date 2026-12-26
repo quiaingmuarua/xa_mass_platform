@@ -346,7 +346,7 @@ watch(
     compareNext = false;
     expanded.value = !!(
       fields.value.model ||
-      fields.value.user ||
+      (props.admin && fields.value.user) ||
       fields.value.outcome ||
       fields.value.consumptionPricing
     );
@@ -540,31 +540,37 @@ onBeforeUnmount(() => {
     <p v-if="choosing" class="llm-notice" role="status">
       选择一位客户，点击「明细」查看最新已入库的消费。
     </p>
-    <div v-if="tab === 'overview' && text('user')" class="filter-bar">
-      <button
-        class="llm-button"
-        :disabled="dirty || active"
-        @click="open('overview', { view: analysis ? undefined : 'analysis' })"
-      >
-        {{ analysis ? "返回基础累计" : "按模型分析" }}
-      </button>
-      <button
-        v-if="overview"
-        class="llm-text"
-        :disabled="dirty || active"
-        @click="reconcile"
-      >
-        核对本次累计
-      </button>
-      <button v-if="!overview" class="llm-text" @click="open('history')">
-        查看最新明细
-      </button>
-      <small v-if="analysis">按需分析最多核对 5 万条候选调用</small>
+    <div
+      v-if="(report && 'freshness' in report) || (tab === 'overview' && text('user'))"
+      class="filter-bar"
+    >
+      <span v-if="report && 'freshness' in report" class="llm-muted updated">
+        {{ analysis ? "分析时间" : "累计更新于" }}
+        {{ stamp(report.freshness.updatedAt) }}
+        {{ report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : "" }}
+      </span>
+      <template v-if="tab === 'overview' && text('user')">
+        <button
+          class="llm-button"
+          :disabled="dirty || active"
+          @click="open('overview', { view: analysis ? undefined : 'analysis' })"
+        >
+          {{ analysis ? "返回基础累计" : "按模型分析" }}
+        </button>
+        <button
+          v-if="overview"
+          class="llm-text"
+          :disabled="dirty || active"
+          @click="reconcile"
+        >
+          核对本次累计
+        </button>
+        <button v-if="!overview" class="llm-text" @click="open('history')">
+          查看最新明细
+        </button>
+        <small v-if="analysis">按需分析最多核对 5 万条候选调用</small>
+      </template>
     </div>
-    <p v-if="report && 'freshness' in report" class="llm-muted">
-      {{ analysis ? "分析时间" : "累计更新于" }} {{ stamp(report.freshness.updatedAt) }}
-      {{ report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : "" }}
-    </p>
     <p v-if="directoryError" role="status">{{ directoryError }}</p>
     <p v-if="active" class="llm-notice" role="status">正在读取客户消费…</p>
     <p v-if="error" class="llm-warning" role="alert">
@@ -752,6 +758,9 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.updated {
+  margin-right: auto;
+}
 .customers,
 .filters {
   display: grid;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Refresh, Filter, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
@@ -209,9 +209,15 @@ async function readPage(stack: string[] = [], snapshot = "") {
     if (!signal.aborted) busy.value = false;
   }
 }
-function compare(current: boolean) {
+const detailSection = ref<HTMLElement>();
+async function compare(current: boolean, reveal = false) {
   aligned.value = current;
-  void readPage([], current ? report.value?.snapshot : "");
+  await readPage([], current ? report.value?.snapshot : "");
+  if (current && !page.value) aligned.value = false;
+  if (reveal && aligned.value === current) {
+    await nextTick();
+    detailSection.value?.scrollIntoView?.({ block: "start" });
+  }
 }
 async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []) {
   if (mode === "page") return readPage(stack, firstPage);
@@ -534,8 +540,13 @@ onBeforeUnmount(() => {
             report.freshness.status === "delayed" ? " · 新调用可能尚未计入" : ""
           }}</span
         >
-        <button class="llm-text" :disabled="busy || changed" @click="compare(!aligned)">
-          {{ aligned ? "查看最新明细" : "核对本次累计" }}
+        <button
+          v-if="!aligned"
+          class="llm-text"
+          :disabled="busy || changed"
+          @click="compare(true, true)"
+        >
+          核对本次累计
         </button>
       </div>
       <template v-if="!trace">
@@ -803,10 +814,18 @@ onBeforeUnmount(() => {
         </p>
       </details>
     </template>
-    <section v-if="page" class="llm-panel">
+    <section v-if="page" ref="detailSection" class="llm-panel call-page">
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
         <small v-if="!trace">{{ aligned ? "按本次累计范围核对" : "最新已入库" }}</small>
+        <button
+          v-if="aligned"
+          class="llm-text"
+          :disabled="busy || changed"
+          @click="compare(false, true)"
+        >
+          查看最新明细
+        </button>
         <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
       </div>
       <p v-if="!page.rows.length">
@@ -1091,7 +1110,9 @@ onBeforeUnmount(() => {
   opacity: 0.78;
   width: min(85%, 46px);
   border-radius: 4px 4px 0 0;
-  min-height: 1px;
+}
+.call-page {
+  scroll-margin-top: 1rem;
 }
 .plot button .positive {
   min-height: 4px;

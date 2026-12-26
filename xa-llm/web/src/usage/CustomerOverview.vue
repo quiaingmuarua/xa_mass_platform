@@ -228,7 +228,7 @@ const parts = {
       >失败及中断 {{ number(totals.requests - totals.completed) }} 次 · 已观察消费
       {{ usd(totals.failedUsd, true) }}</span
     >
-    <button class="llm-text" @click="emit('open', 'history')">
+    <button v-if="!user" class="llm-text" @click="emit('open', 'history')">
       查看消费明细 <ArrowRight />
     </button>
   </div>
