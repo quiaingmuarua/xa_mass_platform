@@ -45,6 +45,7 @@ function toggleHistory() {
 }
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
+const modelName = (id: string) => catalog.value?.modelDisplayNames?.[id] || id;
 const options = computed(() => {
   const k = keys.value.find((item) => item.keyId === current.value.keyId);
   return (catalog.value?.playgroundModels ?? []).filter(
@@ -115,9 +116,8 @@ const access = computed(() => {
 });
 const routed = computed(() => {
   const c = current.value;
-  return available.value.find((k) => k.keyId === c.keyId)?.assignments[
-    catalog.value?.modelProviders?.[c.model] ?? ""
-  ];
+  const key = available.value.find((k) => k.keyId === c.keyId);
+  return key && eligible(key, choices.value, c.model);
 });
 const otherKeys = computed(() =>
   keys.value
@@ -445,9 +445,17 @@ const selectionLabels: Record<string, string> = {
           class="model-picker"
           @change="changeModel"
         >
-          <ElOption v-for="model in options" :key="model" :value="model" :label="model"
-            ><span>{{ model }}</span
-            ><small> {{ catalog?.modelProviders?.[model] }}</small></ElOption
+          <ElOption
+            v-for="model in options"
+            :key="model"
+            :value="model"
+            :label="modelName(model)"
+            ><span>{{ modelName(model) }}</span
+            ><small>
+              {{
+                modelName(model) !== model ? model : catalog?.modelProviders?.[model]
+              }}</small
+            ></ElOption
           ></ElSelect
         >
       </header>
@@ -461,7 +469,7 @@ const selectionLabels: Record<string, string> = {
       >
         <div v-if="!current.turns.length" class="chat-empty">
           <ChatLineRound />
-          <h2>{{ access ? "准备使用 " + current.model : "开始新对话" }}</h2>
+          <h2>{{ access ? "准备使用 " + modelName(current.model) : "开始新对话" }}</h2>
           <template v-if="access"
             ><p role="status">{{ access }}</p>
             <button
@@ -487,7 +495,7 @@ const selectionLabels: Record<string, string> = {
           <p v-else>
             {{
               current.model
-                ? "使用 " + current.model + " 进行流式对话"
+                ? "使用 " + modelName(current.model) + " 进行流式对话"
                 : "暂无可试用的模型"
             }}
           </p>

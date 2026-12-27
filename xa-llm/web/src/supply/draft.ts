@@ -1,7 +1,10 @@
+import { suggestId } from "./onboarding";
+import { presets } from "./references";
 import { capacity, validId, validMapping, type Declaration } from "./summary";
 
 export type Mode = "built-in" | "remote";
 export type ChannelDraft = {
+  customId?: boolean;
   id: string;
   endpoint: string;
   auth: "bearer" | "x-api-key" | "none";
@@ -11,6 +14,8 @@ export type ChannelDraft = {
   pairs: string[][];
 };
 export type InstanceDraft = {
+  customId?: boolean;
+  confirmTarget?: boolean;
   id: string;
   channel: string;
   usage: string;
@@ -105,6 +110,23 @@ export function channelChoices(d: Draft, base?: Declaration) {
 const unique = (names: string[]) => new Set(names).size === names.length;
 export const pathFor = (id: string) => "credentials/upstream-" + id + ".key";
 
+// A provider's file path follows its draft identity. Rebinding the destination
+// invalidates all target-dependent settings, even for identical model names.
+export function retarget(d: Draft, p: InstanceDraft, channel: string, base?: Existing) {
+  const route = d.channels.find((c) => c.id === channel);
+  const used = [...(base?.instances ?? []), ...d.instances.filter((row) => row !== p)];
+  if (!p.customId)
+    p.id = channel
+      ? suggestId(channel, Object.fromEntries(used.map((r) => [r.id, true])))
+      : "";
+  p.confirmTarget = !!p.customId;
+  p.channel = channel;
+  p.models = [];
+  p.awaitHealth = false;
+  p.usage =
+    presets.find((s) => s.endpoint === route?.endpoint && s.auth === route.auth)
+      ?.usage ?? "";
+}
 export function validate(d: Draft, step: number, known: Existing[], add: boolean) {
   const base = known.find((h) => h.id === d.host);
   if (!/^[^/\p{Cc}]{1,128}$/u.test(d.host) || !d.host.trim())
@@ -149,6 +171,7 @@ export function validate(d: Draft, step: number, known: Existing[], add: boolean
   if (!unique([...ids, ...d.instances.map((p) => p.id)].map((v) => v.toLowerCase())))
     return "实例 ID 或凭据文件名冲突，请检查大小写";
   for (const p of d.instances) {
+    if (p.confirmTarget) return "请重新核对自定义账号的目标与凭据文件";
     if (!validId(p.id)) return "实例 ID 限 1–64 位字母、数字、下划线或短横线";
     const c = routes.get(p.channel);
     if (

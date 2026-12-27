@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 import subprocess
 from urllib.parse import urlsplit
@@ -111,33 +112,15 @@ class Workspace:
         return p
 
     def supply(self, p, sim):
-        p.get_by_text("Provider 管理", exact=True).first.click()
-        button(p, "添加账号").wait_for()
-        p.get_by_text("模型库", exact=True).first.click()
-        click(p, "添加模型")
-        click(p, re.compile("其他厂商"))
-        p.get_by_placeholder("例如 OpenAI").fill("Fiction Labs")
-        p.get_by_placeholder("字母、数字、短横线或下划线").fill("fiction")
-        click(p, re.compile("粘贴 JSON 或模型 ID"))
-        p.get_by_label("批量粘贴模型 ID 或 JSON").fill(FLASH + "\n" + PRO)
-        click(p, "加入清单")
-        click(p, "确认登记")
-        click(p, "完成")
-        p.get_by_text("Provider 管理", exact=True).first.click()
-        click(p, "添加账号")
-        # With no saved channel the account action opens channel setup immediately.
-        p.get_by_label("渠道名称", exact=True).fill("Subscription")
-        p.get_by_placeholder("https://gateway.example.com/v1/messages").fill(ENDPOINT)
-        click(p.get_by_role("group", name="按厂商选择模型"), re.compile("Fiction Labs"))
-        p.get_by_text("模型映射、自定义型号与客户端请求名", exact=True).click()
-        for model in (FLASH, PRO):
-            block = p.locator(".channel-edit .map-pair").filter(has=p.get_by_label("实际模型", exact=True))
-            row = next(
-                block.nth(i)
-                for i in range(block.count())
-                if block.nth(i).get_by_label("实际模型", exact=True).input_value() == model
-            )
-            row.get_by_label("上游请求模型", exact=True).fill(model.replace("lab-", "fake-"))
+        p.get_by_role("link", name="模型服务", exact=True).click()
+        click(p, re.compile("自定义服务"))
+        # Register both models as part of the first service. Never put an origin key in JSON.
+        click(p, "粘贴 JSON")
+        p.get_by_label("渠道 JSON").fill(json.dumps({
+            "name": "Subscription", "endpoint": ENDPOINT, "modelProvider": "fiction",
+            "modelMapping": {FLASH: "fake-flash", PRO: "fake-pro"},
+        }))
+        click(p, "填入表单")
         click(p, "保存渠道")
         p.locator("#upstream-key").fill("sk-fake-pro-b")
         for model in (FLASH, PRO):
@@ -155,6 +138,7 @@ class Workspace:
         p.locator("#supply-edit .choice input[required]").check()
         click(p, "启用并参与调度")
         click(p, "完成")
+        p.get_by_role("link", name="内置供给", exact=True).click()
 
     def authorize(self, p):
         p.get_by_text("已启用", exact=True).first.wait_for()
@@ -184,8 +168,8 @@ class Workspace:
         user, token = self.grant_and_issue(p, alice, "Subscription")
         return user, manager, alice, token
 
-    def grant_and_issue(self, p, alice, channel):
-        p.get_by_text("用户组", exact=True).first.click()
+    def grant_and_issue(self, p, alice, channel, *, model=FLASH):
+        p.get_by_role("link", name="用户与授权", exact=True).click()
         click(p, "创建分组")
         p.get_by_placeholder("例如 开发团队").fill("Developer")
         p.get_by_role("checkbox", name=re.compile(re.escape(channel))).check()
@@ -200,27 +184,31 @@ class Workspace:
         user = self.login(alice)
         nav = user.locator('nav[aria-label="XA LLM 导航"]')
         expect(nav).to_be_visible()
-        for label in ("Provider 管理", "用户组", "成员管理", "调用追踪"):
+        for label in ("模型服务", "用户与授权", "成员管理", "调用追踪"):
             expect(nav.get_by_text(label, exact=True)).to_have_count(0)
-        user.get_by_text("个人 API Key", exact=True).first.click()
-        click(user, "创建 Key")
+        card = user.locator(".model-card").filter(has_text=model)
+        click(card, "立即试用")
         user.get_by_placeholder("例如 My Coding Key").fill("Alice Coding")
         click(user, "签发并显示一次")
         click(user, "显示")
         token = user.locator(".one-time code").inner_text()
-        click(user, "我已保存")
-        user.get_by_text("接入指南", exact=True).first.click()
-        user.get_by_text(self.url + "/api/v1/llm", exact=False).first.wait_for()
+        click(user, "我已保存，继续试用")
+        expect(user.get_by_label("消息", exact=True)).to_be_enabled()
+        expect(user.get_by_label("使用个人 Key").locator("option:checked")).to_contain_text("Alice Coding")
+        expect(user.get_by_role("link", name="查看本次调用")).to_have_count(0)
         return user, token
 
+    def reopen(self, user, key_id, model):
+        # A new login has no conversation. Select the existing key explicitly
+        # on the catalog, then require the new turn to keep both selections.
+        user.get_by_label("模型授权范围").select_option(value=key_id)
+        click(user.locator(".model-card").filter(has_text=model), "立即试用")
+        expect(user.get_by_label("使用个人 Key")).to_have_value(key_id)
+
     def order(self, user, prompt, *, model=FLASH, answer="模拟回复"):
-        user.get_by_text("Playground", exact=True).first.click()
-        keys = user.get_by_label("使用个人 Key")
-        keys.select_option(value=keys.locator("option").filter(has_text="Alice Coding").get_attribute("value"))
-        user.locator(".el-select__wrapper").filter(
-            has=user.get_by_role("combobox", name="模型", exact=True)
-        ).click()
-        user.get_by_role("option", name=re.compile(re.escape(model))).first.click()
+        # Preserve the destination selected on the model card. Re-selecting it
+        # here would conceal a lost target during one-time credential delivery.
+        expect(user.locator(".model-picker")).to_contain_text(model)
         user.get_by_label("消息", exact=True).fill(prompt)
         # Chromium does not retain streaming response bodies. Read this one response passively.
         cdp = user.context.new_cdp_session(user)

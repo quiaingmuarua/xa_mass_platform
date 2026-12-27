@@ -13,35 +13,20 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import "element-plus/es/components/dialog/style/css";
 import { ElDialog } from "element-plus";
-import {
-  Box,
-  ChatLineRound,
-  Cpu,
-  DataLine,
-  Histogram,
-  Key,
-  Reading,
-  RefreshRight,
-  OfficeBuilding,
-  SetUp,
-  User,
-  Warning
-} from "@element-plus/icons-vue";
+import { RefreshRight, Warning } from "@element-plus/icons-vue";
+import { workspaceNavigation } from "./navigation";
 import { canUseConsole } from "@/access-policy";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
 import ChatPage from "./chat/ChatPage.vue";
 import { chatSessionKey } from "./chat/session";
-import Configuration from "./configuration/ConfigurationView.vue";
+
 import { provideKeys } from "./consumption/keys";
 import KeyPanel from "./consumption/KeyPanel.vue";
 import { captureTaskCaller, llmIdentity } from "./identity";
 import Members from "./members/Members.vue";
 import {
-  customerTab,
-  customerTabs,
   executionSection,
-  executionSections,
   isDefinitionTab,
   pagePaths,
   resourceLink,
@@ -52,20 +37,29 @@ import { previewObservations } from "./preview";
 import { demoKey } from "./preview/key";
 import Guide from "./resources/Guide.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
-import Providers from "./resources/Resources.vue";
-import Scheduling from "./scheduling/SchedulingView.vue";
+
 import { provideReference } from "./reference/catalog";
 import { qualifiedChannelsKey } from "./shared/context";
 import "./shared/layout.css";
 import { clock, createObservations, observationSource } from "./shared/observations";
 import { useWorkspaceJourney } from "./shared/useWorkspaceJourney";
 import "./shared/workspace.css";
-import RemoteApprovalsView from "./supply/RemoteApprovalsView.vue";
+
 import { supplyKey, type Declaration } from "./supply/summary";
 import UsageView from "./usage/UsageWorkspace.vue";
-import WorkspaceSidebar, { type WorkspaceNavItem } from "./WorkspaceSidebar.vue";
+import WorkspaceSidebar from "./WorkspaceSidebar.vue";
 import WorkspaceTopbar from "./WorkspaceTopbar.vue";
 
+const Providers = defineAsyncComponent(() => import("./resources/Resources.vue"));
+const RemoteApprovalsView = defineAsyncComponent(
+  () => import("./supply/RemoteApprovalsView.vue")
+);
+const Scheduling = defineAsyncComponent(
+  () => import("./scheduling/SchedulingView.vue")
+);
+const Configuration = defineAsyncComponent(
+  () => import("./configuration/ConfigurationView.vue")
+);
 const GroupManagement = defineAsyncComponent(
   () => import("./consumption/GroupManagement.vue")
 );
@@ -146,52 +140,34 @@ const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
 
-const pages = [
-  { id: "models", title: "模型", icon: Box, group: "工作台" },
-  { id: "chat", title: "Playground", icon: ChatLineRound },
-  { id: "usage", title: "使用情况", icon: Histogram, group: "使用与接入" },
-  { id: "customers", title: "客户消费", icon: Histogram },
-  { id: "keys", title: "个人 API Key", icon: Key },
-  { id: "guide", title: "接入指南", icon: Reading },
-  { id: "providers", title: "资源管理", icon: Cpu, restricted: true },
-  {
-    id: "scheduling",
-    title: "调度观测",
-    icon: DataLine,
-    group: "运行观测",
-    restricted: true
-  },
-  { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
-  { id: "members", title: "成员管理", icon: User, group: "管理" },
-  { id: "agents", title: "代理商管理", icon: OfficeBuilding }
-] as const satisfies readonly WorkspaceNavItem[];
-const visible = computed(() =>
-  pages.filter((p) =>
-    agent
-      ? p.id === "customers"
-      : (!("restricted" in p) || canObserve) &&
-        (!(p.id === "agents" || p.id === "customers") || manageCustomers.value) &&
-        (p.id !== "keys" || catalog.value?.consumptionEnabled) &&
-        (p.id !== "members" || catalog.value?.canCreateMembers)
-  )
+const links = computed(() =>
+  workspaceNavigation(route, activeTab.value, {
+    agent,
+    observe: canObserve,
+    configure: canConfigure,
+    customers: manageCustomers.value,
+    consumption: !!catalog.value?.consumptionEnabled,
+    enroll: !!catalog.value?.canCreateMembers,
+    groups: groupsEnabled.value
+  })
 );
-const page = computed(
-  () => visible.value.find((p) => p.id === route.name) ?? visible.value[0]
+const current = computed(() => links.value.find((l) => l.current));
+const view = computed(
+  () =>
+    current.value?.page ??
+    (agent
+      ? "customers"
+      : canObserve && route.name === "providers"
+        ? "providers"
+        : "models")
 );
-const view = computed(() => page.value.id);
 const tracing = computed(
   () => view.value === "scheduling" && route.query.tab === "traces"
 );
-const title = computed(() =>
-  view.value === "customers" && agent
-    ? customerTabs[customerTab(route.query.tab)]
-    : tracing.value
-      ? "调用追踪"
-      : section.value
-        ? executionSections[section.value]
-        : view.value === "providers"
-          ? resourceTabs[activeTab.value]
-          : page.value.title
+const title = computed(
+  () =>
+    current.value?.title ??
+    (view.value === "providers" ? resourceTabs[activeTab.value] : "模型")
 );
 
 const consumption = provideKeys();
@@ -201,6 +177,7 @@ const {
   pending,
   seed,
   groupStart,
+  enrollmentGroup,
   resumeIssue,
   openGroups,
   groupsSaved,
@@ -228,7 +205,9 @@ const listPage = computed(() =>
     ? "models"
     : view.value === "providers"
       ? section.value === "instances"
-        ? providerPane.value
+        ? tab.value === "services"
+          ? "services"
+          : providerPane.value
         : activeTab.value
       : ""
 );
@@ -258,7 +237,7 @@ function resetDemo(empty = false) {
   resetFilters();
   demo.reset(empty);
   session.reset();
-  void router.replace(resourceLink("overview"));
+  void router.replace(resourceLink("services"));
 }
 
 function resetConsumer() {
@@ -409,25 +388,14 @@ if (!agent) void session.load();
     <WorkspaceSidebar
       :drawer="drawer"
       :console-target="consoleTarget"
-      :visible="visible"
-      :tracing="tracing"
-      :groups-enabled="groupsEnabled"
-      :can-create-members="!!catalog?.canCreateMembers"
-      :can-configure="canConfigure"
-      :agent="agent"
-      :view="view"
-      :active-tab="activeTab"
-      :section="section"
-      :provider-pane="providerPane"
+      :links="links"
       @close="drawer = false"
       @switch-app="switchApp"
     />
     <div class="gateway-stage">
       <WorkspaceTopbar
         :drawer="drawer"
-        :view="view"
-        :section="section"
-        :active-tab="activeTab"
+        :group="current?.group"
         :title="title"
         :preview="preview"
         :can-reset-demo="canResetDemo"
@@ -471,19 +439,32 @@ if (!agent) void session.load();
           >
         </nav>
         <nav
-          v-if="groupsEnabled && view === 'providers' && activeTab === 'model-groups'"
+          v-if="
+            groupsEnabled &&
+            ((view === 'providers' && activeTab === 'model-groups') ||
+              view === 'members')
+          "
           class="resource-views channel-views"
-          aria-label="用户组视图"
+          aria-label="用户与授权"
         >
           <router-link
             :to="resourceLink('model-groups')"
-            :aria-current="tab === 'model-groups' ? 'page' : undefined"
-            >分组管理</router-link
+            :aria-current="
+              view === 'providers' && tab === 'model-groups' ? 'page' : undefined
+            "
+            >用户组</router-link
           >
           <router-link
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
             >成员分组</router-link
+          >
+          <router-link
+            v-if="catalog?.canCreateMembers"
+            :to="pagePaths.members"
+            :aria-current="view === 'members' ? 'page' : undefined"
+          >
+            成员管理</router-link
           >
         </nav>
         <CustomerUsage v-if="view === 'customers'" :base="base" :admin="!agent" />
@@ -557,6 +538,7 @@ if (!agent) void session.load();
           :key="String(route.query.agentId ?? '')"
           :base="base"
           :manage-agents="manageCustomers"
+          :initial-group="enrollmentGroup"
           :catalog="catalog"
           :can-grant="groupsEnabled"
           @grant="openGroups({ user: $event })"
@@ -593,17 +575,29 @@ if (!agent) void session.load();
             <nav
               v-else-if="section === 'instances'"
               class="resource-views"
-              aria-label="Provider 管理视图"
+              aria-label="模型服务视图"
             >
               <router-link
+                v-if="canConfigure"
+                :to="resourceLink('services')"
+                :aria-current="tab === 'services' ? 'page' : undefined"
+                >服务概览</router-link
+              >
+              <router-link
                 :to="resourceLink('instances')"
-                :aria-current="providerPane === 'instances' ? 'page' : undefined"
+                :aria-current="
+                  tab !== 'services' && providerPane === 'instances'
+                    ? 'page'
+                    : undefined
+                "
               >
                 内置供给
               </router-link>
               <router-link
                 :to="resourceLink('hosts')"
-                :aria-current="providerPane === 'hosts' ? 'page' : undefined"
+                :aria-current="
+                  tab !== 'services' && providerPane === 'hosts' ? 'page' : undefined
+                "
               >
                 远程 Host
               </router-link>

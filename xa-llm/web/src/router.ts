@@ -41,7 +41,7 @@ function fields(page: Page, query: LocationQuery) {
         "definition",
         tab === "actual-models" ? /^[\w./-]{1,128}$/ : /^[\w-]{1,64}$/
       );
-    if (tab === "hosts") take("action", /^configure$/);
+    if (tab === "hosts" || tab === "services") take("action", /^configure$/);
     if (tab === "api-providers") take("action", /^desktop$/);
     if (tab === "channels" || tab === "instances" || tab === "hosts")
       take("host", /^[^/\p{Cc}]{1,128}$/u);
@@ -95,7 +95,12 @@ export function destination(value: unknown) {
     llmIdentity.current.value &&
     canUseConsole(llmIdentity.current.value, "runtime.view")
   )
-    return resourceLink("overview");
+    return resourceLink(
+      llmIdentity.current.value.role === "admin" &&
+        canUseConsole(llmIdentity.current.value, "chat.use")
+        ? "services"
+        : "overview"
+    );
   if (typeof value !== "string" || !value.startsWith("/llm/")) return pagePaths.models;
   const target = router.resolve(value);
   return target.name && target.name !== "login"

@@ -14,6 +14,8 @@ defineProps<{
   inventory: Inventory;
   personal: boolean;
   hostNotice?: string;
+  online?: boolean;
+  checking?: boolean;
   publishedModels?: string[];
   catalog: Model[];
   aliases: string[];
@@ -34,6 +36,8 @@ const emit = defineEmits<{
     :base="base"
     :personal="personal"
     :host-notice="hostNotice"
+    :online="online"
+    :checking="checking"
     :published-models="publishedModels"
     :catalog="catalog"
     @changed="emit('changed', $event)"

@@ -37,6 +37,7 @@ export const resourceTabs = {
   "model-groups": "用户组",
   "consumer-grants": "成员分组",
   "remote-approvals": "远程渠道审批",
+  services: "模型服务",
   overview: "资源总览",
   models: "模型供给",
   channels: "Host 渠道",
@@ -46,13 +47,14 @@ export const resourceTabs = {
 export type Tab = keyof typeof resourceTabs;
 export const executionSections = {
   overview: "资源总览",
-  instances: "Provider 管理"
+  instances: "模型服务"
 } as const;
 export function executionSection(tab: Tab) {
   switch (tab) {
     case "overview":
     case "models":
       return "overview";
+    case "services":
     case "instances":
     case "hosts":
     case "channels":

@@ -1,20 +1,10 @@
 <script setup lang="ts">
-import { nextTick, computed, ref, shallowRef, inject, watch } from "vue";
+import { nextTick, computed, ref, shallowRef, inject } from "vue";
 import { ElDrawer } from "element-plus";
 import { useRouter } from "vue-router";
-import { useJourney } from "../shared/journey";
-import { coversService, type ModelGroup } from "../consumption/groups";
-import { parsePolicy } from "../consumption/policy";
 import { resourceLink } from "../pages";
-import { llmIdentity } from "../identity";
 import { useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
-import {
-  useKeys,
-  eligible,
-  requestedAssignments,
-  type KeySeed
-} from "../consumption/keys";
 import { presets } from "./references";
 import { messagesAddress } from "./draft";
 import { inspect, label, type Start, type Pair } from "./onboarding";
@@ -48,18 +38,19 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
+  registered: [];
   magpie: [];
   refresh: [];
   changed: [Directory];
   updated: [Management];
-  issue: [KeySeed];
 }>();
 const router = useRouter();
 const { transport } = useWorkspaceApi();
 const isPreview = inject(previewModeKey, false);
-const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
+
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
-const firstChannel = !Object.keys(props.directory.apiProviders).length;
+const firstChannel =
+  !!props.start.preset || !Object.keys(props.directory.apiProviders).length;
 const hostInput = ref("");
 const needsAddress = computed(() => pending.value?.target.addressMode === "host");
 const hostEndpoint = computed(() => messagesAddress(hostInput.value, false, true));
@@ -124,27 +115,6 @@ const offered = computed(() =>
 const versionDiff = computed(
   () => !!def.value && route.value.definitionRevision !== def.value.definitionRevision
 );
-const seed = computed(() => ({
-  channel: defId.value ?? "",
-  models: instance.value?.models ?? []
-}));
-const canIssue = computed(
-  () => Object.keys(requestedAssignments(seed.value, choices.value)).length > 0
-);
-const matches = computed(() =>
-  keys.value.flatMap((key) => {
-    const offered = seed.value.models.filter(
-      (m) => eligible(key, choices.value, m) === defId.value
-    );
-    const byMaker = new Map<string, string>();
-    for (const model of offered) {
-      const maker = choices.value[defId.value!]?.models[model];
-      if (maker && !byMaker.has(maker)) byMaker.set(maker, model);
-    }
-    return byMaker.size ? [{ key, byMaker }] : [];
-  })
-);
-const journey = useJourney();
 const models = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const linkOptions = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
@@ -351,6 +321,7 @@ async function created(id: string, subset: string[]) {
   resume.value = undefined;
   global(id);
   inherit(subset);
+  if (subset.some((m) => !models.value.has(m))) emit("registered");
 }
 function inherit(subset: string[]) {
   if (channel.value)
@@ -385,44 +356,19 @@ function saved(v: Management, key: string) {
 }
 const verified = ref<boolean>();
 function anotherAccount() {
-  accounts.delete(channel.value);
+  const previous = instance.value;
+  if (previous)
+    accounts.set(channel.value, {
+      id: crypto.randomUUID(),
+      models: [...previous.models],
+      count: previous.maxParallel,
+      usage: previous.usageType ?? ""
+    });
+  else accounts.delete(channel.value);
   verified.value = undefined;
   id.value = "";
   local(channel.value);
 }
-const policyGroups = shallowRef<ModelGroup[]>([]);
-const granted = ref<boolean>();
-const suitableGroups = computed(() =>
-  policyGroups.value.filter((g) => coversService(g, seed.value, props.directory))
-);
-function prepareGroup(create: boolean) {
-  const group =
-    suitableGroups.value.length === 1 ? suitableGroups.value[0].id : undefined;
-  journey.openGroups?.({
-    create,
-    group: create ? undefined : group,
-    user: llmIdentity.requireCurrent().userId,
-    returnKey: true,
-    service: seed.value
-  });
-  emit("close");
-}
-function refresh() {
-  granted.value = undefined;
-  void run(async () => {
-    await load();
-    if (journey.openGroups)
-      policyGroups.value = parsePolicy(await request("/consumption/groups")).groups;
-    granted.value = canIssue.value;
-  });
-}
-watch(
-  stage,
-  () => {
-    if (stage.value === "status" && props.personal && defId.value) refresh();
-  },
-  { flush: "post" }
-);
 function details(tab: "instances" | "channels") {
   void router.push(
     resourceLink(tab, props.view.hostKey, tab === "channels" ? channel.value : id.value)
@@ -434,6 +380,7 @@ function details(tab: "instances" | "channels") {
   <ChannelEditor
     v-if="stage === 'create'"
     :definition="extendId || undefined"
+    :initial-preset="start.preset"
     :base="base"
     :directory="directory"
     :model="start.model"
@@ -695,11 +642,7 @@ function details(tab: "instances" | "channels") {
           账号已保存，请刷新模型库和渠道映射。
         </p>
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
-          账号已保存。要用个人 Key 调用这些模型，请核对
-          <router-link v-if="journey.openGroups" :to="resourceLink('model-groups')"
-            >用户组的渠道授权</router-link
-          >
-          <template v-else>用户组的渠道授权</template>。
+          账号已保存。要用个人 Key 调用这些模型，请核对 用户组的渠道授权。
         </p>
 
         <details :open="instance.state !== 'enabled'">
@@ -731,74 +674,11 @@ function details(tab: "instances" | "channels") {
             >没有本人可验证的普通模型。仅编码模型需要通过合规编码客户端验收。</small
           >
         </details>
-        <template v-if="personal && defId && instance.state === 'enabled'">
-          <h3>个人消费</h3>
-          <p v-if="error" role="alert" class="llm-warning">
-            {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>
-          </p>
-          <small v-else-if="busy || granted === undefined">正在核对授权…</small>
-          <template v-else-if="!granted && journey.openGroups">
-            <span>本人尚未获准通过此渠道使用所选模型。</span>
-            <button
-              v-if="suitableGroups.length"
-              class="solid-action"
-              @click="prepareGroup(false)"
-            >
-              选择已有分组
-            </button>
-            <button
-              :class="suitableGroups.length ? 'llm-button' : 'solid-action'"
-              @click="prepareGroup(true)"
-            >
-              创建包含此渠道的分组
-            </button>
-            <small>授权覆盖所选分组的完整范围，保存前可核对。</small>
-          </template>
-          <span v-else-if="!granted">请联系平台管理员核对用户组。</span>
-          <template v-else>
-            <span>✓ 本人可使用此渠道 · {{ matches.length }} 把 Key 可用于所选模型</span>
-            <button
-              v-if="
-                journey.openGroups &&
-                instance.models.some((m) => !choices[defId!]?.models[m])
-              "
-              class="llm-button"
-              @click="prepareGroup(!suitableGroups.length)"
-            >
-              核对其他模型的分组授权
-            </button>
-            <template v-for="{ key, byMaker } in matches" :key="key.keyId">
-              <div v-for="[maker, model] in byMaker" :key="maker" class="connect-row">
-                <button
-                  v-if="!models.get(model)?.codingOnly"
-                  class="solid-action"
-                  @click="journey.play({ model, keyId: key.keyId, channel: defId })"
-                >
-                  试用 {{ model }}
-                </button>
-                <router-link
-                  :to="{
-                    path: '/llm/guide',
-                    query: {
-                      keyId: key.keyId,
-                      maker,
-                      client: models.get(model)?.codingOnly ? 'claude' : undefined
-                    }
-                  }"
-                  >{{ key.name }} · {{ maker }} → 接入指南</router-link
-                >
-              </div></template
-            >
-            <button
-              v-if="canIssue"
-              :class="matches.length ? 'llm-button' : 'solid-action'"
-              @click="emit('issue', seed)"
-            >
-              为此服务创建个人 API Key
-            </button>
-            <small v-else>尚无可分配模型，请核对厂商归属和用户组授权。</small>
-          </template>
-        </template>
+        <slot
+          v-if="personal && defId && instance.state === 'enabled'"
+          name="access"
+          :service="{ channel: defId, models: instance.models }"
+        />
         <router-link v-if="instance.enabled" :to="{ path: '/llm/usage' }"
           >查看 Usage 核对实际调用 →</router-link
         >
@@ -821,9 +701,7 @@ function details(tab: "instances" | "channels") {
       #footer
     >
       <div class="detail-actions">
-        <button class="llm-button" :disabled="busy" @click="anotherAccount">
-          继续添加账号
-        </button>
+        <button class="llm-button" @click="anotherAccount">继续添加账号</button>
         <button class="solid-action" @click="emit('close')">完成</button>
       </div>
     </template>

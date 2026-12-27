@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { Menu, Moon, RefreshLeft, Sunny, SwitchButton } from "@element-plus/icons-vue";
 import BuildInfo from "@/layouts/BuildInfo.vue";
-import type { executionSections, Tab } from "./pages";
 
 defineProps<{
   drawer: boolean;
-  view: string;
-  section?: keyof typeof executionSections;
-  activeTab: Tab;
+  group?: string;
   title: string;
   preview: boolean;
   canResetDemo: boolean;
@@ -34,18 +31,10 @@ const emit = defineEmits<{
     >
       <Menu />
     </button>
-    <h1 :class="{ 'execution-title': section }">
-      {{
-        view === "providers"
-          ? section
-            ? "执行资源"
-            : ["model-groups", "consumer-grants"].includes(activeTab)
-              ? "管理"
-              : "全局定义"
-          : title
-      }}<span v-if="view === 'providers'" class="path-segment"
-        ><span class="crumb">/</span>{{ title }}</span
-      >
+    <h1>
+      <span v-if="group && group !== title" class="path-segment"
+        >{{ group }} <span class="crumb">/</span></span
+      >{{ title }}
     </h1>
     <span v-if="preview" class="gateway-mock">模拟数据</span>
     <span class="gateway-spacer"></span>

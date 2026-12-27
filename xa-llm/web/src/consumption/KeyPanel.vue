@@ -206,17 +206,32 @@ function covered(assignments: Record<string, string>) {
 function trialModel(key: PersonalKey) {
   const offered = covered(key.assignments);
   if (key.keyId === delivered.value?.keyId && preferred.value.length) {
-    const focus = new Set(preferred.value);
-    offered.sort((a, b) => Number(focus.has(b)) - Number(focus.has(a)));
+    return preferred.value.find(
+      (id) =>
+        offered.includes(id) && session.catalog.value?.playgroundModels.includes(id)
+    );
   }
   const ordinary = offered.find((m) =>
     session.catalog.value?.playgroundModels.includes(m)
   );
   return ordinary;
 }
+function configure(key: PersonalKey) {
+  const model = preferred.value.length === 1 ? preferred.value[0] : undefined;
+  const makers = Object.keys(key.assignments);
+  clear();
+  void router.push({
+    path: "/llm/guide",
+    query: {
+      keyId: key.keyId,
+      model,
+      maker: preferred.value.length && makers.length === 1 ? makers[0] : undefined
+    }
+  });
+}
 function play(key: PersonalKey) {
   const m = trialModel(key);
-  if (!m || !mayLeave()) return;
+  if (!m) return;
   clear();
   journey.play({
     model: m,
@@ -324,7 +339,23 @@ onMounted(() => {
         return;
       }
       edit();
-      name.value = ((maker ? focus.value + " · " : "") + purpose.value).slice(0, 64);
+      if (maker && goal.model) {
+        const options = Object.keys(choices.value).filter(
+          (id) => choices.value[id].models[goal.model!] === maker
+        );
+        const existing = selected.value[maker];
+        selected.value = {
+          [maker]:
+            options.length === 1
+              ? options[0]
+              : options.includes(existing)
+                ? existing
+                : ""
+        };
+      }
+      name.value = (
+        (maker ? modelLabel(focus.value) + " · " : "") + purpose.value
+      ).slice(0, 64);
     });
     return;
   }
@@ -352,7 +383,7 @@ onMounted(() => {
       return;
     }
     edit();
-    Object.assign(selected.value, proposed);
+    selected.value = proposed;
     preferred.value = seed.models;
     name.value = choices.value[seed.channel].displayName.slice(0, 64);
   });
@@ -401,7 +432,7 @@ function revoke(key: PersonalKey) {
         <Refresh />
       </button>
       <button
-        v-if="!goal && !groupGap"
+        v-if="!goal && !groupGap && !secret"
         class="primary"
         :disabled="
           busy || !!secret || !Object.keys(choices).length || keys.length >= 32
@@ -423,7 +454,7 @@ function revoke(key: PersonalKey) {
         <button @click="visible = !visible">
           {{ visible ? "隐藏" : "显示" }}
         </button>
-        <CopyValue :value="secret" label="个人 Key" /><button
+        <CopyValue :value="secret" label="个人 Key" caption /><button
           v-if="!goal"
           @click="clear"
         >
@@ -444,21 +475,11 @@ function revoke(key: PersonalKey) {
         </button>
       </footer>
       <footer v-else-if="delivered">
-        <router-link
-          :to="{
-            path: '/llm/guide',
-            query: {
-              keyId: delivered.keyId,
-              maker:
-                preferred.length && Object.keys(delivered.assignments).length === 1
-                  ? Object.keys(delivered.assignments)[0]
-                  : undefined
-            }
-          }"
-          >配置客户端</router-link
-        >
+        <button class="primary" @click="configure(delivered)">
+          我已保存，配置客户端
+        </button>
         <button v-if="trialModel(delivered)" @click="play(delivered)">
-          进入 Playground
+          我已保存，进入 Playground
         </button>
       </footer>
     </section>
@@ -483,7 +504,7 @@ function revoke(key: PersonalKey) {
     <p v-else-if="!busy && !error && !Object.keys(choices).length" class="notice">
       当前分组没有可用模型。请联系管理员核对用户组与渠道映射。
     </p>
-    <article v-for="key in goal ? [] : keys" :key="key.keyId">
+    <article v-for="key in goal || secret ? [] : keys" :key="key.keyId">
       <header>
         <div>
           <h3>{{ key.name }}</h3>
@@ -492,8 +513,12 @@ function revoke(key: PersonalKey) {
             {{ new Set(Object.values(key.assignments)).size }} 个渠道 ·
             {{ covered(key.assignments).length }} 个当前可访问模型
           </p>
-          <code>{{ key.keyId }}</code>
-          <CopyValue :value="key.keyId" label="Key ID" />
+          <details class="identity">
+            <summary>管理标识 · {{ key.keyId.slice(0, 8) }}</summary>
+            <code>{{ key.keyId }}</code>
+            <CopyValue :value="key.keyId" label=" ID" caption />
+            <small>仅用于查找 Key，不能用作调用凭据。</small>
+          </details>
         </div>
         <button :disabled="busy || !!secret" @click="edit(key)">编辑</button>
       </header>
@@ -513,20 +538,30 @@ function revoke(key: PersonalKey) {
             path: '/llm/guide',
             query: { keyId: key.keyId }
           }"
-          >接入客户端</router-link
+          class="key-setup"
+          >配置客户端</router-link
         >
         <button class="revoke" :disabled="busy || !!secret" @click="revoke(key)">
           永久撤销
         </button>
       </footer>
     </article>
-    <p v-if="!keys.length && !busy && !error && !groupGap">
-      尚未创建个人 Key。可为不同客户端分别创建 Key。
+    <p v-if="!keys.length && !busy && !error && !groupGap && !goal">
+      尚未创建个人 Key。<router-link to="/llm/">从模型选择</router-link>，或使用「创建
+      Key」为多个客户端分配渠道。
     </p>
     <aside>
-      渠道忙时不会切换到其他渠道。用户组增加厂商后，可编辑 Key
-      补选。渠道改变时请新建客户端会话。每人最多 32 把有效 Key。清空平台登录 Key
-      会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的 Key。
+      <p>
+        调用接口请使用签发时保存的个人
+        Key（xllm_…）。工作台登录密钥（xak_…）只用于登录。遗失凭据时，请新建并撤销旧
+        Key。
+      </p>
+      <details>
+        <summary>渠道变更与使用限制</summary>
+        渠道忙时不会切换到其他渠道。用户组增加厂商后，可编辑 Key
+        补选。渠道改变时请新建客户端会话。每人最多 32 把有效 Key。清空平台登录 Key
+        会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的 Key。
+      </details>
     </aside>
     <ElDrawer
       v-model="editing"
@@ -555,7 +590,10 @@ function revoke(key: PersonalKey) {
         /></label>
         <div v-if="goal" class="review">
           <b>本次目标 · {{ focus }} · {{ purpose }}</b>
-          <p>创建后返回原任务。请核对本次 Key 的模型和渠道。</p>
+          <p>
+            保存后返回{{ purpose }}。这把 Key
+            可访问下方所选渠道内该厂商的全部已授权型号。
+          </p>
         </div>
         <div class="review">
           <strong>所属分组 · {{ groupTitle }}</strong>
@@ -728,6 +766,28 @@ function revoke(key: PersonalKey) {
   </section>
 </template>
 <style scoped>
+.identity {
+  margin-top: 10px;
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.identity summary,
+aside summary {
+  cursor: pointer;
+}
+.identity small {
+  display: block;
+}
+.consumer .key-setup {
+  background: var(--rv-primary-soft);
+  color: var(--rv-primary);
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+aside details {
+  margin-top: 8px;
+}
 .key-prices {
   min-width: 0;
   margin-top: 8px;

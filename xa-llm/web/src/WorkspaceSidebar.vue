@@ -1,67 +1,26 @@
 <script setup lang="ts">
-import { ref, type Component } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElDrawer } from "element-plus";
-import {
-  ArrowDown,
-  Collection,
-  Connection,
-  Cpu,
-  DataAnalysis,
-  Document,
-  User,
-  FolderOpened,
-  Share
-} from "@element-plus/icons-vue";
+import { ArrowDown } from "@element-plus/icons-vue";
 import AppSwitch from "@/layouts/AppSwitch.vue";
-import {
-  customerTabs,
-  customerTab,
-  executionSections,
-  pagePaths,
-  resourceLink,
-  resourceTabs,
-  type Page,
-  type Tab
-} from "./pages";
+import type { WorkspaceLink } from "./navigation";
 
-export interface WorkspaceNavItem {
-  readonly id: Exclude<Page, "login">;
-  readonly title: string;
-  readonly icon: Component;
-  readonly group?: string;
-  readonly restricted?: boolean;
-}
-
-defineProps<{
+const props = defineProps<{
   drawer: boolean;
   consoleTarget?: string;
-  visible: readonly WorkspaceNavItem[];
-  tracing: boolean;
-  groupsEnabled: boolean;
-  canCreateMembers: boolean;
-  canConfigure: boolean;
-  agent?: boolean;
-  view: string;
-  activeTab: Tab;
-  section?: keyof typeof executionSections;
-  providerPane: "instances" | "hosts";
+  links: WorkspaceLink[];
 }>();
 
-const emit = defineEmits<{
-  close: [];
-  switchApp: [];
-}>();
-
-const expanded = ref(true);
-const definitionExpanded = ref(true);
-const definitions = ["actual-models", "api-providers"] as const;
-const icons = {
-  "actual-models": Collection,
-  "model-groups": FolderOpened,
-  "api-providers": Connection,
-  overview: DataAnalysis,
-  instances: Cpu
-};
+const emit = defineEmits<{ close: []; switchApp: [] }>();
+const advanced = ref(false);
+const selected = computed(() => props.links.find((entry) => entry.current));
+watch(
+  selected,
+  (item) => {
+    if (item?.group === "高级管理") advanced.value = true;
+  },
+  { immediate: true }
+);
 </script>
 <template>
   <component
@@ -71,7 +30,7 @@ const icons = {
         ? {
             modelValue: true,
             direction: 'ltr',
-            size: '242px',
+            size: 'min(284px, 90vw)',
             withHeader: false,
             title: 'XA LLM 导航'
           }
@@ -82,104 +41,26 @@ const icons = {
   >
     <AppSwitch llm :target="consoleTarget" @switch="emit('switchApp')" />
     <nav aria-label="XA LLM 导航">
-      <template v-for="item in visible" :key="item.id">
-        <span v-if="item.group">{{ item.group }}</span>
-        <router-link
-          v-if="item.id === 'scheduling'"
-          :to="{ path: pagePaths.scheduling, query: { tab: 'traces' } }"
-          :class="{ selected: tracing }"
-          :aria-current="tracing ? 'page' : 'false'"
-          @click="emit('close')"
-          ><Share />调用追踪</router-link
-        >
-        <template
-          v-if="
-            groupsEnabled &&
-            (item.id === 'members' ||
-              (item.id === 'configuration' && !canCreateMembers))
-          "
-        >
-          <span v-if="item.id !== 'members'">管理</span>
-          <router-link
-            :to="resourceLink('model-groups')"
-            :class="{
-              selected: activeTab === 'model-groups' && view === 'providers'
-            }"
-            @click="emit('close')"
-            ><FolderOpened />用户组</router-link
-          >
-        </template>
-        <template v-if="item.id === 'providers'">
-          <template v-if="canConfigure">
-            <button
-              class="group-toggle"
-              :aria-expanded="definitionExpanded"
-              @click="definitionExpanded = !definitionExpanded"
-            >
-              全局定义<ArrowDown />
-            </button>
-            <template v-for="key in definitions" :key="key">
-              <router-link
-                v-show="definitionExpanded"
-                :to="resourceLink(key)"
-                :class="{ selected: view === 'providers' && activeTab === key }"
-                :aria-current="
-                  view === 'providers' && activeTab === key ? 'page' : undefined
-                "
-                @click="emit('close')"
-                ><component :is="icons[key]" />{{ resourceTabs[key] }}</router-link
-              >
-            </template>
-          </template>
+      <template v-for="(item, index) in links" :key="item.title">
+        <template v-if="item.group !== links[index - 1]?.group">
           <button
+            v-if="item.group === '高级管理'"
             class="group-toggle"
-            :aria-expanded="expanded"
-            @click="expanded = !expanded"
+            :aria-expanded="advanced"
+            @click="advanced = !advanced"
           >
-            执行资源<ArrowDown />
+            {{ item.group }}<ArrowDown />
           </button>
-          <router-link
-            v-for="(label, key) in executionSections"
-            v-show="expanded"
-            :key="key"
-            :to="resourceLink(key === 'instances' ? providerPane : key)"
-            :aria-current="section === key ? 'page' : undefined"
-            :class="{ selected: section === key }"
-            @click="emit('close')"
-            ><component :is="icons[key]" />{{ label }}</router-link
-          >
-        </template>
-        <template v-else-if="item.id === 'customers' && agent">
-          <router-link
-            v-for="(label, key) in customerTabs"
-            :key="key"
-            :to="{
-              path: pagePaths.customers,
-              query: {
-                tab: key,
-                period: $route.query.period,
-                from: $route.query.from,
-                to: $route.query.to
-              }
-            }"
-            :aria-current="customerTab($route.query.tab) === key ? 'page' : 'false'"
-            :class="{ selected: customerTab($route.query.tab) === key }"
-            @click="emit('close')"
-          >
-            <component
-              :is="key === 'overview' ? DataAnalysis : key === 'list' ? User : Document"
-            />{{ label }}
-          </router-link>
+          <span v-else>{{ item.group }}</span>
         </template>
         <router-link
-          v-else
-          :to="pagePaths[item.id]"
-          :aria-current="!tracing && view === item.id ? 'page' : 'false'"
-          :class="{ selected: !tracing && view === item.id }"
+          v-show="item.group !== '高级管理' || advanced"
+          :to="item.to"
+          :aria-current="item.current ? 'page' : 'false'"
+          :class="{ selected: item.current }"
           @click="emit('close')"
+          ><component :is="item.icon" />{{ item.title }}</router-link
         >
-          <component :is="item.icon" />{{ item.title }}
-        </router-link>
       </template>
     </nav>
   </component>

@@ -40,6 +40,8 @@ const props = defineProps<{
   definition?: string;
   focusModel?: string;
   hostNotice?: string;
+  initialPreset?: Preset["id"] | "custom";
+  fileOnly?: boolean;
   model?: string;
 }>();
 const emit = defineEmits<{
@@ -63,7 +65,9 @@ const initialChannel = shallowRef(
 const creating = ref(!initialChannel.value);
 const byId = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const aliases = computed(() => new Set(props.catalog.flatMap((m) => m.aliases ?? [])));
-const preset = shallowRef<Preset>();
+const preset = shallowRef<Preset | undefined>(
+  props.definition ? undefined : presets.find((p) => p.id === props.initialPreset)
+);
 function draftFor(service?: Preset) {
   const existing = initialChannel.value;
   const start = props.model ?? "";
@@ -85,7 +89,7 @@ function draftFor(service?: Preset) {
   };
 }
 // Switching services only replaces the form values. Unsaved drafts never cross destinations.
-const form = reactive(draftFor());
+const form = reactive(draftFor(preset.value));
 const {
   id,
   name,
@@ -502,7 +506,7 @@ async function save(extraId?: string) {
       @input="($event.target as HTMLInputElement).type !== 'search' && (dirty = true)"
     >
       <button
-        v-if="creating"
+        v-if="creating && !fileOnly"
         type="button"
         class="llm-text"
         @click="discardChannelDraft() && emit('magpie')"

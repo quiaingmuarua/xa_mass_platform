@@ -6,6 +6,7 @@ import { chatSessionKey } from "../chat/session";
 import type { ChatCatalog } from "../chat/source";
 import {
   clients,
+  assigned,
   guideModels,
   forKey,
   channelFor,
@@ -62,6 +63,9 @@ const client = computed<Client>(() =>
       : "claude"
 );
 const desktop = computed(() => client.value === "desktop");
+const focused = computed(
+  () => !!target.value && !desktop.value && client.value !== "pi"
+);
 const mapped = computed(
   () => desktop.value && personal.value && route.query.native !== "1"
 );
@@ -152,8 +156,6 @@ const problem = computed(() => {
     return "暂无获准访问的模型。请联系管理员核对用户组和渠道授权。";
   if (!candidates.value.length) return "当前目录只有仅编码模型，请使用 Claude Code。";
   if (personal.value) {
-    if (error.value) return "读取个人 Key 或渠道授权失败，请刷新后核对。";
-    if (!loaded.value) return "正在读取个人 Key 和渠道授权…";
     if (pinned.value && !key.value) return "指定的 Key 已撤销或失效，请重新选择。";
     if (mapped.value && !authorized.value.some(suitable))
       return "当前范围没有可用的兼容名称。请核对映射和授权，或改用原生 API。";
@@ -202,7 +204,11 @@ const groups = computed(() => {
 });
 const channels = computed(
   () =>
-    new Set(included.value.map((m) => key.value?.assignments[m.maker]).filter(Boolean))
+    new Set(
+      included.value
+        .map((m) => key.value && assigned(key.value)[m.maker])
+        .filter(Boolean)
+    )
 );
 const pi = computed(() => client.value === "pi");
 const output = computed(() => {
@@ -254,7 +260,9 @@ const step = computed(() =>
       ? "厂商兼容映射"
       : desktop.value
         ? "原生 API 入口"
-        : "模型发现"
+        : target.value
+          ? "指定模型"
+          : "模型发现"
 );
 function navigate(change: Record<string, string | undefined>) {
   const q: Record<string, string | undefined> = {
@@ -292,7 +300,7 @@ function tryModel(id: string) {
   const m = output.value.find((item) => item.id === id);
   if (!m || m.coding || busy.value) return;
   const channel =
-    key.value && channelFor(key.value.assignments, choices.value, id, m.maker);
+    key.value && channelFor(assigned(key.value), choices.value, id, m.maker);
   if (personal.value && !channel) return;
   journey.play({ model: id, keyId: key.value?.keyId, channel });
 }
@@ -301,8 +309,21 @@ function tryModel(id: string) {
   <section class="guide">
     <header class="heading">
       <div>
-        <h2>接入指南</h2>
-        <p>选择客户端，准备一组可以一起使用的模型。</p>
+        <h2>
+          {{
+            target
+              ? "接入 " + (catalog.modelDisplayNames?.[target] || target)
+              : "接入指南"
+          }}
+        </h2>
+        <p v-if="codingOnly">仅限编码客户端。使用个人 API Key 在新会话中启动。</p>
+        <p v-else>
+          {{
+            target
+              ? "选择客户端并复制当前模型的配置。"
+              : "选择客户端和个人 Key，查看可用模型及启动方式。"
+          }}
+        </p>
       </div>
       <button
         v-if="personal"
@@ -367,21 +388,17 @@ function tryModel(id: string) {
               :value="item.key.keyId"
               :disabled="!item.valid"
             >
-              {{ item.key.name }} ·
-              {{
-                item.valid
-                  ? Object.keys(item.key.assignments).length +
-                    " 个厂商 · " +
-                    item.count +
-                    " 个模型"
-                  : "当前不适用"
-              }}
-              · {{ item.key.keyId.slice(0, 8) }}
+              {{ item.key.name }} · {{ item.key.keyId.slice(0, 8) }}
+              <template v-if="!item.valid"> · 当前不适用</template>
+              <template v-else-if="!focused">
+                · {{ Object.keys(item.key.assignments).length }} 个厂商 ·
+                {{ item.count }} 个模型
+              </template>
             </option>
           </select></label
         >
-        <p v-else>使用当前平台账号的消费凭据，无需创建个人 Key。</p>
-        <label
+        <p v-else>此部署未启用个人 Key。平台登录密钥不能用于调用模型。</p>
+        <label v-if="!focused"
           >模型厂商
           <select
             aria-label="接入厂商"
@@ -409,13 +426,16 @@ function tryModel(id: string) {
             @change="navigate({ native: mapped ? '1' : undefined })"
           />使用原生 API 配置</label
         >
-        <p v-if="(scope || target) && !mapped" class="hint">
+        <p v-if="(scope || target) && !mapped && !focused" class="hint">
           厂商筛选只影响预览、清单和示例。原生 API 的模型发现仍按{{
             personal ? "整把 Key" : "账号"
           }}的权限返回模型。
         </p>
-        <p v-if="codingOnly" class="hint">
-          当前目标仅限编码。请保留合规客户端的会话标识。
+        <p v-if="focused && !problem" class="ready">
+          <Check />已获授权
+          <span v-if="key && targetMaker">
+            · {{ channelName(assigned(key)[targetMaker]) }}</span
+          >
         </p>
         <p v-if="problem" role="status" class="notice">
           {{ problem }} <router-link v-if="missing" to="/llm/">返回模型页</router-link>
@@ -443,7 +463,7 @@ function tryModel(id: string) {
                   : "创建个人 API Key"
           }}
         </button>
-        <template v-if="!problem">
+        <template v-if="!problem && !focused">
           <div class="range">
             <div class="section-heading">
               <h3>接入范围</h3>
@@ -484,7 +504,7 @@ function tryModel(id: string) {
               >
                 <ArrowDown /><b>{{ makerName(id) }}</b
                 ><span>{{ items.length }}</span
-                ><small v-if="key">{{ channelName(key.assignments[id]) }}</small>
+                ><small v-if="key">{{ channelName(assigned(key)[id]) }}</small>
               </button>
               <template v-if="!folded.has(id)">
                 <div

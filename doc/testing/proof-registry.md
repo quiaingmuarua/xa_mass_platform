@@ -365,7 +365,7 @@ physical effects. State and permission edge cases remain Android Host tests.
   selection, removal and restoration of edited outbound names, independent
   account subsets and checking the adopted target before credential submission.
   The suite also checks explicit personal channel selection, exact model
-  coverage, selected routes for client setup,
+  coverage, the first copied model-specific command, channel changes and credential-file ownership,
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
@@ -454,8 +454,10 @@ file, and verifies committed history across restart without repeating inference.
 
 The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)
 tests one checkout and one [continuous installation](../../xa-llm/acceptance/README.md#operator-journey).
-Real Chromium must provision the first supply and customer through the
-packaged UI. Also enroll a read-only agent and ungrouped customer, reject
+Real Chromium must register the first models and channel from service setup
+and provision the first account and customer through the packaged UI.
+The member starts on a model card. Issuance must return to Playground with
+the same target and Key. Reselect only on a fresh login after restart. Also enroll a read-only agent and ungrouped customer, reject
 delegated assignment and verify that the roster survives restart.
 The official SDK, member Usage, administrative receipts,
 installed Worker observations and independent simulator ledger must agree

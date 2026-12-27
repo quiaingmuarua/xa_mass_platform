@@ -548,6 +548,7 @@ class Journey:
         self.buyer = self.ui.login(self.alice_key)
         self.alice.models(FLASH, PRO, REASON)
         self.alice.send(REASON, "wallet", {"balance": "balance"})
+        self.ui.reopen(self.buyer, self.alice.key, FLASH)
         self.order(self.buyer)
         self.manage("free", "enable")
         require(self.ready(self.fleet) == self.identities, "Recovered identity mismatch")

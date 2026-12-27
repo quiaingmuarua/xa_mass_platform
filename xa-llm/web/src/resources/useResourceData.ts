@@ -29,7 +29,6 @@ export interface ManagedTotals {
 export interface PendingConnection {
   start: Start;
   magpie?: boolean;
-  onDemandHost?: Management;
   catalog: NonNullable<Observation["config"]>["models"];
 }
 
@@ -93,6 +92,12 @@ export function useResourceData(options: {
   const openingGateway = ref(false);
   const gatewayNotice = ref("");
   const actual = shallowRef<Management>();
+  const detail = computed(
+    () =>
+      tab.value === "api-providers" &&
+      !!route.query.definition &&
+      route.query.action !== "desktop"
+  );
   const readFailure = ref("");
   const readingManaged = ref(false);
   const managed = computed(() =>
@@ -101,35 +106,40 @@ export function useResourceData(options: {
 
   let request: AbortController | undefined;
   watch(
-    () => data.value.config,
-    async (config) => {
+    [() => data.value.config, detail, () => isDefinitionTab(tab.value)],
+    () => {
       request?.abort();
-      if (!snapshots || !config || isDefinitionTab(tab.value)) {
-        actual.value = undefined;
-        readingManaged.value = false;
-        return;
-      }
-      const current = (request = new AbortController());
-      readingManaged.value = true;
       readFailure.value = "";
-      try {
-        const result = await online(base.value, current.signal, transport)();
-        if (!current.signal.aborted)
-          actual.value = result && "providers" in result ? result : undefined;
-      } catch (e) {
-        if (!current.signal.aborted) {
-          readFailure.value =
-            e instanceof SupplyFailure
-              ? e.message
-              : "在线管理读取失败，请检查连接后刷新。";
-          actual.value = undefined;
-        }
-      } finally {
-        if (current === request) readingManaged.value = false;
-      }
+      readingManaged.value = false;
+      // A successful editor write refreshes observations. Keep the confirmed
+      // snapshot mounted while the replacement is being read.
+      if (snapshots && (!isDefinitionTab(tab.value) || detail.value)) {
+        if (data.value.config) void readManagement();
+        else if (!connecting.value) actual.value = undefined;
+      } else actual.value = undefined;
     },
     { immediate: true }
   );
+  async function readManagement() {
+    const current = (request = new AbortController());
+    readingManaged.value = true;
+    readFailure.value = "";
+    try {
+      const result = await online(base.value, current.signal, transport)();
+      if (!current.signal.aborted)
+        actual.value = result && "providers" in result ? result : undefined;
+    } catch (e) {
+      if (!current.signal.aborted) {
+        readFailure.value =
+          e instanceof SupplyFailure
+            ? e.message
+            : "在线管理读取失败，请检查连接后刷新。";
+        actual.value = undefined;
+      }
+    } finally {
+      if (current === request) readingManaged.value = false;
+    }
+  }
   onBeforeUnmount(() => request?.abort());
 
   function applyDirectory(value: Directory) {
@@ -139,44 +149,46 @@ export function useResourceData(options: {
     if (!connecting.value) onChanged();
   }
 
-  // The definitions page never fetches a Host until the administrator opens the gateway or account dialog.
+  // Browsing definitions is cheap. Read management only on a channel detail
+  // or when explicitly opening the Magpie wizard from the list.
   async function openManaged(start?: Start) {
-    if (openingGateway.value || !snapshots || !data.value.config || !directory.value)
+    if (
+      openingGateway.value ||
+      readingManaged.value ||
+      !snapshots ||
+      !data.value.config ||
+      !directory.value
+    )
       return;
     const configuration = data.value.config;
     const openingPath = route.fullPath;
-    const current = (request = new AbortController());
-    openingGateway.value = true;
     gatewayNotice.value = "";
-    try {
-      const value = await online(base.value, current.signal, transport)();
-      if (
-        current.signal.aborted ||
-        configuration !== data.value.config ||
-        openingPath !== route.fullPath ||
-        !isDefinitionTab(tab.value)
-      )
-        return;
-      if (!value || !("providers" in value) || !value.available) {
-        gatewayNotice.value =
-          "在线添加账号需要可用的受管内置 Host。也可以生成 Host 文件部署。";
-        return;
+    if (!actual.value) {
+      openingGateway.value = true;
+      try {
+        await readManagement();
+      } finally {
+        openingGateway.value = false;
       }
-      connecting.value = {
-        start: start ?? {},
-        magpie: !start,
-        catalog: configuration.models,
-        onDemandHost: value
-      };
-    } catch {
-      if (!current.signal.aborted)
-        gatewayNotice.value = "未能读取受管 Host，请重新接入或使用文件部署。";
-    } finally {
-      openingGateway.value = false;
     }
+    if (
+      !active ||
+      openingPath !== route.fullPath ||
+      configuration !== data.value.config
+    )
+      return;
+    if (!actual.value?.available) {
+      gatewayNotice.value =
+        readFailure.value || "此部署不支持在线添加账号。请生成独立 Host 配置。";
+      return;
+    }
+    connecting.value = {
+      start: start ?? {},
+      magpie: !start,
+      catalog: configuration.models
+    };
   }
 
-  const gatewayHost = computed(() => connecting.value?.onDemandHost ?? managed.value);
   const canConnect = computed(
     () =>
       !connecting.value &&
@@ -187,13 +199,7 @@ export function useResourceData(options: {
 
   function updateHost(next: Management) {
     request?.abort();
-    if (connecting.value?.onDemandHost)
-      connecting.value = { ...connecting.value, onDemandHost: next };
-    else actual.value = next;
-  }
-
-  function setActual(next: Management) {
-    request?.abort();
+    readingManaged.value = false;
     actual.value = next;
   }
 
@@ -300,7 +306,7 @@ export function useResourceData(options: {
     managed,
     readFailure,
     readingManaged,
-    gatewayHost,
+    gatewayHost: actual,
     canConnect,
     inv,
     totals,
@@ -308,7 +314,6 @@ export function useResourceData(options: {
     applyDirectory,
     openManaged,
     updateHost,
-    setActual,
     acceptSummary,
     forgetHost,
     clearTransient

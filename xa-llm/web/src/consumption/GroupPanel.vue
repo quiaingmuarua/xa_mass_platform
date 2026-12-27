@@ -32,6 +32,7 @@ const saved = ref("");
 const created = ref(false);
 const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
+const staleGroup = ref(false);
 const removing = ref(false);
 const directory = computed(() => props.live.directory);
 const routes = computed(() => makerRoutes(directory.value));
@@ -97,30 +98,35 @@ function open(
   action: "edit" | "copy" | "toggle" | "delete" = "edit",
   seed?: GroupStart
 ) {
+  staleGroup.value = false;
   const service = seed?.service;
+  const grants = { ...g?.channels };
+  if (service) {
+    const prior = grants[service.channel];
+    if (prior?.scope !== "all")
+      grants[service.channel] = {
+        scope: "selected",
+        models: [...new Set([...(prior?.models ?? []), ...service.models])],
+        multiplier: prior?.multiplier ?? standardMultiplier
+      };
+  }
   const create = !g || action === "copy";
   removing.value = action === "delete";
   confirmOnly.value = action === "toggle" || removing.value;
   draft.value = {
     id: create ? "group-" + crypto.randomUUID() : g!.id,
     revision: create ? 0 : g!.revision,
-    name: service
-      ? directory.value.apiProviders[service.channel]?.displayName + " 分组"
-      : action === "copy"
-        ? g!.name + " 副本"
-        : (g?.name ?? ""),
+    name:
+      service && create
+        ? (directory.value.apiProviders[service.channel]?.displayName ??
+            service.channel) + (seed?.returnKey ? " · 自用" : " 分组")
+        : action === "copy"
+          ? g!.name + " 副本"
+          : (g?.name ?? ""),
     description: g?.description ?? "",
     enabled: action === "toggle" ? !g!.enabled : create || !!g?.enabled,
     recommended: !create && g?.id === recommended.value && action !== "toggle",
-    channels: service
-      ? {
-          [service.channel]: {
-            scope: "selected",
-            models: [...new Set(service.models)],
-            multiplier: standardMultiplier
-          }
-        }
-      : (g?.channels ?? {}),
+    channels: grants,
     defaults: g?.defaults ?? {}
   };
 }
@@ -138,6 +144,7 @@ function applied(next: ModelGroup, joinSelf: boolean) {
       user: llmIdentity.requireCurrent().userId,
       group: next.id,
       create: false,
+      extend: false,
       returnKey: start?.returnKey ?? false
     });
 }
@@ -153,11 +160,19 @@ function grant(g: ModelGroup) {
 }
 onMounted(() => {
   if (start?.create) open(undefined, "edit", start);
+  if (start?.extend) {
+    const existing = groups.value.find((g) => g.id === start.group && g.enabled);
+    if (existing) open(existing, "edit", start);
+    else staleGroup.value = true;
+  }
   emit("consumed");
 });
 </script>
 <template>
   <section class="group-panel">
+    <p v-if="staleGroup" role="alert" class="llm-warning">
+      所选用户组已停用或移除。未更改授权，请重新选择用户组。
+    </p>
     <header>
       <div>
         <h2>用户组</h2>
@@ -252,6 +267,13 @@ onMounted(() => {
           >
             删除分组
           </button>
+          <button
+            v-if="g.enabled && journey.enrollFor"
+            class="llm-text"
+            @click="journey.enrollFor(g.id)"
+          >
+            开通新成员
+          </button>
           <button v-if="g.enabled" class="llm-button" @click="grant(g)">
             分配给用户
           </button>
@@ -265,6 +287,9 @@ onMounted(() => {
     <GroupEditor
       v-if="draft"
       :initial="draft"
+      :self="
+        !!(draft.revision === 0 && start?.user && start?.returnKey && start?.service)
+      "
       :live="live"
       :confirm-only="confirmOnly"
       :removing="removing"

@@ -5,6 +5,7 @@ import type { Destination } from "../chat/session";
 export function listState() {
   return reactive({
     models: { query: "", filter: "全部模型", maker: "", list: false },
+    services: { search: "", expanded: new Map<string, number>() },
     providers: {
       search: "",
       channel: "",
@@ -27,6 +28,9 @@ export const journeyKey: InjectionKey<{
   play: (target: Destination) => void;
   createFor: (intent: ConnectionIntent) => void;
   joinFor?: (goal?: ConnectionIntent, create?: boolean) => void;
+  traceFor: (host: string, instance: string) => void;
+  takeTrace: () => { host: string; instance: string } | undefined;
+  enrollFor?: (group: string) => void;
   openGroups?: (start: GroupStart) => void;
   filters: ReturnType<typeof listState>;
 }> = Symbol("workspace journey");

@@ -23,8 +23,9 @@ export function claudeConfig(base: string, env: string, model?: string) {
   return [
     "export ANTHROPIC_BASE_URL=" + JSON.stringify(base),
     'export ANTHROPIC_AUTH_TOKEN="$' + env + '"',
-    "export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1",
-    ...(model ? ["export ANTHROPIC_MODEL=" + JSON.stringify(model)] : []),
+    model
+      ? "export ANTHROPIC_MODEL=" + JSON.stringify(model)
+      : "export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1",
     "claude"
   ].join("\n");
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assigned } from "./access";
 import {
   computed,
   inject,
@@ -70,7 +71,7 @@ export function requestedAssignments(seed: KeySeed, choices: Choices) {
 }
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
-  return Object.entries(key.effectiveAssignments ?? key.assignments).find(
+  return Object.entries(assigned(key)).find(
     ([maker, id]) => choices[id]?.models?.[model] === maker
   )?.[1];
 }

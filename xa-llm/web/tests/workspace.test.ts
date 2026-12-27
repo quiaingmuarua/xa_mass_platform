@@ -485,13 +485,15 @@ it("loads model configuration and the source sample without polling network or s
   expect(api.network).not.toHaveBeenCalled();
   expect(api.scheduling).not.toHaveBeenCalled();
   await router.push("/llm?view=providers");
+  // Wait for the deferred management bundle, independently of transport timing.
+  await vi.dynamicImportSettled();
   await vi.waitFor(() => expect(host.textContent).toContain("6 条记录缺少"));
   expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(9);
   expect(
     [...host.querySelectorAll('.gateway-side a[href*="providers"]')].map((a) =>
       a.textContent?.trim()
     )
-  ).toEqual(["资源总览", "Provider 管理"]);
+  ).toEqual(["资源总览", "部署与 Host"]);
   for (const key of ["actual-models", "model-providers", "api-providers", "desktop"])
     expect(
       host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
@@ -956,7 +958,7 @@ it("keeps production Provider details read-only across tabs and never loads new 
     const overview = tab === "models" || tab === "overview";
     expect(
       host.querySelector('.gateway-side a[aria-current="page"]')?.textContent?.trim()
-    ).toBe(overview ? "资源总览" : "Provider 管理");
+    ).toBe(overview ? "资源总览" : "部署与 Host");
     if (!overview)
       expect(host.querySelector(".resource-views [aria-current=page]")).not.toBeNull();
   }
@@ -1036,7 +1038,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   expect(host.querySelector(".catalog .maker")?.textContent).toBe("ExampleMaker");
-  expect(host.querySelector(".endpoint")?.textContent).toContain("模型服务");
+  expect(host.querySelector(".endpoint")?.textContent).toContain("API 入口");
   expect(host.querySelector(".catalog")?.textContent).not.toMatch(
     /Messages|Claude Code/
   );
@@ -1389,9 +1391,10 @@ it.each(["playground", "desktop"])(
         c.textContent?.includes("deepseek-pro")
       )!;
       card.querySelector<HTMLButtonElement>(".primary-action")!.click();
+    } else {
+      await vi.waitFor(() => expect(button("为 deepseek-pro 创建 Key")).toBeDefined());
+      button("为 deepseek-pro 创建 Key")!.click();
     }
-    await vi.waitFor(() => expect(button("为 deepseek-pro 创建 Key")).toBeDefined());
-    button("为 deepseek-pro 创建 Key")!.click();
     await vi.waitFor(() =>
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
@@ -1549,7 +1552,7 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
   expect(router.currentRoute.value.query.keyId).toBe(first);
 });
 it("keeps copy, alias filtering and model-aware integration samples independent of management reads", async () => {
-  const copy = vi.fn(async () => {});
+  const copy = vi.fn(async (_value: string) => {});
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: copy }
@@ -1592,7 +1595,17 @@ it("keeps copy, alias filtering and model-aware integration samples independent 
     await router.push("/llm?view=guide&model=large");
     await nextTick();
     expect(clients().map((c) => c.textContent)).toEqual(["Claude Code"]);
-    expect(host.textContent).toContain('ANTHROPIC_MODEL="large"');
+    const primary = host.querySelector<HTMLButtonElement>(".guide .copy-value")!;
+    primary.click();
+    expect(copy.mock.lastCall?.[0]).toContain('ANTHROPIC_MODEL="large"');
+    expect(copy.mock.lastCall?.[0]).not.toMatch(/xllm_|xak_|DISCOVERY/);
+    for (const client of ["http", "sdk"]) {
+      await router.push("/llm/guide?model=small&client=" + client);
+      await nextTick();
+      host.querySelector<HTMLButtonElement>(".guide .copy-value")!.click();
+      expect(copy.mock.lastCall?.[0]).toMatch(/"model":\s*"small"/);
+      expect(copy.mock.lastCall?.[0]).not.toMatch(/models.list|v1\/models|xllm_|xak_/);
+    }
     expect(api.configuration).not.toHaveBeenCalled();
     expect(api.preview).not.toHaveBeenCalled();
   } finally {
@@ -2499,6 +2512,143 @@ describe("Channel model selection and account onboarding", () => {
     find()!.click();
     await nextTick();
   }
+  function observedAccount(provider: string, route?: string, replica = "1") {
+    const row = replicaRow("office", provider, replica, ["deepseek-flash"]);
+    return {
+      ...row,
+      providerOwnerStatus: "registered" as const,
+      providerUserId: "provider",
+      workerProperties: {
+        ...row.workerProperties,
+        "llm.apiProvider": "deepseek-direct",
+        ...(route ? { "llm.qualifiedApiProvider": route } : {})
+      }
+    };
+  }
+  it("never proposes a grant from a local name, a conflicting route or an obsolete model", async () => {
+    const { inventory } = await import("../src/resources/inventory");
+    const { serviceInventory } = await import("../src/resources/serviceInventory");
+    const demo = createDemo();
+    const workers = [
+      observedAccount("unverified"),
+      observedAccount("conflict", "deepseek-direct"),
+      observedAccount("conflict", "anthropic-direct", "2"),
+      observedAccount("stale", "anthropic-direct"),
+      observedAccount("partial", "deepseek-direct"),
+      observedAccount("partial", undefined, "2")
+    ];
+    const observed = inventory({
+      loading: false,
+      errors: [],
+      sample: { ...sample, workers }
+    });
+    const services = serviceInventory(observed, demo.data.value.directory, true);
+    const accounts = services.flatMap((g) => g.rows);
+    expect(accounts).toHaveLength(4);
+    expect(accounts.every((r) => !r.canShare)).toBe(true);
+    expect(services.find((g) => !g.id)?.rows.map((a) => a.id)).toEqual([
+      "conflict",
+      "unverified"
+    ]);
+    expect(
+      serviceInventory(observed, demo.data.value.directory, false).find((g) => !g.id)
+        ?.rows
+    ).toHaveLength(4);
+  });
+
+  it("keeps incomplete registrations separate until the operator refreshes the account list", async () => {
+    const demo = createDemo();
+    demo.reset(true);
+    const account = observedAccount("first", "deepseek-direct");
+    const api = source([account]);
+    api.preview.mockResolvedValueOnce({
+      ...sample,
+      returnedCount: 1,
+      sampledCount: 1,
+      workers: [{ ...account, workerProperties: {} }]
+    });
+    const { host } = await mount(
+      "/providers?tab=services",
+      true,
+      api,
+      vi.fn(),
+      { ...catalog, requireQualifiedChannels: true },
+      "admin",
+      demo
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("1 条记录缺少 Host"));
+    const accountCard = () =>
+      host.querySelector('.service-directory article[aria-label="DeepSeek Official"]');
+    expect(accountCard()).toBeNull();
+    expect(api.preview).toHaveBeenCalledTimes(1);
+    await click(host, "重新核对账号");
+    await vi.waitFor(() => expect(accountCard()).not.toBeNull());
+    expect(host.textContent).not.toContain("重新核对账号");
+    expect(api.preview).toHaveBeenCalledTimes(2);
+    await click(accountCard()!, "账号和执行情况");
+    expect(host.textContent).toContain("office / first");
+  });
+  it("opens bounded account details and carries the administrator's explicit trace scope only once", async () => {
+    const demo = createDemo();
+    const workers = Array.from({ length: 23 }, (_, i) =>
+      observedAccount("account-" + i, "deepseek-direct")
+    );
+    const { host, router, api } = await mount(
+      "/providers?tab=services",
+      true,
+      source(workers),
+      vi.fn(),
+      { ...catalog, requireQualifiedChannels: true, consumptionEnabled: true },
+      "admin",
+      demo
+    );
+    await vi.waitFor(() =>
+      expect(host.querySelector(".service-directory .disclose")).not.toBeNull()
+    );
+    const list = host.querySelector(".service-directory")!;
+    const card = [...list.querySelectorAll("article")].find((c) =>
+      c.textContent?.includes("23 个账号")
+    )!;
+    expect(card.textContent).toContain("总容量未知");
+    expect(card.querySelector(".account-row")).toBeNull();
+    await click(card, "账号和执行情况");
+    expect(card.querySelectorAll(".account-row")).toHaveLength(20);
+    await click(card, "更多账号");
+    expect(card.querySelectorAll(".account-row")).toHaveLength(23);
+    const search = list.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = "account-22";
+    search.dispatchEvent(new Event("input"));
+    await nextTick();
+    expect(card.querySelectorAll(".account-row")).toHaveLength(1);
+    const row = [...card.querySelectorAll(".account-row")].find((r) =>
+      r.textContent?.includes("office / account-22")
+    )!;
+    expect(row.textContent).toContain("使用与授权");
+    expect(row.textContent).not.toContain("管理账号");
+    const reads = api.preview.mock.calls.length;
+    await click(row, "查看全局调用");
+    await vi.waitFor(() => expect(host.querySelector(".usage.ledger")).not.toBeNull());
+    const filter = (label: string) =>
+      [...host.querySelectorAll(".usage.ledger label")]
+        .find((l) => l.textContent?.trim() === label)
+        ?.querySelector("input")?.value;
+    expect(router.currentRoute.value.fullPath).toBe("/llm/scheduling?tab=traces");
+    expect(filter("Host")).toBe("office");
+    expect(filter("Provider 实例")).toBe("account-22");
+    expect(
+      host.querySelector(".ledger .switch [aria-pressed=true]")?.textContent
+    ).toContain("全局调用");
+    expect(api.preview.mock.calls).toHaveLength(reads);
+    await router.push("/llm/usage");
+    await router.push("/llm/scheduling?tab=traces&scope=global");
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector(".ledger .switch [aria-pressed=true]")?.textContent
+      ).toContain("我的调用")
+    );
+    expect(filter("Host")).toBe("");
+  });
+
   async function selectOutlets(host: Element, ...ids: string[]) {
     for (const id of ids) {
       const input = () =>
@@ -3236,7 +3386,7 @@ describe("Channel model selection and account onboarding", () => {
     }
     expect(host.querySelector("#supply-edit")?.textContent).toContain("可选 2 个");
     const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
-    // First account inherits both models from channel creation, later accounts start empty.
+    // A new channel starts with the reviewed selection. Subsequent accounts get a fresh credential.
     expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
     await click(form, "取消全选");
     await click(form, "全选");
@@ -3278,6 +3428,24 @@ describe("Channel model selection and account onboarding", () => {
     await vi.waitFor(() => expect(demo.managed().providers[id].enabled).toBe(true));
     const enabled = demo.managed();
     await click(host, "继续添加账号");
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector("#supply-edit .available-models input:checked")
+      ).not.toBeNull()
+    );
+    const second = host.querySelector<HTMLFormElement>("#supply-edit")!;
+    expect(
+      second.querySelector<HTMLInputElement>(".available-models input:checked")?.value
+    ).toBe(flash);
+    expect(second.querySelector(".choice input[required]:checked")).toBeNull();
+    expect(
+      second.querySelector(".credential-options button[aria-pressed=true]")?.textContent
+    ).not.toContain("凭据 C");
+    expect(
+      second.querySelector<HTMLInputElement>('input[aria-label="并发容量"]')?.value
+    ).toBe("4");
+    checkField(second, ".available-models input:checked", false);
+    await nextTick();
     await saveAccount(pro);
     const current = demo.managed();
     expect(current.providers[id]).toEqual(enabled.providers[id]);
