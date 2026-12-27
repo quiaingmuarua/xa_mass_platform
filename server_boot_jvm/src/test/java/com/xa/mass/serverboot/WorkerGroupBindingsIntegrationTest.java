@@ -81,6 +81,7 @@ class WorkerGroupBindingsIntegrationTest {
         Path configurationFile = root.resolve("configuration.json");
         args.add("--xa.test.batch-identity=" + configurationFile);
         if (scenario) {
+            args.add("--xa-local-preview-port=" + ports.http());
             Map<String,Object> document;
             try (var input = getClass().getResourceAsStream("/batch-checks/preview-configuration.json")) {
                 document = Jsons.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));

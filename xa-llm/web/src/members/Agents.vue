@@ -146,7 +146,8 @@ async function save() {
     const status = e instanceof WorkspaceApiError ? e.status : 0;
     if (status === 409) error.value = "用户 ID 已存在或目录已变化，请核对后再试。";
     else if (status === 400) error.value = "请核对用户 ID 和显示名称。";
-    else if (status === 403) error.value = "当前账号没有管理权限。";
+    else if (e instanceof WorkspaceApiError && e.status === 403)
+      error.value = e.permissionDenied ? "当前账号没有管理权限。" : e.message;
     else if (status === 404) error.value = "当前代理商不可用，请刷新名单。";
     else {
       unconfirmed.value = true;

@@ -100,8 +100,9 @@ review changes before using a new private inventory.
 
 On an existing site complete this check **before maintenance**. On a new site
 use the restricted console after initialization. Use the console HTTPS name
-even from the Runtime host. A direct plaintext request to the Runtime port
-can return `403 secure_origin_required`. Use the [tunnel above](#reach-the-restricted-console)
+even from the Runtime host. The platform rejects direct HTTP management
+requests to the deployed Runtime with HTTP 403 (code `18023`).
+Use the [tunnel above](#reach-the-restricted-console)
 and retain certificate verification.
 
 | Credential | Who uses it | Where |

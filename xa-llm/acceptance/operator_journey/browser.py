@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from archives import require
-from .environment import ENDPOINT, FLASH, PRO
+from .lab import ENDPOINT, FLASH, PRO
 
 
 def button(page, name):
@@ -20,9 +20,22 @@ def click(page, name):
     button(page, name).click()
 
 
+def create_agent(page):
+    page.get_by_role("link", name="代理商管理").click()
+    click(page, "创建代理商")
+    page.get_by_label("代理商 ID", exact=True).fill("agenta")
+    page.get_by_label("代理商名称", exact=True).fill("East")
+    click(page, "创建并签发密钥")
+    click(page, "显示密钥")
+    key = page.locator(".editor code").inner_text()
+    click(page, "已保存密钥")
+    return key
+
+
 class Workspace:
-    def __init__(self, stack, gate):
-        self.url = gate.admin_url
+    def __init__(self, stack, gate, *, preview_origin=None):
+        self.url = preview_origin or gate.admin_url
+        self.same_origin = True
         self.writes = []
         self.page = None
         pub = subprocess.check_output(
@@ -35,11 +48,14 @@ class Workspace:
         )
         stack.callback(self.browser.close)
 
-    def record_write(self, request):
+    def observe_request(self, request):
         path = urlsplit(request.url).path
+        if not path.startswith("/api/v1/"):
+            return
+        if not request.url.startswith(self.url + "/api/v1/") or request.redirected_from:
+            self.same_origin = False
         if (
             request.method in {"POST", "PUT", "DELETE"}
-            and path.startswith("/api/v1/")
             and not path.endswith(
                 ("/review", "/observe", ":preview", ":network-observe", ":scheduling-observe")
             )
@@ -77,7 +93,7 @@ class Workspace:
         p = self.browser.new_context(viewport={"width": 1536, "height": 960}, locale="zh-CN").new_page()
         self.page = p
         p.set_default_timeout(15000)
-        p.on("request", self.record_write)
+        p.on("request", self.observe_request)
         p.goto(self.url + ("/" if console else "/llm/login"))
         if console:
             p.get_by_label("访问密钥", exact=True).fill(key)
@@ -165,10 +181,14 @@ class Workspace:
         self.page = p
         click(p, "切换应用")
         p.get_by_role("menuitem", name="XA LLM").click()
+        user, token = self.grant_and_issue(p, alice, "Subscription")
+        return user, manager, alice, token
+
+    def grant_and_issue(self, p, alice, channel):
         p.get_by_text("用户组", exact=True).first.click()
         click(p, "创建分组")
         p.get_by_placeholder("例如 开发团队").fill("Developer")
-        p.get_by_role("checkbox", name=re.compile("Subscription")).check()
+        p.get_by_role("checkbox", name=re.compile(re.escape(channel))).check()
         click(p, "核对变更")
         click(p, "确认创建分组")
         p.get_by_role("link", name="成员分组").click()
@@ -191,16 +211,16 @@ class Workspace:
         click(user, "我已保存")
         user.get_by_text("接入指南", exact=True).first.click()
         user.get_by_text(self.url + "/api/v1/llm", exact=False).first.wait_for()
-        return user, manager, alice, token
+        return user, token
 
-    def order(self, user, prompt):
+    def order(self, user, prompt, *, model=FLASH, answer="模拟回复"):
         user.get_by_text("Playground", exact=True).first.click()
         keys = user.get_by_label("使用个人 Key")
         keys.select_option(value=keys.locator("option").filter(has_text="Alice Coding").get_attribute("value"))
         user.locator(".el-select__wrapper").filter(
             has=user.get_by_role("combobox", name="模型", exact=True)
         ).click()
-        user.get_by_role("option", name=re.compile(FLASH)).first.click()
+        user.get_by_role("option", name=re.compile(re.escape(model))).first.click()
         user.get_by_label("消息", exact=True).fill(prompt)
         # Chromium does not retain streaming response bodies. Read this one response passively.
         cdp = user.context.new_cdp_session(user)
@@ -226,9 +246,10 @@ class Workspace:
         ) as pending:
             click(user, "发送")
         response = pending.value
-        require(response.ok, "Playground failed")
+        require(response.ok and response.url == self.url + "/api/v1/llm/playground/messages"
+                and not response.request.redirected_from, "Playground origin or response")
         mid = response.headers["x-xa-message-id"]
-        user.get_by_text(re.compile("模拟回复")).first.wait_for()
+        user.get_by_text(re.compile(re.escape(answer))).first.wait_for()
         user.get_by_role("link", name="查看本次调用").wait_for()
         cdp.detach()
         data = b"".join(parts).decode()

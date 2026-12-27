@@ -20,6 +20,27 @@ The Scenario Nightly retention job invokes [run_retention_proof.py](run_retentio
 for finite Task archives. The [RPC Result memory proof](#rpc-result-memory-proof)
 has its own manually invoked runner.
 
+## Preview HTTP
+
+Run [preview_access.py](preview_access.py) from the checkout against the staged
+source (`--root distribution/server`) or the extracted Preview directory.
+Product Coexistence uses the verified ZIP. Supply `XA_MASS_REDIS_URL`, PostgreSQL 17
+tools, Java 21, Nginx and the [Preview prerequisites](../../distribution/server/PREVIEW.md#source-launch).
+Install `xa-llm/acceptance/requirements-browser.txt` and Playwright Chromium.
+
+```sh
+python integrations/scenario-coexistence/preview_access.py --root distribution/server --output build/preview-access/summary.json
+```
+
+The isolated fixture enables member creation. Chromium switches from Console to XA LLM
+in one tab. The operator reviews an external Host, creates a customer and grants access.
+The member issues a personal Key and receives a completed Playground stream over the
+original HTTP origin. Match the Message ID to the selected Worker, verified terminal
+and PostgreSQL Usage row. Check agent isolation, cooldown, restart and revocation across
+HTTP and HTTPS. Restart checks retained data and connection identities. It does not
+measure the time to the first schedulable request. Keep only safe stage and outcome
+metadata. Browser traces, issued keys and response bodies stay out of CI artifacts.
+
 ## Finite storage acceptance
 
 `run_retention_proof.py` runs 10,000 and 100,000 Batch Checks Items both to

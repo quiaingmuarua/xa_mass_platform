@@ -322,7 +322,7 @@ these correctness claims and add no heavy ordinary CI lane.
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
 | Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
 | Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
-| Scenario Coexistence | Run the shared Worker and Messages workflow through Worker restart, three-Group Pool selection and Batch Checks against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, Java 21, Python, Node for build |
+| Product Coexistence | Run the shared Worker and Messages workflow through Worker restart, three-Group Pool selection, Batch Checks and the [HTTP Preview journey](integrations/scenario-coexistence/README.md#preview-http) against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, PostgreSQL 17, Java 21, Python, Nginx, Chromium, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 
 The exact JVM module build list and Android assembly commands are maintained in
@@ -669,7 +669,9 @@ correctness or a performance improvement; retain each claim's own evidence.
 [Chat Provider](doc/testing/proof-registry.md#chat_provider) runs a [cross-Host coding task](xa-llm/acceptance/README.md#consumer-repair)
 on the standard Runtime. Use [the application runner](xa-llm/acceptance/README.md)
 for local commands and the [single-replica recovery contract](xa-llm/acceptance/README.md#single-replica-recovery)
-for per-assembly evidence. Browser checks stay manual. Chat Release Consumer verifies the
+for per-assembly evidence. [Product Coexistence](integrations/scenario-coexistence/README.md#preview-http)
+checks direct loopback access in Chromium. Operator Journey exercises HTTPS
+administration on a fresh deployment. Chat Release Consumer verifies the
 independently installed kit and both real models on full manual Proof.
 
 For group pricing or Usage projections, start with `ConsumptionTest`,

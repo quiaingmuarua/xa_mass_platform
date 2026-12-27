@@ -89,14 +89,6 @@ public final class SupplyController {
                 && "/api/v1/llm/supply/hosts".equals(request.getRequestURI())
                 && request.getQueryString().matches("workerId=[a-f0-9-]{36}")))
             throw new Failure(400, "invalid_request");
-        secureOrigin(request);
-    }
-
-    static void secureOrigin(HttpServletRequest request) {
-        boolean proxy = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1").contains(request.getRemoteAddr())
-                && "https".equals(request.getHeader("X-Forwarded-Proto"));
-        if (!request.isSecure() && !proxy || "cross-site".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site")))
-            throw new Failure(403, "secure_origin_required");
     }
 
     private ManagedBuiltInChatHost managed() {
@@ -144,7 +136,7 @@ public final class SupplyController {
         return ManagedBuiltInChatHost.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
     }
 
-    private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.";
+    private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.";
     public record DefineMaker(long revision, String operation, String id, String displayName) {}
     public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider,
                               Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel) {}

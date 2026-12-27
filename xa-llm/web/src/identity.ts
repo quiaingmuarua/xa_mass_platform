@@ -6,7 +6,12 @@ import {
   setSessionAccessKey
 } from "@/access-session";
 import { canUseConsole, installRoles } from "@/access-policy";
-import { withAccessKey, TaskApiError, type TaskCaller } from "@/task-caller";
+import {
+  withAccessKey,
+  HttpOriginError,
+  TaskApiError,
+  type TaskCaller
+} from "@/task-caller";
 import type { ConsoleUser } from "@/development-users";
 
 const current = shallowRef<ConsoleUser>();
@@ -74,6 +79,7 @@ export function storedKey() {
   }
 }
 export function loginError(e: unknown) {
+  if (e instanceof HttpOriginError) return e.message;
   if (e instanceof TaskApiError)
     return e.status === 401
       ? "访问密钥无效或已撤销"

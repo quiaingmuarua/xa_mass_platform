@@ -402,9 +402,7 @@ watch(
         >{{ inv.unassigned }} 条记录缺少 Host 或实例身份，已从清单排除。</span
       >
     </p>
-    <p v-if="readFailure" class="llm-warning">
-      在线管理读取失败，请确认 HTTPS 入口及权限后刷新。下方保留现有观察。
-    </p>
+    <p v-if="readFailure" class="llm-warning">{{ readFailure }}下方保留现有观察。</p>
     <SupplyEditor
       v-if="managed?.available && manage"
       :view="managed"

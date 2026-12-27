@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type RoleDefinition, isRole } from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 import type { ConsoleUser } from "@/development-users";
-import { TaskApiError } from "@/task-caller";
+import { HttpOriginError, TaskApiError } from "@/task-caller";
 import { normalizeTaskUserId } from "@/task-user-id";
 
 export interface AuthenticatedUser {
@@ -69,6 +69,7 @@ export async function authenticate(accessKey: string): Promise<AuthenticatedUser
     redirect: "error",
     signal: AbortSignal.timeout(10000)
   });
+  if (response.status === 403) await HttpOriginError.checkDenied(response);
   if (!response.ok)
     throw new TaskApiError(
       response.status,

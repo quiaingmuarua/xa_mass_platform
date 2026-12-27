@@ -271,6 +271,8 @@ def _proxy(port: int, websocket: bool = False, authorization: str = '""', provid
             proxy_set_header Authorization {authorization};
             proxy_set_header Proxy-Authorization "";
             proxy_set_header Forwarded "";
+            proxy_set_header X-Forwarded-Ssl "";
+            proxy_set_header X-Forwarded-Prefix "";
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto https;
             proxy_set_header X-Forwarded-Host $host;

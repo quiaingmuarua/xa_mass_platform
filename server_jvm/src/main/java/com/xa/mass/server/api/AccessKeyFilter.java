@@ -167,7 +167,7 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
         return value.substring(7);
     }
 
-    private void reject(HttpServletRequest request, HttpServletResponse response, ServerErrorCode error,
+    void reject(HttpServletRequest request, HttpServletResponse response, ServerErrorCode error,
             int status) throws IOException {
         try {
             errorObserver.onError(error, status);

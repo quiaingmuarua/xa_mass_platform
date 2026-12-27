@@ -5,6 +5,12 @@ alongside the Console. The independent Java Host connects to the Worker
 origin for HTTPS Prepare and WSS. A built-in Host calls upstreams from the
 Runtime itself. Both modes can serve the same model pool.
 
+These deployment instructions use the public HTTPS gateway. For local development,
+the [Preview launcher](../../distribution/server/PREVIEW.md#console-chat) provides
+a same-origin HTTP workspace on IPv4 loopback. The [platform entry](../../server_jvm/README.md#http-ingress)
+enforces transport and browser origin. This has no effect on Worker credentials,
+WSS or `upstream-access`.
+
 | Caller | Address | Credential |
 | --- | --- | --- |
 | Console or workspace | `https://<console>/llm` | Platform login for management and personal key issuance |
@@ -1281,7 +1287,12 @@ outside the extraction. The commands below run from the extracted Runtime root.
    target binding and the Provider group. Stop if your base already defines any of
    these with conflicting values. For external model Workers the public URI must point to the shared
    `runtime-websocket` Adapter on the same Worker origin as Prepare.
-3. For external Workers, in the deployment JSON for `examples/staging-ingress`, keep `example-workers`
+3. Use the packaged ingress for the Console even when all Workers run inside
+   the Runtime. In the manual launch below set `XA_CONSOLE_ORIGIN` to the
+   rendered HTTPS Console origin, for example `https://console.example.com`.
+   Include a nonstandard port and omit the path. The deployment tool derives
+   this value from `ingress` automatically.
+4. For external Workers, in the deployment JSON for `examples/staging-ingress`, keep `example-workers`
    and other trusted groups in `worker_groups`, and set `provider_group` to
    `chat-workers`. Keep the two sets disjoint. Set the external HTTPS names,
    ports, certificate, existing Basic password file and TLS settings for your
@@ -1321,6 +1332,7 @@ jar=$(python3 -c 'import json; print(json.load(open("manifest.json"))["serverJar
 export XA_LLM_WORKER_WSS=wss://workers.example.com/api/v1/worker-delivery/websocket
 : "${XA_MASS_REDIS_SCOPE:?set the scope bound to the initialized database}"
 java -jar "$runtime/$jar" --spring.profiles.active=consumer \
+  --xa.mass.ingress.portal-origin="${XA_CONSOLE_ORIGIN:?set the public HTTPS Console origin}" \
   --spring.config.additional-location="file:$inputs/runtime.yaml,file:$inputs/llm.yaml" \
   --spring.web.resources.static-locations="file:$runtime/frontend/dist/" \
   --xa.mass.worker-assembly.group-config-json="$groups"

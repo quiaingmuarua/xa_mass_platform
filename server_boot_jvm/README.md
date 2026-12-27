@@ -474,6 +474,20 @@ its default workbench consumes the enabled Group Pool.
 
 ## Local launch composition
 
+The source and ZIP launchers pass the selected HTTP port as a command-line-only
+`--xa-local-preview-port` for Preview. [ServerBootConfiguration](src/main/java/com/xa/mass/serverboot/ServerBootConfiguration.java)
+checks it against the actual configuration, including a literal IPv4 loopback
+listener. The executable supplier fixture can use Spring's default profile and
+also declares its generated HTTPS portal. Selecting a profile cannot enable
+the HTTP exception. Conflicting origins or container rewriting of forwarding
+headers fail startup.
+
+The deployment tool sets `xa.mass.ingress.portal-origin` to the external HTTPS
+Console origin. An independently configured XA LLM Runtime requires native TLS
+or that trusted portal. Plain standalone platform and Consumer launches without
+either application or portal keep their local HTTP contracts. See
+[HTTP ingress](../server_jvm/README.md#http-ingress).
+
 The source launcher composes one Server/Adapter and optional Java/Android Workers.
 It passes explicit process coordinates and resource files; Boot retains the same
 resource initialization and validation order. No business profile, Boot startup

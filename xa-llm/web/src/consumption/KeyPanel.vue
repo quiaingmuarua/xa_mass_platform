@@ -390,7 +390,9 @@ function revoke(key: PersonalKey) {
     <header>
       <div>
         <h2>我的消费 Key</h2>
-        <p>
+        <p v-if="error">分组和授权信息尚未确认</p>
+        <p v-else-if="busy">正在核对分组和授权…</p>
+        <p v-else>
           所属分组 · {{ groupTitle }} · {{ groupCount }} 个授权型号。各 Key
           可独立选择渠道。
         </p>
@@ -518,7 +520,7 @@ function revoke(key: PersonalKey) {
         </button>
       </footer>
     </article>
-    <p v-if="!keys.length && !busy && !groupGap">
+    <p v-if="!keys.length && !busy && !error && !groupGap">
       尚未创建个人 Key。可为不同客户端分别创建 Key。
     </p>
     <aside>

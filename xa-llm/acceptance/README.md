@@ -781,6 +781,12 @@ an ordinary member's Native and Playground receipts from that activation.
 
 ## Browser checks
 
+[Product Coexistence](../../integrations/scenario-coexistence/README.md#preview-http)
+exercises the local HTTP entry with a real Worker and a controlled model. It checks
+the browser origin, account and Key isolation, a verified Playground call and
+the persisted Usage row after restart. [Operator Journey](#operator-journey)
+owns the HTTPS deployment lifecycle.
+
 For the [workspace](../README.md#console-workspace) on main, check all three preview identities
 in the local preview first. Verify catalog search, alias disclosure, client
 examples and read-only Provider dialogs. Consumers must never fetch management

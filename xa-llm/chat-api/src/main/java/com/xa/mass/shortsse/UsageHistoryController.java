@@ -96,13 +96,12 @@ public final class UsageHistoryController {
         return queries.statistics(caller,args);
     }
 
-    private static final String CUSTOMERS = "HTTPS. Agent login or platform administrator with chat access and users.manage. "
+    private static final String CUSTOMERS = "Agent login or platform administrator with chat access and users.manage. "
             + "The server restricts agents to their own customers. Optional period or from/to within 62 report days, user "
             + "and snapshot. Only admins can specify agentId or customerKind.";
 
     private Map<String,String> customerParams(TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("Cache-Control","no-store");
-        SupplyController.secureOrigin(req);
         if ("llm-agent".equals(caller.role())) caller.requirePermission("chat.customers.view");
         else {
             caller.requireAdmin();
@@ -164,7 +163,7 @@ public final class UsageHistoryController {
 
     @GetMapping("/usage/storage")
     @Capability("runtime.view")
-    @Operation(summary="Inspect administrator-only Usage write health over HTTPS")
+    @Operation(summary="Inspect administrator-only Usage write health")
     public UsageStore.Health storage(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         SupplyController.authorize(caller,req,res);
         if (store == null) throw new Failure(404,"usage_disabled");

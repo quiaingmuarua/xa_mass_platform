@@ -291,7 +291,8 @@ Usage keeps the physical ID for runtime observers within the existing in-memory
 history limit, even after the Task itself has been purged.
 
 **Anthropic Messages is the only inference protocol supported today.**
-Use the HTTPS Base URL `https://<console>/api/v1/llm`, your XA Mass
+Use the deployed Base URL `https://<console>/api/v1/llm` or the
+[local Preview address](#interactive-preview), your XA Mass
 personal API key as a Bearer token and an authorized model ID. The caller needs
 `chat.use`, Project `chat` and model access. Ordinary requests work without
 a Session ID. Keep registration credentials and supplier keys on the Host.
@@ -577,7 +578,7 @@ The library may start empty. Adding a model alone creates no group grant,
 Worker or capacity. A running Host keeps its installed channel mapping.
 
 The following operations under `/api/v1/llm/supply` require the same
-administrator and HTTPS checks as managed instances. They can run with zero
+administrator grants and [platform entry checks](../server_jvm/README.md#http-ingress) as managed instances. They can run with zero
 Workers. Operations on Host references require managed built-in supply.
 
 | Operation | Effect |
@@ -702,7 +703,7 @@ in the library and check the installed channel mapping.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
 platform administrators can connect a new key from **内置供给**. The dedicated
-HTTPS view exposes the installed destination to these administrators. The existing
+management view exposes the installed destination to these administrators. The existing
 configuration summary continues to omit addresses and credentials. All operations
 require `chat.use`, access to Project `chat`, `runtime.view` and administrator status.
 The management view returns enabled intent, installed count, active slots,
@@ -741,7 +742,7 @@ deadline. Workers stay connected. An execution that already acquired its
 lease can finish. A session can borrow another eligible instance in its
 authorized channel and later return to the preferred one.
 
-Both operations use the trusted HTTPS management origin and return
+Both operations use the platform management origin and return
 `Cache-Control: no-store`. POST `/api/v1/llm/supply/cooldowns/observe` with
 `hostKey`, `providerId` and boolean `builtIn` reads aggregate coverage,
 active deadline range and a selection fingerprint. It requires chat and
@@ -865,7 +866,7 @@ without copying commercial metadata into every call. The agent has no
 administration, Key issuance, model access or supply rights. To consume,
 use a separate ordinary member account.
 
-| Operation under `/api/v1/llm` over HTTPS | Result |
+| Operation under `/api/v1/llm` on the platform origin | Result |
 | --- | --- |
 | `GET /agents` | Administrator directory with enabled state and all assigned counts. Add `period=month` for successful USD consumption and active customers. |
 | `POST /agents` | Create a read-only account using `userId` and `displayName`. Only the response contains the login key. |
@@ -996,7 +997,7 @@ Under `/api/v1/llm` the new endpoints are:
 | `GET /usage/statistics` | Personal by default. Global requires admin. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
 | `GET /usage/history` | Latest committed page by default. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
-| `GET /supply/model-reference` | Administrator over HTTPS. Read the installed reference used for model details and Usage. |
+| `GET /supply/model-reference` | Administrator access. Read the installed reference used for model details and Usage. |
 
 Global statistics also accept `groupBy=agent`. Each call goes into exactly
 one bucket, `agent:<userId>`, `direct` for current unassigned ordinary members,
@@ -1495,6 +1496,10 @@ namespace. No historical Worker records are rewritten.
 
 Follow [Preview launch](../distribution/server/PREVIEW.md#console-chat). A default
 Preview uses a controlled Messages endpoint with the `preview-chat` model.
+Open `http://127.0.0.1:18500/llm/` on the Runtime machine, using the printed port if
+overridden. The same origin serves personal Key management, Playground, Usage and
+the local client base `/api/v1/llm`. The platform checks the request origin before
+login. Model grants, member enrollment settings and upstream access rules still apply.
 Use `--chat-upstream-config` or `--chat-reference-config` for one or two local servers.
 The normal Runtime enables XA LLM via `xa.mass.scenarios.llm.enabled`. No Qwen
 image is needed for a standalone HTTPS deployment.

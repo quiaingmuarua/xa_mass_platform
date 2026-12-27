@@ -1,7 +1,9 @@
 package com.xa.mass.serverboot;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.xa.mass.server.api.AccessKeyFilter;
 import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
 import com.xa.mass.server.assembly.redis.XaMassRedisProperties;
 import com.xa.mass.server.assembly.runtime.ServerWorkerAssemblyProperties;
@@ -21,6 +23,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +34,41 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 class DeploymentConfigurationTest {
     @TempDir Path temporary;
+
+    @Test void entryDependsOnLaunchCoordinatesNotTheSpringProfile() throws Exception {
+        var server = new ServerProperties();
+        server.setAddress(java.net.InetAddress.getByName("127.0.0.1"));
+        server.setPort(18500);
+        server.setForwardHeadersStrategy(ServerProperties.ForwardHeadersStrategy.NONE);
+        var env = new MockEnvironment();
+        var launcher = new DefaultApplicationArguments("--xa-local-preview-port=18500");
+        var standard = new DefaultApplicationArguments();
+        var keys = org.mockito.Mockito.mock(AccessKeyFilter.class);
+        var boot = new ServerBootConfiguration();
+        env.setActiveProfiles("preview");
+        assertThat(boot.httpIngress(keys, server, env, standard).isEnabled()).isFalse();
+        env.setActiveProfiles("default");
+        assertThat(boot.httpIngress(keys, server, env, launcher).isEnabled()).isTrue();
+        env.setProperty("xa.mass.scenarios.llm.enabled", "true");
+        assertThat(boot.httpIngress(keys, server, env, standard).isEnabled()).isTrue();
+        assertThatThrownBy(() -> boot.httpIngress(keys, server, env,
+                new DefaultApplicationArguments("--xa-local-preview-port=18501"))).isInstanceOf(IllegalArgumentException.class);
+        env.setProperty("xa.mass.ingress.portal-origin", "http://console.example");
+        assertThatThrownBy(() -> boot.httpIngress(keys, server, env, standard)).isInstanceOf(IllegalArgumentException.class);
+        env.setProperty("xa.mass.ingress.portal-origin", "https://console.example");
+        assertThatThrownBy(() -> boot.httpIngress(keys, server, env, launcher)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(boot.httpIngress(keys, server, env, standard).isEnabled()).isTrue();
+        env.setProperty("xa.mass.ingress.portal-origin", "https://localhost:4443");
+        server.setForwardHeadersStrategy(ServerProperties.ForwardHeadersStrategy.FRAMEWORK);
+        assertThatThrownBy(() -> boot.httpIngress(keys, server, env, launcher)).isInstanceOf(IllegalArgumentException.class);
+        server.setForwardHeadersStrategy(ServerProperties.ForwardHeadersStrategy.NONE);
+        var valve = new MockEnvironment().withProperty("server.tomcat.remoteip.protocol-header", "X-Forwarded-Proto");
+        assertThatThrownBy(() -> boot.httpIngress(keys, server, valve, launcher)).isInstanceOf(IllegalArgumentException.class);
+        for (String address : List.of("0.0.0.0", "192.0.2.2")) {
+            server.setAddress(java.net.InetAddress.getByName(address));
+            assertThatThrownBy(() -> boot.httpIngress(keys, server, env, launcher)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties({KernelPacerProperties.class, XaMassRedisProperties.class,

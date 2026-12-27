@@ -1,6 +1,11 @@
 import { accessReasons } from "../shared/api";
 import { expireLogin } from "../identity";
-import { callerHeaders, TaskApiError, type TaskCaller } from "@/task-caller";
+import {
+  callerHeaders,
+  HttpOriginError,
+  TaskApiError,
+  type TaskCaller
+} from "@/task-caller";
 
 export interface Message {
   role: "user" | "assistant";
@@ -80,6 +85,7 @@ export async function readReply(
   if (response.status === 401)
     throw new Error("HTTP 401 · 请核对登录状态，必要时重新登录。");
   if (response.status === 403) {
+    await HttpOriginError.checkDenied(response);
     const code = response.headers.get("X-XA-Access-Reason");
     const hint =
       code && Object.hasOwn(accessReasons, code)
@@ -164,7 +170,11 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         cache: "no-store",
         redirect: "error"
       });
-      if (response.status === 404 || response.status === 403) return null;
+      if (response.status === 404) return null;
+      if (response.status === 403) {
+        await HttpOriginError.checkDenied(response);
+        throw new TaskApiError(403, "当前账号无权读取模型目录");
+      }
       if (response.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
       const {

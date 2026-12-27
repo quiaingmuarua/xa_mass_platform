@@ -21,6 +21,7 @@ import {
 } from "@/development-users";
 import {
   callerHeaders,
+  HttpOriginError,
   requireCaller,
   TaskApiError,
   type TaskCaller
@@ -73,6 +74,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       ...options
     });
     if (!response.ok) {
+      if (response.status === 403) await HttpOriginError.checkDenied(response);
       if (response.status === 409 && path.endsWith("/worker-groups"))
         throw new TaskApiError(409, "Worker 授权已变化，请核对最新分组后再保存。");
       throw new TaskApiError(
@@ -125,7 +127,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
         })
       );
     } catch (error) {
-      if (error instanceof TaskApiError) throw error;
+      if (error instanceof TaskApiError || error instanceof HttpOriginError)
+        throw error;
       throw new Error("保存结果未确认，请刷新用户列表核对。", { cause: error });
     }
   }

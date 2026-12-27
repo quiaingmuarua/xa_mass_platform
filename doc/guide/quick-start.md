@@ -13,7 +13,8 @@ Status: current source and packaged entry guide.
 [Preview delivery](../../distribution/server/PREVIEW.md#source-launch)维护。
 
 默认含 XA LLM 独立 Host 的 Preview 还需要 Nginx（含 HTTP/2 和 auth_request）、OpenSSL 和 JDK keytool。
-建议在 Linux 或 WSL 启动。管理个人 Key 时使用启动器输出的 `Preview HTTPS` 地址。
+启动器会打印同源的 `Preview Console` 和 `Preview XA LLM` 地址。
+本机可直接用 HTTP 管理个人 Key 和使用 Playground。保留的 HTTPS 入口供网关验收使用。
 
 启动前按[数据库操作指南](../../distribution/server/POSTGRESQL.md)初始化 PostgreSQL 17，
 配置 Runtime 连接和对应的 `XA_MASS_REDIS_SCOPE`。首次体验用 `init development preview` 一次性导入开发账号和 Preview 检查配置。已有部署直接复用。
@@ -29,8 +30,9 @@ python run_local_runtime.py --profile preview
 
 ## 打开页面
 
-默认 Console 是 [http://127.0.0.1:18500](http://127.0.0.1:18500)，
-设备模拟控制台是 [http://127.0.0.1:18504/lab](http://127.0.0.1:18504/lab)。
+打开 [Console](http://127.0.0.1:18500) 登录，在同一标签页切换到
+[XA LLM](http://127.0.0.1:18500/llm/) 可复用登录身份。
+需要查看模拟设备时，打开[设备模拟控制台](http://127.0.0.1:18504/lab)。
 修改端口时以启动输出为准。
 
 1. 在 Console 输入访问密钥登录。本地内置目录的公开开发密钥是管理员 `xak_dev_1000`、
@@ -38,8 +40,10 @@ python run_local_runtime.py --profile preview
 2. 管理员可以观察 Runtime、管理用户和积分；普通用户按 Project 授权管理自己的业务任务。
 3. 打开“批量检查”，确认可以读取检查能力，然后按[第一个任务](first-task.md)执行。
 
-这些公开开发密钥只用于本地；内置目录只读，不能在页面新增用户或签发密钥。外部部署必须用
-自己的用户文件和管理员签发的密钥，见
+这些公开开发密钥仅用于本机演示。开发账号导入 PostgreSQL 后，管理员可按权限管理用户。
+在已启用成员开通的 Preview 中，先为用户组授权 `preview-fixture` 渠道，再把成员加入该组。
+成员登录后在「个人 API Key」签发自己的 Key，在 Playground 选择 `preview-chat`。
+外部部署使用独立凭据和 HTTPS 门户，见
 [Frontend 登录与访问](../../frontend/README.md#access-key-login-and-access)和
 [Server 用户目录](../../server_jvm/README.md#user-directory-and-access-keys)。
 

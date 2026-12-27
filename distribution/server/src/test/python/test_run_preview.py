@@ -204,6 +204,7 @@ class PreviewLifecycleTest(unittest.TestCase):
                     self.assertEqual(["server", "host"], [item.args[0] for item in launch.call_args_list])
                     server, host = launch.call_args_list
                     self.assertIn("--spring.profiles.active=preview", server.args[1])
+                    self.assertIn(f"--xa-local-preview-port={run.port}", server.args[1])
                     self.assertFalse(any("database-path" in a or "configuration.path" in a for a in server.args[1]))
                     self.assertIn("--spring.config.additional-location=" + (root / ("config" if packaged else "build/preview/config") / "application-preview.yaml").as_uri(), server.args[1])
                     self.assertIn(str(run.output / "artifacts/xa-mass-server-jvm-test.jar"), server.args[1])

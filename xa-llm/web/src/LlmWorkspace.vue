@@ -497,10 +497,8 @@ if (!agent) void session.load();
             >此实例未启用 XA LLM。</template
           >
           <template v-else
-            >暂时无法读取模型目录。<button
-              class="llm-button"
-              @click="session.load(true)"
-            >
+            >{{ session.catalogError.value
+            }}<button class="llm-button" @click="session.load(true)">
               重试
             </button></template
           >

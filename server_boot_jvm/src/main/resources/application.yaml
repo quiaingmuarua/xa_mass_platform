@@ -1,4 +1,5 @@
 server:
+  forward-headers-strategy: none
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 18082
   tomcat:

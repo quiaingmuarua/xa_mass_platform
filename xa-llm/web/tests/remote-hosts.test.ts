@@ -46,6 +46,7 @@ it.each([
   [false, "当前部署未开启远程管理"],
   [true, "尚未发现 Manager Worker"],
   [403, "需要平台管理员账号"],
+  [18023, "当前入口不允许此请求"],
   [503, "请检查连接后刷新"]
 ] as const)(
   "explains Host management state %s without sending an operation",
@@ -58,7 +59,10 @@ it.each([
         managers: [],
         scheduling: {}
       });
-    else api.mockRejectedValueOnce(new SupplyFailure("", state));
+    else
+      api.mockRejectedValueOnce(
+        state === 18023 ? new SupplyFailure("18023", 403) : new SupplyFailure("", state)
+      );
     const root = document.createElement("div");
     const app = managerApp();
     try {

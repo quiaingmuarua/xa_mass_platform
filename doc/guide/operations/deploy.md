@@ -228,6 +228,10 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 python run_local_runtime.py --profile preview --work-dir .runtime/guide-preview --redis-scope guide_preview
 ```
 
+本机按终端输出的 `http://127.0.0.1:<端口>/` 和同源的 `/llm/` 使用两个工作台。
+此权限仅随[本地启动器](../../../distribution/server/PREVIEW.md#console-chat)生效。
+公网 Release Preview 使用部署配置指定的 HTTPS 门户，禁止把本地开发端口转发到公网。
+
 退出后数据库与 scope 保留。Task 自身的到期规则仍生效。
 Redis、端口、工具与全部参数由[源码启动 Owner](../../../distribution/server/README.md#source-launch)维护。
 

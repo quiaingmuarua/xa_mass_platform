@@ -428,6 +428,14 @@ late preparation/call responses stay attached to their original operation.
 
 ## XA LLM workspace
 
+In a [local Preview](../distribution/server/PREVIEW.md#console-chat), use the printed
+HTTP origin for both workspaces in the same tab. The integration guide uses the
+current origin and keeps credentials out of URLs. The existing Vite proxies on
+`127.0.0.1:5173` and `127.0.0.1:4173` preserve that browser's Host and Origin.
+Platform error `18023` identifies an entry refusal. Keep the login, distinguish
+permission failures from transport errors, and show unavailable grant information
+as unknown. Never retry an unconfirmed write automatically.
+
 The [customer workspace](../xa-llm/README.md#customer-operations) is a third
 landing path alongside consumption and runtime observation. A login with
 `chat.customers.view` enters `/llm/customers` directly, including from the

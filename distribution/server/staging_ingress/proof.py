@@ -67,6 +67,9 @@ class _Backend(AbstractContextManager):
                     self.rfile.read(length)
                 owner.observations.append({"method": self.command, "path": self.path,
                     "authorization": self.headers.get("Authorization"),
+                    "forwarded": {name: self.headers.get_all(name, []) for name in (
+                        "Forwarded", "X-Forwarded-Ssl", "X-Forwarded-Prefix", "X-Forwarded-Proto",
+                        "X-Forwarded-Host", "X-Forwarded-Port", "X-Forwarded-For")},
                     "proxyAuthorization": self.headers.get("Proxy-Authorization"),
                     "ingressUser": self.headers.get("X-XA-Ingress-User")})
                 if self.path == "/api/v1/worker-provider/session":
@@ -296,7 +299,15 @@ def _verify_private(directory: Path, *, nginx="nginx", openssl="openssl") -> dic
         require(status("localhost", "GET", "/static/css/index-test.css") == 200, "Vite stylesheet route")
         require(status("localhost", "POST", "/static/js/index-test.js", ADMIN_KEY) == 404, "static files are read-only")
         before = len(runtime.observations)
-        require(status("localhost", "GET", "/api/v1/me", ADMIN_KEY) == 200, "admin host reaches the Runtime front door")
+        require(status("localhost", "GET", "/api/v1/me", ADMIN_KEY, headers={
+            "Forwarded": "proto=http", "X-Forwarded-Ssl": "off", "X-Forwarded-Prefix": "/foreign",
+            "X-Forwarded-Host": "foreign.invalid", "X-Forwarded-Port": "80", "X-Forwarded-Proto": "http",
+            "X-Forwarded-For": "192.0.2.1"}) == 200, "admin host reaches the Runtime front door")
+        require(runtime.observations[before]["forwarded"] == {
+            "Forwarded": [], "X-Forwarded-Ssl": [], "X-Forwarded-Prefix": [],
+            "X-Forwarded-Proto": ["https"], "X-Forwarded-Host": ["localhost"],
+            "X-Forwarded-Port": [str(gate.config.https_port)], "X-Forwarded-For": ["127.0.0.1"]},
+            "only gateway-owned headers reach the Runtime")
         require(runtime.observations[before]["authorization"] == "Bearer " + ADMIN_KEY,
                 "admin host forwards the access key unchanged")
         for forwarded in (basic(WORKER), "not a key", "Bearer xak_short", "Bearer xak_dev_1000 extra"):
@@ -355,12 +366,19 @@ def _verify_private(directory: Path, *, nginx="nginx", openssl="openssl") -> dic
         require(status("localhost", "POST", "/api/v1/tasks", ADMIN_KEY) == 503, "upstream failure returned")
         require(len(runtime.observations) == before + 1, "no mutation retry")
         runtime.status = 200
-        plain = http.client.HTTPConnection("127.0.0.1", gate.config.http_port, timeout=5)
-        try:
-            plain.request("GET", "/", headers={"Host": "localhost"})
-            require(plain.getresponse().status == 404, "HTTP does not serve or redirect application")
-        finally:
-            plain.close()
+        before = len(runtime.observations)
+        for method, path in (("GET", "/"), ("GET", "/llm/login"), ("GET", "/api/v1/me"),
+                             ("GET", "/api/v1/llm/keys"), ("POST", "/api/v1/llm/supply/instances"),
+                             ("POST", "/api/v1/llm/v1/messages")):
+            plain = http.client.HTTPConnection("127.0.0.1", gate.config.http_port, timeout=5)
+            try:
+                plain.request(method, path, headers={"Host": "localhost", "X-Forwarded-Proto": "https"})
+                require(plain.getresponse().status == 404, "HTTP does not serve or redirect " + path)
+            finally:
+                plain.close()
+        require(len(runtime.observations) == before, "cleartext application requests reached Runtime")
+        require(status("127.0.0.1", "GET", "/api/v1/llm/keys", ADMIN_KEY) == 404,
+                "Worker origin must not expose key management")
         challenge = Path(gate.config.acme_root) / ".well-known/acme-challenge/test-token"
         challenge.write_text("test-proof", encoding="ascii")
         plain = http.client.HTTPConnection("127.0.0.1", gate.config.http_port, timeout=5)

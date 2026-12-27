@@ -1069,6 +1069,46 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(api.preview).not.toHaveBeenCalled();
 });
 
+it("shows an entry refusal instead of an empty personal Key inventory", async () => {
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ code: 18023, message: "private" }, { status: 403 })
+    );
+  const { host } = await mount(
+    "/keys",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "llm-member"
+  );
+  const panel = host.querySelector(".consumer")!;
+  await vi.waitFor(() =>
+    expect(panel.querySelector('[role="alert"]')?.textContent).toContain("当前入口")
+  );
+  expect(panel.textContent).not.toMatch(
+    /未分配|0 个授权型号|尚未创建|尚未加入|private/
+  );
+  fetcher.mockImplementation(async (url) =>
+    Response.json(
+      String(url).endsWith("/keys")
+        ? []
+        : {
+            groupName: "",
+            enabled: false,
+            channels: {},
+            prices: {},
+            defaults: {},
+            authorization: ""
+          }
+    )
+  );
+  panel.querySelector<HTMLButtonElement>('button[aria-label="刷新"]')!.click();
+  await vi.waitFor(() => expect(panel.textContent).toContain("未分配"));
+  expect(panel.querySelector('[role="alert"]')).toBeNull();
+});
+
 describe("personal Key model groups in preview", () => {
   async function openGroups(demo: Demo) {
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({

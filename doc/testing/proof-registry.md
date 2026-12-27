@@ -408,6 +408,13 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## runtime_distribution
 
+The [gateway proof](../../distribution/server/staging_ingress/proof.py) checks
+that public HTTP application requests never reach the backend, ACME remains
+available and client forwarding headers are replaced. The [packaged Runtime
+proof](../../distribution/server/staging_runtime_proof.py) also checks that direct
+HTTP fails before authentication, including with a valid administrator key and
+a client-supplied HTTPS declaration. The same key must work through the TLS portal.
+
 The Runtime archive checker resolves local operator links against the unpacked
 file names and Markdown headings. The optional two-Host exercise verifies a
 pending pair of Native and Playground receipts before approval, compares both
@@ -674,6 +681,13 @@ rejects a wrong model property, a misbound function and a literal `$order`
 dimension before serving. Compatible deployments expose the catalog without
 Workers or an inference Task. [Chat Provider](#chat_provider) separately checks
 the actual SDK request, Worker binding and verified receipt.
+
+The [Preview HTTP journey](../../integrations/scenario-coexistence/README.md#preview-http)
+uses the same archive to prove that Console login, Key issuance and Playground
+work at the direct loopback origin. Check the browser's actual requests and the
+matching persisted receipt. The [Runtime Distribution](#runtime_distribution)
+gateway proof separately rejects cleartext application traffic and checks that
+the proxy replaces untrusted forwarded headers.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |

@@ -449,12 +449,29 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
         pg = stack.enter_context(TestPostgres())
         server_env = {**environment, **pg.initialize(runtime_root / manifest["serverJar"],scope,
                                                    seed=_users_file(proof_root), java=java, env=environment)}
-        server = start_process(_runtime_command(runtime_root, proof_root, manifest, java, runtime_port,
+        server = start_process([*_runtime_command(runtime_root, proof_root, manifest, java, runtime_port,
                                adapter_port, gate.websocket_url, redis_url, scope),
+                               f"--xa.mass.ingress.portal-origin={gate.admin_url}"],
                                proof_root / "runtime.log", server_env, cwd=runtime_root)
         stack.callback(stop_process, server, force=False)
         _wait(lambda: _ready(runtime_port), [server], 120, "packaged Runtime readiness")
         evidence["phase"] = "gateway-and-console"
+        # A deployed Runtime must never inherit the local Preview grant, even for a valid caller.
+        direct = http.client.HTTPConnection("127.0.0.1", runtime_port, timeout=5)
+        try:
+            direct.request("GET", "/actuator/prometheus")
+            metrics = direct.getresponse()
+            _require(metrics.status == 200 and b"xa_mass_" in metrics.read(), "Loopback metrics unavailable")
+            admin = {"Authorization": "Bearer " + ADMIN_KEY}
+            for headers in ({}, admin, {**admin, "X-Forwarded-Proto": "https"}):
+                direct.request("GET", "/api/v1/me", headers=headers)
+                response = direct.getresponse()
+                error = json.loads(response.read())
+                _require(response.status == 403 and error.get("code") == 18023
+                         and error.get("requestId") and error["requestId"] == response.getheader("X-Request-Id"),
+                         "Direct HTTP bypassed the packaged portal boundary")
+        finally:
+            direct.close()
         stack.enter_context(gate)
         _require(gate.request("localhost", "GET", "/")[0] == 200, "Console page must load before access-key login")
         _require(gate.request("localhost", "GET", "/api/v1/projects")[0] == 401, "Unauthenticated admin request was accepted")
@@ -462,6 +479,9 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
         _require(gate.request("localhost", "GET", "/api/v1/projects", PUBLIC_DEVELOPMENT_KEY)[0] == 401,
                  "Public development key was accepted by an external users file")
         _require(_json(gate, "GET", "/api/v1/me")["userId"] == "1000", "Private administrator key did not authenticate")
+        status, body, _ = gate.request("localhost", "GET", "/api/v1/me", ADMIN_KEY,
+                                       headers={"Origin": "https://foreign.invalid"})
+        _require(status == 403 and json.loads(body).get("code") == 18023, "Cross-origin API read accepted")
         console = _console(gate, runtime_root)
         for group in (GROUP_A, GROUP_B):
             _require(_json(gate, "POST", f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", 100)["workers"] == [],
