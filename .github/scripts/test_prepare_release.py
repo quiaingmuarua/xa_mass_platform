@@ -283,6 +283,13 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.subTest(version=version):
                 self._assert_draft_creation(version)
 
+    def test_customer_operations_release_contract(self):
+        notes = release.release_contract("5.3.0")
+        self.assertTrue(notes.startswith("# XA Mass v5.3.0"))
+        for expected in ("v5.2.0", "PostgreSQL 17", "V7", "V8", "V9", "minimum_runtime_contract",
+                         "llm-agent", "rollup", "xa-mass deploy", "--accept-calls", "NO_CHANGE"):
+            self.assertIn(expected, notes)
+
     def test_deployment_handoff_release_contract(self):
         notes = release.release_contract("5.2.0")
         self.assertTrue(notes.startswith("# XA Mass v5.2.0"))

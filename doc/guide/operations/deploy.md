@@ -60,6 +60,16 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 
 ### 接管现有环境
 
+**从当前速查表开始。** 在 Runtime 主机 `/etc/xa-mass/OPERATIONS.txt` 顶部维护一份带核对日期的当前清单。旧记录保留在下方。每次升级先与实际状态比对，验收后再更新。只写坐标、服务名、凭据引用和核对结果，不记录密钥值。
+
+| 现场清单项 | 升级前后都核对 |
+| --- | --- |
+| Runtime | 主机管理地址、两个 HTTPS 域名、Runtime 和 Ingress 单元、部署配置路径、Release 标签及完整提交、当前操作与恢复点 |
+| 两台独立 LLM Host | 分别列出管理地址、Host Key、LLM 服务单元、JAR 摘要、状态文件、启用容量、Manager 要求和同机其他服务。核对需要替换的组件，兼容的 Host 可以保留 |
+| 普通验收成员 | 记录批准的账号或开通方式、用户组、渠道和测试模型，区分登录 Access Key 和个人 API Key。按目标包 `examples/xa-llm/README.md` 完成准备和回收 |
+| 常驻供给 | 分别记录 `persistent-workers`、`staging-java-workers` 的连接与调度基线。LLM 清单通过后仍需复检这两组，核对一次有限任务及结果 |
+| GitHub | 正常入口恢复后核对 `release-preview-load` 的 `INSTALLED_RELEASE_TAG` 和 `INSTALLED_RELEASE_COMMIT`，两者应与实际安装一致。保留现有 canary Task、Worker 和独立 Performance kit 的版本绑定，检查下一次 [公网巡检](../../../distribution/server/README.md#hourly-staging-canary) |
+
 1. **核对操作是否正在进行。** 读取目标主机的操作日志。有未结束的改动时先停止并确认负责人，避免两个操作者同时变更。
 2. **核对环境身份。** 将安装版本、完整 commit、制品指纹、配置位置与实际服务启动参数对应起来；先确认 scope 和数据目录，再处理异常。
 3. **确认任务目标。** 日常使用、排障、配置变更、Release 升级各自选择下方路线。只读记录不代表已检查实时健康。

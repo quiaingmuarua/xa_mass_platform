@@ -33,6 +33,85 @@ model eligibility and execution receipts. Host and Provider labels in the Consol
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
 
+## Upgrade an installed Host
+
+Use this card only when the Host needs a new JAR. A healthy compatible
+Host can stay running during a Runtime upgrade. Record the original service,
+Host ID, Worker IDs and expected per-instance capacity. Compare the real
+unit paths and service account with this example before using it. Run as
+root on **one resource machine at a time**. Leave a colocated Simulator
+(`xa-mass-worker-host.service`) and model services alone.
+
+1. From the directory with the verified Host ZIP and its sidecar, set
+   `VERSION` to the release number without the leading v. Extract into a
+   new private folder. Python works even without unzip.
+
+       set -eu
+       umask 077
+       : "${VERSION:?set the release number first}"
+       zip="xa-mass-llm-worker-host-$VERSION.zip"
+       sha256sum -c "$zip.sha256"
+       work=$(mktemp -d)
+       python3 -m zipfile -e "$zip" "$work"
+       src="$work/${zip%.zip}"
+       dst=/opt/xa-mass-llm-worker
+       cfg=/etc/xa-mass-llm-worker/worker.json
+       unit=xa-mass-llm-worker.service
+       systemctl show "$unit" -p ActiveState -p MainPID -p User -p Group -p WorkingDirectory
+       stat -c '%U:%G %a %n' "$dst/llm-worker.jar"
+       sha256sum "$dst/llm-worker.jar" "$src/llm-worker.jar"
+
+   Check the new manifest's version, commit and `sha256["llm-worker.jar"]`.
+   Skip replacement if the installed digest already matches and the Host
+   is healthy. Keep `worker.json`, registration coordinates, approval
+   fingerprints, revisions and all credential files in place.
+
+2. Stage the candidate with the existing service permissions. The example
+   assumes `root:xa-mass-llm` and mode `0640`. Use a private recovery
+   directory on persistent storage for the previous JAR and manifest.
+
+       saved=$(mktemp -d "$dst/recovery.XXXXXXXX")
+       cp -p "$dst/llm-worker.jar" "$saved/"
+       if test -f "$dst/manifest.json"; then cp -p "$dst/manifest.json" "$saved/"; fi
+       install -o root -g xa-mass-llm -m 0640 "$src/llm-worker.jar" "$dst/llm-worker.jar.next"
+       runuser -u xa-mass-llm -- /usr/bin/java -jar "$dst/llm-worker.jar.next" --config "$cfg" --check
+
+3. Pause new demand in the maintenance window. Confirm no active work
+   at Runtime and check the configured `statusFile` on this Host. Run the
+   following check again just before stopping. Missing, stale or ambiguous
+   observations require investigation. A quiet Host only rewrites status
+   when its state changes.
+
+       python3 - "$cfg" <<'PY'
+       import json, pathlib, sys
+       cfg = pathlib.Path(sys.argv[1])
+       config = json.loads(cfg.read_text())
+       status = json.loads((cfg.parent / config["statusFile"]).read_text())
+       providers = status["providers"]
+       if status["hostKey"] != config["hostKey"] or not providers or set(providers) != set(config["providers"]):
+           raise SystemExit("Check Host identity and inventory")
+       for name, row in providers.items():
+           active = row.get("active", row.get("activeCalls"))
+           print(name, "active", active, "connected", row["socketOpen"], "capacity", row["maxParallel"])
+           if type(active) is not int or active != 0:
+               raise SystemExit("Wait for confirmed drain")
+       PY
+
+4. Stop only this Host, install the checked JAR and matching manifest,
+   and verify service recovery.
+
+       systemctl stop "$unit"
+       mv "$dst/llm-worker.jar.next" "$dst/llm-worker.jar"
+       install -o root -g xa-mass-llm -m 0640 "$src/manifest.json" "$dst/manifest.json"
+       systemctl start "$unit"
+       systemctl is-active "$unit"
+       sha256sum "$dst/llm-worker.jar"
+
+   Confirm the new PID, Manager when enabled, active replicas, approvals
+   and the original Worker identities on Runtime before proceeding to the
+   next machine. If recovery stalls, keep the saved files and inspect
+   the unit and status locally. Never restart the Simulator to repair this Host.
+
 ## Optional remote management
 
 Only opt in with a matching Runtime and ingress configured for both

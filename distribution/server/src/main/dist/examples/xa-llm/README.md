@@ -64,6 +64,9 @@ On an existing installation check these settings without recreating them.
    restart only the affected Host service if authorized. For rejected replicas
    check the supplier key and group grant. Rerun deploy to read current evidence.
    The independent Host needs its own JAR upgrade to adopt new retry behavior.
+   When updating an installed Host, use **Upgrade an installed Host** in
+   the standalone Host ZIP's README. Leave an already compatible, healthy
+   Host running. A colocated Worker Simulator has a separate service.
 
 ## Check a strict Worker inventory
 
@@ -92,6 +95,44 @@ Use `recovery` only for previously documented legacy IDs that are still
 using arrays of up to 100 original Worker IDs. Never reclassify missing or
 disconnected Workers to make the counts match. Preserve the previous file and
 review changes before using a new private inventory.
+
+## Prepare an acceptance member
+
+On an existing site complete this check **before maintenance**. On a new site
+use the restricted console after initialization. Use the console HTTPS name
+even from the Runtime host. A direct plaintext request to the Runtime port
+can return `403 secure_origin_required`. Use the [tunnel above](#reach-the-restricted-console)
+and retain certificate verification.
+
+| Credential | Who uses it | Where |
+| --- | --- | --- |
+| Platform Access Key | Administrator or member, each with a separate key | Console and workspace login |
+| Personal API Key | The designated ordinary member | Native models and Messages. Choose the same key in Playground |
+| Provider Access Key | Supply user | Host registration. The upstream model secret is separate and stays on the resource machine |
+
+1. In Console → 用户管理 check the designated member. The user must differ
+   from the verifier, have a non-admin role with `chat.use`, the `chat`
+   Project and an active login key. The administrator's HTTPS
+   `GET /api/v1/users` response should show `role != admin`,
+   `hasAccessKey: true` and `chat` in `projectIds`. A retired Project,
+   a read-only agent and the administrator account cannot substitute.
+2. In XA LLM → 用户组 and 成员管理 verify membership in an enabled group
+   granting the actual channel and both test models. If no suitable
+   member exists and account creation is authorized, use 成员管理 →
+   创建成员, select the reviewed group and keep an acceptance-only
+   member direct (no agent). Save the one-time login key privately.
+   Never rotate another user's key to perform this check.
+3. Sign in as that member in a separate browser profile. Check that
+   个人 API Key offers the expected channel for each model maker.
+   Confirm authorization to issue a temporary personal key and perform
+   the two calls. Check model discovery before submitting a request.
+   Keep the login key, personal key and membership valid until deploy
+   accepts the pair. Follow the restart instruction if configured.
+4. After verification, revoke the temporary personal key, confirm that
+   its model discovery is rejected and close the member session. For a
+   temporary account only, remove its test group access and use Console
+   → 用户管理 → 清除访问密钥. Check that the old login is refused.
+   Retain an existing designated member's normal grants and login.
 
 ## Verify member access
 

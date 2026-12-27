@@ -47,6 +47,14 @@ Keep the existing reviewed `acceptance.worker-inventory-file` for a strict upgra
 
 ## Install or upgrade
 
+**Before draining an existing XA LLM site**, confirm access to the
+[ordinary member and authorized channel](examples/xa-llm/README.md#prepare-an-acceptance-member)
+and to the restricted HTTPS console. The deployer's administrator key
+cannot supply the two member calls. Compare the existing external Hosts
+with the release notes. A Runtime upgrade does not install remote JARs.
+When a Host update is necessary use the "Upgrade an installed Host" card
+in the standalone Host ZIP, one machine at a time.
+
 Set the exact target tag from the verified package and run as administrator.
 
     VERSION=$(python3 -c 'import json; print("v" + json.load(open("manifest.json"))["version"])')
