@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { decide } from "../consumption/access";
 import { useJourney } from "../shared/journey";
 import { computed, ref, toRefs, watch } from "vue";
 import { eligible, useKeys } from "../consumption/keys";
@@ -31,8 +32,12 @@ const props = defineProps<{
   observe: boolean;
   sample?: Observation["sample"];
 }>();
-defineEmits<{ use: [model: string, keyId?: string, channel?: string] }>();
+const emit = defineEmits<{ use: [model: string, keyId?: string, channel?: string] }>();
 const selection = ref("");
+const actionError = ref("");
+watch([selection, () => props.catalog], () => {
+  actionError.value = "";
+});
 const { keys, choices, prices, groupGap, load, run, error, busy } = useKeys(props.base);
 const refresh = () => run(load);
 watch(
@@ -50,7 +55,38 @@ function target(id: string) {
   return key.value && eligible(key.value, choices.value, id);
 }
 const sources = computed(() => modelSources(props.sample));
-const { query, filter, list, maker } = toRefs(useJourney().filters.models);
+const journey = useJourney();
+const { query, filter, list, maker } = toRefs(journey.filters.models);
+function tryModel(model: string) {
+  actionError.value = "";
+  const decision = decide(
+    props.catalog,
+    model,
+    keys.value,
+    choices.value,
+    selection.value || undefined
+  );
+  if (decision.state === "create-key") {
+    journey.createFor({ model, destination: "playground" });
+  } else if (decision.state === "ready") {
+    emit("use", model, decision.keyId, decision.channel);
+  } else if (decision.state === "choose-key") {
+    emit("use", model);
+  } else if (decision.state === "unavailable") {
+    actionError.value = decision.reason;
+  }
+}
+const channelsByModel = computed(() => {
+  const index = new Map<string, string[]>();
+  for (const [id, c] of Object.entries(choices.value)) {
+    for (const model of Object.keys(c.models)) {
+      const ids = index.get(model) ?? [];
+      ids.push(id);
+      index.set(model, ids);
+    }
+  }
+  return index;
+});
 const route = useRoute();
 const models = computed(() => {
   const grants = props.catalog.consumptionEnabled
@@ -79,6 +115,11 @@ const models = computed(() => {
       allowed: grants.has(id),
       playground: playground.has(id),
       channel: target(id),
+      offer:
+        target(id) ??
+        (channelsByModel.value.get(id)?.length === 1
+          ? channelsByModel.value.get(id)?.[0]
+          : undefined),
       codingOnly: item?.codingOnly ?? !playground.has(id)
     };
   });
@@ -136,7 +177,7 @@ function tone(name: string | undefined) {
 </script>
 <template>
   <section class="endpoint">
-    <div class="llm-inline"><Connection /><b>模型服务</b></div>
+    <div class="llm-inline"><Connection /><b>API 入口</b></div>
     <div class="endpoint-url">
       <span>Base URL</span><code>{{ base }}</code
       ><CopyValue label="Base URL" :value="base" />
@@ -160,11 +201,14 @@ function tone(name: string | undefined) {
       >
       <small v-else-if="groupGap">{{ groupGap }}</small>
       <small v-else-if="selection && !key">所选 Key 已不可用，请重新选择。</small>
-      <button v-if="!busy && !error" class="llm-text" @click="refresh">刷新价格</button>
+      <small v-if="!busy && !error && !groupGap && !keys.length"
+        >还没有个人 Key？选择模型后即可创建。</small
+      >
       <router-link to="/llm/keys">{{
         keys.length ? "管理 Key" : "创建个人 Key"
       }}</router-link>
     </div>
+    <p v-if="actionError" class="llm-warning" role="alert">{{ actionError }}</p>
     <header class="model-tools">
       <div class="gateway-tabs">
         <button
@@ -216,13 +260,17 @@ function tone(name: string | undefined) {
         <div class="model-identity">
           <div class="model-name">
             <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
-              m.id
+              catalog.modelDisplayNames?.[m.id] || m.id
             }}</router-link
             ><CopyValue label="模型 ID" :value="m.id" />
           </div>
-          <small v-if="catalog.modelDisplayNames?.[m.id]">{{
-            catalog.modelDisplayNames[m.id]
-          }}</small>
+          <code
+            v-if="
+              catalog.modelDisplayNames?.[m.id] &&
+              catalog.modelDisplayNames[m.id] !== m.id
+            "
+            >{{ m.id }}</code
+          >
         </div>
         <div class="model-offer">
           <div class="aliases">
@@ -231,9 +279,9 @@ function tone(name: string | undefined) {
               ><CopyValue :value="alias" label="别名"
             /></span>
           </div>
-          <small v-if="m.channel && choices[m.channel]">
-            {{ choices[m.channel].displayName }} ·
-            {{ multiplierLabel(choices[m.channel].multiplier) }}
+          <small v-if="m.offer && choices[m.offer]">
+            {{ choices[m.offer].displayName }} ·
+            {{ multiplierLabel(choices[m.offer].multiplier) }}
           </small>
           <router-link
             v-if="catalog.consumptionEnabled && m.allowed"
@@ -242,8 +290,8 @@ function tone(name: string | undefined) {
             :to="{ path: '/llm/', query: { model: m.id } }"
           >
             {{
-              m.channel && choices[m.channel]
-                ? priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier)
+              m.offer && choices[m.offer]
+                ? priceSummary(prices[m.id]?.rates, choices[m.offer].multiplier)
                 : "查看各渠道价格"
             }}
             <ArrowRight />
@@ -268,14 +316,17 @@ function tone(name: string | undefined) {
                   client: m.codingOnly ? 'claude' : undefined
                 }
               }"
-              ><Reading />{{ m.codingOnly ? "客户端接入" : "接入" }}</router-link
+              ><Reading />{{
+                m.codingOnly ? "使用 Claude Code" : "接入应用"
+              }}</router-link
             >
             <button
               v-if="m.playground"
               class="llm-button primary-action"
-              @click="$emit('use', m.id, key?.keyId, m.channel)"
+              :disabled="busy || !!error"
+              @click="tryModel(m.id)"
             >
-              <VideoPlay />试用
+              <VideoPlay />立即试用
             </button>
           </div>
         </div>
@@ -294,7 +345,9 @@ function tone(name: string | undefined) {
               ? "暂时无法确认可用模型。"
               : selection
                 ? "当前 Key 无可用型号，请在个人 API Key 中核对渠道选择。"
-                : "暂无已授权模型，请联系管理员确认访问范围。"
+                : journey.joinFor
+                  ? "本人暂无已授权模型。可接入新服务，或选择已开通的分组。"
+                  : "暂无已授权模型，请联系管理员确认访问范围。"
       }}
       <button
         v-if="models.length"
@@ -306,6 +359,13 @@ function tone(name: string | undefined) {
       >
         重置筛选
       </button>
+      <div
+        v-else-if="!busy && !error && !selection && journey.joinFor"
+        class="detail-actions"
+      >
+        <router-link :to="resourceLink('services')">查看模型服务</router-link>
+        <button class="llm-text" @click="journey.joinFor()">选择本人分组</button>
+      </div>
     </div>
     <p v-if="!detail && route.query.model" class="llm-muted">当前目录中没有该模型。</p>
     <p class="sample-note">
@@ -322,10 +382,12 @@ function tone(name: string | undefined) {
   >
     <div class="llm">
       <div class="detail-title">
-        <h2>{{ detail.id }}</h2>
+        <h2>{{ catalog.modelDisplayNames?.[detail.id] || detail.id }}</h2>
         <CopyValue label="模型 ID" :value="detail.id" />
       </div>
       <dl class="detail-facts">
+        <dt>模型 ID</dt>
+        <dd>{{ detail.id }}</dd>
         <dt>模型厂商</dt>
         <dd>{{ detail.maker ?? "—" }}</dd>
         <dt>用途</dt>
@@ -362,7 +424,8 @@ function tone(name: string | undefined) {
           <button
             v-if="detail.playground"
             class="solid-action"
-            @click="$emit('use', detail.id, key?.keyId, detail.channel)"
+            :disabled="busy || !!error"
+            @click="tryModel(detail.id)"
           >
             进入 Playground
           </button>
@@ -433,9 +496,9 @@ function tone(name: string | undefined) {
   gap: 8px;
 }
 .endpoint {
-  padding: 14px 18px;
+  padding: 12px 16px;
   border: 1px solid var(--rv-border);
-  background: linear-gradient(110deg, var(--rv-primary-soft), var(--rv-surface));
+  background: var(--rv-surface);
   border-radius: 12px;
   gap: 20px;
   flex-wrap: wrap;
@@ -566,12 +629,28 @@ code {
   background: #ffebce;
   color: #925004;
 }
+.model-identity code {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.catalog > .llm-tools {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+}
+.catalog > .llm-tools label,
+.catalog > .llm-tools select {
+  max-width: 100%;
+}
+.catalog > .llm-tools a {
+  margin-left: auto;
+}
 .model-name {
-  margin: 12px 0 4px;
+  margin: 10px 0 4px;
 }
 .model-name a {
-  font-size: 16px;
-  font-weight: 620;
+  font-size: 18px;
+  font-weight: 650;
   color: var(--rv-text);
   letter-spacing: -0.03em;
 }
@@ -609,10 +688,12 @@ code {
   padding-top: 11px;
   font-size: 12px;
   min-height: 44px;
+  row-gap: 8px;
 }
 .actions {
-  gap: 14px;
+  gap: 12px;
   font-size: 13px;
+  flex-wrap: wrap;
 }
 .actions a {
   gap: 5px;

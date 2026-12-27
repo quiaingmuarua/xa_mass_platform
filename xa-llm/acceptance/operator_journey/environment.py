@@ -24,7 +24,9 @@ def proxy(sim):
             pass
 
         def do_POST(self):
-            if self.path != "/v1/messages" or self.headers.get("Host") != ORIGIN:
+            # Claude Code selects the existing Messages beta variant. Forward
+            # only the two exact targets understood by the simulator.
+            if self.path not in ("/v1/messages", "/v1/messages?beta=true") or self.headers.get("Host") != ORIGIN:
                 self.send_error(404)
                 return
             # Never forward consumer credentials or session headers.

@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
-import { suggestId } from "./onboarding";
+
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import {
   channelChoices,
   generate,
   newDraft,
   pathFor,
+  retarget,
+  type InstanceDraft,
   validate,
   type Existing
 } from "./draft";
 import { channelDraft, downloadJSON, type Directory } from "./definitions";
-import { validId } from "./summary";
+import { validId, authenticationLabel } from "./summary";
 import InstanceFields from "./InstanceFields.vue";
 
 const props = defineProps<{
@@ -34,6 +36,11 @@ const tab = ref("配置摘要");
 const dirty = ref(false);
 // Keep the whole inventory for collision checks. Only offer targets from the
 // deployment type selected in Provider management.
+const destinations = computed(() => new Map(d.channels.map((c) => [c.id, c])));
+function resetBindings(previous: string, channel = previous) {
+  for (const p of d.instances)
+    if (p.channel === previous) retarget(d, p, channel, base.value);
+}
 const targets = computed(() =>
   props.hosts.filter(
     (h) =>
@@ -58,8 +65,13 @@ const total = computed(() => d.instances.reduce((sum, p) => sum + p.count, 0));
 const body = ref<HTMLElement>();
 watch(step, () => body.value?.scrollIntoView?.({ block: "start" }));
 function selectHost(host: string) {
+  const previous = d.host;
   d.host = host;
   const h = base.value;
+  if (previous !== host) {
+    for (const p of d.instances)
+      retarget(d, p, routes.value.has(p.channel) ? p.channel : "", h);
+  }
   if (props.deployment) d.deployment = props.deployment;
   else if (h)
     d.deployment =
@@ -68,32 +80,33 @@ function selectHost(host: string) {
 function chooseDefinition(index: number, event: Event) {
   const id = (event.target as HTMLSelectElement).value;
   const original = d.channels[index];
-  if (id && props.directory)
-    d.channels[index] = channelDraft(
+  if (id && props.directory) {
+    const next = channelDraft(
       id,
       props.directory.apiProviders[id],
-      original.id || id
+      original.customId ? original.id : id
     );
+    next.customId = original.customId;
+    d.channels[index] = next;
+    if (original.id) resetBindings(original.id, next.id);
+  }
   dirty.value = true;
 }
 function moreChannel() {
   d.channels.push({ id: "", auth: "bearer", endpoint: "", pairs: [["", ""]] });
   dirty.value = true;
 }
-function accountId(channel: string) {
-  if (!channel) return "";
-  const used = [...(base.value?.instances ?? []), ...d.instances];
-  return suggestId(channel, Object.fromEntries(used.map((p) => [p.id, p])));
-}
 function moreInstance(channel = routes.value.keys().next().value ?? "") {
-  d.instances.push({
-    id: accountId(channel),
-    channel,
+  const p: InstanceDraft = {
+    id: "",
+    channel: "",
     models: [],
     count: 1,
     usage: "",
     awaitHealth: false
-  });
+  };
+  retarget(d, p, channel, base.value);
+  d.instances.push(p);
   dirty.value = true;
 }
 if (
@@ -287,7 +300,12 @@ async function copy() {
             · {{ c.auth }}</small
           >
           <label
-            >渠道 ID<input v-model.trim="c.id" maxlength="64" autocomplete="off"
+            >渠道 ID<input
+              v-model.trim="c.id"
+              :readonly="d.instances.some((p) => p.channel === c.id)"
+              maxlength="64"
+              autocomplete="off"
+              @input="c.customId = true"
           /></label>
           <label
             >API 地址<input
@@ -295,6 +313,7 @@ async function copy() {
               :readonly="c.fixed"
               autocomplete="off"
               placeholder="https://gateway.example.com/v1/messages"
+              @change="resetBindings(c.id)"
           /></label>
           <p v-for="pair in c.definitionId ? c.pairs : []" :key="pair[0]">
             {{ pair[0] }} → {{ pair[1] }}
@@ -320,10 +339,18 @@ async function copy() {
         <fieldset v-for="(p, i) in d.instances" :key="i">
           <legend>实例 {{ i + 1 }}</legend>
           <label
-            >实例 ID<input v-model.trim="p.id" maxlength="64" autocomplete="off"
+            >实例 ID<input
+              v-model.trim="p.id"
+              maxlength="64"
+              autocomplete="off"
+              @input="p.customId = true"
           /></label>
           <label
-            >API 渠道<select v-model="p.channel" @change="p.models = []">
+            >API 渠道<select
+              :value="p.channel"
+              @change="retarget(d, p, ($event.target as HTMLSelectElement).value, base)"
+            >
+              <option value="" disabled>请选择渠道</option>
               <option v-for="id in routes.keys()" :key="id">{{ id }}</option>
             </select></label
           >
@@ -341,6 +368,11 @@ async function copy() {
               清空并重新选择模型
             </button>
           </p>
+          <label v-if="p.confirmTarget" class="choice"
+            ><input type="checkbox" @change="p.confirmTarget = false" /> 保留自定义
+            ID，已核对 {{ p.channel }} 的目标和
+            {{ routes.get(p.channel)?.key ? pathFor(p.id) : "免认证方式" }}
+          </label>
           <InstanceFields
             v-model:usage="p.usage"
             v-model:count="p.count"
@@ -395,10 +427,18 @@ async function copy() {
               {{ id }} → {{ name }} {{ catalog.includes(id) ? "" : " · 未登记" }}
             </div>
           </div>
-          <div v-for="p in d.instances" :key="p.id">
-            {{ p.channel }} / {{ p.id }} · {{ p.models.join("、") }} 共享
-            {{ p.count }} 份并发
-          </div>
+          <fieldset v-for="p in d.instances" :key="p.id">
+            <legend>{{ p.id }} · {{ p.count }} 份共享并发</legend>
+            <b>{{ p.channel }} · {{ p.models.join("、") }}</b>
+            <code v-if="destinations.has(p.channel)"
+              >{{ destinations.get(p.channel)!.endpoint }} ·
+              {{ authenticationLabel(destinations.get(p.channel)!.auth) }}</code
+            >
+            <small v-else
+              >复用主机已有配置，请在 {{ d.host }} 核对该渠道的目标和认证方式。</small
+            >
+            <code>{{ routes.get(p.channel)?.key ? pathFor(p.id) : "无需凭据" }}</code>
+          </fieldset>
           <small v-if="[...allModels].some((m) => !catalog.includes(m))"
             >未在模型库中找到 ·
             {{ [...allModels].filter((m) => !catalog.includes(m)).join("、") }}</small

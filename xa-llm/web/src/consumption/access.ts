@@ -60,8 +60,11 @@ export function channelFor(
     ? channel
     : undefined;
 }
+export function assigned(key: PersonalKey) {
+  return key.effectiveAssignments ?? key.assignments;
+}
 export function forKey(models: GuideModel[], choices: Choices, key: PersonalKey) {
-  return models.filter((m) => channelFor(key.assignments, choices, m.id, m.maker));
+  return models.filter((m) => channelFor(assigned(key), choices, m.id, m.maker));
 }
 
 // For an issuance with no individual target the chosen channel must cover at
@@ -109,13 +112,13 @@ export function decide(
   if (selected) {
     const key = keys.find((k) => k.keyId === selected);
     if (!key) return unavailable("原 Key 已失效或撤销，请重新选择。");
-    const channel = channelFor(key.assignments, choices, model, maker);
+    const channel = channelFor(assigned(key), choices, model, maker);
     if (channel) return { state: "ready", keyId: selected, channel };
-    const assigned = key.assignments[maker];
+    const preferred = assigned(key)[maker];
     return unavailable(
-      !assigned
+      !preferred
         ? "当前 Key 未分配该厂商。"
-        : choices[assigned]
+        : choices[preferred]
           ? "所选渠道未提供此模型。"
           : "当前渠道授权不可用，请核对授权。"
     );
@@ -126,7 +129,7 @@ export function decide(
   if (!channels.length)
     return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");
   const matches = keys.filter((key) =>
-    channelFor(key.assignments, choices, model, maker)
+    channelFor(assigned(key), choices, model, maker)
   );
   if (!matches.length) return { state: "create-key", channels };
   if (matches.length > 1)
@@ -134,7 +137,7 @@ export function decide(
   return {
     state: "ready",
     keyId: matches[0].keyId,
-    channel: matches[0].assignments[maker]
+    channel: assigned(matches[0])[maker]
   };
 }
 export function explanation(result: AccessDecision) {

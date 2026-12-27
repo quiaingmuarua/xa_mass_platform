@@ -8,7 +8,13 @@ import {
 import { expect, it, vi } from "vitest";
 import { channelDesktop } from "../src/supply/desktop";
 import { createDemo } from "../src/preview/data";
-import { newDraft, generate, validate, type Existing } from "../src/supply/draft";
+import {
+  newDraft,
+  generate,
+  validate,
+  retarget,
+  type Existing
+} from "../src/supply/draft";
 import {
   capacity,
   summarySchema,
@@ -121,6 +127,45 @@ function draft() {
   }));
   return d;
 }
+it("keeps each credential file with its selected service on repeated switches", () => {
+  const d = draft();
+  d.deployment = "remote";
+  d.runtime = "https://runtime.example.org";
+  d.channels.push({
+    ...d.channels[0],
+    id: "go",
+    definitionId: "go",
+    endpoint: "https://go.example.com/v1/messages"
+  });
+  const [p, other] = d.instances;
+  other.id = "go-01";
+  for (const channel of ["go", "gateway", "go"]) {
+    p.awaitHealth = true;
+    retarget(d, p, channel);
+    expect(p).toMatchObject({ models: [], channel, usage: "", awaitHealth: false });
+    expect(p.id).toBe(channel === "go" ? "go-02" : "gateway-01");
+    expect(validate(d, 4, [], false)).not.toBe("");
+    p.models = ["a"];
+    const file = JSON.parse(generate(d, [], false).json);
+    expect(file.providers[p.id]).toMatchObject({
+      apiProvider: channel,
+      apiKeyFile: "credentials/upstream-" + p.id + ".key"
+    });
+    expect(file.apiProviders[channel].endpoint).toBe(
+      d.channels.find((c) => c.id === channel)?.endpoint
+    );
+  }
+  p.customId = true;
+  p.id = "manual";
+  retarget(d, p, "gateway");
+  p.models = ["a"];
+  expect(p.id).toBe("manual");
+  expect(() => generate(d, [], false)).toThrow(/重新核对/);
+  p.confirmTarget = false;
+  expect(JSON.parse(generate(d, [], false).json).providers.manual.apiProvider).toBe(
+    "gateway"
+  );
+});
 it("exports native settings, per-instance files and only one budget per instance", () => {
   const d = draft();
   const built = generate(d, [], false);

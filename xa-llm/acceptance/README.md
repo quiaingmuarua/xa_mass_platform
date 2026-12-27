@@ -97,11 +97,18 @@ serving a locally rebuilt `frontend/dist` without restarting Runtime), see
 
 - The [runner](run_operator_journey.py) uses one private network,
   one real Redis and a loopback-only simulator. A temporary TLS origin
-  serves Messages. Pro A uses a two-second local file policy and a
+  serves Messages on the base path and the exact `?beta=true` variant used by
+  Claude Code. The recurring journey uses the packaged UI and SDK. A separate
+  CLI run is necessary to verify a copied shell configuration with Claude Code.
+  Pro A uses a two-second local file policy and a
   one-second atomic publisher. Advancing simulator time only affects
   the synthetic subscription. No official quota or Magpie access is enabled.
 - The browser switches applications and uses separate admin, manager
-  and member contexts. Browser-only onboarding is required. Chromium
+  and member contexts. Browser-only onboarding starts at **模型服务**.
+  The channel form registers both models. Verify the disabled account explicitly.
+  The member selects a model before issuing the personal Key. Keep that choice
+  through the first turn without reselecting it. A fresh login after restart
+  selects the existing Key explicitly. Chromium
   passively observes the Playground response to associate its native
   message ID with the Runtime ID. The first upstream verification is
   charged separately from consumer traffic.

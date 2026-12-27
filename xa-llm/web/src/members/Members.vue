@@ -23,6 +23,7 @@ const props = defineProps<{
   catalog?: ChatCatalog;
   canGrant?: boolean;
   manageAgents?: boolean;
+  initialGroup?: string;
 }>();
 const emit = defineEmits<{ grant: [user: string] }>();
 const { request } = useWorkspaceApi();
@@ -87,6 +88,11 @@ async function loadGroups() {
       undefined,
       caller
     )) as Enrollment[];
+    if (props.initialGroup) {
+      groupId.value = options.value.find((g) => g.id === props.initialGroup)?.id ?? "";
+      if (!groupId.value) error.value = "所选分组已不可用，请重新核对分组。";
+      return;
+    }
     groupId.value =
       options.value.find((g) => g.recommended)?.id ??
       (!props.canGrant && options.value.length === 1 ? options.value[0].id : "");
@@ -356,7 +362,11 @@ onBeforeUnmount(() => {
             <strong><UserFilled />普通成员</strong>
             <section v-if="catalog?.consumptionEnabled || preview">
               <label
-                >用户组<select v-model="groupId" :disabled="busy || pendingGroups">
+                >用户组<select
+                  v-model="groupId"
+                  aria-label="用户组"
+                  :disabled="busy || pendingGroups"
+                >
                   <option value="">暂不分组</option>
                   <option v-for="g in options" :key="g.id" :value="g.id">
                     {{ g.name }} · {{ g.channels }} 个渠道 · {{ g.models }} 个型号

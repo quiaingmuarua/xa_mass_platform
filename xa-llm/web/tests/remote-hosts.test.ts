@@ -44,7 +44,7 @@ const managerApp = () => createApp(RemoteManagement, { base: "" });
 beforeEach(() => api.mockReset());
 it.each([
   [false, "当前部署未开启远程管理"],
-  [true, "尚未发现 Manager Worker"],
+  [true, "文件部署的 Host 仍可提供推理"],
   [403, "需要平台管理员账号"],
   [18023, "当前入口不允许此请求"],
   [503, "请检查连接后刷新"]

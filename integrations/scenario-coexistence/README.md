@@ -33,8 +33,10 @@ python integrations/scenario-coexistence/preview_access.py --root distribution/s
 ```
 
 The isolated fixture enables member creation. Chromium switches from Console to XA LLM
-in one tab. The operator reviews an external Host, creates a customer and grants access.
-The member issues a personal Key and receives a completed Playground stream over the
+in one tab. In file mode the operator sees the independent Host entry without
+an online credential action, reviews the Host, creates a customer and grants access.
+The member starts on the model card, issues a personal Key and continues with
+the same model and Key to a completed Playground stream over the
 original HTTP origin. Match the Message ID to the selected Worker, verified terminal
 and PostgreSQL Usage row. Check agent isolation, cooldown, restart and revocation across
 HTTP and HTTPS. Restart checks retained data and connection identities. It does not

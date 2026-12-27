@@ -37,15 +37,32 @@ def exercise(run, launcher, report):
 
         report["stage"] = "resources"
         with page.expect_response(run.url + API + "/supply/definitions") as definitions:
-            page.get_by_role("link", name="资源总览").click()
+            page.get_by_role("link", name="模型服务", exact=True).click()
         require(definitions.value.ok, "Definitions failed")
-        page.get_by_text("preview-chat", exact=True).first.wait_for()
-        with page.expect_response(run.url + API + "/supply/hosts") as hosts:
-            page.get_by_role("link", name="管理服务").click()
+        page.get_by_text("使用文件部署。", exact=False).wait_for()
+        before = len(ui.writes)
+        hosts_url = run.url + API + "/supply/hosts"
+        accessed_hosts = False
+
+        def observe_hosts(req):
+            nonlocal accessed_hosts
+            if req.url == hosts_url:
+                accessed_hosts = True
+
+        page.on("request", observe_hosts)
+        require(not page.get_by_role("button", name="添加账号", exact=True).count(),
+                "Online credentials offered in file mode")
+        click(page, "连接独立 Host")
+        click(page, "下一步")
+        page.get_by_placeholder("https://workers.example.com").wait_for()
+        require(not page.locator('.draft input[type="password"]').count(), "Remote credential requested")
+        click(page, "取消")
+        page.wait_for_url(run.url + "/llm/providers?tab=services")
+        page.remove_listener("request", observe_hosts)
+        require(not accessed_hosts and len(ui.writes) == before, "File editor accessed remote management")
+        with page.expect_response(hosts_url) as hosts:
+            page.get_by_role("link", name="远程 Host", exact=True).click()
         require(hosts.value.ok, "Host management failed")
-        listing = page.locator(".remote-hosts details.evidence:not([open]) summary")
-        if listing.is_visible():
-            listing.click()
         host = page.locator('section.host[aria-label="preview-chat"] button.expand-host')
         if host.get_attribute("aria-expanded") == "false":
             host.click()
@@ -61,7 +78,7 @@ def exercise(run, launcher, report):
         page.goto(run.url + "/llm/keys")
         page.get_by_text("我的消费 Key", exact=True).wait_for()
         report["stage"] = "grant"
-        member, token = ui.grant_and_issue(page, login, "preview-fixture")
+        member, token = ui.grant_and_issue(page, login, "preview-fixture", model="preview-chat")
         request("/supply/definitions", login, expected=403)
         require(request("/v1/models", token)["data"][0]["id"] == "preview-chat", "Personal discovery")
         report["stage"] = "playground"

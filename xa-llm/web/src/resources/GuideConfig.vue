@@ -34,40 +34,38 @@ watch(
   },
   { immediate: true }
 );
-const title = computed(() =>
-  pi.value
-    ? fragment.value
-      ? "providers 对象片段"
-      : "models.json"
-    : code.value
-      ? "启动 Claude Code"
-      : sdk.value
-        ? "Python · 列出模型"
-        : "cURL · 列出模型"
-);
+const targeted = computed(() => !desktop.value && !pi.value && !!model.value);
+const title = computed(() => {
+  if (pi.value) return fragment.value ? "providers 对象片段" : "models.json";
+  if (code.value)
+    return targeted.value
+      ? "用 " + model.value!.name + " 启动 Claude Code"
+      : "Claude Code · 自动发现";
+  return (
+    (sdk.value ? "Python" : "cURL") +
+    (targeted.value ? (stream.value ? " · 流式调用" : " · JSON 调用") : " · 列出模型")
+  );
+});
 const setup = computed(() => {
   const { base, env, models } = props;
   if (pi.value) return piConfig(base, env, models, fragment.value);
-  if (code.value) return claudeConfig(base, env);
+  if (code.value) return claudeConfig(base, env, model.value?.id);
+  if (model.value)
+    return messagesExample(
+      base,
+      env,
+      sdk.value,
+      model.value.id,
+      stream.value,
+      session.value
+    );
   return discovery(base, env, sdk.value);
-});
-const example = computed(() => {
-  if (!model.value) return "";
-  if (code.value) return claudeConfig(props.base, props.env, model.value.id);
-  return messagesExample(
-    props.base,
-    props.env,
-    sdk.value,
-    model.value.id,
-    stream.value,
-    session.value
-  );
 });
 const personal = computed(() => props.env === "XA_LLM_API_KEY");
 </script>
 <template>
   <div class="instructions">
-    <div class="base">
+    <div v-if="desktop" class="base">
       <label
         ><Link />Base URL · {{ mapped ? "客户端兼容" : "原生 API" }} · Anthropic
         Messages</label
@@ -83,8 +81,8 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         >请使用签发时已保存的个人 Key。明文无法回读，平台登录凭据不能代替它。</template
       >
       <template v-else>请先启用个人 API Key，登录凭据仅供工作台使用。</template>
-      <template v-if="!preview">
-        127.0.0.1 地址仅供本机开发。远程客户端请使用部署提供的 HTTPS 地址。
+      <template v-if="!preview && base.startsWith('http://127.0.0.1:')">
+        此地址仅供本机开发，远程客户端请使用部署提供的 HTTPS 地址。
       </template>
       <template v-if="!desktop">
         在本机设置环境变量 <code>{{ env }}</code
@@ -134,14 +132,43 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           <code>~/.pi/agent/models.json</code>。保留已有服务，模型范围变化后请重新生成。
         </p>
       </template>
-      <p v-else-if="code">
-        在新终端中启动，输入 <code>/model</code> 查看网关返回的候选。仅名称含 claude 或
-        anthropic 的条目可能进入选择器。
-      </p>
-      <p v-else>查询模型列表不会发起推理。列表由服务端按当前凭据和请求资格返回。</p>
+      <template v-else>
+        <label v-if="!target">
+          {{ code ? "启动模型" : "调用模型" }}
+          <select v-model="pick" aria-label="接入模型">
+            <option value="">{{ code ? "自动发现" : "只查询模型列表" }}</option>
+            <option v-for="m in models" :key="m.id" :value="m.id">
+              {{ m.name }} · {{ m.id }}
+            </option>
+          </select>
+        </label>
+        <div v-if="targeted && !code" class="choices">
+          <button :aria-pressed="!stream" @click="stream = false">JSON</button>
+          <button :aria-pressed="stream" @click="stream = true">Streaming</button>
+          <label><input v-model="session" type="checkbox" />使用 Session</label>
+        </div>
+        <p v-if="targeted && session && !code">
+          先设置稳定的 <code>XA_SESSION_ID</code>，普通调用无需 Session。
+        </p>
+        <p v-if="code && !targeted">
+          启动后输入
+          <code>/model</code>
+          查看候选。自动发现可能缺少编码会话标识，指定模型可直接启动。
+        </p>
+        <p v-else-if="!targeted">查询模型列表不会发起推理。</p>
+        <small v-if="code || targeted"
+          >在本机执行可能产生费用，包括客户端辅助请求。工作台不会自动执行命令。</small
+        >
+      </template>
       <div class="snippet">
         <header>
-          {{ title }}<CopyValue :key="setup" :value="setup" label="配置" caption />
+          {{ title
+          }}<CopyValue
+            :key="setup"
+            :value="setup"
+            :label="code ? '启动命令' : targeted ? '调用示例' : '配置'"
+            caption
+          />
         </header>
         <pre><code>{{setup}}</code></pre>
       </div>
@@ -153,63 +180,37 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           >Pi 配置说明 ↗</a
         >
       </p>
-      <p v-if="code" class="caution">
-        自动发现可能缺少编码会话标识。未列出的模型可尝试用实际 ID
-        启动，仍需满足客户端及用途要求。辅助请求也可能计费。<a
-          href="https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery"
-          target="_blank"
-          rel="noreferrer"
-          >发现规则 ↗</a
-        >
+      <p v-if="model?.coding" class="caution">
+        仅编码用途，请在新会话中使用支持的客户端。请勿将上游模型名称替换到这份配置中。
       </p>
+      <details class="base">
+        <summary>网关地址{{ targeted ? "与模型发现" : "" }}</summary>
+        <div>
+          <code>{{ base }}</code
+          ><CopyValue :value="base" label="Base URL" caption />
+        </div>
+        <template v-if="targeted">
+          <p>发现结果取决于客户端身份，列表可能不包含仅编码模型。</p>
+          <pre><code>{{code?claudeConfig(base,env):discovery(base,env,sdk)}}</code></pre>
+        </template>
+      </details>
     </template>
-    <details class="example" :open="!!target">
-      <summary>
-        {{
-          code
-            ? "按实际模型 ID 启动"
-            : pi || desktop
-              ? "在 Playground 试用"
-              : "生成推理示例"
-        }}
-      </summary>
+    <div v-if="(pi || desktop) && !target" class="choices">
       <label
-        >{{ code ? "启动模型" : "测试模型" }}
-        <select v-model="pick" aria-label="接入模型">
+        >试用模型<select v-model="pick" aria-label="接入模型">
           <option disabled value="">选择一个模型</option>
-          <option v-for="m in models" :key="m.id" :value="m.id">{{ m.id }}</option>
+          <option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select></label
       >
-      <template v-if="model">
-        <template v-if="!pi && !desktop">
-          <div v-if="!code" class="choices">
-            <button :aria-pressed="!stream" @click="stream = false">JSON</button>
-            <button :aria-pressed="stream" @click="stream = true">Streaming</button>
-            <label><input v-model="session" type="checkbox" />使用 Session</label>
-          </div>
-          <p v-if="session">
-            先设置稳定的 <code>XA_SESSION_ID</code>。普通调用无需 Session。
-          </p>
-          <div class="snippet">
-            <header>
-              {{ code ? "指定启动模型" : stream ? "流式调用" : "JSON 调用"
-              }}<CopyValue :key="example" :value="example" label="示例" caption />
-            </header>
-            <pre><code>{{example}}</code></pre>
-          </div>
-          <small>在本机执行可能产生费用，工作台不会自动运行命令。</small>
-        </template>
-        <button
-          v-if="!model.coding"
-          class="llm-button"
-          :disabled="busy"
-          @click="$emit('play', model.id)"
-        >
-          <VideoPlay />进入 Playground
-        </button>
-        <small v-else>仅编码用途，需使用符合条件的客户端及会话。</small>
-      </template>
-    </details>
+    </div>
+    <button
+      v-if="model && !model.coding"
+      class="llm-button"
+      :disabled="busy"
+      @click="$emit('play', model.id)"
+    >
+      <VideoPlay />进入 Playground
+    </button>
     <div class="footer">
       <router-link :to="{ path: '/llm/usage', query: { model: model?.id } }"
         >查看使用情况 →</router-link
@@ -229,8 +230,7 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
   </div>
 </template>
 <style scoped>
-.instructions,
-.example[open] {
+.instructions {
   display: grid;
   gap: 14px;
   grid-template-columns: minmax(0, 1fr);
@@ -293,6 +293,7 @@ svg {
   width: 15px;
 }
 header {
+  flex-wrap: wrap;
   padding: 8px 14px;
   font-size: 13px;
   background: var(--rv-bg);
@@ -355,7 +356,7 @@ select {
   color: var(--rv-primary);
   background: var(--rv-primary-soft);
 }
-.example .llm-button {
+.instructions .llm-button {
   justify-self: start;
 }
 small {

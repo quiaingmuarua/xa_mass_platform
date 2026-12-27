@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
         {{
           search || exact
             ? "没有匹配的管理 Worker，请核对筛选条件。"
-            : "远程管理已开启，尚未发现 Manager Worker。请核对 Host 管理开关和供给账号的 llm-host-managers 注册授权。"
+            : "当前未发现在线管理通道。文件部署的 Host 仍可提供推理。需要远程调容时，请核对 Manager Worker 和 llm-host-managers 授权。"
         }}
       </div>
       <article v-for="m in list" :key="m.workerId" class="llm-panel">

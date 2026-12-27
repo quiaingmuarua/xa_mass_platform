@@ -28,12 +28,32 @@ export function useWorkspaceJourney(options: {
   const seed = shallowRef<KeySeed>();
   const groupStart = shallowRef<GroupStart>();
   const resumeIssue = ref(false);
+  const enrollmentGroup = ref<string>();
+  // Only an explicit click in this login carries the admin's global query.
+  // A bookmark, reload or shared link always starts with personal history.
+  let accountTrace: { host: string; instance: string } | undefined;
+  function traceFor(host: string, instance: string) {
+    accountTrace = { host, instance };
+    void router
+      .push({ path: pagePaths.scheduling, query: { tab: "traces" } })
+      .then((failure) => {
+        if (failure) accountTrace = undefined;
+      });
+  }
+  function enrollFor(id: string) {
+    enrollmentGroup.value = id;
+    void router.push(pagePaths.members).then((f) => {
+      if (f) enrollmentGroup.value = undefined;
+    });
+  }
 
   function openGroups(start: GroupStart) {
     if (!groupsEnabled.value) return;
     groupStart.value = start;
     void router
-      .push(resourceLink(start.create ? "model-groups" : "consumer-grants"))
+      .push(
+        resourceLink(start.create || start.extend ? "model-groups" : "consumer-grants")
+      )
       .then((failure) => {
         if (failure) groupStart.value = undefined;
       });
@@ -106,7 +126,9 @@ export function useWorkspaceJourney(options: {
   }
 
   function resetJourney() {
+    accountTrace = undefined;
     groupStart.value = undefined;
+    enrollmentGroup.value = undefined;
     resumeIssue.value = false;
     guideSelection.value = undefined;
     consumption.clear();
@@ -115,6 +137,7 @@ export function useWorkspaceJourney(options: {
     seed.value = undefined;
     const defaults = listState();
     Object.assign(filters.models, defaults.models);
+    Object.assign(filters.services, defaults.services);
     Object.assign(filters.providers, defaults.providers);
     Object.assign(filters.remote, defaults.remote);
   }
@@ -122,8 +145,17 @@ export function useWorkspaceJourney(options: {
   provide(journeyKey, {
     play,
     filters,
+    traceFor,
+    takeTrace() {
+      const account = accountTrace;
+      accountTrace = undefined;
+      return account;
+    },
     get joinFor() {
       return groupsEnabled.value ? joinFor : undefined;
+    },
+    get enrollFor() {
+      return session.catalog.value?.canCreateMembers ? enrollFor : undefined;
     },
     get openGroups() {
       return groupsEnabled.value ? openGroups : undefined;
@@ -138,6 +170,7 @@ export function useWorkspaceJourney(options: {
 
   watch(view, (next) => {
     pending.value = undefined;
+    if (next !== "members") enrollmentGroup.value = undefined;
     if (next !== "keys") {
       resumeIssue.value = false;
       guideSelection.value =
@@ -156,6 +189,7 @@ export function useWorkspaceJourney(options: {
     pending,
     seed,
     groupStart,
+    enrollmentGroup,
     resumeIssue,
     openGroups,
     groupsSaved,

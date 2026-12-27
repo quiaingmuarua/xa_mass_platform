@@ -2,7 +2,9 @@ import { validId, validMapping } from "./summary";
 import type { Directory } from "./definitions";
 import type { Model } from "../shared/observations";
 
+import type { Preset } from "./references";
 export type Start = {
+  preset?: Preset["id"] | "custom";
   predecessor?: string;
   channel?: string;
   definition?: string;

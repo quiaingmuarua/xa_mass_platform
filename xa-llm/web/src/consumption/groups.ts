@@ -19,6 +19,7 @@ export type ModelGroup = {
 export type GroupDraft = ModelGroup & { recommended: boolean };
 export type GroupStart = {
   returnKey?: boolean;
+  extend?: boolean;
   goal?: ConnectionIntent;
   user?: string;
   group?: string;

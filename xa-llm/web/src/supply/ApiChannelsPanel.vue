@@ -19,6 +19,8 @@ const props = defineProps<{
   base: string;
   personal: boolean;
   hostNotice?: string;
+  online?: boolean;
+  checking?: boolean;
   publishedModels?: string[];
   catalog: Model[];
 }>();
@@ -223,7 +225,9 @@ watch(
           <h2>{{ current.displayName || selected }}</h2>
         </div>
         <button class="llm-button" @click="open(selected)">编辑渠道和模型映射</button>
+        <span v-if="checking" role="status">正在确认接入方式…</span>
         <button
+          v-else-if="online"
           type="button"
           class="solid-action"
           @click="
@@ -238,6 +242,16 @@ watch(
         >
           为此渠道添加账号
         </button>
+        <button
+          v-if="!checking"
+          :class="online ? 'llm-button' : 'solid-action'"
+          @click="emit('configure', selected)"
+        >
+          生成独立 Host 配置
+        </button>
+        <small v-if="!checking && !online && !hostNotice"
+          >当前使用文件部署。上游凭据仅保存在目标主机。</small
+        >
         <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
         <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
         <span
@@ -319,9 +333,6 @@ watch(
           "
         >
           用此渠道创建用户组
-        </button>
-        <button class="llm-button" @click="emit('configure', selected)">
-          生成 Host 文件
         </button>
       </div>
       <p v-else>当前目录没有这个定义，请返回列表刷新。</p>

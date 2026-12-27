@@ -214,27 +214,23 @@ example names below describe that isolated installation.
    and [cooldown](#instance-scheduling-cooldown) with their documented
    storage and access requirements. A fresh installation can start with no
    models, supplied resources or user groups. Register models online.
-2. **Connect the first subscription.** Sign in to Console, switch to
-   XA LLM and open 模型库. Add Fiction Labs and the actual IDs
-   `lab-flash` and `lab-pro`. Under Provider 管理 choose 添加账号,
-   then 添加 API 渠道. Register Subscription with the complete verified
-   HTTPS Messages URL, Bearer authentication and the supplier names
-   `fake-flash` and `fake-pro`. Check the address before entering
-   the Pro B test credential. Select both models and four slots. Saving
-   leaves supply disabled. Explicit verification submits one potentially
-   billable request. Enable separately and check installed capacity.
-3. **Invite a member.** In Console grant the trusted manager
-   `llm-admin` and issue a login key. As platform administrator, create
-   Developer under 用户组, select Subscription, review and confirm. Assign
-   the delegated creator to Developer. That creator can then open 成员管理,
-   create Alice and assign her to the same enabled group.
-   Deliver the initial login key privately. The administrator can also assign
-   an existing member under 成员分组.
-4. **Try the service as Alice.** Sign in separately at `/llm/`. Create
-   and save a personal key. Use 接入指南 for the SDK base URL, select
-   the key and Flash in Playground, then follow 查看本次调用 into personal
-   Usage. Keep the platform key for login and the personal token for
-   external inference. Check the model and Message ID.
+2. **Connect the first subscription.** Switch from Console to XA LLM and
+   open **模型服务 → 服务概览**. Choose **自定义服务** under the setup options.
+   Set Subscription, the reviewed HTTPS Messages target, Bearer authentication
+   and maker `fiction`. Map `lab-flash` and `lab-pro` to `fake-flash` and
+   `fake-pro`. The channel form can register those models in one workflow.
+   Review the target before providing the test credential. Select both models
+   and four shared slots. Saving leaves the account disabled. A confirmed
+   verification may incur one charge. Enable separately and check installation.
+3. **Invite a member.** After enablement use **开放给团队** or open **用户与授权**.
+   Create Developer with the intended model subset, review and confirm.
+   Use **开通新成员** to select this group in the creation form. A delegated
+   creator can only assign their own enabled group. To grant an existing user
+   such as Alice, use **成员分组**. Deliver login credentials privately.
+4. **Try the service as Alice.** Sign in at `/llm/`. Choose Flash and **立即试用**,
+   check the offered scope and issue a Key. Save the one-time token. Continue
+   to Playground, check the channel, send and open **查看本次调用**. Match
+   the model and Message ID. Use **接入应用** for client configuration.
 5. **Operate.** Add another subscription to the existing channel with
    its own credential and shared capacity. When changing membership, check
    which selections each key will lose. A group default only preselects a
@@ -449,7 +445,7 @@ Keep the existing model dimension and any affinity pair.
    They keep their platform key for workspace login. The first activation
    locks the maker of every registered model. Use a new actual ID for
    a different maker. Edit aliases and coding restrictions in the library. Instance `usageType` only describes the resource.
-2. Under **管理 → 用户组**, authorize whole API channels or fixed model subsets.
+2. Under **用户与授权 → 用户组**, authorize whole API channels or fixed model subsets.
    Select optional defaults for makers with several channels. Each member can
    choose one of those channels per maker on each key. Removing authorization
    clears that selection. A disabled group retains selections for later use.
@@ -490,7 +486,7 @@ in the current definitions snapshot. For older documents follow the
 backup and reconcile grants and revocations before rollback.
 
 1. Enable [personal consumption](#personal-consumption) for public access to
-   the maker paths. Open **全局定义 → API 渠道** as a platform administrator
+   the maker paths. Open **高级管理 → API 渠道** as a platform administrator
    with `chat.use`, chat Project and `runtime.view`. Use the same protected HTTPS
    management entrance as for [global definitions](#global-definitions).
 2. Create or edit a channel, or choose **添加名称** on a model row. Set
@@ -636,7 +632,7 @@ cannot verify these two conditions. Use a Gateway Key restricted to the
 intended providers and models. Check data handling, permitted workloads
 and billing terms before connecting.
 
-1. In **Provider 管理**, choose **接入 Magpie**. Choose the public or
+1. In **模型服务 → 内置供给**, choose **接入 Magpie**. Choose the public or
    Host-addressed mode, confirm the scheme, host and port and enter a
    Gateway Key. The Runtime uses Bearer authentication. A public service
    requires HTTPS on port 443. For `http://magpie:20128` on a container
@@ -1014,7 +1010,7 @@ normal resolution. Do not publish internal names to external resolvers.
 ### Connect an instance
 
 1. Sign in over HTTPS as a platform administrator with Project `chat`,
-   `chat.use` and `runtime.view`. Open **Provider 管理 → 内置供给**. Check the managed Host key.
+   `chat.use` and `runtime.view`. Open **模型服务 → 内置供给**. Check the managed Host key.
 2. Choose **添加账号** and select an existing API channel. If needed,
    use **添加 API 渠道** to open the channel form. Select a preset or
    **手动填写**. For a fixed service, enter a public HTTPS DNS name on port 443 and a
@@ -1074,7 +1070,7 @@ master key before admitting requests. Never derive historical authorization from
 
 ## Supply configuration
 
-In **Provider 管理**, use **内置供给 → 生成供给配置** to prepare a declaration
+In **模型服务**, use **内置供给 → 生成供给配置** to prepare a declaration
 for offline import or **远程 Host → 生成远程配置** for an independent Host.
 Use online management for changes to managed instances. Choose a new Host
 or additions to a known
@@ -1085,6 +1081,13 @@ mapping, adoption revision and target. Each instance selects
 a subset and shares one budget across those models. Confirm equivalent terms
 for all instances serving the same ID. Review the JSON and deployment notes
 before downloading. Treat private addresses and model maps as sensitive.
+
+For an independent deployment start from **模型服务 → 服务概览 → 连接独立 Host**.
+Only use the Worker HTTPS origin provided by the operator. The browser never
+requests a supplier secret. Changing the target resets model selection, usage
+type and health checks. An automatically generated ID and file path follow
+the channel. Review custom IDs again before export and verify each file's
+contents on the destination Host.
 
 For a Remote Host file or an offline import source use **生成新增片段**.
 To reference an existing channel,
@@ -1571,7 +1574,7 @@ retirement, then observes the close grace and purges the whole Task even if
 the global background retention sweep is off. The sweep settings of other
 Projects stay unchanged. No changes to the Worker Hosts are required.
 
-Use **运行观测 → 配置观测** or `GET /api/v1/llm/configuration?include=lifecycle`
+Use **高级管理 → 配置观测** or `GET /api/v1/llm/configuration?include=lifecycle`
 with chat access and `runtime.view` to compare the logical Channel, Tasks,
 local uses and maintenance observation time. A due time is an estimate.
 When maintenance is deferred, check client output, outstanding submissions,

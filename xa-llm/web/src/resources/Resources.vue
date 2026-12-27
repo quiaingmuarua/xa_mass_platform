@@ -3,6 +3,7 @@ import OwnerSamples from "./OwnerSamples.vue";
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Connection, Plus } from "@element-plus/icons-vue";
+import ServiceAccess from "../consumption/ServiceAccess.vue";
 import type { KeySeed } from "../consumption/keys";
 import { executionSection, isDefinitionTab, resourceLink, resourceTab } from "../pages";
 import type { Edit } from "../preview/edit";
@@ -10,6 +11,7 @@ import { qualifiedChannelsKey } from "../shared/context";
 import type { Observation } from "../shared/observations";
 import Configure from "../supply/Configure.vue";
 import "../supply/connect.css";
+import ChannelEditor from "../supply/ChannelEditor.vue";
 import type { Reference } from "../supply/definitions";
 import DefinitionPanel from "../supply/DefinitionPanel.vue";
 import type { EditSupply, Management } from "../supply/managed";
@@ -60,6 +62,11 @@ const manage = shallowRef<EditSupply>();
 const retiring = ref(false);
 const notice = ref("");
 const file = ref<HTMLInputElement>();
+const filePreset = ref<Start["preset"]>();
+function deploy(definition?: string) {
+  filePreset.value = undefined;
+  start(undefined, undefined, definition, "remote");
+}
 
 const tab = computed(() => resourceTab(route.query.tab));
 const accounts = computed(() => executionSection(tab.value) === "instances");
@@ -85,7 +92,6 @@ const {
   applyDirectory,
   openManaged,
   updateHost,
-  setActual,
   acceptSummary,
   forgetHost,
   clearTransient
@@ -130,7 +136,7 @@ function saved(v: Management, targetId: string, kind: string) {
     manage.value?.action === "retire" || manage.value?.action === "remove-channel";
   const inlineEdit = manage.value?.action === "configure" && !focus.value;
   reference.value = undefined;
-  setActual(v);
+  updateHost(v);
   manage.value = undefined;
   if (retiring.value)
     void router.replace(resourceLink("instances")).finally(() => {
@@ -144,7 +150,10 @@ function saved(v: Management, targetId: string, kind: string) {
 }
 
 const configuring = computed(
-  () => !!snapshots && route.query.action === "configure" && tab.value === "hosts"
+  () =>
+    !!snapshots &&
+    route.query.action === "configure" &&
+    (tab.value === "hosts" || tab.value === "services")
 );
 const context = shallowRef<{
   host?: string;
@@ -177,7 +186,7 @@ function start(
   };
   void router.push({
     path: "/llm/providers",
-    query: { tab: "hosts", action: "configure" }
+    query: { tab: tab.value === "services" ? "services" : "hosts", action: "configure" }
   });
 }
 
@@ -262,7 +271,7 @@ watch(
 );
 
 function exitDraft() {
-  const target = resourceLink(pane.value);
+  const target = resourceLink(tab.value === "services" ? "services" : pane.value);
   context.value = {};
   void router.replace(target);
 }
@@ -271,6 +280,8 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    filePreset.value = undefined;
+    if (!configuring.value) context.value = {};
     clearTransient();
     reference.value = undefined;
     manage.value = undefined;
@@ -304,6 +315,18 @@ watch(
 );
 </script>
 <template>
+  <ChannelEditor
+    v-if="filePreset && directory"
+    :base="base"
+    :directory="directory"
+    :initial-preset="filePreset"
+    file-only
+    :catalog="data.config?.models ?? []"
+    :personal="personal"
+    @close="filePreset = undefined"
+    @changed="applyDirectory"
+    @saved="deploy"
+  />
   <MagpieConnect
     v-if="connecting?.magpie && directory && gatewayHost?.available"
     :view="gatewayHost"
@@ -322,17 +345,27 @@ watch(
     :directory="directory"
     :base="base"
     :personal="personal"
-    :catalog="connecting.catalog"
+    :catalog="data.config?.models ?? connecting.catalog"
+    @registered="emit('refresh')"
     @magpie="connecting = { ...connecting, magpie: true }"
-    @issue="
-      emit('changed');
-      emit('issue', $event);
-    "
     @close="finish"
     @updated="updateHost"
     @changed="applyDirectory"
     @refresh="finish"
-  />
+  >
+    <template #access="{ service }">
+      <ServiceAccess
+        :base="base"
+        :directory="directory"
+        :service="service"
+        @close="finish"
+        @issue="
+          emit('changed');
+          emit('issue', $event);
+        "
+      />
+    </template>
+  </ConnectProvider>
   <ReferenceEditor
     v-if="reference && directory && inv.byHost.has(reference.host)"
     :target="reference"
@@ -356,7 +389,11 @@ watch(
       :directory="directory"
       :inventory="inv"
       :personal="personal"
-      :host-notice="openingGateway ? '正在读取受管 Host…' : gatewayNotice"
+      :online="!readingManaged && !!gatewayHost?.available"
+      :checking="readingManaged"
+      :host-notice="
+        readFailure || (openingGateway ? '正在读取受管 Host…' : gatewayNotice)
+      "
       :published-models="data.config?.models.map((m) => m.modelId)"
       :catalog="data.config?.models ?? []"
       :legacy="legacy"
@@ -365,7 +402,7 @@ watch(
       @refresh="emit('refresh')"
       @magpie="openManaged()"
       @account="openManaged"
-      @configure="start(undefined, undefined, $event)"
+      @configure="deploy"
     />
     <div
       v-else-if="!reference && !connecting && !definitionFailure"
@@ -398,9 +435,16 @@ watch(
       <span v-if="data.sample?.unreadableCount"
         >{{ data.sample.unreadableCount }} 条记录不可读。
       </span>
-      <span v-if="inv.unassigned"
-        >{{ inv.unassigned }} 条记录缺少 Host 或实例身份，已从清单排除。</span
-      >
+      <span v-if="inv.unassigned">
+        {{ inv.unassigned }} 条记录缺少 Host 或实例身份，暂未计入账号。
+      </span>
+      <template v-if="tab === 'services' && inv.unassigned">
+        若刚启动 Host，请等连接完成后再核对，无需重复添加。
+        <button class="llm-text" :disabled="data.loading" @click="emit('refresh')">
+          重新核对账号
+        </button>
+        <router-link to="/llm/scheduling">查看调度观测</router-link>
+      </template>
     </p>
     <p v-if="readFailure" class="llm-warning">{{ readFailure }}下方保留现有观察。</p>
     <SupplyEditor
@@ -428,6 +472,7 @@ watch(
       :directory="directory"
       :catalog="data.config?.models.map((m) => m.modelId) ?? []"
       v-bind="context"
+      :deployment="tab === 'services' ? 'remote' : context.deployment"
       @close="exitDraft"
     />
     <div v-if="notice" role="status" class="llm-warning">{{ notice }}</div>
@@ -452,10 +497,40 @@ watch(
       />
       <template v-else>
         <ChannelInventory
-          v-if="accounts && strict && directory && snapshots"
+          v-if="tab === 'services' && directory && snapshots"
+          :managed="managed"
+          :busy="readingManaged || !canConnect || data.loading"
+          :failed="!!readFailure || (!!managed && !managed.available)"
+          :strict="strict"
           :inventory="inv"
           :directory="directory"
-        />
+          @connect="connect"
+          @magpie="connect({}, true)"
+          @create-file-service="filePreset = $event"
+          @deploy="deploy"
+          @adjust="manage = { action: 'configure', id: $event }"
+        >
+          <template v-if="personal" #access="{ service }">
+            <ServiceAccess
+              :base="base"
+              :directory="directory"
+              :service="service"
+              @issue="emit('issue', $event)"
+            />
+          </template>
+        </ChannelInventory>
+        <p
+          v-else-if="tab === 'services' && !directory && readingDefinitions"
+          role="status"
+        >
+          正在读取服务…
+        </p>
+        <p
+          v-else-if="tab === 'services' && !directory && !definitionFailure"
+          class="llm-muted"
+        >
+          此部署未启用全局渠道定义。请在内置供给或远程 Host 查看已安装的服务。
+        </p>
         <small v-else-if="accounts && !strict && snapshots"
           >兼容模式 · 未启用严格渠道指纹核验。</small
         >
@@ -467,7 +542,7 @@ watch(
           </code>
         </details>
         <RemoteHosts
-          v-if="accounts && pane === 'hosts'"
+          v-if="accounts && (tab !== 'services' || !directory) && pane === 'hosts'"
           :data="data"
           :inventory="inv"
           :directory="directory"
@@ -480,7 +555,7 @@ watch(
           @configure="(h, c) => start(h, c, undefined, 'remote')"
         />
         <Instances
-          v-else-if="accounts"
+          v-else-if="accounts && (tab !== 'services' || !directory)"
           :data="data"
           :inventory="inv"
           :directory="directory"

@@ -107,10 +107,34 @@ const reasons: Record<string, string> = {
         }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
-      <p v-if="call.gatewayStatus === 403 && !call.submitted && !call.upstreamStatus">
-        请求在平台准入时被拒绝，未交给 Worker。
-        <router-link to="/llm/keys">核对个人 Key 与渠道</router-link>
-      </p>
+      <div v-if="call.outcome !== 'completed'" class="recovery">
+        <template
+          v-if="!call.submitted && !call.upstreamStatus && call.outcome === 'rejected'"
+        >
+          此请求在平台准入阶段被拒绝，未交给 Worker。
+          <template v-if="call.gatewayStatus === 400">
+            请核对请求格式和模型 ID。<router-link to="/llm/"
+              >查看已授权模型</router-link
+            >
+            <router-link to="/llm/guide">重新生成客户端配置</router-link>
+          </template>
+          <router-link v-else-if="call.gatewayStatus === 403" to="/llm/keys"
+            >核对个人 Key 与渠道</router-link
+          >
+        </template>
+        <template v-else-if="call.upstreamStatus"
+          >已收到上游响应（HTTP
+          {{
+            call.upstreamStatus
+          }}），未确认完整交付。请先核对消耗，再决定是否重发。</template
+        >
+        <template v-else>未确认完整交付。上游执行和计费情况请以实际记录为准。</template>
+      </div>
+      <div class="delivery-facts">
+        <strong>{{ call.model || "未确定实际模型" }}</strong>
+        <span v-if="deliveredChannel(call)">{{ deliveredChannel(call) }}</span>
+        <span>耗时 {{ duration(call.durationMs) }}</span>
+      </div>
       <dl class="identifier">
         <template v-if="line">
           <dt>Call ID</dt>
@@ -146,7 +170,11 @@ const reasons: Record<string, string> = {
           <dd>
             {{
               line.groupName ||
-              (line.consumptionPricing === "legacy" ? "历史未记录分组" : "未确定分组")
+              (line.consumptionPricing === "legacy"
+                ? "历史未记录分组"
+                : !call.submitted && call.outcome === "rejected"
+                  ? "本次未形成计价快照"
+                  : "未确定分组")
             }}
             <small v-if="global && line.groupIdentity"
               >{{ line.groupId }} · {{ line.groupIdentity.slice(0, 8) }}</small
@@ -491,6 +519,27 @@ const reasons: Record<string, string> = {
   </ElDrawer>
 </template>
 <style scoped>
+.recovery {
+  padding: 12px 14px;
+  background: var(--rv-warning-soft);
+  border-radius: 9px;
+  line-height: 1.75;
+}
+.recovery a {
+  display: inline-block;
+  margin-right: 12px;
+}
+.delivery-facts {
+  display: flex;
+  align-items: baseline;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.delivery-facts span {
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
 .usage-detail {
   font-size: 14px;
   color: var(--rv-text);

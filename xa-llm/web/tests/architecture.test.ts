@@ -126,12 +126,6 @@ const CONSUMPTION_TO_SUPPLY_ALLOWLIST = new Set<string>([
   "consumption/policy.ts -> supply/summary.ts"
 ]);
 
-const SUPPLY_TO_CONSUMPTION_ALLOWLIST = new Set<string>([
-  "supply/ConnectProvider.vue -> consumption/groups.ts",
-  "supply/ConnectProvider.vue -> consumption/keys.ts",
-  "supply/ConnectProvider.vue -> consumption/policy.ts"
-]);
-
 const LEAF_DOMAINS = new Set([
   "chat",
   "configuration",
@@ -349,11 +343,10 @@ describe("xa-llm/web architecture boundaries", () => {
           .filter((t) => domainOf(t) === "consumption")
           .map((t) => `${f.rel} -> ${t}`)
       );
-    assertMatchesShrinkOnlyAllowlist(
+    expect(
       supplyToConsumption,
-      SUPPLY_TO_CONSUMPTION_ALLOWLIST,
-      "supply/ -> consumption/ runtime dependency"
-    );
+      "Compose access actions at the workspace, outside the supply editor."
+    ).toEqual([]);
 
     const supplyToResources = files
       .filter((f) => f.domain === "supply")

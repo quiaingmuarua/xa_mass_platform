@@ -451,19 +451,19 @@ the latest committed facts independently of the delayed daily report.
 per-channel analysis explicitly. The account directory loads before the
 monthly report, so a busy report leaves management actions available.
 
-Platform administrators use **代理商管理** (`/llm/agents`) and **成员管理**.
+Platform administrators use **代理商管理** (`/llm/agents`) and **用户与授权 → 成员管理**.
 Keep customer assignment separate from consumption groups. **全局使用**
 can reconcile an agent, direct members and other accounts. The development
 Preview includes a synthetic agent and pre-pricing records.
 
-**运行观测 → 配置观测** requests `configuration?include=lifecycle` with
+**高级管理 → 配置观测** requests `configuration?include=lifecycle` with
 the existing runtime observation grant. It shows the maintenance snapshot
 and local users of each physical Task. It cannot switch or delete Tasks.
 The development preview offers synthetic states for the same view.
 Authorized call traces can include the original Task ID after cleanup.
 See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation).
 
-In **Providers**, open an instance and choose **查看冷却** to inspect current
+In **模型服务**, open an instance and choose **查看冷却** to inspect current
 coverage. No membership query runs while just following a detail link.
 [Scheduling cooldown](../xa-llm/README.md#instance-scheduling-cooldown) acts
 on the confirmed replicas, including those beyond the display sample. Use
@@ -542,13 +542,13 @@ work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
-**API 渠道** holds channel definitions and remote approvals. **模型分组**
-holds exact model selections, one channel per maker and membership.
+**API 渠道** holds channel definitions and remote approvals. **用户与授权**
+groups the user group, membership and enrollment views. A delegated creator only sees the enrollment actions they hold.
 Only personal mode enables groups and remote approvals. Membership administration
 requires a platform administrator with chat access, `runtime.view` and `users.manage`.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
-**Provider 管理 → 内置供给** groups accounts by service. Only a managed
+**模型服务 → 内置供给** groups accounts by service. Only a managed
 built-in Host offers online onboarding. **添加账号** inherits the service's
 local channel. Accounts display their model set and shared concurrency budget.
 File-based built-in supply uses **生成供给配置**. In **远程 Host**, use
@@ -576,7 +576,7 @@ OpenCode Go, DeepSeek Official and Anthropic Official channels. These
 fixtures grant no channels and install no accounts. The general Haiku 5.5
 fixture has a separate ID from the existing coding-only entry.
 
-Under **管理 → 用户组**, grant a whole channel or restrict it to a subset.
+Under **用户与授权 → 用户组**, grant a whole channel or restrict it to a subset.
 Members can select among multiple channels for a maker. Defaults preselect
 new keys only. Use **成员管理** to create and assign a member in one operation.
 Review every key's coverage separately under **个人 API Key**. A provider
@@ -584,20 +584,20 @@ removed from the grant requires a new selection even if authorized again.
 A channel may serve several makers and a model may appear on several channels.
 Group totals count distinct actual IDs. Playground excludes coding-only models.
 
-For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
-or choose **空受管 Host** at login. Choose **添加账号 → DeepSeek Official**.
-Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
-the listed changes and creates a disabled account. Enable separately.
-Try **继续添加账号** for a second Pro-only account with a budget of 2 or
-OpenCode Go for coding-only models from multiple makers. Use **选择已有分组**
-or **创建包含此渠道的分组** to review and grant access separately. The administrator reset restores the
-mixed Host fixture.
+For a first-run walkthrough open `/llm/providers?tab=services&preview=empty`
+or choose **空受管 Host** at login. Choose **DeepSeek Official**, select Flash,
+a simulated credential and a budget of 4. Save, then enable. The **我自己** path
+lets the administrator create a fixed model subset, review membership separately
+and issue a personal Key. **开放给团队** can create a group or extend one after
+review. Check retained channel grants and price factors before saving. A second
+account can start with the same model and capacity choices. Select its own
+credential and adjust the subset before saving. A new account starts disabled.
 
-Open `/llm/?preview=consumer` for a new consumer without personal keys.
-Try `deepseek-pro` or start its client guide. Choose a channel that covers
-Pro and acknowledge the one-time demo token to resume. The consumer reset
-clears this user's keys, conversations and calls. The member fixture keeps
-the original simulation without requiring a personal key in Playground.
+Open `/llm/?preview=consumer` for a member without personal keys. Try
+`deepseek-pro`, confirm the channel and save the one-time demo token. The
+original model and credential should be selected without sending a prompt.
+Open **使用情况** after the first delivery. The main row includes the result,
+route, duration and value. Expand token and speed details on demand.
 
 For [online supply](../xa-llm/deployment/README.md#managed-supply) the same
 administrators have a separate managed panel. Review the fixed HTTPS target
@@ -632,10 +632,13 @@ contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 Time filters, value, Token totals, rankings, and service metrics cover the
 same committed records as the paged details. **本次运行与近期样本** retains
 the bounded, process-local measurements used for recent diagnostics. Expand a call to copy its
-Message ID or compare model names. **运行观测 → 调用追踪** is an independent
+Message ID or compare model names. **高级管理 → 调用追踪** is an independent
 view at `/llm/scheduling?tab=traces` for readers with `runtime.view`.
 It starts with personal calls. Only platform administrators can select
 global calls. Search by exact Message ID or filter by Host and instance.
+From a service account, **查看全局调用** applies both filters to the next
+history view. This explicit choice stays in the current login and is consumed
+once. Reloading and opening a shared link both start with personal calls.
 In the current-process view expand **按 Provider 对比** to compare instances within the current sample.
 Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
 
@@ -676,8 +679,8 @@ In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key
 at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playground
 uses the platform login and the private workspace Messages operation. Changing keys
 after a turn starts a new conversation. Usage shows the historical selection and
-qualified delivery. Administrators can assign groups and approve remote bindings
-under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
+qualified delivery. Administrators assign groups under **用户与授权** and approve remote
+bindings under **高级管理 → API 渠道**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
 At `/llm/keys?preview=consumer`, choose **创建 Key**. In both the preview and live workspace, issuance
@@ -716,12 +719,14 @@ Pi configuration with a single-maker filter. **新消费者** starts without key
 
 Open **接入指南** from a model or key. In personal mode `/llm/guide` accepts
 an owned `keyId`, a visible `model`, an optional `maker` and `client=desktop`,
-`claude`, `sdk`, `pi` or `http`. A key starts with all eligible makers. A model
-starts with its maker and retains the original target during issuance. A
+`claude`, `sdk`, `pi` or `http`. A key starts with its eligible makers. A model
+starts with its maker and retains the original target through issuance and the
+first copyable command. A Key ID only identifies the record. Keep the one-time
+secret separately and use it for client authentication. A
 custom Pi selection stays in document memory. An empty selection suppresses
 export. Examples read `XA_LLM_API_KEY` from the client environment.
 The catalog exposes enabled Desktop names by authorized model via
-`desktopAliases`. Under **全局定义 → API 渠道** create or edit one channel.
+`desktopAliases`. Under **高级管理 → API 渠道** create or edit one channel.
 Select a registered model or enter a new ID. To use a new ID on the
 compatibility path, select its maker and confirm registration. This separate
 save survives canceling the channel draft and grants no access.

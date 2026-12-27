@@ -139,7 +139,7 @@ uses the installed mapping without looking up definitions on disk or over the
 network. [Turn evidence](#turn-evidence) describes the actual execution.
 
 In **API 渠道** append a new model and preserve every old mapping. In
-**Provider 管理** choose the registered channel, check the local target,
+**模型服务** choose the registered channel, check the local target,
 then create a stopped account. Use a new local reference for a new
 mapping revision. Existing accounts keep their original adoption, models
 and usage type. **调整并发** preserves these values. Rotate credentials
@@ -182,7 +182,7 @@ of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover)
 
 ### Personal API keys
 
-A member belongs to at most one user group. Under **管理 → 用户组** authorize
+A member belongs to at most one user group. Under **用户与授权 → 用户组** authorize
 API channels. A whole channel includes future models. A selected subset
 remains fixed. The same maker may have several channels. **成员分组** assigns,
 replaces or clears one membership. A recommendation only preselects a group.
@@ -472,14 +472,14 @@ login at `/llm/login`, router and conversations. It resolves the caller through
 links and `/chat` lead to the corresponding pages. Moving within the site
 keeps streams and drafts. Leaving for Console prompts before discarding work.
 
-The guide starts with Claude Code. For [gateway discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
-it sets `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`. The picker filters names
-and discovery can lack coding-session headers. The guide also offers explicit
-startup by actual ID. Pi gets a [static model list](https://docs.pi.dev/latest/models-configuration)
-of eligible ordinary IDs, without duplicate aliases. Regenerate it after changes.
-SDK and HTTP examples list models before offering an optional Messages example.
-Filtering by maker changes local lists and examples. Native discovery still uses
-the full credential scope and the caller's actual headers.
+From a model card, **立即试用** continues to Playground or targeted Key
+issuance. **接入应用** keeps the selected model in the first copyable command.
+For Claude Code the launch command sets `ANTHROPIC_MODEL` to the actual ID.
+SDK and HTTP examples call Messages only when a user runs the example.
+Without a target, the [model discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
+option queries the credential's scope. The picker filters names and discovery
+can lack coding-session headers. Pi uses a [static list](https://docs.pi.dev/latest/models-configuration)
+of eligible ordinary models. Desktop retains its separate compatibility settings.
 
 The guide and Playground check the user's
 keys and authorized channels for the selected scope. A single eligible
@@ -525,10 +525,14 @@ detail view. A model may be authorized without a matching Worker. Playground
 links to personal Usage by Message ID. A missing record can still be pending,
 outside retention or outside the caller's scope. Refresh explicitly to retry.
 
-After login without a return destination, observers enter the resource overview.
-Direct visits to `/llm/` always open Models. **资源总览** links to model
-coverage. **Provider 管理 → 内置供给** groups accounts under their local
-service. Only managed built-in supply supports online account changes.
+When no return destination is provided, supply administrators land on
+**模型服务**, observers on **资源总览**, consumers on **模型** and agents on
+**客户概览**. Direct links retain their destination subject to access.
+In **服务概览**, open a service to see its accounts or choose **接入服务**.
+A declared subset belongs to that account. A sample cannot prove completeness,
+installation or eligibility. Conflicting and unresolved accounts stay separate.
+**内置供给** retains per-instance configuration. A working Manager is optional
+for remote inference and necessary for remote online lifecycle operations.
 **远程 Host** opens one collapsed row per Host. Expand to inspect instances
 with their channels, model sets and shared budgets. Search by Host, instance,
 channel or model to open matching rows across Hosts. For file deployments,
@@ -543,6 +547,7 @@ their detail selectors and resolve to the corresponding list.
 | `tab=remote-approvals` | Review remote inference channels for authenticated suppliers. |
 | `tab=api-providers` | Global API channels. Select a `definition` to compare client, actual and outbound names. |
 | `tab=api-providers&action=desktop` | Shared Messages compatibility settings. An optional channel `definition` limits editable targets. Earlier `tab=desktop` links open the full editor. |
+| `tab=services` | Model services grouped by verified channel or declared reference. Onboarding depends on management availability. |
 | `tab=overview` | Published model coverage and observed Hosts |
 | `tab=models` | Union of catalog and sampled actual IDs, select `model` |
 | `tab=channels` | Local channel detail, select `host` and `channel` |
@@ -557,7 +562,7 @@ credential configuration and concurrency budgets cannot be inferred from the
 sample or Usage. Only explicit demo modes provide simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
 
-From **Provider 管理**, administrators with `chat.use`, chat Project access
+From **模型服务**, administrators with `chat.use`, chat Project access
 and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
 locally and compare declarations with observed Workers. The explicit configuration
 read returns `builtInSupply` from imported read-only supply or installed managed instances,
@@ -651,7 +656,7 @@ Ordinary builds, sign-in and inference never fetch the public catalog.
 
 ### Connect Magpie
 
-Open **Provider 管理 → 内置供给 → 接入 Magpie**. With both managed
+Open **模型服务 → 内置供给 → 接入 Magpie**. With both managed
 supply and global definitions enabled, one Gateway Key can discover and
 provision several [Magpie providers](deployment/README.md#magpie-gateway).
 The wizard proposes one global API Provider and one disabled instance per
@@ -669,7 +674,7 @@ establish which OAuth login Magpie used internally.
 
 ### Managed instance operations
 
-Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
+Use **模型服务 → 内置供给 → 添加账号** on a managed Host with global
 definitions. Select an existing channel. If it is missing,
 choose **添加 API 渠道**. Choose **固定公网地址** for a public HTTPS service or
 **由 Host 指定地址** for a local service under the deployment's
@@ -762,7 +767,7 @@ See [configuration and limits](deployment/README.md#instance-scheduling-cooldown
 
 A managed built-in instance can use a deployer-approved Magpie Gateway as
 its [quota source](deployment/README.md#magpie-subscription-observations).
-Under **Provider 管理** open an enabled instance, choose **额度设置 → 仅观察**,
+Under **模型服务** open an enabled instance, choose **额度设置 → 仅观察**,
 then use **查看冷却**. Check which account scope and windows are available.
 For **自动保护**, select the windows covering every installed model and
 confirm that scope. A valid subscription window can shrink concurrency
@@ -1362,7 +1367,7 @@ checks the registered supplier, `hostKey` and client coordinate before
 targeting the Manager's `workerId`. A matching deployment name cannot
 redirect a command to another Worker.
 
-Open **Provider 管理 → 远程 Host**. Expand the intended Host under its supplier
+Open **模型服务 → 远程 Host**. Expand the intended Host under its supplier
 and Manager Worker ID. Registration and the latest scheduling observation
 are separate from a successful RPC receipt. A newly reconnected Manager may
 still be waiting for its previous scheduling hold to expire.

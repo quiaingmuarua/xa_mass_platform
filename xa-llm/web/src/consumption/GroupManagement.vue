@@ -21,6 +21,16 @@ const emit = defineEmits<{
 }>();
 const { transport } = useWorkspaceApi();
 const membershipStart = shallowRef(props.start);
+// Consume only the handoff that mounted this page. A save can refresh the
+// previous list while a new handoff to the member page is already in flight.
+let consumed = false;
+function consume() {
+  if (consumed) return;
+  consumed = true;
+  if (membershipStart.value)
+    membershipStart.value = { ...membershipStart.value, create: false, extend: false };
+  emit("consumed");
+}
 const live = shallowRef<LivePolicy>(),
   busy = ref(false),
   error = ref(""),
@@ -38,7 +48,7 @@ async function reload() {
   error.value = "";
   try {
     live.value = await loadPolicy(props.base, abort.signal, transport);
-    if (needsChannel.value) emit("consumed");
+    if (needsChannel.value) consume();
   } catch (e) {
     error.value = policyError(e);
   } finally {
@@ -83,7 +93,7 @@ onBeforeUnmount(() => abort.abort());
       :live="live"
       :start="membershipStart"
       :catalog="catalog"
-      @consumed="emit('consumed')"
+      @consumed="consume"
       @saved="saved"
       @issue="emit('issue', $event)"
     />
@@ -92,11 +102,7 @@ onBeforeUnmount(() => abort.abort());
       :live="live"
       :catalog="catalog"
       :start="membershipStart"
-      @consumed="
-        if (membershipStart?.create)
-          membershipStart = { ...membershipStart, create: false };
-        emit('consumed');
-      "
+      @consumed="consume"
       @saved="saved"
     />
   </template>

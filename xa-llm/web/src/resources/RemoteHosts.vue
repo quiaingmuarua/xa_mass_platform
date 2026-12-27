@@ -115,7 +115,7 @@ function turn(page: number) {
     aria-label="远程 Host"
   >
     <RemoteManagement v-if="onlineBase" :base="onlineBase" @available="live = $event" />
-    <details v-if="live" class="evidence">
+    <details v-if="live" class="evidence" open>
       <summary>Host 目录与 Worker 样本 · {{ hosts.length }} 台 Host</summary>
       <small>审批和部署声明用于定位资源，实时状态见远程管理回执。</small>
     </details>

@@ -25,8 +25,9 @@ const props = defineProps<{
   routes: MakerRoutes;
   confirmOnly: boolean;
   removing?: boolean;
+  self?: boolean;
 }>();
-const joinSelf = ref(false);
+const joinSelf = ref(!!props.self);
 const emit = defineEmits<{
   saved: [group: ModelGroup, joinSelf: boolean];
   removed: [];
@@ -127,7 +128,13 @@ const title = computed(() =>
 const dirty = computed(
   () => JSON.stringify(draft.value) !== JSON.stringify(props.initial)
 );
-const unchanged = computed(() => !!prior && !props.confirmOnly && !dirty.value);
+const unchanged = computed(
+  () =>
+    !!prior &&
+    !props.confirmOnly &&
+    !dirty.value &&
+    JSON.stringify(prior.channels) === JSON.stringify(draft.value.channels)
+);
 async function check() {
   if (busy.value) return;
   error.value = "";

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Refresh, Filter, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
+import { useJourney } from "../shared/journey";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import {
   type Report,
@@ -18,16 +19,9 @@ import {
   usd,
   until
 } from "./history";
-import {
-  number,
-  stamp,
-  percent,
-  duration,
-  entryNames,
-  deliveredChannel,
-  results
-} from "./usage";
-import { outputSpeed, speedLabel, cacheInput } from "./metrics";
+import { number, stamp, percent, duration, entryNames, results } from "./usage";
+import { speedLabel } from "./metrics";
+import CallTable from "./CallTable.vue";
 import CallDetail from "./CallDetail.vue";
 
 const props = defineProps<{
@@ -43,7 +37,9 @@ const route = useRoute(),
   router = useRouter();
 const { request } = useWorkspaceApi();
 const trace = props.tracing && props.observe;
-const global = ref(false);
+const account = trace && props.admin ? useJourney().takeTrace() : undefined;
+const global = ref(!!account);
+const expanded = ref(trace);
 const tokenNames = {
   input: "普通输入",
   output: "输出",
@@ -75,6 +71,7 @@ const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
+  ...account,
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
 });
@@ -654,7 +651,7 @@ onBeforeUnmount(() => {
             {{ gap.label }} {{ number(gap.count) }} 次 <ArrowRight />
           </button>
         </div>
-        <section v-if="bins.length" class="llm-panel chart">
+        <section v-if="bins.length && stats.requests" class="llm-panel chart">
           <div class="row">
             <h3>消费趋势</h3>
             <small>{{
@@ -675,7 +672,10 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <div class="plot" @mouseleave="hover = undefined">
+          <p v-if="bins.every((b) => b.amount == null)" class="llm-muted">
+            这段时间没有可用的金额记录，可切换到 Token 或请求数。
+          </p>
+          <div v-else class="plot" @mouseleave="hover = undefined">
             <button
               v-for="(bin, i) in bins"
               :key="i"
@@ -867,6 +867,14 @@ onBeforeUnmount(() => {
         >
           查看最新明细
         </button>
+        <button
+          v-if="page.rows.length"
+          class="llm-text"
+          :aria-pressed="expanded"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? "收起指标" : "展开 Token 与速度" }}
+        </button>
         <small>第 {{ previous.length + 1 }} 页 · {{ page.rows.length }} 条</small>
       </div>
       <p v-if="!page.rows.length">
@@ -876,71 +884,14 @@ onBeforeUnmount(() => {
             : "当前范围没有调用记录。"
         }}
       </p>
-      <div v-else class="overflow">
-        <table class="calls" :class="{ 'route-table': trace }">
-          <thead>
-            <tr>
-              <th>完成时间</th>
-              <th v-if="global">用户</th>
-              <th>模型 / 渠道</th>
-              <th>{{ trace ? "Host / 实例" : "个人 Key" }}</th>
-              <th>输入 / 输出</th>
-              <th>缓存读 / 写</th>
-              <th>首字 / 总耗时</th>
-              <th>速度</th>
-              <th>实际消费 / 标准价值</th>
-              <th>结果</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="s in page.rows"
-              :key="s.callId"
-              tabindex="0"
-              @click="focused = s"
-              @keydown.enter="focused = s"
-            >
-              <td>
-                {{ stamp(s.call.finishedAt, true)
-                }}<small v-if="trace">{{ s.call.messageId || s.callId }}</small>
-              </td>
-              <td v-if="global">{{ s.call.userId }}</td>
-              <td>
-                {{ s.call.model ?? "—"
-                }}<small>{{ deliveredChannel(s.call) || "—" }}</small>
-              </td>
-              <td>
-                {{
-                  trace ? (s.call.provider ?? "—") : (s.call.consumptionKeyName ?? "—")
-                }}
-              </td>
-              <td>
-                {{ number(s.call.tokens.input) }} / {{ number(s.call.tokens.output) }}
-              </td>
-              <td>
-                {{ number(s.call.tokens.cacheRead) }} /
-                {{ number(s.call.tokens.cacheCreation)
-                }}<small>{{ percent(cacheInput(s.call)?.ratio) }}</small>
-              </td>
-              <td>
-                {{
-                  duration(s.call.outcome === "completed" ? s.call.firstTextMs : null)
-                }}
-                / {{ duration(s.call.durationMs) }}
-              </td>
-              <td>{{ speedLabel(outputSpeed(s.call)) }}</td>
-              <td>
-                <b>{{ usd(s.consumptionUsd, true) }}</b> ·
-                {{ consumptionLabels[s.consumptionPricing] }}
-                <small
-                  >{{ usd(s.valueUsd, true) }} · {{ pricingLabels[s.pricing] }}</small
-                >
-              </td>
-              <td>{{ results[s.call.outcome] }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <CallTable
+        v-else
+        :rows="page.rows"
+        :global="global"
+        :trace="trace"
+        :expanded="expanded"
+        @select="focused = $event"
+      />
       <footer>
         <button
           class="llm-button"
@@ -1195,19 +1146,12 @@ onBeforeUnmount(() => {
   color: var(--rv-text-secondary);
   font-weight: 500;
 }
-.ledger :is(th, td):first-child,
-.calls :is(th, td) {
+.ledger :is(th, td):first-child {
   text-align: left;
 }
 .ledger td small {
   display: block;
   margin-top: 4px;
-}
-.calls tr:has(td) {
-  cursor: pointer;
-}
-.calls tr:hover td {
-  background: var(--rv-primary-soft);
 }
 .rank {
   max-height: 234px;

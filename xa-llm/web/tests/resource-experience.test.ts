@@ -488,6 +488,14 @@ describe("Desktop gateway and personal key lifecycle", () => {
       destination("/llm/providers?tab=api-providers&action=desktop&model=haiku")
     ).toEqual(desktopLink());
     expect(
+      destination(
+        "/llm/providers?tab=services&action=configure&keyId=hidden&host=untrusted"
+      )
+    ).toEqual({
+      path: "/llm/providers",
+      query: { tab: "services", action: "configure" }
+    });
+    expect(
       destination("/llm/providers?tab=api-providers&definition=lab&action=configure")
     ).toEqual(resourceLink("api-providers", undefined, "lab"));
   });
