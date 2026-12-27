@@ -93,7 +93,7 @@ export function useResourceData(options: {
   const openingGateway = ref(false);
   const gatewayNotice = ref("");
   const actual = shallowRef<Management>();
-  const readFailure = ref(false);
+  const readFailure = ref("");
   const readingManaged = ref(false);
   const managed = computed(() =>
     isDefinitionTab(tab.value) ? undefined : actual.value
@@ -111,14 +111,17 @@ export function useResourceData(options: {
       }
       const current = (request = new AbortController());
       readingManaged.value = true;
-      readFailure.value = false;
+      readFailure.value = "";
       try {
         const result = await online(base.value, current.signal, transport)();
         if (!current.signal.aborted)
           actual.value = result && "providers" in result ? result : undefined;
-      } catch {
+      } catch (e) {
         if (!current.signal.aborted) {
-          readFailure.value = true;
+          readFailure.value =
+            e instanceof SupplyFailure
+              ? e.message
+              : "在线管理读取失败，请检查连接后刷新。";
           actual.value = undefined;
         }
       } finally {

@@ -58,6 +58,7 @@ class LocalRuntimeLauncherTest(unittest.TestCase):
         run.server_jar, run.frontend = self.directory / "server.jar", self.directory / "frontend"
         command = run.server_arguments()
         self.assertIn("--server.port=19382", command)
+        self.assertFalse(any(argument.startswith("--xa-local-preview-port") for argument in command))
         self.assertIn("--xa.mass.worker-delivery.adapter.remote-base-url=http://127.0.0.1:19382", command)
         self.assertIn("--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:19383/api/v1/worker-delivery/websocket", command)
         self.assertEqual(settings["groups"], json.loads(next(x.split("=", 1)[1] for x in command if "group-config-json=" in x)))
@@ -87,6 +88,14 @@ class LocalRuntimeLauncherTest(unittest.TestCase):
         run.server_jar, run.frontend = self.directory / "server.jar", self.directory / "frontend"
         self.assertIn("--xa.mass.worker-delivery.adapter.remote-base-url=http://127.0.0.1:19400",
                       run.server_arguments())
+        self.assertIn("--xa-local-preview-port=19400", run.server_arguments())
+
+    def test_preview_refuses_external_listeners_and_deployment_portals(self):
+        for config in ({"server.address": "0.0.0.0"}, {"server": {"address": "192.0.2.1"}},
+                       {"xa.mass.ingress.portal-origin": "https://console.example"}):
+            path = self.document("external.yaml", config)
+            with self.subTest(config=config), self.assertRaisesRegex(ValueError, "127.0.0.1|portal origin"):
+                self.resolve("--runtime-config", path)
 
     def test_environment_cannot_override_runtime_or_frontend(self):
         values = {"PATH": "tools", "JAVA_HOME": "jdk", "ANDROID_HOME": "sdk", "SERVER_PORT": "1",

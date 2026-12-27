@@ -6455,7 +6455,7 @@
     },
     "/api/v1/llm/consumption" : {
       "get" : {
-        "description" : "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project over HTTPS.",
+        "description" : "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project.",
         "operationId" : "channels",
         "responses" : {
           "200" : {
@@ -6538,7 +6538,7 @@
     },
     "/api/v1/llm/consumption/groups" : {
       "get" : {
-        "description" : "Platform admin with chat access, runtime.view and users.manage over HTTPS.",
+        "description" : "Platform admin with chat access, runtime.view and users.manage.",
         "operationId" : "groups",
         "responses" : {
           "200" : {
@@ -6805,7 +6805,7 @@
     },
     "/api/v1/llm/customers" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
+        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
         "operationId" : "customers",
         "parameters" : [ {
           "description" : "directory for selection without statistics",
@@ -6857,7 +6857,7 @@
     },
     "/api/v1/llm/customers/export" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires an identical basic list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.",
+        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires an identical basic list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.",
         "operationId" : "customerExport",
         "responses" : {
           "200" : {
@@ -6901,7 +6901,7 @@
     },
     "/api/v1/llm/customers/history" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
+        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
         "operationId" : "customerHistory",
         "parameters" : [ {
           "in" : "query",
@@ -6949,7 +6949,7 @@
     },
     "/api/v1/llm/customers/statistics" : {
       "get" : {
-        "description" : "HTTPS. Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, period=15m and model ranking within 50000 indexed candidates.",
+        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, period=15m and model ranking within 50000 indexed candidates.",
         "operationId" : "customerStatistics",
         "parameters" : [ {
           "in" : "query",
@@ -7222,7 +7222,7 @@
     },
     "/api/v1/llm/keys" : {
       "get" : {
-        "description" : "chat.use and chat Project over HTTPS.",
+        "description" : "chat.use and chat Project.",
         "operationId" : "keys",
         "responses" : {
           "200" : {
@@ -7306,7 +7306,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "chat.use and chat Project over HTTPS.",
+        "description" : "chat.use and chat Project.",
         "operationId" : "create_4",
         "requestBody" : {
           "content" : {
@@ -7399,7 +7399,7 @@
     },
     "/api/v1/llm/keys/{keyId}/configure" : {
       "post" : {
-        "description" : "chat.use and chat Project over HTTPS.",
+        "description" : "chat.use and chat Project.",
         "operationId" : "configure",
         "parameters" : [ {
           "in" : "path",
@@ -7500,7 +7500,7 @@
     },
     "/api/v1/llm/keys/{keyId}/revoke" : {
       "post" : {
-        "description" : "Requires platform login over HTTPS. Already authorized deliveries may complete.",
+        "description" : "Requires platform login. Already authorized deliveries may complete.",
         "operationId" : "revoke",
         "parameters" : [ {
           "in" : "path",
@@ -7874,7 +7874,7 @@
     },
     "/api/v1/llm/supply/approvals" : {
       "get" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
         "operationId" : "approvals",
         "responses" : {
           "200" : {
@@ -7955,7 +7955,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
         "operationId" : "approve",
         "requestBody" : {
           "content" : {
@@ -8048,7 +8048,7 @@
     },
     "/api/v1/llm/supply/approvals/remove" : {
       "post" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
         "operationId" : "remove",
         "requestBody" : {
           "content" : {
@@ -8795,7 +8795,7 @@
     },
     "/api/v1/llm/supply/definitions" : {
       "get" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
         "operationId" : "directory_1",
         "responses" : {
           "400" : {
@@ -8868,7 +8868,7 @@
     },
     "/api/v1/llm/supply/definitions/channels" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
         "operationId" : "defineChannel",
         "requestBody" : {
           "content" : {
@@ -8971,7 +8971,7 @@
     },
     "/api/v1/llm/supply/definitions/channels/review" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
         "operationId" : "reviewChannel",
         "requestBody" : {
           "content" : {
@@ -9054,7 +9054,7 @@
     },
     "/api/v1/llm/supply/definitions/desktop/{modelProvider}" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
         "operationId" : "desktop",
         "parameters" : [ {
           "in" : "path",
@@ -9155,7 +9155,7 @@
     },
     "/api/v1/llm/supply/definitions/model-providers" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
         "operationId" : "defineMaker",
         "requestBody" : {
           "content" : {
@@ -9258,7 +9258,7 @@
     },
     "/api/v1/llm/supply/definitions/models" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
         "operationId" : "defineModel",
         "requestBody" : {
           "content" : {
@@ -10573,7 +10573,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Inspect administrator-only Usage write health over HTTPS",
+        "summary" : "Inspect administrator-only Usage write health",
         "tags" : [ "Tasks" ]
       }
     },

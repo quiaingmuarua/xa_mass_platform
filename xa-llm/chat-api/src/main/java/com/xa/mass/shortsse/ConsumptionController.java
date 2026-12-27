@@ -81,7 +81,7 @@ public final class ConsumptionController {
     @Capability("chat.use")
     @GetMapping("/consumption")
     @Operation(summary = "Read own group, channel multipliers and eligible model prices",
-            description = "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project over HTTPS.")
+            description = "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Offers channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -95,7 +95,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @GetMapping("/keys")
-    @Operation(summary = "List own personal keys without secrets", description = "chat.use and chat Project over HTTPS.")
+    @Operation(summary = "List own personal keys without secrets", description = "chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public List<Consumption.KeyAccess> keys(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -105,7 +105,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys", consumes = "application/json")
-    @Operation(summary = "Issue a personal key. Save the token now. It cannot be retrieved again.", description = "chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Issue a personal key. Save the token now. It cannot be retrieved again.", description = "chat.use and chat Project.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyForm.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -117,7 +117,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "chat.use and chat Project.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -132,7 +132,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/revoke", consumes = "application/json")
-    @Operation(summary = "Permanently revoke your own personal key", description = "Requires platform login over HTTPS. Already authorized deliveries may complete.",
+    @Operation(summary = "Permanently revoke your own personal key", description = "Requires platform login. Already authorized deliveries may complete.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyRevision.class))))
     @ApiResponse(responseCode = "204", description = "Credential removed from the active snapshot")
@@ -145,7 +145,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @GetMapping("/consumption/groups")
-    @Operation(summary = "Read user groups and membership", description = "Platform admin with chat access, runtime.view and users.manage over HTTPS.")
+    @Operation(summary = "Read user groups and membership", description = "Platform admin with chat access, runtime.view and users.manage.")
     @ApiResponse(responseCode = "200", description = "Current policy and directory revisions")
     public Policy groups(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -184,7 +184,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @GetMapping("/supply/approvals")
-    @Operation(summary = "List trusted remote channel bindings", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.")
+    @Operation(summary = "List trusted remote channel bindings", description = "Platform admin with runtime.view, chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Approvals approvals(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -194,7 +194,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/supply/approvals", consumes = "application/json")
-    @Operation(summary = "Approve a provider account and Host-local channel", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Approve a provider account and Host-local channel", description = "Platform admin with runtime.view, chat.use and chat Project.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApprovalChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -206,7 +206,7 @@ public final class ConsumptionController {
 
     @Capability("runtime.view")
     @PostMapping(value = "/supply/approvals/remove", consumes = "application/json")
-    @Operation(summary = "Withdraw a remote approval", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Withdraw a remote approval", description = "Platform admin with runtime.view, chat.use and chat Project.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApprovalChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")

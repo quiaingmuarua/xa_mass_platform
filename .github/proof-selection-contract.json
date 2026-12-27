@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "integrations/scenario-coexistence/preview_access.py",
+      "lanes": ["product_coexistence"],
+      "reason": "Exercise the direct HTTP browser journey using the selected Preview archive."
+    },
+    {
+      "path": "xa-llm/web/src/shared/api.ts",
+      "lanes": ["frontend", "product_coexistence"],
+      "reason": "Check entry errors in the shared client and a real workspace against the packaged Server."
+    },
+    {
+      "path": "xa-llm/acceptance/operator_journey/browser.py",
+      "lanes": ["chat_provider", "product_coexistence"],
+      "reason": "The packaged Preview and Operator Journey share the browser's Key and Playground actions."
+    },
+    {
       "path": "xa-llm/acceptance/operator_journey/client.py",
       "lanes": ["chat_provider"],
       "reason": "Check explicit management identities and shared supply operations without a nightly browser run."

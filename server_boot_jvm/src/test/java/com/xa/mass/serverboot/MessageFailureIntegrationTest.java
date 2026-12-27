@@ -166,6 +166,7 @@ class MessageFailureIntegrationTest {
             var app = new SpringApplication(classes.toArray(Class<?>[]::new)); app.setRegisterShutdownHook(false);
             application = app;
             arguments = BatchCheckConfigurationFixture.arguments(10, "--spring.profiles.active=preview", "--server.port=" + ports.http(),
+                    "--xa-local-preview-port=" + ports.http(),
                     "--xa.test.users=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.test.database=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                     "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,

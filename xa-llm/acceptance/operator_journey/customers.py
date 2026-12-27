@@ -6,7 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from archives import require
-from .browser import click
+from .browser import click, create_agent
 from .client import BASE, ManagementClient
 
 AGENTS = BASE + "/agents"
@@ -18,15 +18,8 @@ SAFE_LINE = {"userId", "displayName", "finishedAt", "model", "input", "output", 
 def onboard(ui, gate, witness, admin_key):
     """Create a read-only identity and an ungrouped customer via the standard administrator UI."""
     page = ui.login(admin_key)
-    page.get_by_role("link", name="代理商管理").click()
-    click(page, "创建代理商")
-    page.get_by_label("代理商 ID", exact=True).fill("agenta")
-    page.get_by_label("代理商名称", exact=True).fill("East")
-    click(page, "创建并签发密钥")
-    click(page, "显示密钥")
-    key = page.locator(".editor code").inner_text()
+    key = create_agent(page)
     witness.add_credentials({"agentLogin": key})
-    click(page, "已保存密钥")
     click(page, "改名")
     page.get_by_label("代理商名称", exact=True).fill("华东团队")
     click(page, "确认保存")

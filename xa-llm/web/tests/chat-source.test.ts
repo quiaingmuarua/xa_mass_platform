@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { authenticate } from "@/current-user";
+import { HttpOriginError } from "@/task-caller";
+import { createChatSession } from "@/llm/chat/session";
 import { chatApi } from "@/llm/chat/source";
+import { loginError } from "@/llm/identity";
+import { workspaceRequest } from "@/llm/shared/api";
 import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -51,6 +56,37 @@ function install(wire: string) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
+it("distinguishes platform entry denial from a revoked login, missing grant or disabled catalog", async () => {
+  const deny = (status: number, code?: number) =>
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ code, message: "private" }, { status })
+    );
+  const login = () => authenticate(devKey("1001")).catch(loginError);
+  const api = chatApi(OPERATOR_A, "/api");
+  const session = createChatSession(api);
+  const signal = new AbortController().signal;
+  deny(403, 18023);
+  expect(await login()).toBe(HttpOriginError.hint);
+  await session.load();
+  expect(session.availability.value).toBe("unavailable");
+  expect(session.catalogError.value).toBe(HttpOriginError.hint);
+  await expect(
+    workspaceRequest("/api/v1/llm", signal, "/keys", undefined, OPERATOR_A)
+  ).rejects.toMatchObject({ permissionDenied: false, message: HttpOriginError.hint });
+  await expect(
+    api.stream(model, request, signal, {}, vi.fn(), undefined, "personal", "direct")
+  ).rejects.toThrow(HttpOriginError.hint);
+  deny(403);
+  await session.load(true);
+  expect(session.catalogError.value).toContain("无权读取模型目录");
+  expect(await login()).toContain("权限");
+  deny(404);
+  await session.load(true);
+  expect(session.availability.value).toBe("disabled");
+  deny(401);
+  expect(await login()).toContain("已撤销");
+  session.dispose();
+});
 it.each([
   ["coding_only", "编码客户端"],
   ["channel_required", "选择获准的渠道"],

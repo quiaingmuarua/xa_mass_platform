@@ -98,10 +98,9 @@ async function refresh() {
     view.value = undefined;
     emit("available", false);
     if (e instanceof SupplyFailure && e.status === 403)
-      error.value =
-        e.code === "secure_origin_required"
-          ? "请从工作台的 HTTPS 地址进入远程管理。"
-          : "远程管理需要平台管理员账号、运行观察和 XA LLM 访问权限。";
+      error.value = e.permissionDenied
+        ? "远程管理需要平台管理员账号、运行观察和 XA LLM 访问权限。"
+        : e.message;
     else error.value = "暂时无法读取管理组，请检查连接后刷新。";
   } finally {
     busy.value = false;

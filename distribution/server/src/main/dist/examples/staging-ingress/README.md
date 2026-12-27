@@ -87,6 +87,12 @@ provision their htpasswd file outside the artifact. Never pass real passwords on
 command lines or include them in proof summaries, payloads, Worker Properties or URLs.
 
 The Runtime HTTP and Adapter listeners stay on `127.0.0.1`; Redis remains private.
+The deployment tool passes the external Console origin to the Runtime. For a
+manually assembled portal set `xa.mass.ingress.portal-origin` to
+`https://<console-host>` with the port only when nonstandard. Omit paths and
+keep `server.forward-headers-strategy=none`. Nginx clears `Forwarded` and
+replaces the protocol, host, port and client address before proxying. Keep
+the backend private and the host trusted. Never forward the local Preview listener.
 Nginx must include `--with-http_v2_module` and TLS ALPN support; check the installed
 build with `nginx -V`. The renderer uses `listen ... ssl http2`, which works on
 Nginx 1.24; the newer `http2 on` syntax requires 1.25.1 or later. Every TLS virtual

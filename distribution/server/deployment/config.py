@@ -288,6 +288,7 @@ class Config:
             self.endpoint = self.ingress["console-host"]
             worker = self.ingress["worker-host"]
             port = self.ingress.get("https-port", 443)
+            mass["ingress"] = {"portal-origin": "https://" + self.endpoint + ("" if port == 443 else f":{port}")}
             origin = worker if port == 443 else f"{worker}:{port}"
             mass["worker-endpoints"] = {
                 "endpoints": {

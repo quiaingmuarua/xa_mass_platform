@@ -327,7 +327,6 @@ class SupplyPolicyTest {
             var caller = TaskCaller.fromDirectory(new UserDirectory.User("reader", "Test", role, List.of("chat")),
                     new UserDirectory.Role(role, "Test", List.of("chat.use","runtime.view"), "own", "assigned", "/llm"));
             var req = new MockHttpServletRequest();
-            req.setSecure(true);
             req.setContent("""
                     {"hostKey":"lab","providerId":"seat","builtIn":false}
                     """.getBytes(java.nio.charset.StandardCharsets.UTF_8));

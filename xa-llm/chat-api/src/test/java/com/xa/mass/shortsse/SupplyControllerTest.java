@@ -34,12 +34,11 @@ class SupplyControllerTest {
 
     private static MockHttpServletRequest request(String json) {
         var request = new MockHttpServletRequest();
-        request.setSecure(true);
         request.setContent(json.getBytes(StandardCharsets.UTF_8));
         return request;
     }
 
-    @Test void discoveryRequiresSecureManagementAndBothStores() {
+    @Test void discoveryRequiresManagementGrantsAndBothStores() {
         var definitions = mock(com.xa.mass.worker.javase.SupplyDefinitions.class);
         var control = new SupplyController(Optional.of(host), resources, Optional.of(definitions));
         var reader = caller("observer", ACCESS, CHAT);
@@ -47,9 +46,6 @@ class SupplyControllerTest {
                 caller("admin", List.of("runtime.view"), CHAT), caller("admin", ACCESS, List.of()))) {
             assertThatThrownBy(() -> control.discover(caller, request("{}"), response)).isInstanceOf(ServerException.class);
         }
-        var insecure = request("{}");
-        insecure.setSecure(false);
-        assertThatThrownBy(() -> control.discover(admin, insecure, response)).hasMessageContaining("secure_origin_required");
         assertThatThrownBy(() -> controller.discover(admin, request("{}"), response)).hasMessageContaining("definitions_disabled");
         var query = request("{}");
         query.setQueryString("apiKey=private");
@@ -157,16 +153,10 @@ class SupplyControllerTest {
         }
     }
 
-    @Test void rejectsInsecureOrAmbiguousInputBeforeAccessingCredentials() {
-        var remote = request("");
-        remote.setRemoteAddr("192.0.2.1");
-        remote.setSecure(false);
-        remote.addHeader("X-Forwarded-Proto", "https");
-        var cross = request("");
-        cross.addHeader("Sec-Fetch-Site", "cross-site");
+    @Test void rejectsAmbiguousOrOversizedInputBeforeAccessingCredentials() {
         var query = request("");
         query.setQueryString("private=hidden");
-        for (var bad : List.of(remote, cross, query, request(" ".repeat(131073)),
+        for (var bad : List.of(query, request(" ".repeat(131073)),
                 request("{\"apiKey\":\"hidden\",\"apiKey\":\"test\"}"))) {
             assertThatThrownBy(() -> controller.createInstance(admin, bad, response))
                     .isInstanceOf(Failure.class).hasMessageNotContaining("hidden");
@@ -214,9 +204,6 @@ class SupplyControllerTest {
                     .isInstanceOf(ServerException.class);
         }
         verifyNoInteractions(access);
-        var insecure = request("");
-        insecure.setSecure(false);
-        assertThatThrownBy(() -> control.keys(member,insecure,response)).isInstanceOf(Failure.class);
         control.keys(member,request(""),response);
         verify(access).keyAccess("reader");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");

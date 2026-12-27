@@ -177,7 +177,10 @@ async function create() {
     const failures: Record<number, string> = {
       400: "请检查用户 ID 和显示名称。",
       401: "登录已失效。",
-      403: "当前身份没有成员开通权限。",
+      403:
+        e instanceof WorkspaceApiError && !e.permissionDenied
+          ? e.message
+          : "当前身份没有成员开通权限。",
       404: "当前实例未启用成员开通。",
       409: "该 ID 不可用于开通，或用户目录无法写入。请核对后再试。"
     };

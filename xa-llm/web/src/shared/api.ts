@@ -1,5 +1,5 @@
 import { inject, type InjectionKey } from "vue";
-import { callerHeaders, type TaskCaller } from "@/task-caller";
+import { callerHeaders, HttpOriginError, type TaskCaller } from "@/task-caller";
 import { captureTaskCaller, expireLogin } from "../identity";
 
 export const accessReasons: Record<string, string> = {
@@ -103,10 +103,14 @@ export const apiErrors: Record<string, string> = {
   invalid_review: "接入核对信息与当前渠道不一致，请重新检查目标版本与映射。",
   invalid_supply: "请检查地址、凭据、模型范围和并发预算。",
   model_denied: "仅可验证已授权的普通目录模型。",
-  secure_origin_required: "请通过受信门户的 HTTPS 管理入口操作。"
+  [HttpOriginError.code]: HttpOriginError.hint
 };
 
 export class WorkspaceApiError extends Error {
+  get permissionDenied() {
+    return this.status === 403 && this.code !== String(HttpOriginError.code);
+  }
+
   constructor(
     public readonly code: string,
     public readonly status?: number
@@ -114,7 +118,11 @@ export class WorkspaceApiError extends Error {
     super(
       Object.hasOwn(apiErrors, code)
         ? apiErrors[code]
-        : "操作结果未确认，请刷新后核对。请勿自动重复提交。"
+        : status === 403
+          ? "当前账号无权执行此操作，请核对权限和资源范围。"
+          : status === 401
+            ? "登录已失效，请重新登录。"
+            : "操作结果未确认，请刷新后核对。请勿自动重复提交。"
     );
   }
 }
@@ -156,7 +164,8 @@ export async function workspaceRequest(
   if (response.status === 204 && suffix.endsWith("/revoke")) return;
   if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json().catch(() => null);
-  if (!response.ok) throw new WorkspaceApiError(json?.code ?? "", response.status);
+  if (!response.ok)
+    throw new WorkspaceApiError(String(json?.code ?? ""), response.status);
   if (signal.aborted) throw new WorkspaceApiError("expired");
   return json;
 }

@@ -208,6 +208,8 @@ def resolve(args, *, product=PRODUCT):
         raise ValueError("Local Runtime YAML must not import hidden coordinates or select another profile")
     http_default, adapter_default, adapter_id, scope_default = PROFILES[args.profile]
     mass = at(runtime, "xa", "mass", default={})
+    if args.profile == "preview" and at(mass, "ingress", "portal-origin") is not None:
+        raise ValueError("Preview owns the local HTTPS portal origin")
     if any(at(mass,*key.split(".")) is not None for key in
            ("control-plane.database-path","task-retention.database-path","users.seed","scenarios.batch-checks.configuration")):
         raise ValueError("Legacy database paths and seeds require offline import before launching the Runtime")
@@ -557,7 +559,10 @@ class LocalRun(Processes):
                    "--server.tomcat.accesslog.prefix=runtime-http", "--server.tomcat.accesslog.suffix=.log",
                    "--server.tomcat.accesslog.pattern=%m %U %s"]
         additional = []
+        if s["profile"] == "preview":
+            command.append(f"--xa-local-preview-port={self.port}")
         if self.supplier:
+            command.append(f"--xa.mass.ingress.portal-origin={self.supplier.gateway.admin_url}")
             command[command.index("--spring.profiles.active=preview")] = "--spring.profiles.active=default"
             additional.append(self.supplier.config.as_uri())
         if s["runtime_config"]:
@@ -737,6 +742,10 @@ class LocalRun(Processes):
                       temporaryScope=s["temporary_scope"],
                       runtimeConfig=str(s["runtime_config"]) if s["runtime_config"] else None,
                       groupsFile=str(s["groups_file"]) if s["groups_file"] else None)
+        if s["profile"] == "preview":
+            print(f"Preview Console: {self.url}/", flush=True)
+            if at(s["runtime"], "xa", "mass", "scenarios", "llm", "enabled", default=True):
+                print(f"Preview XA LLM: {self.url}/llm/", flush=True)
         if self.supplier:
             record["consoleHttps"] = self.supplier.gateway.admin_url
             print("Preview HTTPS: " + record["consoleHttps"], flush=True)

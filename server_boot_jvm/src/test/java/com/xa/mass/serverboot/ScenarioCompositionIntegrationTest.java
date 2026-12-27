@@ -90,6 +90,7 @@ class ScenarioCompositionIntegrationTest {
                     "--xa.test.database=" + scope,
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
                 "--logging.level.root=ERROR"));
+        if (preview) arguments.add("--xa-local-preview-port=" + ports.http());
         if (preview && chatReference) {
             arguments.addAll(dimensions("chat.models", "provider", "llm.providerId",
                     "region", "region", "host", "llm.hostKey"));

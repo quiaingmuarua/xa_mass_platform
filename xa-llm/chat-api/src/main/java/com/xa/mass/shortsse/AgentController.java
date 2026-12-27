@@ -52,7 +52,6 @@ public final class AgentController {
 
     private void admin(TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("Cache-Control","no-store");
-        SupplyController.secureOrigin(req);
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
         caller.requireAdmin();

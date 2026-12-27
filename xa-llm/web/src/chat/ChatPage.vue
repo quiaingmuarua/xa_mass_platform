@@ -261,11 +261,9 @@ const selectionLabels: Record<string, string> = {
 <template>
   <section v-if="availability !== 'enabled'" class="chat-notice" aria-live="polite">
     <p v-if="availability === 'loading'">正在读取模型目录…</p>
-    <p v-else-if="availability === 'disabled'">
-      当前环境未启用 XA LLM 或缺少访问权限。
-    </p>
+    <p v-else-if="availability === 'disabled'">当前环境未启用 XA LLM。</p>
     <template v-else
-      ><p>无法读取模型目录。</p>
+      ><p>{{ chat.catalogError.value }}</p>
       <button type="button" class="chat-new" @click="chat.load(true)">
         重新连接
       </button></template

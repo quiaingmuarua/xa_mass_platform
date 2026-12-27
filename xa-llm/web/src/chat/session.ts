@@ -1,4 +1,5 @@
 import { computed, reactive, ref, type InjectionKey } from "vue";
+import { HttpOriginError, TaskApiError } from "@/task-caller";
 import {
   utf8Bytes,
   type ChatCatalog,
@@ -60,6 +61,7 @@ export function createChatSession(source?: ChatSource) {
   );
   const conversations = ref<Conversation[]>([]);
   const catalog = ref<ChatCatalog | null>(null);
+  const catalogError = ref("");
   const selected = ref(0);
   const current = computed(
     () => conversations.value.find((c) => c.id === selected.value)!
@@ -108,8 +110,14 @@ export function createChatSession(source?: ChatSource) {
         }
         availability.value = config ? "enabled" : "disabled";
       }
-    } catch {
-      if (!disposed) availability.value = "unavailable";
+    } catch (error) {
+      if (!disposed) {
+        catalogError.value =
+          error instanceof HttpOriginError || error instanceof TaskApiError
+            ? error.message
+            : "暂时无法读取模型目录。";
+        availability.value = "unavailable";
+      }
     } finally {
       clearTimeout(timeout);
       probe = undefined;
@@ -228,6 +236,7 @@ export function createChatSession(source?: ChatSource) {
   return {
     conversations,
     catalog,
+    catalogError,
     selected,
     current,
     availability,

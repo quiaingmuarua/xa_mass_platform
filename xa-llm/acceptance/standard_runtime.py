@@ -411,6 +411,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                         f"Missing built XA LLM entry under {static_dir}; run pnpm run build:lab first")
             command = ["java", *flags, "-jar", str(usage_baseline or jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
+                       f"--xa.mass.ingress.portal-origin={gate.admin_url}",
                        f"--server.port={gate.config.runtime_port}",
                        "--spring.web.resources.static-locations=" + static_dir.as_uri() + "/"]
             if frontend_dist:

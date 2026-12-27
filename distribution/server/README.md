@@ -45,7 +45,8 @@ another maintained YAML default.
 ## Source launch
 
 The default XA LLM Preview uses the [loopback Provider gateway](PREVIEW.md#console-chat)
-with Nginx, OpenSSL and JDK keytool. Supply accounts use explicit WorkerGroup grants.
+with Nginx, OpenSSL and JDK keytool. Open Console and XA LLM on the launcher's
+shared HTTP loopback address. Supply accounts use explicit WorkerGroup grants.
 Deployment upgrades preserve their prior scope via the [database migration](POSTGRESQL.md#workergroup-grants).
 
 `run_local_runtime.py` owns one local Server/Adapter and its optional Java and

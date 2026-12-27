@@ -9,6 +9,18 @@ import {
 } from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 
+export class HttpOriginError extends Error {
+  static readonly code = 18023;
+  static readonly hint = "当前入口不允许此请求，请从本次启动或部署提供的地址打开。";
+  static async checkDenied(response: Response) {
+    if ((await response.json().catch(() => null))?.code === this.code)
+      throw new HttpOriginError();
+  }
+  constructor() {
+    super(HttpOriginError.hint);
+  }
+}
+
 /**
  * A captured login. `accessKey` is non-enumerable so that copies, snapshots and serialization never carry it;
  * requests made for this caller authenticate as this login even after another login replaces the session.

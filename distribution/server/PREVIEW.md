@@ -96,9 +96,17 @@ A hard-killed launcher may leave owned processes requiring explicit cleanup.
 
 The default executable Preview uses the standard loopback TLS gateway and needs
 Nginx with HTTP/2 and auth_request, OpenSSL and JDK keytool on PATH. Use a Linux
-shell or WSL. The launcher prints the HTTPS Console URL and records it in `run.json`
-as `consoleHttps`. Keep certificate trust local to the run. HTTP remains available
-for local Console pages. Use HTTPS for personal keys and XA LLM management.
+shell or WSL. Use the printed `Preview Console` and `Preview XA LLM` addresses
+on the same `http://127.0.0.1:<server-port>` origin. One tab can switch applications,
+manage authorized resources, issue personal keys and use Playground. The local
+Messages base is `http://127.0.0.1:<server-port>/api/v1/llm`. Use only local test
+credentials. Never expose this listener through a tunnel or a public proxy.
+
+The HTTPS Console remains available as `consoleHttps` in `run.json`. Switching
+origins requires a separate login. Keep certificate trust local to the run.
+Supplier Prepare and Worker connections still use HTTPS and WSS. The local
+exception leaves [public admission](src/main/dist/examples/staging-ingress/README.md)
+and outbound model access unchanged.
 
 Preview creates a dedicated `supply01` operator with no Projects and only
 `chat-workers`. The protected Supplier credential and the selected mock port
@@ -111,6 +119,9 @@ The executable configuration uses the Preview topology with definitions, persona
 consumption, qualified matching and remote management enabled. Assembly-only
 catalog previews retain the original profile. For a new database, assign a
 consumption group and issue a personal key to exercise Playground.
+The existing optional member enrollment flow requires
+`xa.mass.scenarios.llm.member-creation-enabled: true` in your Runtime YAML and
+the appropriate grants. Choosing HTTP or HTTPS does not change these permissions.
 
 Preview flags describe individual upstream endpoints with a single `model`.
 The launcher writes one-element `models` arrays and one private credential file per authenticated instance.

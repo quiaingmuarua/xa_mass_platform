@@ -26,6 +26,7 @@ public enum ServerErrorCode {
     POOL_IN_USE(18020, "Remove Project bindings and active Tasks before deleting this Pool"),
     USER_ID_UNAVAILABLE(18021, "User ID unavailable for member creation"),
     WORKER_GROUP_GRANTS_REQUIRED(18022, "Change Worker grants using PUT /api/v1/users/{userId}/worker-groups"),
+    HTTP_ORIGIN_DENIED(18023, "Request origin is not allowed by this deployment"),
     STREAM_CALL_CONFLICT(12016, "Streaming call ID is already active"),
     STREAM_CAPACITY_EXCEEDED(12017, "Streaming call capacity is exhausted"),
     TASK_ACCESS_DENIED(12013, "Task access is denied"),
