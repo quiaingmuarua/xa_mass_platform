@@ -93,7 +93,7 @@ export function enrollmentPreview(demo: Demo) {
       const account = demoDirectory()
         .snapshot()
         .users.find((u) => u.userId === actor.userId);
-      if (!account?.hasAccessKey) invalid(401);
+      if (!account?.enabled) invalid(401);
       demoDirectory().resolveCaller(actor);
     }
     if (action === "offers" || action === "confirm") {

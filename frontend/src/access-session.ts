@@ -1,27 +1,184 @@
-/**
- * The current tab's access key. `console-identity` owns login, logout and sessionStorage; this module only
- * hands the key to requests. The key is never logged, rendered or put in URLs.
- */
+import { z } from "zod";
+
 export const accessKeyStorageKey =
   __LLM_DEMO__ && import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock"
     ? "xa-mass.demo.v1.login"
     : "xa-mass.console-access-key";
-const accessKeyPattern = /^xak_[A-Za-z0-9_-]{8,128}$/;
-let current: string | null = null;
+const provider = z.enum(["github", "google"]);
+export type Provider = z.infer<typeof provider>;
+const session = z.strictObject({
+  userId: z.string(),
+  provider,
+  instance: z.string().min(32),
+  csrf: z.string().min(32),
+  expiresAt: z.number()
+});
+export type BrowserSession = Readonly<z.infer<typeof session>>;
+export type Login = string | BrowserSession;
+let current: Login | null = null;
+export let available: BrowserSession | undefined;
+export let externalResult = "";
+export let activeProviders: Provider[] = [];
+const mode = "xa-mass.browser-login";
+const binding = "xa-mass.link-intent";
+const destination = "xa-mass.login-return";
 
 export function isAccessKey(value: unknown): value is string {
-  return typeof value === "string" && accessKeyPattern.test(value);
+  return typeof value === "string" && /^xak_[A-Za-z0-9_-]{8,128}$/.test(value);
+}
+export function loginHeaders(value: Login): Record<string, string> {
+  return typeof value === "string"
+    ? { Authorization: "Bearer " + value }
+    : { "X-XA-Login": value.instance, "X-XA-CSRF": value.csrf };
+}
+function saved(key: string, value?: string | null) {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else if (value !== undefined) sessionStorage.setItem(key, value);
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
-export function bearerHeaders(accessKey: string): Record<string, string> {
-  return { Authorization: `Bearer ${accessKey}` };
+export function setSessionAccessKey(value: Login | null) {
+  current = value;
+  if (!value) {
+    saved(binding, null);
+    saved(mode, "out");
+  } else if (typeof value !== "string") saved(mode, value.instance);
+}
+export function sessionAuthHeaders() {
+  return current ? loginHeaders(current) : {};
+}
+export function currentLogin() {
+  return current;
+}
+export function bindingHeaders(): Record<string, string> {
+  const intent = saved(binding);
+  return intent ? { "X-XA-Binding": intent } : {};
+}
+export function finishLink() {
+  saved(binding, null);
+  externalResult = "";
 }
 
-export function setSessionAccessKey(accessKey: string | null) {
-  current = accessKey;
+async function checkBrowser() {
+  const response = await fetch("/api/v1/auth/session", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok) throw new Error("登录状态暂不可用");
+  const data = await response.text();
+  return data ? Object.freeze(session.parse(JSON.parse(data))) : undefined;
+}
+let channel: BroadcastChannel | undefined;
+function changed() {
+  if (!current || typeof current === "string") return;
+  saved(mode, "out");
+  saved(binding, null);
+  location.replace(location.pathname.startsWith("/llm/") ? "/llm/login" : "/login");
+}
+async function checkActive() {
+  const captured = current;
+  if (!captured || typeof captured === "string") return;
+  try {
+    const observed = await checkBrowser();
+    if (current === captured && observed?.instance !== captured.instance) changed();
+  } catch {
+    /* Transient network failures cannot authorize a request. */
+  }
 }
 
-/** For requests that are not bound to a captured TaskCaller, such as read-only views and Direct Call. */
-export function sessionAuthHeaders(): Record<string, string> {
-  return current ? bearerHeaders(current) : {};
+export async function prepareBrowser() {
+  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
+  const url = new URL(location.href);
+  externalResult = url.searchParams.get("external") ?? "";
+  if (externalResult) {
+    url.searchParams.delete("external");
+    const returning = saved(destination);
+    saved(destination, null);
+    const local = returning ? new URL(returning, location.origin) : url;
+    history.replaceState(
+      history.state,
+      "",
+      local.origin === location.origin ? local : url
+    );
+  }
+  try {
+    const response = await fetch("/api/v1/auth/providers", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok) return;
+    activeProviders = z.array(provider).parse(await response.json());
+    if (!activeProviders.length) return;
+    if ("BroadcastChannel" in window) {
+      channel = new BroadcastChannel("xa-mass-login");
+      channel.onmessage = () => void checkActive();
+    }
+    window.addEventListener("focus", () => void checkActive());
+    window.addEventListener("pageshow", () => void checkActive());
+    available = await checkBrowser();
+    if (externalResult === "signed" && available && saved(binding) === "login") {
+      saved(accessKeyStorageKey, null);
+      saved(mode, available.instance);
+      finishLink();
+      channel?.postMessage("change");
+    }
+  } catch {
+    /* Explicit platform-key login stays available. */
+  }
+}
+export function restoreBrowser() {
+  const selected = saved(mode);
+  return available && (!selected || selected === available.instance)
+    ? available
+    : undefined;
+}
+export function continueBrowser() {
+  if (available) {
+    saved(accessKeyStorageKey, null);
+    saved(mode, available.instance);
+    location.reload();
+  }
+}
+export async function startExternal(name: Provider, bind: boolean) {
+  if (bind && !current) throw new Error();
+  const intent = bind ? crypto.randomUUID() : "login";
+  if (saved(binding, intent) !== intent) throw new Error();
+  saved(destination, location.href);
+  const response = await fetch("/api/v1/auth/" + name + "/start", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(bind ? { ...sessionAuthHeaders(), ...bindingHeaders() } : {})
+    },
+    body: JSON.stringify({
+      purpose: bind ? "bind" : "login",
+      workspace: location.pathname.startsWith("/llm/") ? "llm" : "console"
+    })
+  });
+  if (!response.ok || saved(binding) !== intent) throw new Error();
+  const target = new URL(z.string().parse((await response.json()).url));
+  if (
+    target.origin !==
+    (name === "google" ? "https://accounts.google.com" : "https://github.com")
+  )
+    throw new Error();
+  location.assign(target);
+}
+
+export async function logoutBrowser(all = false) {
+  if (!current || (!all && typeof current === "string")) return true;
+  const captured = current;
+  const response = await fetch("/api/v1/auth/logout" + (all ? "-all" : ""), {
+    method: "POST",
+    headers: sessionAuthHeaders()
+  });
+  if (!response.ok && response.status !== 401) throw new Error("未能确认退出，请重试");
+  channel?.postMessage("change");
+  if (current !== captured || typeof captured === "string") return false;
+  available = undefined;
+  return true;
 }

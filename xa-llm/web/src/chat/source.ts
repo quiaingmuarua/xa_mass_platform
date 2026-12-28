@@ -188,10 +188,11 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       if (response.status === 404) return null;
       if (response.status === 403) {
         await HttpOriginError.checkDenied(response);
-        if (!signal.aborted) await recheckLogin(caller.accessKey);
+        if (!signal.aborted) await recheckLogin(caller.browser ?? caller.accessKey);
         throw new TaskApiError(403, "当前账号无权读取模型目录");
       }
-      if (response.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
+      if (response.status === 401 && !signal.aborted)
+        expireLogin(caller.browser ?? caller.accessKey);
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
       const {
         enabled,
@@ -307,7 +308,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         response.headers.has("WWW-Authenticate") &&
         !signal.aborted
       )
-        expireLogin(caller.accessKey);
+        expireLogin(caller.browser ?? caller.accessKey);
       await readReply(response, trace, text);
     }
   };

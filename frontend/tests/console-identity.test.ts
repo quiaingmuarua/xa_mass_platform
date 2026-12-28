@@ -178,7 +178,7 @@ describe("console access-key login and role policy", () => {
     await expect(identity.saveUser(user)).rejects.toThrow("用户管理权限");
     expect([...storage.values.keys()]).toEqual([accessKeyStorageKey]);
     await identity.login(devKey("1000"));
-    expect((await identity.clearAccessKey("userc")).hasAccessKey).toBe(false);
+    expect((await identity.setEnabled("userc", false)).hasAccessKey).toBe(false);
     await expect(identity.login(second)).rejects.toThrow("无效");
   });
   it("updates projects and requires a new credential for role promotion", async () => {
@@ -196,9 +196,8 @@ describe("console access-key login and role policy", () => {
     expect(callerHeaders(identity.requireCaller())).toEqual(callerHeaders(OPERATOR_A));
     await identity.login(devKey("1000"));
     const promote = { ...user, role: "admin", allProjects: true };
-    await expect(identity.saveUser(promote, "1001")).rejects.toThrow("清除原密钥");
-    await identity.clearAccessKey("1001");
-    await identity.saveUser(promote, "1001");
+    await expect(identity.clearAccessKey("1001")).rejects.toThrow("明确停用");
+    expect((await identity.saveUser(promote, "1001")).enabled).toBe(false);
     const issued = await identity.issueAccessKey("1001");
     await expect(identity.login(devKey("1001"))).rejects.toThrow();
     await identity.login(issued);

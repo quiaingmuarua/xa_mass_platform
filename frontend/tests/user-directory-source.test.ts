@@ -39,7 +39,7 @@ it("separates Worker grants from user edits, key changes and disabled groups", a
   await expect(mock.replaceWorkerGroups(ADMIN, ADMIN.userId, all)).rejects.toThrow();
   await expect(mock.replaceWorkerGroups(ADMIN, id, ["other"])).rejects.toThrow();
   await expect(mock.replaceWorkerGroups(ADMIN, id, all)).rejects.toThrow();
-  await mock.clearKey(ADMIN, id);
+  await mock.setEnabled(ADMIN, id, false);
   await mock.save(
     ADMIN,
     { userId: id, displayName: "Supplier", role: "supplier", projectIds: [] },
@@ -87,6 +87,7 @@ it("a stale directory read cannot remove a just-confirmed user", async () => {
         : mock.load(key),
     save: async (_caller, input) => ({ ...input, hasAccessKey: false }),
     issueKey: (caller, userId) => mock.issueKey(caller, userId),
+    setEnabled: (caller, id, enabled) => mock.setEnabled(caller, id, enabled),
     clearKey: (caller, userId) => mock.clearKey(caller, userId)
   };
   const identity = createConsoleIdentity(undefined, [], source);
@@ -123,6 +124,8 @@ it("independent API clients authenticate by key and read the shared Server direc
   let users = developmentUsers.map((entry) => ({
     ...entry,
     projectIds: [...entry.projectIds],
+    enabled: true,
+    loginProviders: [],
     hasAccessKey: true
   }));
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -139,7 +142,12 @@ it("independent API clients authenticate by key and read the shared Server direc
       return Response.json({ userId, accessKey });
     }
     if (init?.method === "POST") {
-      const user = { ...JSON.parse(String(init.body)), hasAccessKey: false };
+      const user = {
+        ...JSON.parse(String(init.body)),
+        enabled: false,
+        loginProviders: [],
+        hasAccessKey: false
+      };
       users.push(user);
       return Response.json(user);
     }

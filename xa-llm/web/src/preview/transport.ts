@@ -41,7 +41,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     const login = demoDirectory()
       .snapshot()
       .users.find((u) => u.userId === actor.userId);
-    if (!login?.hasAccessKey) throw new WorkspaceApiError("unauthorized", 401);
+    if (!login?.enabled) throw new WorkspaceApiError("unauthorized", 401);
     const subject = demoDirectory().resolveCaller(actor, "chat");
     const userId = subject.userId;
     const manager = can(subject, "projects.manage"),
@@ -131,7 +131,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         !roles.find((r) => r.id === u.role)?.permissions.includes("chat.use")
       )
         return "no_project";
-      return u.hasAccessKey ? "eligible" : "disabled";
+      return u.enabled ? "eligible" : "disabled";
     };
     if (pathname === "/consumption/groups/options" && !body) {
       const all = queryString === "includeDisabled=true";

@@ -101,7 +101,7 @@ describe("Batch Checks declared callers", () => {
     const users = directory();
     const source = new FundedBatchCheckSource(users);
     const original = await source.createTask(a, input);
-    await users.clearKey(admin, a.userId);
+    await users.setEnabled(admin, a.userId, false);
     await users.save(
       admin,
       { ...a, role: "admin", allProjects: true, displayName: "A", projectIds: [] },

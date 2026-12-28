@@ -13,7 +13,7 @@ import {
   isRole,
   type NewRole
 } from "@/access-policy";
-import { bearerHeaders, isAccessKey } from "@/access-session";
+import { loginHeaders, isAccessKey, type Login } from "@/access-session";
 import {
   developmentAccessKey,
   developmentRoles,
@@ -36,8 +36,8 @@ export interface UserDirectory {
 export type { AuthenticatedUser } from "./current-user";
 export interface UserDirectorySource {
   /** Resolves the key's directory record; a rejected key is a 401 TaskApiError. */
-  authenticate(accessKey: string): Promise<AuthenticatedUser>;
-  load(accessKey: string): Promise<UserDirectory>;
+  authenticate(accessKey: Login): Promise<AuthenticatedUser>;
+  load(accessKey: Login): Promise<UserDirectory>;
   providerGroups(caller: TaskCaller): Promise<readonly string[]>;
   replaceWorkerGroups(
     caller: TaskCaller,
@@ -53,6 +53,11 @@ export interface UserDirectorySource {
   ): Promise<ConsoleUser>;
   /** Returns the only copy of the new key. */
   issueKey(caller: TaskCaller, userId: string): Promise<string>;
+  setEnabled(
+    caller: TaskCaller,
+    userId: string,
+    enabled: boolean
+  ): Promise<ConsoleUser>;
   clearKey(caller: TaskCaller, userId: string): Promise<ConsoleUser>;
 }
 const user = z
@@ -64,6 +69,8 @@ const user = z
     workerGroupIds: z.array(z.string().min(1)).max(100).optional(),
     workerProvider: z.boolean().default(false),
     allProjects: z.boolean().optional(),
+    enabled: z.boolean(),
+    loginProviders: z.array(z.enum(["github", "google"])),
     hasAccessKey: z.boolean()
   })
   .strict();
@@ -93,8 +100,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     return response.json();
   }
   authenticate = authenticate;
-  async load(accessKey: string): Promise<UserDirectory> {
-    const headers = bearerHeaders(accessKey);
+  async load(accessKey: Login): Promise<UserDirectory> {
+    const headers = loginHeaders(accessKey);
     const [roles, users] = await Promise.all([
       this.request("roles", { headers }),
       this.request("users", { headers })
@@ -180,6 +187,15 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       issued
     );
     return value.accessKey;
+  }
+  async setEnabled(caller: TaskCaller, target: string, enabled: boolean) {
+    return this.write(
+      caller,
+      "users/" + encodeURIComponent(target) + "/enabled",
+      "POST",
+      user,
+      { enabled }
+    );
   }
   async clearKey(caller: TaskCaller, target: string) {
     return this.write(
@@ -273,6 +289,8 @@ export class MockUserDirectorySource implements UserDirectorySource {
       projectIds: Object.freeze([...entry.projectIds]),
       workerGroupIds: Object.freeze([...(entry.workerGroupIds ?? [])]),
       workerProvider: Boolean(entry.workerGroupIds?.length),
+      enabled: this.keys.has(entry.userId),
+      loginProviders: [],
       hasAccessKey: this.keys.has(entry.userId)
     });
   }
@@ -297,7 +315,9 @@ export class MockUserDirectorySource implements UserDirectorySource {
       throw new TaskApiError(403, "当前用户没有此操作权限");
     return Object.freeze({ userId: user.userId, role: user.role, access: role });
   }
-  async authenticate(accessKey: string): Promise<AuthenticatedUser> {
+  async authenticate(accessKey: Login): Promise<AuthenticatedUser> {
+    if (typeof accessKey !== "string")
+      throw new TaskApiError(401, "演示环境仅支持平台密钥");
     const digest = accessKey.startsWith("xak_dev_")
       ? ""
       : this.cache
@@ -333,7 +353,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       }))
     };
   }
-  async load(accessKey: string): Promise<UserDirectory> {
+  async load(accessKey: Login): Promise<UserDirectory> {
     const identity = await this.authenticate(accessKey);
     if (
       !identity.role.permissions.includes("users.manage") ||
@@ -490,7 +510,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       (prior.role !== input.role ||
         Boolean(prior.allProjects) !== Boolean(input.allProjects))
     )
-      throw new Error("请先清除原密钥");
+      this.keys.delete(userId);
     const saved = this.freeze({
       userId,
       displayName,
@@ -554,6 +574,12 @@ export class MockUserDirectorySource implements UserDirectorySource {
     return accessKey;
   }
   async clearKey(caller: TaskCaller, userId: string) {
+    this.target(caller, userId);
+    if (this.keys.has(userId)) throw new Error("请明确停用账号");
+    return this.replace(userId);
+  }
+  async setEnabled(caller: TaskCaller, userId: string, enabled: boolean) {
+    if (enabled) throw new Error("请启用并签发密钥");
     this.target(caller, userId);
     this.keys.delete(userId);
     return this.replace(userId);

@@ -4,7 +4,7 @@ import { inject, onBeforeUnmount, ref, shallowRef } from "vue";
 import { z } from "zod";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { withAccessKey, type TaskCaller } from "@/task-caller";
-import { isAccessKey } from "@/access-session";
+import { isAccessKey, available, type Login } from "@/access-session";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { resolveAccount } from "../identity";
 import CopyValue from "../shared/CopyValue.vue";
@@ -16,7 +16,7 @@ const root =
 const props = defineProps<{ demo: boolean; handoff?: DemoApplication }>();
 const emit = defineEmits<{
   close: [];
-  login: [string];
+  login: [Login];
   demonstrate: [DemoApplication];
 }>();
 const startSchema = z.strictObject({
@@ -34,7 +34,8 @@ const stateSchema = z.object({
 const id = ref(""),
   name = ref(""),
   credential = ref(""),
-  login = ref(""),
+  login = shallowRef<Login>(""),
+  useBrowser = ref(!!available),
   existing = ref(false),
   show = ref(false),
   saved = ref(false);
@@ -84,11 +85,13 @@ async function action(step: "request" | "status" | "claim") {
     if (step === "request") {
       actor = undefined;
       if (existing.value) {
-        const { user, role } = await resolveAccount(credential.value.trim());
+        const selected =
+          useBrowser.value && available ? available : credential.value.trim();
+        const { user, role } = await resolveAccount(selected);
         if (life.signal.aborted) return;
         actor = withAccessKey(
           { userId: user.userId, role: role.id, access: role },
-          credential.value.trim()
+          selected
         );
         id.value = user.userId;
         name.value = user.displayName;
@@ -119,7 +122,8 @@ async function action(step: "request" | "status" | "claim") {
       if (life.signal.aborted) return;
       status.value = data;
       unknown.value = false;
-      if (data.state === "activated" && actor) login.value = actor.accessKey!;
+      if (data.state === "activated" && actor)
+        login.value = actor.browser ?? actor.accessKey!;
     } else {
       unknown.value = true;
       const result = z
@@ -137,7 +141,7 @@ async function action(step: "request" | "status" | "claim") {
           )
         );
       if (life.signal.aborted) return;
-      login.value = actor?.accessKey ?? result.accessKey ?? "";
+      login.value = actor?.browser ?? actor?.accessKey ?? result.accessKey ?? "";
       if (!login.value) throw new Error();
       unknown.value = false;
       secret = "";
@@ -163,7 +167,7 @@ async function action(step: "request" | "status" | "claim") {
     <template v-if="login">
       <p>
         {{ name }} 已加入 XA LLM。{{
-          existing ? "原登录 Key 继续有效。" : "登录 Key 仅显示这一次，请妥善保存。"
+          existing ? "继续使用原登录方式。" : "登录 Key 仅显示这一次，请妥善保存。"
         }}
       </p>
       <template v-if="!existing">
@@ -172,7 +176,12 @@ async function action(step: "request" | "status" | "claim") {
           <button type="button" @click="show = !show">
             {{ show ? "隐藏登录 Key" : "显示登录 Key" }}
           </button>
-          <CopyValue v-if="show" :value="login" label="登录 Key" caption />
+          <CopyValue
+            v-if="show && typeof login === 'string'"
+            :value="login"
+            label="登录 Key"
+            caption
+          />
         </div>
         <label><input v-model="saved" type="checkbox" />我已保存登录 Key</label>
       </template>
@@ -188,14 +197,18 @@ async function action(step: "request" | "status" | "claim") {
       <p>提交申请，把编号交给代理商。授权后请回到此窗口，亲自确认并领取登录凭据。</p>
       <form @submit.prevent="action('request')">
         <label><input v-model="existing" type="checkbox" />使用已有 XA Mass 账号</label>
-        <label v-if="existing"
+        <label v-if="existing && available"
+          ><input v-model="useBrowser" type="checkbox" />使用浏览器登录账号
+          {{ available.userId }}</label
+        >
+        <label v-if="existing && !(available && useBrowser)"
           >平台登录 Key<input
             v-model.trim="credential"
             type="password"
             autocomplete="off"
             required
         /></label>
-        <template v-else>
+        <template v-else-if="!existing">
           <label
             >用户 ID<input
               v-model.trim="id"

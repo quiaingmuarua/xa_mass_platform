@@ -156,7 +156,8 @@ export async function fetchUsage(
     redirect: "error",
     signal
   });
-  if (response.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
+  if (response.status === 401 && !signal.aborted)
+    expireLogin(caller.browser ?? caller.accessKey);
   if (response.status === 400 && query.has("cursor")) throw new InvalidPage();
   if (!response.ok) throw new Error("HTTP " + response.status);
   return response.json();

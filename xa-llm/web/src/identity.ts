@@ -3,6 +3,7 @@ import { demoDirectory } from "@/demo-directory";
 import { authenticate, sameAccess } from "@/current-user";
 import {
   accessKeyStorageKey,
+  type Login,
   isAccessKey,
   setSessionAccessKey
 } from "@/access-session";
@@ -17,14 +18,16 @@ import {
 import type { ConsoleUser } from "@/development-users";
 
 const current = shallowRef<ConsoleUser>();
-let accessKey: string | undefined;
-function remember(key?: string, id?: string) {
+let accessKey: Login | undefined;
+function remember(key?: Login, id?: string) {
   accessKey = key;
   setSessionAccessKey(key ?? null);
   try {
     const saved = __LLM_DEMO__
-      ? demoDirectory().sessionReference(key ?? null, id)
-      : key;
+      ? demoDirectory().sessionReference(typeof key === "string" ? key : null, id)
+      : typeof key === "string"
+        ? key
+        : null;
     if (saved) sessionStorage.setItem(accessKeyStorageKey, saved);
     else sessionStorage.removeItem(accessKeyStorageKey);
   } catch {
@@ -32,7 +35,8 @@ function remember(key?: string, id?: string) {
   }
 }
 
-export async function resolveAccount(key: string) {
+export async function resolveAccount(key: Login) {
+  if (typeof key !== "string") return authenticate(key);
   if (!isAccessKey(key)) throw new Error("请输入有效的 Access Key");
   if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock" && !__LLM_DEMO__)
     throw new Error("XA LLM 未启用");
@@ -53,8 +57,8 @@ export const llmIdentity = {
     const { userId, role, access } = this.requireCurrent();
     return requireCaller(withAccessKey({ userId, role, access }, accessKey));
   },
-  async login(raw: string) {
-    const key = raw.trim();
+  async login(raw: Login) {
+    const key = typeof raw === "string" ? raw.trim() : raw;
     const version = ++attempt;
     const { user, role } = await resolveAccount(key);
     if (version !== attempt) throw new Error("登录已取消");
@@ -85,7 +89,7 @@ export const llmIdentity = {
 export function captureTaskCaller() {
   return llmIdentity.requireCaller();
 }
-export function expireLogin(callerKey: string | undefined) {
+export function expireLogin(callerKey: Login | undefined) {
   if (accessKey && callerKey === accessKey) {
     llmIdentity.logout();
     location.replace("/llm/login");
@@ -94,7 +98,7 @@ export function expireLogin(callerKey: string | undefined) {
 // Refresh only after a permission denial. Never retry the original operation.
 let checking: Promise<void> | undefined;
 let checkingAt = -1;
-export function recheckLogin(callerKey?: string) {
+export function recheckLogin(callerKey?: Login) {
   const login = current.value;
   if (!login || !callerKey || accessKey !== callerKey) return;
   if (checking && checkingAt === attempt) return checking;

@@ -309,6 +309,10 @@ describe("console login and shared task access", () => {
       .querySelector<HTMLButtonElement>('[aria-label="签发访问密钥 userc"]')!
       .click();
     await settle();
+    document
+      .querySelector<HTMLButtonElement>(".el-message-box__btns .el-button--primary")!
+      .click();
+    await settle();
     const issued =
       document.querySelector<HTMLInputElement>('[aria-label="新访问密钥"]')!;
     const keyC = issued.value;

@@ -176,7 +176,7 @@ export async function workspaceRequest(
     body: body ? JSON.stringify(body) : undefined
   });
   if (signal.aborted) throw new WorkspaceApiError("expired");
-  if (response.status === 401) expireLogin(auth?.accessKey);
+  if (response.status === 401) expireLogin(auth?.browser ?? auth?.accessKey);
   if (response.ok && !body && suffix.startsWith("/customers/export?")) {
     const rows = response.headers.get("X-XA-Export-Rows");
     const gap = response.headers.get("X-XA-Usage-Gap");
@@ -199,7 +199,7 @@ export async function workspaceRequest(
   if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json().catch(() => null);
   if (!signal.aborted && response.status === 403 && String(json?.code) === "12013")
-    await recheckLogin(auth?.accessKey);
+    await recheckLogin(auth?.browser ?? auth?.accessKey);
   if (!response.ok)
     throw new WorkspaceApiError(String(json?.code ?? ""), response.status);
   if (signal.aborted) throw new WorkspaceApiError("expired");

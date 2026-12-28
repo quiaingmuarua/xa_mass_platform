@@ -133,7 +133,8 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
           cache: "no-store"
         }
       );
-      if (res.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
+      if (res.status === 401 && !signal.aborted)
+        expireLogin(caller.browser ?? caller.accessKey);
       if (!res.ok) throw new Error("无法读取应用声明");
       return configurationSchema.parse(await res.json());
     },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginMethods from "@/LoginMethods.vue";
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { consoleIdentity } from "@/console-identity";
@@ -32,6 +33,7 @@ async function login() {
       <img :src="'/logo.svg'" width="42" height="42" alt="" />
       <p class="console-login__brand">XA MASS · CONSOLE</p>
       <h1>登录控制台</h1>
+      <LoginMethods />
       <p>输入管理员为你签发的访问密钥。角色和 Project 范围由用户目录决定。</p>
       <label class="console-login__field"
         >访问密钥

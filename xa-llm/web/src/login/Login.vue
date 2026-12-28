@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Login } from "@/access-session";
+import LoginMethods from "@/LoginMethods.vue";
 import { inject, ref, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { demoLogins, resetDemo } from "@/demo-directory";
@@ -42,9 +44,9 @@ const raw = ref(""),
 const error = ref(llmIdentity.restoreError ? loginError(llmIdentity.restoreError) : "");
 llmIdentity.restoreError = undefined;
 onMounted(() => (document.title = "登录 · XA LLM"));
-async function login(key = raw.value.trim()) {
+async function login(key: Login = raw.value.trim()) {
   if (busy.value) return;
-  if (!isAccessKey(key)) {
+  if (typeof key === "string" && !isAccessKey(key)) {
     error.value = "请输入有效的 Access Key";
     return;
   }
@@ -69,7 +71,7 @@ function handOff(value: DemoApplication) {
   demoApplication.value = value;
   void demoLogin("agent");
 }
-function back(key?: string) {
+function back(key?: Login) {
   registering.value = false;
   demoApplication.value = undefined;
   if (key) void login(key);
@@ -94,6 +96,7 @@ function back(key?: string) {
       />
       <template v-else>
         <h1>登录模型工作台</h1>
+        <LoginMethods />
         <p>
           {{
             previewMode
