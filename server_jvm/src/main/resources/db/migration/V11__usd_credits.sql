@@ -18,12 +18,12 @@ CREATE TABLE IF NOT EXISTS platform.credit_adjustments (
     balance_before numeric(38,0) NOT NULL,
     balance_after numeric(38,0) NOT NULL,
     applied boolean NOT NULL,
-    created_at bigint NOT NULL
+    created_at bigint NOT NULL,
+    CONSTRAINT credit_adjustment_user UNIQUE (user_id,created_at,request_id)
 );
-CREATE INDEX IF NOT EXISTS credit_adjustment_user ON platform.credit_adjustments(user_id,created_at DESC,request_id DESC);
 
 ALTER TABLE llm.user_groups ADD COLUMN IF NOT EXISTS charge_credits boolean NOT NULL DEFAULT false;
-ALTER TABLE llm.user_groups ADD COLUMN IF NOT EXISTS user_concurrency integer NOT NULL DEFAULT 4;
+ALTER TABLE llm.user_groups ADD COLUMN IF NOT EXISTS user_concurrency bigint NOT NULL DEFAULT 4;
 ALTER TABLE llm.usage_calls ADD COLUMN IF NOT EXISTS charge_credits boolean;
 ALTER TABLE llm.usage_calls ADD COLUMN IF NOT EXISTS debit_status text;
 ALTER TABLE llm.usage_calls ADD COLUMN IF NOT EXISTS debited numeric(25,0);
