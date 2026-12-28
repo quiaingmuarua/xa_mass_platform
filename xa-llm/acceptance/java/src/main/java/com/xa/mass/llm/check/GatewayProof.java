@@ -93,7 +93,8 @@ final class GatewayProof {
                 var global = settled(before, 10);
                 var personal = JsonParser.parseString(endpoint("/llm/usage?scope=me",
                         value("login"), null, 200)).getAsJsonObject();
-                workload.account(Evidence.consumerRows(global, personal, input));
+                Evidence.verifyConsumerRows(global, personal, input);
+                workload.account(global);
                 // This login can manage keys and read Usage, but cannot consume directly.
                 try (var platform = new Messages(base, value("login"), model, h -> {})) {
                     NativeMessages.expectStatus(403, () -> platform.json(platform.request("denied").maxTokens(1).build()));

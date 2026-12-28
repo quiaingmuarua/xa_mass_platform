@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.ObjectMapper;
 
-/** Explicit offline operations. Only the stopped account preflight reads Redis registration owners. */
+/** The account preview is read-only during service. All mutations require the deployment lock. */
 public final class DatabaseCommand {
     private DatabaseCommand() {}
 
@@ -37,8 +37,23 @@ public final class DatabaseCommand {
         String scope = env.get("XA_MASS_REDIS_SCOPE");
         new RedisKeyspace(scope);
         try (var pool = config.pool(true); var connection = pool.getConnection()) {
-            RuntimeDatabase.lock(connection);
             String action = args[1];
+            if (action.equals("plan-accounts")) {
+                // Advisory locks and the run marker belong to the serving Runtime. A live
+                // snapshot is diagnostic only. migrate repeats the inspection under lock.
+                connection.setReadOnly(true);
+                connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+                connection.setAutoCommit(false);
+                checkDeployment(connection, config.deploymentId(), scope, true);
+                if (!AccountUpgrade.applied(connection)) {
+                    var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
+                            new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"));
+                    AccountUpgrade.inspect(connection, owners, true);
+                }
+                connection.rollback();
+                return;
+            }
+            RuntimeDatabase.lock(connection);
             var flyway = action.equals("compatible") ? RuntimeDatabase.migrations(pool, "versioned:future")
                     : RuntimeDatabase.migrations(pool);
             // An online dump can carry the previous process marker. Verify it without claiming or clearing it.
@@ -77,6 +92,7 @@ public final class DatabaseCommand {
                 if (action.equals("backup-scope") || action.equals("restore-scope")) {
                     com.xa.mass.server.assembly.redis.ScopeRecovery.run(config.deploymentId(),
                             new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"), args);
+                    RuntimeDatabase.unlock(connection);
                     return;
                 }
                 if (action.equals("release")) {
@@ -85,14 +101,13 @@ public final class DatabaseCommand {
                         update.setObject(1, UUID.fromString(args[2]));
                         if (update.executeUpdate() != 1) throw new SQLException("Stopped run ID mismatch");
                     }
-                } else if (action.equals("migrate") || action.equals("plan-accounts")) {
+                } else if (action.equals("migrate")) {
                     if (!AccountUpgrade.applied(connection)) {
                         var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
                                 new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"));
                         AccountUpgrade.inspect(connection,owners);
                         flyway = AccountUpgrade.migrations(pool,owners);
                     }
-                    if (action.equals("plan-accounts")) return;
                     var groups = previousGroups(connection, env.get("XA_MASS_PREVIOUS_PROVIDER_GROUPS"));
                     flyway.migrate();
                     flyway.validate();
@@ -113,6 +128,7 @@ public final class DatabaseCommand {
                 if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
                     throw new SQLException("Unconfirmed or incompatible deployment schema");
             }
+            RuntimeDatabase.unlock(connection);
             System.out.println("Verified PostgreSQL 17 schema and deployment binding.");
         }
     }

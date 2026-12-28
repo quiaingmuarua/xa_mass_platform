@@ -197,8 +197,11 @@ closed Group remains visible and removable. Rotation preserves assignments.
 
 ### Capability roles
 
-The standard presets are ordinary user (`operator`), administrator (`admin`),
-supplier (`supplier`) and agent (`agent`). Roles organize grants. Operation
+The five everyday roles are administrator (`admin`), platform user (`operator`),
+application member (`member`), supplier (`supplier`) and agent (`agent`).
+Console groups other directory definitions under advanced roles. Persisted customer
+readers retain only `chat.customers.view`. Delegated issuers are ordinary restricted
+roles. Neither requires a special login path. Operation
 checks use effective permissions, target scope and ownership. An empty Project
 list gives no assigned access. The administrator template with assigned scope
 retains Project management and observation plus applicable business permissions,
@@ -243,6 +246,13 @@ snapshot changes. Back up the directory before adding custom roles. Restoring
 a binary that accepts only fixed roles also requires the matching backup.
 
 ### Project enrollment
+
+The anonymous `GET /api/v1/projects/{projectId}/enrollments/availability` returns
+only `enabled`. Platform management sees `agentEnrollment: true` on enabled
+entries from `GET /api/v1/projects`. Only those Projects can be added to
+an agent account. Existing grants remain removable. An application member
+starts with chat access. Revoking that Project leaves an empty grant list
+and preserves login, application bindings and history for review.
 
 `POST /api/v1/projects/{projectId}/enrollments/request` returns a 15-minute
 code and a separate claim secret. Only the requester keeps the secret in

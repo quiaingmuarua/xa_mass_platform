@@ -1373,7 +1373,9 @@ in separate browsers. The customer retains the claim secret and the agent
 receives only the code. Confirm the roster includes a zero-usage customer.
 Verify a second agent cannot read it. Revoking an agent leaves existing
 customers and keys intact. Disabling enrollment preserves historical
-assignments and read permissions.
+assignments and read permissions. Check that the login application link and agent
+confirmation action disappear when enrollment is disabled. Existing users
+with prior calls should have their original service restored by a manager.
 
 For [V10 cutover](../../distribution/server/POSTGRESQL.md#account-permission-cutover)
 check the old restricted roles and retained supplier ownership before

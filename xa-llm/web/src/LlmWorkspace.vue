@@ -140,6 +140,7 @@ const links = computed(() =>
   workspaceNavigation(route, activeTab.value, {
     agent,
     observe: canObserve,
+    runtimeView,
     configure: canConfigure,
     customers: manageCustomers.value,
     consumption: !!catalog.value?.consumptionEnabled,
@@ -520,6 +521,7 @@ if (!agent) void session.load();
           :preview="preview"
           :consumption="catalog.consumptionEnabled"
           :observe="canObserve"
+          :runtime-view="runtimeView"
           :base="base"
           :models="catalog.models"
         />

@@ -382,8 +382,8 @@ const reasons: Record<string, string> = {
             </dd>
             <dt>使用类型</dt>
             <dd>{{ usageTypeLabel(call.usageType) }}</dd>
-            <dt>Worker ID</dt>
-            <dd>
+            <dt v-if="call.workerId">Worker ID</dt>
+            <dd v-if="call.workerId">
               {{ call.workerId ?? "—" }}
               <CopyValue
                 v-if="call.workerId"

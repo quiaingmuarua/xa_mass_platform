@@ -1910,7 +1910,13 @@ it("keeps account controls reachable when the monthly report fails", async () =>
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
     String(url).endsWith("/agents")
       ? Response.json([
-          { userId: "east", displayName: "华东团队", enabled: true, customers: 12 }
+          {
+            userId: "east",
+            displayName: "华东团队",
+            enabled: true,
+            canEnroll: true,
+            customers: 12
+          }
         ])
       : Response.json({ code: "usage_busy" }, { status: 429 })
   );

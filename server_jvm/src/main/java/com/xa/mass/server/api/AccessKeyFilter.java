@@ -25,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The one front door for {@code /api/**}: every request carries exactly one {@code Authorization: Bearer} access
- * key except for the exact machine routes and the three original-browser enrollment operations below.
+ * key except for the exact machine routes and the public enrollment availability and applicant operations below.
  * An applicant's supplied login must be valid. Authorization remains with each operation.
  */
 @Component
@@ -34,6 +34,7 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     public static final String CALLER_ATTRIBUTE = "com.xa.mass.server.api.AccessKeyFilter.caller";
     private static final String SEGMENT = "[A-Za-z0-9_.:-]+";
     public static final List<Exemption> EXEMPTIONS = List.of(
+            new Exemption("GET", "/api/v1/projects/{projectId}/enrollments/availability"),
             new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/request"),
             new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/status"),
             new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/claim"),

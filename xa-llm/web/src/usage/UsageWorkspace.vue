@@ -8,6 +8,7 @@ defineProps<{
   base: string;
   admin: boolean;
   observe: boolean;
+  runtimeView?: boolean;
   tracing: boolean;
   preview: boolean;
   models: string[];

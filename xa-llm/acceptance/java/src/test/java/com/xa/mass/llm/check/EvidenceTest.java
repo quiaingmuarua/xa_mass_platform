@@ -58,16 +58,16 @@ class EvidenceTest {
                 {"sequence":1,"messageId":"m","workerId":"one","provider":"messages-proof/messages","taskId":"t"}""");
         global.add(row);
         var personal = object("""
-                {"summary":{"active":0,"finished":1},"recent":[{"sequence":1,"messageId":"m","workerId":"one"}]}""");
+                {"summary":{"active":0,"finished":1},"recent":[{"sequence":1,"messageId":"m"}]}""");
         var call = personal.getAsJsonArray("recent").get(0).getAsJsonObject();
         for (var item : List.of(row, call)) {
             item.addProperty("consumptionKeyId", "key-1");
             item.addProperty("requestedApiProvider", "metered");
             item.addProperty("actualApiProvider", "metered");
         }
-        Runnable verify = () -> Evidence.consumerRows(global, personal, input);
+        Runnable verify = () -> Evidence.verifyConsumerRows(global, personal, input);
         verify.run();
-        for (var field : List.of("provider", "preferredProvider", "apiProvider", "usageType", "taskId")) {
+        for (var field : List.of("provider", "preferredProvider", "apiProvider", "usageType", "taskId", "workerId")) {
             call.addProperty(field, "internal");
             assertThrows(Main.Failure.class, verify::run);
             call.remove(field);

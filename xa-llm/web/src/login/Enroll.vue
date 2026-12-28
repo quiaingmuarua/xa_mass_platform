@@ -82,6 +82,7 @@ async function action(step: "request" | "status" | "claim") {
   error.value = "";
   try {
     if (step === "request") {
+      actor = undefined;
       if (existing.value) {
         const { user, role } = await resolveAccount(credential.value.trim());
         if (life.signal.aborted) return;
@@ -145,7 +146,9 @@ async function action(step: "request" | "status" | "claim") {
     if (!life.signal.aborted)
       error.value =
         e instanceof WorkspaceApiError
-          ? e.message
+          ? e.code === "18010"
+            ? "暂时无法核对原有服务记录，请稍后再查。"
+            : e.message
           : step === "request"
             ? "请核对账号信息和登录凭据。"
             : "未能确认申请状态，请重新查询。";

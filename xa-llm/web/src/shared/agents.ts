@@ -18,20 +18,21 @@ const agentStatus = z.strictObject({
 export const agentDirectory = z.array(
   agentStatus.extend({
     customers: count,
-    canEnroll: z.boolean().default(false),
-    month: z
-      .strictObject({
-        completed: count,
-        freshness,
-        activeCustomers: count,
-        consumptionUsd: consumptionAmount,
-        valued: count,
-        gap: z.boolean()
-      })
-      .nullish()
+    canEnroll: z.boolean()
   })
 );
-export type Agent = z.infer<typeof agentDirectory>[number];
+export const agentMonth = z.strictObject({
+  completed: count,
+  freshness,
+  activeCustomers: count,
+  consumptionUsd: consumptionAmount,
+  valued: count,
+  gap: z.boolean()
+});
+export const agentMonths = z.record(userId, agentMonth);
+export type Agent = z.infer<typeof agentDirectory>[number] & {
+  month?: z.infer<typeof agentMonth>;
+};
 export function agentName(agent: Pick<Agent, "displayName" | "userId">) {
   return agent.displayName === agent.userId
     ? agent.userId

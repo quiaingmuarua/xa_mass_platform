@@ -645,9 +645,10 @@ Time filters, value, Token totals, rankings, and service metrics cover the
 same committed records as the paged details. **本次运行与近期样本** retains
 the bounded, process-local measurements used for recent diagnostics. Expand a call to copy its
 Message ID or compare model names. **高级管理 → 调用追踪** is an independent
-view at `/llm/scheduling?tab=traces` for readers with `runtime.view`.
-It starts with personal calls. Only platform administrators can select
-global calls. Search by exact Message ID or filter by Host and instance.
+view at `/llm/scheduling?tab=traces` for chat managers and runtime viewers.
+It starts with personal calls. Managers of chat can select global calls.
+Search by exact Message ID or filter by Host and instance. Raw Worker
+and Task IDs, Worker filters and scheduling require `runtime.view`.
 From a service account, **查看全局调用** applies both filters to the next
 history view. This explicit choice stays in the current login and is consumed
 once. Reloading and opening a shared link both start with personal calls.

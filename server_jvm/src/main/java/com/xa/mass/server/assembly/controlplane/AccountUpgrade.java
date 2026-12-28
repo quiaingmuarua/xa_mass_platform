@@ -36,6 +36,11 @@ final class AccountUpgrade {
     }
 
     static void inspect(Connection c, Set<String> owners) throws SQLException {
+        inspect(c, owners, false);
+    }
+
+    static void inspect(Connection c, Set<String> owners, boolean preview) throws SQLException {
+        var totals = new TreeMap<String,Integer>();
         // A same-name relation without a successful V10 is not trusted authorization data.
         try (var sql = c.createStatement(); var rows = sql.executeQuery("""
                 SELECT 1 WHERE to_regclass('platform.enrollments') IS NOT NULL
@@ -106,6 +111,13 @@ final class AccountUpgrade {
                     default -> role;
                 };
                 if (split) conflicts++;
+                totals.merge(Set.of("admin","operator","member","supplier","agent-reader").contains(next)
+                        ? next : "restricted", 1, Integer::sum);
+                if (preview) {
+                    if (split) System.out.println(report.writeValueAsString(Map.of("user",id,"from",role,
+                            "to","SPLIT","evidence",facts)));
+                    continue;
+                }
                 System.out.println(report.writeValueAsString(Map.of("user", id,"from", role,"to", split?"SPLIT":next,
                         "evidence", facts,"login", rows.getBoolean(3),"permissions", report.readTree(rows.getString(5)),
                         "projects", projects.getOrDefault(id, List.of()),"workerGroups", groups.getOrDefault(id, List.of()))));
@@ -113,6 +125,8 @@ final class AccountUpgrade {
         }
         for (var orphan:evidence.keySet())
             System.out.println(report.writeValueAsString(Map.of("missingOwner", orphan, "evidence", evidence.get(orphan))));
+        if (preview) System.out.println(report.writeValueAsString(Map.of(
+                "accountTotals",totals,"conflicts",conflicts + evidence.size())));
         if (conflicts != 0 || !evidence.isEmpty()) throw new SQLException("Reconcile reserved roles, mixed accounts and registration owners before migration");
     }
 

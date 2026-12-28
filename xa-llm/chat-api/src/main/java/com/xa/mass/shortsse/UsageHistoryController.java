@@ -43,7 +43,7 @@ public final class UsageHistoryController {
             + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
             + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
             + "Global only: agentId or customerKind (direct, managed or other). "
-            + "host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters.";
+            + "host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters.";
 
     private static Map<String,String> params(TaskCaller caller,HttpServletRequest request,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");

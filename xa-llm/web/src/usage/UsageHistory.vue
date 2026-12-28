@@ -28,6 +28,7 @@ const props = defineProps<{
   base: string;
   admin: boolean;
   observe: boolean;
+  runtimeView?: boolean;
   tracing: boolean;
   preview: boolean;
   models: string[];
@@ -523,7 +524,9 @@ onBeforeUnmount(() => {
           <label>请求渠道<input v-model.trim="filters.requestedChannel" /></label>
           <label>Host<input v-model.trim="filters.host" /></label>
           <label>Provider 实例<input v-model.trim="filters.instance" /></label>
-          <label>Worker ID<input v-model.trim="filters.worker" /></label>
+          <label v-if="runtimeView"
+            >Worker ID<input v-model.trim="filters.worker"
+          /></label>
         </template>
       </template>
       <button class="solid-action" type="submit" :disabled="busy">应用筛选</button>

@@ -827,6 +827,22 @@ is performed. See the [two-Host proof](acceptance/README.md#quota-driven-supply)
 
 ## Member access
 
+For an existing login, first enrollment requires no previous customer
+relationship, group, personal Key or recorded call. Both application and
+activation check the indexed call history. Activity in this Runtime also
+counts before an asynchronous batch commits. Restore the previous service
+for returning users. No historical amounts change owner.
+
+Project withdrawal or a disabled login blocks new grants and calls. In
+**用户与授权**, existing assignments stay visible and count toward deletion
+checks. Managers can remove them without restoring access. Regranting the
+Project does not recreate a removed assignment.
+
+`GET /consumption/groups/options` reads enabled groups from the authorization
+snapshot. Group administration adds `?includeDisabled=true` for disabled
+groups and membership counts. Only the member editor loads the full
+`GET /consumption/groups` directory with eligibility and personal Key counts.
+
 Use [Project enrollment](../server_jvm/README.md#project-enrollment) for
 customer activation. The platform authenticates the account. XA LLM owns
 customer membership, agent affiliation and model grants. A new customer
@@ -875,7 +891,8 @@ platform account changes or issuance of customer credentials.
 
 | Operation under `/api/v1/llm` | Result |
 | --- | --- |
-| `GET /agents` | Project directory with enabled state, enrollment ability and assigned counts. Add `period=month` for successful USD consumption and active customers. |
+| `GET /agents` | Project directory with enabled state, enrollment ability and assigned counts. |
+| `GET /agents/statistics?period=month` | Successful USD consumption, active customers and freshness by agent ID. |
 | `GET` and `POST /agents/{id}/offers` | Inspect or replace offerable groups using the reviewed policy revision. The saved grant binds the group's stable identity. |
 | `GET /customers/statistics` | Totals, daily trend and top 100 customers. A customer is active after at least one complete success in the period. Model analysis requires `user` and `view=analysis`. |
 | `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
@@ -897,6 +914,11 @@ data. One download at a time can hold that buffer. The database transaction
 and analysis permit are released before the first HTTP byte is sent. A
 refused export never contains partial rows. Account operations load the
 directory independently of the optional monthly report.
+
+Saving offer permissions checks this agent's grant identities and the
+currently selectable groups and their effective models. Unrelated personal
+Key edits and other agents' updates leave the editor valid. Reauthorizing
+a revoked offer creates a new identity.
 
 Reports use the [Usage reporting window](#historical-usage-and-standard-value),
 defaulting to seven days. Select a customer in **客户列表** for the latest calls.
@@ -1049,8 +1071,9 @@ use the precise call or message ID where permitted. This check also
 applies to a single customer's filtered history. The storage page reports peak waits.
 Analysis and history filter by `consumptionPricing` independently of `pricing`. Global `group`
 accepts a historical UUID, `legacy` or `unassigned`. Both reports require
-current chat.use and chat Project access. Only runtime.view
-readers can query Host, instance or Worker evidence. Exact messageId or callId
+current chat.use and chat Project access. Project managers and runtime.view
+readers may filter by Host and instance. Worker and Task identities
+require runtime.view. Exact messageId or callId
 without a period searches across dates within that scope. Copy either ID
 from a persisted call. In global trace the historical group choices come from
 the current page, with distinct historical IDs for same-name groups. Model and Key filters
@@ -1079,7 +1102,7 @@ history and cursors. Every read requires `chat.use` and the chat Project.
 
 | Query | Contract |
 | --- | --- |
-| `scope=me` (default) or `global` | Current caller or managers of `chat` for global. Provider identities separately require `runtime.view`. |
+| `scope=me` (default) or `global` | Current caller or managers of `chat` for global. Managers of `chat` and runtime viewers can see delivered instances. |
 | `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
 | `entrypoint` | Filter recent rows by `native`, `desktop` or `playground`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
 | `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |
@@ -1115,8 +1138,9 @@ Each retained call distinguishes the client's `requestedModel`, the authorized
 `model`, the Host's `upstreamRequestModel` and the native response's
 `upstreamModel`. The Host reports the chosen upstream spelling with HTTP
 metadata. Older Hosts and attempts without that evidence leave it unknown.
-Only readers with `runtime.view` can also see `apiProvider`, `usageType` and
-instance identities, including in the administrator's global view. Only
+Only readers with `runtime.view` can also see `apiProvider`, `usageType`,
+preferred instances, raw Worker and Task IDs. Delivered instances are also
+visible to managers of `chat`. Customer reports exclude both levels. Only
 actual model IDs form model totals.
 
 Success and admission rates use finished requests. Submitted completion

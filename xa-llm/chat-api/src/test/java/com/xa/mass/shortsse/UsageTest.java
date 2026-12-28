@@ -84,7 +84,11 @@ class UsageTest {
         assertThat(page(ME, "model", "model", "outcome", "rejected").summary().finished()).isEqualTo(3);
         var all = page(ADMIN, "scope", "global");
         assertThat(all.summary().finished()).isEqualTo(4);
-        assertThat(JSON.writeValueAsString(all)).doesNotContain("private-host", "apiProvider", "usageType");
+        assertThat(JSON.writeValueAsString(all)).doesNotContain("apiProvider", "usageType","rpc-observer-only");
+        assertThat(all.recent().getFirst().provider()).isEqualTo("private-host/p");
+        assertThat(all.recent().getFirst().workerId()).isNull();
+        assertThat(first.recent().getFirst().workerId()).isNull();
+        assertThat(details.workerId()).isEqualTo("worker");
         var ids = page(ADMIN, "scope", "global", "view", "users", "limit", "1");
         assertThat(ids.users().getFirst().userId()).isEqualTo("1001");
         assertThat(page(ADMIN, "scope", "global", "view", "users", "cursor", ids.nextCursor())
@@ -189,5 +193,7 @@ class UsageTest {
         var uncovered = page(user("9999", false, "chat.use"));
         assertThat(uncovered.coverage().missingUser()).isTrue();
         assertThat(uncovered.summary()).isNull();
+        assertThatThrownBy(() -> memory.checkFirstJoin("9999")).isInstanceOf(ServerException.class);
+        assertThatCode(() -> memory.checkFirstJoin("brandnew")).doesNotThrowAnyException();
     }
 }

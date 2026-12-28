@@ -17,7 +17,7 @@ from archives import runtime_inputs, verified_runtime
 from isolated_gateway import IP, isolated_network, serve
 from messages_proof import check
 from operator_journey.client import SupplyChanges
-from sdk_evidence import client, verify_unbound
+from sdk_evidence import client, verified_worker, verify_unbound
 from standard_runtime import standard_runtime
 
 BASE = "/api/v1/llm"
@@ -292,6 +292,7 @@ def exercise(args, root, runtime):
 
             run.wait_for(usage, 5, "Usage")
             row = usage()[0]
+            worker = verified_worker(http, BASE, row)
             check(
                 row["receiptVerified"]
                 and row["terminalWritten"]
@@ -301,13 +302,13 @@ def exercise(args, root, runtime):
                 and row["actualApiProvider"] == row["requestedApiProvider"] == p
                 and row["requestedApiProviderName"] == "Lab " + p
                 and row["upstreamRequestModel"] == p + "/" + model
-                and before[row["workerId"]] == p
+                and before[worker] == p
                 and (not choice or row["selection"] == choice),
                 "Usage mismatch",
             )
             other = CHANNELS[1] if p == CHANNELS[0] else CHANNELS[0]
             check(not http(BASE + "/usage?messageId=" + mid, key=users[other])["recent"], "Cross-user receipt")
-            return row["workerId"]
+            return worker
 
         @contextmanager
         def stream(p, model=MODEL, choice=None, hold=False):

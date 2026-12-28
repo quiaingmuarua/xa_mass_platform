@@ -52,9 +52,6 @@
           "enabled" : {
             "type" : "boolean"
           },
-          "month" : {
-            "$ref" : "#/components/schemas/AgentMonth"
-          },
           "userId" : {
             "type" : "string"
           }
@@ -202,6 +199,14 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Availability" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2461,6 +2466,9 @@
           "customer" : {
             "type" : "boolean"
           },
+          "eligibility" : {
+            "type" : "string"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -2830,6 +2838,35 @@
               "$ref" : "#/components/schemas/Price"
             },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "Options" : {
+        "properties" : {
+          "counts" : {
+            "additionalProperties" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "definitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Group"
+            },
+            "type" : "array"
+          },
+          "recommended" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -3424,6 +3461,9 @@
       },
       "ProjectView" : {
         "properties" : {
+          "agentEnrollment" : {
+            "type" : "boolean"
+          },
           "poolBindings" : {
             "items" : {
               "$ref" : "#/components/schemas/PoolBindingView"
@@ -6203,11 +6243,6 @@
     "/api/v1/llm/agents" : {
       "get" : {
         "operationId" : "list_4",
-        "parameters" : [ {
-          "description" : "Set to month for active customers and actual USD consumption this month",
-          "in" : "query",
-          "name" : "period"
-        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -6246,7 +6281,60 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List Agent accounts and assigned customer counts (project management only)",
+        "summary" : "List agent accounts and assigned customer counts (project management only)",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/agents/statistics" : {
+      "get" : {
+        "operationId" : "statistics_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "period",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "$ref" : "#/components/schemas/AgentMonth"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Monthly agent consumption and active customers by agent ID",
         "tags" : [ "Tasks" ]
       }
     },
@@ -6717,6 +6805,97 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Apply the reviewed user group or member change",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/consumption/groups/options" : {
+      "get" : {
+        "operationId" : "options",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "includeDisabled",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Options"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read enabled model group options. Include disabled groups and counts for group administration.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -10289,7 +10468,7 @@
     },
     "/api/v1/llm/usage" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. Global reads require projects.manage for chat. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+        "description" : "Requires chat.use and chat Project. Global reads require projects.manage for chat. Project managers can read delivered instances. Worker and Task IDs require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
         "operationId" : "page",
         "parameters" : [ {
           "in" : "query",
@@ -10402,7 +10581,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
         "operationId" : "history",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -10470,7 +10649,7 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
         "operationId" : "statistics",
         "parameters" : [ {
           "in" : "query",
@@ -11669,6 +11848,106 @@
         } ],
         "summary" : "Replace Pool and Targeted bindings for an editable control-plane Project (administrator only)",
         "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/availability" : {
+      "get" : {
+        "operationId" : "availability",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Availability"
+                }
+              }
+            },
+            "description" : "Public enrollment availability"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Denied for this Project"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Is customer enrollment open for this Project?",
+        "tags" : [ "Development Users" ]
       }
     },
     "/api/v1/projects/{projectId}/enrollments/claim" : {

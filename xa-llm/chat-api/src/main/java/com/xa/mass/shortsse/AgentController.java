@@ -12,7 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = ApiTags.TASKS)
 @RequestMapping("/api/v1/llm/agents")
 public final class AgentController {
-    public record Agent(String userId, String displayName, boolean enabled, int customers, boolean canEnroll, CustomerUsage.AgentMonth month) {}
+    public record Agent(String userId, String displayName, boolean enabled, int customers, boolean canEnroll) {}
     private final UserDirectory directory;
     private final Consumption consumption;
     private final UsageStore usage;
@@ -43,7 +43,7 @@ public final class AgentController {
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
         caller.require("projects.manage", ChatChannel.PROJECT);
-        if (req.getQueryString() != null && !("GET".equals(req.getMethod()) && "period=month".equals(req.getQueryString())))
+        if (req.getQueryString() != null && !(req.getRequestURI().endsWith("/agents/statistics") && "period=month".equals(req.getQueryString())))
             throw new Failure(400,"invalid_request");
         if (consumption == null) throw new Failure(404,"consumption_disabled");
     }
@@ -56,19 +56,31 @@ public final class AgentController {
 
     @GetMapping
     @Capability("projects.manage")
-    @Operation(summary ="List Agent accounts and assigned customer counts (project management only)",
-            parameters=@Parameter(in=io.swagger.v3.oas.annotations.enums.ParameterIn.QUERY,name="period",
-                    description="Set to month for active customers and actual USD consumption this month"))
+    @Operation(summary ="List agent accounts and assigned customer counts (project management only)")
     public List<Agent> list(@Parameter(hidden=true) TaskCaller caller, HttpServletRequest req,HttpServletResponse res) {
         admin(caller,req,res);
-        var counts = new HashMap<String,Integer>();
-        consumption.affiliations().values().forEach(a -> counts.merge(a,1,Integer::sum));
+        var counts = consumption.customerCounts();
         var agents = directory.users().stream().filter(u -> directory.allowed(u.userId(),"chat.customers.view", ChatChannel.PROJECT)).toList();
-        var months = req.getQueryString() != null && usage != null && !agents.isEmpty() ? CustomerUsage.monthly(usage) : null;
         return agents.stream()
-                .map(u -> new Agent(u.userId(), u.displayName(), u.hasAccessKey(), counts.getOrDefault(u.userId(), 0), directory.allowed(u.userId(),"customers.create", ChatChannel.PROJECT),
-                        months == null ? null : months.forAgent(u.userId())))
+                .map(u -> new Agent(u.userId(), u.displayName(), u.hasAccessKey(), counts.getOrDefault(u.userId(), 0), directory.memberCreationEnabled() && directory.allowed(u.userId(),"customers.create", ChatChannel.PROJECT)))
                 .sorted(Comparator.comparing(Agent::userId)).toList();
+    }
+
+    @GetMapping("/statistics")
+    @Capability("projects.manage")
+    @Operation(summary = "Monthly agent consumption and active customers by agent ID")
+    public Map<String,CustomerUsage.AgentMonth> statistics(@Parameter(hidden=true) TaskCaller caller,
+            @RequestParam String period, HttpServletRequest req, HttpServletResponse res) {
+        admin(caller, req, res);
+        if (!period.equals("month")) throw new Failure(400,"invalid_request");
+        if (usage == null) throw new Failure(404,"usage_disabled");
+        var months = CustomerUsage.monthly(usage);
+        var results = new java.util.TreeMap<String,CustomerUsage.AgentMonth>();
+        for (var user : directory.users()) {
+            if (directory.allowed(user.userId(), "chat.customers.view", ChatChannel.PROJECT))
+                results.put(user.userId(), months.forAgent(user.userId()));
+        }
+        return results;
     }
 
     public record OfferUpdate(String revision, List<String> groups) {}

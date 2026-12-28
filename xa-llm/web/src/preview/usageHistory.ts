@@ -1,3 +1,4 @@
+import { WorkspaceApiError } from "../shared/api";
 import type { Call } from "../usage/usage";
 import { recentMetrics } from "../usage/metrics";
 import { previewUsage } from "../usage/preview";
@@ -29,6 +30,11 @@ export function usagePreview(
       rollup: { status: "ready", updatedAt: now }
     };
   const analysis = p.get("view") === "analysis";
+  if (
+    (!observe && p.has("worker")) ||
+    (!observe && !admin && (p.has("host") || p.has("instance")))
+  )
+    throw new WorkspaceApiError("usage_access_denied", 403);
   const q = new URLSearchParams(p);
   const global = admin && p.get("scope") === "global";
   if (

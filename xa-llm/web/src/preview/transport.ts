@@ -34,6 +34,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     const actor = caller ?? current;
     if (current && caller && current.userId !== caller.userId)
       throw new WorkspaceApiError("expired", 403);
+    if (pathname === "/enrollments/availability" && !body) return { enabled: true };
     if (pathname.startsWith("/enrollments/"))
       return enrollments.apply(pathname, body, actor);
     if (!actor) throw new WorkspaceApiError("unauthorized", 401);
@@ -65,9 +66,16 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       if (!manager) throw new WorkspaceApiError("usage_access_denied", 403);
       if (pathname.endsWith("/offers"))
         return enrollments.policy(pathname.split("/")[2], body);
-      if (body || pathname !== "/agents")
-        throw new WorkspaceApiError("invalid_request", 404);
-      return agentPreview(demo, customers, queryString === "period=month");
+      if (!body && pathname === "/agents/statistics" && queryString === "period=month")
+        return Object.fromEntries(
+          agentPreview(demo, customers, true).map((a) => [
+            a.userId,
+            "month" in a ? a.month : undefined
+          ])
+        );
+      if (body || pathname !== "/agents" || queryString)
+        throw new WorkspaceApiError("invalid_request", 400);
+      return agentPreview(demo, customers);
     }
 
     if (!can(subject, "chat.use")) throw new WorkspaceApiError("access_denied", 403);
@@ -114,6 +122,33 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
 
     // Consumption groups policy & review/commit
+    const eligibility = (id: string) => {
+      const { users, roles } = demoDirectory().snapshot();
+      const u = users.find((v) => v.userId === id);
+      if (!u) return "eligible";
+      if (
+        !(u.allProjects || u.projectIds.includes("chat")) ||
+        !roles.find((r) => r.id === u.role)?.permissions.includes("chat.use")
+      )
+        return "no_project";
+      return u.hasAccessKey ? "eligible" : "disabled";
+    };
+    if (pathname === "/consumption/groups/options" && !body) {
+      const all = queryString === "includeDisabled=true";
+      const counts: Record<string, number> = Object.create(null);
+      if (all)
+        for (const u of demo.groupUsers) {
+          const id = demo.groups.groupFor(u.id)?.id;
+          if (id) counts[id] = (counts[id] ?? 0) + 1;
+        }
+      return cloneJson({
+        revision: demo.groups.version,
+        definitionRevision: demo.data.value.directory.revision,
+        recommended: demo.groups.recommended.value,
+        groups: demo.keyGroups.filter((g) => all || g.enabled),
+        counts
+      });
+    }
     if (pathname === "/consumption/groups" && !body) {
       return cloneJson({
         revision: demo.groups.version,
@@ -126,6 +161,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           groupId: demo.groups.groupFor(u.id)?.id ?? "",
           agentId: customers.get(u.id) || undefined,
           customer: accountType(u.id, customers) !== "other",
+          eligibility: eligibility(u.id),
           keys: demo.groups.keyCount(u.id)
         }))
       });
@@ -224,6 +260,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       if (typeof body.userId === "string") {
         const targetUserId = body.userId;
         const targetGroupId = String(body.groupId ?? "");
+        if (targetGroupId && eligibility(targetUserId) !== "eligible")
+          throw new WorkspaceApiError("group_denied", 403);
         const prior = demo.groups.groupFor(targetUserId);
         const next = demo.keyGroups.find((g) => g.id === targetGroupId);
         const changes = routeChanges(prior, next, demo.data.value.directory);

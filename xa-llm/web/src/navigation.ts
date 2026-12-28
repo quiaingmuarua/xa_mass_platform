@@ -40,6 +40,7 @@ export type WorkspaceLink = {
 interface Access {
   agent: boolean;
   observe: boolean;
+  runtimeView: boolean;
   configure: boolean;
   consumption: boolean;
   groups: boolean;
@@ -158,7 +159,8 @@ export function workspaceNavigation(
       { path: pagePaths.scheduling, query: { tab: "traces" } },
       traces
     );
-    add("scheduling", "调度观测", DataLine, pagePaths.scheduling, !traces);
+    if (access.runtimeView)
+      add("scheduling", "调度观测", DataLine, pagePaths.scheduling, !traces);
     add("configuration", "配置观测", SetUp);
   }
   return links;

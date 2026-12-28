@@ -153,7 +153,6 @@ def verify_success(row, personal, event, *, mid, native, user, key, model, chann
         require(
             view["outcome"] == "completed"
             and view["submitted"]
-            and view["workerId"] == worker
             and view["upstreamStatus"] == view["gatewayStatus"] == 200
             and view["receiptVerified"]
             and view["terminalWritten"]
@@ -168,7 +167,9 @@ def verify_success(row, personal, event, *, mid, native, user, key, model, chann
         and event["charged"] == COST[upstream],
         "Unexpected execution or charge",
     )
-    require("provider" not in personal and "apiProvider" not in personal, "Private supply exposed")
+    require(row.get("workerId") == worker and worker, "Wrong delivery Worker")
+    require(not any(personal.get(k) for k in ("provider", "apiProvider", "workerId", "taskId", "preferredProvider")),
+            "Private supply exposed")
 
 
 def reconcile(calls, state):

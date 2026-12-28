@@ -54,6 +54,11 @@ const user = ref(
     groupUsers.value.find((u) => u.id === llmIdentity.current.value?.userId) ??
     groupUsers.value[0]
 );
+function eligibility(u: LivePolicy["members"][number]) {
+  if (u.eligibility === "disabled") return "登录已停用";
+  if (u.eligibility === "no_project") return "Project 已撤销";
+  return !u.groupId ? "等待授权" : groupFor(u.id)?.enabled ? "正常" : "分组已停用";
+}
 const original = shallowRef(groupFor(user.value.id));
 const draft = ref("");
 const selected = computed(() => keyGroups.value.find((g) => g.id === draft.value));
@@ -68,7 +73,7 @@ function restore(suggest = false) {
   original.value = groupFor(user.value.id);
   const target = start?.group ?? (!original.value ? recommended.value : undefined);
   draft.value =
-    (suggest
+    (suggest && user.value.eligibility === "eligible"
       ? keyGroups.value.find((g) => g.enabled && g.id === target)?.id
       : undefined) ??
     original.value?.id ??
@@ -190,7 +195,7 @@ async function save() {
       >
         {{ p.name }}{{ live ? " · " + p.id : ""
         }}<small
-          >{{ groupFor(p.id)?.name ?? "未分配" }}
+          >{{ groupFor(p.id)?.name ?? "未分配" }} · {{ eligibility(p) }}
           <template v-if="p.customer">
             · {{ p.agentId ? "代理商 " + p.agentId : "直营" }}</template
           >
@@ -207,7 +212,9 @@ async function save() {
     <div v-if="filteredMembers.length" class="grant-layout">
       <section class="llm-panel options">
         <header>
-          <h3>选择一个分组</h3>
+          <h3>
+            {{ user.eligibility === "eligible" ? "选择一个分组" : eligibility(user) }}
+          </h3>
           <small>当前 · {{ original?.name ?? "未分配" }}</small>
         </header>
         <input
@@ -240,7 +247,7 @@ async function save() {
             type="radio"
             name="membership"
             :value="g.id"
-            :disabled="!g.enabled"
+            :disabled="!g.enabled || user.eligibility !== 'eligible'"
             :aria-label="g.name"
             @change="message = ''"
           />
@@ -258,7 +265,10 @@ async function save() {
             name="membership"
             value=""
             @change="message = ''"
-          /><span>未分配<small>允许登录，暂停个人模型调用</small></span></label
+          /><span
+            >{{ original ? "移出分组" : "未分配"
+            }}<small>暂停个人模型调用，保留历史消费</small></span
+          ></label
         >
       </section>
       <section class="llm-panel impact">

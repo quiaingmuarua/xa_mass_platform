@@ -407,7 +407,7 @@ final class RepairTask {
     static void unbound(JsonObject row, int status) {
         require((status == 502 || status == 504) && status == row.get("gatewayStatus").getAsInt()
                 && row.get("submitted").getAsBoolean() && row.get("durationMs").getAsDouble() >= 5000
-                && row.get("workerId").isJsonNull()
+                && !row.has("workerId")
                 && row.get("upstreamStatus").isJsonNull() && !row.get("receiptVerified").getAsBoolean()
                 && !row.get("terminalWritten").getAsBoolean() && !row.get("writeFailed").getAsBoolean()
                 && row.get("outcome").getAsString().equals(status == 504 ? "timeout" : "execution_error")

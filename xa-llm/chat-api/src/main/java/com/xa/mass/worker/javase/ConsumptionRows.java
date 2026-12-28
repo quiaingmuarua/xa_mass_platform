@@ -46,6 +46,13 @@ final class ConsumptionRows {
         }
     }
 
+    static Map<String,Integer> customerCounts(Connection db) throws SQLException {
+        var counts = new HashMap<String,Integer>();
+        read(db,"SELECT agent_user_id,count(*) FROM llm.customer_agents GROUP BY agent_user_id",
+                r -> counts.put(r.getString(1), r.getInt(2)));
+        return counts;
+    }
+
     static Map<String,String> affiliations(Connection db) throws SQLException {
         var rows = new HashMap<String,String>();
         read(db,"SELECT customer_user_id,agent_user_id FROM llm.customer_agents",

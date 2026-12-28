@@ -39,7 +39,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public record Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits) {}
     public record Access(String groupName, boolean enabled, Map<String, EligibleChannel> channels,
                          Map<String,String> defaults, String authorization) {}
-    public record Member(String id, String name, String groupId, int keys, String agentId, boolean customer) {}
+    public record Member(String id, String name, String groupId, int keys, String agentId, boolean customer, String eligibility) {}
     public record Policy(long revision, long definitionRevision, List<ModelGroups.Group> groups,
                          String recommended, List<Member> members) {}
     public record Change(String model, String from, String to) {}
@@ -66,18 +66,23 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             return new State(schemaVersion, revision + 1, policy, next, remote);
         }
     }
-    private record Snapshot(State state, Map<String, Identity> tokens, Map<List<String>, Approval> providers) {
+    private record Snapshot(State state, Map<String, Identity> tokens, Map<List<String>, Approval> providers,
+                            Map<String,List<PersonalKey>> byOwner) {
+        List<PersonalKey> keysOf(String owner) { return byOwner.getOrDefault(owner, List.of()); }
         static Snapshot of(State state) {
             var tokens = new HashMap<String, Identity>();
+            var byOwner = new HashMap<String, List<PersonalKey>>();
             var providers = new HashMap<List<String>, Approval>();
             state.keys.forEach((id, c) -> {
+                byOwner.computeIfAbsent(c.owner, k -> new ArrayList<>()).add(c.key);
                 if (!id.equals(c.key.keyId) || tokens.put(c.hash, new Identity(c.owner, id)) != null)
                     throw invalid("key");
             });
             for (var a : state.remote.approvals)
                 if (providers.put(List.of(a.providerUserId, a.hostKey, a.apiProvider), a) != null)
                     throw invalid("approval");
-            return new Snapshot(state, Map.copyOf(tokens), Map.copyOf(providers));
+            byOwner.replaceAll((user, keys) -> keys.stream().sorted(Comparator.comparing(PersonalKey::createdAt)).toList());
+            return new Snapshot(state, Map.copyOf(tokens), Map.copyOf(providers), Map.copyOf(byOwner));
         }
         @Override public String toString() { return "Snapshot[redacted]"; }
     }
@@ -150,7 +155,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private void save(State state) {
         var prior = snapshot();
         var next = prior.state.keys == state.keys && prior.state.remote == state.remote
-                ? new Snapshot(state, prior.tokens, prior.providers) : Snapshot.of(state);
+                ? new Snapshot(state, prior.tokens, prior.providers, prior.byOwner) : Snapshot.of(state);
         try {
             database.inTransaction(connection -> {
                 ConsumptionRows.save(connection, prior.state, state);
@@ -200,23 +205,19 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     List<PersonalKey> keys(String owner) {
-        return read().keys.values().stream().filter(k -> owner.equals(k.owner)).map(Credential::key)
-                .sorted(Comparator.comparing(PersonalKey::createdAt)).toList();
+        return snapshot().keysOf(owner);
     }
 
     public record KeyAccess(@com.fasterxml.jackson.annotation.JsonUnwrapped PersonalKey key,
                             Map<String,String> effectiveAssignments) {}
 
     public List<KeyAccess> keyAccess(String owner) {
-        return withConsumption(() -> {
-            var state = read();
-            var group = state.policy.forUser(owner);
-            // Authorization writes prune revoked choices in the same snapshot as the grant change.
-            boolean active = group != null && group.enabled();
-            return state.keys.values().stream().filter(c -> owner.equals(c.owner)).map(Credential::key)
-                    .sorted(Comparator.comparing(PersonalKey::createdAt))
-                    .map(key -> new KeyAccess(key, active ? key.assignments : Map.of())).toList();
-        });
+        definitions.read();
+        var index = snapshot();
+        var group = index.state.policy.forUser(owner);
+        boolean active = group != null && group.enabled();
+        return index.keysOf(owner).stream()
+                .map(key -> new KeyAccess(key, active ? key.assignments : Map.of())).toList();
     }
 
     public void validateQueries(java.util.function.Consumer<com.xa.mass.kernel.assignment.WorkerQuery> validator) {
@@ -260,7 +261,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         PersonalKey existing = null;
         if (id == null) {
             fields(input, "name", "assignments", "authorization");
-            if (state.keys.values().stream().filter(k -> owner.equals(k.owner)).count() >= 32)
+            if (snapshot().keysOf(owner).size() >= 32)
                 throw new Failure(409, "key_limit");
         } else {
             fields(input, "revision", "name", "assignments", "authorization");
@@ -360,7 +361,18 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     private String agentRevision(String agent, Map<UUID, UUID> granted, State state) {
-        return hash(agent+"|"+granted+"|"+state.revision()+"|"+definitions.routing().revision());
+        var d = definitions.routing();
+        var options = new TreeMap<String,String>();
+        for (var group : state.policy.groups().values())
+            if (group.enabled()) options.put(group.id(), offerRevision(group, d));
+        return hash(JSON.toJson(List.of(agent, new TreeMap<>(granted), options)));
+    }
+
+    private static String offerRevision(ModelGroups.Group group, SupplyDefinitions.Directory d) {
+        var channels = new TreeMap<String,Object>();
+        group.choices(d).forEach((channel, choice) -> channels.put(channel,
+                List.of(new TreeMap<>(choice.models()), choice.multiplier())));
+        return hash(JSON.toJson(List.of(group.groupIdentity(), group.revision(), channels)));
     }
 
     @Override public List<Offer> offers(String agent) {
@@ -376,23 +388,54 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             policy.groups().values().stream().filter(g -> g.enabled() && granted.containsKey(g.groupIdentity()))
                     .sorted(Comparator.comparing(ModelGroups.Group::id))
                     .map(g -> new Offer(g.id(), g.name(), modelIds(g.choices(d)).size(),
-                            hash(agent+"|"+granted.get(g.groupIdentity())+"|"+authorization(g, d))))
+                            hash(agent+"|"+granted.get(g.groupIdentity())+"|"+offerRevision(g, d))))
                     .forEach(result::add);
             return List.copyOf(result);
         });
     }
 
-    @Override public UserDirectory.IssuedAccessKey activate(String agent, String user, Offer offer, Commit commit) {
+    private volatile java.util.function.Consumer<String> activity = user -> {};
+
+    /** Boot connects the existing observation index before accepting traffic. */
+    public void observeActivity(java.util.function.Consumer<String> check) {
+        activity = Objects.requireNonNull(check);
+    }
+
+    @Override public void checkExisting(String user) {
+        try {
+            database.inTransaction(c -> {
+                checkFirstJoin(c, user);
+                return null;
+            });
+        } catch (java.sql.SQLException e) {
+            throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE, "offers.history", null, e);
+        }
+    }
+
+    private void checkFirstJoin(java.sql.Connection c, String user) throws java.sql.SQLException {
+        var index = snapshot();
+        if (ConsumptionRows.customer(c, user))
+            throw new ServerException(ServerErrorCode.EXISTING_CUSTOMER, "offers.customer", null, null);
+        if (index.state.policy.forUser(user) != null || !index.keysOf(user).isEmpty())
+            throw new ServerException(ServerErrorCode.EXISTING_GRANT, "offers.customer", null, null);
+        try (var q = c.prepareStatement("SELECT 1 FROM llm.usage_calls WHERE user_id=? LIMIT 1")) {
+            q.setString(1, user);
+            try (var rows = q.executeQuery()) {
+                if (rows.next()) throw new ServerException(ServerErrorCode.EXISTING_USAGE, "offers.history", null, null);
+            }
+        }
+        activity.accept(user);
+    }
+
+    @Override public UserDirectory.IssuedAccessKey activate(String agent, String user, boolean existing, Offer offer, Commit commit) {
         return withPolicy(() -> {
             if (!offers(agent).contains(offer)) throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.activate", null, null);
             var state = read();
-            if (state.policy.forUser(user) != null || state.keys.values().stream().anyMatch(k -> k.owner.equals(user)))
-                throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.customer", null, null);
             var publication = offer.id().isEmpty() ? current :
                     new Snapshot(new State(4, state.revision+1, state.policy.assign(user, offer.id()), state.keys, state.remote),
-                            current.tokens, current.providers);
+                            current.tokens, current.providers, current.byOwner);
             return commit.apply(c -> {
-                if (ConsumptionRows.customer(c, user)) throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.customer", null, null);
+                if (existing) checkFirstJoin(c, user);
                 registerCustomer(c, user);
                 if (publication != current) ConsumptionRows.save(c, state, publication.state);
                 ConsumptionRows.assignCustomer(c, user, agent, agent);
@@ -455,7 +498,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             }
             var publication = groupId.isEmpty() ? current :
                     new Snapshot(new State(4, state.revision + 1, state.policy.assign(id, groupId), state.keys, state.remote),
-                            current.tokens, current.providers);
+                            current.tokens, current.providers, current.byOwner);
             var issued = accounts().createMember(caller, id, name, connection -> {
                 registerCustomer(connection, id);
                 if (!groupId.isEmpty()) ConsumptionRows.save(connection, state, publication.state);
@@ -472,19 +515,40 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         });
     }
 
-    public Policy policy() {
+    public record Options(long revision, long definitionRevision, String recommended, List<ModelGroups.Group> groups,
+                          Map<String,Integer> counts) {}
+
+    public Options options(boolean includeDisabled) {
         var state = read();
-        var counts = new HashMap<String, Integer>();
-        state.keys.values().forEach(k -> counts.merge(k.owner, 1, Integer::sum));
+        var counts = new HashMap<String,Integer>();
+        if (includeDisabled) state.policy.members().values().forEach(id -> counts.merge(id, 1, Integer::sum));
+        return new Options(state.revision, definitions.routing().revision(), state.policy.recommended(),
+                state.policy.groups().values().stream().filter(g -> includeDisabled || g.enabled())
+                        .sorted(Comparator.comparing(ModelGroups.Group::name)).toList(), counts);
+    }
+
+    public Map<String,Integer> customerCounts() {
+        try { return database.inTransaction(ConsumptionRows::customerCounts); }
+        catch (java.sql.SQLException e) { throw new Failure(503, "consumption_unavailable"); }
+    }
+
+    public Policy policy() {
+        definitions.read();
+        var index = snapshot();
+        var state = index.state;
         var users = accounts().users();
         var agents = affiliations();
         Set<String> customers;
         try { customers = database.inTransaction(ConsumptionRows::customers); }
         catch (java.sql.SQLException e) { throw new Failure(503,"consumption_unavailable"); }
-        var members = users.stream().filter(u -> accounts().allowed(u.userId(),"chat.use","chat"))
-                .map(u -> new Member(u.userId(), u.displayName(),
-                state.policy.members().getOrDefault(u.userId(), ""), counts.getOrDefault(u.userId(), 0),
-                        agents.get(u.userId()), customers.contains(u.userId())))
+        var members = users.stream().map(u -> {
+                    boolean granted = accounts().allowed(u.userId(), "chat.use", "chat");
+                    var group = state.policy.members().get(u.userId());
+                    if (!granted && group == null && !customers.contains(u.userId())) return null;
+                    return new Member(u.userId(), u.displayName(), group == null ? "" : group, index.keysOf(u.userId()).size(),
+                            agents.get(u.userId()), customers.contains(u.userId()),
+                            !granted ? "no_project" : !u.hasAccessKey() ? "disabled" : "eligible");
+                }).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(Member::id)).toList();
         return new Policy(state.revision, definitions.routing().revision(),
                 state.policy.groups().values().stream().sorted(Comparator.comparing(ModelGroups.Group::name)).toList(),
@@ -569,9 +633,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             } else {
                 fields(input, "revision", "definitionRevision", "userId", "groupId", "confirmation");
                 member = text(input.get("userId"));
-                if (!accounts().containsUser(member)) throw new Failure(404, "unknown_user");
-                if (!accounts().allowed(member,"chat.use","chat")) throw new Failure(403,"group_denied");
                 if (!(input.get("groupId") instanceof String id)) throw invalid("groupId");
+                var account = accounts().findUser(member);
+                if (account == null) throw new Failure(404, "unknown_user");
+                if (id.isEmpty() ? policy.forUser(member) == null :
+                        !accounts().allowed(member,"chat.use","chat") || !account.hasAccessKey())
+                    throw new Failure(403,"group_denied");
                 next = policy.assign(member, id);
                 before = policy.forUser(member);
                 after = next.forUser(member);

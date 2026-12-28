@@ -82,7 +82,7 @@ const cards = computed(() => {
           pairs,
           count,
           makers: makers.length,
-          members: props.live.members.filter((m) => m.groupId === g.id).length
+          members: props.live.counts[g.id] ?? 0
         }
       ];
     })

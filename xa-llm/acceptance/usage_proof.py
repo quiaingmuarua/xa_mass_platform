@@ -197,7 +197,7 @@ def verify(args, root):
         require(http(API + "/usage/storage")["status"] == "ready", "usage storage unavailable")
         # Lock only the derivative. Keep the real member, credential and call paths available.
         with run.postgres.lock_usage(projection=True):
-            http(API+"/agents?period=month",expected=503)
+            http(API+"/agents/statistics?period=month",expected=503)
             require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
             enroll("charlie","vip","agentb")
             previous_west = west
@@ -227,6 +227,34 @@ def verify(args, root):
         first = turn(secret)
         amount = verify_value(first, 1, "0.3")
         mid = first["call"]["messageId"]
+        http("/api/v1/users", dict(userId="chief", displayName="Project lead", role="admin",
+                                   allProjects=False, projectIds=["chat"]))
+        chief = http("/api/v1/users/chief/access-key", {})["accessKey"]
+        witness.add_credentials({"projectAdmin": chief})
+        require("runtime.view" not in http("/api/v1/me", key=chief)["role"]["permissions"], "Expected assigned scope")
+        options = http(API + "/consumption/groups/options", key=chief)
+        require("members" not in options and any(g["id"] == "vip" for g in options["groups"]), "Wrong options")
+        host, instance = first["call"]["provider"].split("/")
+        (linked,) = history(chief, scope="global", host=host, instance=instance, messageId=mid)
+        (sample,) = http(API+"/usage?scope=global&messageId="+mid, key=chief)["recent"]
+        for evidence in [linked["call"], sample]:
+            require(evidence.get("provider") == first["call"]["provider"] and evidence["receiptVerified"]
+                    and evidence["terminalWritten"] and not evidence.get("taskId") and not evidence.get("workerId"),
+                    "Wrong Project evidence")
+        http(HISTORY+"?scope=global&worker="+first["call"]["workerId"], key=chief, expected=403)
+        lead = ui.login(chief)
+        lead.goto(run.url + "/llm/scheduling?tab=traces")
+        click(lead, "全局调用")
+        lead.get_by_label("Host", exact=True).fill(host)
+        lead.get_by_label("Provider 实例", exact=True).fill(instance)
+        require(not lead.get_by_label("Worker ID", exact=True).count(), "Unexpected platform filter")
+        click(lead, "应用筛选")
+        lead.locator(".calls tbody tr").filter(has_text=mid).first.click()
+        detail = lead.locator(".usage-detail.trace")
+        detail.get_by_text("实际 Provider", exact=True).wait_for()
+        require(first["call"]["provider"] in detail.inner_text() and first["call"]["workerId"] not in detail.inner_text(),
+                "Project browser trace exposed the wrong execution identity")
+        lead.context.close()
         require(not history(bob,messageId=mid), "Cross-user exposure")
         (personal,) = history(alice,messageId=mid)
         require(all(not personal["call"].get(k) for k in ("taskId","workerId","provider","apiProvider")), "Technical leak")

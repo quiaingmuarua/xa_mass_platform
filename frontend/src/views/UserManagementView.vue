@@ -96,6 +96,13 @@ function roleChanged() {
   form.allProjects = false;
   form.projectIds = restricted.value && can(form, "chat.use") ? ["chat"] : [];
 }
+const purposes = new Map([
+  ["admin", "管理员"],
+  ["operator", "平台普通用户"],
+  ["member", "应用成员"],
+  ["supplier", "供应商"],
+  ["agent", "代理商"]
+]);
 const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
@@ -105,13 +112,19 @@ const roleOptions = computed(() =>
     )
     .map(([value, role]) => ({
       value,
-      label: role.label
+      label: purposes.get(value) ?? role.label
     }))
 );
 const projectOptions = computed(() => [
   ...new Set([
-    ...projects.value.map((p) => p.projectId),
-    ...(editing.value ? form.projectIds : [])
+    ...projects.value
+      .filter((p) => !can(form, "chat.customers.view") || p.agentEnrollment)
+      .map((p) => p.projectId),
+    ...(editing.value
+      ? (consoleIdentity.users.find(
+          (u) => u.userId === editing.value && u.role === form.role
+        )?.projectIds ?? [])
+      : [])
   ])
 ]);
 let active = true;
@@ -471,15 +484,28 @@ function projectLabel(projectId: string) {
               :maxlength="80"
           /></label>
           <label
-            >角色<el-select
+            >账号用途<el-select
               v-model="form.role"
               aria-label="用户角色"
               @change="roleChanged"
-              ><el-option
-                v-for="role in roleOptions"
+            >
+              <el-option
+                v-for="role in roleOptions.filter((r) => purposes.has(r.value))"
                 :key="role.value"
                 :value="role.value"
-                :label="`${role.label} · ${role.value}`" /></el-select
+                :label="`${role.label} · ${role.value}`"
+              />
+              <el-option-group
+                v-if="roleOptions.some((r) => !purposes.has(r.value))"
+                label="高级 · 自定义及既有受限角色"
+              >
+                <el-option
+                  v-for="role in roleOptions.filter((r) => !purposes.has(r.value))"
+                  :key="role.value"
+                  :value="role.value"
+                  :label="`${role.label} · ${role.value}`"
+                />
+              </el-option-group> </el-select
           ></label>
           <label v-if="definition?.projectScope === 'all'">
             <input
@@ -493,7 +519,17 @@ function projectLabel(projectId: string) {
             <summary>有效权限 · {{ effective.permissions.length }} 项</summary>
             <p>{{ effective.permissions.join(" · ") }}</p>
           </details>
-          <p v-if="restricted">
+          <label v-if="form.role === 'member'">
+            <input
+              v-model="form.projectIds"
+              type="checkbox"
+              value="chat"
+              :disabled="!editing"
+            />
+            允许使用 XA LLM（chat）
+            <small>取消后保留账号、分组和消费历史。模型授权在 XA LLM 中管理。</small>
+          </label>
+          <p v-else-if="restricted">
             <template v-if="can(form, 'workers.provide')"
               >此账号只用于执行资源接入。保存后到「Worker 授权」指定可注册的
               WorkerGroup。</template
@@ -539,7 +575,10 @@ function projectLabel(projectId: string) {
               未选择 Project，该账号不会获得项目权限。
             </p>
             <p v-if="can(form, 'chat.customers.view')">
-              仅能管理授权范围内的所属客户。可开通的用户组在 XA LLM 配置。
+              仅列出支持代理业务的项目和已有授权。已有授权可移除。<span
+                v-if="can(form, 'customers.create')"
+                >可发放的用户组在 XA LLM 配置。</span
+              ><span v-else>当前角色只可查看所属客户消费。</span>
             </p>
           </template>
           <el-alert

@@ -454,6 +454,12 @@ file, and verifies committed history across restart without repeating inference.
 - **Required evidence:** checker plus [checker unit tests](../../.github/scripts/test_check_docs.py), VitePress production build and documentation output checks. Current Owner Markdown supplies the site; build identity, internal references and excluded historical/tool content are checked. Semantic agreement still needs Owner/caller and assertion review.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
+The V10 installer tests distinguish a live account conflict from a stopped
+migration failure. Verify no admission change, process stop, recovery point
+or migration before successful preflight. The Usage proof checks a chat
+manager's Host and instance against a completed real call in both recent and
+persistent results, with raw Worker and Task details withheld.
+
 ## XA LLM Operator Journey
 
 The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)

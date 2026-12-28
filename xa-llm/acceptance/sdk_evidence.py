@@ -10,6 +10,16 @@ def client(base, key):
     return anthropic.Anthropic(base_url=base + "/api/v1/llm", auth_token=key, max_retries=0, timeout=75)
 
 
+def verified_worker(http, base, personal):
+    """Join the authorized business receipt to platform-only execution evidence."""
+    (delivery,) = http(base + "/usage?scope=global&messageId=" + personal["messageId"])["recent"]
+    require(not personal.get("workerId") and not personal.get("taskId")
+            and all(delivery[k] == personal[k] for k in
+                    ("userId", "messageId", "consumptionKeyId", "actualApiProvider", "outcome", "receiptVerified"))
+            and delivery.get("workerId"), "Missing or inconsistent platform receipt")
+    return delivery["workerId"]
+
+
 def verify_unbound(run, recent, failure):
     # Same verdict as RepairTask.unbound: the item TTL and binding deadline race.
     status = failure.status_code
@@ -24,7 +34,7 @@ def verify_unbound(run, recent, failure):
     expected = ("timeout", "binding") if status == 504 else ("execution_error", "execution")
     require(
         row["messageId"] == mid and row["gatewayStatus"] == status and row["submitted"]
-        and row["durationMs"] >= 5000 and row["workerId"] is None and row["upstreamStatus"] is None
+        and row["durationMs"] >= 5000 and row.get("workerId") is None and row["upstreamStatus"] is None
         and not row["receiptVerified"] and not row["terminalWritten"] and not row["writeFailed"]
         and (row["outcome"], row["reason"]) == expected,
         "Wrong no-supply outcome",

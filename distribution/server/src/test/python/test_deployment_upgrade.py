@@ -309,6 +309,30 @@ class InterruptedDeployment(unittest.TestCase):
             with self.assertRaisesRegex(Problem,"REFERENCE_DRIFT"):
                 flow.Pipeline(cfg).run(True)
 
+    def test_live_account_conflict_precedes_drain_and_does_not_claim_the_deployment(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            flow.Pipeline(cfg).run()
+            before = list(calls)
+            stack.enter_context(patch.object(database, "packaged_migrations", return_value={
+                "V1__init.sql": 42, "V10__account_permissions.sql": 9}))
+            stack.enter_context(patch.object(database, "sql", return_value="1"))
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("ACCOUNT_CONFLICT", "Separate business access.")))
+            for dry in (True, False):
+                with self.assertRaisesRegex(Problem, "ACCOUNT_CONFLICT"):
+                    flow.Pipeline(cfg).run(read_only=dry, dry_run=dry)
+                command.assert_called_with(cfg, "plan-accounts")
+                self.assertEqual(calls, before)
+                self.assertTrue(flags["live"])
+                self.assertFalse(cfg.op.exists())
+                self.assertFalse((cfg.home / "recovery").exists())
+            command.side_effect = None
+            command.return_value = {"conflicts": 0, "counts": {"supplier": 1}}
+            result = flow.Pipeline(cfg).run(read_only=True, dry_run=True)
+            self.assertEqual(result["accountPreflight"], command.return_value)
+            self.assertTrue(flags["live"])
+
     def test_interrupted_grant_conversion_reenters_migrate_with_the_original_groups(self):
         with ExitStack() as stack:
             cfg, flags, calls = self.fixture(stack)

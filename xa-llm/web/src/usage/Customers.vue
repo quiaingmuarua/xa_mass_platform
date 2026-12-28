@@ -117,6 +117,28 @@ async function lookup() {
       directoryError.value = "代理商名称暂不可用，当前显示用户 ID。";
   }
 }
+const enrollmentOpen = ref(false);
+onMounted(async () => {
+  if (
+    props.admin ||
+    !canUseConsole(llmIdentity.current.value ?? null, "customers.create")
+  )
+    return;
+  try {
+    const value = await request(
+      props.base,
+      lifetime.signal,
+      "/enrollments/availability"
+    );
+    enrollmentOpen.value =
+      !!value &&
+      typeof value === "object" &&
+      "enabled" in value &&
+      value.enabled === true;
+  } catch {
+    enrollmentOpen.value = false;
+  }
+});
 onMounted(lookup);
 function common() {
   const f = fields.value;
@@ -412,6 +434,7 @@ onBeforeUnmount(() => {
         <ConfirmCustomer
           v-if="
             !admin &&
+            enrollmentOpen &&
             canUseConsole(llmIdentity.current.value ?? null, 'customers.create')
           "
           :base="base"

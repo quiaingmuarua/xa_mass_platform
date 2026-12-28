@@ -20,7 +20,7 @@ from candidate_host import stop_process
 from isolated_gateway import IP, isolated_network, serve
 from magpie_proof import BASE, SUPPLY, HOST, URL
 from operator_journey.client import SupplyChanges
-from sdk_evidence import client, verify_unbound
+from sdk_evidence import client, verified_worker, verify_unbound
 from simulator_proof import Simulator
 from standard_runtime import standard_runtime
 
@@ -302,7 +302,7 @@ def exercise(args, root, stack, proof, runtime):
             row["receiptVerified"]
             and row["terminalWritten"]
             and row["model"] == model
-            and row["actualApiProvider"] == row["requestedApiProvider"] == c == before[row["workerId"]]
+            and row["actualApiProvider"] == row["requestedApiProvider"] == c == before[verified_worker(http, BASE, row)]
             and row["upstreamRequestModel"] == c + "/" + ACCOUNTS[c][2][model],
             "Route mismatch",
         )

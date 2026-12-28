@@ -96,10 +96,11 @@ export function previewUsage(
   function visible(row: Call) {
     if (observe) return row;
     const copy = { ...row };
+    delete copy.workerId;
     delete copy.taskId;
     delete copy.apiProvider;
     delete copy.usageType;
-    delete copy.provider;
+    if (!admin) delete copy.provider;
     delete copy.preferredProvider;
     return copy;
   }

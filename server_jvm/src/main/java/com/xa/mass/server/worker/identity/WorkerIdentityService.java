@@ -13,7 +13,7 @@ public final class WorkerIdentityService {
 
     private final WorkerIdentityRegistry registry;
 
-    /** Stopped upgrade only. No registration keys, Worker IDs or credentials leave this scan. */
+    /** Read-only upgrade inspection, repeated after stop. No registration keys, Worker IDs or credentials leave this scan. */
     public static java.util.Set<String> registeredProviders(com.xa.mass.kernel.redis.RedisKeyspace scope, String url) {
         if (url == null || url.isBlank()) throw new IllegalArgumentException("Provide the previous deployment Redis URL for account preflight");
         var owners = new java.util.TreeSet<String>();

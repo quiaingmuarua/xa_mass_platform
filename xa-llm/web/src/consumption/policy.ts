@@ -44,10 +44,14 @@ const groups = z.strictObject({
       groupId: optionalId,
       agentId: z.string().nullish(),
       customer: z.boolean().optional(),
+      eligibility: z.enum(["eligible", "no_project", "disabled"]).default("eligible"),
       keys: revision
     })
   )
 });
+export const groupOptions = groups
+  .omit({ members: true })
+  .extend({ counts: z.record(id, revision) });
 const review = z.strictObject({
   confirmation: z.string().min(1),
   changes: z.array(z.strictObject({ model, from: optionalId, to: optionalId })),
@@ -74,10 +78,20 @@ export type LivePolicy = Awaited<ReturnType<typeof loadPolicy>>;
 export async function loadPolicy(
   base: string,
   signal: AbortSignal,
-  transport: WorkspaceTransport = workspaceRequest
+  transport: WorkspaceTransport = workspaceRequest,
+  members = true
 ) {
   const [policy, directory] = await Promise.all([
-    transport(base, signal, path).then(parsePolicy),
+    members
+      ? transport(base, signal, path)
+          .then(parsePolicy)
+          .then((p) => ({ ...p, counts: {} as Record<string, number> }))
+      : transport(base, signal, path + "/options?includeDisabled=true").then(
+          (value) => ({
+            ...groupOptions.parse(value),
+            members: [] as ReturnType<typeof parsePolicy>["members"]
+          })
+        ),
     transport(base, signal, "/supply/definitions").then((v) => directorySchema.parse(v))
   ]);
   if (policy.definitionRevision !== directory.revision)

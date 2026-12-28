@@ -144,6 +144,15 @@ public final class ConsumptionController {
     }
 
     @Capability("projects.manage")
+    @GetMapping("/consumption/groups/options")
+    @Operation(summary = "Read enabled model group options. Include disabled groups and counts for group administration.")
+    public Options options(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
+            HttpServletResponse response, @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false") boolean includeDisabled) {
+        SupplyController.authorize(caller, request, response);
+        return enabled().options(includeDisabled);
+    }
+
+    @Capability("projects.manage")
     @GetMapping("/consumption/groups")
     @Operation(summary = "Read user groups and membership", description = "Requires chat.use and projects.manage for chat.")
     @ApiResponse(responseCode = "200", description = "Current policy and directory revisions")

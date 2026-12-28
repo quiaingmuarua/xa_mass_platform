@@ -41,7 +41,7 @@ public final class UsageController {
     public record RecentCall(long sequence, String userId, long startedAt, long finishedAt,
             double durationMs, Double firstTextMs, String requestedModel, String model, Boolean streaming,
             Integer inputBytes, String messageId, @JsonInclude(JsonInclude.Include.NON_NULL) String taskId,
-            boolean submitted, String workerId, String selection,
+            boolean submitted, @JsonInclude(JsonInclude.Include.NON_NULL) String workerId, String selection,
             @JsonInclude(JsonInclude.Include.NON_NULL) String provider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String preferredProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String apiProvider,
@@ -72,24 +72,34 @@ public final class UsageController {
         return provider == null ? null : provider.hostKey() + "/" + provider.providerId();
     }
 
-    static RecentCall project(Entry entry, boolean global, boolean details) {
+    enum Visibility {
+        PERSONAL, INSTANCE, RUNTIME;
+        static Visibility of(TaskCaller caller) {
+            if (caller.hasPermission("runtime.view")) return RUNTIME;
+            return caller.allowed("projects.manage", ChatChannel.PROJECT) ? INSTANCE : PERSONAL;
+        }
+    }
+
+    static RecentCall project(Entry entry, boolean global, Visibility access) {
+        boolean details = access == Visibility.RUNTIME;
+        boolean instances = access != Visibility.PERSONAL;
         var c = entry.call();
         return new RecentCall(global ? entry.sequence() : entry.personalSequence(), c.userId(),
                 c.startedAt(), c.finishedAt(), c.durationNanos() / 1e6,
                 c.firstTextNanos() == null ? null : c.firstTextNanos() / 1e6,
                 c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), details ? c.taskId() : null, c.submitted(),
-                c.workerId(), c.selection(), details ? identity(c.provider()) : null,
+                details ? c.workerId() : null, c.selection(), instances ? identity(c.provider()) : null,
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
                 c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
                 c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(),
-                c.requestedApiProviderName(), details || c.consumptionKeyId() != null ? c.actualApiProvider() : null,
-                details || c.consumptionKeyId() != null ? c.appliedDefinitionRevision() : null,
+                c.requestedApiProviderName(), instances || c.consumptionKeyId() != null ? c.actualApiProvider() : null,
+                instances || c.consumptionKeyId() != null ? c.appliedDefinitionRevision() : null,
                 c.entrypoint(), c.desktopModelProvider());
     }
 
     @Operation(summary = "Read XA LLM runtime-local usage since startup",
-            description = "Requires chat.use and chat Project. Global reads require projects.manage for chat. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+            description = "Requires chat.use and chat Project. Global reads require projects.manage for chat. Project managers can read delivered instances. Worker and Task IDs require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
             parameters = {
                 @Parameter(in = ParameterIn.QUERY, name = "scope", schema = @Schema(defaultValue = "me", allowableValues = {"me","global"})),
                 @Parameter(in = ParameterIn.QUERY, name = "view", schema = @Schema(defaultValue = "recent", allowableValues = {"recent","users"})),
@@ -149,7 +159,8 @@ public final class UsageController {
                 null, null, List.of(), List.of(), null);
 
         // The cursor is a position only. Never obtain a caller, permission or filter from it.
-        String key = UUID.nameUUIDFromBytes((usage.instance + "|" + caller.identityKey() + "|" + scope + "|" + view
+        var access = Visibility.of(caller);
+        String key = UUID.nameUUIDFromBytes((usage.instance + "|" + access + "|" + caller.identityKey() + "|" + scope + "|" + view
                 + "|" + model + "|" + outcome + "|" + message + "|" + personal + "|" + channelId + "|" + entry).getBytes(StandardCharsets.UTF_8)) + ".";
         String cursor = request.getParameter("cursor");
         if (cursor != null && !cursor.startsWith(key)) throw invalid();
@@ -181,8 +192,7 @@ public final class UsageController {
                     .filter(e -> channelId == null || channelId.equals(e.call().requestedApiProvider()))
                     .filter(e -> message == null || message.equals(e.call().messageId()))
                     .limit(limit + 1L).toList();
-            boolean details = caller.hasPermission("runtime.view");
-            calls = page.stream().limit(limit).map(e -> project(e, global, details)).toList();
+            calls = page.stream().limit(limit).map(e -> project(e, global, access)).toList();
             if (page.size() > limit) next = key + calls.getLast().sequence();
         }
         var retention = new Retention(entries.size(), history.evicted(),

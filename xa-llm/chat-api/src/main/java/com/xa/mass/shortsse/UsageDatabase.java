@@ -133,12 +133,12 @@ final class UsageDatabase {
         return r.getString(host) == null ? null : new Provider(r.getString(host), r.getString(instance));
     }
 
-    static UsageQueries.Line line(ResultSet r, boolean details, boolean global, long ordinal) throws SQLException {
+    static UsageQueries.Line line(ResultSet r, UsageController.Visibility access, boolean global, long ordinal) throws SQLException {
         var call = new Finished(r.getString("user_id"),r.getLong("started"),r.getLong("finished"),r.getLong("duration"),
                 lng(r,"first_text"),r.getString("requested_model"),r.getString("model"),
                 r.getObject("streaming") == null ? null : r.getBoolean("streaming"),integer(r,"input_bytes"),
                 r.getString("message_id"),r.getString("task_id"),r.getBoolean("submitted"),
-                details ? r.getString("worker") : null,r.getString("selection"),provider(r,"host","instance"),
+                r.getString("worker"),r.getString("selection"),provider(r,"host","instance"),
                 provider(r,"prior_host","prior_instance"), integer(r,"upstream_status"),r.getString("upstream_request"),
                 r.getString("upstream_model"),r.getString("local_channel"),r.getString("usage_type"),r.getString("stop"),
                 r.getInt("gateway_status"),r.getBoolean("native_stop"),r.getBoolean("verified"),r.getBoolean("terminal"),
@@ -150,7 +150,7 @@ final class UsageDatabase {
         var units = lng(r,"multiplier_units");
         var status = r.getString("consumption_pricing");
         return new UsageQueries.Line(r.getString("call_id"),
-                UsageController.project(new InMemoryCallObserver.Entry(ordinal,ordinal,call),false,details),
+                UsageController.project(new InMemoryCallObserver.Entry(ordinal,ordinal,call),false,access),
                 price(r,r.findColumn("price_revision")),Status.valueOf(r.getString("pricing")),usd(lng(r,"amount")),
                 global ? r.getString("group_identity") : null, global ? r.getString("group_id") : null,
                 r.getString("group_name"), units == null ? null : com.xa.mass.worker.javase.ModelGroups.multiplier(units),
