@@ -1,6 +1,6 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.server.credits.UsdCredits;
+import com.xa.mass.server.credits.PlatformWallet;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.util.Set;
@@ -12,7 +12,7 @@ final class Settlement {
     static final Set<String> REASONS=Set.of("settlement_unavailable","user_concurrency_exceeded",
             "insufficient_credits","model_price_unavailable","metering_unavailable","interruption_cooldown");
     private final UsageStore store;
-    private final UsdCredits accounts;
+    private final PlatformWallet accounts;
     private final ConcurrentHashMap<String,User> users=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Route,Cooldown> meters=new ConcurrentHashMap<>();
     private record Route(String model,String channel) {}
@@ -30,7 +30,7 @@ final class Settlement {
     }
     private static final class User extends Cooldown { volatile int active; }
 
-    Settlement(UsageStore store, UsdCredits accounts) {
+    Settlement(UsageStore store, PlatformWallet accounts) {
         this.store=store;
         this.accounts=accounts;
     }

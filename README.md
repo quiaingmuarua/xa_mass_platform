@@ -117,8 +117,11 @@ determine ownership.
   coordinates [migrations, backups and recovery](distribution/server/POSTGRESQL.md).
 - **Runtime Data.** Redis Owners retain their state transitions and atomic
   operations, including long-lived Worker registrations and the Batch Checks approval intent.
-- **USD Credits.** Server controls admission in the single Runtime. PostgreSQL commits
-  account deltas and application receipts together. See [USD accounts](server_jvm/README.md#user-credit-accounts).
+- **Platform Wallet.** Each user has one wallet. Authorized applications share its
+  USD-denominated service Credits. The platform issues Credits and maintains the
+  balance. Applications set prices, choose when to charge and explain each debit.
+  The [wallet and application](server_jvm/README.md#user-credit-accounts) commit the
+  balance delta and the corresponding consumption fact in one PostgreSQL transaction.
   Matching keeps bounded candidate stock in memory. A saved Pool target and
   the candidates that currently satisfy it have different lifecycles.
 - **Deployment and external data.** Deployment settings, independent secrets,

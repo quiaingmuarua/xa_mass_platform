@@ -467,8 +467,9 @@ summary 保存 Server/Host/Frontend 和观察器指纹、Java/系统信息以及
 
 每个 check 的 `unitPriceUsd` 是每个种子的 USD 十进制字符串，最多六位小数。
 示例配置为 "0.000001"。旧单价原样归档，迁移后为空。管理员须设置单价并生效才能新建任务。
-只有原有 Task 的运行状态及启动意图保存在 Redis。用户与 XA LLM 共用一个 USD 账户。
-启动时扣除待结算模型消费后，可用余额必须覆盖整笔报价。扣款和回执在同一 PostgreSQL 事务中提交。
+只有原有 Task 的运行状态及启动意图保存在 Redis。用户与 XA LLM 共用同一个平台钱包（Platform Wallet），以 USD 计量 Credits。
+启动时扣除待结算模型消费后，可用余额必须覆盖整笔报价。Batch Checks 负责种子数核对、单价、消费金额和回执。
+扣款和回执在同一 PostgreSQL 事务中提交。已确认的扣款在重试批准时直接复用。
 单价随首次 Task 创建写入 metadata，新单价生效后用于后续新建 Task；原创建请求
 仍返回原 Task 和原单价。创建、导入不扣款，不从前端传入价格或任务所有者。
 

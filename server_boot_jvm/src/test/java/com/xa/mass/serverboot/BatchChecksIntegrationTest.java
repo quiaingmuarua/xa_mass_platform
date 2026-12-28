@@ -42,32 +42,32 @@ import static org.mockito.Mockito.*;
 class BatchChecksIntegrationTest {
     @Test void taskPurchaseSharesTheModelWalletAndRollsBackDuplicateTask() throws Exception {
         try (var world = new World()) {
-            var accounts=world.context.getBean(com.xa.mass.server.credits.UsdCredits.class);
+            var accounts=world.context.getBean(com.xa.mass.server.credits.PlatformWallet.class);
             var purchases=world.context.getBean(com.xa.mass.scenario.batchchecks.BatchChargeStore.class);
             var pg=world.context.getBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class);
             var pending=new java.math.BigDecimal("1000000000000001");
             accounts.pending("1001",pending);
-            var business=new com.xa.mass.server.credits.CreditModels.BusinessCharge("batch-checks","mixed","job",100000,9);
-            var refused=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+            var business=new com.xa.mass.scenario.batchchecks.BatchCharge("batch-checks","mixed","job",100000,9);
+            var refused=new com.xa.mass.scenario.batchchecks.BatchChargeStore.Start(
                     UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
             assertThat(purchases.debit(refused).status()).isEqualTo("rejected");
             world.fund("1001",1);
             assertThat(purchases.debit(refused).status()).isEqualTo("rejected");
-            var accepted=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+            var accepted=new com.xa.mass.scenario.batchchecks.BatchChargeStore.Start(
                     UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
             var receipt=purchases.debit(accepted);
             assertThat(receipt.status()).isEqualTo("applied");
             assertThat(purchases.debit(accepted)).isEqualTo(receipt);
             assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.0000009999999999");
             world.fund("1001",1000000);
-            var duplicate=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+            var duplicate=new com.xa.mass.scenario.batchchecks.BatchChargeStore.Start(
                     UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
             assertThatThrownBy(()->purchases.debit(duplicate)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
             pg.inTransaction(c->{accounts.debit(c,Map.of("1001",pending));return null;});
             accounts.confirmed("1001",pending);
             assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1.0000009999999999");
             world.restart();
-            assertThat(world.context.getBean(com.xa.mass.server.credits.UsdCredits.class).balance("1001").availableUsd())
+            assertThat(world.context.getBean(com.xa.mass.server.credits.PlatformWallet.class).balance("1001").availableUsd())
                     .isEqualTo("1.0000009999999999");
         }
     }
@@ -95,6 +95,30 @@ class BatchChecksIntegrationTest {
             var forged = new LinkedHashMap<>(confirmation); forged.put("expectedAmountUsd", "0.000022");
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", Jsons.toJson(Map.of("expectedItemCount", 3, "credits", forged)), "application/json").statusCode()).isEqualTo(409);
             String body = Jsons.toJson(Map.of("expectedItemCount", 3, "credits", confirmation));
+            var payments = world.context.getBean(com.xa.mass.scenario.batchchecks.BatchChargeStore.class);
+            var noReceipt = new java.util.concurrent.atomic.AtomicBoolean(true);
+            org.mockito.Mockito.doAnswer(call -> {
+                if (noReceipt.getAndSet(false)) throw new com.xa.mass.server.error.ServerException(
+                        com.xa.mass.server.error.ServerErrorCode.CREDIT_UNAVAILABLE, "proof.beforeDebit", null, null);
+                var result = call.callRealMethod();
+                if (world.loseDebitResponse.getAndSet(false)) throw new com.xa.mass.server.error.ServerException(
+                        com.xa.mass.server.error.ServerErrorCode.CREDIT_UNAVAILABLE, "proof.lostDebit", null, null);
+                return result;
+            }).when(payments).debit(any());
+            String approve = "/api/v1/tasks/" + id + "/approve";
+            assertThat(world.post(approve, body, "application/json").statusCode()).isEqualTo(503);
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.0001");
+            assertThat(world.post("/api/v1/tasks/" + id + "/close", "", "application/json").statusCode()).isEqualTo(503);
+            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import",
+                    "extra", "text/plain", "1001","operator").statusCode()).isEqualTo(400);
+            var other = new LinkedHashMap<>(confirmation);
+            other.put("requestId", UUID.randomUUID().toString());
+            assertThat(world.post(approve, Jsons.toJson(Map.of("expectedItemCount",3,"credits",other)),
+                    "application/json").statusCode()).isEqualTo(503);
+            org.mockito.Mockito.clearInvocations(payments);
+            assertThat(world.http.send(world.request("/api/v1/batch-checks/tasks/" + id + "/credits",
+                    "1002","operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+            org.mockito.Mockito.verifyNoInteractions(payments);
             world.loseDebitResponse.set(true);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(503);
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
@@ -102,10 +126,14 @@ class BatchChecksIntegrationTest {
             world.restart();
             assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits?requestId=" + confirmation.get("requestId"))).containsEntry("status", "charged");
             assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", "new-seed", "text/plain", "1001", "operator").statusCode()).isEqualTo(400);
+            var restored = world.context.getBean(com.xa.mass.scenario.batchchecks.BatchChargeStore.class);
+            org.mockito.Mockito.clearInvocations(restored);
             world.loseApprovalResponse.set(true);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(503);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(200);
+            org.mockito.Mockito.verify(restored, org.mockito.Mockito.times(2)).receipt(any());
             assertThat(world.approve(id, 3).statusCode()).isEqualTo(200);
+            org.mockito.Mockito.verify(restored, org.mockito.Mockito.never()).debit(any());
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
             assertThat(world.post("/api/v1/tasks/" + id + "/close", "", "application/json").statusCode()).isEqualTo(200);
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
@@ -1055,11 +1083,7 @@ class BatchChecksIntegrationTest {
             application.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
                     if (bean instanceof com.xa.mass.scenario.batchchecks.BatchChargeStore store) {
-                        var observed = spy(store);
-                        doAnswer(call -> { var result = call.callRealMethod();
-                            if (loseDebitResponse.getAndSet(false)) throw new com.xa.mass.server.error.ServerException(com.xa.mass.server.error.ServerErrorCode.CREDIT_UNAVAILABLE, "proof.lostDebit", null, null);
-                            return result; }).when(observed).debit(any());
-                        return observed;
+                        return spy(store);
                     }
                     if (bean instanceof com.xa.mass.kernel.task.TaskLifecycleCommands commands) {
                         var observed = spy(commands);
@@ -1095,7 +1119,7 @@ class BatchChecksIntegrationTest {
         }
         void fund(String userId, long amount) throws Exception {
             assertThat(post("/api/v1/credits/accounts/" + userId + "/adjustments", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                    "kind","correction","amountUsd",com.xa.mass.server.credits.CreditModels.usd(amount), "reason", "Batch Checks proof fixture")), "application/json").statusCode()).isEqualTo(200);
+                    "kind","correction","amountUsd",com.xa.mass.scenario.batchchecks.BatchCharge.usd(amount), "reason", "Batch Checks proof fixture")), "application/json").statusCode()).isEqualTo(200);
         }
         Map<String, Object> confirmation(String id, String user, String role) throws Exception {
             var response = http.send(request("/api/v1/batch-checks/tasks/" + id + "/credits", user, role).build(), HttpResponse.BodyHandlers.ofString());

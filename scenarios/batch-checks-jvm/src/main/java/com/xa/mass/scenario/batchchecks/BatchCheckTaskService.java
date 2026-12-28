@@ -117,7 +117,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
                     item.put("label", check.label());
                     item.put("workerGroupId", check.workerGroupId());
                     item.put("checkType", check.checkType());
-                    item.put("unitPriceUsd", check.unitPrice()==0 ? "" : com.xa.mass.server.credits.CreditModels.usd(check.unitPrice()));
+                    item.put("unitPriceUsd", check.unitPrice()==0 ? "" : BatchCharge.usd(check.unitPrice()));
                     item.put("execution", check.execution().toMap());
                     item.put("targetDimensions", targetDimensionsFor(check));
                     return Collections.unmodifiableMap(item);
@@ -148,7 +148,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
             throw new RequestFailure(400, invalid.getMessage(), null);
         }
         var metadata = new LinkedHashMap<>(Map.ofEntries(
-                Map.entry("unitPriceUsd", com.xa.mass.server.credits.CreditModels.usd(app.unitPrice())), Map.entry("scenario", PROJECT), Map.entry("inputVersion", "5"),
+                Map.entry("unitPriceUsd", BatchCharge.usd(app.unitPrice())), Map.entry("scenario", PROJECT), Map.entry("inputVersion", "5"),
                 Map.entry("seedsPerItem", Integer.toString(app.execution().seedsPerItem())),
                 Map.entry("checkId", specification.checkId()), Map.entry("checkLabel", app.label()),
                 Map.entry("checkTypeLabel", contracts.require(app.checkType()).label()),

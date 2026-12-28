@@ -4,7 +4,6 @@ import com.xa.mass.kernel.redis.RedisKeyspace;
 import com.xa.mass.kernel.task.redis.RedisTaskResourceCatalog;
 import com.xa.mass.kernel.score.redis.RedisTaskScoreBandCore;
 import com.xa.mass.kernel.score.TaskScoreBandCore.TaskScoreBand;
-import com.xa.mass.server.task.credit.TaskCreditStartStore.Start;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.ScanArgs;
 import io.lettuce.core.ScanCursor;
@@ -15,6 +14,16 @@ import tools.jackson.databind.json.JsonMapper;
 /** Only the database command reads the former point ledger. No Runtime bean or point mutations. */
 public final class LegacyPoints {
     private LegacyPoints() {}
+    public record Start(String requestId, String ledgerRequestId, String userId, String actorUserId,
+                        long itemCount, LegacyPointModels.BusinessCharge business) {
+        public Start {
+            requestId = LegacyPointModels.requestId(requestId); ledgerRequestId = LegacyPointModels.requestId(ledgerRequestId);
+            userId = LegacyPointModels.userId(userId); actorUserId = LegacyPointModels.userId(actorUserId);
+            if (itemCount < 1 || itemCount > LegacyPointModels.MAX_POINTS || business == null)
+                throw new IllegalArgumentException("Invalid Task credit intent");
+        }
+    }
+
     @FunctionalInterface public interface Archive {
         void save(String id, Map<String,String> fields) throws Exception;
     }
@@ -30,7 +39,7 @@ public final class LegacyPoints {
              var scores=new RedisTaskScoreBandCore(client,scope)) {
             var redis=connection.sync();
             walk(redis,accounts+"*",key->{
-                String user=CreditModels.userId(key.substring(accounts.length()));
+                String user=LegacyPointModels.userId(key.substring(accounts.length()));
                 var fields=redis.hgetall(key);
                 verify(user,fields);
                 if (archive!=null) archive.save(user,fields);
@@ -50,13 +59,13 @@ public final class LegacyPoints {
             walk(redis,intents+"*",key->{
                 var active=redis.hget(key,"active");
                 var start=json.readValue(redis.hget(key,"request:"+CreditAccountValidator.requireUuid(active)),Start.class);
-                String user=CreditModels.userId(start.userId());
+                String user=LegacyPointModels.userId(start.userId());
                 var receipt=redis.hget(accounts+user,"request:"+start.ledgerRequestId());
                 if (receipt==null) throw new IllegalStateException("Reconcile unknown Batch Checks charge: "+start.business().taskId());
                 var decision=CreditAccountValidator.decodeReceipt(receipt,
                         CreditAccountValidator.parseNonNegativeSafeInt(redis.hget(accounts+user,"sequence")));
-                if (!decision.fingerprint().equals(CreditModels.fingerprint(start.actorUserId(),
-                        new CreditModels.Debit(start.ledgerRequestId(),start.business()))))
+                if (!decision.fingerprint().equals(LegacyPointModels.fingerprint(start.actorUserId(),
+                        new LegacyPointModels.Debit(start.ledgerRequestId(),start.business()))))
                     throw CreditAccountValidator.corrupt();
                 if (decision.isApplied()) {
                     var tx=CreditAccountValidator.decodeTransaction(redis.hget(accounts+user,"transaction:"+decision.sequence()),
@@ -94,8 +103,8 @@ public final class LegacyPoints {
             var tx=CreditAccountValidator.decodeTransaction(fields.get(field),user,i);
             var receipt=CreditAccountValidator.decodeReceipt(fields.get("request:"+tx.requestId()),end);
             String fingerprint=tx.business()==null
-                    ? CreditModels.fingerprint(tx.actorUserId(),new CreditModels.Adjustment(tx.requestId(),tx.delta(),tx.reason()))
-                    : CreditModels.fingerprint(tx.actorUserId(),new CreditModels.Debit(tx.requestId(),tx.business()));
+                    ? LegacyPointModels.fingerprint(tx.actorUserId(),new LegacyPointModels.Adjustment(tx.requestId(),tx.delta(),tx.reason()))
+                    : LegacyPointModels.fingerprint(tx.actorUserId(),new LegacyPointModels.Debit(tx.requestId(),tx.business()));
             if(!receipt.fingerprint().equals(fingerprint) || !receipt.isApplied() || receipt.sequence()!=i || tx.balanceBefore()!=last
                     || i==end && tx.createdAtMillis()!=updated) throw CreditAccountValidator.corrupt();
             last=tx.balanceAfter();

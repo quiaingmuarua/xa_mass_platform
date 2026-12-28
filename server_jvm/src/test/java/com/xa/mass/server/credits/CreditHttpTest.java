@@ -5,7 +5,7 @@ import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration;
 import com.xa.mass.server.api.v1.controller.UsdCreditController;
 import com.xa.mass.server.api.v1.controller.UserController;
-import com.xa.mass.server.credits.CreditModels.*;
+import com.xa.mass.server.credits.LegacyPointModels.*;
 import com.xa.mass.server.error.*;
 import com.xa.mass.server.project.*;
 import com.xa.mass.server.user.UserDirectory;
@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class CreditHttpTest {
-    final UsdCredits store = mock(UsdCredits.class);
+    final PlatformWallet store = mock(PlatformWallet.class);
     UserDirectory users;
     MockMvc http;
     final String path = "/api/v1/credits/accounts/1001";
@@ -49,7 +49,7 @@ class CreditHttpTest {
         http.perform(post(path+"/adjustments").header("Authorization","Bearer xak_dev_1001")
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
         verifyNoInteractions(store);
-        when(store.balance("1001")).thenReturn(new UsdCredits.Balance("USD","0","0","0","0",false));
+        when(store.balance("1001")).thenReturn(new PlatformWallet.Balance("USD","0","0","0","0",false));
         http.perform(get(path).header("Authorization","Bearer xak_dev_1001")).andExpect(status().isOk());
         http.perform(get(path).header("Authorization","Bearer xak_dev_1000")).andExpect(status().isOk());
         http.perform(get("/api/v1/users/1001/credits").header("Authorization","Bearer xak_dev_1000")).andExpect(status().isNotFound());

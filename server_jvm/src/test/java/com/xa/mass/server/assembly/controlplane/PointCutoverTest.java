@@ -1,7 +1,7 @@
 package com.xa.mass.server.assembly.controlplane;
 
 import com.xa.mass.server.credits.CreditAccountStore;
-import com.xa.mass.server.credits.CreditModels.Adjustment;
+import com.xa.mass.server.credits.LegacyPointModels.Adjustment;
 import com.xa.mass.server.testsupport.RedisTestScope;
 import io.lettuce.core.RedisClient;
 import java.nio.file.Path;

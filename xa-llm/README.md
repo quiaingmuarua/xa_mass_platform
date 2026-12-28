@@ -939,8 +939,13 @@ convert currency, allocate supplier costs or settle commissions.
 
 ## USD Credits
 
+XA LLM and Batch Checks share the same [Platform Wallet](../server_jvm/README.md#user-credit-accounts)
+for each platform user. XA LLM determines the billable outcome and amount. The Usage Writer
+commits the usage fact and wallet debit together. A customer usage permission never grants
+access to another user's wallet or another application's receipts.
+
 Groups default to observation only. To charge a group, verify the installed model references
-and channel multipliers, fund the members in Console, then choose **从 Credits 账户扣款**
+and channel multipliers, fund the members in Console, then choose **从平台钱包扣款**
 and confirm the affected people and Keys. The limit defaults to four concurrent calls per
 user (1–1024), shared across personal credentials, Native, Desktop and Playground.
 A zero multiplier permits free use without a positive balance. Paid admission checks the

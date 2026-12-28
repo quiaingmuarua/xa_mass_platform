@@ -30,7 +30,7 @@ const labels: Partial<Record<Permission, string>> = {
   "workers.provide": "向授权 WorkerGroup 提供执行资源",
   "customers.create": "开通获授权项目的客户",
   "users.manage": "用户管理",
-  "credits.manage": "USD 账户管理",
+  "credits.manage": "平台钱包管理",
   "credits.view": "查看 USD 余额",
   "tasks.retention.manage": "任务留存",
   "messages.use": "消息任务",

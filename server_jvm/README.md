@@ -284,7 +284,14 @@ See [account cutover](../distribution/server/POSTGRESQL.md#account-permission-cu
 
 ### User credit accounts
 
-USD Credits are service entitlements shared by stable user ID. A missing row starts at zero.
+**Platform Wallet** gives each stable user ID one wallet. Credits represent service
+entitlements, expressed as a single shared USD balance. A missing row starts at zero.
+The platform owns issuance, adjustments, available funds and exact balance updates.
+Each authorized application owns its pricing, timing and consumption receipts.
+A wallet operation accepts a user and amount. It does not interpret Tokens, seeds,
+products or discounts. The application makes its consumption record idempotent and
+commits the debit with that record. Sharing Credits grants no new application access.
+There are no separate pools of funds or application-specific entitlements in this version.
 `GET /api/v1/credits/accounts/{userId}` reads USD decimal strings, settled and pending amounts
 and current availability. Self reads require `credits.view`. Cross-user reads and writes require
 platform management and `credits.manage`. The XA LLM self projection requires a login with
@@ -300,7 +307,7 @@ A return is a manual adjustment and does not change original receipts.
 
 Amounts are integers in units of 10^-16 USD. Each application identifies the rows its transaction
 actually inserted and passes the corresponding positive debit totals by user to
-`UsdCredits.debit`. The connection, commit and reconciliation belong to that application.
+`PlatformWallet.debit`. The connection, commit and reconciliation belong to that application.
 Never save an absolute cached balance. Low frequency manual operations serialize per account.
 The critical section for an inference never waits on database I/O. A settlement transaction
 checks the current deployment and holds a shared lock on its run marker until completion.
@@ -311,7 +318,9 @@ funds plus applied adjustments less the sum of committed application debits.
 #### Batch Checks purchases
 
 For a finite Batch Checks Task, the Server reserves the operator's confirmation
-under the existing scoped Redis Task intent. The user ID comes from the Task.
+under the existing scoped Redis Task intent. Redis retains the opaque approval intent until Task cleanup. The application
+checks its identity and reads the PostgreSQL receipt on replay. A confirmed debit
+can continue approval with no further balance mutation. The user ID comes from the Task.
 The application revalidates the exact seed count and the Task's USD unit price.
 The account reserves that amount only if it fits after all pending model charges.
 The application uses the same PostgreSQL transaction for its immutable decision in

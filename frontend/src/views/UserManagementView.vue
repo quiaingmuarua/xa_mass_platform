@@ -393,9 +393,9 @@ function projectLabel(projectId: string) {
             </template>
             <el-button
               v-if="can(consoleIdentity.current.value, 'credits.manage')"
-              :aria-label="`USD 账户 ${row.userId}`"
+              :aria-label="`平台钱包 ${row.userId}`"
               @click="openCredits(row.userId)"
-              >账户</el-button
+              >钱包</el-button
             >
           </template></el-table-column
         >
@@ -408,13 +408,13 @@ function projectLabel(projectId: string) {
         <el-input
           v-model="creditLookup"
           aria-label="查询余额 userId"
-          placeholder="按 userId 查询账户"
+          placeholder="按 userId 查询钱包"
         />
-        <el-button native-type="submit">查询账户</el-button>
+        <el-button native-type="submit">查询钱包</el-button>
       </form>
       <el-drawer
         v-model="creditOpen"
-        title="Credits · USD"
+        title="平台钱包 · USD"
         size="min(100vw, 1000px)"
         destroy-on-close
         :close-on-click-modal="!creditUnsettled"

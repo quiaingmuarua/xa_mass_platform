@@ -30,7 +30,7 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
                               String checkType, Map<String, Object> parameters, long unitPrice) {
         public Check {
             BatchCheckSpecification.text(label, 128);
-            if (unitPrice < 0 || unitPrice > com.xa.mass.server.credits.CreditModels.MAX_POINTS)
+            if (unitPrice < 0 || unitPrice > BatchCharge.MAX_MICROS)
                 throw new IllegalArgumentException("unitPriceUsd: 单价超出范围");
             BatchCheckSpecification.text(workerGroupId, 128); BatchCheckSpecification.text(checkType, 128);
             Objects.requireNonNull(execution, "execution");
@@ -38,7 +38,7 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
         }
         public Map<String, Object> toMap() {
             var value = new LinkedHashMap<String, Object>();
-            value.put("unitPriceUsd", unitPrice==0 ? "" : com.xa.mass.server.credits.CreditModels.usd(unitPrice)); value.put("label", label); value.put("workerGroupId", workerGroupId);
+            value.put("unitPriceUsd", unitPrice==0 ? "" : BatchCharge.usd(unitPrice)); value.put("label", label); value.put("workerGroupId", workerGroupId);
             value.put("execution", execution.toMap()); value.put("checkType", checkType);
             if (parameters != null) value.put("parameters", parameters);
             return Collections.unmodifiableMap(value);
@@ -91,7 +91,7 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
                 var selected = app.containsKey("parameters") ? normalize(contracts, id, app.get("parameters"), path + ".parameters") : null;
                 if (selected == null && !defaults.containsKey(id)) throw new IllegalArgumentException("parameters: 缺少参数及共同默认值");
                 apps.put(checkId, new Check(BatchCheckSpecification.text(app.get("label"), 128),
-                        BatchCheckSpecification.text(app.get("workerGroupId"), 128), execution, id, selected, "".equals(app.get("unitPriceUsd")) ? 0L : com.xa.mass.server.credits.CreditModels.micros(BatchCheckSpecification.text(app.get("unitPriceUsd"),24))));
+                        BatchCheckSpecification.text(app.get("workerGroupId"), 128), execution, id, selected, "".equals(app.get("unitPriceUsd")) ? 0L : BatchCharge.micros(BatchCheckSpecification.text(app.get("unitPriceUsd"),24))));
             } catch (IllegalArgumentException invalid) { throw at(path, invalid); }
         }
         return new BatchCheckSettings(defaults, apps);

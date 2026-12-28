@@ -1,8 +1,7 @@
 package com.xa.mass.server.task.credit;
 
 import com.xa.mass.kernel.redis.RedisKeyspace;
-import com.xa.mass.server.credits.CreditModels;
-import com.xa.mass.server.credits.CreditModels.BusinessCharge;
+import com.xa.mass.server.credits.PlatformWallet;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import io.lettuce.core.RedisClient;
@@ -12,20 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.json.JsonMapper;
 
-/** Task-scoped admission intent. Batch Checks owns the PG receipt. The USD account owns the balance. */
+/** Atomic Task-scoped intent storage. The application owns the content and its validation. */
 @Component
 public final class TaskCreditStartStore implements AutoCloseable {
-    public record Start(String requestId, String ledgerRequestId, String userId, String actorUserId,
-                        long itemCount, BusinessCharge business) {
-        public Start {
-            requestId = CreditModels.requestId(requestId); ledgerRequestId = CreditModels.requestId(ledgerRequestId);
-            userId = CreditModels.userId(userId); actorUserId = CreditModels.userId(actorUserId);
-            if (itemCount < 1 || itemCount > CreditModels.MAX_POINTS || business == null)
-                throw new IllegalArgumentException("Invalid Task credit intent");
-        }
-    }
     private static final String SCRIPT = """
             local kind = redis.call('TYPE', KEYS[1]).ok
             if kind ~= 'none' and kind ~= 'hash' then return redis.error_reply('Task credit intent is corrupt') end
@@ -43,17 +32,17 @@ public final class TaskCreditStartStore implements AutoCloseable {
             redis.call('HSET', KEYS[1], 'active', ARGV[2], 'request:' .. ARGV[2], ARGV[3])
             return ARGV[3]
             """;
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private final RedisClient redis;
     private final RedisKeyspace keyspace;
     private StatefulRedisConnection<String, String> connection;
     private boolean closed;
     public TaskCreditStartStore(RedisClient redis, RedisKeyspace keyspace) { this.redis = redis; this.keyspace = keyspace; }
-    public @Nullable Start read(String taskId, @Nullable String requestId) {
-        return evaluate(taskId, "read", requestId == null ? "" : CreditModels.requestId(requestId));
+    public @Nullable String read(String taskId, @Nullable String requestId) {
+        return evaluate(taskId, "read", requestId == null ? "" : PlatformWallet.requestId(requestId));
     }
-    public Start reserve(String taskId, Start start, @Nullable String expectedActive) {
-        var result = evaluate(taskId, "reserve", start.requestId(), JSON.writeValueAsString(start), expectedActive == null ? "" : expectedActive);
+    public String reserve(String taskId, String requestId, String content, @Nullable String expectedActive) {
+        var result = evaluate(taskId, "reserve", PlatformWallet.requestId(requestId), content,
+                expectedActive == null ? "" : PlatformWallet.requestId(expectedActive));
         if (result == null) throw unavailable(null);
         return result;
     }
@@ -61,14 +50,12 @@ public final class TaskCreditStartStore implements AutoCloseable {
         try { connection().sync().unlink(key(taskId)); }
         catch (RuntimeException failed) { throw unavailable(failed); }
     }
-    private @Nullable Start evaluate(String taskId, String... args) {
+    private @Nullable String evaluate(String taskId, String... args) {
         try {
             String encoded = connection().sync().eval(SCRIPT, ScriptOutputType.VALUE, new String[]{key(taskId)}, args);
             if (encoded == null) return null;
             if (encoded.equals("conflict")) throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT, "taskCredits.reserve", null, null);
-            var start = JSON.readValue(encoded, Start.class);
-            if (!start.business().taskId().equals(taskId)) throw new IllegalStateException("Task credit association differs");
-            return start;
+            return encoded;
         } catch (ServerException known) { throw known;
         } catch (RuntimeException failed) { throw unavailable(failed); }
     }

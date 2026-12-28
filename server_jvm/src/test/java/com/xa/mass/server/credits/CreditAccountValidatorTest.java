@@ -1,6 +1,6 @@
 package com.xa.mass.server.credits;
 
-import static com.xa.mass.server.credits.CreditModels.MAX_POINTS;
+import static com.xa.mass.server.credits.LegacyPointModels.MAX_POINTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

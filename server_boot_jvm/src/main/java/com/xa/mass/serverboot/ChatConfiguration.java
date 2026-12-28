@@ -58,7 +58,7 @@ public class ChatConfiguration {
     record Usage(@DefaultValue("Asia/Shanghai") String reportingZone) {}
 
     @Bean com.xa.mass.shortsse.UsageStore llmUsageStore(Settings settings,
-            com.xa.mass.server.assembly.controlplane.RuntimeDatabase database, com.xa.mass.server.credits.UsdCredits credits) {
+            com.xa.mass.server.assembly.controlplane.RuntimeDatabase database, com.xa.mass.server.credits.PlatformWallet credits) {
         if (!settings.usageEnabled()) return null;
         return new com.xa.mass.shortsse.UsageStore(database, java.time.ZoneId.of(settings.usage().reportingZone()),credits);
     }

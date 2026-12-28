@@ -48,7 +48,7 @@ async function load(cursor?: string) {
   try {
     await read(cursor);
   } catch {
-    error.value = "暂时无法读取 USD 账户。";
+    error.value = "暂时无法读取平台钱包。";
   } finally {
     busy.value = false;
   }
@@ -125,7 +125,7 @@ async function submit(check = false) {
 onMounted(() => load());
 </script>
 <template>
-  <section aria-label="USD 消费账户" class="usd-account">
+  <section aria-label="平台钱包" class="usd-account">
     <header>
       <h2>{{ identityLabel(userId) }} · Credits</h2>
       <el-button :disabled="busy" @click="load()">刷新余额</el-button>
@@ -178,10 +178,11 @@ onMounted(() => load());
       <el-button v-else :disabled="busy" @click="pending = undefined">取消</el-button>
     </div>
     <strong>人工调整记录</strong>
-    <p v-if="!history?.rows.length">
-      暂无调整记录。模型消费请在 XA LLM
-      使用情况中核对，批量检查费用请查看任务的启动回执。
+    <p>
+      各应用共享钱包中的 Credits。模型扣款请在 XA LLM
+      使用情况中核对，批量检查费用请查看任务启动回执。
     </p>
+    <p v-if="!history?.rows.length">暂无调整记录。</p>
     <div v-for="row in history?.rows" :key="row.requestId" class="entry">
       <span
         >{{ new Date(row.createdAt).toLocaleString() }} · {{ categories[row.kind] }} ·

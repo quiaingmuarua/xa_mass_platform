@@ -1,28 +1,41 @@
 package com.xa.mass.scenario.batchchecks;
 
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
-import com.xa.mass.server.credits.UsdCredits;
+import com.xa.mass.server.credits.PlatformWallet;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
-import com.xa.mass.server.task.credit.TaskCreditService;
-import com.xa.mass.server.task.credit.TaskCreditService.Payment;
-import com.xa.mass.server.task.credit.TaskCreditStartStore.Start;
 import java.math.BigDecimal;
 import java.sql.*;
 import java.util.Map;
 import java.util.UUID;
 
 /** One durable decision per approval intent. The scope of a successful purchase is the entire Task. */
-public final class BatchChargeStore implements TaskCreditService.Payments {
-    private final RuntimeDatabase database;
-    private final UsdCredits accounts;
+public final class BatchChargeStore {
+    public record Start(String requestId, String ledgerRequestId, String userId, String actorUserId,
+                        long itemCount, BatchCharge business) {
+        public Start {
+            requestId = PlatformWallet.requestId(requestId);
+            ledgerRequestId = PlatformWallet.requestId(ledgerRequestId);
+            userId = PlatformWallet.userId(userId);
+            actorUserId = PlatformWallet.userId(actorUserId);
+            if (itemCount < 1 || itemCount > 9_007_199_254_740_991L || business == null)
+                throw new IllegalArgumentException("Invalid Batch Checks approval");
+        }
+    }
+    public record Charge(String requestId, String taskId, String checkId, String userId, String actorUserId,
+                         long quantity, String unitPriceUsd, String amountUsd, long createdAtMillis, long sequence,
+                         String balanceBeforeUsd, String balanceAfterUsd) {}
+    public record Payment(String status, Charge transaction, String rejectionCode) {}
 
-    public BatchChargeStore(RuntimeDatabase database, UsdCredits accounts) {
+    private final RuntimeDatabase database;
+    private final PlatformWallet accounts;
+
+    public BatchChargeStore(RuntimeDatabase database, PlatformWallet accounts) {
         this.database=database;
         this.accounts=accounts;
     }
 
-    @Override public Payment receipt(Start start) {
+    public Payment receipt(Start start) {
         try (var c=database.connection()) {
             return find(c,start);
         } catch (SQLException failed) { throw unavailable(failed); }
@@ -39,26 +52,24 @@ public final class BatchChargeStore implements TaskCreditService.Payments {
                         || b.unitPrice()!=r.getBigDecimal("unit_usd").movePointRight(6).longValueExact()
                         || units(start).compareTo(r.getBigDecimal("amount"))!=0) throw new SQLException("Conflicting purchase");
                 if(r.getString("charged_task")==null) return new Payment("rejected",null,"insufficient_balance");
-                return new Payment("applied",new TaskCreditService.Charge(start.ledgerRequestId(),b.taskId(),
+                return new Payment("applied",new Charge(start.ledgerRequestId(),b.taskId(),
                         b.checkId(), start.userId(),start.actorUserId(),b.quantity(),b.unitPriceUsd(),
-                        UsdCredits.usd(units(start)),r.getLong("created_at"),r.getLong("sequence"),
-                        UsdCredits.usd(r.getBigDecimal("balance_before")),UsdCredits.usd(r.getBigDecimal("balance_after"))),null);
+                        PlatformWallet.usd(units(start)),r.getLong("created_at"),r.getLong("sequence"),
+                        PlatformWallet.usd(r.getBigDecimal("balance_before")),PlatformWallet.usd(r.getBigDecimal("balance_after"))),null);
             }
         }
     }
     private static BigDecimal units(Start start) {
-        if (!BatchCheckTaskService.PROJECT.equals(start.business().source()))
-            throw new IllegalArgumentException("Unexpected charge owner");
         return BigDecimal.valueOf(start.business().amount()).movePointRight(10);
     }
-    @Override public Payment debit(Start start) {
+    public Payment debit(Start start) {
         var amount=units(start);
         var b=start.business();
         try {
             return accounts.prepay(start.userId(),amount,funded->database.inTransaction(c->{
                 database.requireOwner(c);
                 var prior=find(c,start);
-                if (!prior.status().equals("not_observed")) return new UsdCredits.Purchase<>(prior,false);
+                if (!prior.status().equals("not_observed")) return new PlatformWallet.Purchase<>(prior,false);
                 if (funded) accounts.debit(c,Map.of(start.userId(),amount));
                 BigDecimal after=accounts.postedIn(c,start.userId());
                 try (var insert=c.prepareStatement("""
@@ -77,7 +88,7 @@ public final class BatchChargeStore implements TaskCreditService.Payments {
                     insert.setBigDecimal(13,after);
                     insert.executeUpdate();
                 }
-                return new UsdCredits.Purchase<>(find(c,start),funded);
+                return new PlatformWallet.Purchase<>(find(c,start),funded);
             }));
         } catch(SQLException failed) {
             if ("23505".equals(failed.getSQLState())) throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,

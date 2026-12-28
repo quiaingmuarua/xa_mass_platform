@@ -3,22 +3,18 @@ package com.xa.mass.server.task.credit;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.xa.mass.server.credits.CreditModels;
+import com.xa.mass.server.credits.PlatformWallet;
 import tools.jackson.databind.JsonNode;
 
 public record TaskCreditConfirmation(
         @io.swagger.v3.oas.annotations.media.Schema(format = "uuid", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String requestId,
         @io.swagger.v3.oas.annotations.media.Schema(minimum = "1", maximum = "9007199254740991", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) long expectedSeedCount,
         @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String expectedAmountUsd) {
-    public long expectedAmount() { return CreditModels.micros(expectedAmountUsd); }
-    public TaskCreditConfirmation(String requestId, long seeds, long micros) {
-        this(requestId,seeds,CreditModels.usd(micros));
-    }
     public TaskCreditConfirmation {
-        requestId = CreditModels.requestId(requestId);
-        if (expectedSeedCount < 1 || expectedSeedCount > CreditModels.MAX_POINTS
-                || CreditModels.micros(expectedAmountUsd) < 1)
-            throw new IllegalArgumentException("Credit confirmation requires positive safe integers");
+        requestId = PlatformWallet.requestId(requestId);
+        if (expectedSeedCount < 1 || expectedSeedCount > 9_007_199_254_740_991L
+                || expectedAmountUsd == null || expectedAmountUsd.isBlank() || expectedAmountUsd.length() > 40)
+            throw new IllegalArgumentException("Invalid approval confirmation");
     }
     @JsonCreator public static TaskCreditConfirmation fromJson(@JsonProperty("requestId") String requestId,
             @JsonProperty("expectedSeedCount") JsonNode count, @JsonProperty("expectedAmountUsd") JsonNode amount) {

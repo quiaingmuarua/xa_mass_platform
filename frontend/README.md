@@ -120,8 +120,8 @@ refresh or logout/login; it never retries a write or changes the caller.
 
 ## User credit accounts
 
-Open **我的账户** for personal USD Credits, or **用户管理 → 账户** for a directory user.
-The USD panel shows available and settled funds, unconfirmed spend and manual adjustments.
+Open **我的钱包** for personal USD Credits, or **用户管理 → 钱包** for a directory user.
+Platform Wallet is shared by the user across authorized applications. It shows available and settled funds, unconfirmed spend and manual adjustments.
 Keep the request ID and use the original result lookup on an interrupted submission.
 Use **核对调整** and **确认调整** to fund a directory account. Never invent a new
 request ID after losing a reply. Use **查询原结果** first. Account data is scoped to

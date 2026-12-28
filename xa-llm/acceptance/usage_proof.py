@@ -225,7 +225,7 @@ def verify(args, root):
         click(console,"进入控制台")
         console.get_by_text("用户管理", exact=True).first.click()
         console.get_by_label("查询余额 userId").fill("alice")
-        click(console,"查询账户")
+        click(console,"查询钱包")
         wallet = console.locator(".usd-account")
         wallet.get_by_label("金额 · USD").fill("10")
         wallet.get_by_label("调整原因").fill("isolated acceptance")
