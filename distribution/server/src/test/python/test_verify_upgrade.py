@@ -93,8 +93,8 @@ class VerifyUpgradeTest(unittest.TestCase):
         approval = dict(**target, apiProvider="local", definitionId=channel, review=dict(definitionId=channel, fingerprint="v1:"+"a"*64))
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
                   "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
-        member = dict(userId="private-user", role="member", projectIds=["chat"], hasAccessKey=True)
-        supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=True)
+        member = dict(userId="private-user", role="member", projectIds=["chat"], hasAccessKey=False, enabled=True)
+        supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=False, enabled=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
                            apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})

@@ -84,7 +84,7 @@ class AccessKeyFilterTest {
                 new com.xa.mass.server.project.ProjectAssemblyProperties(List.of()), List.of());
         try (var users = TaskCallers.writableDevelopmentDirectory(tmp, projects)) {
             var admin = users.findCaller("1000");
-            users.clearAccessKey(admin,"1002");
+            users.setEnabled(admin,"1002", false);
             users.update(admin,"1002",new UserDirectory.UpdateUser("Supplier","supplier",List.of()));
             var supplied = users.issueAccessKey(admin,"1002").accessKey();
             users.replaceWorkerGroups(admin, "1002", List.of("supply"));
@@ -105,7 +105,7 @@ class AccessKeyFilterTest {
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare").header("Authorization", "Bearer invalid"))
                     .andExpect(status().isUnauthorized());
             assertThat(admission.requireUser(users.authenticate(supplied), "supply")).isEqualTo("1002");
-            users.clearAccessKey(admin, "1002");
+            users.setEnabled(admin, "1002", false);
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> users.applicationCaller("1002"))
                     .isInstanceOf(com.xa.mass.server.error.ServerException.class);
             var replacement = users.issueAccessKey(admin, "1002").accessKey();

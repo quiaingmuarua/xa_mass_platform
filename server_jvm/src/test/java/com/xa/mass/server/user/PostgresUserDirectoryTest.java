@@ -168,7 +168,7 @@ class PostgresUserDirectoryTest {
                         assertThat(user.hasAccessKey()).isTrue();
                         assertThat(user.workerProvider()).isTrue();
                     });
-            var cleared = restarted.clearAccessKey(restarted.authenticate(devKey("1000")), "userc");
+            var cleared = restarted.setEnabled(restarted.authenticate(devKey("1000")), "userc", false);
             assertThat(cleared.hasAccessKey()).isFalse();
             assertThatThrownBy(() -> restarted.authenticate(issuedKey))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.UNAUTHENTICATED));
@@ -189,7 +189,7 @@ class PostgresUserDirectoryTest {
             assertThat(directory.users()).hasSize(3);
             assertThat(directory.roles()).hasSize(4);
             // Writes fail explicitly with 503/USER_DIRECTORY_UNAVAILABLE without mutating the snapshot.
-            assertThatThrownBy(() -> directory.clearAccessKey(directory.authenticate(devKey("1000")), "1001"))
+            assertThatThrownBy(() -> directory.setEnabled(directory.authenticate(devKey("1000")), "1001", false))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
             assertThat(directory.authenticate(devKey("1001")).userId()).isEqualTo("1001");
         }
@@ -205,7 +205,7 @@ class PostgresUserDirectoryTest {
             var admin = users.authenticate(devKey("1000"));
             assertThatThrownBy(() -> users.replaceWorkerGroups(admin, "1000", List.of("chat-workers")))
                     .isInstanceOf(ServerException.class);
-            users.clearAccessKey(admin,"1001");
+            users.setEnabled(admin,"1001", false);
             users.update(admin,"1001",new UserDirectory.UpdateUser("Provider","supplier",List.of()));
             var providerKey = users.issueAccessKey(admin,"1001").accessKey();
             var before = users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"));

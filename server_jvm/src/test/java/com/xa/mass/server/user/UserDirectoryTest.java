@@ -151,7 +151,7 @@ class UserDirectoryTest {
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(18022));
             var admin = state.findCaller("1000");
             assertThatThrownBy(() -> state.replaceWorkerGroups(admin,"1002",List.of("supply"))).isInstanceOf(ServerException.class);
-            state.clearAccessKey(admin,"1002");
+            state.setEnabled(admin,"1002", false);
             state.update(admin,"1002",new UserDirectory.UpdateUser("Provider","supplier",List.of()));
             String path = "/api/v1/users/1002/worker-groups";
             mvc.perform(get("/api/v1/worker-provider-groups").header("Authorization", bearer("1000")))
@@ -202,7 +202,7 @@ class UserDirectoryTest {
         }
         try (var restarted = TestDirectory.open(temp.resolve("users.json"),projects())) {
             assertThat(restarted.authenticate(issued).userId()).isEqualTo("1001");
-            var cleared = restarted.clearAccessKey(restarted.authenticate(devKey("1000")), "1001");
+            var cleared = restarted.setEnabled(restarted.authenticate(devKey("1000")), "1001", false);
             assertThat(cleared.hasAccessKey()).isFalse();
             assertThatThrownBy(() -> restarted.authenticate(issued))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.UNAUTHENTICATED));
@@ -220,14 +220,14 @@ class UserDirectoryTest {
             actor.requireProject("messages");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requireProject("messages")).isInstanceOf(ServerException.class);
             var promote = new UserDirectory.UpdateUser("A","admin",List.of(),null,true);
-            assertThatThrownBy(() -> state.update(admin, "1001", promote)).isInstanceOf(ServerException.class);
-            state.clearAccessKey(admin,"1001");
-            state.update(admin, "1001", promote);
+            assertThatThrownBy(() -> state.clearAccessKey(admin, "1001")).isInstanceOf(ServerException.class);
+            assertThat(state.update(admin, "1001", promote).enabled()).isFalse();
+            assertThatThrownBy(() -> state.authenticate(devKey("1001"))).isInstanceOf(ServerException.class);
             var promoted = state.authenticate(state.issueAccessKey(admin,"1001").accessKey());
             assertThat(promoted.role()).isEqualTo("admin");
             assertThat(promoted.identityKey()).isEqualTo(actor.identityKey());
             promoted.requirePermission("users.manage");
-            state.clearAccessKey(admin,"1001");
+            state.setEnabled(admin,"1001", false);
             state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("messages")));
             promoted.requirePermission("users.manage");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requirePermission("users.manage")).isInstanceOf(ServerException.class);

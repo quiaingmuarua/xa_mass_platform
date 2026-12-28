@@ -147,8 +147,18 @@ public final class UserController {
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
+    @PostMapping("/users/{userId}/enabled")
+    @Operation(summary = "Disable an account and revoke logins, or restore an account with a usable external login")
+    public UserDirectory.UserView enabled(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId,
+                                         @Valid @RequestBody AccountState input) {
+        return directory.setEnabled(caller, userId, input.enabled());
+    }
+
+    public record AccountState(@jakarta.validation.constraints.NotNull Boolean enabled) {}
+
+    @ApiResponse(responseCode = "200", description = "Issued credential, shown once")
     @PostMapping("/users/{userId}/access-key")
-    @Operation(summary = "Issue another user's access key, replacing any previous key; the key is returned only once")
+    @Operation(summary = "Enable and issue another user's access key, replacing any previous key; the key is returned only once")
     @ApiResponse(responseCode = "409", description = "Directory is read-only or changed outside this Server",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<UserDirectory.IssuedAccessKey> issueAccessKey(@Parameter(hidden = true) TaskCaller caller,
@@ -158,7 +168,7 @@ public final class UserController {
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @DeleteMapping("/users/{userId}/access-key")
-    @Operation(summary = "Clear another user's access key; later requests with it are rejected")
+    @Operation(summary = "With another login available, clear another user's access key; later requests with it are rejected")
     @ApiResponse(responseCode = "409", description = "Directory is read-only or changed outside this Server",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public UserDirectory.UserView clearAccessKey(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId) {

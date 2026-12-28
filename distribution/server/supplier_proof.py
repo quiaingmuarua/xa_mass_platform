@@ -142,7 +142,7 @@ def verify(run, probe):
     status, after = call("after")
     check(status == 200 and after.is_file(), f"Registered inference Worker lost access ({status})")
     identify(gate, other.read_text(), known, "worker.connection.close")
-    api(f"/users/{SUPPLIER}/access-key", method="DELETE")
+    api(f"/users/{SUPPLIER}/enabled", {"enabled": False})
     check(gate.websocket(key)[0] in (401,403), "Cleared key still authenticates")
     print("PASS owner reconnect, Manager RPC and model delivery after clearing all grants, revoked key rejected", flush=True)
 

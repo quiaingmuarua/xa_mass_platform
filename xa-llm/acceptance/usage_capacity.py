@@ -465,7 +465,7 @@ def operators(api, run, times, round_id, loops, stop):
             return
         timed("directory", API + "/agents")
         timed("auth", "/api/v1/me")
-        timed("disable", "/api/v1/users/agent20/access-key", method="DELETE")
+        timed("disable", "/api/v1/users/agent20/enabled", {"enabled": False})
         key = timed("reissue", "/api/v1/users/agent20/access-key", {})["accessKey"]
         timed("reauth", "/api/v1/me", key=key)
         timed(

@@ -174,7 +174,7 @@ def discover_calls(read, activation, users):
     """Propose one unambiguous pair. The normal live and historical verifier still decides eligibility."""
     since = round(datetime.fromisoformat(activation["activatedAt"].replace("Z", "+00:00")).timestamp() * 1000)
     grants = {r["id"]: set(r["permissions"]) for r in read("/roles")}
-    members = {u["userId"] for u in users if u["hasAccessKey"] and "chat" in u["projectIds"]
+    members = {u["userId"] for u in users if u["enabled"] and "chat" in u["projectIds"]
                and "chat.use" in grants[u["role"]] and not grants[u["role"]].intersection(
                    {"platform.manage", "projects.manage", "chat.members.create", "workers.provide", "chat.customers.view"})}
     page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")

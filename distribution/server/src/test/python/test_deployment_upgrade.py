@@ -591,7 +591,7 @@ class FleetTest(unittest.TestCase):
 class CallSelectionTest(unittest.TestCase):
     def setUp(self):
         self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
-        self.users = [dict(userId="member", hasAccessKey=True, role="member",projectIds=["chat"])]
+        self.users = [dict(userId="member", hasAccessKey=False, enabled=True, role="member",projectIds=["chat"])]
         self.rows = [
             dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,

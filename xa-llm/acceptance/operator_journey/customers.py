@@ -124,7 +124,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     require(view.locator(".customers tbody tr").count()==len(expected), "Reconciled customer count changed")
     require(all(path in ("/api/v1/me", "/api/v1/projects/chat/enrollments/availability") or path.startswith(CUSTOMERS)
                 for path in observed if path.startswith("/api/v1/")), "Agent loaded a privileged API")
-    admin.request("/api/v1/users/agenta/access-key", method="DELETE")
+    admin.request("/api/v1/users/agenta/enabled", {"enabled": False})
     agent.request(CUSTOMERS, expected=401)
     admin.request(BASE + "/members", dict(userId="deny1", displayName="Denied", agentId="agenta"), expected=409)
     require(not any(u["userId"] == "deny1" for u in admin.request("/api/v1/users")), "Partial enrollment")

@@ -154,7 +154,7 @@ class CreditAccountRedisIntegrationTest {
         var admin = users.authenticate("xak_dev_1000");
         var change = new UserDirectory.UpdateUser("renamed", "admin", List.of(), null, true);
         assertThatThrownBy(() -> users.update(admin, "1001", change)).isInstanceOf(ServerException.class);
-        users.clearAccessKey(admin, "1001");
+        users.setEnabled(admin, "1001", false);
         users.update(admin, "1001", change);
         var replacement = users.issueAccessKey(admin, "1001");
         assertThatThrownBy(() -> users.authenticate("xak_dev_1001")).isInstanceOf(ServerException.class);

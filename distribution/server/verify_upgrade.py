@@ -132,7 +132,7 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
         if ("chat.use" not in permissions or "chat" not in member["projectIds"] or
                 permissions.intersection({"platform.manage", "projects.manage", "workers.provide",
                                           "chat.members.create", "chat.customers.view"}) or
-                member["hasAccessKey"] is not True or user == reads["/me"]["userId"]):
+                member["enabled"] is not True or user == reads["/me"]["userId"]):
             raise ValueError("Expected an ordinary member")
         group = _one(policy["members"], id=user)["groupId"]
         grants = _one(policy["groups"], id=group, enabled=True)["channels"]

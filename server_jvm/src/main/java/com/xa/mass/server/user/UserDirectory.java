@@ -88,6 +88,13 @@ public final class UserDirectory implements AutoCloseable {
     private final ReentrantLock edits = new ReentrantLock();
     private volatile Snapshot snapshot;
     private boolean closed;
+    final BrowserSessions sessions = new BrowserSessions();
+    private Set<String> loginProviders = Set.of();
+
+    @Autowired
+    void loginProviders(LoginProviders configured) {
+        loginProviders = configured.names();
+    }
 
     private <T> T write(Supplier<T> operation) {
         edits.lock();
@@ -262,11 +269,11 @@ public final class UserDirectory implements AutoCloseable {
         return actor != null && actor.allowed(permission, project);
     }
 
-    /** Resolve the current owner of an application credential. Clearing platform access suspends it. */
+    /** Resolve the current owner of an application credential. Only account suspension disables independent application keys. */
     public TaskCaller applicationCaller(String userId) {
         var snapshot = this.snapshot;
         var entry = snapshot.users().get(userId);
-        if (entry == null || entry.accessKeySha256() == null) throw unauthenticated();
+        if (entry == null || !entry.enabled()) throw unauthenticated();
         return TaskCaller.fromDirectory(entry.user(), snapshot.admitted().get(entry.user().userId()));
     }
 
@@ -325,26 +332,30 @@ public final class UserDirectory implements AutoCloseable {
             }
             var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
                     existing.user().workerGroupIds(), input.allProjects()));
-            if (!existing.user().role().equals(user.role()) || user.allProjects() != existing.user().allProjects()) {
+            boolean invalidate = !existing.user().role().equals(user.role()) || user.allProjects() != existing.user().allProjects();
+            if (invalidate) {
                 var before = snapshot.admitted().get(userId);
                 var after = snapshot.effectiveRoles().get(user.role()).forUser(user);
                 if (before.permissions().contains("chat.customers.view") != after.permissions().contains("chat.customers.view"))
                     throw rejected("Use a separate account for customer management");
-                if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role or scope");
                 checkAssignment(user.role());
             }
             checkProjects(user, existing.user().projectIds());
             var next = new LinkedHashMap<>(snapshot.users());
-            next.put(userId, new Entry(user, existing.accessKeySha256()));
+            var changed = invalidate ? new Entry(user, null, existing.enabled() && hasLogin(existing.identities()),
+                    existing.identities()) : existing.withUser(user);
+            next.put(userId, changed);
             return persist("update", next, nextSeed -> {
-                if (members != null
-                        && !user.role().equals(existing.user().role()) && store instanceof PostgresUserDirectoryStore db) {
+                if (invalidate && store instanceof PostgresUserDirectoryStore db) {
                     db.updateUser(user, c -> {
                         boolean supply = snapshot.roles().get(user.role()).permissions().contains("workers.provide");
-                        if (members.binding().fixed(c, userId, supply)) throw rejected("Account retains customer or consumption grants");
+                        if (members != null && !user.role().equals(existing.user().role())
+                                && members.binding().fixed(c, userId, supply)) throw rejected("Account retains customer or consumption grants");
+                        PostgresUserDirectoryStore.invalidateKey(c, userId, changed.enabled());
                         return null;
                     });
                 } else store.updateUser(user, nextSeed);
+                if (invalidate) sessions.revoke(userId, null);
             })
                     .users().get(userId).view();
         });
@@ -377,7 +388,7 @@ public final class UserDirectory implements AutoCloseable {
             var updated = normalize(new User(userId, user.displayName(), user.role(), user.projectIds(), ids, false));
             if (updated.equals(user)) return existing.view();
             var next = new LinkedHashMap<>(snapshot.users());
-            next.put(userId, new Entry(updated, existing.accessKeySha256()));
+            next.put(userId, existing.withUser(updated));
             return persist("workerGroups", next, seed -> store.replaceWorkerGroups(userId, updated.workerGroupIds()))
                     .users().get(userId).view();
         });
@@ -417,7 +428,7 @@ public final class UserDirectory implements AutoCloseable {
     public void requireActiveSponsor(String id, String project) {
         var current = snapshot;
         var entry = current.users().get(id);
-        if (entry == null || entry.accessKeySha256() == null ||
+        if (entry == null || !entry.enabled() ||
                 !TaskCaller.fromDirectory(entry.user(), current.admitted().get(id)).allowed("customers.create", project))
             throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT, "userDirectory.checkSponsor", null, null);
     }
@@ -439,7 +450,7 @@ public final class UserDirectory implements AutoCloseable {
             grants.add(project);
             var joined = normalize(new User(userId, user.displayName(), user.role(), grants));
             var next = new LinkedHashMap<>(snapshot.users());
-            next.put(userId, new Entry(joined, old.accessKeySha256()));
+            next.put(userId, old.withUser(joined));
             if (!(store instanceof PostgresUserDirectoryStore db))
                 throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,"userDirectory.activate", null, null);
             persist("activate", next, seed -> {
@@ -492,7 +503,7 @@ public final class UserDirectory implements AutoCloseable {
             String accessKey = uniqueKey();
             String keyHash = hash(accessKey);
             var next = new LinkedHashMap<>(snapshot.users());
-            next.put(userId, new Entry(existing.user(), keyHash));
+            next.put(userId, new Entry(existing.user(), keyHash, true, existing.identities()));
             persist("issueAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, keyHash, nextSeed));
             return new IssuedAccessKey(userId, accessKey);
         });
@@ -502,9 +513,73 @@ public final class UserDirectory implements AutoCloseable {
         return write(() -> {
             var existing = target(caller, userId);
             var next = new LinkedHashMap<>(snapshot.users());
-            next.put(userId, new Entry(existing.user(), null));
+            if (existing.accessKeySha256() == null) return existing.view();
+            if (!hasLogin(existing.identities())) throw conflict("Last login method. Disable the account explicitly.");
+            next.put(userId, new Entry(existing.user(), null, true, existing.identities()));
             return persist("clearAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, null, nextSeed))
                     .users().get(userId).view();
+        });
+    }
+
+    public UserView setEnabled(TaskCaller caller, String userId, boolean enabled) {
+        return write(() -> {
+            var existing = target(caller, userId);
+            if (existing.enabled() == enabled) return existing.view();
+            if (enabled && !hasLogin(existing.identities())) throw conflict("Enable by issuing a new platform key");
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(existing.user(), null, enabled, existing.identities()));
+            return persist("enabled", next, seed -> {
+                store.updateAccessKeyHash(userId, null, seed);
+                if (!enabled) sessions.revoke(userId, null);
+            }).users().get(userId).view();
+        });
+    }
+
+    private boolean hasLogin(List<Identity> identities) {
+        return identities.stream().anyMatch(i -> loginProviders.contains(i.provider()));
+    }
+
+    private static ServerException conflict(String message) {
+        return new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.login", message, null);
+    }
+
+    List<Identity> identities(String userId) { return snapshot.users().get(userId).identities(); }
+
+    // Rare login writes share the account publication lock. No network calls while holding it.
+    BrowserSessions.Issued login(Identity identity, String previous) {
+        return write(() -> {
+            var id = snapshot.external().get(identity.key());
+            if (id == null || !loginProviders.contains(identity.provider())) return null;
+            applicationCaller(id);
+            return sessions.issue(id, identity.provider(), previous);
+        });
+    }
+
+    void identity(String userId, String provider, @Nullable Identity binding, Runnable recheck) {
+        write(() -> {
+            recheck.run();
+            applicationCaller(userId);
+            var old = snapshot.users().get(userId);
+            var links = new ArrayList<>(old.identities());
+            var current = links.stream().filter(i -> i.provider().equals(provider)).findFirst().orElse(null);
+            if (binding != null) {
+                if (!provider.equals(binding.provider()) || !loginProviders.contains(provider)) throw unauthenticated();
+                if (current != null && binding.key().equals(current.key())) return null;
+                if (current != null || snapshot.external().containsKey(binding.key())) throw conflict("Identity already linked");
+                links.add(binding);
+            } else {
+                if (current == null) return null;
+                links.remove(current);
+                if (old.accessKeySha256() == null && !hasLogin(links)) throw conflict("Keep another login method");
+            }
+            if (!(store instanceof PostgresUserDirectoryStore db)) throw conflict("Directory is read-only");
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(old.user(), old.accessKeySha256(), true, List.copyOf(links)));
+            persist("identity", next, seed -> {
+                db.changeIdentity(userId, binding == null ? current : binding, binding != null);
+                if (binding == null) sessions.revoke(userId, provider);
+            });
+            return null;
         });
     }
 
@@ -666,14 +741,19 @@ public final class UserDirectory implements AutoCloseable {
         var admitted = new LinkedHashMap<String, Role>();
         var users = new LinkedHashMap<String, Entry>();
         var keyIndex = new LinkedHashMap<String, String>();
+        var external = new LinkedHashMap<Subject, String>();
         for (var input : Objects.requireNonNull(seed.users(), "users")) {
             var user = validate(members, new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
                     input.workerGroupIds(), input.allProjects()), roles);
             admitted.put(user.userId(), effective.get(user.role()).forUser(user));
-            if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256())) != null) {
+            if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256(), input.enabled(), input.identities())) != null) {
                 throw new IllegalArgumentException("Duplicate user");
             }
+            for (var identity : input.identities()) {
+                if (external.put(identity.key(), user.userId()) != null) throw new IllegalArgumentException("Duplicate identity");
+            }
             if (input.accessKeySha256() != null) {
+                if (!input.enabled()) throw new IllegalArgumentException("Disabled user holds a platform credential");
                 if (!KEY_HASH.matcher(input.accessKeySha256()).matches()) {
                     throw new IllegalArgumentException("Invalid access key hash");
                 }
@@ -682,11 +762,12 @@ public final class UserDirectory implements AutoCloseable {
                 }
             }
         }
-        if (admitted.values().stream().noneMatch(r -> r.permissions().contains("platform.manage") && r.projectScope().equals("all"))) {
-            throw new IllegalArgumentException("An admin is required");
+        if (keyIndex.values().stream().noneMatch(id -> admitted.get(id).permissions().contains("platform.manage")
+                && admitted.get(id).projectScope().equals("all"))) {
+            throw new IllegalArgumentException("An enabled platform administrator with an access key is required");
         }
         return new Snapshot(Collections.unmodifiableMap(roles), effective, Map.copyOf(admitted),
-                Collections.unmodifiableMap(users), Map.copyOf(keyIndex));
+                Collections.unmodifiableMap(users), Map.copyOf(keyIndex), Map.copyOf(external));
     }
 
     private static Seed toSeed(java.util.Collection<Role> roles, java.util.Collection<Entry> users) {
@@ -694,7 +775,7 @@ public final class UserDirectory implements AutoCloseable {
         for (var entry : users) {
             var user = entry.user();
             entries.add(new SeedUser(user.userId(), user.displayName(), user.role(), user.projectIds(),
-                    entry.accessKeySha256(), user.workerGroupIds(), user.allProjects()));
+                    entry.accessKeySha256(), user.workerGroupIds(), user.allProjects(), entry.enabled(), entry.identities()));
         }
         return new Seed(List.copyOf(roles), entries);
     }
@@ -776,11 +857,19 @@ public final class UserDirectory implements AutoCloseable {
         void execute(Seed nextSeed) throws IOException;
     }
 
-    private record Snapshot(Map<String, Role> roles, Map<String, Role> effectiveRoles, Map<String, Role> admitted, Map<String, Entry> users, Map<String, String> userByKeyHash) {}
-    private record Entry(User user, @Nullable String accessKeySha256) {
+    private record Snapshot(Map<String, Role> roles, Map<String, Role> effectiveRoles, Map<String, Role> admitted, Map<String, Entry> users, Map<String, String> userByKeyHash, Map<Subject, String> external) {}
+    record Subject(String provider, String subject) {}
+    record Identity(String provider, String subject, long linkedAt, String displayLabel) {
+        Subject key() { return new Subject(provider, subject); }
+    }
+
+    private record Entry(User user, @Nullable String accessKeySha256, boolean enabled, List<Identity> identities) {
+        Entry(User user, String hash) { this(user, hash, hash != null, List.of()); }
+        Entry withUser(User value) { return new Entry(value, accessKeySha256, enabled, identities); }
         UserView view() {
             return new UserView(user.userId(), user.displayName(), user.role(), user.projectIds(), accessKeySha256 != null,
-                    user.workerGroupIds(), user.workerProvider(), user.allProjects());
+                    user.workerGroupIds(), user.workerProvider(), user.allProjects(), enabled,
+                    identities.stream().map(Identity::provider).toList());
         }
     }
 
@@ -788,8 +877,15 @@ public final class UserDirectory implements AutoCloseable {
     public record Seed(List<Role> roles, List<SeedUser> users) {}
     public record SeedUser(String userId, String displayName, String role, List<String> projectIds,
             @Nullable @JsonInclude(JsonInclude.Include.NON_NULL) String accessKeySha256,
-            @JsonSetter(nulls = Nulls.AS_EMPTY) List<String> workerGroupIds, @JsonSetter(nulls = Nulls.AS_EMPTY) boolean allProjects) {
+            @JsonSetter(nulls = Nulls.AS_EMPTY) List<String> workerGroupIds, @JsonSetter(nulls = Nulls.AS_EMPTY) boolean allProjects,
+            @com.fasterxml.jackson.annotation.JsonIgnore Boolean enabled,
+            @com.fasterxml.jackson.annotation.JsonIgnore List<Identity> identities) {
+        public SeedUser(String id, String name, String role, List<String> projects, String hash, List<String> groups, boolean all) {
+            this(id, name, role, projects, hash, groups, all, hash != null, List.of());
+        }
         public SeedUser {
+            enabled = enabled == null ? accessKeySha256 != null : enabled;
+            identities = identities == null ? List.of() : List.copyOf(identities);
             workerGroupIds = checkedGroups(workerGroupIds);
         }
         public SeedUser(String userId, String displayName, String role, List<String> projectIds, @Nullable String accessKeySha256) {
@@ -860,7 +956,8 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
     public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey,
-            List<String> workerGroupIds, boolean workerProvider, @JsonSetter(nulls = Nulls.AS_EMPTY) boolean allProjects) {}
+            List<String> workerGroupIds, boolean workerProvider, @JsonSetter(nulls = Nulls.AS_EMPTY) boolean allProjects,
+            boolean enabled, List<String> loginProviders) {}
     public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, List<String> workerGroupIds, boolean workerProvider) {}
     public record IssuedAccessKey(String userId, @Nullable String accessKey) {
         @Override public String toString() { return "IssuedAccessKey[" + userId + "]"; }

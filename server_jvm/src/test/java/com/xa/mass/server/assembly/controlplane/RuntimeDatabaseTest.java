@@ -34,7 +34,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=7
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=8
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id
                         JOIN llm.key_assignments a ON a.key_id=k.id CROSS JOIN platform.deployment d
                     WHERE k.id='old' AND a.maker='maker'

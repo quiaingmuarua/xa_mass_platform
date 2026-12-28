@@ -609,14 +609,14 @@ class Journey:
         self.bob.deny()
         self.group("basic", "Basic", self.basic)
         self.bob.send(FLASH, "economy", {"free": "free"})
-        self.admin.request("/api/v1/users/bob1/access-key", method="DELETE")
+        self.admin.request("/api/v1/users/bob1/enabled", {"enabled": False})
         self.bob_login.request("/api/v1/me", expected=401)
         self.bob.deny(status=401)
         restored = self.admin.request("/api/v1/users/bob1/access-key", method="POST")["accessKey"]
         self.bob_login = self.as_user("bob1", restored)
         self.bob.login = self.bob_login
         self.bob.send(FLASH, "economy", {"free": "free"})
-        self.admin.request("/api/v1/users/bob1/access-key", method="DELETE")
+        self.admin.request("/api/v1/users/bob1/enabled", {"enabled": False})
         self.bob.deny(status=401)
         self.disable("free")
         self.alice.send(FLASH, self.subscription, self.primary)

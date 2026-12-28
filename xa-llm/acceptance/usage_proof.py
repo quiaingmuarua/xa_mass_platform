@@ -205,7 +205,7 @@ def verify(args, root):
             require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
             enroll("charlie","vip","agentb")
             previous_west = west
-            http("/api/v1/users/agentb/access-key",method="DELETE")
+            http("/api/v1/users/agentb/enabled", {"enabled": False})
             http(API+"/customers",key=previous_west,expected=401)
             unpriced = turn(other,"pro")
             run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="error", 8, "projection error")
