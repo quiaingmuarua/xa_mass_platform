@@ -6,11 +6,23 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@Tag(name=ApiTags.USERS)
+@ApiResponse(responseCode="200", description="Confirmed USD account response", useReturnTypeSchema=true)
+@ApiResponse(responseCode="400", description="Invalid adjustment or cursor", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
+@ApiResponse(responseCode="403", description="Account access denied", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
+@ApiResponse(responseCode="404", description="Unknown user or adjustment", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
+@ApiResponse(responseCode="503", description="Reconcile the original requestId before retrying", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
 @RequestMapping("/api/v1/credits/accounts/{userId}")
 public final class UsdCreditController {
     private final UsdCredits accounts;
@@ -44,6 +56,7 @@ public final class UsdCreditController {
     }
 
     @PostMapping("/adjustments")
+    @ApiResponse(responseCode="409", description="Adjustment identity conflict", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
     @Operation(summary="Apply a USD adjustment once by requestId. A rejected correction retains its original result.")
     public UsdCredits.Receipt adjust(@Parameter(hidden=true) TaskCaller caller,@PathVariable String userId,
                                      @RequestBody UsdCredits.Adjustment input) {

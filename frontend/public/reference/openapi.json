@@ -6419,7 +6419,17 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
           },
           "401" : {
             "content" : {
@@ -6440,13 +6450,33 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
           }
         },
         "security" : [ {
           "accessKey" : [ ]
         } ],
         "summary" : "Read available, settled and pending USD credits",
-        "tags" : [ "usd-credit-controller" ]
+        "tags" : [ "Development Users" ]
       }
     },
     "/api/v1/credits/accounts/{userId}/adjustments" : {
@@ -6485,7 +6515,17 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
           },
           "401" : {
             "content" : {
@@ -6506,13 +6546,33 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
           }
         },
         "security" : [ {
           "accessKey" : [ ]
         } ],
         "summary" : "Read manual USD adjustments, most recent first",
-        "tags" : [ "usd-credit-controller" ]
+        "tags" : [ "Development Users" ]
       },
       "post" : {
         "operationId" : "adjust_1",
@@ -6543,7 +6603,17 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
           },
           "401" : {
             "content" : {
@@ -6564,13 +6634,43 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Adjustment identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
           }
         },
         "security" : [ {
           "accessKey" : [ ]
         } ],
         "summary" : "Apply a USD adjustment once by requestId. A rejected correction retains its original result.",
-        "tags" : [ "usd-credit-controller" ]
+        "tags" : [ "Development Users" ]
       }
     },
     "/api/v1/credits/accounts/{userId}/adjustments/{requestId}" : {
@@ -6600,7 +6700,17 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
           },
           "401" : {
             "content" : {
@@ -6621,13 +6731,33 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
           }
         },
         "security" : [ {
           "accessKey" : [ ]
         } ],
         "summary" : "Look up the immutable USD adjustment receipt. Absence does not prove rollback.",
-        "tags" : [ "usd-credit-controller" ]
+        "tags" : [ "Development Users" ]
       }
     },
     "/api/v1/llm/agents" : {
