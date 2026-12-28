@@ -102,6 +102,14 @@ class SettlementTest {
                     assertThatThrownBy(()->gate.admit(user,"model","channel",true,one,terms))
                             .isInstanceOf(Metering.Paused.class);
                 assertThat(gate.active("1001")).isZero();
+                var rejected=new MessageObservation(new CallObserver() {
+                    @Override public void onFinished(Finished call) {
+                        store.offer(new UsageStore.Item(UsageStoreTest.callId("blocked"),call,one,terms));
+                    }
+                },"1001");
+                rejected.keyId="key-1001";
+                rejected.fail(CallObserver.Outcome.rejected,"metering_unavailable");
+                rejected.finish(503);
                 var freeTerms=new Terms(UUID.randomUUID(),"free","Free",0,true,2);
                 var free=gate.admit("1001","model","channel",true,UsagePricing.NONE,freeTerms);
                 var noCharge=item("free","1001",now,1);
@@ -116,6 +124,10 @@ class SettlementTest {
             var store=new UsageStore(db,ZoneId.of("UTC"),new PlatformWallet(db))) {
             assertThat(store.health().metering().total()).isZero();
             assertThat(store.balance("1001").settledUsd()).isEqualTo("97");
+            assertThat(UsageDatabase.number(s,"""
+                SELECT count(*) FROM llm.usage_calls WHERE reason='metering_unavailable' AND outcome='rejected'
+                AND debit_status='not_admitted' AND debited=0 AND NOT submitted
+                """)).isOne();
             assertThat(UsageDatabase.number(s,"SELECT total_debited FROM llm.key_spend WHERE key_id='key-1001'"))
                     .isEqualTo(30_000_000_000_000_000L);
             assertThat(UsageDatabase.number(s,"""

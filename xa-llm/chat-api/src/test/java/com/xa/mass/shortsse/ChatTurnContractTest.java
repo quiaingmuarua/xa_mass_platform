@@ -483,6 +483,51 @@ class ChatTurnContractTest {
                 new com.xa.mass.server.user.UserDirectory.Role("operator", "Operator", permissions, "own", "assigned", "/chat"));
     }
 
+    @Test void disabledUsageRefusesChargingBeforeExecutionAndKeepsInternalCausesPrivate() throws Exception {
+        var resources = ChatResources.declare("actual",List.of(new ChatResources.Declaration("actual",false,null)),
+                32,64,1024,2048,60000,ChatResources.DEFAULT_CHANNEL,false);
+        access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1001","actual");
+        var c=access.consumption;
+        var group=c.policy().groups().getFirst();
+        var draft=new java.util.HashMap<String,Object>();
+        draft.put("revision",c.policy().revision());
+        draft.put("definitionRevision",c.policy().definitionRevision());
+        draft.put("group",Map.of("id","lab","name","Lab","description","","enabled",true,
+                "revision",group.revision(),"recommended",false,"chargeCredits",true,"defaults",Map.of(),
+                "channels",Map.of("fixture",Map.of("scope","selected","models",List.of("actual")))));
+        draft.put("confirmation",c.change(draft,false).confirmation());
+        c.change(draft,true);
+        var user=caller("1001",List.of("chat.use"),List.of("chat"));
+        var channel=new ChatChannel(null,new ChatScenarioConfiguration(resources).chatProject(),resources,false,c);
+        var executions=org.mockito.Mockito.mock(TaskRpcStreamService.class);
+        var mapper=new tools.jackson.databind.ObjectMapper();
+        var endpoint=new MessagesController(channel,executions,mapper,CallObserver.NOOP);
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        access.authenticate(request);
+        request.setContent(mapper.writeValueAsBytes(Map.of("model","actual","messages",List.of(),"max_tokens",4)));
+        var response=new org.springframework.mock.web.MockHttpServletResponse();
+        endpoint.messages(user,request,response);
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getHeader("X-XA-Access-Reason")).isEqualTo("settlement_unavailable");
+        assertThat(c.keyAccess("1001").getFirst().spend().activeCalls()).isZero();
+        org.mockito.Mockito.verifyNoInteractions(executions);
+        for (var reason : Settlement.UNAVAILABLE) {
+            var blocked=new org.springframework.mock.web.MockHttpServletResponse();
+            var output=new MessagesResponse(blocked,mapper);
+            var memory=new InMemoryCallObserver();
+            output.observation=new MessageObservation(memory,"1001");
+            output.refuse(503,reason);
+            output.observation.finish(503);
+            assertThat(blocked.getHeader("X-XA-Access-Reason")).isEqualTo("settlement_unavailable");
+            assertThat(blocked.getContentAsString()).doesNotContain(reason);
+            var entry=memory.history("1001").entries().getFirst();
+            assertThat(UsageController.project(entry,true,UsageController.Visibility.INSTANCE).reason()).isEqualTo(reason);
+            if (reason.startsWith("writer") || reason.startsWith("settlement") || reason.startsWith("runtime"))
+                assertThat(UsageController.project(entry,false,UsageController.Visibility.PERSONAL).reason())
+                        .isEqualTo("settlement_unavailable");
+        }
+    }
+
     @Test void observationDoesNotControlExecutionOrWriterCleanup() throws Exception {
         var mapper = new tools.jackson.databind.ObjectMapper();
         var declaration = List.of(new ChatResources.Declaration("actual", false, List.of("alias")),
@@ -557,6 +602,11 @@ class ChatTurnContractTest {
                     assertThatThrownBy(() -> endpoint.messages(user, request, response)).isInstanceOf(java.io.UncheckedIOException.class);
                 else endpoint.messages(user, request, response);
                 if (opened.get() != null) assertThat(opened.get().closed).isTrue();
+                if (cause.equals("quota")) {
+                    assertThat(response.getHeader("X-XA-Access-Reason")).isEqualTo("session_limit");
+                    if (observer==real) assertThat(real.history("1001").entries().getLast().call().reason())
+                            .isEqualTo("session_limit");
+                }
                 org.mockito.Mockito.verify(use, org.mockito.Mockito.times(
                         opened.get() != null || cause.equals("quota") ? 1 : 0)).close();
                 actual.put(cause, response.getStatus() + ":" + response.getContentAsString());
