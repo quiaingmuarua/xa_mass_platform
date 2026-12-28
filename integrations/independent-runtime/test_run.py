@@ -17,6 +17,16 @@ import android_supply
 
 
 class ConsumerRunnerTest(unittest.TestCase):
+    def test_mixed_fleet_reader_does_not_elevate_consumers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "users.json"
+            run.seeds(path, "synthetic", mixed=True)
+            roles = {r["id"]: r for r in json.loads(path.read_text())["roles"]}
+            self.assertEqual({"runtime.view", "console.view"}, set(roles["fleet-reader"]["permissions"]))
+            self.assertEqual({"platform.use", "batch-checks.tasks", "credits.view"}, set(roles["operator"]["permissions"]))
+            run.seeds(path, "synthetic")
+            self.assertNotIn("fleet-reader", {r["id"] for r in json.loads(path.read_text())["roles"]})
+
     def test_provisioning_passes_a_private_origin_bound_file_to_each_lab(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

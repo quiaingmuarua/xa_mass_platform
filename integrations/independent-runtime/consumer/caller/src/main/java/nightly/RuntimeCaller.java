@@ -112,6 +112,8 @@ public final class RuntimeCaller {
                 ops.createUser(operator, "Batch Checks consumer", "operator", List.of("batch-checks"));
                 storeKey(Path.of(env("BATCH_KEY_FILE")), ops.issueAccessKey(operator));
                 ops.adjustCredits(operator, java.util.UUID.randomUUID().toString(), 10000L, "Isolated Batch Checks acceptance");
+                ops.createUser("1004", "Fleet observer", "fleet-reader", List.of());
+                storeKey(Path.of(env("FLEET_KEY_FILE")), ops.issueAccessKey("1004"));
             }
         }
     }
@@ -177,8 +179,16 @@ public final class RuntimeCaller {
             expectRejected(403, 12013, () -> ops.registerWorkerGroup(group, Map.of(), List.of(EVENT)));
             operation = "worker-readiness";
             String beforeBinding = System.getenv("XA_NIGHTLY_WORKERS_BEFORE_BINDING");
-            Map<String, String> workers = beforeBinding == null ? awaitWorkers(ops, witnesses)
-                    : JSON.fromJson(beforeBinding, new TypeToken<Map<String, String>>() {});
+            Map<String, String> workers;
+            if (beforeBinding != null) {
+                workers = JSON.fromJson(beforeBinding, new TypeToken<Map<String, String>>() {});
+            } else if (System.getenv("XA_NIGHTLY_FLEET_KEY_FILE") != null) {
+                try (var observer = RegistrationAcceptance.connect("FLEET_KEY_FILE")) {
+                    workers = awaitWorkers(observer.operations(), witnesses);
+                }
+            } else {
+                workers = awaitWorkers(ops, witnesses);
+            }
             var rpc = operator.rpc();
             operation = "selector-denial";
             var bypass = new Rpc.Item("rejected-" + runId, EVENT, Map.of("nonce", "rejected-" + runId, "amounts", List.of(1)),

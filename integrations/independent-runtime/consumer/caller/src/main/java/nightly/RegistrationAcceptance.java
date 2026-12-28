@@ -2,6 +2,7 @@ package nightly;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.xa.mass.client.RuntimeApiException;
 import com.xa.mass.client.RuntimeClient;
 import com.xa.mass.client.RuntimeOperations;
 import java.net.URI;
@@ -27,12 +28,20 @@ final class RegistrationAcceptance {
     private final Path directory = Path.of(env("WITNESS_DIR")).resolve("registration");
     private final Map<String, Object> evidence = new LinkedHashMap<>();
     private final RuntimeClient client;
+    private final RuntimeClient observer;
 
-    RegistrationAcceptance(RuntimeClient client) { this.client = client; }
+    RegistrationAcceptance(RuntimeClient client, RuntimeClient observer) {
+        this.client = client;
+        this.observer = observer;
+    }
+
+    static RuntimeClient connect(String keyFile) throws java.io.IOException {
+        return new RuntimeClient(URI.create(env("URL")), Files.readString(Path.of(env(keyFile))).strip());
+    }
 
     static void run(String phase) throws Exception {
-        try (var client = new RuntimeClient(URI.create(env("URL")), Files.readString(Path.of(env("BATCH_KEY_FILE"))).strip())) {
-            var acceptance = new RegistrationAcceptance(client);
+        try (var client = connect("BATCH_KEY_FILE"); var observer = connect("FLEET_KEY_FILE")) {
+            var acceptance = new RegistrationAcceptance(client, observer);
             try {
                 acceptance.execute(phase);
                 acceptance.evidence.put("passed", true);
@@ -64,6 +73,25 @@ final class RegistrationAcceptance {
             case "fleet-ready" -> {
                 var check = verifyCatalog(client, group);
                 var execution = check.getAsJsonObject("execution");
+                var reader = observer.me();
+                require(reader.permissions().contains("runtime.view") && !reader.permissions().contains("platform.manage"),
+                        "Fleet observation requires explicit read access");
+                boolean separate = !env("FLEET_KEY_FILE").equals(env("BATCH_KEY_FILE"));
+                if (separate) {
+                    require(!me.permissions().contains("runtime.view") && !owner.equals(reader.userId())
+                            && reader.projectIds().isEmpty() && reader.workerGroupIds().isEmpty()
+                            && Set.copyOf(reader.permissions()).equals(Set.of("runtime.view", "console.view")),
+                            "Expected an isolated read-only observer");
+                    try {
+                        client.operations().runtimeWorkerPreview(group, 1);
+                        throw new IllegalStateException("Consumer can read the global fleet");
+                    } catch (RuntimeApiException denied) {
+                        require(denied.status() == 403 && Integer.valueOf(12013).equals(denied.code()),
+                                "Unexpected Worker preview response");
+                    }
+                }
+                evidence.put("observerUserId", reader.userId());
+                evidence.put("consumerPreviewDenied", separate);
                 awaitNetwork(fleet, false);
                 if (!Files.exists(fleetFile)) write(fleetFile, json(fleet));
                 evidence.put("consumerUserId", me.userId());
@@ -127,7 +155,7 @@ final class RegistrationAcceptance {
 
     private void awaitNetwork(Map<String, String> hosts, boolean outage) throws InterruptedException {
         var ids = List.copyOf(hosts.values());
-        var ops = client.operations();
+        var ops = observer.operations();
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
         do {
             JsonObject preview = json(ops.runtimeWorkerPreview(group, 1000));

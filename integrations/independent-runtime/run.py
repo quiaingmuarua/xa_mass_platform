@@ -92,6 +92,9 @@ def seeds(path, key, *, mixed=False):
         {"id": "operator", "label": "Operator", "permissions": operator_permissions,
          "taskScope": "own", "projectScope": "assigned", "home": "/runtime/tasks"},
     ]
+    if mixed:
+        roles.append({"id": "fleet-reader", "label": "Fleet observer", "permissions": ["runtime.view", "console.view"],
+                      "taskScope": "own", "projectScope": "assigned", "home": "/runtime/workers"})
     admin = {"userId": "1000", "displayName": "Nightly administrator", "role": "admin", "allProjects": True,
              "projectIds": [], "accessKeySha256": hashlib.sha256(key.encode()).hexdigest()}
     path.write_text(json.dumps({"roles": roles, "users": [admin]}), encoding="utf-8")
@@ -229,7 +232,8 @@ def batch_evidence(name, log):
     require(isinstance(receipt, dict) and receipt.get("passed") is True, "Missing Batch phase receipt")
     keys = {
         "configure-registration": ("group", "pool", "firstActivation", "operatorCatalogVerified", "activeFingerprint"),
-        "fleet-ready": ("consumerUserId", "group", "poolName", "workerIds"), "batch-offline": ("offlineWorkerId", "otherHot"),
+        "fleet-ready": ("consumerUserId", "observerUserId", "consumerPreviewDenied", "group", "poolName", "workerIds"),
+        "batch-offline": ("offlineWorkerId", "otherHot"),
         "batch-submit": ("ordinary", "restricted"), "batch-progress": ("ordinary", "restrictedPending"),
         "batch-recovered": ("recoveredWorkerId",), "batch-verify": ("ordinary", "restricted", "workerIds"),
     }[name]
@@ -602,6 +606,7 @@ def run(args, report):
                 registration.mkdir()
                 caller_env.update(XA_NIGHTLY_CROSS_PLATFORM="true", XA_NIGHTLY_BATCH_KEY_FILE=str(batch_key),
                                   XA_NIGHTLY_BATCH_OWNER="1003" if local else "canary",
+                                  XA_NIGHTLY_FLEET_KEY_FILE=str(work / "fleet-key" if local else batch_key),
                                   XA_NIGHTLY_ORDINARY_COUNT=str(args.regular_seeds),
                                   XA_NIGHTLY_RESTRICTED_COUNT=str(args.restricted_seeds),
                                   XA_NIGHTLY_ADAPTER=coords.get("adapterId", "runtime-websocket"))
