@@ -18,6 +18,8 @@ final class UsageSums {
         RAW.put("last_call","max(finished)");
         RAW.put("tokens",sum(TOKENS,SUCCESS+" AND "+HAS_TOKENS));
         RAW.put("dollars",sum("amount",SUCCESS));
+        RAW.put("debited","sum(debited)");
+        RAW.put("debit_count",count("debited>0"));
         RAW.put("consumption",sum("consumption_amount",SUCCESS));
         for (String status : new String[]{"priced","estimated","incomplete","unpriced"})
             RAW.put(status,count(SUCCESS+" AND pricing='"+status+"'"));
@@ -66,7 +68,7 @@ final class UsageSums {
         return projection(daily,"requests","completed","tokens","dollars","consumption");
     }
     static String customers(boolean daily) {
-        return projection(daily,"requests","completed","tokens","consumption","valued","free","actual_estimated",
+        return projection(daily,"requests","completed","tokens","consumption","debited","valued","free","actual_estimated",
                 "estimated_amount","actual_unpriced","actual_incomplete","legacy","failed_amount","failed_tokens","failed_samples","input","output",
                 "cache_read","cache_write","last_call");
     }

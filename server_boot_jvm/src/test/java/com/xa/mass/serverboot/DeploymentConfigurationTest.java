@@ -151,7 +151,7 @@ class DeploymentConfigurationTest {
         runner.withPropertyValues("xa.mass.scenarios.llm.usage-enabled=false").run(ctx -> {
             var settings = ctx.getBean(ChatConfiguration.Settings.class);
             assertThat(settings.usage().reportingZone()).isEqualTo("Asia/Shanghai");
-            assertThat(new ChatConfiguration().llmUsageStore(settings,null)).isNull();
+            assertThat(new ChatConfiguration().llmUsageStore(settings,null,null)).isNull();
         });
         runner.withPropertyValues("xa.mass.scenarios.llm.usage.database-path=old.sqlite")
                 .run(ctx -> assertThat(ctx).hasFailed());

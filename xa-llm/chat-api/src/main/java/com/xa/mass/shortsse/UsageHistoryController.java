@@ -28,9 +28,11 @@ public final class UsageHistoryController {
     private final ModelReference reference;
     private final UsageQueries queries;
     private final CustomerUsage customers;
+    private final Consumption consumption;
 
     UsageHistoryController(UsageStore store, ModelReference reference, UserDirectory users, Consumption consumption) {
         this.store = store;
+        this.consumption=consumption;
         this.reference = reference;
         queries = store == null ? null : new UsageQueries(store,users);
         customers = queries == null || consumption == null ? null :
@@ -153,6 +155,20 @@ public final class UsageHistoryController {
     public void customerExport(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         var args = customerParams(caller,req,res);
         customers.export(caller,args,new CustomerCsv(res));
+    }
+
+    public record Credits(com.xa.mass.server.credits.UsdCredits.Balance balance,boolean chargeCredits,
+                          int maxConcurrentCalls,int activeCalls,String settlementStatus) {}
+
+    @GetMapping("/credits")
+    @Capability("chat.use")
+    @Operation(summary="Read only the logged-in member's USD balance and XA LLM charging conditions")
+    public Credits credits(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        if (!params(caller,req,res).isEmpty()) throw new Failure(400,"invalid_request");
+        if (store==null || consumption==null) throw new Failure(404,"usage_disabled");
+        var billing=consumption.billing(caller.userId());
+        return new Credits(store.balance(caller.userId()),billing.chargeCredits(),billing.userConcurrency(),
+                store.settlement.active(caller.userId()),store.settlementHealth().status());
     }
 
     @GetMapping("/usage/storage")

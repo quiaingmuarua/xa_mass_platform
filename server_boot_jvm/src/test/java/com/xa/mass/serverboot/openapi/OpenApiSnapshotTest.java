@@ -65,7 +65,10 @@ class OpenApiSnapshotTest {
                 .isEqualTo("binary");
         assertThat(reference.at("/components/schemas/Detail/properties").propertyNames()).containsExactlyInAnyOrder(
                 "userId","displayName","model","finishedAt","outcome","input","output","cacheRead","cacheWrite",
-                "consumptionPricing","consumptionUsd");
+                "consumptionPricing","consumptionUsd","debitedUsd","debitStatus");
+        assertThat(paths.path("/api/v1/llm/credits").has("get")).isTrue();
+        assertThat(paths.path("/api/v1/credits/accounts/{userId}/adjustments").propertyNames())
+                .containsExactlyInAnyOrder("get","post");
         var discovery = paths.path("/api/v1/llm/v1/models").path("get");
         assertThat(discovery.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403", "503");
         assertThat(discovery.at("/responses/200/content/*~1*/schema/$ref").asText())

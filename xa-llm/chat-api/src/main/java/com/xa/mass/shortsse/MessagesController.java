@@ -85,7 +85,9 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "429", description = "Session or input budget exhausted, or upstream rate limit"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
+                    @ApiResponse(responseCode = "429", description = "User concurrency, interruption cooldown, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
@@ -113,7 +115,9 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "429", description = "Session or input budget exhausted, or upstream rate limit"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
+                    @ApiResponse(responseCode = "429", description = "User concurrency, interruption cooldown, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
@@ -163,6 +167,7 @@ public final class MessagesController {
             execute(caller, request, response, output, call, scope, desktop, playground);
         } catch (com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure denied) {
             if (denied.status == 403) output.deny(denied.reason);
+            else if (Settlement.REASONS.contains(denied.reason)) output.billing(denied.status, denied.reason);
             else output.reject(denied.status);
         } catch (IOException failure) {
             if (call != null) call.fail(CallObserver.Outcome.interrupted, "input_read");
@@ -237,6 +242,10 @@ public final class MessagesController {
             if (call != null) {
                 call.terms = terms;
                 call.resolved(assignment.maker, call.model);
+                call.admit();
+            } else if (terms.chargeCredits()) {
+                output.billing(503,"settlement_unavailable");
+                return;
             }
             var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
                     null, 5_000L, selection.model().selector(selection.preferred(), assignment.channel));

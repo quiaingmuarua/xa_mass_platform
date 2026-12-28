@@ -22,7 +22,7 @@ public final class CustomerUsage {
     private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
     public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
                           Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
-                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall) {}
+                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall,String debitedUsd) {}
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
@@ -36,7 +36,7 @@ public final class CustomerUsage {
                            Metrics totals,List<Point> trend,List<Point> users,List<Point> models,
                            UsageQueries.Freshness freshness) {}
     public record Detail(String userId,String displayName,long finishedAt,String model,Long input,Long output,
-                         Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome) {}
+                         Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome,String debitedUsd,String debitStatus) {}
     public record Details(long from,long to,String zone,String snapshot,boolean gap,List<Detail> rows,String nextCursor) {}
 
     record Person(String id,String name,boolean grouped,String agentId,String agentName) {}
@@ -123,7 +123,7 @@ public final class CustomerUsage {
                 lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("consumption"),16),
                 r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
                 r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
-                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"));
+                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"),usd(r.getBigDecimal("debited"),16));
     }
 
     public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap,
@@ -226,13 +226,13 @@ public final class CustomerUsage {
             var f = queries.new Filter(db,caller,params,people,UsageQueries.View.HISTORY);
             var b = f.boundary;
             var page = queries.page(db,f,params,"""
-                    seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,
+                    seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,debited,coalesce(debit_status,'legacy') AS debit_status,
                     coalesce(consumption_pricing,'legacy') AS status,
                     """ + OUTCOME + " AS result", (r,n) -> {
                 var user=people.entries.get(r.getString("user_id"));
                 return new Detail(user.id,user.name,r.getLong("finished"),r.getString("model"),lng(r,"input"),
                         lng(r,"output"),lng(r,"cache_read"),lng(r,"cache_write"),
-                        usd(r.getBigDecimal("consumption_amount"),16),r.getString("status"),r.getString("result"));
+                        usd(r.getBigDecimal("consumption_amount"),16),r.getString("status"),r.getString("result"),usd(r.getBigDecimal("debited"),16),r.getString("debit_status"));
             });
             return new Details(b.from(),b.to(),store.zone.getId(),f.snapshot,store.uncertain(b.from(),b.to()),
                     page.rows(),page.nextCursor());

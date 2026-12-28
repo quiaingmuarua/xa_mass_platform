@@ -21,6 +21,12 @@ final class MessageObservation {
         catch (RuntimeException ignored) { warn(); }
     }
     private final CallObserver observer;
+    private Settlement.Ticket ticket;
+    private boolean finalOutput;
+
+    void admit() {
+        if (terms.chargeCredits()) ticket=observer.admit(userId, model, assignment.channel, price, terms);
+    }
     Integer inputBytes, upstreamStatus;
     Boolean streaming;
     String requestedModel, model, messageId, taskId, workerId, selection;
@@ -118,7 +124,11 @@ final class MessageObservation {
         var usage = message.path("usage");
         if (!usage.isObject()) return;
         input = token(usage.path("input_tokens"), input);
-        output = token(usage.path("output_tokens"), output);
+        var reported = token(usage.path("output_tokens"), null);
+        if (reported != null) {
+            output = reported;
+            if (delta || !Boolean.TRUE.equals(streaming)) finalOutput=true;
+        }
         read = token(usage.path("cache_read_input_tokens"), read);
         creation = token(usage.path("cache_creation_input_tokens"), creation);
     }
@@ -138,7 +148,7 @@ final class MessageObservation {
         try {
             if (outcome == null && receiptVerified && terminalWritten) outcome = Outcome.completed;
             if (outcome == null) fail(Outcome.unknown, submitted ? "result" : "submission");
-            observer.finished(callId, new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
+            var fact = new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
                     System.nanoTime() - start, firstText, requestedModel, model, streaming, inputBytes,
                     messageId, taskId, submitted, workerId, selection, provider, preferred, upstreamStatus,
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
@@ -148,7 +158,12 @@ final class MessageObservation {
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
                     assignment == null ? null : assignment.actualChannel(),
-                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider), price, terms);
+                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider);
+            if (ticket == null) observer.finished(callId, fact, price, terms);
+            else {
+                ticket.complete(callId, fact, price, terms, finalOutput);
+                observer.onFinished(fact);
+            }
         } catch (RuntimeException ignored) {
             warn();
         }
