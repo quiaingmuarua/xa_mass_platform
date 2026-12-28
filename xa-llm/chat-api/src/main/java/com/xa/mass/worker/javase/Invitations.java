@@ -19,9 +19,9 @@ public final class Invitations {
     public record InvitationOption(String id,String name,String authorization,List<String> models,
                          boolean playground,boolean chargeCredits,boolean freePlayground) {}
     public record InvitationSettings(long revision,String group,String authorization,String giftUsd,
-                           String budgetUsd,Integer maxEnrollments) {}
+                           String budgetUsd,Long maxEnrollments) {}
     public record InvitationLink(long revision,String token,boolean enabled,String group,String giftUsd,String budgetUsd,
-                       Integer maxEnrollments,int enrolled,String grantedUsd,String status) {
+                       Long maxEnrollments,long enrolled,String grantedUsd,String status) {
         @Override public String toString() { return "InvitationLink"; }
     }
     public record InvitationManagement(boolean direct,String availableUsd,boolean reconciling,
@@ -31,9 +31,21 @@ public final class Invitations {
     public record InvitationActivation(String token,long revision,UUID requestId,String userId,String displayName) {
         @Override public String toString() { return "InvitationActivation"; }
     }
+    /** Restricted to the existing offer editor. No link token or wallet data. */
+    public record InvitationSummary(boolean enabled,long enrolled,String giftUsd,String grantedUsd) {}
+    static InvitationSummary summary(Connection c,String agent) throws SQLException {
+        try (var q=c.prepareStatement("SELECT enabled,enrolled,gift,granted FROM llm.invitations WHERE agent_id=?")) {
+            q.setString(1,agent);
+            try (var r=q.executeQuery()) {
+                return r.next() ? new InvitationSummary(r.getBoolean(1),r.getLong(2),
+                        usd(r.getBigDecimal(3)),usd(r.getBigDecimal(4))) : null;
+            }
+        }
+    }
+
     public record InvitationReceipt(UUID requestId,String userId,String giftUsd) {}
     private record Row(UUID id,String agent,String token,long revision,boolean enabled,UUID group,
-                       String offer,BigDecimal gift,BigDecimal budget,Integer max,int enrolled,BigDecimal granted) {
+                       String offer,BigDecimal gift,BigDecimal budget,Long max,long enrolled,BigDecimal granted) {
         @Override public String toString() { return "InvitationRow"; }
     }
 
@@ -79,8 +91,8 @@ public final class Invitations {
                 return new Row(r.getObject("invitation_id",UUID.class),r.getString("agent_id"),
                         r.getString("token"),r.getLong("revision"),r.getBoolean("enabled"),
                         r.getObject("group_identity",UUID.class),r.getString("offer_revision"),
-                        r.getBigDecimal("gift"),r.getBigDecimal("budget"),r.getObject("max_enrollments",Integer.class),
-                        r.getInt("enrolled"),r.getBigDecimal("granted"));
+                        r.getBigDecimal("gift"),r.getBigDecimal("budget"),r.getObject("max_enrollments",Long.class),
+                        r.getLong("enrolled"),r.getBigDecimal("granted"));
             }
         }
     }

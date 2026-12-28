@@ -31,6 +31,12 @@ class StagingIngressTest(unittest.TestCase):
             self.assertTrue(admitted("POST", f"/api/v1/auth/{name}/start"))
             self.assertFalse(admitted("POST", f"/api/v1/auth/{name}/callback"))
             self.assertTrue(admitted("DELETE", f"/api/v1/me/identities/{name}"))
+        for operation in ("preview", "activate", "status"):
+            path = "/api/v1/projects/chat/invitations/" + operation
+            self.assertTrue(admitted("POST", path))
+            self.assertFalse(admitted("GET", path))
+            self.assertFalse(admitted("POST", path.replace("/chat/", "/messages/")))
+            self.assertFalse(admitted("POST", path + "/extra"))
         self.assertFalse(admitted("GET", "/api/v1/auth/other/callback"))
         self.assertFalse(admitted("DELETE", "/api/v1/me/identities/other"))
         log = next(line for line in render(configuration()).splitlines() if "log_format staging" in line)

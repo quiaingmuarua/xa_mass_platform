@@ -341,7 +341,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         };
         run("accept invitation", () -> {
             if (gift.signum()==0) database.publishTransaction(work);
-            else if (!wallets.transfer(Objects.requireNonNull(sponsor),user.userId(),gift,work))
+            else if (!wallets.transfer(Objects.requireNonNull(sponsor),user.userId(),gift,login!=null,work))
                 throw new com.xa.mass.server.error.ServerException(
                         com.xa.mass.server.error.ServerErrorCode.CREDIT_BALANCE_INSUFFICIENT,"invitation.fund",null,null);
             return null;

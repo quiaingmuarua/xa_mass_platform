@@ -37,7 +37,7 @@ class PlatformWalletTest {
             var wallets = new PlatformWallet(db);
             wallets.adjust("1001","1000",grant("2"));
             wallets.pending("1001", ONE_USD);
-            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,c -> {
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,c -> {
                 c.createStatement().execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");
                 throw new SQLException("receipt rejected");
             })).hasMessage("receipt rejected");
@@ -46,7 +46,7 @@ class PlatformWalletTest {
             var barrier=new java.util.concurrent.CyclicBarrier(2);
             java.util.concurrent.Callable<Boolean> transfer=() -> {
                 barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                return wallets.transfer("1001","1002",ONE_USD,c -> {
+                return wallets.transfer("1001","1002",ONE_USD,false,c -> {
                     try(var q=c.createStatement()){q.execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");}
                     return null;
                 });
@@ -56,13 +56,51 @@ class PlatformWalletTest {
             assertThat(java.util.List.of(a.get(),b.get())).containsExactlyInAnyOrder(true,false);
             assertThat(wallets.balance("1001").availableUsd()).isEqualTo("0");
             assertThat(wallets.balance("1002").availableUsd()).isEqualTo("1");
-            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,c -> null))
+            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,false,c -> null))
                     .isInstanceOf(IllegalArgumentException.class);
         }
         try (var db=PgFixture.open(directory)) {
             var wallets=new PlatformWallet(db);
             assertThat(wallets.balance("1001").settledUsd()).isEqualTo("1");
             assertThat(wallets.balance("1002").settledUsd()).isEqualTo("1");
+        }
+    }
+
+    @Test void recipientFailureRollsBackTheBusinessReceiptAndLostCommitFencesBothBalances() throws Exception {
+        try (var db=PgFixture.open(directory)) {
+            var owner=spy(db);
+            var wallets=new PlatformWallet(owner);
+            wallets.adjust("1001","1000",grant("2"));
+            RuntimeDatabase.SqlTransaction<Void> receipt=c -> {
+                try(var q=c.createStatement()) {
+                    q.execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");
+                }
+                return null;
+            };
+            // The recipient FK fails after the application's insert. A second insert must succeed.
+            assertThatThrownBy(() -> wallets.transfer("1001","missing",ONE_USD,false,receipt)).isInstanceOf(SQLException.class);
+            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("2");
+            var real=db.connection();
+            var lost=mock(Connection.class,delegatesTo(real));
+            doAnswer(call -> {
+                real.commit();
+                throw new SQLException("reply lost","40003");
+            }).when(lost).commit();
+            doReturn(lost).when(owner).connection();
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,receipt))
+                    .isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
+            assertThat(owner.admitting()).isFalse();
+            assertThat(wallets.balance("1001").reconciling()).isTrue();
+            assertThat(wallets.balance("1002").reconciling()).isTrue();
+        }
+        try (var db=PgFixture.open(directory); var c=db.connection(); var q=c.createStatement()) {
+            var wallets=new PlatformWallet(db);
+            assertThat(wallets.balance("1001").settledUsd()).isEqualTo("1");
+            assertThat(wallets.balance("1002").settledUsd()).isEqualTo("1");
+            try (var rows=q.executeQuery("SELECT COUNT(*) FROM llm.customers WHERE user_id='1002'")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isOne();
+            }
         }
     }
 

@@ -1853,7 +1853,7 @@
             "type" : "boolean"
           },
           "enrolled" : {
-            "format" : "int32",
+            "format" : "int64",
             "type" : "integer"
           },
           "giftUsd" : {
@@ -1866,7 +1866,7 @@
             "type" : "string"
           },
           "maxEnrollments" : {
-            "format" : "int32",
+            "format" : "int64",
             "type" : "integer"
           },
           "revision" : {
@@ -2046,12 +2046,30 @@
             "type" : "string"
           },
           "maxEnrollments" : {
-            "format" : "int32",
+            "format" : "int64",
             "type" : "integer"
           },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationSummary" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "enrolled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "grantedUsd" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3219,6 +3237,9 @@
               "$ref" : "#/components/schemas/Grantable"
             },
             "type" : "array"
+          },
+          "invitation" : {
+            "$ref" : "#/components/schemas/InvitationSummary"
           },
           "revision" : {
             "type" : "string"

@@ -421,7 +421,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     public record Grantable(String id, String name, boolean selected) {}
-    public record OfferPolicy(String revision, List<Grantable> groups) {}
+    public record OfferPolicy(String revision, List<Grantable> groups,
+                              Invitations.InvitationSummary invitation) {}
 
     @Override public String projectId() { return "chat"; }
 
@@ -456,7 +457,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     var chosen = granted.keySet();
                     return new OfferPolicy(version, groups.values().stream().filter(ModelGroups.Group::enabled)
                             .sorted(Comparator.comparing(ModelGroups.Group::id))
-                            .map(g -> new Grantable(g.id(), g.name(), chosen.contains(g.groupIdentity()))).toList());
+                            .map(g -> new Grantable(g.id(), g.name(), chosen.contains(g.groupIdentity()))).toList(),
+                            Invitations.summary(c,agent));
                 });
             } catch (java.sql.SQLException e) { throw new Failure(503,"consumption_unavailable"); }
         });
