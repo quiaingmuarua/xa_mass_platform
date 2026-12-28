@@ -106,7 +106,7 @@ async function signOut() {
   });
 }
 onMounted(async () => {
-  if (props.userId && externalResult) {
+  if (props.userId && (externalResult === "confirm" || notices[externalResult])) {
     await nextTick();
     void open();
   }

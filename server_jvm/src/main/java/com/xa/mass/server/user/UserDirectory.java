@@ -91,7 +91,7 @@ public final class UserDirectory implements AutoCloseable {
     final BrowserSessions sessions = new BrowserSessions();
     private Set<String> loginProviders = Set.of();
 
-    @Autowired
+    @Autowired(required = false)
     void loginProviders(LoginProviders configured) {
         loginProviders = configured.names();
     }

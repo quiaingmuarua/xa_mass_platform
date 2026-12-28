@@ -42,6 +42,76 @@ class PostgresUserDirectoryTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     @TempDir Path temp;
 
+    @Test void identitiesAreUniqueAndDurableAndClearingOnlyOneCredentialDoesNotDisableAnAccount() throws Exception {
+        var env = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("xa.mass.ingress.portal-origin", "https://example.test")
+                .withProperty("xa.mass.authentication.public-origin", "https://example.test");
+        for (String name : List.of("github", "google")) {
+            String prefix = "xa.mass.authentication." + name;
+            env.withProperty(prefix + ".enabled", "true")
+                    .withProperty(prefix + ".client-id", "local")
+                    .withProperty(prefix + ".client-secret-file", Files.writeString(temp.resolve(name), "fixture").toString());
+        }
+        var providers = new LoginProviders(env);
+        var subject = new UserDirectory.Identity("github", "42", 1, "Display name");
+        var google = new UserDirectory.Identity("google", "42", 2, "Display name");
+        var path = temp.resolve("external");
+        try (var db = PgFixture.open(path)) {
+            var store = new PostgresUserDirectoryStore(db, MAPPER);
+            var users = new UserDirectory(projects(), store);
+            users.loginProviders(providers);
+            var admin = users.authenticate(devKey("1000"));
+            assertThat(users.login(subject, null)).isNull();
+            assertThatThrownBy(() -> users.clearAccessKey(admin,"1001")).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> users.setEnabled(admin,"1000",false)).isInstanceOf(ServerException.class);
+
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                var results = executor.invokeAll(List.<Callable<Boolean>>of(
+                        () -> bind(users, "1001", subject), () -> bind(users, "1002", subject)));
+                assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(true, false);
+            }
+            var winner = users.login(subject, null);
+            String id = winner.login().userId();
+            String other = id.equals("1001") ? "1002" : "1001";
+            assertThat(bind(users, id, subject)).isTrue();
+            assertThat(bind(users, other, google)).isTrue();
+            var session = users.login(new UserDirectory.Identity("github","42",2,"Renamed"), null);
+            assertThat(session.login().userId()).isEqualTo(id);
+            assertThat(users.clearAccessKey(admin, id).enabled()).isTrue();
+            assertThat(users.sessions.lookup(session.token())).isNotNull();
+            assertThat(users.applicationCaller(id).userId()).isEqualTo(id);
+            assertThatThrownBy(() -> users.authenticate(devKey(id))).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> users.identity(id,"github",null,()->{})).isInstanceOf(ServerException.class);
+            users.setEnabled(admin, id, false);
+            assertThatThrownBy(() -> users.applicationCaller(id)).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> users.login(subject, null)).isInstanceOf(ServerException.class);
+            users.setEnabled(admin, id, true);
+            assertThat(users.sessions.lookup(session.token())).isNull();
+            var reopened = new UserDirectory(projects(), store);
+            reopened.loginProviders(providers);
+            assertThat(reopened.login(subject, null).login().userId()).isEqualTo(id);
+            assertThat(reopened.findUser(id).hasAccessKey()).isFalse();
+            assertThat(reopened.findUser(id).loginProviders()).containsExactly("github");
+            var otherSession = reopened.login(google, null);
+            reopened.identity(other,"google",null,()->{});
+            assertThat(reopened.sessions.lookup(otherSession.token())).isNull();
+            assertThat(reopened.login(google,null)).isNull();
+            db.close();
+            assertThatThrownBy(() -> reopened.identity(id, "google", google, () -> {})).isInstanceOf(ServerException.class);
+            assertThat(reopened.findUser(id).loginProviders()).containsExactly("github");
+        }
+    }
+
+    private static boolean bind(UserDirectory directory, String id, UserDirectory.Identity subject) {
+        try {
+            directory.identity(id,subject.provider(),subject,()->{});
+            return true;
+        } catch (ServerException conflict) {
+            assertThat(conflict.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT);
+            return false;
+        }
+    }
+
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
                 ProjectDefinition.targeted("messages", List.of("g"), null),

@@ -6561,8 +6561,8 @@
       "post" : {
         "operationId" : "logout",
         "responses" : {
-          "200" : {
-            "description" : "OK"
+          "204" : {
+            "description" : "No Content"
           },
           "401" : {
             "content" : {
@@ -6596,8 +6596,8 @@
       "post" : {
         "operationId" : "logoutAll",
         "responses" : {
-          "200" : {
-            "description" : "OK"
+          "204" : {
+            "description" : "No Content"
           },
           "401" : {
             "content" : {
@@ -12352,7 +12352,7 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Updated login methods"
           },
           "401" : {
             "content" : {
@@ -12373,6 +12373,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Last login method"
           }
         },
         "security" : [ {
@@ -12404,7 +12414,7 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Updated login methods"
           },
           "401" : {
             "content" : {
@@ -12425,6 +12435,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "An identity is already linked"
           }
         },
         "security" : [ {
@@ -17057,6 +17077,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "No available external login. Enable by issuing a new key"
           }
         },
         "security" : [ {

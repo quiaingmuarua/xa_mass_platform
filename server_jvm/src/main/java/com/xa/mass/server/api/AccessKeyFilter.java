@@ -107,6 +107,8 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
 
     /** Exact method and route-template comparison, used by OpenAPI documentation. */
     public static boolean exemptTemplate(String method, String template) {
+        if ("GET".equalsIgnoreCase(method) && (template.equals("/api/v1/auth/{provider}/callback")
+                || template.equals("/api/v1/auth/session") || template.equals("/api/v1/auth/providers"))) return true;
         return EXEMPTIONS.stream().anyMatch(exemption -> exemption.method().equalsIgnoreCase(method)
                 && exemption.template().equals(template));
     }

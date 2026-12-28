@@ -370,6 +370,10 @@ class ServerApplicationContextTest {
                         .containsExactlyInAnyOrderElementsOf(
                                 expectedResponseCodes(operationTag, path.getKey(), candidate.getKey())
                         );
+                if (path.getKey().equals("/api/v1/auth/{provider}/callback")) {
+                    assertThat(responseCodes).containsExactly("303");
+                    continue;
+                }
                 var successCodes = responseCodes.stream()
                         .filter(code -> code.length() == 3
                                 && code.charAt(0) == '2')
@@ -546,6 +550,11 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
+        if (path.equals("/api/v1/auth/{provider}/callback")) return Set.of("303");
+        if (path.equals("/api/v1/auth/session") || path.equals("/api/v1/auth/providers")) return Set.of("200");
+        if (path.startsWith("/api/v1/auth/logout")) return Set.of("204");
+        if (path.startsWith("/api/v1/auth/") || path.equals("/api/v1/me/identities")) return Set.of("200");
+        if (path.startsWith("/api/v1/me/identities/")) return Set.of("200", "409");
         if (path.contains("/enrollments/"))
             return Set.of(path.endsWith("/confirm") ? "204" : "200", "400","401","403","404","409","429","503");
         if (path.endsWith("/workers:prepare") || path.endsWith("/workers:prepare-batch")) {

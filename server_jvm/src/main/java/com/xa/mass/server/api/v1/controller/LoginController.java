@@ -1,6 +1,10 @@
 package com.xa.mass.server.api.v1.controller;
 
 import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.BrowserLogin;
@@ -46,6 +50,7 @@ public final class LoginController {
 
     @Capability("")
     @PostMapping("/auth/logout")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     @Operation(summary = "End this browser session")
     public void logout(HttpServletRequest request, HttpServletResponse response, @Parameter(hidden = true) TaskCaller caller) {
         login.logout(request, response, caller, false);
@@ -53,6 +58,7 @@ public final class LoginController {
 
     @Capability("")
     @PostMapping("/auth/logout-all")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     @Operation(summary = "End every browser session belonging to the caller")
     public void logoutAll(HttpServletRequest request, HttpServletResponse response, @Parameter(hidden = true) TaskCaller caller) {
         login.logout(request, response, caller, true);
@@ -67,6 +73,9 @@ public final class LoginController {
 
     @Capability("")
     @PostMapping("/me/identities/{provider}/confirm")
+    @ApiResponse(responseCode = "200", description = "Updated login methods")
+    @ApiResponse(responseCode = "409", description = "An identity is already linked",
+            content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     @Operation(summary = "Confirm the proposed identity for this login and tab")
     public BrowserLogin.Methods confirmIdentity(HttpServletRequest request, HttpServletResponse response,
             @Parameter(hidden = true) TaskCaller caller, @PathVariable String provider) {
@@ -75,6 +84,9 @@ public final class LoginController {
 
     @Capability("")
     @DeleteMapping("/me/identities/{provider}")
+    @ApiResponse(responseCode = "200", description = "Updated login methods")
+    @ApiResponse(responseCode = "409", description = "Last login method",
+            content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     @Operation(summary = "Unlink this identity and revoke its sessions, retaining another way to log in")
     public BrowserLogin.Methods unlinkIdentity(HttpServletRequest request, HttpServletResponse response,
             @Parameter(hidden = true) TaskCaller caller, @PathVariable String provider) {

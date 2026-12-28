@@ -147,6 +147,8 @@ public final class UserController {
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
+    @ApiResponse(responseCode = "409", description = "No available external login. Enable by issuing a new key",
+            content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     @PostMapping("/users/{userId}/enabled")
     @Operation(summary = "Disable an account and revoke logins, or restore an account with a usable external login")
     public UserDirectory.UserView enabled(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId,

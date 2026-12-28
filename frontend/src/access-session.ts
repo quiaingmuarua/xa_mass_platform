@@ -77,7 +77,7 @@ function changed() {
   if (!current || typeof current === "string") return;
   saved(mode, "out");
   saved(binding, null);
-  location.replace(location.pathname.startsWith("/llm/") ? "/llm/login" : "/login");
+  location.replace(location.pathname.startsWith("/llm/") ? "/llm/login" : "/");
 }
 async function checkActive() {
   const captured = current;
@@ -90,8 +90,11 @@ async function checkActive() {
   }
 }
 
-export async function prepareBrowser() {
-  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
+// Consume the callback before either router captures the initial URL for history and reloads.
+if (
+  typeof window !== "undefined" &&
+  import.meta.env.VITE_RUNTIME_DATA_SOURCE !== "mock"
+) {
   const url = new URL(location.href);
   externalResult = url.searchParams.get("external") ?? "";
   if (externalResult) {
@@ -105,6 +108,9 @@ export async function prepareBrowser() {
       local.origin === location.origin ? local : url
     );
   }
+}
+export async function prepareBrowser() {
+  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
   try {
     const response = await fetch("/api/v1/auth/providers", {
       cache: "no-store",
