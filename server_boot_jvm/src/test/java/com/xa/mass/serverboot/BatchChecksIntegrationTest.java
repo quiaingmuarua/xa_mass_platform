@@ -1053,9 +1053,9 @@ class BatchChecksIntegrationTest {
         void rebind(String id, String role, List<String> projects) throws Exception {
             String endpoint = "/api/v1/users/" + id + "/access-key";
             var previous = request("/api/v1/me", id, role).GET().build();
-            var cleared = http.send(request(endpoint, "proof", "admin").DELETE().build(), HttpResponse.BodyHandlers.discarding());
-            assertThat(cleared.statusCode()).isEqualTo(200);
             updateUser(id, role, projects);
+            // Changing role itself must revoke the previous credential, before any replacement is issued.
+            assertThat(http.send(previous, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
             var issued = post(endpoint, "{}", "application/json");
             assertThat(issued.statusCode()).isEqualTo(200);
             issuedKeys.put(id, (String) Jsons.parseObject(issued.body()).get("accessKey"));
