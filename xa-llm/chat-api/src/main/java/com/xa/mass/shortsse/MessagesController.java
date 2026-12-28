@@ -85,7 +85,8 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
                     @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
@@ -115,7 +116,8 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
                     @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
@@ -135,6 +137,10 @@ public final class MessagesController {
             responses = {@ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
                     content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                             @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
+                    @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")})
     @PostMapping(value = "/api/v1/llm/playground/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void playground(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {

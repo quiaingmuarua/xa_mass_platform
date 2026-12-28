@@ -122,7 +122,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "chat.use and chat Project.",
+    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")

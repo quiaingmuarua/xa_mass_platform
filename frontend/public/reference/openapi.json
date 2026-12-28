@@ -1869,7 +1869,7 @@
             "type" : "integer"
           },
           "spend" : {
-            "$ref" : "#/components/schemas/View"
+            "$ref" : "#/components/schemas/KeySpendView"
           },
           "totalLimitUsd" : {
             "type" : "string"
@@ -1965,6 +1965,36 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "KeySpendView" : {
+        "properties" : {
+          "activeCalls" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "available" : {
+            "type" : "boolean"
+          },
+          "dailyUsd" : {
+            "type" : "string"
+          },
+          "lastUsedAt" : {
+            "type" : "string"
+          },
+          "reportingDay" : {
+            "type" : "string"
+          },
+          "reportingZone" : {
+            "type" : "string"
+          },
+          "totalUsd" : {
+            "type" : "string"
+          },
+          "trackingSince" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -7785,7 +7815,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits before submission"
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {
@@ -8100,7 +8130,7 @@
     },
     "/api/v1/llm/keys/{keyId}/configure" : {
       "post" : {
-        "description" : "chat.use and chat Project.",
+        "description" : "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
         "operationId" : "configure",
         "parameters" : [ {
           "in" : "path",
@@ -8679,6 +8709,9 @@
             },
             "description" : "Access key is missing or invalid"
           },
+          "402" : {
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
+          },
           "403" : {
             "content" : {
               "application/json" : {
@@ -8688,6 +8721,12 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "429" : {
+            "description" : "Key or user concurrency, session, input or upstream rate limit"
+          },
+          "503" : {
+            "description" : "Unavailable settlement, metering, model price or execution"
           },
           "default" : {
             "description" : "Request or upstream error"
@@ -11562,7 +11601,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits before submission"
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {

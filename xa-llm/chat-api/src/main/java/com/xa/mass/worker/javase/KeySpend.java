@@ -8,7 +8,7 @@ import java.time.LocalDate;
 
 /** One live Key, shared across policy revisions. No I/O or historical queries under this monitor. */
 public final class KeySpend {
-    public record View(String trackingSince, String reportingDay, String reportingZone, String dailyUsd,
+    public record KeySpendView(String trackingSince, String reportingDay, String reportingZone, String dailyUsd,
                        String totalUsd, int activeCalls, String lastUsedAt, boolean available) {}
 
     private final Clock clock;
@@ -37,9 +37,9 @@ public final class KeySpend {
     private BigDecimal on(LocalDate today) {
         return day == null || day.isBefore(today) ? BigDecimal.ZERO : daily;
     }
-    synchronized View view() {
+    synchronized KeySpendView view() {
         var today = LocalDate.now(clock);
-        return new View(total == null ? null : Instant.ofEpochMilli(since).toString(),today.toString(),
+        return new KeySpendView(total == null ? null : Instant.ofEpochMilli(since).toString(),today.toString(),
                 clock.getZone().getId(),total == null ? null : usd(on(today)),total == null ? null : usd(total),
                 active,lastUsed == null ? null : lastUsed.toString(),total != null);
     }

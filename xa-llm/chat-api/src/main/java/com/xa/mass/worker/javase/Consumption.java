@@ -272,7 +272,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     public record KeyAccess(@com.fasterxml.jackson.annotation.JsonUnwrapped PersonalKey key,
-                            Map<String,String> effectiveAssignments, boolean expired, KeySpend.View spend) {}
+                            Map<String,String> effectiveAssignments, boolean expired, KeySpend.KeySpendView spend) {}
 
     public List<KeyAccess> keyAccess(String owner) {
         definitions.read();
