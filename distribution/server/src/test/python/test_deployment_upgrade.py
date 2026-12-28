@@ -47,6 +47,35 @@ class MasterCredentialTest(unittest.TestCase):
             self.assertNotIn("private-value", str(mass))
 
 
+    def test_launcher_keeps_database_username_independent_of_login_provider_files(self):
+        from deployment.host import Services, serve
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "redis").write_text("redis://127.0.0.1:6379")
+            for providers in ((), ("google",), ("github", "google")):
+                credentials = {"postgres": root / "postgres", "redis": root / "redis"}
+                for provider in providers:
+                    credentials["login-" + provider] = root / ("login-" + provider)
+                    credentials["login-" + provider].write_text("synthetic-client-secret")
+                cfg = SimpleNamespace(
+                    service="test", etc=root, port=1234, adapter=5678, scope="test_launch", id="test",
+                    user="test", nofile=1024, memory=None, release=root, initial_heap=0, max_heap=0,
+                    credentials=credentials, pg={"runtime": {"XA_MASS_DATABASE_USERNAME": "runtime_owner"}},
+                    db={"url": "jdbc:postgresql://localhost/test"}, identity={"jar": "test.jar"},
+                    runtime=root / "runtime.yaml", settings=b"{}", tls=False,
+                )
+                services = Services(cfg)
+                services.launch.write_bytes(services.units[services.launch])
+                with patch.dict(os.environ, CREDENTIALS_DIRECTORY=directory), patch("os.execve") as execute:
+                    serve(services.launch)
+                _, command, env = execute.call_args.args
+                self.assertEqual(env["XA_MASS_DATABASE_USERNAME"], "runtime_owner")
+                actual = [flag for flag in command if flag.startswith("--xa.mass.authentication.")]
+                self.assertEqual(actual, [f"--xa.mass.authentication.{p}.client-secret-file={root / ('login-' + p)}"
+                                          for p in providers])
+                self.assertNotIn("synthetic-client-secret", str((services.units, command, env)))
+
     def test_owner_only_view_of_systemd_credential(self):
         from deployment.host import private_master
 
