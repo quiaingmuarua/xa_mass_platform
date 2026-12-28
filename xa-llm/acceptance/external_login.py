@@ -7,6 +7,7 @@ import secrets
 import ssl
 import subprocess
 import threading
+import uuid
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from archives import require
@@ -114,7 +115,15 @@ class IdentityFixture:
             settings.extend([name + ".enabled=true", name + ".client-id=local-" + provider,
                              name + ".client-secret-file=" + str(self.secret)])
 
-    def intercept(self, context, origin):
+    def intercept(self, page, origin):
+        # Playwright routing disables HTTP caching. Pace repeated cold asset
+        # downloads, leaving API, callback and ingress budgets untouched.
+        def asset(route):
+            import time
+            time.sleep(0.055)
+            route.continue_()
+        page.context.route(origin + "/static/**", asset)
+
         def redirect(route):
             url = urlsplit(route.request.url)
             name = "github" if url.hostname == "github.com" else "google"
@@ -128,21 +137,13 @@ class IdentityFixture:
             self.callback = target + "?" + urlencode(dict(params, state=data["state"][0]))
             route.fulfill(status=302, headers={"location": self.callback}, body="")
 
-        context.route("https://github.com/**", redirect)
-        context.route("https://accounts.google.com/**", redirect)
+        page.route("https://github.com/**", redirect)
+        page.route("https://accounts.google.com/**", redirect)
 
 
 def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, request, ready, bob):
     page = ui.login(alice)
     context = page.context
-    # Playwright routing disables HTTP caching. Pace only repeated cold asset
-    # downloads, leaving API, callback and ingress budgets untouched.
-    def asset(route):
-        import time
-        time.sleep(0.055)
-        route.continue_()
-
-    context.route(run.url + "/static/**", asset)
     fixture.intercept(page, run.url)
 
     def click(label, tab=page):
@@ -280,3 +281,59 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
             and fetch("/me", pinned, tab=sibling)["status"] == 401, "Logout-all was ineffective")
     context.close()
     print("PASS session-only Key and Playground billing, suspension, restart and relogin", flush=True)
+
+
+def verify_existing_login(fixture, ui, run, http, agent):
+    """A platform operator keeps the same Session, ID and existing grants through Project activation."""
+    from operator_journey.browser import click
+    fixture.subject += 1
+    http("/api/v1/users", dict(userId="joiner", displayName="Joiner", role="operator", projectIds=["messages"]))
+    account = "/api/v1/credits/accounts/joiner"
+    http(account + "/adjustments", dict(requestId=str(uuid.uuid4()), kind="grant", amountUsd="2.75",
+                                        reason="isolated enrollment check"))
+    platform_key = http("/api/v1/users/joiner/access-key", {})["accessKey"]
+    ctx = ui.browser.new_context(viewport={"width": 1536, "height": 960}, locale="zh-CN")
+    page = ctx.new_page()
+    page.set_default_timeout(15000)
+    fixture.intercept(page, run.url)
+    page.goto(run.url + "/")
+    page.get_by_label("访问密钥", exact=True).fill(platform_key)
+    click(page, "进入控制台")
+    click(page, "登录方式")
+    click(page, "绑定 GitHub")
+    click(page, "确认绑定")
+    page.get_by_role("button", name="解除绑定", exact=True).wait_for()
+    click(page, "关闭")
+    click(page, "退出")
+    http("/api/v1/users/joiner/access-key", method="DELETE")
+    page.goto(run.url + "/llm/login")
+    click(page, "使用 GitHub 登录")
+    page.get_by_text("当前账号没有 XA LLM 使用权限", exact=False).first.wait_for()
+    instance = page.evaluate("async()=> (await (await fetch('/api/v1/auth/session')).json()).instance")
+    click(page, "申请开通模型服务")
+    page.get_by_label("使用已有 XA Mass 账号").check()
+    require(page.get_by_label("使用浏览器登录账号", exact=False).is_checked(), "Session was not selectable")
+    click(page, "获取申请编号")
+    code = page.locator(".enrollment .number").inner_text()
+    dealer = ui.login(agent)
+    click(dealer, "开通客户")
+    dealer.get_by_label("申请编号").fill(code)
+    dealer.get_by_label("服务方案").select_option(index=1)
+    with dealer.expect_response(lambda r: r.url.endswith("/enrollments/confirm")) as accepted:
+        click(dealer, "确认开通")
+    require(accepted.value.status == 204, "Agent did not approve existing customer")
+    dealer.context.close()
+    click(page, "查询申请状态")
+    with page.expect_response(lambda r: r.url.endswith("/enrollments/claim")) as activated:
+        click(page, "确认加入项目")
+    require(activated.value.status == 200 and not activated.value.json().get("accessKey"), "Activation issued a key")
+    click(page, "登录工作台")
+    page.locator(".gateway").wait_for()
+    grant = next(u for u in http("/api/v1/users") if u["userId"] == "joiner")
+    require(http(account)["availableUsd"] == "2.75", "Activation replaced the pre-existing wallet")
+    require(grant["enabled"] and not grant["hasAccessKey"] and grant["loginProviders"] == ["github"]
+            and grant["role"] == "operator" and set(grant["projectIds"]) == {"messages", "chat"}
+            and page.evaluate("async()=> (await (await fetch('/api/v1/auth/session')).json()).instance") == instance,
+            "Existing user's credentials or previous grants changed")
+    ctx.close()
+    print("PASS browser-only Project activation with original login and grants", flush=True)

@@ -10,7 +10,7 @@ import uuid
 from decimal import Decimal
 from collections import Counter
 
-from external_login import IdentityFixture, verify_browser
+from external_login import IdentityFixture, verify_browser, verify_existing_login
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
 from operator_journey.customers import onboard, verify_scope
@@ -738,6 +738,7 @@ def verify(args, root):
         signed.locator(".usage-detail").filter(has_text="本次未扣款").wait_for()
         print("PASS pricing vs stream faults, no overcharge, 503 before dispatch, normal JSON and second channel, admin trace",flush=True)
         verify_browser(fixture, ui, run, http, alice, token_b, send, funds, request, ready, bob)
+        verify_existing_login(fixture, ui, run, http, east_active)
         restore_pricing(run,runtime[0],work)
 
 
