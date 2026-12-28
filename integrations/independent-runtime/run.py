@@ -232,7 +232,8 @@ def batch_evidence(name, log):
     require(isinstance(receipt, dict) and receipt.get("passed") is True, "Missing Batch phase receipt")
     keys = {
         "configure-registration": ("group", "pool", "firstActivation", "operatorCatalogVerified", "activeFingerprint"),
-        "fleet-ready": ("consumerUserId", "observerUserId", "consumerPreviewDenied", "group", "poolName", "workerIds"),
+        "fleet-ready": ("consumerUserId", "observerUserId", "consumerPreviewDenied", "verifiedProfiles",
+                        "group", "poolName", "workerIds"),
         "batch-offline": ("offlineWorkerId", "otherHot"),
         "batch-submit": ("ordinary", "restricted"), "batch-progress": ("ordinary", "restrictedPending"),
         "batch-recovered": ("recoveredWorkerId",), "batch-verify": ("ordinary", "restricted", "workerIds"),
@@ -626,6 +627,9 @@ def run(args, report):
                 report["stage"] = stage
                 # Activation is a host administration operation. Consumers always use the TLS gateway.
                 phase_env = {**caller_env, "XA_NIGHTLY_URL": setup_url, "XA_NIGHTLY_ADMIN_KEY": admin_key} if admin else caller_env
+                if local and name == "fleet-ready":
+                    # Private properties are checked only at initial registration and recovery.
+                    phase_env = {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key}
                 child = start(stage, [caller, name], work / "caller", phase_env, logs, processes)
                 wait_for(child, name, 540, monitors)
                 report.setdefault("batchChecks", {})[stage] = batch_evidence(name, logs / f"{stage}.log")

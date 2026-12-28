@@ -29,6 +29,7 @@ final class RegistrationAcceptance {
     private final Map<String, Object> evidence = new LinkedHashMap<>();
     private final RuntimeClient client;
     private final RuntimeClient observer;
+    private final boolean separate = !env("FLEET_KEY_FILE").equals(env("BATCH_KEY_FILE"));
 
     RegistrationAcceptance(RuntimeClient client, RuntimeClient observer) {
         this.client = client;
@@ -76,7 +77,6 @@ final class RegistrationAcceptance {
                 var reader = observer.me();
                 require(reader.permissions().contains("runtime.view") && !reader.permissions().contains("platform.manage"),
                         "Fleet observation requires explicit read access");
-                boolean separate = !env("FLEET_KEY_FILE").equals(env("BATCH_KEY_FILE"));
                 if (separate) {
                     require(!me.permissions().contains("runtime.view") && !owner.equals(reader.userId())
                             && reader.projectIds().isEmpty() && reader.workerGroupIds().isEmpty()
@@ -93,6 +93,18 @@ final class RegistrationAcceptance {
                 evidence.put("observerUserId", reader.userId());
                 evidence.put("consumerPreviewDenied", separate);
                 awaitNetwork(fleet, false);
+                if (separate) {
+                    // Only this read-only setup phase receives the provisioning identity.
+                    try (var setup = new RuntimeClient(URI.create(env("URL")), env("ADMIN_KEY"))) {
+                        var raw = json(setup.operations().runtimeWorkerPreview(group, 1000)).getAsJsonArray("workers");
+                        fleet.forEach((alias, id) -> {
+                            var worker = find(raw, "workerId", id);
+                            require(worker != null && group.equals(worker.get("workerGroupId").getAsString())
+                                    && matchesProfile(worker, alias), "Registration profile differs for " + alias);
+                        });
+                    }
+                }
+                evidence.put("verifiedProfiles", fleet.size());
                 if (!Files.exists(fleetFile)) write(fleetFile, json(fleet));
                 evidence.put("consumerUserId", me.userId());
                 evidence.put("group", check.get("workerGroupId").getAsString());
@@ -153,6 +165,11 @@ final class RegistrationAcceptance {
         return ids;
     }
 
+    private static boolean matchesProfile(JsonObject worker, String alias) {
+        return worker.has("workerProperties") && worker.get("workerProperties").isJsonObject()
+                && JSON.toJsonTree(profile(alias)).equals(worker.getAsJsonObject("workerProperties").get("checkProfile"));
+    }
+
     private void awaitNetwork(Map<String, String> hosts, boolean outage) throws InterruptedException {
         var ids = List.copyOf(hosts.values());
         var ops = observer.operations();
@@ -164,12 +181,18 @@ final class RegistrationAcceptance {
             boolean eligible = true;
             for (var entry : hosts.entrySet()) {
                 var worker = find(workers, "workerId", entry.getValue());
-                if (worker == null || !worker.has("workerProperties") || !worker.get("workerProperties").isJsonObject()
-                        || !JSON.toJsonTree(profile(entry.getKey())).equals(worker.getAsJsonObject("workerProperties").get("checkProfile"))) {
+                if (worker == null) {
                     eligible = false;
                     break;
                 }
                 require(group.equals(worker.get("workerGroupId").getAsString()), "Worker observed in another Group");
+                if (separate) {
+                    require(worker.getAsJsonObject("workerProperties").isEmpty()
+                            && worker.getAsJsonObject("platformProperties").isEmpty(),
+                            "Fleet observer received private properties");
+                } else {
+                    require(matchesProfile(worker, entry.getKey()), "Unexpected live registration profile");
+                }
                 String endpoint = worker.get("endpointManagerId").getAsString();
                 if (adapter == null) adapter = endpoint;
                 require(adapter.equals(endpoint), "Expected one Provider WebSocket endpoint manager");

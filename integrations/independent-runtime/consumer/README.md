@@ -153,9 +153,13 @@ Hosts publish their own ready receipt. The Caller checks the exact IDs and
 properties against live network and scheduling observations. In the isolated
 mixed run a separate observer has only `runtime.view` and `console.view`.
 The Batch Checks consumer must get a 403 on global Worker preview and
-continues to own all Tasks, debits and exports. The two identities and the
-denial are recorded at `fleet-ready`. On the deployed target the configured
-canary needs explicit `runtime.view` for the same observations.
+continues to own all Tasks, debits and exports. The observer verifies
+network and scheduling states with private properties redacted. The provisioning identity verifies all eleven live
+`checkProfile` values during initial registration and after the restricted
+App returns. It is absent from the Task, debit and export phases. The
+`fleet-ready` and `fleet-restored` receipts record the two caller IDs, the
+denial and the verified profile count. The deployed canary needs both
+`platform.use` and `runtime.view` for full Worker observations.
 
 The operator creates two finite Tasks under one `provider-registration` check,
 because each Task freezes its selector at creation. With lab2 stopped, the
