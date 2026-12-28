@@ -161,6 +161,10 @@ public final class LegacyLlm {
         if (!verify) {
             DefinitionRows.save(c,DefinitionRows.load(c),directory);
             ConsumptionRows.save(c,ConsumptionRows.load(c),state);
+            // Offline import initializes an empty deployment. Historical calls are outside the new limit window.
+            try(var q=c.createStatement()){
+                q.executeUpdate("UPDATE llm.key_spend SET tracking_since=(extract(epoch FROM statement_timestamp())*1000)::bigint");
+            }
         }
         var after = ConsumptionRows.load(c);
         if (!DefinitionRows.load(c).equals(directory) || !after.keys().equals(state.keys())

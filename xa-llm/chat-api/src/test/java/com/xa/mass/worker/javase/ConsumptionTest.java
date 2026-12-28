@@ -603,4 +603,115 @@ class ConsumptionTest {
             assertThat(c.keys("alice")).hasSize(32);
         }
     }
+
+    @Test void lifecycleAndCostSurviveResetAndChangingGroups() throws Exception {
+        try (var defs=definitions(); var c=open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            var issued=issue(c,Map.of("name","agent"));
+            var id=issued.key().keyId();
+            var other=issue(c,Map.of("name","other"));
+            var key=c.issue("alice",id,Map.of("revision",1L,"dailyLimitUsd","10","totalLimitUsd","30",
+                    "maxConcurrency",2L,"expiresAt","2099-01-01T00:00:00Z")).key();
+            assertThat(key.assignments()).isEqualTo(issued.key().assignments());
+            var scope=c.scope("alice",id);
+            var first=c.new Selection("alice",scope,"flash");
+            var second=c.new Selection("alice",scope,"flash");
+            var slow=c.new Selection("alice",scope,"flash");
+            var terms=first.requireActive();
+            first.admit(terms,true,()->{});
+            second.admit(terms,true,()->{});
+            assertThatThrownBy(()->slow.admit(terms,false,()->{})).hasMessageContaining("key_concurrency_exceeded");
+            assertThatThrownBy(()->c.reset("bob",id,Map.of("revision",2L))).isInstanceOf(Failure.class);
+            var reset=c.reset("alice",id,Map.of("revision",2L));
+            assertThat(reset.key().secretRevision()).isEqualTo(2);
+            assertThat(reset.key().revision()).isEqualTo(3);
+            assertThat(c.resolve(issued.token())).isNull();
+            assertThat(c.resolve(reset.token()).keyId()).isEqualTo(id);
+            assertThatThrownBy(()->c.reset("alice",id,Map.of("revision",2L))).hasMessageContaining("revision_conflict");
+            assertThatThrownBy(()->slow.admit(terms,true,()->{})).hasMessageContaining("key_invalid");
+            var pending=c.new Selection("alice",c.scope("alice",id),"flash");
+            assertThatThrownBy(()->pending.admit(terms,true,()->{})).hasMessageContaining("key_concurrency_exceeded");
+            assertThat(c.enable("alice",id,Map.of("revision",3L,"enabled",false)).enabled()).isFalse();
+            assertThatThrownBy(()->c.scope("alice",id)).hasMessageContaining("key_paused");
+            assertThatThrownBy(()->pending.admit(terms,false,()->{})).hasMessageContaining("key_paused");
+            first.debit(System.currentTimeMillis(),KeySpend.units("8"));
+            first.release();
+            second.debit(System.currentTimeMillis(),KeySpend.units("2.30"));
+            second.release();
+            var paused=c.reset("alice",id,Map.of("revision",4L));
+            assertThat(paused.key().enabled()).isFalse();
+            assertThat(c.resolve(reset.token())).isNull();
+            c.enable("alice",id,Map.of("revision",5L,"enabled",true));
+            var next=c.new Selection("alice",c.scope("alice",id),"flash");
+            assertThatThrownBy(()->next.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            next.admit(terms,false,()->{});
+            next.release();
+            var b=c.new Selection("alice",c.scope("alice",other.key().keyId()),"flash");
+            b.admit(terms,true,()->{});
+            b.release();
+            var changes=new java.util.HashMap<String,Object>();
+            changes.put("dailyLimitUsd",null);
+            changes.put("totalLimitUsd","10.3");
+            changes.put("revision",6L);
+            c.issue("alice",id,changes);
+            assertThatThrownBy(()->next.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
+            assertThatThrownBy(()->c.issue("alice",id,Map.of("revision",7L,"totalLimitUsd","0.0000001")))
+                    .isInstanceOf(IllegalArgumentException.class);
+            c.issue("alice",id,Map.of("revision",7L,"expiresAt","2000-01-01T00:00:00Z"));
+            assertThatThrownBy(()->c.scope("alice",id)).hasMessageContaining("key_expired");
+            var expired=c.reset("alice",id,Map.of("revision",8L));
+            assertThatThrownBy(()->c.scope("alice",id)).hasMessageContaining("key_expired");
+            assign(c,"gateway");
+            var changed=c.keyAccess("alice").stream().filter(k->k.key().keyId().equals(id)).findFirst().orElseThrow();
+            assertThat(changed.key().unavailable()).contains("one");
+            assertThat(changed.key().maxConcurrency()).isEqualTo(2);
+            assertThat(changed.spend().totalUsd()).isEqualTo("10.3");
+            assertThat(changed.spend().activeCalls()).isZero();
+            try(var reopened=open(defs)){
+                assertThat(reopened.resolve(expired.token())).isNotNull();
+                assertThat(reopened.resolve(paused.token())).isNull();
+                assertThat(reopened.keyAccess("alice")).anySatisfy(k->{
+                    assertThat(k.key()).isEqualTo(changed.key());
+                    assertThat(k.expired()).isTrue();
+                });
+            }
+        }
+    }
+
+    @Test void concurrentAdmissionAndFailedReservationsDoNotLeakSeats() throws Exception {
+        try(var defs=definitions(); var c=open(defs); var pool=java.util.concurrent.Executors.newFixedThreadPool(10)){
+            configure(defs);
+            assign(c,"direct");
+            var id=issue(c,Map.of("name","A")).key().keyId();
+            c.issue("alice",id,Map.of("revision",1L,"maxConcurrency",2L));
+            var scope=c.scope("alice",id);
+            var pending=c.new Selection("alice",scope,"flash");
+            assertThatThrownBy(()->pending.admit(pending.requireActive(),false,()->{throw new Failure(503,"offline");}))
+                    .hasMessageContaining("offline");
+            var barrier=new java.util.concurrent.CyclicBarrier(10);
+            var seats=new java.util.concurrent.ConcurrentLinkedQueue<Consumption.Selection>();
+            var calls=java.util.stream.IntStream.range(0,10).mapToObj(n->pool.submit(()->{
+                var selected=c.new Selection("alice",scope,"flash");
+                var terms=selected.requireActive();
+                barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                try {selected.admit(terms,false,()->{});seats.add(selected);}
+                catch (Failure failure){assertThat(failure.reason).isEqualTo("key_concurrency_exceeded");}
+                return true;
+            })).toList();
+            for(var call:calls) call.get();
+            assertThat(seats).hasSize(2);
+            c.issue("alice",id,Map.of("revision",2L,"maxConcurrency",1L));
+            var released=seats.remove();
+            released.release();
+            released.release();
+            assertThatThrownBy(()->pending.admit(pending.requireActive(),false,()->{}))
+                    .hasMessageContaining("key_concurrency_exceeded");
+            seats.remove().release();
+            pending.admit(pending.requireActive(),false,()->{});
+            c.revoke("alice",id,Map.of("revision",3L));
+            pending.release();
+            assertThat(c.keyAccess("alice")).isEmpty();
+        }
+    }
 }
