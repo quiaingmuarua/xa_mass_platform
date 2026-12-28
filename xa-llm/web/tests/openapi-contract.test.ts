@@ -5,7 +5,7 @@ import {
   detailsSchema,
   pickerSchema
 } from "@/llm/usage/customers";
-import { agentDirectory } from "@/llm/shared/agents";
+import { agentDirectory, agentMonth } from "@/llm/shared/agents";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { z } from "zod";
 import { accessSchema, issued, personal } from "@/llm/consumption/keys";
 import { createDemo } from "@/llm/preview/data";
 import { createPreviewTransport } from "@/llm/preview/transport";
-import { parsePolicy } from "@/llm/consumption/policy";
+import { parsePolicy, groupOptions } from "@/llm/consumption/policy";
 import { lifecycleSchema } from "@/llm/shared/observations";
 import { approvals } from "@/llm/supply/approvals";
 import { directorySchema } from "@/llm/supply/definitions";
@@ -192,6 +192,8 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/configuration", "get"],
       ["/api/v1/llm/consumption", "get"],
       ["/api/v1/llm/consumption/groups", "get"],
+      ["/api/v1/llm/consumption/groups/options", "get"],
+      ["/api/v1/llm/agents/statistics", "get"],
       ["/api/v1/llm/consumption/groups", "post"],
       ["/api/v1/llm/consumption/groups/review", "post"],
       ["/api/v1/llm/desktop/{modelProvider}/v1/messages", "post"],
@@ -327,6 +329,18 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         name: "usage/customers.ts#metrics",
         zodSchema: overviewSchema.shape.totals,
         openapiName: "Metrics",
+        strict: true
+      },
+      {
+        name: "shared/agents.ts#month",
+        zodSchema: agentMonth,
+        openapiName: "AgentMonth",
+        strict: true
+      },
+      {
+        name: "consumption/policy.ts#groupOptions",
+        zodSchema: groupOptions,
+        openapiName: "Options",
         strict: true
       },
       {

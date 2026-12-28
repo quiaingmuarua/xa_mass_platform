@@ -453,6 +453,11 @@ export class MockUserDirectorySource implements UserDirectorySource {
     const prior = this.users.find((u) => u.userId === existingUserId);
     if (!definition) throw new Error("未声明的角色");
     this.resolveCaller(caller, undefined, "platform.manage");
+    if (
+      definition.permissions.includes("chat.customers.view") &&
+      input.projectIds.some((id) => id !== "chat" && !prior?.projectIds.includes(id))
+    )
+      throw new Error("该项目未开放代理开户");
     const supply = definition.permissions.includes("workers.provide");
     if (
       (input.allProjects &&
@@ -466,7 +471,10 @@ export class MockUserDirectorySource implements UserDirectorySource {
       !definition.permissions.includes("chat.customers.view")
     ) {
       const expected = definition.permissions.includes("chat.use") ? ["chat"] : [];
-      if (JSON.stringify(input.projectIds) !== JSON.stringify(expected))
+      if (
+        !(prior && definition.id === "member" && !input.projectIds.length) &&
+        JSON.stringify(input.projectIds) !== JSON.stringify(expected)
+      )
         throw new Error("角色授权范围不正确");
     }
     if (

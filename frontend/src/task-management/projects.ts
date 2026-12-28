@@ -46,6 +46,7 @@ export type ProjectTargetedBinding = z.infer<typeof projectTargetedBindingSchema
 
 export const projectSchema = z
   .object({
+    agentEnrollment: z.boolean().optional(),
     projectId: z.string().min(1),
     workerGroupIds: z.array(z.string().min(1)),
     poolBindings: z.array(projectPoolBindingSchema).optional(),

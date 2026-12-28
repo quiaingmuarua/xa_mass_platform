@@ -110,6 +110,7 @@ export function createMockProjectSource(
   const liveProjects = (): Project[] =>
     MOCK_PROJECTS.map((p) => ({
       projectId: p.projectId,
+      ...(p.projectId === "chat" ? { agentEnrollment: true } : {}),
       workerGroupIds: [...p.workerGroupIds],
       poolBindings: p.poolBindings.map((b) => ({
         poolName: b.poolName,

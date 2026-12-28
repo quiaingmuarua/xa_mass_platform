@@ -47,7 +47,7 @@ async function reload() {
   busy.value = true;
   error.value = "";
   try {
-    live.value = await loadPolicy(props.base, abort.signal, transport);
+    live.value = await loadPolicy(props.base, abort.signal, transport, props.members);
     if (needsChannel.value) consume();
   } catch (e) {
     error.value = policyError(e);

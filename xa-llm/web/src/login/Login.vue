@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { inject, ref, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { demoLogins, resetDemo } from "@/demo-directory";
 import Enroll from "./Enroll.vue";
@@ -9,7 +9,28 @@ import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
 import { llmIdentity, loginError, storedKey } from "../identity";
 import { destination } from "../router";
+import { runtimeViewerConfigKey } from "@/runtime-context";
+import { useWorkspaceApi } from "../shared/api";
 const previewMode = __LLM_DEMO__;
+const root =
+  (inject(runtimeViewerConfigKey, undefined)?.apiBaseUrl ?? "/api").replace(/\/$/, "") +
+  "/v1/llm";
+const { request } = useWorkspaceApi();
+const available = ref(false);
+const life = new AbortController();
+onBeforeUnmount(() => life.abort());
+onMounted(async () => {
+  try {
+    const result = await request(root, life.signal, "/enrollments/availability");
+    available.value =
+      !!result &&
+      typeof result === "object" &&
+      "enabled" in result &&
+      result.enabled === true;
+  } catch {
+    available.value = false;
+  }
+});
 const pending = previewMode ? demoApplication : undefined;
 const registering = ref(!!pending?.value);
 const route = useRoute(),
@@ -110,7 +131,12 @@ function back(key?: string) {
             {{ busy ? "正在验证…" : "登录" }}<Right />
           </button>
         </form>
-        <button class="register" type="button" @click="registering = true">
+        <button
+          v-if="available"
+          class="register"
+          type="button"
+          @click="registering = true"
+        >
           申请开通模型服务
         </button>
         <div v-if="previewMode" class="demo">

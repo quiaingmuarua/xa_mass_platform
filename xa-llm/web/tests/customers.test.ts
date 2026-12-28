@@ -92,7 +92,9 @@ describe("customer workspace", () => {
     expect(host.textContent).not.toContain("标准价值");
     expect(
       request.mock.calls.every(
-        ([, , p]) => p.startsWith("/customers") && !p.includes("agentId")
+        ([, , p]) =>
+          p === "/enrollments/availability" ||
+          (p.startsWith("/customers") && !p.includes("agentId"))
       )
     ).toBe(true);
     expect(catalog).not.toHaveBeenCalled();
@@ -106,6 +108,8 @@ describe("customer workspace", () => {
     const source = demo(),
       signals: AbortSignal[] = [];
     const { host } = await agentApp((base, signal, path, body) => {
+      if (path === "/enrollments/availability")
+        return source(base, signal, path, body, agent);
       signals.push(signal);
       return signals.length === 1 ? slow : source(base, signal, path, body, agent);
     });
@@ -196,7 +200,9 @@ describe("customer workspace", () => {
       "customers.create"
     ]);
     await send("/members", { userId: "bobb", displayName: "Bob", agentId: "west" });
-    const directory = agentDirectory.parse(await send("/agents?period=month"));
+    await expect(send("/agents?period=month")).rejects.toThrow();
+    const directory = agentDirectory.parse(await send("/agents"));
+    expect(await send("/agents/statistics?period=month")).toHaveProperty("west");
     expect(directory.find((a) => a.userId === "west")?.customers).toBe(1);
     const customers = rosterSchema(true).parse(await send("/customers?agentId=west"));
     expect(customers.rows).toMatchObject([

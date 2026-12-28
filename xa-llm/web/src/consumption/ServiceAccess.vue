@@ -4,7 +4,7 @@ import { llmIdentity } from "../identity";
 import { useJourney } from "../shared/journey";
 import type { Directory } from "../supply/definitions";
 import { coversService, type ModelGroup } from "./groups";
-import { parsePolicy } from "./policy";
+import { groupOptions } from "./policy";
 import { eligible, useKeys, type KeySeed } from "./keys";
 
 const props = defineProps<{ base: string; directory: Directory; service: KeySeed }>();
@@ -31,16 +31,26 @@ const suitable = computed(() =>
 const chosen = computed(() => groups.value.find((g) => g.id === group.value));
 const covered = computed(() => chosen.value && suitable.value.includes(chosen.value));
 const coding = computed(() => props.directory.actualModels[model.value]?.codingOnly);
+let optionsLoaded = false;
+async function loadOptions() {
+  if (!journey.openGroups || optionsLoaded) return;
+  groups.value = groupOptions.parse(
+    await request("/consumption/groups/options")
+  ).groups;
+  optionsLoaded = true;
+}
+function share() {
+  team.value = true;
+  group.value = "";
+  if (!optionsLoaded) void run(loadOptions);
+}
 function refresh() {
   void run(async () => {
     await load();
     model.value = available.value[0] ?? "";
-    if (journey.openGroups) {
-      groups.value = parsePolicy(await request("/consumption/groups")).groups.filter(
-        (g) => g.enabled
-      );
-      group.value = "";
-    }
+    optionsLoaded = false;
+    group.value = "";
+    if (team.value || !available.value.length) await loadOptions();
   });
 }
 onMounted(refresh);
@@ -70,15 +80,7 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
       >
         我自己
       </button>
-      <button
-        :aria-pressed="team"
-        @click="
-          team = true;
-          group = '';
-        "
-      >
-        开放给团队
-      </button>
+      <button :aria-pressed="team" :disabled="busy" @click="share">开放给团队</button>
     </div>
     <p v-if="error" role="alert" class="llm-warning">
       {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>

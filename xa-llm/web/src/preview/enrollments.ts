@@ -22,6 +22,15 @@ function invalid(status = 409): never {
 const random = () => crypto.randomUUID().replaceAll("-", "");
 export function enrollmentPreview(demo: Demo) {
   const pending = new Map<string, Pending>();
+  function checkExisting(id: string) {
+    if (demo.customers.has(id)) throw new WorkspaceApiError("18028", 409);
+    if (demo.groups.groupFor(id) || demo.groups.keyCount(id))
+      throw new WorkspaceApiError("18030", 409);
+    if (demo.records.value.some((c) => c.userId === id))
+      throw new WorkspaceApiError("18029", 409);
+  }
+  const revisionFor = (g: Demo["keyGroups"][number]) =>
+    JSON.stringify([g.groupIdentity, g.revision, demo.choicesFor("", g)]);
   function policy(
     agent: string,
     edit?: Record<string, unknown>
@@ -31,7 +40,7 @@ export function enrollmentPreview(demo: Demo) {
     const grants = demo.offers.get(agent) ?? {};
     const groups = demo.keyGroups.filter((g) => g.enabled);
     const version = () =>
-      JSON.stringify([grants, demo.groups.version, groups.map((g) => g.groupIdentity)]);
+      JSON.stringify([agent, grants, groups.map(revisionFor).sort()]);
     if (edit) {
       if (
         edit.revision !== version() ||
@@ -70,11 +79,7 @@ export function enrollmentPreview(demo: Demo) {
           models: new Set(
             Object.values(demo.choicesFor("", g)).flatMap((c) => Object.keys(c.models))
           ).size,
-          revision: [
-            ids[g.groupIdentity],
-            g.revision,
-            demo.data.value.directory.revision
-          ].join("-")
+          revision: ids[g.groupIdentity] + "-" + revisionFor(g)
         }))
     ];
   }
@@ -111,6 +116,7 @@ export function enrollmentPreview(demo: Demo) {
       if (actor) {
         if (actor.userId !== body.userId) invalid(403);
         demoDirectory().checkJoin(actor.userId);
+        checkExisting(actor.userId);
       }
       const code = random().slice(0, 12),
         secret = random() + random().slice(0, 11),
@@ -158,6 +164,7 @@ export function enrollmentPreview(demo: Demo) {
         agentId: p.agentId,
         offer: p.offer
       };
+    if (actor && action === "claim" && !p.activated) checkExisting(actor.userId);
     if (
       action !== "claim" ||
       !p.offer ||
