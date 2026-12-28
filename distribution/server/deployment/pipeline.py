@@ -413,6 +413,10 @@ class Pipeline:
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 4
                 and "V10__account_permissions.sql" in self.schema):
             self.account_plan = database.command(c, "plan-accounts")
+        if ((dry_run or not read_only) and self.action == "migrate" and self.previous
+                and self.db["running"] and self.db["minimumRuntimeContract"] < 6
+                and "V12__batch_credits.sql" in self.schema):
+            database.command(c,"plan-points")
         if self.healthy:
             self.check_reference(self.previous)
             self.stage = "Verify"
@@ -567,7 +571,8 @@ class Pipeline:
         directory(root, 0o700)
         target = root / op["operationId"]
         need(not self.db["running"], "DATABASE_BUSY", "Confirm old process exit.")
-        cutover = self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema
+        cutover = (self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema
+                   or self.db["minimumRuntimeContract"] < 6 and "V12__batch_credits.sql" in self.schema)
         if not target.exists():
             import tempfile
 

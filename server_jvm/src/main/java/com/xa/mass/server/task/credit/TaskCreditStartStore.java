@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Task-scoped admission intent. Receipts and balance remain authoritative in the account. */
+/** Task-scoped admission intent. Batch Checks owns the PG receipt. The USD account owns the balance. */
 @Component
 public final class TaskCreditStartStore implements AutoCloseable {
     public record Start(String requestId, String ledgerRequestId, String userId, String actorUserId,

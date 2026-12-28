@@ -159,7 +159,7 @@ def previous_provider_groups(runtime):
 
 def command(config, action, *args, previous_groups=None):
     env = config.env()
-    if action in ("migrate", "plan-accounts", "backup-scope"):
+    if action in ("migrate", "plan-accounts", "plan-points", "backup-scope"):
         env["XA_MASS_REDIS_URL"] = secret(config.redis)
     if previous_groups is not None:
         env["XA_MASS_PREVIOUS_PROVIDER_GROUPS"] = json.dumps(previous_groups)
@@ -168,8 +168,12 @@ def command(config, action, *args, previous_groups=None):
         env=env,
         timeout=1800 if action == "backup-scope" else 180,
         code="DATABASE_" + action.upper(),
-        check=action not in ("migrate", "plan-accounts"),
+        check=action not in ("migrate", "plan-accounts","plan-points"),
     )
+    if action == "plan-points":
+        need(result.returncode==0, "POINT_CUTOVER_BLOCKED",
+             "Check the saved Batch Checks configuration and bound Redis scope. Resolve pending approvals and unconfirmed point receipts with the previous Runtime.")
+        return
     if action == "plan-accounts":
         summary, conflicts = None, []
         for line in result.stdout.splitlines():

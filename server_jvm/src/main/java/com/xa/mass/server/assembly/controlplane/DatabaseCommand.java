@@ -25,12 +25,17 @@ public final class DatabaseCommand {
 
     public static void run(String[] args, Seed seed, java.util.Map<String,String> env,
                            UserDirectory.@org.jspecify.annotations.Nullable EnrollmentPolicy policy) throws Exception {
+        run(args,seed,env,policy,c -> {});
+    }
+
+    public static void run(String[] args, Seed seed, java.util.Map<String,String> env,
+                           UserDirectory.@org.jspecify.annotations.Nullable EnrollmentPolicy policy,Seed migratePrices) throws Exception {
         if (args.length == 3 && args[1].equals("admin-seed")) {
             UserDirectory.prepareAdministrator(Path.of(args[2]), new ObjectMapper());
             return;
         }
-        if (args.length < 2 || !Set.of("init", "migrate", "plan-accounts", "backup-scope", "restore-scope", "verify", "verify-restore", "compatible", "release").contains(args[1]))
-            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | plan-accounts | migrate | backup-scope <file> | restore-scope <file> <sha256> | verify | release <stopped-run-id>");
+        if (args.length < 2 || !Set.of("init", "migrate", "plan-points", "plan-accounts", "backup-scope", "restore-scope", "verify", "verify-restore", "compatible", "release").contains(args[1]))
+            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | plan-accounts | plan-points | migrate | backup-scope <file> | restore-scope <file> <sha256> | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
                 env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
@@ -38,14 +43,19 @@ public final class DatabaseCommand {
         new RedisKeyspace(scope);
         try (var pool = config.pool(true); var connection = pool.getConnection()) {
             String action = args[1];
-            if (action.equals("plan-accounts")) {
+            if (action.equals("plan-accounts") || action.equals("plan-points")) {
                 // Advisory locks and the run marker belong to the serving Runtime. A live
                 // snapshot is diagnostic only. migrate repeats the inspection under lock.
                 connection.setReadOnly(true);
                 connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                 connection.setAutoCommit(false);
                 checkDeployment(connection, config.deploymentId(), scope, true);
-                if (!AccountUpgrade.applied(connection)) {
+                if (action.equals("plan-points")) {
+                    if (pointsPending(connection)) {
+                        migratePrices.apply(connection);
+                        com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"),null);
+                    }
+                } else if (!AccountUpgrade.applied(connection)) {
                     var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
                             new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"));
                     AccountUpgrade.inspect(connection, owners, true);
@@ -108,11 +118,44 @@ public final class DatabaseCommand {
                         AccountUpgrade.inspect(connection,owners);
                         flyway = AccountUpgrade.migrations(pool,owners);
                     }
+                    boolean points=pointsPending(connection);
+                    if (points) com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),
+                            env.get("XA_MASS_REDIS_URL"),null);
                     var groups = previousGroups(connection, env.get("XA_MASS_PREVIOUS_PROVIDER_GROUPS"));
                     flyway.migrate();
                     flyway.validate();
                     connection.setAutoCommit(false);
                     if (groups != null) expandProviderGrants(connection, groups);
+                    if (points) {
+                        try(var insert=connection.prepareStatement("""
+                            INSERT INTO platform.legacy_points(user_id,field_name,original_value)
+                            VALUES(?,?,?) ON CONFLICT(user_id,field_name) DO NOTHING
+                            """)) {
+                            com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),
+                                    env.get("XA_MASS_REDIS_URL"),(user,fields)->{
+                                int batch=0;
+                                for (var entry : fields.entrySet()) {
+                                    insert.setString(1,user);insert.setString(2,entry.getKey());insert.setString(3,entry.getValue());
+                                    insert.addBatch();
+                                    if (++batch%256==0) insert.executeBatch();
+                                }
+                                insert.executeBatch();
+                                try(var verify=connection.prepareStatement("SELECT field_name,original_value FROM platform.legacy_points WHERE user_id=?")){
+                                    verify.setString(1,user);
+                                    try(var rows=verify.executeQuery()){
+                                        int count=0;
+                                        while(rows.next()){
+                                            count++;
+                                            if(!rows.getString(2).equals(fields.get(rows.getString(1))))
+                                                throw new SQLException("Point archive differs");
+                                        }
+                                        if(count!=fields.size()) throw new SQLException("Point history incomplete");
+                                    }
+                                }
+                            });
+                        }
+                        migratePrices.apply(connection);
+                    }
                     grant(connection);
                     connection.commit();
                 }
@@ -185,6 +228,15 @@ public final class DatabaseCommand {
         }
     }
 
+    static boolean pointsPending(Connection c) throws SQLException {
+        try(var q=c.createStatement();var r=q.executeQuery("""
+                SELECT NOT EXISTS (SELECT FROM platform.flyway_schema_history h,platform.deployment d
+                    WHERE h.version='12' AND h.success AND h.installed_rank<=d.validated_rank)
+                """)) {
+            r.next();return r.getBoolean(1);
+        }
+    }
+
     static void grant(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             try (var mark = connection.prepareStatement("""
@@ -198,6 +250,13 @@ public final class DatabaseCommand {
             statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
             statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");
             statement.execute("REVOKE UPDATE,DELETE ON llm.usage_calls FROM xa_mass_runtime");
+            try(var tables=connection.getMetaData().getTables(null,"batch_checks","task_charges",null)){
+                if(tables.next()){
+                    statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA batch_checks TO xa_mass_runtime");
+                    statement.execute("REVOKE UPDATE,DELETE ON batch_checks.task_charges FROM xa_mass_runtime");
+                    statement.execute("REVOKE ALL ON batch_checks.legacy_configuration FROM xa_mass_runtime");
+                }
+            }
             // Only enrollment may establish an affiliation. Runtime has no transfer or deletion operation.
             try (var tables = connection.getMetaData().getTables(null, "llm", "customer_agents", null)) {
                 if (tables.next()) statement.execute("REVOKE UPDATE,DELETE ON llm.customer_agents FROM xa_mass_runtime");

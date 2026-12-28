@@ -212,6 +212,48 @@ public final class UsdCredits {
             }
         }
     }
+    /** Serialize determinate business purchases against manual adjustments. Model admission only
+     * takes the wallet monitor briefly and subtracts the reservation while PG is busy. */
+    public record Purchase<T>(T result, boolean insertedDebit) {}
+    @FunctionalInterface public interface PurchaseWork<T> {
+        Purchase<T> execute(boolean funded) throws SQLException;
+    }
+    public <T> T prepay(String user, BigDecimal units, PurchaseWork<T> work) throws SQLException {
+        if (units.signum()<=0 || units.scale()!=0) throw new IllegalArgumentException("Invalid purchase");
+        var w=wallet(user);
+        synchronized (w.control) {
+            boolean funded;
+            synchronized (w) {
+                if (w.uncertain || !database.admitting()) throw unavailable(null);
+                funded=w.available().compareTo(units)>=0;
+                if (funded) w.reserved=units;
+            }
+            try {
+                var result=work.execute(funded);
+                synchronized (w) {
+                    if (result.insertedDebit()) w.posted=w.posted.subtract(units);
+                    w.reserved=ZERO;
+                }
+                return result.result();
+            } catch (SQLException failure) {
+                String state=failure.getSQLState();
+                if (state==null || state.startsWith("08") || state.equals("40003")) {
+                    synchronized (w) { w.uncertain=true; }
+                }
+                throw failure;
+            } finally {
+                synchronized (w) { w.reserved=ZERO; }
+            }
+        }
+    }
+
+    public BigDecimal postedIn(Connection c,String user) throws SQLException {
+        try (var q=c.prepareStatement("SELECT balance FROM platform.credit_accounts WHERE user_id=?")) {
+            q.setString(1,user);
+            try(var r=q.executeQuery()) {return r.next()? r.getBigDecimal(1):ZERO;}
+        }
+    }
+
     private static ServerException unavailable(SQLException e) {
         return new ServerException(ServerErrorCode.CREDIT_UNAVAILABLE,"credits.account",null,e);
     }

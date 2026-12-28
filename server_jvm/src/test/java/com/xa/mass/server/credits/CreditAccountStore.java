@@ -23,7 +23,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-@Component
 public final class CreditAccountStore implements AutoCloseable {
     private static final String SCRIPT = script();
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -194,7 +193,7 @@ public final class CreditAccountStore implements AutoCloseable {
         }
     }
 
-    CreditAdjustmentResponse adjust(String userId, String actor, Adjustment input) {
+    public CreditAdjustmentResponse adjust(String userId, String actor, Adjustment input) {
         String normalizedUser = CreditModels.userId(userId);
         String normalizedActor = CreditModels.userId(actor);
         String fingerprint = CreditModels.fingerprint(normalizedActor, input);

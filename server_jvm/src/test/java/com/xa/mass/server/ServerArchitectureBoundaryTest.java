@@ -180,7 +180,6 @@ class ServerArchitectureBoundaryTest {
                     .map(path -> path.getFileName().toString())
                     .toList())
                     .containsExactlyInAnyOrder(
-                            "credits",
                             "delivery",
                             "runtimeview",
                             "task",
@@ -188,7 +187,7 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(23L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(22L);
         assertThat(CONTROLLERS.resolve("UsdCreditController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();
@@ -202,7 +201,6 @@ class ServerArchitectureBoundaryTest {
         String contractSources = readSources(CONTRACTS);
         assertThat(requestRecordNames(contractSources))
                 .containsExactlyInAnyOrder(
-                        "CreditAdjustmentRequest",
                         "DirectCallRequest",
                         "TaskCreateRequest",
                         "TaskApproveRequest",

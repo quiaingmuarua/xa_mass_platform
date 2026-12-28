@@ -1,7 +1,6 @@
 package com.xa.mass.server.task.credit;
 
 import com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor;
-import com.xa.mass.server.credits.CreditAccountStore;
 import com.xa.mass.server.credits.CreditModels.*;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
@@ -11,25 +10,31 @@ import com.xa.mass.server.task.directory.TaskAttribution;
 import com.xa.mass.server.user.UserDirectory;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Service;
 
 /** Request-driven admission only: no approval owner, automatic retry, or refund policy. */
-@Service
 public final class TaskCreditService {
     private final TaskCreditStartStore starts;
-    private final CreditAccountStore accounts;
+    public record Charge(String requestId,String taskId,String checkId,String userId,String actorUserId,
+                         long quantity,String unitPriceUsd,String amountUsd,long createdAtMillis,long sequence,
+                         String balanceBeforeUsd,String balanceAfterUsd) {}
+    public record Payment(String status, @Nullable Charge transaction, @Nullable String rejectionCode) {}
+    public interface Payments {
+        Payment receipt(Start start);
+        Payment debit(Start start);
+    }
+    private final Payments accounts;
     private final UserDirectory users;
-    public TaskCreditService(TaskCreditStartStore starts, CreditAccountStore accounts, UserDirectory users) {
+    public TaskCreditService(TaskCreditStartStore starts, Payments accounts, UserDirectory users) {
         this.starts = starts; this.accounts = accounts; this.users = users;
     }
-    public record Observation(Start start, CreditAdjustmentResponse receipt) {}
+    public record Observation(Start start, Payment receipt) {}
     public @Nullable Observation observe(TaskCaller caller, TaskDescriptor task, @Nullable String requestId) {
         caller.requireTask(task);
         var start = starts.read(task.taskId(), requestId);
         if (start == null) return null;
         if (!start.userId().equals(TaskAttribution.require(task.metadata()).userId())) throw unavailable("Stored charge owner differs");
-        var receipt = accounts.debitReceipt(start.userId(), start.ledgerRequestId());
-        if (receipt.transaction() != null && (!start.business().equals(receipt.transaction().business())
+        var receipt = accounts.receipt(start);
+        if (receipt.transaction() != null && (!start.business().taskId().equals(receipt.transaction().taskId())
                 || !start.actorUserId().equals(receipt.transaction().actorUserId())
                 || !start.userId().equals(receipt.transaction().userId()))) throw unavailable("Stored charge receipt differs");
         return new Observation(start, receipt);
@@ -37,7 +42,7 @@ public final class TaskCreditService {
     public void requireEditable(TaskCaller caller, TaskDescriptor task) {
         var previous = observe(caller, task, null);
         if (previous != null && !previous.receipt().status().equals("rejected"))
-            throw new ServerException(ServerErrorCode.TASK_STATE_CONFLICT, "taskCredits.import", "启动扣分已受理，不能继续导入；请核对原启动操作", null);
+            throw new ServerException(ServerErrorCode.TASK_STATE_CONFLICT, "taskCredits.import", "启动扣款已受理，不能继续导入；请核对原启动操作", null);
     }
     public void beforeClose(TaskCaller caller, TaskDescriptor task) {
         var previous = observe(caller, task, null);
@@ -75,7 +80,7 @@ public final class TaskCreditService {
     }
     public Start continueStart(Start start) { return debit(start); }
     private Start debit(Start start) {
-        var result = accounts.debit(start.userId(), start.actorUserId(), new Debit(start.ledgerRequestId(), start.business()));
+        var result = accounts.debit(start);
         if (result.status().equals("rejected")) rejected(result);
         return start;
     }
@@ -85,7 +90,7 @@ public final class TaskCreditService {
                 || sameAttempt && !start.actorUserId().equals(caller.userId())) conflict();
     }
     private static void conflict() { throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT, "taskCredits.confirm", "启动请求或费用确认与原操作不一致", null); }
-    private static void rejected(CreditAdjustmentResponse receipt) {
+    private static void rejected(Payment receipt) {
         throw new ServerException(receipt.rejectionCode().equals("insufficient_balance") ? ServerErrorCode.CREDIT_BALANCE_INSUFFICIENT
                 : ServerErrorCode.CREDIT_BALANCE_LIMIT, "taskCredits.debit", null, null);
     }

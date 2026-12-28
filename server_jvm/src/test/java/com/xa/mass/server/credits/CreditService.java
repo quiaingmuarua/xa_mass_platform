@@ -7,7 +7,6 @@ import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.UserDirectory;
 import org.springframework.stereotype.Service;
 
-@Service
 public final class CreditService {
     private final UserDirectory users;
     private final CreditAccountStore accounts;

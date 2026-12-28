@@ -40,6 +40,38 @@ import static org.mockito.Mockito.*;
 /** Real HTTP/Redis/Worker proof. The attempt witness exists only in this test assembly. */
 @Tag("scenario-composition")
 class BatchChecksIntegrationTest {
+    @Test void taskPurchaseSharesTheModelWalletAndRollsBackDuplicateTask() throws Exception {
+        try (var world = new World()) {
+            var accounts=world.context.getBean(com.xa.mass.server.credits.UsdCredits.class);
+            var purchases=world.context.getBean(com.xa.mass.scenario.batchchecks.BatchChargeStore.class);
+            var pg=world.context.getBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class);
+            var pending=new java.math.BigDecimal("1000000000000001");
+            accounts.pending("1001",pending);
+            var business=new com.xa.mass.server.credits.CreditModels.BusinessCharge("batch-checks","mixed","job",100000,9);
+            var refused=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+                    UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
+            assertThat(purchases.debit(refused).status()).isEqualTo("rejected");
+            world.fund("1001",1);
+            assertThat(purchases.debit(refused).status()).isEqualTo("rejected");
+            var accepted=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+                    UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
+            var receipt=purchases.debit(accepted);
+            assertThat(receipt.status()).isEqualTo("applied");
+            assertThat(purchases.debit(accepted)).isEqualTo(receipt);
+            assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.0000009999999999");
+            world.fund("1001",1000000);
+            var duplicate=new com.xa.mass.server.task.credit.TaskCreditStartStore.Start(
+                    UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
+            assertThatThrownBy(()->purchases.debit(duplicate)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
+            pg.inTransaction(c->{accounts.debit(c,Map.of("1001",pending));return null;});
+            accounts.confirmed("1001",pending);
+            assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1.0000009999999999");
+            world.restart();
+            assertThat(world.context.getBean(com.xa.mass.server.credits.UsdCredits.class).balance("1001").availableUsd())
+                    .isEqualTo("1.0000009999999999");
+        }
+    }
+
     @Test @Timeout(180) @SuppressWarnings("unchecked")
     void creditsUseActualGroupedSeedsAndSurviveUnknownCommitsRestartAndTaskCleanup() throws Exception {
         try (var world = new World()) {
@@ -55,17 +87,17 @@ class BatchChecksIntegrationTest {
             assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "operator").statusCode()).isEqualTo(200);
             assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "operator").statusCode()).isEqualTo(200);
             var quote = world.get("/api/v1/batch-checks/tasks/" + id + "/credits");
-            assertThat(quote).containsEntry("itemCount", 3L).containsEntry("seedCount", 23L).containsEntry("amount", 23L).containsEntry("userId", "1001");
+            assertThat(quote).containsEntry("itemCount", 3L).containsEntry("seedCount", 23L).containsEntry("amountUsd", "0.000023").containsEntry("userId", "1001");
             assertThat(world.http.send(world.request("/api/v1/batch-checks/tasks/" + id + "/credits", "1002", "operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             assertThat(world.post("/api/v1/tasks", Jsons.toJson(Map.of("requestId", "raw-bypass", "projectId", "batch-checks", "workerGroupId", "demo-sim", "refill", List.of())), "application/json").statusCode()).isEqualTo(403);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", "{\"expectedItemCount\":3}", "application/json").statusCode()).isEqualTo(400);
             var confirmation = world.confirmation(id, "proof", "admin");
-            var forged = new LinkedHashMap<>(confirmation); forged.put("expectedAmount", 22);
+            var forged = new LinkedHashMap<>(confirmation); forged.put("expectedAmountUsd", "0.000022");
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", Jsons.toJson(Map.of("expectedItemCount", 3, "credits", forged)), "application/json").statusCode()).isEqualTo(409);
             String body = Jsons.toJson(Map.of("expectedItemCount", 3, "credits", confirmation));
             world.loseDebitResponse.set(true);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(503);
-            assertThat(world.get("/api/v1/users/1001/credits")).containsEntry("balance", 77L);
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
             assertThat(world.get("/api/v1/projects/batch-checks/tasks/" + id)).containsEntry("scoreBand", "pre_review");
             world.restart();
             assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits?requestId=" + confirmation.get("requestId"))).containsEntry("status", "charged");
@@ -74,16 +106,16 @@ class BatchChecksIntegrationTest {
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(503);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(200);
             assertThat(world.approve(id, 3).statusCode()).isEqualTo(200);
-            assertThat(world.get("/api/v1/users/1001/credits")).containsEntry("balance", 77L);
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
             assertThat(world.post("/api/v1/tasks/" + id + "/close", "", "application/json").statusCode()).isEqualTo(200);
-            assertThat(world.get("/api/v1/users/1001/credits")).containsEntry("balance", 77L);
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000077");
             var configuration = world.get("/api/v1/batch-checks/configuration");
             var saved = (Map<String,Object>) configuration.get("saved");
             var config = (Map<String,Object>) saved.get("configuration");
-            ((Map<String,Object>) ((Map<String,Object>) config.get("checks")).get("md5-prefix")).put("unitPrice", 2);
+            ((Map<String,Object>) ((Map<String,Object>) config.get("checks")).get("md5-prefix")).put("unitPriceUsd", "0.000002");
             assertThat(world.putConfiguration(Map.of("expectedFingerprint", saved.get("fingerprint"), "configuration", config)).statusCode()).isEqualTo(200);
             world.restart();
-            assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits")).containsEntry("unitPrice", 1L).containsEntry("amount", 23L);
+            assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits")).containsEntry("unitPriceUsd", "0.000001").containsEntry("amountUsd", "0.000023");
             var fresh = world.postAs("/api/v1/batch-checks/tasks", createdBody.replace("credit-task", "second-credit-task"), "application/json", "1001", "operator");
             String second = (String) Jsons.parseObject(fresh.body()).get("taskId");
             String many = IntStream.range(0, 40).mapToObj(i -> "seed-" + i).collect(java.util.stream.Collectors.joining("\n"));
@@ -94,12 +126,19 @@ class BatchChecksIntegrationTest {
             world.fund("1001", 10);
             assertThat(world.postAs("/api/v1/tasks/" + second + "/approve", nextBody, "application/json", "1001", "operator").statusCode()).isEqualTo(409);
             assertThat(world.approveAs(second, 4, "1001", "operator").statusCode()).isEqualTo(200);
-            assertThat(world.get("/api/v1/users/1001/credits")).containsEntry("balance", 7L);
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000007");
             world.context.getBean(com.xa.mass.server.task.retention.TaskRetentionService.class).maintain(id, System.currentTimeMillis() + Duration.ofDays(8).toMillis());
-            assertThat(world.get("/api/v1/users/1001/credits")).containsEntry("balance", 7L);
-            var entries = (List<Map<String,Object>>) world.get("/api/v1/users/1001/credits/transactions").get("entries");
-            assertThat(entries).filteredOn(e -> e.get("business") instanceof Map<?,?> b && id.equals(b.get("taskId"))).singleElement()
-                    .satisfies(e -> assertThat(e).containsEntry("actorUserId", "proof").containsEntry("delta", -23L));
+            assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000007");
+            try (var connection=world.context.getBean(com.xa.mass.server.assembly.controlplane.RuntimeDatabase.class).connection();
+                 var query=connection.prepareStatement("SELECT actor,amount FROM batch_checks.task_charges WHERE charged_task=?")) {
+                query.setString(1,id);
+                try(var rows=query.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("proof");
+                    assertThat(rows.getBigDecimal(2)).isEqualByComparingTo("230000000000");
+                    assertThat(rows.next()).isFalse();
+                }
+            }
         }
     }
 
@@ -194,7 +233,7 @@ class BatchChecksIntegrationTest {
             var saved = (Map<String,Object>) view.get("saved");
             var config = (Map<String,Object>) saved.get("configuration");
             var checks = (Map<String,Object>) config.get("checks");
-            checks.put("text-proof", Map.of("unitPrice", 1, "label", "Text proof", "checkType", "md5-prefix-demo-v1", "workerGroupId", "demo-sim", "parameters", Map.of(),
+            checks.put("text-proof", Map.of("unitPriceUsd", "0.000001", "label", "Text proof", "checkType", "md5-prefix-demo-v1", "workerGroupId", "demo-sim", "parameters", Map.of(),
                     "execution", Map.of("eventCode", "extension.worker.string.md5",
                             "refill", List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)),
                             "workerSelector", Map.of("executorName", "worker.any", "input", Map.of()))));
@@ -332,7 +371,7 @@ class BatchChecksIntegrationTest {
             var initial = world.get("/api/v1/batch-checks/configuration");
             var saved = (Map<String, Object>) initial.get("saved");
             var config = (Map<String, Object>) saved.get("configuration");
-            ((Map<String, Object>) config.get("checks")).put("app-c", Map.of("unitPrice", 1, "label", "App C", "workerGroupId", "app-c-sim",
+            ((Map<String, Object>) config.get("checks")).put("app-c", Map.of("unitPriceUsd", "0.000001", "label", "App C", "workerGroupId", "app-c-sim",
                     "checkType", "registration-v1", "execution", Map.of("eventCode", "extension.worker.catalog.lookup",
                             "refill", List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)),
                             "workerSelector", Map.of("executorName", "worker.any", "input", Map.of()))));
@@ -1015,11 +1054,11 @@ class BatchChecksIntegrationTest {
             application.setRegisterShutdownHook(false);
             application.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
-                    if (bean instanceof com.xa.mass.server.credits.CreditAccountStore store) {
+                    if (bean instanceof com.xa.mass.scenario.batchchecks.BatchChargeStore store) {
                         var observed = spy(store);
                         doAnswer(call -> { var result = call.callRealMethod();
                             if (loseDebitResponse.getAndSet(false)) throw new com.xa.mass.server.error.ServerException(com.xa.mass.server.error.ServerErrorCode.CREDIT_UNAVAILABLE, "proof.lostDebit", null, null);
-                            return result; }).when(observed).debit(anyString(), anyString(), any());
+                            return result; }).when(observed).debit(any());
                         return observed;
                     }
                     if (bean instanceof com.xa.mass.kernel.task.TaskLifecycleCommands commands) {
@@ -1055,14 +1094,14 @@ class BatchChecksIntegrationTest {
             for (var user : users.users()) fund(user.userId(), 1_000_000);
         }
         void fund(String userId, long amount) throws Exception {
-            assertThat(post("/api/v1/users/" + userId + "/credits/adjustments", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                    "delta", amount, "reason", "Batch Checks proof fixture")), "application/json").statusCode()).isEqualTo(200);
+            assertThat(post("/api/v1/credits/accounts/" + userId + "/adjustments", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
+                    "kind","correction","amountUsd",com.xa.mass.server.credits.CreditModels.usd(amount), "reason", "Batch Checks proof fixture")), "application/json").statusCode()).isEqualTo(200);
         }
         Map<String, Object> confirmation(String id, String user, String role) throws Exception {
             var response = http.send(request("/api/v1/batch-checks/tasks/" + id + "/credits", user, role).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(200);
             var quote = Jsons.parseObject(response.body());
-            return Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", quote.get("seedCount"), "expectedAmount", quote.get("amount"));
+            return Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", quote.get("seedCount"), "expectedAmountUsd", quote.get("amountUsd"));
         }
         HttpResponse<String> approve(String id, int count) throws Exception { return approveAs(id, count, "proof", "admin"); }
         HttpResponse<String> approveAs(String id, int count, String user, String role) throws Exception {

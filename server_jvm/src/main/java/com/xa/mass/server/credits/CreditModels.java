@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-/** Account facts only; business callers supply immutable charge attribution, never pricing policy. */
+/** Batch pricing uses micro-USD. Legacy point records are decoded only by the offline importer. */
 public final class CreditModels {
     public static final long MAX_POINTS = 9_007_199_254_740_991L;
     private CreditModels() {}
@@ -28,6 +28,7 @@ public final class CreditModels {
                 throw invalid("Invalid business charge or amount exceeds safe-integer limit");
         }
         public long amount() { return unitPrice * quantity; }
+        public String unitPriceUsd() { return usd(unitPrice); }
     }
     public record Debit(String requestId, BusinessCharge business) {
         public Debit { requestId = CreditModels.requestId(requestId); java.util.Objects.requireNonNull(business); }
@@ -51,6 +52,16 @@ public final class CreditModels {
         }
     }
 
+    public static String usd(long micros) {
+        return java.math.BigDecimal.valueOf(micros,6).stripTrailingZeros().toPlainString();
+    }
+    public static long micros(String usd) {
+        if(usd==null || !usd.matches("(0|[1-9][0-9]{0,9})([.][0-9]{1,6})?"))
+            throw new IllegalArgumentException("Expected a positive USD decimal with at most six places");
+        long units=new java.math.BigDecimal(usd).movePointRight(6).longValueExact();
+        if(units<=0 || units>MAX_POINTS) throw new IllegalArgumentException("USD amount out of bounds");
+        return units;
+    }
     public static String userId(String value) {
         try { return TaskUserId.normalize(value); }
         catch (RuntimeException invalid) { throw invalid("Invalid userId"); }

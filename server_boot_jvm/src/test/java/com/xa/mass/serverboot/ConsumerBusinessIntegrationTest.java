@@ -54,7 +54,7 @@ class ConsumerBusinessIntegrationTest {
         var messageRequest = Map.of("requestId", requestId, "appId", "example-messages", "name", "External messages",
                 "recipientCountry", "CN", "senderCountry", "CN", "body", "  local message 中文\n{}  ");
         String chargeRequestId = UUID.randomUUID().toString();
-        var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", chargeRequestId, "expectedSeedCount", 3, "expectedAmount", 3));
+        var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", chargeRequestId, "expectedSeedCount", 3, "expectedAmountUsd", "0.000003"));
         try (var server = start()) {
             assertThat(server.getBean(BatchCheckTaskService.class).isRunning()).isTrue();
             assertThat(server.getBean(MessageTaskService.class).isRunning()).isTrue();
@@ -88,8 +88,8 @@ class ConsumerBusinessIntegrationTest {
                 assertThat((Map<String,Object>) detail.get("task")).containsEntry("workerGroupId", GROUP);
             }
             assertThat(call("GET", "/api/v1/batch-checks/tasks/" + checks + "/credits", null))
-                    .containsEntry("unitPrice", 1L).containsEntry("seedCount", 3L).containsEntry("amount", 3L);
-            call("POST", "/api/v1/users/1000/credits/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "delta", 20, "reason", "Local consumer proof"));
+                    .containsEntry("unitPriceUsd", "0.000001").containsEntry("seedCount", 3L).containsEntry("amountUsd", "0.000003");
+            call("POST", "/api/v1/credits/accounts/1000/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountUsd", "0.00002", "reason", "Local consumer proof"));
 
             var manager = new AtomicReference<JavaWorkerManager>();
             var reporter = new AtomicReference<WorkerOutcomeReporter>();
@@ -112,7 +112,7 @@ class ConsumerBusinessIntegrationTest {
                 worker.start();
                 call("POST", "/api/v1/tasks/" + messages + "/approve", Map.of("expectedItemCount", 1));
                 await(() -> terminal("batch-checks", checks) && terminal("messages", messages));
-                assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
+                assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availableUsd", "0.000017");
                 assertCheckResults(checks, worker.snapshot("one").workerId());
                 assertThat(messageResult(messages)).containsEntry("status", "SENT").containsEntry("body", messageRequest.get("body"))
                         .containsEntry("workerId", worker.snapshot("one").workerId());
@@ -143,8 +143,8 @@ class ConsumerBusinessIntegrationTest {
             assertThat(call("POST", "/api/v1/batch-checks/tasks", checkRequest)).containsEntry("taskId", checks);
             assertThat(call("POST", "/api/v1/messages/tasks", messageRequest)).containsEntry("taskId", messages);
             assertThat(call("GET", "/api/v1/batch-checks/tasks/" + checks + "/credits?requestId=" + chargeRequestId, null))
-                    .containsEntry("status", "closed").containsEntry("requestStatus", "applied").containsEntry("amount", 3L);
-            assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
+                    .containsEntry("status", "closed").containsEntry("requestStatus", "applied").containsEntry("amountUsd", "0.000003");
+            assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availableUsd", "0.000017");
             assertThat(terminal("batch-checks", checks)).isTrue();
             assertThat(terminal("messages", messages)).isTrue();
             assertThat(messageResult(messages)).containsEntry("status", "REPLIED").containsEntry("reply", "local reply");

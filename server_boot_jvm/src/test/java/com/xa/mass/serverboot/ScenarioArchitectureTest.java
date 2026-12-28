@@ -16,7 +16,7 @@ class ScenarioArchitectureTest {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
                 var source = Files.readString(path);
                 assertThat(source).doesNotContain("org.h2.", "jdbc:sqlite:", "platform.pools", "platform.projects", "llm.settings");
-                if (!Set.of("BatchCheckConfigurationStore.java","BatchCheckScenarioConfiguration.java")
+                if (!Set.of("BatchCheckConfigurationStore.java","BatchCheckScenarioConfiguration.java","BatchChargeStore.java")
                         .contains(path.getFileName().toString())) assertThat(source).doesNotContain("java.sql.");
             }
         }
@@ -76,8 +76,8 @@ class ScenarioArchitectureTest {
                         "project.ProjectWorkerRequirementsVerifier", "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",
-                        "credits.CreditModels", "credits.CreditModels.BusinessCharge", "credits.CreditModels.CreditTransaction",
-                        "credits.CreditService", "error.ServerErrorCode", "error.ServerException",
+                        "credits.CreditModels", "credits.CreditModels.BusinessCharge", "task.credit.TaskCreditService.Charge","task.credit.TaskCreditService.Payment","task.credit.TaskCreditStartStore.Start",
+                        "credits.UsdCredits", "error.ServerErrorCode", "error.ServerException",
                         "task.FiniteTaskApprovalAdmission", "task.credit.TaskCreditConfirmation",
                         "task.credit.TaskCreditService", "task.directory.TaskAttribution",
                         "operation.OperationGuard", "operation.OperationAlreadyRunningException", "task.result.TaskResultsExportService", "api.v1.contract.ActionOutcome", "api.v1.contract.task.TaskItemResultResponse", "api.v1.contract.task.TaskCreateRequest",

@@ -86,6 +86,8 @@ def check(*, migrating_from=None):
                     floor = 4
                 elif floor == 4 and row[1:4] == ["11", "SQL", "V11__usd_credits.sql"]:
                     floor = 5
+                elif floor == 5 and row[1:4] == ["12", "SQL", "V12__batch_credits.sql"]:
+                    floor = 6
             compatible = floor == result["minimumRuntimeContract"]
             confirmed = (
                 not result["running"] and not old["running"] and old["ready"]
@@ -156,7 +158,7 @@ def restore(directory, *, jar=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action",choices=("check","backup","restore","init","migrate","plan-accounts","backup-scope","restore-scope","verify","release",
+    parser.add_argument("action",choices=("check","backup","restore","init","migrate","plan-points","plan-accounts","backup-scope","restore-scope","verify","release",
                                           "inspect-source","plan-import","import","verify-import"))
     parser.add_argument("args",nargs="*")
     args = parser.parse_args()

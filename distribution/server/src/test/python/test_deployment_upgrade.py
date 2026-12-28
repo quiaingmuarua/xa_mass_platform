@@ -309,6 +309,25 @@ class InterruptedDeployment(unittest.TestCase):
             with self.assertRaisesRegex(Problem,"REFERENCE_DRIFT"):
                 flow.Pipeline(cfg).run(True)
 
+    def test_point_cutover_stops_before_drain_or_backup(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            flow.Pipeline(cfg).run()
+            before = list(calls)
+            stack.enter_context(patch.object(database, "packaged_migrations", return_value={
+                "V1__init.sql": 42, "V12__batch_credits.sql": 12}))
+            stack.enter_context(patch.object(database, "sql", return_value="1"))
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("POINT_CUTOVER_BLOCKED", "Pending point task.")))
+            for dry in (True, False):
+                with self.assertRaisesRegex(Problem, "POINT_CUTOVER_BLOCKED"):
+                    flow.Pipeline(cfg).run(read_only=dry, dry_run=dry)
+                command.assert_called_with(cfg, "plan-points")
+                self.assertEqual(calls, before)
+                self.assertTrue(flags["live"])
+                self.assertFalse(cfg.op.exists())
+                self.assertFalse((cfg.home / "recovery").exists())
+
     def test_live_account_conflict_precedes_drain_and_does_not_claim_the_deployment(self):
         with ExitStack() as stack:
             cfg, flags, calls = self.fixture(stack)

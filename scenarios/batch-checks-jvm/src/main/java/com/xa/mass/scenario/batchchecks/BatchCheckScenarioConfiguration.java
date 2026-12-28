@@ -42,6 +42,10 @@ public class BatchCheckScenarioConfiguration {
         BatchCheckConfigurationStore.initialize(connection, document, standardContracts());
     }
 
+    public static void migratePrices(java.sql.Connection connection) throws java.sql.SQLException {
+        BatchCheckConfigurationStore.migratePrices(connection,standardContracts());
+    }
+
     public static void transfer(java.sql.Connection connection, String document, boolean verify)
             throws java.sql.SQLException {
         BatchCheckConfigurationStore.transfer(connection, document, standardContracts(), verify);
@@ -154,8 +158,20 @@ public class BatchCheckScenarioConfiguration {
     }
 
     @Bean
+    BatchChargeStore batchCharges(RuntimeDatabase database, com.xa.mass.server.credits.UsdCredits credits) {
+        return new BatchChargeStore(database, credits);
+    }
+
+    @Bean
+    com.xa.mass.server.task.credit.TaskCreditService checkPayments(
+            com.xa.mass.server.task.credit.TaskCreditStartStore starts, BatchChargeStore charges,
+            com.xa.mass.server.user.UserDirectory users) {
+        return new com.xa.mass.server.task.credit.TaskCreditService(starts,charges,users);
+    }
+
+    @Bean
     BatchCheckCredits batchCheckCredits(TaskDataService data, com.xa.mass.server.task.credit.TaskCreditService starts,
-            com.xa.mass.server.credits.CreditService accounts, ProjectTaskQueryService queries,
+            com.xa.mass.server.credits.UsdCredits accounts, ProjectTaskQueryService queries,
             OperationGuard operations, BatchCheckContracts contracts) {
         return new BatchCheckCredits(data, starts, accounts, queries, operations, contracts);
     }
