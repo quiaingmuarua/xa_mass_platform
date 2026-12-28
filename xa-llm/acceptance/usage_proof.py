@@ -178,40 +178,7 @@ def verify(args, root):
                     "Missing standard grant after cutover")
             fresh = turn(original)
             verify_value(fresh,1,"1")
-            sent = sim.control()["recent"]
-        def denied(path, token, model, extra=None):
-            response, _, headers = gate.request("localhost","POST",API+path,token,
-                    headers={"Content-Type":"application/json",**(extra or {})},
-                    body=json.dumps({**request,"model":model}))
-            lowered = {k.lower():v for k,v in headers.items()}
-            require(response==402 and lowered.get("x-xa-access-reason")=="key_daily_limit_reached"
-                    and "x-xa-message-id" not in lowered, f"Missing personal limit refusal at {path} (HTTP {response})")
-        denied("/v1/messages",alt["token"],"flash")
-        denied("/desktop/general/v1/messages",alt["token"],"desktop-flash")
-        denied("/playground/messages",alice,"flash",{"X-XA-Expected-Channel":"remote-b","X-XA-Consumption-Key-Id":alt_id})
-        require(sent==sim.control()["recent"],"A denied call reached the upstream simulator")
-        signed.goto(run.url+"/llm/keys")
-        card = signed.locator(".consumer article").filter(has_text="Alternate")
-        card.get_by_text("今日达限",exact=True).wait_for()
-        click(card,"编辑")
-        config = signed.locator("#key-assignment")
-        config.get_by_label("每日消费上限").fill("10")
-        click(signed,"确认修改")
-        card.locator(".figures").filter(has_text="$10").wait_for()
-        click(card,"暂停使用")
-        card.get_by_text("已暂停",exact=True).wait_for()
-        click(card,"恢复使用")
-        card.get_by_text("使用中",exact=True).wait_for()
-        signed.once("dialog",lambda dialog:dialog.accept())
-        click(card,"重置密钥")
-        signed.locator(".one-time").wait_for()
-        click(signed,"我已保存")
-        http(API+"/v1/models",key=alt["token"],expected=401)
-        require(meters()[alt_id]["spend"]["totalUsd"]==snapshot[alt_id]["spend"]["totalUsd"],"Browser rotation lost spend")
-        card.get_by_role("link",name="查看消费明细").click()
-        signed.locator(".calls tbody tr").filter(has_text=alternate["call"]["messageId"]).first.wait_for()
-        print("PASS soft limit on all three paths, no upstream request, browser lifecycle and Key detail",flush=True)
-        restore_pricing(run,runtime[0],work)
+            restore_pricing(run,runtime[0],work)
             print("PASS #345 cutover, eight unchanged historical prices, old Key and a newly valued call",flush=True)
             return
         for group, first_rate, second_rate in (("vip","0.3","0.6"), ("staff","0","0")):
@@ -648,7 +615,13 @@ def verify(args, root):
         http(API+"/v1/models",key=alt["token"],expected=401)
         require(meters()[alt_id]["spend"]["totalUsd"]==snapshot[alt_id]["spend"]["totalUsd"],"Browser rotation lost spend")
         card.get_by_role("link",name="查看消费明细").click()
-        signed.locator(".calls tbody tr").filter(has_text=alternate["call"]["messageId"]).first.wait_for()
+        table = signed.locator(".calls tbody tr")
+        success = table.filter(has=signed.locator(".result.completed"))
+        success.first.wait_for()
+        require(signed.get_by_placeholder("Key ID，非密钥").input_value()==alt_id and success.count()==1,
+                "History did not isolate the chosen Key")
+        success.first.click()
+        signed.locator(".usage-detail").filter(has_text=alternate["call"]["messageId"]).wait_for()
         print("PASS soft limit on all three paths, no upstream request, browser lifecycle and Key detail",flush=True)
         restore_pricing(run,runtime[0],work)
 

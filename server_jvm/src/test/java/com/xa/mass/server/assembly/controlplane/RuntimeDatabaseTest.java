@@ -9,6 +9,42 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void v13PreservesCredentialsAndStartsOnlyNewDebitTracking() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        var id = current.deploymentId() + "_v12";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var legacy = new DatabaseProperties(current.url()+"_v12",migrator.username(),migrator.passwordFile(),id,12,null);
+        try (var pool=legacy.pool(true); var c=pool.getConnection(); var sql=c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("12").load().migrate();
+            sql.execute("""
+                INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                    VALUES('%s','%s',true,6);
+                INSERT INTO platform.roles VALUES('fixture',1,'Member','[]','own','all','chat');
+                INSERT INTO platform.users(user_id,ordinal,display_name,role_id) VALUES('alice',1,'Alice','fixture');
+                INSERT INTO llm.personal_keys VALUES('old','alice','original','Client',8,'2026-01-01T00:00:00Z');
+                INSERT INTO llm.model_providers VALUES('maker','Maker');
+                INSERT INTO llm.key_assignments VALUES('old','maker',NULL);
+                """.formatted(id,id));
+            RuntimeDatabase.migrations(pool).migrate();
+            try(var r=sql.executeQuery("""
+                    SELECT k.user_id='alice' AND k.credential_hash='original' AND k.revision=8 AND k.enabled
+                        AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
+                        AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
+                        AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=7
+                    FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id
+                        JOIN llm.key_assignments a ON a.key_id=k.id CROSS JOIN platform.deployment d
+                    WHERE k.id='old' AND a.maker='maker'
+                    """)){
+                assertThat(r.next()).isTrue();
+                assertThat(r.getBoolean(1)).isTrue();
+            }
+        }
+    }
+
     @Test void groupPricingUpgradePreservesV6GrantsAndNeverPricesOldCalls() throws Exception {
         var current = PgFixture.initialize(directory, null, null, c -> {});
         var migrator = PgFixture.migrator(current);

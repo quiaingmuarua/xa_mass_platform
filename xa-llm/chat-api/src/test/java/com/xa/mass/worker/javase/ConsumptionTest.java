@@ -683,6 +683,81 @@ class ConsumptionTest {
         }
     }
 
+    @Test void rebuildsOnlyTheNewReportingDayAndNeverTreatsAnUnknownMeterAsZero() throws Exception {
+        var clock=java.time.Clock.fixed(java.time.Instant.parse("2026-12-31T18:00:00Z"),java.time.ZoneId.of("Asia/Shanghai"));
+        try (var defs=definitions(); var c=open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            var issued=issue(c,Map.of("name","zone"));
+            var id=issued.key().keyId();
+            var db=pg().database;
+            db.inTransaction(conn -> {
+                LlmRows.update(conn,"""
+                        UPDATE llm.key_spend SET tracking_since=?,total_debited=30000000000000000,
+                            reporting_zone='UTC',reporting_day='2026-12-31',day_debited=30000000000000000 WHERE key_id=?
+                        """,clock.millis()-90_000,id);
+                for(long ago:new long[]{30_000,120_000}) LlmRows.update(conn,"""
+                        INSERT INTO llm.usage_calls(call_id,user_id,key_id,started,finished,duration,outcome,pricing,debited)
+                        VALUES(gen_random_uuid(),'alice',?,1,?,2,'completed','estimated',10000000000000000)
+                        """,id,clock.millis()-ago);
+                return null;
+            });
+            try(var restored=new Consumption(db,defs,()->users,clock)){
+                var view=restored.keyAccess("alice").getFirst().spend();
+                assertThat(view.reportingDay()).isEqualTo("2027-01-01");
+                assertThat(view.dailyUsd()).isEqualTo("1");
+                assertThat(view.totalUsd()).isEqualTo("3");
+                assertThat(view.lastUsedAt()).isNull();
+            }
+            db.inTransaction(conn->LlmRows.update(conn,"DELETE FROM llm.key_spend WHERE key_id=?",id));
+            try(var broken=new Consumption(db,defs,()->users,clock)){
+                var view=broken.keyAccess("alice").getFirst().spend();
+                assertThat(view.available()).isFalse();
+                assertThat(view.totalUsd()).isNull();
+                var call=broken.new Selection("alice",broken.scope("alice",id),"flash");
+                assertThatThrownBy(()->call.admit(call.requireActive(),true,()->{})).hasMessageContaining("settlement_unavailable");
+                call.admit(call.requireActive(),false,()->{});
+                call.release();
+            }
+        }
+    }
+
+    @Test void midnightAndLateDebitsNeverResetTheLifetimeLimit() throws Exception {
+        var clock=mock(java.time.Clock.class);
+        when(clock.getZone()).thenReturn(java.time.ZoneId.of("Asia/Shanghai"));
+        var before=java.time.Instant.parse("2026-12-30T15:59:59Z");
+        var after=before.plusSeconds(2);
+        when(clock.instant()).thenReturn(before);
+        when(clock.millis()).thenAnswer(invocation->clock.instant().toEpochMilli());
+        try (var defs=definitions(); var c=new Consumption(pg().database,defs,()->users,clock)) {
+            configure(defs);
+            assign(c,"direct");
+            var id=issue(c,Map.of("name","budget")).key().keyId();
+            c.issue("alice",id,Map.of("revision",1L,"dailyLimitUsd","10","totalLimitUsd","30"));
+            var scope=c.scope("alice",id);
+            var early=c.new Selection("alice",scope,"flash");
+            var crossing=c.new Selection("alice",scope,"flash");
+            var late=c.new Selection("alice",scope,"flash");
+            var terms=early.requireActive();
+            for(var call:List.of(early,crossing,late))call.admit(terms,true,()->{});
+            early.debit(before.toEpochMilli(),KeySpend.units("10.3"));
+            early.release();
+            assertThatThrownBy(()->early.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            when(clock.instant()).thenReturn(after);
+            early.admit(terms,true,()->{});
+            crossing.debit(after.toEpochMilli(),KeySpend.units("2"));
+            crossing.release();
+            late.debit(before.toEpochMilli(),KeySpend.units("0.1"));
+            late.release();
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyUsd()).isEqualTo("2");
+            early.debit(after.toEpochMilli(),KeySpend.units("17.6"));
+            early.release();
+            when(clock.instant()).thenReturn(after.plusSeconds(86400));
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyUsd()).isEqualTo("0");
+            assertThatThrownBy(()->early.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
+        }
+    }
+
     @Test void concurrentAdmissionAndFailedReservationsDoNotLeakSeats() throws Exception {
         try(var defs=definitions(); var c=open(defs); var pool=java.util.concurrent.Executors.newFixedThreadPool(10)){
             configure(defs);
