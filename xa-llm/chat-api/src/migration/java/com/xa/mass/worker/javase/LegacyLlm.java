@@ -136,6 +136,18 @@ public final class LegacyLlm {
                 channels,specs,Map.of(),retired,"");
     }
 
+    public Set<String> providerIds() {
+        var ids = new HashSet<String>();
+        state.remote().approvals().forEach(a -> ids.add(a.providerUserId()));
+        return ids;
+    }
+
+    public Set<String> consumerIds() {
+        var ids = new HashSet<>(state.policy().members().keySet());
+        state.keys().values().forEach(k -> ids.add(k.owner()));
+        return ids;
+    }
+
     public Map<String,Long> report() {
         var a = state.remote().approvals();
         return Map.of("models",(long)directory.actualModels().size(),"channels",(long)directory.apiProviders().size(),

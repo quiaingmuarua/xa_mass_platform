@@ -12,6 +12,35 @@ import org.jspecify.annotations.Nullable;
 public final class WorkerIdentityService {
 
     private final WorkerIdentityRegistry registry;
+
+    /** Stopped upgrade only. No registration keys, Worker IDs or credentials leave this scan. */
+    public static java.util.Set<String> registeredProviders(com.xa.mass.kernel.redis.RedisKeyspace scope, String url) {
+        if (url == null || url.isBlank()) throw new IllegalArgumentException("Provide the previous deployment Redis URL for account preflight");
+        var owners = new java.util.TreeSet<String>();
+        var client = io.lettuce.core.RedisClient.create(url);
+        try (var connection = client.connect()) {
+            var redis = connection.sync();
+            var keys = new io.lettuce.core.ScanArgs().match(RedisWorkerIdentityRegistry.registrationPrefix(scope)+"*").limit(500);
+            var fields = new io.lettuce.core.ScanArgs().match("owner:*").limit(500);
+            var cursor = io.lettuce.core.ScanCursor.INITIAL;
+            do {
+                var page = redis.scan(cursor, keys);
+                for (String key : page.getKeys()) {
+                    var offset = io.lettuce.core.ScanCursor.INITIAL;
+                    do {
+                        var entries = redis.hscan(key, offset, fields);
+                        for (String owner : entries.getMap().values()) {
+                            if (!owner.matches("[1-9a-z][0-9a-z]{3,8}")) throw new IllegalArgumentException("Invalid Worker owner");
+                            owners.add(owner);
+                        }
+                        offset = entries;
+                    } while (!offset.isFinished());
+                }
+                cursor = page;
+            } while (!cursor.isFinished());
+        } finally { client.shutdown(); }
+        return owners;
+    }
     WorkerIdentityService(WorkerIdentityRegistry registry) {
         this.registry = Objects.requireNonNull(registry, "registry");
     }

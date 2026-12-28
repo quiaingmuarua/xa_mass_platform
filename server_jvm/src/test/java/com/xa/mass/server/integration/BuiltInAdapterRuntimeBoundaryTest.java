@@ -354,9 +354,10 @@ class BuiltInAdapterRuntimeBoundaryTest {
                 "messageType", EVENT, "waitTimeoutMillis", 500), 17002);
         assertThat(post("/api/v1/runtime-view/endpoint-managers/system-builtin/workers:network-observe", List.of(worker)))
                 .containsEntry("statesByWorkerId", Map.of(worker, "unknown"));
-        assertThat(request("/api/v1/worker-groups/" + GROUP + "/workers:prepare",
-                Map.of("transportType", "BUILT_IN", "workerProperties", Map.of("clientWorkerKey", worker)))
-                .statusCode()).isEqualTo(400);
+        String prepare = "/api/v1/worker-groups/" + GROUP + "/workers:prepare";
+        var forged = Map.of("transportType", "BUILT_IN", "workerProperties", Map.of("clientWorkerKey", worker));
+        assertThat(request(prepare, forged).statusCode()).isEqualTo(403); // Admin cannot provide a Worker.
+        assertThat(request(prepare, forged, false).statusCode()).isEqualTo(400); // Trusted machine route.
     }
 
     private void rejected(String path, Object body, int code) throws Exception {
@@ -366,11 +367,15 @@ class BuiltInAdapterRuntimeBoundaryTest {
     }
 
     private HttpResponse<String> request(String path, Object body) throws Exception {
+        return request(path, body, true);
+    }
+
+    private HttpResponse<String> request(String path, Object body, boolean authenticated) throws Exception {
         var builder = HttpRequest.newBuilder(BASE.resolve(path)).timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json").POST(body == null
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(Jsons.toJson(body)));
-        builder.header("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey("proof"));
+        if (authenticated) builder.header("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey("proof"));
         var request = builder.build();
         return http.send(request, HttpResponse.BodyHandlers.ofString());
     }

@@ -57,7 +57,7 @@ export function usagePreview(
       (!p.has("agentId") || agents.get(c.userId) === p.get("agentId")) &&
       (!p.has("customerKind") ||
         p.get("customerKind") ===
-          (agents.has(c.userId) ? "managed" : accountType(c.userId, agents))) &&
+          (agents.get(c.userId) ? "managed" : accountType(c.userId, agents))) &&
       (!p.has("group") || p.get("group") === "legacy") &&
       (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy") &&
       (!p.has("pricing") ||

@@ -20,6 +20,7 @@ function directory() {
     [a, b, admin].map((caller) => ({
       ...caller,
       displayName: caller.userId,
+      allProjects: caller === admin,
       projectIds: caller.role === "operator" ? ["batch-checks"] : []
     }))
   );
@@ -100,11 +101,13 @@ describe("Batch Checks declared callers", () => {
     const users = directory();
     const source = new FundedBatchCheckSource(users);
     const original = await source.createTask(a, input);
+    await users.clearKey(admin, a.userId);
     await users.save(
       admin,
-      { ...a, role: "admin", displayName: "A", projectIds: [] },
+      { ...a, role: "admin", allProjects: true, displayName: "A", projectIds: [] },
       a.userId
     );
+    await users.issueKey(admin, a.userId);
     expect(await source.createTask({ ...a, role: "admin" }, input)).toEqual(original);
     expect((await source.createTask(b, input)).taskId).not.toBe(original.taskId);
     await expect(

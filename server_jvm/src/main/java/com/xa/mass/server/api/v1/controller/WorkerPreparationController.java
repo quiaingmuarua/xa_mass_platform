@@ -45,6 +45,7 @@ public class WorkerPreparationController {
         this.preparations = preparations;
     }
 
+    @com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability("workers.provide")
     @PostMapping("/{workerGroupId}/workers:prepare")
     @Operation(summary = "Prepare a Worker identity and Endpoint Binding", description = "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.")
     @ApiResponses({
@@ -85,6 +86,7 @@ public class WorkerPreparationController {
         );
     }
 
+    @com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability("workers.provide")
     @PostMapping("/{workerGroupId}/workers:prepare-batch")
     @Operation(summary = "Prepare multiple Worker identities and bindings", description = "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.")
     @ApiResponses({

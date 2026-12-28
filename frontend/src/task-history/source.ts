@@ -1,3 +1,4 @@
+import { can } from "@/access-policy";
 import { z } from "zod";
 import { taskViewSchema, jsonValueSchema } from "@/runtime-viewer/schemas";
 import {
@@ -434,7 +435,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
     const pageLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     this.expire();
     caller = this.directory.resolveCaller(caller, filters.projectId);
-    if (!filters.projectId && caller.role !== "admin")
+    if (!filters.projectId && !can(caller, "platform.manage"))
       throw new TaskApiError(403, "跨 Project 历史仅管理员可读");
     const user = selectTaskUser(caller, filters.userId);
     const rows = [...this.snapshots.values()]

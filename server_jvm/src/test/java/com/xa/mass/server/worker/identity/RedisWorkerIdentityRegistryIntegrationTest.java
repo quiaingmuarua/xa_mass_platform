@@ -93,8 +93,8 @@ class RedisWorkerIdentityRegistryIntegrationTest {
 
     @Test
     void previewReadsPersistedRegistrationAcrossClientKeyReuseAndReopeningTheRegistry() {
-        var users = TaskCallers.directory(new UserDirectory.User("alice", "Supplier", "operator", List.of(), List.of("supply")),
-                new UserDirectory.User("bobb", "Supplier", "operator", List.of(), List.of("supply")));
+        var users = TaskCallers.directory(new UserDirectory.User("alice", "Supplier", "supplier", List.of(), List.of("supply")),
+                new UserDirectory.User("bobb", "Supplier", "supplier", List.of(), List.of("supply")));
         var admin = TaskCallers.caller("1000", "admin");
         var socket = WorkerTransportType.WEBSOCKET;
         var directory = new WorkerEndpointDirectory(Map.of("ws", new Endpoint(socket, URI.create("ws://127.0.0.1:18183"))),
@@ -114,6 +114,8 @@ class RedisWorkerIdentityRegistryIntegrationTest {
                 assertThat(ids.computeIfAbsent(response.workerId(), ignored -> id)).isEqualTo(id);
             }
             assertThat(ids).hasSize(2);
+            assertThat(WorkerIdentityService.registeredProviders(testScope.keyspace(), REDIS_URL))
+                    .containsExactlyInAnyOrder("alice", "bobb");
             registry.close();
             registry = new RedisWorkerIdentityRegistry(redisClient, testScope.keyspace());
             var view = new RuntimeViewService(catalog, null, null, null, mock(WorkerProperties.class),

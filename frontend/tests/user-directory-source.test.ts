@@ -38,6 +38,13 @@ it("separates Worker grants from user edits, key changes and disabled groups", a
   await expect(mock.replaceWorkerGroups(OPERATOR_A, id, all)).rejects.toThrow();
   await expect(mock.replaceWorkerGroups(ADMIN, ADMIN.userId, all)).rejects.toThrow();
   await expect(mock.replaceWorkerGroups(ADMIN, id, ["other"])).rejects.toThrow();
+  await expect(mock.replaceWorkerGroups(ADMIN, id, all)).rejects.toThrow();
+  await mock.clearKey(ADMIN, id);
+  await mock.save(
+    ADMIN,
+    { userId: id, displayName: "Supplier", role: "supplier", projectIds: [] },
+    id
+  );
   const user = await mock.replaceWorkerGroups(ADMIN, id, all);
   const changed = await mock.save(
     ADMIN,
@@ -190,8 +197,8 @@ it("independent API clients authenticate by key and read the shared Server direc
     "userc"
   );
   await second.load(true);
-  expect(second.requireCurrent().displayName).toBe(user.displayName);
-  expect(second.requireCurrent().projectIds).toEqual(["messages"]);
+  expect(second.current.value).toBeNull();
+  expect(second.error.value).toMatch(/角色|权限/);
   second.logout();
   await second.login(key);
   expect(second.requireCurrent().displayName).toBe("Renamed");

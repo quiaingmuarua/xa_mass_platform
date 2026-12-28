@@ -89,11 +89,11 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 
 [内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。每次安装的执行配置固定。受管实例必须先停接并排空到终态发送退出，才允许替换配置。空闲修改复用同一路径，繁忙时保持原服务。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
 
-[独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求平台管理员，资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
+[独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求 chat 项目管理权限，跨项目资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
 
-[Server 用户目录](../server_jvm/README.md#llm-roles)唯一持有账号、凭据哈希与角色授权。应用提供受保护的角色预置，按实际能力与 Project 判断入口。持有 `chat.members.create` 的开通人仅可开通普通成员。禁止扩大模型权限、借用平台管理员身份、读取全局目录或补发既有凭据。交付页只在本次创建成功后持有明文，不写入日志、用量或存储。
+[Server 用户目录](../server_jvm/README.md#capability-roles)持有账号、凭据哈希、单一角色及资源范围。业务准入核对有效权限、Project 和资源归属。平台账号统一在 Console 管理。`chat.members.create` 保留可信委托开通，不能补发他人凭据或读取客户账单。
 
-[客户归属](README.md#customer-operations)在平台管理员创建成员时确定。账号、可选分组和归属同事务提交。代理商只有 `chat.customers.view`，不需要模型消费资格。客户报表和导出从当前登录身份限定名单，只读取已落盘的消费事实，不向代理商暴露技术链路、密钥身份、内部价格或用户组。分组变更只影响后续消费，代理商停用保留客户及个人 Key。
+[客户归属](README.md#customer-operations)由应用持有。`chat` 的代理开户需要 `customers.create`，查账需要 `chat.customers.view`。申请编号与原端领取凭据分离，客户确认时重新验证代理权限及组身份版本。账号、可选分组和归属同事务提交。报表和导出从获准客户名单出发，覆盖未分组和零消费客户。分组变更只影响后续消费，撤权保留历史。
 
 鉴权、授权、业务准入独立决策，缺失或异常时拒绝。统计和诊断只被动观察，在应用边界隔离故障。关闭、替换、容量耗尽或观察器异常均不得改变派发、独占、取消、归还、回执和交付。协议边界只提取已有事实，统计口径、存储和页面独立演进。禁止在执行路径中聚合计数、按帧发事件或建设通用插件框架。
 

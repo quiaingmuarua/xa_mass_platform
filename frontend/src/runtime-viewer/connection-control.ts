@@ -1,3 +1,4 @@
+import { can } from "@/access-policy";
 import { z } from "zod";
 import {
   callerHeaders,
@@ -187,7 +188,8 @@ export class MockWorkerConnectionControlSource
 
   private target(caller: TaskCaller, group: string, worker: string) {
     const actor = this.directory.resolveCaller(caller, undefined, "runtime.view");
-    if (actor.role !== "admin") throw new TaskApiError(403, "接入控制仅限管理员");
+    if (!can(actor, "platform.manage"))
+      throw new TaskApiError(403, "接入控制仅限管理员");
     const target = this.workers.find(
       (value) => value.workerGroupId === group && value.workerId === worker
     );

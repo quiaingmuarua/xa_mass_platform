@@ -93,10 +93,11 @@ export function destination(value: unknown) {
   if (
     value == null &&
     llmIdentity.current.value &&
-    canUseConsole(llmIdentity.current.value, "runtime.view")
+    (canUseConsole(llmIdentity.current.value, "runtime.view") ||
+      canUseConsole(llmIdentity.current.value, "projects.observe"))
   )
     return resourceLink(
-      llmIdentity.current.value.role === "admin" &&
+      canUseConsole(llmIdentity.current.value, "projects.manage") &&
         canUseConsole(llmIdentity.current.value, "chat.use")
         ? "services"
         : "overview"

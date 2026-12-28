@@ -82,7 +82,7 @@ public final class RuntimeCaller {
         try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
             operation = "admin-identity";
             var identity = admin.me();
-            require(identity.roleId().equals("admin") && identity.userId().equals("1000"), "Expected fixture administrator");
+            require(identity.permissions().contains("platform.manage") && identity.userId().equals("1000"), "Expected fixture administrator");
             var ops = admin.operations();
             operation = "group-register";
             var registered = ops.registerWorkerGroup(group, Map.of(), List.of(EVENT));
@@ -100,7 +100,7 @@ public final class RuntimeCaller {
                     && List.of(project).equals(user.get("projectIds")) && Boolean.FALSE.equals(user.get("hasAccessKey")),
                     "Unexpected initial operator grants or key");
             operation = "provider-create";
-            ops.createUser(provider, "Invoice provider", "operator", List.of());
+            ops.createUser(provider, "Invoice provider", "supplier", List.of());
             var supplier = ops.replaceWorkerGroups(provider, List.of(group));
             require(provider.equals(supplier.get("userId")) && List.of(group).equals(supplier.get("workerGroupIds"))
                     && List.of().equals(supplier.get("projectIds")), "Unexpected Provider grants");
@@ -112,6 +112,8 @@ public final class RuntimeCaller {
                 ops.createUser(operator, "Batch Checks consumer", "operator", List.of("batch-checks"));
                 storeKey(Path.of(env("BATCH_KEY_FILE")), ops.issueAccessKey(operator));
                 ops.adjustCredits(operator, java.util.UUID.randomUUID().toString(), 10000L, "Isolated Batch Checks acceptance");
+                ops.createUser("1004", "Fleet observer", "fleet-reader", List.of());
+                storeKey(Path.of(env("FLEET_KEY_FILE")), ops.issueAccessKey("1004"));
             }
         }
     }
@@ -122,12 +124,10 @@ public final class RuntimeCaller {
 
     private void bindPool(Path witnesses) throws Exception {
         operation = "worker-readiness";
-        Map<String, String> workers;
-        try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
-            workers = awaitWorkers(operator.operations(), witnesses);
-        }
         try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
             var ops = admin.operations();
+            // The provisioning identity can observe the unbound Group. The consumer cannot.
+            var workers = awaitWorkers(ops, witnesses);
             operation = "pool-create";
             var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
             var spec = Map.of("dimensions", List.of(dimension));
@@ -162,7 +162,7 @@ public final class RuntimeCaller {
         try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
             operation = "operator-identity";
             var identity = operator.me();
-            require(identity.userId().equals(owner) && identity.roleId().equals("operator") && !identity.workerProvider()
+            require(identity.userId().equals(owner) && identity.permissions().contains("platform.use") && !identity.permissions().contains("platform.manage") && !identity.workerProvider()
                     && identity.taskScope().equals("own") && identity.projectScope().equals("assigned")
                     && identity.projectIds().equals(List.of(project)), "Unexpected operator identity or grants");
             var ops = operator.operations();
@@ -179,8 +179,16 @@ public final class RuntimeCaller {
             expectRejected(403, 12013, () -> ops.registerWorkerGroup(group, Map.of(), List.of(EVENT)));
             operation = "worker-readiness";
             String beforeBinding = System.getenv("XA_NIGHTLY_WORKERS_BEFORE_BINDING");
-            Map<String, String> workers = beforeBinding == null ? awaitWorkers(ops, witnesses)
-                    : JSON.fromJson(beforeBinding, new TypeToken<Map<String, String>>() {});
+            Map<String, String> workers;
+            if (beforeBinding != null) {
+                workers = JSON.fromJson(beforeBinding, new TypeToken<Map<String, String>>() {});
+            } else if (System.getenv("XA_NIGHTLY_FLEET_KEY_FILE") != null) {
+                try (var observer = RegistrationAcceptance.connect("FLEET_KEY_FILE")) {
+                    workers = awaitWorkers(observer.operations(), witnesses);
+                }
+            } else {
+                workers = awaitWorkers(ops, witnesses);
+            }
             var rpc = operator.rpc();
             operation = "selector-denial";
             var bypass = new Rpc.Item("rejected-" + runId, EVENT, Map.of("nonce", "rejected-" + runId, "amounts", List.of(1)),

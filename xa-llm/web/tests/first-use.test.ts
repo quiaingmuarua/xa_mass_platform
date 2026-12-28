@@ -231,7 +231,7 @@ describe("service reference data", () => {
       assignments: { DeepSeek: "direct" }
     });
     expect(demo.consumer("first", "/keys")).toHaveLength(1);
-    demo.resetConsumer();
+    demo.reset();
     expect(demo.consumer("first", "/keys")).toHaveLength(0);
   });
   it("keeps reviewed endpoint settings independent of the snapshot contents", () => {

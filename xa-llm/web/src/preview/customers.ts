@@ -1,65 +1,40 @@
-import { previewAgents, previewCreate, previewIssue } from "../preview";
+import { previewAgents } from "../preview";
 import { customerCsv, WorkspaceApiError } from "../shared/api";
 import type { Call } from "../usage/usage";
 import type { Demo } from "./data";
 
 // Use the same synthetic identities and pre-pricing records as the other Preview views.
 export function accountType(id: string, owners: ReadonlyMap<string, string>) {
-  if (owners.has(id)) return "agent:" + owners.get(id);
-  return ["1000", "owner", "viewer", "llmci"].includes(id) ? "other" : "direct";
+  if (owners.get(id)) return "agent:" + owners.get(id);
+  return owners.has(id) ? "direct" : "other";
 }
-export async function agentPreview(
-  demo: Demo,
-  owners: Map<string, string>,
-  path: string,
-  body?: Record<string, unknown>,
-  monthly = false
-) {
-  if (!body)
-    return Array.from(previewAgents, ([userId, a]) => {
-      const customers = Array.from(owners)
-        .filter(([, id]) => id === userId)
-        .map(([id]) => id);
-      const entry = {
-        userId,
-        displayName: a.name,
-        enabled: a.enabled,
-        customers: customers.length
-      };
-      if (!monthly) return entry;
-      const done = demo.records.value.filter(
-        (c) => c.outcome === "completed" && customers.includes(c.userId)
-      );
-      return {
-        ...entry,
-        month: {
-          freshness: { status: "ready", updatedAt: Date.now() },
-          activeCustomers: new Set(done.map((c) => c.userId)).size,
-          completed: done.length,
-          valued: 0,
-          gap: false
-        }
-      };
-    });
-  if (path === "/agents") {
-    const { userId, accessKey } = await previewCreate(
-      String(body.userId),
-      String(body.displayName),
-      true
+export function agentPreview(demo: Demo, owners: Map<string, string>, monthly = false) {
+  return Array.from(previewAgents(), ([userId, a]) => {
+    const customers = Array.from(owners)
+      .filter(([, id]) => id === userId)
+      .map(([id]) => id);
+    const entry = {
+      userId,
+      displayName: a.name,
+      enabled: a.enabled,
+      canEnroll: a.canEnroll,
+      customers: customers.length
+    };
+    if (!monthly) return entry;
+    const done = demo.records.value.filter(
+      (c) => c.outcome === "completed" && customers.includes(c.userId)
     );
-    return { userId, accessKey };
-  }
-  const [, , userId, op] = path.split("/");
-  const a = previewAgents.get(userId);
-  if (!a) throw new WorkspaceApiError("agent_unavailable", 404);
-  if (op === "name") a.name = String(body.displayName);
-  else if (op === "disable") a.enabled = false;
-  else if (op === "access-key") {
-    a.enabled = true;
-    const { accessKey } = await previewIssue(userId, a.name, true);
-    return { userId, accessKey };
-  } else throw new WorkspaceApiError("invalid_request");
-  return { userId, displayName: a.name, enabled: a.enabled };
+    return {
+      ...entry,
+      month: {
+        freshness: { status: "ready", updatedAt: Date.now() },
+        activeCustomers: new Set(done.map((c) => c.userId)).size,
+        completed: done.length,
+        valued: 0,
+        gap: false
+      }
+    };
+  });
 }
 
 function metric(rows: Call[]) {
@@ -125,7 +100,7 @@ export function customerPreview(
       (!owner || owners.get(u.id) === owner) &&
       (!p.has("user") || u.id === p.get("user")) &&
       (!p.has("customerKind") ||
-        owners.has(u.id) === (p.get("customerKind") === "managed")) &&
+        !!owners.get(u.id) === (p.get("customerKind") === "managed")) &&
       (u.name + " " + u.id)
         .toLowerCase()
         .includes((p.get("search") || "").toLowerCase())
@@ -254,7 +229,7 @@ export function customerPreview(
       userId: u.id,
       displayName: u.name,
       grouped: !!demo.groups.groupFor(u.id),
-      ...(!agent ? { agentId: owners.get(u.id) } : {}),
+      ...(!agent ? { agentId: owners.get(u.id) || undefined } : {}),
       usage: metric(calls.filter((c) => c.userId === u.id))
     }))
     .filter((r) =>

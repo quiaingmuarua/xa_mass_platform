@@ -37,11 +37,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
     public static final String SECURITY_SCHEME = "accessKey";
 
-    /** Also open this mapped operation to callers without platform.use. Resource checks stay at the owner. */
+    /** Require one of these capabilities, including for platform users. Resource checks stay at the owner. */
     @Target(ElementType.METHOD)
     @Retention(RetentionPolicy.RUNTIME)
     public @interface Capability {
-        String value();
+        String[] value();
     }
 
     @Override public void addInterceptors(InterceptorRegistry registry) {
@@ -57,13 +57,18 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                     if (AccessKeyFilter.exemptRequest(request.getMethod(), path)) return true;
                     throw new ServerException(ServerErrorCode.UNAUTHENTICATED, "api.admission", null, null);
                 }
-                if (caller.hasPermission("platform.use")) return true;
                 var grant = handler instanceof HandlerMethod method ? method.getMethodAnnotation(Capability.class) : null;
                 String uri = request.getRequestURI();
-                if (grant == null || uri.contains(";") || uri.contains("%") || uri.contains("//") || uri.contains("/.")
-                        || !("GET".equals(request.getMethod()) || "POST".equals(request.getMethod())))
+                if (grant == null) {
+                    caller.requirePermission("platform.use");
+                    return true;
+                }
+                if (uri.contains(";") || uri.contains("%") || uri.contains("//") || uri.contains("/.")
+                        || !java.util.Set.of("GET", "POST", "PUT", "PATCH").contains(request.getMethod()))
                     throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "api.admission", null, null);
-                if (!grant.value().isEmpty()) caller.requirePermission(grant.value());
+                if (java.util.Arrays.stream(grant.value()).noneMatch(p ->
+                        p.isEmpty() || (p.equals("platform.manage") ? caller.managesPlatform() : caller.hasPermission(p))))
+                    throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "api.admission", null, null);
                 return true;
             }
         };
@@ -83,12 +88,12 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
         return document -> {
             document.getComponents().addSecuritySchemes(SECURITY_SCHEME, new SecurityScheme()
                     .type(SecurityScheme.Type.HTTP).scheme("bearer")
-                    .description("Per-user access key issued by an administrator. Provider Prepare requires an enabled user; "
+                    .description("Per-user access key from activation or platform management. Provider Prepare requires an enabled supplier with a Group grant. "
                             + "trusted Host and internal Adapter routes use their deployment ingress."));
             if (document.getPaths() == null) return;
             document.getPaths().forEach((template, item) -> item.readOperationsMap().forEach((method, operation) -> {
                 if (AccessKeyFilter.exemptTemplate(method.name(), template)) {
-                    if (!AccessKeyFilter.isPrepare(template)) return;
+                    if (!AccessKeyFilter.isPrepare(template) && !template.contains("/enrollments/")) return;
                     operation.addSecurityItem(new SecurityRequirement());
                 }
                 operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));

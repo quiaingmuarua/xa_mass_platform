@@ -230,7 +230,7 @@ const issues = computed(() => {
   </section>
   <template v-else>
     <div v-if="manager" class="preview-actions">
-      <span>演示修改仅保留在本页，刷新后重置。</span>
+      <span>当前为模拟数据，重置演示后恢复初始配置。</span>
       <button class="solid-action" @click="emit('editModels')">
         <Plus />模拟登记模型
       </button>

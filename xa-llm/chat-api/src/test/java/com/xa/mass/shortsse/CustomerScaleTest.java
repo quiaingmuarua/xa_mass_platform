@@ -27,8 +27,8 @@ class CustomerScaleTest {
         var global = Map.of("from",period.get("from"),"to",period.get("to"),
                 "scope","global","groupBy","agent","sort","consumption");
         try (var db=PgFixture.open(tmp); var initial=directory(db)) {
-            String login=initial.createAgent(ADMIN,"agent1","Agent 1").accessKey();
-            for (int i=2;i<=20;i++) initial.createAgent(ADMIN,"agent"+i,"Agent "+i);
+            String login=createAgent(initial,"agent1","Agent 1").accessKey();
+            for (int i=2;i<=20;i++) createAgent(initial,"agent"+i,"Agent "+i);
             seedCustomers(db,2000,20);
             var names=new String[1800];
             for (int i=0;i<names.length;i++) names[i]="c%04d".formatted(i+1);

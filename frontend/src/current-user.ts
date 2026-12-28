@@ -10,9 +10,34 @@ export interface AuthenticatedUser {
   role: RoleDefinition;
 }
 
+/** Compare an admitted login with a fresh /me snapshot before reusing a mounted view. */
+export function sameAccess(
+  current: ConsoleUser,
+  { user, role }: AuthenticatedUser
+): boolean {
+  const previous = current.access;
+  return (
+    !!previous &&
+    current.userId === user.userId &&
+    previous.id === role.id &&
+    previous.taskScope === role.taskScope &&
+    previous.projectScope === role.projectScope &&
+    JSON.stringify(current.projectIds) === JSON.stringify(user.projectIds) &&
+    JSON.stringify(current.workerGroupIds ?? []) ===
+      JSON.stringify(user.workerGroupIds ?? []) &&
+    previous.permissions.length === role.permissions.length &&
+    previous.permissions.every((p) => role.permissions.includes(p))
+  );
+}
+
 export const roleId = z.string().refine(isRole);
 const permission = z.enum([
   "platform.use",
+  "platform.manage",
+  "projects.manage",
+  "projects.observe",
+  "workers.provide",
+  "customers.create",
   "console.view",
   "users.manage",
   "credits.view",

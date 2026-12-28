@@ -86,7 +86,7 @@ public final class TaskRpcPreparationService {
      */
     public TaskCreateResponse ensureRawChannel(TaskCaller caller, TaskRpcPrepareRequest request) {
         Objects.requireNonNull(caller, "caller");
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         if (request == null
                 || request.projectId() == null || request.projectId().isBlank()
                 || request.workerGroupId() == null || request.workerGroupId().isBlank()) {

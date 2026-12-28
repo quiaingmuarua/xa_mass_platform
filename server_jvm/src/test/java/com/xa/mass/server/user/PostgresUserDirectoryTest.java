@@ -107,7 +107,7 @@ class PostgresUserDirectoryTest {
             var mvc = client(directory);
             mvc.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":[]}
+                            {"userId":"userc","displayName":"User C","role":"supplier","projectIds":[]}
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.userId").value("userc"))
@@ -118,13 +118,12 @@ class PostgresUserDirectoryTest {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.workerGroupIds[0]").value("supply"));
             mvc.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"displayName":"User C updated","role":"operator","projectIds":["batch-checks","messages"]}
+                            {"displayName":"User C updated","role":"supplier","projectIds":[]}
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.displayName").value("User C updated"))
                     .andExpect(jsonPath("$.workerProvider").value(true))
-                    .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"))
-                    .andExpect(jsonPath("$.projectIds[1]").value("messages"));
+                    .andExpect(jsonPath("$.projectIds").isEmpty());
 
             String body = mvc.perform(post("/api/v1/users/userc/access-key").header("Authorization", bearer("1000")))
                     .andExpect(status().isOk())
@@ -165,7 +164,7 @@ class PostgresUserDirectoryTest {
             assertThat(restarted.users()).filteredOn(u -> u.userId().equals("userc")).singleElement()
                     .satisfies(user -> {
                         assertThat(user.displayName()).isEqualTo("User C updated");
-                        assertThat(user.projectIds()).containsExactly("batch-checks", "messages");
+                        assertThat(user.projectIds()).isEmpty();
                         assertThat(user.hasAccessKey()).isTrue();
                         assertThat(user.workerProvider()).isTrue();
                     });
@@ -188,7 +187,7 @@ class PostgresUserDirectoryTest {
             assertThat(directory.authenticate(devKey("1000")).userId()).isEqualTo("1000");
             assertThat(directory.containsUser("1001")).isTrue();
             assertThat(directory.users()).hasSize(3);
-            assertThat(directory.roles()).hasSize(2);
+            assertThat(directory.roles()).hasSize(4);
             // Writes fail explicitly with 503/USER_DIRECTORY_UNAVAILABLE without mutating the snapshot.
             assertThatThrownBy(() -> directory.clearAccessKey(directory.authenticate(devKey("1000")), "1001"))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
@@ -206,6 +205,9 @@ class PostgresUserDirectoryTest {
             var admin = users.authenticate(devKey("1000"));
             assertThatThrownBy(() -> users.replaceWorkerGroups(admin, "1000", List.of("chat-workers")))
                     .isInstanceOf(ServerException.class);
+            users.clearAccessKey(admin,"1001");
+            users.update(admin,"1001",new UserDirectory.UpdateUser("Provider","supplier",List.of()));
+            var providerKey = users.issueAccessKey(admin,"1001").accessKey();
             var before = users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"));
             assertThat(users.replaceWorkerGroups(admin, "1001", List.of("chat-workers"))).isEqualTo(before);
             var previous = before.workerGroupIds();
@@ -215,7 +217,7 @@ class PostgresUserDirectoryTest {
                     .isInstanceOfSatisfying(ServerException.class, e ->
                             assertThat(e.errorCode()).isEqualTo(ServerErrorCode.USER_DIRECTORY_CONFLICT));
             assertThat(users.replaceWorkerGroups(admin, "1001", previous, List.of())).isEqualTo(before);
-            assertThat(open.requireUser(users.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            assertThat(open.requireUser(users.authenticate(providerKey), "chat-workers")).isEqualTo("1001");
             var unavailable = new UserDirectory(projects(), new PostgresUserDirectoryStore(db, MAPPER) {
                 @Override public void replaceWorkerGroups(String id, List<String> groups) throws IOException {
                     throw new IOException("rejection before commit");
@@ -223,17 +225,17 @@ class PostgresUserDirectoryTest {
             }, java.util.Map.of(), null, open);
             assertThatThrownBy(() -> unavailable.replaceWorkerGroups(admin,"1001", List.of()))
                     .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
-            assertThat(open.requireUser(unavailable.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            assertThat(open.requireUser(unavailable.authenticate(providerKey), "chat-workers")).isEqualTo("1001");
             var managers = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("llm-host-managers");
             var closed = new UserDirectory(projects(), store, java.util.Map.of(), null, managers);
-            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(devKey("1001")), "chat-workers")).isInstanceOf(ServerException.class);
-            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(devKey("1001")), "llm-host-managers")).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(providerKey), "chat-workers")).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> managers.requireUser(closed.authenticate(providerKey), "llm-host-managers")).isInstanceOf(ServerException.class);
             assertThat(closed.findCaller("1001").workerGroupIds()).containsExactly("chat-workers");
             closed.replaceWorkerGroups(admin, "1001", List.of("chat-workers", "llm-host-managers"));
             var reopened = new UserDirectory(projects(), store, java.util.Map.of(), null, open);
-            assertThat(open.requireUser(reopened.authenticate(devKey("1001")), "chat-workers")).isEqualTo("1001");
+            assertThat(open.requireUser(reopened.authenticate(providerKey), "chat-workers")).isEqualTo("1001");
             closed.replaceWorkerGroups(admin, "1001", List.of("llm-host-managers"));
-            assertThat(managers.requireUser(closed.authenticate(devKey("1001")), "llm-host-managers")).isEqualTo("1001");
+            assertThat(managers.requireUser(closed.authenticate(providerKey), "llm-host-managers")).isEqualTo("1001");
             assertThatThrownBy(() -> closed.replaceWorkerGroups(admin, "1001", List.of("chat-workers")))
                     .isInstanceOf(ServerException.class);
         }

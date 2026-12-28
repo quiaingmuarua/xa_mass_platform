@@ -46,7 +46,6 @@ const emit = defineEmits<{
   expandSample: [];
   changed: [];
   issue: [KeySeed];
-  empty: [];
   pane: ["hosts" | "instances"];
 }>();
 
@@ -598,9 +597,6 @@ watch(
                     <small v-if="personal"
                       >仅本机渠道需要先关联全局定义才能用于个人 Key。</small
                     >
-                    <button v-if="manager" class="llm-text" @click="emit('empty')">
-                      演示空 Host
-                    </button>
                   </div>
                 </details>
                 <button

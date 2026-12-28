@@ -152,8 +152,13 @@ class CreditAccountRedisIntegrationTest {
         assertThat(store.adjust("1001", "1000", request).transaction().sequence()).isEqualTo(1);
         var users = CreditHttpTest.directory(temp);
         var admin = users.authenticate("xak_dev_1000");
-        users.update(admin, "1001", new UserDirectory.UpdateUser("renamed", "admin", List.of()));
-        assertThat(new CreditService(users, store).account(users.authenticate("xak_dev_1001"), "1001").balance()).isEqualTo(100);
+        var change = new UserDirectory.UpdateUser("renamed", "admin", List.of(), null, true);
+        assertThatThrownBy(() -> users.update(admin, "1001", change)).isInstanceOf(ServerException.class);
+        users.clearAccessKey(admin, "1001");
+        users.update(admin, "1001", change);
+        var replacement = users.issueAccessKey(admin, "1001");
+        assertThatThrownBy(() -> users.authenticate("xak_dev_1001")).isInstanceOf(ServerException.class);
+        assertThat(new CreditService(users, store).account(users.authenticate(replacement.accessKey()), "1001").balance()).isEqualTo(100);
         users.create(admin, new UserDirectory.User("tempuser", "Temporary", "operator", List.of()));
         var service = new CreditService(users, store);
         service.adjust(admin, "tempuser", input(7));

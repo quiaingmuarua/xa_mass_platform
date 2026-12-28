@@ -210,7 +210,13 @@ vi.mock("@/development-users", async (importOriginal) => {
         role: "operator",
         projectIds: ["batch-checks", "messages"]
       },
-      { userId: "1004", displayName: "管理员 D", role: "admin", projectIds: [] }
+      {
+        userId: "1004",
+        displayName: "管理员 D",
+        role: "admin",
+        allProjects: true,
+        projectIds: []
+      }
     ]
   };
 });
@@ -266,8 +272,18 @@ describe("console login and shared task access", () => {
       .getElementById("console-user-form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
+    expect(document.querySelector('[aria-label="Worker 授权 userc"]')).toBeNull();
+    button("新增用户").click();
+    await settle();
+    input("userId", "hostc");
+    input("用户名称", "供应商 C");
+    await select("用户角色", "供应商 · supplier");
     document
-      .querySelector<HTMLButtonElement>('[aria-label="Worker 授权 userc"]')!
+      .getElementById("console-user-form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Worker 授权 hostc"]')!
       .click();
     await settle();
     expect(document.querySelector("h1")?.textContent).toBe("Worker 授权");
@@ -284,8 +300,8 @@ describe("console login and shared task access", () => {
       {
         role: "operator",
         projectIds: ["messages"],
-        workerProvider: true,
-        workerGroupIds: ["chat-workers"],
+        workerProvider: false,
+        workerGroupIds: [],
         hasAccessKey: false
       }
     );
@@ -360,7 +376,9 @@ describe("console login and shared task access", () => {
     const messages = vi.spyOn(MockMessageTaskSource.prototype, "listTasks");
     const router = await mount();
     await login(noProjectKey);
-    expect(router.currentRoute.value.fullPath).toBe("/?view=home");
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe("/?view=home")
+    );
     expect(document.body.textContent).toContain("尚未分配可用的业务 Project");
     expect(checks).not.toHaveBeenCalled();
     expect(messages).not.toHaveBeenCalled();

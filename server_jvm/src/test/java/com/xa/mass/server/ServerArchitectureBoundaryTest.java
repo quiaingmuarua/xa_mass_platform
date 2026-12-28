@@ -188,7 +188,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(21L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(22L);
+        assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("WorkerProviderSessionController.java")).isRegularFile();
         assertThat(CONTRACTS.resolve("ApiErrorResponse.java"))
@@ -774,6 +775,7 @@ class ServerArchitectureBoundaryTest {
                 controlPlane,
                 taskHistory,
                 userPackage.resolve("PostgresUserDirectoryStore.java"), userPackage.resolve("UserDirectory.java"),
+                userPackage.resolve("Enrollments.java"),
                 projectPackage.resolve("PostgresProjectDirectoryStore.java"),
                 poolPackage.resolve("PostgresPoolDirectoryStore.java")
         ))

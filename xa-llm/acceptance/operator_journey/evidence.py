@@ -12,7 +12,7 @@ from archives import require
 STAGES = {
     "deployment": "标准 ZIP 部署与管理员登录",
     "supply": "首个渠道与账号",
-    "authorization": "经理开通与成员分组",
+    "authorization": "项目代理授权与客户原端激活",
     "playground": "消费者登录、签发 Key 与首单",
     "consumer": "SDK 消费与权限隔离",
     "operator": "供给扩张、模型授权与凭据轮换",

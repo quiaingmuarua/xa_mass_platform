@@ -548,6 +548,8 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
+        if (path.contains("/enrollments/"))
+            return Set.of(path.endsWith("/confirm") ? "204" : "200", "400","401","403","404","409","429","503");
         if (path.endsWith("/workers:prepare") || path.endsWith("/workers:prepare-batch")) {
             return Set.of("200", "400", "401", "403", "503");
         }

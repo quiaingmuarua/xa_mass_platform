@@ -57,8 +57,9 @@ registers `extension.worker.invoice.total`, creates a TARGET Pool with the
 required Worker dimension `cohort` and selector `worker.invoice.target`,
 and binds it on the existing raw RPC Project. Prepare A's channel with two
 refill entries for this Pool, each with count 1 and target `{"cohort":["blue"]}`
-or `{"cohort":["amber"]}`. A is an operator assigned that Project, B is a
-separate Provider-enabled operator with no Projects.
+or `{"cohort":["amber"]}`. Give consumer A access to that Project. Supply B
+uses a separate account with `workers.provide`, no Projects and an explicit
+grant for the Provider Group. Never use the Consumer credential for Prepare.
 
 In the protected `release-preview-load` GitHub Environment set the secrets
 `INDEPENDENT_CONSUMER_KEY` and `INDEPENDENT_PROVIDER_KEY` and the
@@ -112,8 +113,9 @@ supports v4.15 locally and Provider-enabled releases from v4.16 on GCP.
    through the Java Worker SDK, reports its cohort and records its assigned Worker ID. The
    Handler sums integer amounts in minor units and records the nonce and total
    at the executing Host.
-3. In local mode `bind` uses A's key to observe both Hosts' exact Worker IDs
-   in HOT scheduling state. The administrator creates a TARGET Pool over
+3. In local mode `bind` uses the provisioning administrator to observe both
+   Hosts' exact Worker IDs in HOT scheduling state before the consumer can
+   access the Group. The administrator creates a TARGET Pool over
    `cohort` and tries to prepare the channel for A. The
    Server rejects the unbound Pool with HTTP 400 and code 12001. The caller
    updates the same Project, retaining its original Targeted binding and adding
@@ -124,7 +126,9 @@ supports v4.15 locally and Provider-enabled releases from v4.16 on GCP.
 4. The caller's `execute` command uses the operator key and the registered
    event `extension.worker.invoice.total`. It verifies blue and amber routing
    against the pre-binding Worker IDs in local mode and the observed HOT IDs
-   in GCP mode. Both routes also check the Host receipts. The caller checks
+   in GCP mode. The deployed mixed run uses the canary for observations.
+   The standalone GCP example requires explicit `runtime.view` on the
+   observing caller. Both routes also check the Host receipts. The caller checks
    rejection of an admin operation and of a direct Worker ID selector. For
    the delayed invoice, the blue Handler records its Worker ID and invoice
    nonce on entry. A verifies that witness and checks that the Result is still
@@ -146,7 +150,16 @@ waits for a particular Android App to return. Eight Java Hosts advertise
 Group. Only lab2 advertises `restricted`, and lab1/lab3 advertise `decoy`.
 The invoice channel keeps its two stable aliases blue and amber. All eleven
 Hosts publish their own ready receipt. The Caller checks the exact IDs and
-properties against live network and scheduling observations.
+properties against live network and scheduling observations. In the isolated
+mixed run a separate observer has only `runtime.view` and `console.view`.
+The Batch Checks consumer must get a 403 on global Worker preview and
+continues to own all Tasks, debits and exports. The observer verifies
+network and scheduling states with private properties redacted. The provisioning identity verifies all eleven live
+`checkProfile` values during initial registration and after the restricted
+App returns. It is absent from the Task, debit and export phases. The
+`fleet-ready` and `fleet-restored` receipts record the two caller IDs, the
+denial and the verified profile count. The deployed canary needs both
+`platform.use` and `runtime.view` for full Worker observations.
 
 The operator creates two finite Tasks under one `provider-registration` check,
 because each Task freezes its selector at creation. With lab2 stopped, the

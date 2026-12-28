@@ -75,7 +75,7 @@ continues to cover the original encrypted bytes. The first 5.0.0 importer can re
 a supply mismatch for otherwise valid unsorted model lists. Preserve that source
 and the unready database. Use a verified corrected importer on a fresh target.
 
-For file-backed users supply the active JSON path in `users`. For file-managed built-ins replace `supply` with `fileSupply` pointing to the old declaration. The imported configuration stays read-only. Require explicit global channel references. The import accepts no Remote Host directory. Remote Hosts keep their local secrets.
+Provide `XA_MASS_REDIS_URL` for the stopped source scope. The reviewed digest includes the sorted set of registered supplier IDs. Mixed supplier and business accounts or missing owners block the import. For file-backed users supply the active JSON path in `users`. For file-managed built-ins replace `supply` with `fileSupply` pointing to the old declaration. The imported configuration stays read-only. Require explicit global channel references. The import accepts no Remote Host directory. Remote Hosts keep their local secrets.
 
 For v4.29.0 set `usage` to null and add `llm.legacy` with the complete original `models` array, including aliases, user restrictions and coding flags, and the old `default-model`. An explicit reviewed `policy` may split a group to preserve different per-user allowlists. Keep all previous group IDs, membership identities and the recommendation. Use selected grants only. Dormant references to registered but previously unlisted models must be omitted from these grants. The converter still validates the original channels, mappings and makers, and compares each active scope and key before import. An unprovable assignment blocks the operation. Resolve discrepancies on the source copy and repeat review. No missing approval fingerprint is invented. Remove the pending approval and explicitly approve the checked Host declaration before restoring trust.
 
@@ -146,8 +146,7 @@ reinterpret it as a customer grant.
 
 The table starts empty. Existing group terms, credentials, Usage values and
 revocations stay in place. The Runtime can select and insert assignments.
-There is no online update or delete. On restart, account enrollment installs
-the protected preset alongside the existing pair.
+There is no online update or delete. V10 replaces the old role presets while keeping these rows.
 
 If the deployment uses XA LLM customer reporting, check that the platform
 administrator can open `/llm/agents` and that existing members are direct.
@@ -178,6 +177,46 @@ one database backup. If only the derived totals need rebuilding, stop the
 Runtime and preserve a recovery point. As the migrator remove only the
 singleton from `llm.usage_rollup_state`, restart and check progress.
 Rebuilding does not reissue requests or change historical prices.
+
+## Account permission cutover
+
+V10 requires Runtime contract 4. Stop admissions and writers. Use the
+previous deployment's Redis URL and scope. The installer takes the original
+PostgreSQL, configuration and scoped Redis recovery point before migration.
+For a manual upgrade also preserve the Runtime configuration and private key
+files separately. Review `python3 tools/xa_mass_db.py plan-accounts` with the
+migrator login. The migration repeats this read-only inspection while holding
+the deployment lock. The installer saves its private `account-plan.json` at
+the recovery point. It contains account IDs, permission and resource evidence,
+login presence and proposed assignments. It excludes credential material and
+registration keys. Only a successful V10 entry in Flyway history marks
+this migration as applied. If V10 objects exist without that entry, the
+preflight stops before adopting any unverified permissions or enrollments.
+
+Only explicit platform scope grants global management. V9 administrators
+retain it. Ordinary operators keep their business grants. Restricted members
+retain chat-only access, delegated creators keep their limited permission
+and old read-only agents receive chat reporting without enrollment. Existing
+customer records include direct members with no group and no calls. A
+supplier can be identified by its old flag, Group grants, approved channels
+or a retained registration even after withdrawal of the last grant.
+
+Resolve every reported conflict before retrying. Reserve the original
+supplier ID for its registered Workers and provision independent credentials
+for the other use. If this would reassign existing customer data, stop and
+reconcile ownership with the operator. Never move registration fields, copy
+credentials or relabel historical Usage. Confirm both accounts independently.
+A name collision with a protected preset requires explicit source review.
+
+`backup-scope` reads only the chosen `xa_mass:<scope>:` prefix and preserves
+absolute expiration times. Protect the file like a database dump. Recovery
+requires a stopped, matching PostgreSQL deployment and an empty isolated
+destination for that exact Redis scope. Use the V10 tool with
+`restore-scope /private/runtime.scope <reviewed-sha256>`. It refuses
+another deployment, a changed file or a nonempty target. Do not merge a
+partial restore into a live scope. Rehearse recovery with the matching prior
+binary and private configuration before reopening admissions. Recheck
+revocations, ownership, consumption and independent Worker reconnection.
 
 ## Migration compatibility
 
@@ -227,7 +266,9 @@ Use the migrator with the intended deployment identity and scope. Record the rel
 
 ```sh
 python3 tools/xa_mass_db.py check
+python3 tools/xa_mass_db.py plan-accounts
 python3 tools/xa_mass_db.py backup /private/recovery-001
+python3 tools/xa_mass_db.py backup-scope /private/runtime.scope
 python3 tools/xa_mass_db.py migrate
 python3 tools/xa_mass_db.py verify
 ```

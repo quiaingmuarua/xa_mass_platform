@@ -81,10 +81,11 @@ XA LLM's `channel-id` identifies the logical inference channel. See
 for the lifecycle of its physical Tasks.
 The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
 The independent `xa.mass.scenarios.llm.member-creation-enabled` defaults to
-false. Boot supplies the XA LLM role presets and the enrollment setting.
-These include the read-only [customer operations](../xa-llm/README.md#customer-operations)
-role. A separate agent login needs no chat Project. Its reports use the
-existing consumption service and historical Usage store. The packaged
+false. Boot registers the application's enrollment policy. Server owns the
+four platform presets. Enabling enrollment makes the restricted member target
+available and adds `chat.members.create` to chat Project management.
+[Customer operations](../xa-llm/README.md#customer-operations) use separate
+Project-scoped read and enrollment permissions. The packaged
 workspace serves `/llm/agents` and `/llm/customers` with the same shell.
 Model access comes from [user group membership and personal key selections](../xa-llm/README.md#personal-api-keys).
 See [member creation](../xa-llm/deployment/README.md#member-creation).
@@ -199,10 +200,9 @@ revalidating an earlier release therefore receives the current entry even if
 `/static/js/` and `/static/css/` files are public and immutable for one year.
 These rules belong to the servlet application and do not change API responses.
 
-Boot supplies XA LLM's protected definitions to Server even with enrollment off
-so existing directories remain readable. Only explicit enrollment initializes
-a missing pair. Server validates [custom roles](../server_jvm/README.md#capability-roles)
-and publishes effective permissions from the current directory.
+Current account data remains readable with enrollment disabled. Server
+validates [custom roles](../server_jvm/README.md#capability-roles) and
+derives effective permissions for the assigned or platform scope at load time.
 
 Provide `xa.mass.database.url`, username, password-file and deployment-id.
 The database must already be initialized and bound to the configured Redis scope.

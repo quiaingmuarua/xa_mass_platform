@@ -224,9 +224,11 @@ example names below describe that isolated installation.
    verification may incur one charge. Enable separately and check installation.
 3. **Invite a member.** After enablement use **开放给团队** or open **用户与授权**.
    Create Developer with the intended model subset, review and confirm.
-   Use **开通新成员** to select this group in the creation form. A delegated
-   creator can only assign their own enabled group. To grant an existing user
-   such as Alice, use **成员分组**. Deliver login credentials privately.
+   For agent onboarding, authorize the Developer group and have Alice
+   [activate from her own browser](../README.md#customer-operations).
+   Only Alice receives her login Key. For direct enrollment, **开通新成员**
+   issues a one-time login Key for private delivery. A delegated creator
+   can only grant their own enabled group. Use **成员分组** for existing members.
 4. **Try the service as Alice.** Sign in at `/llm/`. Choose Flash and **立即试用**,
    check the offered scope and issue a Key. Save the one-time token. Continue
    to Playground, check the channel, send and open **查看本次调用**. Match
@@ -356,8 +358,7 @@ Manager Worker does not require a channel.
    Convert legacy definitions and consumption together using the
    [offline retirement procedure](#retiring-legacy-personal-access).
    Review old approvals that have no fingerprint before admitting remote supply.
-4. With platform administrator, chat Project, `chat.use` and `runtime.view`
-   access, open remote approvals under API channels. Import only the JSON
+4. With `chat.use` and `projects.manage` on Project `chat`, open remote approvals under API channels. Import only the JSON
    produced by `--channel-review`. Check the authenticated Provider account,
    Host ID, local channel, global ID, adopted revision, auth method, mode,
    mapping and fingerprint against the supplier's reviewed target. Only
@@ -486,8 +487,8 @@ in the current definitions snapshot. For older documents follow the
 backup and reconcile grants and revocations before rollback.
 
 1. Enable [personal consumption](#personal-consumption) for public access to
-   the maker paths. Open **高级管理 → API 渠道** as a platform administrator
-   with `chat.use`, chat Project and `runtime.view`. Use the same protected HTTPS
+   the maker paths. Open **高级管理 → API 渠道** with `chat.use`
+   and `projects.manage` on Project `chat`. Use the same protected HTTPS
    management entrance as for [global definitions](#global-definitions).
 2. Create or edit a channel, or choose **添加名称** on a model row. Set
    **客户端请求名 → 实际模型 ID → 上游请求模型** together. The left field
@@ -540,8 +541,8 @@ xa:
 The catalog stores models, aliases and provider mappings in relational tables.
 Reference prices never change model authorization. Workers receive existing business properties only.
 
-Sign in through the protected HTTPS workspace as a platform administrator
-with chat Project access, `chat.use` and `runtime.view`.
+Sign in through the protected HTTPS workspace with `chat.use` and
+`projects.manage` on Project `chat`.
 
 1. Open **模型库** and register each actual ID with its maker. Set coding
    restrictions, Native aliases and the optional default online. Stable IDs
@@ -658,7 +659,7 @@ and billing terms before connecting.
    coding restrictions and group grants separately. Original users,
    aliases, quotas and other channels are unchanged by discovery.
 
-The admin-only POST `/api/v1/llm/supply/magpie/discover` accepts
+The Project management operation POST `/api/v1/llm/supply/magpie/discover` accepts
 `gatewayUrl`, write-only `apiKey` and optional `addressMode` (`fixed` by
 default, `host` for local access). It reads `GET /v1/models` once
 without forwarding client credentials or following redirects. The response
@@ -1009,8 +1010,7 @@ normal resolution. Do not publish internal names to external resolvers.
 
 ### Connect an instance
 
-1. Sign in over HTTPS as a platform administrator with Project `chat`,
-   `chat.use` and `runtime.view`. Open **模型服务 → 内置供给**. Check the managed Host key.
+1. Sign in over HTTPS with `chat.use` and `projects.manage` on Project `chat`. Open **模型服务 → 内置供给**. Check the managed Host key.
 2. Choose **添加账号** and select an existing API channel. If needed,
    use **添加 API 渠道** to open the channel form. Select a preset or
    **手动填写**. For a fixed service, enter a public HTTPS DNS name on port 443 and a
@@ -1074,8 +1074,7 @@ In **模型服务**, use **内置供给 → 生成供给配置** to prepare a de
 for offline import or **远程 Host → 生成远程配置** for an independent Host.
 Use online management for changes to managed instances. Choose a new Host
 or additions to a known
-Host. Platform administrators need chat Project access, `chat.use` and
-`runtime.view`. For a new Host choose the deployment, set the Host key and
+Host. Managers need `chat.use` and `projects.manage` on `chat`. For a new Host choose the deployment, set the Host key and
 select a registered API channel for each local reference. Check the complete
 mapping, adoption revision and target. Each instance selects
 a subset and shares one budget across those models. Confirm equivalent terms
@@ -1347,9 +1346,9 @@ starts even when the Host is offline. Sign in through the existing Console.
 Give the member `chat.use`, Project `chat` and an enabled user group with
 the intended channel grants. The member issues a personal API key. For
 external Workers grant the supply user `chat-workers` for inference and
-`llm-host-managers` for management as needed. A Supplier can have no Project grants. Use that user's Access Key for Worker registration.
+`llm-host-managers` for management as needed. Supply requires `workers.provide` and no Project grants. Use that user's Access Key for Worker registration.
 Open `/llm` for the personal model catalog or `/chat` for Playground.
-Management observations additionally require `runtime.view`. Verify the
+Shared Worker observations require `runtime.view`. Verify the
 consumer's model access before checking actual supply. Use the release's exact
 ingress allowlist for the [application routes](../README.md#native-messages-gateway).
 
@@ -1367,21 +1366,21 @@ For a legacy installation, complete the [offline migration](../../distribution/s
 before issuing new credentials.
 
 Enable personal consumption and persistent Usage for [customer reporting](../README.md#customer-operations).
-On V8, **代理商管理** lets a platform administrator create, rename, disable
-or reactivate an agent. Only one-time issuance returns a login key. Give the
-agent the workspace URL and key privately. Sign in as the agent, verify an
-empty roster, then create an ordinary member with that agent selected.
-Verify that an ungrouped member appears even before any usage. Assign a group
-as needed. Direct members and platform accounts must remain invisible.
-Test the [V8 cutover](../../distribution/server/POSTGRESQL.md#customer-assignment-cutover)
-before upgrading an existing installation.
+Manage the agent login, key rotation and Project grants in Console. In
+**代理商管理**, a manager of Project `chat` selects the enabled groups an
+agent may offer. Follow [customer activation](../README.md#customer-operations)
+in separate browsers. The customer retains the claim secret and the agent
+receives only the code. Confirm the roster includes a zero-usage customer.
+Verify a second agent cannot read it. Revoking an agent leaves existing
+customers and keys intact. Disabling enrollment preserves historical
+assignments and read permissions.
 
-A platform administrator with user management assigns the application manager
-in Console. Disabling onboarding keeps existing identities and restrictions.
-To revoke an account, clear its key in Console. A previous release may lack
-support for additional roles. Keep admissions closed if a rollback could
-restore a revoked credential or lose new grants, role changes or Usage.
-Never delete role rows to force a downgrade.
+For [V10 cutover](../../distribution/server/POSTGRESQL.md#account-permission-cutover)
+check the old restricted roles and retained supplier ownership before
+opening admissions. A deployment must not reuse consumer or administrative
+credentials for its Hosts. Grant the inference and management WorkerGroups
+separately, then check actual channel approval. A rollback must preserve
+revocations and account data. Never delete role rows to force a downgrade.
 
 ### Resource admission
 
@@ -1459,8 +1458,8 @@ inference channel ID, Provider account and Worker registration coordinates.
    configuration and a separate path for status. Run the existing offline
    check before starting the Host.
 3. Check the [connection budgets](#high-concurrency) including the
-   Manager Worker. Sign in as a platform administrator with chat access, chat.use and
-   runtime.view, over the trusted HTTPS entry. Follow the [workspace
+   Manager Worker. Sign in over the trusted HTTPS entry with `chat.use` and
+   `projects.manage` on Project `chat`. Follow the [workspace
    steps](../README.md#remote-host-management). The same process and Provider
    key serve both groups. Each enabled instance uses a JavaWorkerManager
    for its replicas and releases those resources after draining. The Manager

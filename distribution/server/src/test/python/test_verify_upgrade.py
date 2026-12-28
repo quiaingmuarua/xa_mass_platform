@@ -93,12 +93,13 @@ class VerifyUpgradeTest(unittest.TestCase):
         approval = dict(**target, apiProvider="local", definitionId=channel, review=dict(definitionId=channel, fingerprint="v1:"+"a"*64))
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
                   "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
-        member = dict(userId="private-user", role="llm-member", hasAccessKey=True)
+        member = dict(userId="private-user", role="member", projectIds=["chat"], hasAccessKey=True)
         supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
                            apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
-        replies = {"/me": dict(userId="private-admin", role=dict(id="admin")), "/users": [member, supplier],
+        replies = {"/me": dict(userId="private-admin", role=dict(id="admin",permissions=["platform.manage"])),
+                   "/roles": [dict(id="member",permissions=["chat.use"]),dict(id="admin",permissions=["projects.manage","chat.use"])], "/users": [member, supplier],
                    "/llm/catalog": catalog, "/llm/supply/hosts": manager, configuration: config,
                    "/llm/supply": dict(available=True, requireQualifiedChannels=True, providers={"one": {}}),
                    "/llm/supply/definitions": definitions, "/llm/supply/approvals": dict(approvals=[approval]),
@@ -155,7 +156,8 @@ class VerifyUpgradeTest(unittest.TestCase):
                       "/llm/providers?tab=remote-approvals", "/llm/providers?tab=instances",
                       "/llm/providers?tab=hosts", "/llm/configuration", "/llm/scheduling?tab=traces",
                       "/llm/consumption/groups", "/llm/supply/approvals", "/llm/supply",
-                      "cached:/llm/supply/hosts", "cached:/llm/usage", "cached:" + configuration):
+                      "cached:/me", "cached:/users", "cached:/roles", "cached:/llm/supply/hosts",
+                      "cached:/llm/usage", "cached:" + configuration):
             with self.subTest(fault=fault):
                 check()
         fault = None

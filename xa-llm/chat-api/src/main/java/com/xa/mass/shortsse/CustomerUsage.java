@@ -66,13 +66,12 @@ public final class CustomerUsage {
 
     private Roster roster(Connection db, TaskCaller caller, Map<String,String> params, Set<String> additional)
             throws SQLException {
-        boolean delegated = "llm-agent".equals(caller.role());
+        boolean delegated = !caller.allowed("projects.manage",ChatChannel.PROJECT);
         if (delegated) {
-            caller.requirePermission("chat.customers.view");
+            caller.require("chat.customers.view",ChatChannel.PROJECT);
             if (params.containsKey("agentId") || params.containsKey("customerKind")) throw invalid();
         } else {
-            caller.requireAdmin();
-            caller.requirePermission("users.manage");
+            caller.require("projects.manage",ChatChannel.PROJECT);
             caller.requirePermission("chat.use");
             caller.requireProject(ChatChannel.PROJECT);
         }
@@ -85,7 +84,7 @@ public final class CustomerUsage {
         if (kind != null && (owner != null || !Set.of("direct","managed").contains(kind))) throw invalid();
         if (owner != null) {
             var account = users.findUser(owner);
-            if (account == null || !"llm-agent".equals(account.role()) || delegated && !account.hasAccessKey())
+            if (account == null || !users.allowed(owner,"chat.customers.view",ChatChannel.PROJECT) || delegated && !account.hasAccessKey())
                 throw new Failure(403,"usage_access_denied");
         }
         String requested = params.get("user");
@@ -93,8 +92,8 @@ public final class CustomerUsage {
         var enrolled = grouped.get();
         var result = new TreeMap<String,Person>();
         // A scoped query never reads another partner's roster. Keep customers without calls.
-        var lookup = "SELECT customer_user_id,agent_user_id FROM llm.customer_agents WHERE true"+
-                (owner==null ? "" : " AND agent_user_id=?")+(requested==null ? "" : " AND customer_user_id=?");
+        var lookup = "SELECT c.user_id,agent_user_id FROM llm.customers c LEFT JOIN llm.customer_agents a ON a.customer_user_id=c.user_id WHERE true"+
+                (owner==null ? "" : " AND agent_user_id=?")+(requested==null ? "" : " AND c.user_id=?");
         var agents = new HashMap<String,String>();
         try (var q = db.prepareStatement(lookup)) {
             if (owner != null) q.setString(1,owner);
@@ -104,10 +103,8 @@ public final class CustomerUsage {
                 while (rows.next()) agents.put(rows.getString(1),rows.getString(2));
             }
         }
-        var candidates = owner != null ? agents.keySet().stream().map(users::findUser) :
-                requested==null ? users.users().stream() : java.util.stream.Stream.of(users.findUser(requested));
-        candidates.forEach(u -> {
-            if (u == null || !"llm-member".equals(u.role())) return;
+        agents.keySet().stream().map(users::findUser).forEach(u -> {
+            if (u == null) return;
             String id=u.userId(), name=u.displayName(), agent=agents.get(id);
             if (requested != null && !requested.equals(id)) return;
             if ("direct".equals(kind) && agent != null || "managed".equals(kind) && agent == null) return;

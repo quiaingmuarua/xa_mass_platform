@@ -35,26 +35,34 @@ public final class UserController {
     private final UserDirectory directory;
     public UserController(UserDirectory directory) { this.directory = directory; }
 
+    private static <T> ResponseEntity<T> snapshot(T value) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);
+    }
+
     @Capability("")
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/me")
     @Operation(summary = "Read the authenticated user's role, Projects and Worker Provider qualification")
-    public UserDirectory.CurrentUser me(@Parameter(hidden = true) TaskCaller caller) { return directory.current(caller); }
+    public ResponseEntity<UserDirectory.CurrentUser> me(@Parameter(hidden = true) TaskCaller caller) {
+        return snapshot(directory.current(caller));
+    }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/users")
     @Operation(summary = "Read directory users; access-key presence only, never key material")
-    public List<UserDirectory.UserView> users(@Parameter(hidden = true) TaskCaller caller) {
+    public ResponseEntity<List<UserDirectory.UserView>> users(@Parameter(hidden = true) TaskCaller caller) {
+        caller.requirePlatformManagement();
         caller.requirePermission("users.manage");
-        return directory.users();
+        return snapshot(directory.users());
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/roles")
     @Operation(summary = "Read effective roles with users.manage")
-    public List<UserDirectory.Role> roles(@Parameter(hidden = true) TaskCaller caller) {
+    public ResponseEntity<List<UserDirectory.Role>> roles(@Parameter(hidden = true) TaskCaller caller) {
+        caller.requirePlatformManagement();
         caller.requirePermission("users.manage");
-        return directory.roles();
+        return snapshot(directory.roles());
     }
 
     @PostMapping(value = "/roles", consumes = "application/json")
@@ -69,7 +77,7 @@ public final class UserController {
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<UserDirectory.Role> createRole(@Parameter(hidden = true) TaskCaller caller,
             @Parameter(hidden = true) @RequestBody JsonNode body) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         caller.requirePermission("users.manage");
         if (!body.isObject() || !body.path("id").isString() || !body.path("label").isString()
                 || !body.path("permissions").isArray() || body.size() != (body.has("home") ? 4 : 3)
@@ -93,15 +101,18 @@ public final class UserController {
                           @NotBlank @Size(max = 80) String displayName,
                           @NotBlank @Pattern(regexp = "[a-z][a-z0-9-]{2,47}") String role,
                           @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
-                          @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {}
+                          @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider, @JsonSetter(nulls=Nulls.AS_EMPTY) boolean allProjects) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void unexpected(String key, Object value) { throw new IllegalArgumentException("Unknown account field"); }
+    }
     public record WorkerGrants(@NotNull @Size(max = 100) List<@NotBlank String> workerGroupIds,
                                @org.jspecify.annotations.Nullable @Size(max = 100) List<@NotBlank String> expectedWorkerGroupIds) {}
 
     @GetMapping("/worker-provider-groups")
     @Operation(summary = "List groups open to external Worker Providers. Administrator only.")
     @ApiResponse(responseCode = "200", description = "WorkerGroups open to external registration")
-    public List<String> providerGroups(@Parameter(hidden = true) TaskCaller caller) {
-        return directory.providerGroups(caller);
+    public ResponseEntity<List<String>> providerGroups(@Parameter(hidden = true) TaskCaller caller) {
+        return snapshot(directory.providerGroups(caller));
     }
 
     @PutMapping("/users/{userId}/worker-groups")
@@ -122,7 +133,7 @@ public final class UserController {
     public UserDirectory.UserView create(@Parameter(hidden = true) TaskCaller caller, @Valid @RequestBody NewUser input) {
         if (input.workerProvider())
             throw new ServerException(ServerErrorCode.WORKER_GROUP_GRANTS_REQUIRED, "users.create", null, null);
-        return directory.create(caller, new UserDirectory.User(input.userId(), input.displayName(), input.role(), input.projectIds()));
+        return directory.create(caller, new UserDirectory.User(input.userId(), input.displayName(), input.role(), input.projectIds(), List.of(), input.allProjects()));
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
@@ -142,7 +153,7 @@ public final class UserController {
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<UserDirectory.IssuedAccessKey> issueAccessKey(@Parameter(hidden = true) TaskCaller caller,
             @PathVariable String userId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(directory.issueAccessKey(caller, userId));
+        return snapshot(directory.issueAccessKey(caller, userId));
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")

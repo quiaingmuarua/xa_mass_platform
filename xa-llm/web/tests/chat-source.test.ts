@@ -3,7 +3,7 @@ import { authenticate } from "@/current-user";
 import { HttpOriginError } from "@/task-caller";
 import { createChatSession } from "@/llm/chat/session";
 import { chatApi } from "@/llm/chat/source";
-import { loginError } from "@/llm/identity";
+import { llmIdentity, loginError } from "@/llm/identity";
 import { workspaceRequest } from "@/llm/shared/api";
 import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
 
@@ -230,4 +230,68 @@ it("never falls back to platform authentication for a missing selection", async 
     )
   ).rejects.toThrow("个人 API Key");
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("rechecks current grants after denial without resending the write or logging out a later login", async () => {
+  vi.stubEnv("VITE_RUNTIME_DATA_SOURCE", "api");
+  const key = devKey("1001");
+  const me = (projectIds: string[]) =>
+    Response.json({
+      role: {
+        id: "operator",
+        label: "Member",
+        permissions: ["chat.use"],
+        projectScope: "assigned",
+        taskScope: "own",
+        home: "/llm/"
+      },
+      userId: "1001",
+      displayName: "Member",
+      projectIds
+    });
+  let resolve!: (value: Response) => void;
+  let seen!: () => void;
+  const started = new Promise<void>((resolve) => {
+    seen = resolve;
+  });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(me(["chat"]))
+    .mockResolvedValueOnce(Response.json({ code: 12013 }, { status: 403 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          resolve = r;
+          seen();
+        })
+    )
+    .mockResolvedValueOnce(me(["chat"]));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await llmIdentity.login(key);
+    const operation = workspaceRequest(
+      "/api/v1/llm",
+      new AbortController().signal,
+      "/keys",
+      { name: "once" }
+    );
+    await started;
+    llmIdentity.logout();
+    await llmIdentity.login(key);
+    resolve(me([]));
+    await expect(operation).rejects.toMatchObject({ status: 403 });
+    expect(llmIdentity.requireCurrent().projectIds).toEqual(["chat"]);
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init.method === "POST")
+    ).toHaveLength(1);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/me",
+      "/api/v1/llm/keys",
+      "/api/v1/me",
+      "/api/v1/me"
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+    llmIdentity.logout();
+  }
 });

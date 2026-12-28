@@ -57,7 +57,7 @@ public final class HostController {
                                List<String> models, Integer maxParallel) {}
 
     @GetMapping
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary = "Discover registered remote Host managers. Registration does not prove reachability.")
     public Managers list(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
                          HttpServletResponse response, @RequestParam(required = false) String workerId) {
@@ -68,7 +68,9 @@ public final class HostController {
         var managers = sample.entries().stream().map(this::manager).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(Manager::hostKey).thenComparing(Manager::workerId)).toList();
         var scheduling = new LinkedHashMap<String, String>();
-        sample.entries().forEach(e -> scheduling.put(e.workerId(), e.scheduling()));
+        // Only service managers in the Project's reserved management group belong in this view.
+        sample.entries().stream().filter(e -> manager(e) != null)
+                .forEach(e -> scheduling.put(e.workerId(), e.scheduling()));
         return new Managers(true, sample.sampled() >= 1000, sample.sampled() - managers.size(), managers, scheduling);
     }
 
@@ -80,7 +82,7 @@ public final class HostController {
     }
 
     @PostMapping(value = "/observe", consumes = "application/json")
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary = "Read one live DESCRIBE page or OBSERVE one instance via targeted Task RPC",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = RemoteObservation.class))))
     public Reply observe(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
@@ -89,7 +91,7 @@ public final class HostController {
     }
 
     @PostMapping(value = "/instances", consumes = "application/json")
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary = "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = RemoteChange.class))))
     public Reply change(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {

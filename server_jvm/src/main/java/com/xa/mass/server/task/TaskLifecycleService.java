@@ -116,7 +116,7 @@ public final class TaskLifecycleService {
                 admission.beforeClose(caller, task);
             }
         } else if (task.idleDisposition() == TaskIdleDisposition.PARK_WHEN_IDLE) {
-            caller.requireAdmin();
+            caller.requirePlatformManagement();
             if (!TaskCaller.RAW_INPUT.equals(task.metadata().get(TaskCaller.INPUT_OWNER))) {
                 throw failure(ServerErrorCode.TASK_OPERATION_NOT_SUPPORTED, operation);
             }

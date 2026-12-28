@@ -30,8 +30,13 @@ class CustomerUsageTest {
     static UserDirectory directory(RuntimeDatabase db) throws Exception {
         var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
                 ProjectDefinition.targeted("chat", List.of("g"), null))), List.of());
-        return new UserDirectory(JSON,projects,db,"",ChatScenarioConfiguration.roles(true,null),
+        return new UserDirectory(JSON, projects, db,"", ChatScenarioConfiguration.enrollment(true),
                 new WorkerProviderAdmission(""));
+    }
+
+    static UserDirectory.IssuedAccessKey createAgent(UserDirectory users, String id, String name) {
+        users.create(ADMIN, new UserDirectory.User(id, name, "agent", List.of("chat")));
+        return users.issueAccessKey(ADMIN, id);
     }
 
     static UsageStore.Item priced(String id,String uid,int units) {
@@ -42,8 +47,8 @@ class CustomerUsageTest {
     @Test void theSameGroupsCanCrossCustomersWhileOnlyTheCallerRosterIsReadable() throws Exception {
         try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
              var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
-            var a=users.authenticate(users.createAgent(ADMIN,"agenta","East").accessKey());
-            var b=users.authenticate(users.createAgent(ADMIN,"agentb","West").accessKey());
+            var a = users.authenticate(createAgent(users,"agenta","East").accessKey());
+            var b = users.authenticate(createAgent(users,"agentb","West").accessKey());
             for (String id : List.of("alice","bobby","eric","charlie","david"))
                 consumption.enroll(ADMIN,id,id,"","",switch (id) {
                     case "charlie" -> "agentb";
@@ -159,7 +164,7 @@ class CustomerUsageTest {
     @Test void freeMissingLegacyAndFailedValuesStaySeparateAtTheReportingMidnight() throws Exception {
         try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
              var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
-            var agent=users.authenticate(users.createAgent(ADMIN,"direct","Direct Agency").accessKey());
+            var agent = users.authenticate(createAgent(users,"direct","Direct Agency").accessKey());
             consumption.enroll(ADMIN,"alice","Alice","","","direct");
             var day=java.time.LocalDate.now(ZONE).minusDays(3);
             long midnight=day.atStartOfDay(ZONE).toInstant().toEpochMilli();
@@ -219,27 +224,188 @@ class CustomerUsageTest {
         }
     }
 
+    private static void setupVip(SupplyDefinitions d, Consumption consumption) {
+        d.change(SupplyDefinitions.Kind.MAKER,Map.of("operation","create","id","vendor",
+                "revision",d.read().revision(),"displayName","Vendor"));
+        d.change(SupplyDefinitions.Kind.MODEL,Map.of("operation","create","id","model",
+                "revision",d.read().revision(),"modelProvider","vendor"));
+        d.change(SupplyDefinitions.Kind.CHANNEL,Map.of("operation","create","id","direct","revision",d.read().revision(),
+                "displayName","Direct","addressMode","host","authentication","none","modelMapping",Map.of("model","model")));
+        changeVip(d, consumption, false);
+    }
+
+    private static void changeVip(SupplyDefinitions d, Consumption consumption, boolean remove) {
+        var draft = new HashMap<String, Object>();
+        draft.put("revision", consumption.policy().revision());
+        draft.put("definitionRevision", d.read().revision());
+        if (remove) draft.put("deleteGroupId", "vip");
+        else draft.put("group", Map.of("id","vip","name","VIP","description","","enabled",true,
+                "recommended",false,"revision",0L,"channels",Map.of("direct",Map.of("scope","all","models",List.of())),
+                "defaults",Map.of()));
+        draft.put("confirmation",consumption.change(draft,false).confirmation());
+        consumption.change(draft,true);
+    }
+
+    @Test void aRecreatedGroupDoesNotInheritOffersAndARevokedDirectCustomerCannotBecomeASupplier() throws Exception {
+        try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
+             var consumption = new Consumption(db, d, () -> users)) {
+            setupVip(d, consumption);
+            var service = new com.xa.mass.server.user.Enrollments(db, users, List.of(consumption));
+            var agent = users.authenticate(createAgent(users, "north", "North").accessKey());
+            var initial = consumption.agentPolicy("north", null, null);
+            consumption.agentPolicy("north", initial.revision(), List.of("vip"));
+            var vip = service.offers("chat", agent).getLast();
+            var request = service.request("chat", null, "alice", "Alice");
+            service.confirm("chat", agent, request.code(), "vip", vip.revision());
+            changeVip(d, consumption, true);
+            // A stale UUID would be filtered by the API even if the grant leaked on disk.
+            db.inTransaction(connection -> {
+                try (var sql = connection.createStatement();
+                     var rows = sql.executeQuery("SELECT 1 FROM llm.agent_offers WHERE agent_id='north'")) {
+                    assertThat(rows.next()).isFalse();
+                }
+                return null;
+            });
+            changeVip(d, consumption, false);
+            assertThat(service.offers("chat", agent)).extracting(o -> o.id()).containsExactly("");
+            assertThatThrownBy(() -> service.claim("chat", null, request.code(), request.secret(), vip.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(users.containsUser("alice")).isFalse();
+            consumption.enroll(ADMIN, "alice", "Alice", "", "", null);
+            users.clearAccessKey(ADMIN, "alice");
+            assertThatThrownBy(() -> users.update(ADMIN, "alice",
+                    new UserDirectory.UpdateUser("Alice", "supplier", List.of()))).isInstanceOf(ServerException.class);
+            assertThat(users.canSupply("alice")).isFalse();
+            assertThat(users.allowed("alice", "chat.use", "chat")).isTrue();
+        }
+    }
+
+    @Test void onlyOneAgentCanApproveAndWithdrawingProjectAccessInvalidatesTheOffer() throws Exception {
+        try (var db = PgFixture.open(root); var users = directory(db); var definitions = new SupplyDefinitions(db);
+             var consumption = new Consumption(db, definitions, () -> users)) {
+            var service = new com.xa.mass.server.user.Enrollments(db, users, List.of(consumption));
+            var request = service.request("chat", null, "alice", "Alice");
+            var agents = List.of(users.authenticate(createAgent(users, "north", "North").accessKey()),
+                    users.authenticate(createAgent(users, "south", "South").accessKey()));
+            var barrier = new java.util.concurrent.CyclicBarrier(2);
+            try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var jobs = agents.stream().map(agent -> executor.submit(() -> {
+                    var offer = service.offers("chat", agent).getFirst();
+                    barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    try {
+                        service.confirm("chat", agent, request.code(), "", offer.revision());
+                        return agent.userId();
+                    } catch (ServerException conflict) {
+                        // A code already approved by another agent is indistinguishable from an unknown code.
+                        assertThat(conflict.errorCode()).isEqualTo(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_NOT_FOUND);
+                        return null;
+                    }
+                })).toList();
+                var winners = new ArrayList<String>();
+                for (var job : jobs) {
+                    String winner = job.get();
+                    if (winner != null) winners.add(winner);
+                }
+                var status = service.status("chat", null, request.code(), request.secret());
+                assertThat(winners).containsExactly(status.agentId());
+                assertThat(status.state()).isEqualTo("approved");
+                users.update(ADMIN, status.agentId(), new UserDirectory.UpdateUser("Withdrawn", "agent", List.of()));
+                assertThatThrownBy(() -> service.claim("chat", null, request.code(), request.secret(), status.offer().revision()))
+                        .isInstanceOf(ServerException.class);
+                assertThat(users.containsUser("alice")).isFalse();
+                assertThat(consumption.affiliations()).isEmpty();
+                users.update(ADMIN, status.agentId(), new UserDirectory.UpdateUser("Restored", "agent", List.of("chat")));
+                users.clearAccessKey(ADMIN, status.agentId());
+                assertThatThrownBy(() -> service.status("chat", null, request.code(), request.secret()))
+                        .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode())
+                                .isEqualTo(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT));
+            }
+        }
+    }
+
+    @Test void applicantOwnsClaimAndGrantIsRecheckedInsideOneCommit() throws Exception {
+        try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
+             var c = new Consumption(db, d, ()->users)) {
+            setupVip(d, c);
+            var service = new com.xa.mass.server.user.Enrollments(db, users, List.of(c));
+            var sponsor = users.authenticate(createAgent(users,"agenta","North").accessKey());
+            var other = users.authenticate(createAgent(users,"agentb","South").accessKey());
+            var before = c.agentPolicy("agenta", null, null);
+            var selected = c.agentPolicy("agenta", before.revision(), List.of("vip"));
+            var vip = service.offers("chat", sponsor).getLast();
+            assertThat(vip.id()).isEqualTo("vip");
+            var a = service.request("chat", null,"alice","Alice");
+            assertThatThrownBy(() -> service.request("other", null,"alice","Alice")).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> service.confirm("chat", other, a.code(),"vip", vip.revision()))
+                    .isInstanceOf(ServerException.class);
+            service.confirm("chat", sponsor, a.code(),"vip", vip.revision());
+            assertThatThrownBy(() -> service.claim("chat", null, a.code(), a.code(), vip.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(service.status("chat", null, a.code(), a.secret()).offer()).isEqualTo(vip);
+            var withdrawn = c.agentPolicy("agenta", selected.revision(), List.of());
+            c.agentPolicy("agenta", withdrawn.revision(), List.of("vip"));
+            assertThatThrownBy(() -> service.claim("chat", null, a.code(), a.secret(), vip.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(users.containsUser("alice")).isFalse();
+            var b = service.request("chat", null,"alice","Alice");
+            var grant = service.offers("chat", sponsor).getLast();
+            service.confirm("chat", sponsor, b.code(),"vip", grant.revision());
+            try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var start = new java.util.concurrent.CyclicBarrier(8);
+                var jobs = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+                for (int i = 0; i < start.getParties(); i++) jobs.add(pool.submit(() -> {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    try {
+                        var key = service.claim("chat", null, b.code(), b.secret(), grant.revision());
+                        assertThat(users.authenticate(key.accessKey()).userId()).isEqualTo("alice");
+                        return true;
+                    } catch (ServerException conflict) {
+                        assertThat(conflict.errorCode()).isIn(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT,
+                                com.xa.mass.server.error.ServerErrorCode.USER_ID_UNAVAILABLE);
+                        return false;
+                    }
+                }));
+                int succeeded = 0;
+                for (var job : jobs) if (job.get(10, java.util.concurrent.TimeUnit.SECONDS)) succeeded++;
+                assertThat(succeeded).isOne();
+            }
+            assertThat(service.status("chat", null, b.code(), b.secret()).state()).isEqualTo("activated");
+            assertThat(c.affiliations()).containsExactly(entry("alice","agenta"));
+            assertThat(c.access("alice").enabled()).isTrue();
+            var expired = service.request("chat", null,"expire","Expires");
+            db.inTransaction(conn -> {
+                try (var sql = conn.createStatement()) {
+                    sql.executeUpdate("UPDATE platform.enrollments SET expires_at=1 WHERE user_id='expire'");
+                }
+                return null;
+            });
+            assertThatThrownBy(() -> service.status("chat", null, expired.code(), expired.secret()))
+                    .isInstanceOf(ServerException.class);
+            users.create(ADMIN, new UserDirectory.User("other","Other","operator", List.of()));
+            var secret = users.issueAccessKey(ADMIN,"other").accessKey();
+            var caller = users.authenticate(secret);
+            var join = service.request("chat", caller,"other","Other");
+            var ungrouped = service.offers("chat", sponsor).getFirst();
+            service.confirm("chat", sponsor, join.code(),"", ungrouped.revision());
+            assertThatThrownBy(() -> service.claim("chat", null, join.code(), join.secret(), ungrouped.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(service.claim("chat", caller, join.code(), join.secret(), ungrouped.revision()).accessKey()).isNull();
+            assertThat(users.authenticate(secret).allowed("chat.use","chat")).isTrue();
+            assertThat(c.groupedUsers()).doesNotContain("other");
+            assertThat(c.affiliations()).containsEntry("other","agenta");
+            assertThatThrownBy(() -> service.request("chat", users.authenticate(secret),"other","Other"))
+                    .isInstanceOf(ServerException.class);
+        }
+    }
+
     @Test void disabledAgentAfterGroupSelectionRollsBackTheAccountAndGroupInTheSameTransaction() throws Exception {
-        String firstKey,memberKey;
-        try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
-             var consumption=new Consumption(db,d,()->users)) {
-            d.change(SupplyDefinitions.Kind.MAKER,Map.of("operation","create","id","vendor",
-                    "revision",d.read().revision(),"displayName","Vendor"));
-            d.change(SupplyDefinitions.Kind.MODEL,Map.of("operation","create","id","model",
-                    "revision",d.read().revision(),"modelProvider","vendor"));
-            d.change(SupplyDefinitions.Kind.CHANNEL,Map.of("operation","create","id","direct","revision",d.read().revision(),
-                    "displayName","Direct","addressMode","host","authentication","none","modelMapping",Map.of("model","model")));
-            var draft=new HashMap<String,Object>();
-            draft.put("revision",consumption.policy().revision());
-            draft.put("definitionRevision",d.read().revision());
-            draft.put("group",Map.of("id","vip","name","VIP","description","","enabled",true,
-                    "recommended",false,"revision",0L,"channels",Map.of("direct",Map.of("scope","all","models",List.of())),
-                    "defaults",Map.of()));
-            draft.put("confirmation",consumption.change(draft,false).confirmation());
-            consumption.change(draft,true);
+        String firstKey, memberKey;
+        try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
+             var consumption = new Consumption(db, d, ()->users)) {
+            setupVip(d, consumption);
             var stamp=consumption.enrollmentGroups(ADMIN).getFirst().authorization();
             long before=consumption.policy().revision();
-            firstKey=users.createAgent(ADMIN,"agenta","North").accessKey();
+            firstKey = createAgent(users,"agenta","North").accessKey();
             users.clearAccessKey(ADMIN,"agenta");
             assertThatThrownBy(() -> consumption.enroll(ADMIN,"alice","Alice","vip",stamp,"agenta"))
                     .hasMessageContaining("agent_unavailable");
@@ -258,7 +424,7 @@ class CustomerUsageTest {
             });
             var activated=users.issueAccessKey(ADMIN,"agenta").accessKey();
             assertThatThrownBy(() -> users.authenticate(firstKey)).isInstanceOf(ServerException.class);
-            assertThat(users.authenticate(activated).role()).isEqualTo("llm-agent");
+            assertThat(users.authenticate(activated).role()).isEqualTo("agent");
             memberKey=consumption.enroll(ADMIN,"alice","Alice","vip",stamp,"agenta").accessKey();
             users.clearAccessKey(ADMIN,"agenta");
             assertThatThrownBy(() -> users.authenticate(activated)).isInstanceOf(ServerException.class);
@@ -273,7 +439,7 @@ class CustomerUsageTest {
             users.clearAccessKey(ADMIN,"alice");
             assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","operator",List.of())))
                     .isInstanceOf(ServerException.class);
-            assertThat(users.findUser("alice").role()).isEqualTo("llm-member");
+            assertThat(users.findUser("alice").role()).isEqualTo("member");
             assertThat(users.findUser("agenta").hasAccessKey()).isFalse();
         }
     }
@@ -325,7 +491,7 @@ class CustomerUsageTest {
 
     @Test void exportKeepsEveryMatchingCustomerIncludingZerosAndEscapesSpreadsheetInput() throws Exception {
         try (var db=PgFixture.open(root); var initial=directory(db)) {
-            var issued=initial.createAgent(ADMIN,"agenta","North");
+            var issued = createAgent(initial,"agenta","North");
             seedCustomers(db,150,1);
             try (var users=directory(db); var store=new UsageStore(db,ZONE)) {
                 var a=users.authenticate(issued.accessKey());
@@ -361,17 +527,18 @@ class CustomerUsageTest {
             try (var p=c.createStatement()) {
                 p.executeUpdate("""
                     INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
-                    SELECT 'c'||lpad(i::text,4,'0'),500+i,CASE WHEN i=1 THEN '=2+2,"data"' ELSE 'User '||i END,'llm-member'
+                    SELECT 'c'||lpad(i::text,4,'0'),500+i,CASE WHEN i=1 THEN '=2+2,"data"' ELSE 'User '||i END,'member'
                     FROM generate_series(1,%d) i
                     """.formatted(size));
                 p.executeUpdate("""
                     INSERT INTO platform.user_projects(user_id,ordinal,project_id)
-                    SELECT user_id,0,'chat' FROM platform.users WHERE role_id='llm-member'
+                    SELECT user_id,0,'chat' FROM platform.users WHERE role_id='member'
                     """);
+                p.executeUpdate("INSERT INTO llm.customers SELECT user_id FROM platform.users WHERE role_id='member'");
                 p.executeUpdate("""
                     INSERT INTO llm.customer_agents(customer_user_id,agent_user_id,created_at,created_by)
                     SELECT user_id,CASE WHEN %1$d=1 THEN 'agenta' ELSE 'agent'||(1+(substring(user_id,2)::int-1)%%%1$d) END,
-                           100,'1000' FROM platform.users WHERE role_id='llm-member'
+                           100,'1000' FROM platform.users WHERE role_id='member'
                     """.formatted(agents));
             }
             return null;

@@ -123,7 +123,7 @@ public class WorkerGroupRegistrationController {
             @PathVariable String workerGroupId,
             @RequestBody WorkerGroupRegisterRequest request
     ) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         WorkerGroupRegistrationService.Registration registration =
                 registrations.register(
                         workerGroupId,

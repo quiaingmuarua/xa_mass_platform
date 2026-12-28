@@ -557,7 +557,9 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
 
             messages = approve_and_exercise(d, host, stack, http, admin)
             proposal, _ = cli(code=2)
-            assert proposal["code"] == "CONFIRM_CALLS" and proposal["operationId"] == result["operationId"]
+            assert proposal["code"] == "CONFIRM_CALLS" and proposal["operationId"] == result["operationId"], (
+                proposal.get("code"), proposal.get("nextAction")
+            )
             assert [v["messageDigest"] for v in proposal["actual"]["calls"]] == [
                 hashlib.sha256(mid.encode()).hexdigest()[:12] for mid in messages
             ]

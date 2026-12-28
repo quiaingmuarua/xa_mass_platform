@@ -53,9 +53,12 @@ class OpenApiSnapshotTest {
         assertThat(members.at("/requestBody/content/application~1json/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/NewMember");
         assertThat(reference.at("/components/schemas/NewMember/properties").has("agentId")).isTrue();
-        assertThat(paths.path("/api/v1/llm/agents").propertyNames()).containsExactlyInAnyOrder("get","post");
+        assertThat(paths.path("/api/v1/llm/agents").propertyNames()).containsExactly("get");
+        assertThat(paths.path("/api/v1/llm/agents/{id}/offers").propertyNames()).containsExactlyInAnyOrder("get","post");
+        for (var action : List.of("request","status","confirm","claim"))
+            assertThat(paths.path("/api/v1/projects/{projectId}/enrollments/"+action).propertyNames()).containsExactly("post");
         for (var action : List.of("name","access-key","disable"))
-            assertThat(paths.path("/api/v1/llm/agents/{id}/"+action).propertyNames()).containsExactly("post");
+            assertThat(paths.has("/api/v1/llm/agents/{id}/"+action)).isFalse();
         for (var action : List.of("","/statistics","/history","/export"))
             assertThat(paths.path("/api/v1/llm/customers"+action).propertyNames()).containsExactly("get");
         assertThat(paths.path("/api/v1/llm/customers/export").at("/get/responses/200/content/text~1csv/schema/format").asText())

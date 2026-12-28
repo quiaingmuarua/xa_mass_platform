@@ -9,7 +9,7 @@ import zipfile
 import zlib
 
 import xa_mass_db as db
-from .common import ENV, Problem, absolute, execute, need, private, secret
+from .common import ENV, Problem, absolute, atomic, execute, need, private, read_json, secret
 
 
 def redis(config, fresh):
@@ -159,20 +159,40 @@ def previous_provider_groups(runtime):
 
 def command(config, action, *args, previous_groups=None):
     env = config.env()
+    if action in ("migrate", "plan-accounts", "backup-scope"):
+        env["XA_MASS_REDIS_URL"] = secret(config.redis)
     if previous_groups is not None:
         env["XA_MASS_PREVIOUS_PROVIDER_GROUPS"] = json.dumps(previous_groups)
-    execute(
+    result = execute(
         ["java", "-jar", config.jar, "db", action, *args],
         env=env,
-        timeout=180,
+        timeout=1800 if action == "backup-scope" else 180,
         code="DATABASE_" + action.upper(),
+        check=action != "migrate",
     )
+    if action == "migrate":
+        # Keep the offline differences even for a blocked account cutover. Never
+        # include SQL exceptions, process logs, registration keys or key material.
+        rows = []
+        for line in result.stdout.splitlines():
+            if not line.startswith(b"{"):
+                continue
+            entry = json.loads(line)
+            if isinstance(entry, dict) and {"user", "missingOwner", "conflictingRole"}.intersection(entry):
+                rows.append(entry)
+        if rows:
+            point = config.home / "recovery" / read_json(config.op)["operationId"]
+            atomic(point / "account-plan.json", rows)
+        need(result.returncode == 0, "DATABASE_MIGRATE",
+             "Review account-plan.json in the recovery point and reconcile any blocked accounts." if rows else
+             "Review migration inputs and reconcile the original recovery point.", status="failed")
 
 
 def takeover(config):
     seed = config.bootstrap
     source = absolute(seed["import-manifest"])
     env = config.env()
+    env["XA_MASS_REDIS_URL"] = secret(config.redis)
     if "master" in config.credentials:
         env["XA_MASS_LLM_MASTER_KEY_FILE"] = str(config.credentials["master"])
     execute(

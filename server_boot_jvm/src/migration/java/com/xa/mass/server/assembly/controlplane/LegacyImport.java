@@ -14,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Offline import of stopped, checkpointed sources. Never linked from the Runtime. */
 public final class LegacyImport {
     private static final Set<String> DOMAINS = Set.of("deployment","scope","controlPlane","users","history","batch","usage","llm");
-    private static final Set<String> FLAGS = Set.of("worker_provider","streaming","submitted","native_stop","verified","terminal","write_failed");
+    private static final Set<String> FLAGS = Set.of("streaming","submitted","native_stop","verified","terminal","write_failed");
     private static final Gson JSON = new Gson();
     private final Path file;
     private final JsonObject manifest;
@@ -23,11 +23,14 @@ public final class LegacyImport {
     private final String deployment;
     private final String scope;
     private final LegacyLlm llm;
+    private final UserDirectory.Seed directory;
+    private final Set<String> customers = new TreeSet<>();
+    private final Set<String> suppliers = new TreeSet<>();
 
     private LegacyImport(Path path) throws Exception {
         file = path;
         digest = MessageDigest.getInstance("SHA-256");
-        digest.update("xa-mass/offline/v2".getBytes(StandardCharsets.UTF_8));
+        digest.update("xa-mass/offline/v3".getBytes(StandardCharsets.UTF_8));
         var bytes = Files.readAllBytes(path);
         digest.update(bytes);
         manifest = JsonParser.parseString(new String(bytes,StandardCharsets.UTF_8)).getAsJsonObject();
@@ -51,21 +54,19 @@ public final class LegacyImport {
             }
             digest.update(hash.digest());
         }
-        llm = has("llm") ? new LegacyLlm(manifest.getAsJsonObject("llm"),digest, legacySuppliers()) : null;
-        if (llm != null) counts.putAll(llm.report());
-    }
-
-    private Set<String> legacySuppliers() throws Exception {
-        var suppliers = new HashSet<String>();
-        if (has("users")) {
-            var users = new ObjectMapper().readValue(convertedUsers(), UserDirectory.Seed.class);
-            for (var user : users.users())
-                if (!user.workerGroupIds().isEmpty()) suppliers.add(user.userId());
-        } else try (var src = open("controlPlane", Set.of(5,6)); var q = src.createStatement();
-                    var rows = q.executeQuery("SELECT user_id FROM cp_users WHERE worker_provider=1")) {
-            while (rows.next()) suppliers.add(rows.getString(1));
+        var source = users();
+        var active = new HashSet<String>();
+        for (var user : source.users()) if (!user.workerGroupIds().isEmpty()) active.add(user.userId());
+        llm = has("llm") ? new LegacyLlm(manifest.getAsJsonObject("llm"), digest, active) : null;
+        if (llm != null) {
+            counts.putAll(llm.report());
+            suppliers.addAll(llm.providerIds());
         }
-        return suppliers;
+        var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
+                new com.xa.mass.kernel.redis.RedisKeyspace(scope), System.getenv("XA_MASS_REDIS_URL"));
+        digest.update(JSON.toJson(new TreeSet<>(owners)).getBytes(StandardCharsets.UTF_8));
+        suppliers.addAll(owners);
+        directory = upgrade(source);
     }
 
     private List<String> previousGroups() throws SQLException {
@@ -73,46 +74,89 @@ public final class LegacyImport {
                 ? manifest.get("previousProviderGroups").toString() : null);
     }
 
-    private byte[] convertedUsers() throws Exception {
-        var seed = JsonParser.parseString(Files.readString(source("users"))).getAsJsonObject();
-        for (var item : seed.getAsJsonArray("users")) {
-            var user = item.getAsJsonObject();
-            var old = user.remove("workerProvider");
-            if (old == null) continue;
-            if (!old.isJsonPrimitive() || !old.getAsJsonPrimitive().isBoolean() || user.has("workerGroupIds"))
-                throw new IllegalArgumentException("Ambiguous Worker grant");
-            if (old.getAsBoolean()) user.add("workerGroupIds", JSON.toJsonTree(previousGroups()));
+    // Both retired sources pass through the same authorization and verification path.
+    private UserDirectory.Seed users() throws Exception {
+        var mapper = new ObjectMapper();
+        if (has("users")) {
+            var seed = JsonParser.parseString(Files.readString(source("users"))).getAsJsonObject();
+            for (var item : seed.getAsJsonArray("users")) {
+                var user = item.getAsJsonObject();
+                var old = user.remove("workerProvider");
+                if (old == null) continue;
+                if (!old.isJsonPrimitive() || !old.getAsJsonPrimitive().isBoolean() || user.has("workerGroupIds"))
+                    throw new IllegalArgumentException("Ambiguous Worker grant");
+                if (old.getAsBoolean()) {
+                    suppliers.add(user.get("userId").getAsString());
+                    user.add("workerGroupIds", JSON.toJsonTree(previousGroups()));
+                }
+            }
+            return mapper.readerFor(UserDirectory.Seed.class)
+                    .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(JSON.toJson(seed));
         }
-        return JSON.toJson(seed).getBytes(StandardCharsets.UTF_8);
+        var roles = new ArrayList<UserDirectory.Role>();
+        var accounts = new ArrayList<UserDirectory.SeedUser>();
+        try (var src = open("controlPlane", Set.of(5, 6)); var q = src.createStatement()) {
+            try (var r = q.executeQuery("SELECT role_id,label,permissions_json,task_scope,project_scope,home FROM cp_roles ORDER BY ordinal")) {
+                while (r.next()) roles.add(new UserDirectory.Role(r.getString(1), r.getString(2),
+                        List.of(mapper.readValue(r.getString(3), String[].class)), r.getString(4), r.getString(5), r.getString(6)));
+            }
+            var projects = new HashMap<String, List<String>>();
+            try (var r = q.executeQuery("SELECT user_id,project_id FROM cp_user_projects ORDER BY user_id,ordinal")) {
+                while (r.next()) projects.computeIfAbsent(r.getString(1), k -> new ArrayList<>()).add(r.getString(2));
+            }
+            try (var r = q.executeQuery("SELECT user_id,display_name,role_id,access_key_sha256,worker_provider FROM cp_users ORDER BY ordinal")) {
+                while (r.next()) {
+                    var id = r.getString(1);
+                    if (!Set.of("0","1").contains(r.getString(5))) throw new SQLException("Ambiguous Worker grant");
+                    if (r.getBoolean(5)) suppliers.add(id);
+                    accounts.add(new UserDirectory.SeedUser(id, r.getString(2), r.getString(3),
+                            projects.getOrDefault(id, List.of()), r.getString(4), r.getBoolean(5) ? previousGroups() : List.of()));
+                    projects.remove(id);
+                }
+            }
+            if (!projects.isEmpty()) throw new SQLException("Unknown Project grantee");
+        }
+        return new UserDirectory.Seed(roles, accounts);
     }
 
-    private void sqliteWorkerGroups(Connection src, Connection target, boolean verify) throws SQLException {
-        var expected = new HashMap<String,Set<String>>();
-        try (var q=src.createStatement(); var rows=q.executeQuery("SELECT user_id FROM cp_users WHERE worker_provider=1")) {
-            while (rows.next()) {
-                var groups=previousGroups();
-                if (!groups.isEmpty()) expected.put(rows.getString(1), new HashSet<>(groups));
-            }
+    private UserDirectory.Seed upgrade(UserDirectory.Seed source) throws SQLException {
+        var roles = new ArrayList<UserDirectory.Role>();
+        var accounts = new ArrayList<UserDirectory.SeedUser>();
+        var legacy = Map.of("llm-agent","agent-reader","llm-admin","member-issuer","llm-member","member");
+        boolean old = source.roles().stream().noneMatch(r -> r.permissions().contains("platform.use"));
+        for (var role : source.roles()) {
+            var id = role.id();
+            var permissions = new LinkedHashSet<>(role.permissions());
+            if (old && Set.of("admin","operator").contains(id)) permissions.add("platform.use");
+            if (old && id.equals("admin")) permissions.addAll(List.of("platform.manage","projects.manage","projects.observe"));
+            var label = switch (id) {
+                case "llm-agent" -> "客户只读";
+                case "llm-member" -> "项目成员";
+                case "llm-admin" -> "委托开户";
+                default -> role.label();
+            };
+            roles.add(new UserDirectory.Role(legacy.getOrDefault(id, id), label, List.copyOf(permissions), role.taskScope(),
+                    role.projectScope(), id.equals("llm-agent") ? "/llm/customers" : role.home()));
         }
-        counts.put("platform.user_worker_groups",expected.values().stream().mapToLong(Set::size).sum());
-        if (target == null) return;
-        if (!verify) {
-            try (var insert=target.prepareStatement("INSERT INTO platform.user_worker_groups VALUES (?, ?)")) {
-                for (var entry:expected.entrySet()) for (String group:entry.getValue()) {
-                    insert.setString(1,entry.getKey());
-                    insert.setString(2,group);
-                    insert.addBatch();
-                }
-                insert.executeBatch();
+        var remaining = new TreeSet<>(suppliers);
+        var consumers = llm == null ? Set.<String>of() : llm.consumerIds();
+        for (var user : source.users()) {
+            var id = user.userId();
+            var role = legacy.getOrDefault(user.role(), user.role());
+            var grants = user.projectIds();
+            if (remaining.remove(id) || !user.workerGroupIds().isEmpty()) {
+                if (!Set.of("operator","supplier").contains(role) || !grants.isEmpty() || consumers.contains(id)
+                        || user.allProjects()) throw new SQLException("Split mixed supplier and business account");
+                role = "supplier";
             }
+            if (user.role().equals("llm-member")) customers.add(id);
+            if (user.role().equals("llm-agent") && grants.isEmpty()) grants = List.of("chat");
+            accounts.add(new UserDirectory.SeedUser(id, user.displayName(), role, grants, user.accessKeySha256(),
+                    user.workerGroupIds(), user.allProjects() || old && role.equals("admin")));
         }
-        try (var q=target.createStatement(); var rows=q.executeQuery("SELECT user_id, worker_group_id FROM platform.user_worker_groups")) {
-            while (rows.next()) {
-                var groups=expected.get(rows.getString(1));
-                if (groups==null || !groups.remove(rows.getString(2))) throw new SQLException("Unexpected Worker grant");
-            }
-            if (expected.values().stream().anyMatch(groups -> !groups.isEmpty())) throw new SQLException("Missing Worker grant");
-        }
+        if (!remaining.isEmpty()) throw new SQLException("Missing Worker owner");
+        return new UserDirectory.Seed(roles, accounts);
     }
 
     private boolean has(String key) { return !manifest.get(key).isJsonNull(); }
@@ -208,18 +252,24 @@ public final class LegacyImport {
         if (has("controlPlane")) try (var src=open("controlPlane",Set.of(5,6))) {
             if (has("users") && (number(src,"SELECT count(*) FROM cp_users")!=0 ||
                     number(src,"SELECT count(*) FROM cp_roles")!=0)) throw new SQLException("Multiple user directories");
-            for (String name : List.of("roles","users","user_projects","project_bootstrap","projects","pools","pool_refill_policies")) {
+            for (String name : List.of("project_bootstrap","projects","pools","pool_refill_policies")) {
                 if (name.equals("pool_refill_policies") && counts.get("controlPlaneSchema")==5) continue;
-                if (has("users") && Set.of("roles","users","user_projects").contains(name)) continue;
                 copy(src,c,"cp_"+name,"platform."+name,verify);
-                if (name.equals("users")) sqliteWorkerGroups(src,c,verify);
             }
         }
-        if (has("users")) {
-            var input = convertedUsers();
-            var mapper = new ObjectMapper();
-            var roles = com.xa.mass.shortsse.ChatScenarioConfiguration.roles(false, null);
-            counts.put("platform.users", (long) UserDirectory.transferSeed(c, mapper, input, roles, verify));
+        var mapper = new ObjectMapper();
+        var policy = com.xa.mass.shortsse.ChatScenarioConfiguration.enrollment(false);
+        counts.put("platform.users", (long) UserDirectory.transferSeed(c, mapper, mapper.writeValueAsBytes(directory), policy, verify));
+        counts.put("platform.user_worker_groups", directory.users().stream().mapToLong(u -> u.workerGroupIds().size()).sum());
+        counts.put("llm.customers", (long)customers.size());
+        if (c != null) {
+            if (!verify) try (var add = c.prepareStatement("INSERT INTO llm.customers(user_id) VALUES(?)")) {
+                for (var customer : customers) { add.setString(1, customer); add.addBatch(); }
+                add.executeBatch();
+            }
+            try (var q = c.createStatement(); var r = q.executeQuery("SELECT user_id FROM llm.customers")) {
+                while (r.next()) if (!customers.contains(r.getString(1))) throw new SQLException("Customer differs");
+            }
         }
         if (counts.getOrDefault("platform.users",0L)==0) throw new SQLException("Empty source directory");
         if (has("batch")) {
@@ -268,8 +318,7 @@ public final class LegacyImport {
         }
         String cols = String.join(",",names);
         String order = switch (source) {
-            case "cp_roles","cp_users","cp_projects","cp_pools" -> "ordinal";
-            case "cp_user_projects" -> "user_id,ordinal";
+            case "cp_projects","cp_pools" -> "ordinal";
             case "cp_pool_refill_policies" -> "service,worker_group,pool";
             case "cp_project_bootstrap" -> "initialized";
             case "task_history" -> "history_id";
@@ -320,7 +369,7 @@ public final class LegacyImport {
         if (field.equals("call_id")) return UUID.fromString(value.toString());
         if (FLAGS.contains(field)) {
             if (!Set.of("0","1").contains(value.toString())) throw new SQLException("Invalid boolean");
-            return !field.equals("worker_provider") && rows.getBoolean(i);
+            return rows.getBoolean(i);
         }
         return value;
     }

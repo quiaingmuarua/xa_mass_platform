@@ -7,6 +7,7 @@ import {
   type AuthenticatedUser
 } from "./current-user";
 import {
+  scopedRole,
   type RoleDefinition,
   type Permission,
   isRole,
@@ -62,6 +63,7 @@ const user = z
     projectIds: z.array(z.string().min(1)).max(100),
     workerGroupIds: z.array(z.string().min(1)).max(100).optional(),
     workerProvider: z.boolean().default(false),
+    allProjects: z.boolean().optional(),
     hasAccessKey: z.boolean()
   })
   .strict();
@@ -136,7 +138,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     return this.write(caller, "roles", "POST", role, input);
   }
   async save(caller: TaskCaller, input: ConsoleUser, existingUserId?: string) {
-    const { userId, displayName, role, projectIds } = input;
+    const { userId, displayName, role, projectIds, allProjects } = input;
     return this.write(
       caller,
       existingUserId === undefined
@@ -145,8 +147,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       existingUserId === undefined ? "POST" : "PUT",
       user,
       existingUserId === undefined
-        ? { userId, displayName, role, projectIds }
-        : { displayName, role, projectIds }
+        ? { userId, displayName, role, projectIds, allProjects }
+        : { displayName, role, projectIds, allProjects }
     );
   }
   async providerGroups(caller: TaskCaller) {
@@ -200,28 +202,74 @@ function randomAccessKey() {
   );
 }
 
-/** App-lifetime simulation of the Server directory; no browser persistence. */
+/** One tab-scoped directory for both demo applications. Isolated tests can omit the cache. */
 export class MockUserDirectorySource implements UserDirectorySource {
   private users: ConsoleUser[];
   private readonly roles: RoleDefinition[];
-  /** userId -> current key. Built-in users start with their public development keys. */
+  /** Public fixture markers or digests. Issued plaintext is only returned to the caller. */
   private readonly keys = new Map<string, string>();
   containsUser(userId: string) {
     return this.users.some((user) => user.userId === userId);
   }
-  constructor(initialUsers = developmentUsers, roles = developmentRoles) {
+  constructor(
+    initialUsers = developmentUsers,
+    roles = developmentRoles,
+    private readonly cache?: Storage
+  ) {
+    const saved = cache?.getItem("xa-mass.demo.v1.directory");
+    if (saved) {
+      const data = JSON.parse(saved) as UserDirectory & { digests: [string, string][] };
+      roles = data.roles;
+      initialUsers = data.users;
+      for (const [id, digest] of data.digests) this.keys.set(id, digest);
+    }
     this.roles = roles.map((role) =>
       Object.freeze({ ...role, permissions: Object.freeze([...role.permissions]) })
     );
-    for (const entry of initialUsers)
-      this.keys.set(entry.userId, developmentAccessKey(entry.userId));
+    if (!saved)
+      for (const entry of initialUsers) this.keys.set(entry.userId, "fixture");
     this.users = initialUsers.map((entry) => this.freeze(entry));
+  }
+  private persist() {
+    this.cache?.setItem(
+      "xa-mass.demo.v1.directory",
+      JSON.stringify({ ...this.snapshot(), digests: [...this.keys] })
+    );
+  }
+  // Only an opaque demo session crosses documents. It is bound to the
+  // active credential digest and cannot authenticate against the HTTP API.
+  sessionReference(key: string | null, user?: string) {
+    if (!this.cache) return key;
+    const slot = "xa-mass.demo.v1.session";
+    const current = this.cache.getItem(slot);
+    if (key && user && current) {
+      const session = JSON.parse(current);
+      if (
+        session.reference === key &&
+        session.user === user &&
+        session.version === this.keys.get(user)
+      )
+        return key;
+    }
+    this.cache.removeItem(slot);
+    if (!key || !user || !this.keys.has(user)) return null;
+    const reference = "xak_session_" + crypto.randomUUID();
+    this.cache.setItem(
+      slot,
+      JSON.stringify({ reference, user, version: this.keys.get(user) })
+    );
+    return reference;
+  }
+  private async digest(key: string) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(bytes)).join("-");
   }
   private freeze(entry: ConsoleUser): ConsoleUser {
     return Object.freeze({
       userId: entry.userId,
       displayName: entry.displayName,
       role: entry.role,
+      allProjects: entry.allProjects === true,
       projectIds: Object.freeze([...entry.projectIds]),
       workerGroupIds: Object.freeze([...(entry.workerGroupIds ?? [])]),
       workerProvider: Boolean(entry.workerGroupIds?.length),
@@ -235,7 +283,8 @@ export class MockUserDirectorySource implements UserDirectorySource {
   ): TaskCaller {
     const caller = requireCaller(declared);
     const user = this.users.find((user) => user.userId === caller.userId);
-    const role = this.roles.find((role) => role.id === user?.role);
+    const definition = this.roles.find((role) => role.id === user?.role);
+    const role = definition && scopedRole(definition, !!user?.allProjects);
     if (!user || !role || user.role !== caller.role)
       throw new TaskApiError(403, "用户不存在或角色已在用户目录中变化");
     if (
@@ -249,12 +298,30 @@ export class MockUserDirectorySource implements UserDirectorySource {
     return Object.freeze({ userId: user.userId, role: user.role, access: role });
   }
   async authenticate(accessKey: string): Promise<AuthenticatedUser> {
-    const userId = [...this.keys].find(([, key]) => key === accessKey)?.[0];
+    const digest = accessKey.startsWith("xak_dev_")
+      ? ""
+      : this.cache
+        ? await this.digest(accessKey)
+        : accessKey;
+    const session = this.cache?.getItem("xa-mass.demo.v1.session");
+    const active = session ? JSON.parse(session) : undefined;
+    const userId = [...this.keys].find(
+      ([id, value]) =>
+        (active?.reference === accessKey &&
+          active.user === id &&
+          value === active.version) ||
+        (value === "fixture"
+          ? developmentAccessKey(id) === accessKey
+          : value === digest)
+    )?.[0];
     const user = this.users.find((entry) => entry.userId === userId);
     const role = this.roles.find((entry) => entry.id === user?.role);
     if (!isAccessKey(accessKey) || !user || !role)
       throw new TaskApiError(401, "访问密钥无效或已被清除");
-    return { user: { ...user, projectIds: [...user.projectIds] }, role };
+    return {
+      user: { ...user, projectIds: [...user.projectIds] },
+      role: scopedRole(role, !!user.allProjects)
+    };
   }
   /** Mock-internal read used by other Mock sources and fixtures; the API equivalent requires a key. */
   snapshot(): UserDirectory {
@@ -268,19 +335,26 @@ export class MockUserDirectorySource implements UserDirectorySource {
   }
   async load(accessKey: string): Promise<UserDirectory> {
     const identity = await this.authenticate(accessKey);
-    if (!identity.role.permissions.includes("users.manage"))
+    if (
+      !identity.role.permissions.includes("users.manage") ||
+      !identity.role.permissions.includes("platform.manage")
+    )
       throw new TaskApiError(403, "无用户管理权限");
     return this.snapshot();
   }
   async createRole(caller: TaskCaller, input: NewRole): Promise<RoleDefinition> {
     this.resolveCaller(caller, undefined, "users.manage");
-    if (caller.role !== "admin")
-      throw new TaskApiError(403, "只有平台管理员可以新增角色");
-    if (!isRole(input.id) || this.roles.some((r) => r.id === input.id))
+    this.resolveCaller(caller, undefined, "platform.manage");
+    if (
+      !isRole(input.id) ||
+      ["llm-member", "llm-admin", "llm-agent", "agent-reader"].includes(input.id) ||
+      this.roles.some((r) => r.id === input.id)
+    )
       throw new Error("角色 ID 无效或已存在");
     const permissions = [...input.permissions];
     if (
       !permissions.length ||
+      new Set(permissions).size !== permissions.length ||
       permissions.some(
         (p) => !["chat.use", "chat.members.create", "runtime.view"].includes(p)
       ) ||
@@ -295,10 +369,56 @@ export class MockUserDirectorySource implements UserDirectorySource {
       projectScope: "assigned"
     };
     this.roles.push(created);
+    this.persist();
     return created;
+  }
+  /** Used only by the explicit demo Project after its enrollment checks. */
+  async enroll(userId: string, displayName: string) {
+    if (this.containsUser(userId)) throw new TaskApiError(409, "用户已存在");
+    const key = randomAccessKey();
+    const digest = this.cache ? await this.digest(key) : key;
+    if (this.containsUser(userId)) throw new TaskApiError(409, "用户已存在");
+    this.keys.set(userId, digest);
+    this.users.push(
+      this.freeze({
+        userId: normalizeTaskUserId(userId),
+        displayName,
+        role: "member",
+        projectIds: ["chat"]
+      })
+    );
+    this.persist();
+    return { userId, displayName, accessKey: key };
+  }
+  checkJoin(id: string) {
+    const current = this.users.find((u) => u.userId === id);
+    if (
+      !current ||
+      !current.hasAccessKey ||
+      current.allProjects ||
+      current.projectIds.includes("chat") ||
+      this.roles
+        .find((r) => r.id === current.role)
+        ?.permissions.some(
+          (p) => p === "projects.manage" || p === "chat.members.create"
+        ) ||
+      !this.roles.find((r) => r.id === current.role)?.permissions.includes("chat.use")
+    )
+      throw new TaskApiError(403, "无法加入当前项目");
+    return current;
+  }
+  join(id: string) {
+    const current = this.checkJoin(id);
+    this.users = this.users.map((u) =>
+      u === current
+        ? this.freeze({ ...current, projectIds: [...current.projectIds, "chat"] })
+        : u
+    );
+    this.persist();
   }
   private target(caller: TaskCaller, userId: string) {
     caller = this.resolveCaller(caller, undefined, "users.manage");
+    this.resolveCaller(caller, undefined, "platform.manage");
     if (!this.users.some((entry) => entry.userId === userId))
       throw new Error("用户不存在");
     if (userId === caller.userId) throw new Error("请使用其他管理员修改当前登录用户");
@@ -306,6 +426,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
   private replace(userId: string) {
     const saved = this.freeze(this.users.find((entry) => entry.userId === userId)!);
     this.users = this.users.map((entry) => (entry.userId === userId ? saved : entry));
+    this.persist();
     return saved;
   }
   async save(caller: TaskCaller, input: ConsoleUser, existingUserId?: string) {
@@ -331,28 +452,42 @@ export class MockUserDirectorySource implements UserDirectorySource {
     const definition = this.roles.find((r) => r.id === input.role);
     const prior = this.users.find((u) => u.userId === existingUserId);
     if (!definition) throw new Error("未声明的角色");
-    if (!definition.permissions.includes("platform.use")) {
+    this.resolveCaller(caller, undefined, "platform.manage");
+    const supply = definition.permissions.includes("workers.provide");
+    if (
+      (input.allProjects &&
+        (definition.projectScope !== "all" || input.projectIds.length)) ||
+      (supply && input.projectIds.length) ||
+      (!supply && prior?.workerGroupIds?.length)
+    )
+      throw new Error("角色授权范围不正确");
+    if (
+      !definition.permissions.includes("platform.use") &&
+      !definition.permissions.includes("chat.customers.view")
+    ) {
       const expected = definition.permissions.includes("chat.use") ? ["chat"] : [];
-      if (
-        caller.role !== "admin" ||
-        prior?.workerGroupIds?.length ||
-        JSON.stringify(input.projectIds) !== JSON.stringify(expected)
-      )
+      if (JSON.stringify(input.projectIds) !== JSON.stringify(expected))
         throw new Error("角色授权范围不正确");
     }
     if (
+      prior &&
+      this.roles
+        .find((r) => r.id === prior.role)
+        ?.permissions.includes("chat.customers.view") !==
+        definition.permissions.includes("chat.customers.view")
+    )
+      throw new Error("请使用独立账号管理客户");
+    if (
       prior?.hasAccessKey &&
-      prior.role !== input.role &&
-      (!definition.permissions.includes("platform.use") ||
-        !this.roles
-          .find((r) => r.id === prior.role)
-          ?.permissions.includes("platform.use"))
+      (prior.role !== input.role ||
+        Boolean(prior.allProjects) !== Boolean(input.allProjects))
     )
       throw new Error("请先清除原密钥");
     const saved = this.freeze({
       userId,
       displayName,
       role: input.role,
+      allProjects: input.allProjects,
       projectIds: input.projectIds,
       workerGroupIds: prior?.workerGroupIds
     });
@@ -360,11 +495,12 @@ export class MockUserDirectorySource implements UserDirectorySource {
       existingUserId === undefined
         ? [...this.users, saved]
         : this.users.map((entry) => (entry.userId === existingUserId ? saved : entry));
+    this.persist();
     return saved;
   }
   async providerGroups(caller: TaskCaller) {
-    if (this.resolveCaller(caller, undefined, "users.manage").role !== "admin")
-      throw new TaskApiError(403, "只有管理员可以管理 Worker 授权");
+    this.resolveCaller(caller, undefined, "users.manage");
+    this.resolveCaller(caller, undefined, "platform.manage");
     return ["chat-workers", "llm-host-managers"];
   }
   async replaceWorkerGroups(
@@ -378,7 +514,9 @@ export class MockUserDirectorySource implements UserDirectorySource {
     const target = this.users.find((entry) => entry.userId === userId);
     if (
       !target ||
-      !["admin", "operator"].includes(target.role) ||
+      !this.roles
+        .find((r) => r.id === target.role)
+        ?.permissions.includes("workers.provide") ||
       workerGroupIds.length > 100 ||
       new Set(workerGroupIds).size !== workerGroupIds.length ||
       workerGroupIds.some(
@@ -397,12 +535,13 @@ export class MockUserDirectorySource implements UserDirectorySource {
       workerGroupIds: [...workerGroupIds].sort()
     });
     this.users = this.users.map((entry) => (entry.userId === userId ? saved : entry));
+    this.persist();
     return saved;
   }
   async issueKey(caller: TaskCaller, userId: string) {
     this.target(caller, userId);
     const accessKey = randomAccessKey();
-    this.keys.set(userId, accessKey);
+    this.keys.set(userId, this.cache ? await this.digest(accessKey) : accessKey);
     this.replace(userId);
     return accessKey;
   }

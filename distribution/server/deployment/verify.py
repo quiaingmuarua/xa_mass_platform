@@ -173,7 +173,10 @@ SELECT_CALLS = (
 def discover_calls(read, activation, users):
     """Propose one unambiguous pair. The normal live and historical verifier still decides eligibility."""
     since = round(datetime.fromisoformat(activation["activatedAt"].replace("Z", "+00:00")).timestamp() * 1000)
-    members = {u["userId"] for u in users if u["role"] != "admin" and u["hasAccessKey"]}
+    grants = {r["id"]: set(r["permissions"]) for r in read("/roles")}
+    members = {u["userId"] for u in users if u["hasAccessKey"] and "chat" in u["projectIds"]
+               and "chat.use" in grants[u["role"]] and not grants[u["role"]].intersection(
+                   {"platform.manage", "projects.manage", "chat.members.create", "workers.provide", "chat.customers.view"})}
     page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")
     groups = {}
     counts = {"native": 0, "playground": 0}
@@ -241,7 +244,7 @@ def verify(svc, activation, accepted=None, *, accept_calls=None):
         return json.loads(body)
 
     need(svc.request("/api/v1/me")[0] == 401, "AUTH_BOUNDARY", "Inspect the authentication boundary.")
-    if read("/me").get("role", {}).get("id") != "admin":
+    if "platform.manage" not in read("/me")["role"]["permissions"]:
         pending("Provide a valid administrator login.")
     for route in ("/", "/docs/", "/runtime/workers"):
         status, page, no_store = request_page(svc.request, route)

@@ -125,7 +125,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         var users = new ArrayList<UserDirectory.SeedUser>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery(
-                     "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider FROM platform.users ORDER BY ordinal ASC")) {
+                     "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider, all_projects FROM platform.users ORDER BY ordinal ASC")) {
             while (rows.next()) {
                 String userId = rows.getString(1);
                 if (rows.getBoolean(5)) throw new SQLException("Legacy Worker grants require offline migration");
@@ -134,7 +134,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                         rows.getString(2),
                         rows.getString(3),
                         List.copyOf(projectsByUser.getOrDefault(userId, List.of())),
-                        rows.getString(4), groups.getOrDefault(userId, List.of())
+                        rows.getString(4), groups.getOrDefault(userId, List.of()), rows.getBoolean(6)
                 ));
             }
         }
@@ -171,8 +171,8 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         }
         insertRoles(connection, mapper, seed.roles(), 0);
         try (var insertUser = connection.prepareStatement("""
-                INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, all_projects)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """);
              var insertProject = connection.prepareStatement("""
                 INSERT INTO platform.user_projects(user_id, ordinal, project_id)
@@ -185,6 +185,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 insertUser.setString(3, user.displayName());
                 insertUser.setString(4, user.role());
                 insertUser.setString(5, user.accessKeySha256());
+                insertUser.setBoolean(6, user.allProjects());
                 insertUser.executeUpdate();
                 insertUserProjects(insertProject, user.userId(), user.projectIds());
                 insertWorkerGroups(connection, user.userId(), user.workerGroupIds());
@@ -231,14 +232,15 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 nextOrdinal = rows.getInt(1);
             }
             try (var insertUser = connection.prepareStatement("""
-                    INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, all_projects)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """)) {
                 insertUser.setString(1, user.userId());
                 insertUser.setInt(2, nextOrdinal);
                 insertUser.setString(3, user.displayName());
                 insertUser.setString(4, user.role());
                 insertUser.setString(5, accessKeySha256);
+                insertUser.setBoolean(6, user.allProjects());
                 insertUser.executeUpdate();
             }
             if (!user.projectIds().isEmpty()) {
@@ -261,10 +263,11 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         run("update control-plane user", () -> database.inTransaction(connection -> {
             check.execute(connection);
             try (var update = connection.prepareStatement(
-                    "UPDATE platform.users SET display_name = ?, role_id = ? WHERE user_id = ?")) {
+                    "UPDATE platform.users SET display_name = ?, role_id = ?, all_projects = ? WHERE user_id = ?")) {
                 update.setString(1, user.displayName());
                 update.setString(2, user.role());
-                update.setString(3, user.userId());
+                update.setBoolean(3, user.allProjects());
+                update.setString(4, user.userId());
                 if (update.executeUpdate() != 1) {
                     throw new SQLException("User row was not found for update: " + user.userId());
                 }

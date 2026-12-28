@@ -19,6 +19,9 @@ export const developmentRoles: readonly RoleDefinition[] = [
     label: "管理员",
     permissions: [
       "platform.use",
+      "platform.manage",
+      "projects.manage",
+      "projects.observe",
       "console.view",
       "users.manage",
       "credits.view",
@@ -49,6 +52,22 @@ export const developmentRoles: readonly RoleDefinition[] = [
     taskScope: "own",
     projectScope: "assigned",
     home: "/batch-checks"
+  },
+  {
+    id: "supplier",
+    label: "供应商",
+    permissions: ["workers.provide"],
+    taskScope: "own",
+    projectScope: "assigned",
+    home: "/?view=supply"
+  },
+  {
+    id: "agent",
+    label: "代理商",
+    permissions: ["chat.customers.view", "customers.create"],
+    taskScope: "own",
+    projectScope: "assigned",
+    home: "/llm/customers"
   }
 ];
 
@@ -58,6 +77,7 @@ export const developmentUsers: readonly ConsoleUser[] = Object.freeze([
     userId: "1000",
     displayName: "管理员",
     role: "admin",
+    allProjects: true,
     projectIds: Object.freeze([])
   }),
   Object.freeze({

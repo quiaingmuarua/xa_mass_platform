@@ -32,14 +32,20 @@ Install `xa-llm/acceptance/requirements-browser.txt` and Playwright Chromium.
 python integrations/scenario-coexistence/preview_access.py --root distribution/server --output build/preview-access/summary.json
 ```
 
-The isolated fixture enables member creation. Chromium switches from Console to XA LLM
+Simulator Preview enables member creation by default. In an independent browser
+context the active supplier signs in at XA LLM and sees its own Worker IDs in
+Console without any model-management reads. Chromium switches from Console to XA LLM
 in one tab. In file mode the operator sees the independent Host entry without
 an online credential action, reviews the Host, creates a customer and grants access.
 The member starts on the model card, issues a personal Key and continues with
 the same model and Key to a completed Playground stream over the
 original HTTP origin. Match the Message ID to the selected Worker, verified terminal
 and PostgreSQL Usage row. Check agent isolation, cooldown, restart and revocation across
-HTTP and HTTPS. Restart checks retained data and connection identities. It does not
+HTTP and HTTPS. Two managers share a permission preset with disjoint `chat`
+and `messages` assignments. Compare list, detail, task statistics, group
+changes, exports and management operations. Withdraw the last Project and
+check the existing login can no longer access the application. Restart
+checks retained data and connection identities. It does not
 measure the time to the first schedulable request. Keep only safe stage and outcome
 metadata. Browser traces, issued keys and response bodies stay out of CI artifacts.
 

@@ -33,13 +33,13 @@ public final class ConfiguredCheckProof {
         try (var admin = new RuntimeClient(runtime, System.getenv("XA_BATCH_PROOF_ADMIN_KEY"), Duration.ofSeconds(6));
              var operator = new RuntimeClient(runtime, System.getenv("XA_BATCH_PROOF_OPERATOR_KEY"), Duration.ofSeconds(6))) {
             var user = operator.me();
-            require("operator".equals(user.roleId()), "Expected the operator identity");
+            require(user.permissions().contains("batch-checks.tasks") && !user.permissions().contains("platform.manage"), "Expected the operator identity");
             Map<String,Object> evidence;
             if ("vectors".equals(args[0])) {
                 evidence = FunctionalProof.vectors(new VectorProof(operator)::run);
             } else {
                 var adminIdentity = admin.me();
-                require("admin".equals(adminIdentity.roleId()) && !adminIdentity.userId().equals(user.userId()), "Expected a distinct administrator");
+                require(adminIdentity.permissions().contains("platform.manage") && !adminIdentity.userId().equals(user.userId()), "Expected a distinct administrator");
                 evidence = switch (args[0]) {
                     case "configure" -> configure(admin, operator, user.userId(), handoff, URI.create(args[2]));
                     case "execute" -> execute(admin, operator, user.userId(), handoff, URI.create(args[2]));

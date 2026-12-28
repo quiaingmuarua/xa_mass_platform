@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -67,13 +68,13 @@ const routeTask = computed(() =>
   typeof route.query.taskId === "string" ? route.query.taskId : ""
 );
 const user = computed(() => consoleIdentity.requireCurrent());
-const isAdmin = computed(() => user.value.role === "admin");
+const isAdmin = computed(() => can(user.value, "platform.manage"));
 const ownerOptions = computed(() =>
   consoleIdentity.users
-    .filter((entry) => entry.role === "admin" || entry.projectIds.includes(projectId))
+    .filter((entry) => entry.allProjects || entry.projectIds.includes(projectId))
     .map((entry) => ({
       userId: entry.userId,
-      label: `${entry.displayName} (${entry.userId}${entry.role === "admin" ? " · 管理员" : ""})`
+      label: `${entry.displayName} (${entry.userId}${entry.allProjects ? " · 管理员" : ""})`
     }))
 );
 function setOwnerUserId(value: unknown) {

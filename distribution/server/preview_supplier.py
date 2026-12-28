@@ -51,7 +51,8 @@ class PreviewSupplier:
         mass = cfg["xa"]["mass"]
         mass["worker-provider"] = {"group-ids": [INFERENCE, MANAGEMENT]}
         mass["scenarios"]["llm"] = {"enabled": True, "definitions": {"enabled": True},
-                                    "consumption": {"enabled": True}, "remote-management-enabled": True}
+                                    "consumption": {"enabled": True}, "remote-management-enabled": True,
+                                    "member-creation-enabled": not (run.settings.get("chat_upstream") or run.settings.get("chat_reference"))}
         pool = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
         pool["dimensions"].append({"name": "apiProvider", "source": "worker",
                                    "property-key": "llm.qualifiedApiProvider", "required": True})
@@ -74,14 +75,15 @@ class PreviewSupplier:
         if not any(row["userId"] == user for row in self.api("/users")):
             if credential.exists():
                 raise RuntimeError("Use the Preview work directory bound to this database")
-            self.api("/users", dict(userId=user, displayName=user, role="operator", projectIds=[]))
+            self.api("/users", dict(userId=user, displayName=user, role="supplier", projectIds=[]))
             self.api(f"/users/{user}/worker-groups", dict(workerGroupIds=groups), "PUT")
             private_file(credential, self.api(f"/users/{user}/access-key", method="POST")["accessKey"])
         # Never take over another account, rotate credentials or restore revoked access at restart.
         if not credential.is_file():
             raise RuntimeError("Missing retained Preview Supplier credential for " + user)
         owner = self.api("/me", key=credential.read_text().strip())
-        if owner["userId"] != user or not set(groups).issubset(owner["workerGroupIds"]):
+        if (owner["userId"] != user or set(owner["role"]["permissions"]) != {"workers.provide"}
+                or owner["projectIds"] or not set(groups).issubset(owner["workerGroupIds"])):
             raise RuntimeError("Check Preview Supplier identity and Worker grants for " + user)
         return credential
 

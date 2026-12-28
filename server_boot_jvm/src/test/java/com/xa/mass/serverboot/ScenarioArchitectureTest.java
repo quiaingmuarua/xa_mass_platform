@@ -32,6 +32,7 @@ class ScenarioArchitectureTest {
                             && (normalizedPath.contains("/task/history/")
                                     || normalizedPath.contains("/assembly/controlplane/")
                                     || normalizedPath.endsWith("/user/UserDirectory.java")
+                                    || normalizedPath.endsWith("/user/Enrollments.java")
                                     || normalizedPath.endsWith("/user/PostgresUserDirectoryStore.java")
                                     || normalizedPath.endsWith("/project/PostgresProjectDirectoryStore.java")
                                     || normalizedPath.endsWith("/pool/PostgresPoolDirectoryStore.java"));
@@ -70,7 +71,7 @@ class ScenarioArchitectureTest {
 
     @Test void scenariosUseOnlyTheirExistingServerApplicationCapabilities() throws Exception {
         var allowed = Map.of(
-                "batch-checks-jvm", Set.of("assembly.controlplane.RuntimeDatabase","task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
+                "batch-checks-jvm", Set.of("api.TaskCallerHttpConfiguration.Capability", "assembly.controlplane.RuntimeDatabase","task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
                         "project.ProjectWorkerRequirementsVerifier", "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",
@@ -81,7 +82,7 @@ class ScenarioArchitectureTest {
                         "operation.OperationGuard", "operation.OperationAlreadyRunningException", "task.result.TaskResultsExportService", "api.v1.contract.ActionOutcome", "api.v1.contract.task.TaskItemResultResponse", "api.v1.contract.task.TaskCreateRequest",
                         "api.v1.contract.task.TaskCreateResponse", "api.v1.contract.task.TaskItemRequest",
                         "api.v1.contract.task.TaskItemResultStatus"),
-                "message-campaigns-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory",
+                "message-campaigns-jvm", Set.of("api.TaskCallerHttpConfiguration.Capability", "task.access.TaskCaller", "project.ProjectDirectory",
                         "project.ProjectDefinition", "project.ProjectWorkerRequirements", "operation.OperationGuard", "error.ServerException", "api.v1.contract.ActionOutcome",
                         "project.ProjectTaskQueryService", "task.TaskCreationUnconfirmedException",
                         "task.TaskCreationService", "task.TaskDataService", "task.history.TaskHistoryService", "error.ServerErrorCode",

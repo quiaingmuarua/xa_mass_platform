@@ -55,7 +55,20 @@ public final class TaskCaller {
     public boolean isService() { return serviceProject != null; }
     public List<String> workerGroupIds() { return workerGroupIds; }
     public boolean workerProvider() { return !workerGroupIds.isEmpty(); }
-    public void requireAdmin() { if (!"admin".equals(role)) throw forbidden(); }
+    public boolean managesPlatform() {
+        return hasPermission("platform.manage") && "all".equals(access.projectScope());
+    }
+    public void requirePlatformManagement() { if (!managesPlatform()) throw forbidden(); }
+    public boolean canAccessProject(String projectId) {
+        return serviceProject != null ? serviceProject.equals(projectId)
+                : "all".equals(access.projectScope()) || projectIds.contains(projectId);
+    }
+    public boolean allowed(String permission, String projectId) {
+        return hasPermission(permission) && canAccessProject(projectId);
+    }
+    public void require(String permission, String projectId) {
+        if (!allowed(permission, projectId)) throw forbidden();
+    }
     public boolean hasPermission(String permission) {
         return access != null && access.permissions().contains(permission);
     }
@@ -63,9 +76,7 @@ public final class TaskCaller {
         if (!hasPermission(permission)) throw forbidden();
     }
     public void requireProject(String projectId) {
-        if (serviceProject != null) {
-            if (!serviceProject.equals(projectId)) throw forbidden();
-        } else if (!access.projectScope().equals("all") && !projectIds.contains(projectId)) throw forbidden();
+        if (!canAccessProject(projectId)) throw forbidden();
     }
     public boolean canRead(@Nullable String creator) {
         return access != null && (access.taskScope().equals("all") || userId.equals(creator));
@@ -77,7 +88,7 @@ public final class TaskCaller {
         catch (IllegalArgumentException corrupt) {
             throw new ServerException(ServerErrorCode.TASK_DATA_UNAVAILABLE, "taskAccess.require", null, corrupt);
         }
-        if (attribution == null) { requireAdmin(); return; }
+        if (attribution == null) { requirePlatformManagement(); return; }
         requireProject(attribution.projectId());
         // Results of private group services are consumed only by the application.
         if (!isService() && attribution.userId() == null && task.workerGroupId().equals(task.metadata().get("serviceGroup")))

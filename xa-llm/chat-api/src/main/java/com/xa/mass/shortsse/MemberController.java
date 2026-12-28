@@ -34,7 +34,7 @@ public final class MemberController {
     public record NewMember(@Schema(pattern = "^[1-9a-z][0-9a-z]{3,8}$", requiredMode = Schema.RequiredMode.REQUIRED)
                             String userId, @Schema(maxLength = 80, requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
                             String groupId, String authorization,
-                            @Schema(description="Platform administrator only. Fixed at creation.") String agentId) {}
+                            @Schema(description="Project manager only. Fixed at creation.") String agentId) {}
     public record CreatedMember(String userId, String displayName, String accessKey, String groupId) {
         @Override public String toString() { return "CreatedMember[" + userId + "]"; }
     }
@@ -102,8 +102,7 @@ public final class MemberController {
                 throw invalid();
             int expected = 2;
             if (input.has("agentId")) {
-                caller.requireAdmin();
-                caller.requirePermission("users.manage");
+                caller.require("projects.manage",ChatChannel.PROJECT);
                 if (consumption == null || !input.path("agentId").isString()
                         || !input.path("agentId").asString().matches("[1-9a-z][0-9a-z]{3,8}")) throw invalid();
                 agent = input.get("agentId").asString();
@@ -124,8 +123,8 @@ public final class MemberController {
         } catch (tools.jackson.core.JacksonException malformed) {
             throw invalid();
         }
-        var issued = group.isEmpty() && agent == null
-                ? new Consumption.Enrollment(directory.createMember(caller, id, name, connection -> null, () -> {}).accessKey(), "")
+        var issued = consumption == null
+                ? new Consumption.Enrollment(directory.createMember(caller, id, name, connection -> Consumption.registerCustomer(connection,id), () -> {}).accessKey(), "")
                 : consumption.enroll(caller, id, name, group, version, agent);
         return ResponseEntity.status(201).body(new CreatedMember(id, name, issued.accessKey(), issued.groupId()));
     }

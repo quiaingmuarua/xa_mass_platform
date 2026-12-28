@@ -1,6 +1,7 @@
 package com.xa.mass.server.api.v1.controller;
 
 import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.v1.contract.ActionOutcome;
 import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
 import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
@@ -31,6 +32,7 @@ public class WorkerSchedulingController {
         this.workerScheduling = workerScheduling;
     }
 
+    @Capability("platform.manage")
     @PostMapping(
             "/{workerGroupId}/workers/{workerId}:pause-scheduling"
     )
@@ -65,6 +67,7 @@ public class WorkerSchedulingController {
         return workerScheduling.pause(workerGroupId, workerId);
     }
 
+    @Capability("platform.manage")
     @PostMapping(
             "/{workerGroupId}/workers/{workerId}:resume-scheduling"
     )

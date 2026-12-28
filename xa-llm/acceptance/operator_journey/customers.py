@@ -16,25 +16,20 @@ SAFE_LINE = {"userId", "displayName", "finishedAt", "model", "input", "output", 
 
 
 def onboard(ui, gate, witness, admin_key):
-    """Create a read-only identity and an ungrouped customer via the standard administrator UI."""
+    """Create a scoped agent and an ungrouped customer via the standard administrator UI."""
     page = ui.login(admin_key)
     key = create_agent(page)
     witness.add_credentials({"agentLogin": key})
-    click(page, "改名")
-    page.get_by_label("代理商名称", exact=True).fill("华东团队")
-    click(page, "确认保存")
-    page.locator(".agency tbody").get_by_text("华东团队", exact=True).wait_for()
     agent = ManagementClient(gate, key)
     me = agent.request("/api/v1/me")
-    require(me["displayName"] == "华东团队" and me["role"]["id"] == "llm-agent"
-            and me["role"]["permissions"] == ["chat.customers.view"]
-            and not me["projectIds"] and not me["workerProvider"], "Agent had additional permissions")
+    require(me["displayName"] == "华东团队" and set(me["role"]["permissions"]) == {"chat.customers.view","customers.create"}
+            and me["projectIds"] == ["chat"] and not me["workerProvider"], "Agent had additional permissions")
     for path in (BASE + "/catalog", BASE + "/keys", BASE + "/usage", BASE + "/usage/statistics?scope=global",
                  BASE + "/supply", AGENTS, "/api/v1/users", "/api/v1/roles"):
         agent.request(path, expected=403)
     agent.request(BASE + "/members", {"userId": "deny1", "displayName": "Denied"}, expected=403)
-    agent.request(AGENTS + "/agenta/access-key", {}, expected=403)
-    page.get_by_role("link", name="开通客户").click()
+    agent.request("/api/v1/users/agenta/access-key", {}, expected=403)
+    page.locator(".agency tbody tr").filter(has_text="agenta").get_by_role("link",name="开通客户").click()
     choice = page.get_by_label("客户归属", exact=True)
     choice.locator('option[value="agenta"]').wait_for(state="attached")
     require(choice.input_value() == "agenta", "Agent preselection lost")
@@ -59,7 +54,9 @@ def onboard(ui, gate, witness, admin_key):
 
 def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     """Use the consumer's original frozen amounts. No revaluation or additional inference."""
-    agent, other, admin = (ManagementClient(gate, k) for k in (key, other_key, admin_key))
+    # Three simulated callers share the same local ingress address with Chromium.
+    agent, other, admin = (ManagementClient(gate, k, requests_per_second=gate.config.admin_requests_per_second / 3)
+                           for k in (key, other_key, admin_key))
     stats = agent.request(CUSTOMERS + "/statistics")
     expected = [r for r in rows if r["call"]["userId"] == "alice"]
     amount = sum(Decimal(r["consumptionUsd"]) for r in expected if r.get("consumptionUsd") is not None)
@@ -127,7 +124,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     require(view.locator(".customers tbody tr").count()==len(expected), "Reconciled customer count changed")
     require(all(path == "/api/v1/me" or path.startswith(CUSTOMERS)
                 for path in observed if path.startswith("/api/v1/")), "Agent loaded a privileged API")
-    admin.request(AGENTS + "/agenta/disable", {})
+    admin.request("/api/v1/users/agenta/access-key", method="DELETE")
     agent.request(CUSTOMERS, expected=401)
     admin.request(BASE + "/members", dict(userId="deny1", displayName="Denied", agentId="agenta"), expected=409)
     require(not any(u["userId"] == "deny1" for u in admin.request("/api/v1/users")), "Partial enrollment")
@@ -135,7 +132,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     view.wait_for_url(lambda u: urlsplit(u).path == "/llm/login")
     require(not view.locator(".customers").count(), "Previous identity retained after revocation")
     view.close()
-    restored = admin.request(AGENTS + "/agenta/access-key", {})["accessKey"]
+    restored = admin.request("/api/v1/users/agenta/access-key", {})["accessKey"]
     witness.add_credentials({"newAgentLogin": restored})
     agent.request(CUSTOMERS, expected=401)
     renewed = ManagementClient(gate, restored).request(CUSTOMERS + "/statistics")

@@ -244,7 +244,7 @@ unset. The gateway rejects mixed credentials.
 | POST `/keys/{keyId}/configure` | Send current revision and name. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
 | POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. Only ordinary models are available here. |
-| GET `/consumption/groups` | Platform administrators read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
+| GET `/consumption/groups` | Managers of Project `chat` read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
 | POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. Check `multipliers`, `priceKeys`, authorization changes and `reconfigureKeys` before applying. |
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
 | GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
@@ -302,7 +302,7 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 | `GET /v1/models` | Client-eligible models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
 | `GET /catalog` | Personal workspace catalog, including authorized coding-only models. `playgroundModels` is the subset eligible for Playground. |
-| `GET /configuration` | Deployment declarations and this caller's access flags. Also requires `runtime.view`. Only platform administrators with this access can request `?include=supply` for the effective built-in declaration. |
+| `GET /configuration` | Deployment declarations and this caller's access flags. Requires `projects.observe` on `chat` or `runtime.view`. Managers of `chat` can request `?include=supply` for the effective built-in declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
 application reads. A catalog entry establishes admission only. Check the
@@ -495,14 +495,17 @@ starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 | Models | `/llm/` | Catalog, plus configuration and a Worker sample for observers |
 | Integration guide | `/llm/guide?model=…` | Catalog, keys and authorized channels |
 | Playground | `/llm/playground` | Keys and authorized channels, Messages on explicit send |
-| [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
+| [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for managers of `chat` |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
 | Providers | `/llm/providers` | Host declarations, accounts and observed model supply |
 | Call tracing | `/llm/scheduling?tab=traces` | Retained call evidence and comparisons by Host and Provider instance |
 | Scheduling | `/llm/scheduling` | Provider observations and candidate stock |
 | Configuration | `/llm/configuration` | Configuration and platform bindings |
 
-The last four destinations require `runtime.view`. Restricted links return
+The last four destinations use `projects.observe` on `chat` or `runtime.view`.
+Project managers can read application declarations, lifecycle and service
+configuration. Shared Worker, Pool and network samples require `runtime.view`.
+Restricted links return
 consumers to Models without management reads. Providers associates each
 `(hostKey, providerId)` with its optional `llm.apiProvider` and `llm.usageType`.
 The resource views join accessible declarations and one bounded observation of
@@ -562,8 +565,8 @@ credential configuration and concurrency budgets cannot be inferred from the
 sample or Usage. Only explicit demo modes provide simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
 
-From **模型服务**, administrators with `chat.use`, chat Project access
-and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
+From **模型服务**, users with `chat.use` and `projects.manage` on `chat`
+can [generate deployable supply files](deployment/README.md#supply-configuration)
 locally and compare declarations with observed Workers. The explicit configuration
 read returns `builtInSupply` from imported read-only supply or installed managed instances,
 and JSON null when no supply is installed. The default
@@ -707,10 +710,10 @@ For a coding-only model, use the Claude Code guide. Register any missing model
 in the library and check the installed channel mapping.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
-platform administrators can connect a new key from **内置供给**. The dedicated
+Project managers can connect a new key from **内置供给**. The dedicated
 management view exposes the installed destination to these administrators. The existing
 configuration summary continues to omit addresses and credentials. All operations
-require `chat.use`, access to Project `chat`, `runtime.view` and administrator status.
+require `chat.use` and `projects.manage` on Project `chat`.
 The management view returns enabled intent, installed count, active slots,
 drain and verification state independently of Worker sampling. `upstreamAccess`
 describes the deployment policy. `restriction` on an instance explains a
@@ -741,8 +744,8 @@ parameters or automatic retries. Keep the key out of diagnostic output.
 ### Instance scheduling cooldown
 
 Open **Providers → instance details → 查看冷却**. The read checks the current
-replicas even when Preview shows only a sample. A platform administrator with
-chat Project access, `chat.use` and `runtime.view` can set, change or clear a
+replicas even when Preview shows only a sample. A manager with
+`chat.use` and `projects.manage` on `chat` can set, change or clear a
 deadline. Workers stay connected. An execution that already acquired its
 lease can finish. A session can borrow another eligible instance in its
 authorized channel and later return to the preferred one.
@@ -824,69 +827,66 @@ is performed. See the [two-Host proof](acceptance/README.md#quota-driven-supply)
 
 ## Member access
 
-After [activation](deployment/README.md#member-creation), a platform administrator
-assigns `llm-admin` or a custom role with `chat.use` and `chat.members.create`
-in Console user management, then issues its key.
-The delegated creator signs in at `/llm/` and opens **成员管理**. Enter a unique 4–9
-character lowercase base36 ID without a leading zero and a display name of
-up to 80 characters. The initial key appears once, masked until revealed.
-Privately deliver the login URL, the API Base URL ending in `/api/v1/llm`
-and the key. The creator can retain a copy. Use this flow only with trusted
-issuers. If delivery is uncertain, ask the platform administrator to check the
-account and rotate the key. Do not retry automatically.
+Use [Project enrollment](../server_jvm/README.md#project-enrollment) for
+customer activation. The platform authenticates the account. XA LLM owns
+customer membership, agent affiliation and model grants. A new customer
+starts with restricted `chat.use` on `chat`. A platform or Project administrator
+also needs a separate group grant and personal Key to consume paid models.
 
-`POST /api/v1/llm/members` requires `userId` and `displayName`.
-In addition to chat access, it requires the effective `chat.members.create`
-permission. GET `/members/groups` lists enabled groups the caller can assign.
-An administrator can select any enabled group. A delegated creator can assign
-only their own enabled group. Both can leave a new member unassigned.
-Include the selected `groupId` and its `authorization` with the creation request.
-A platform administrator can also send an independent `agentId` at creation.
-A 201 response delivers the initial login key once. The login, optional group
-and optional assignment commit together. After a lost response check the
-account first. Never retry account or key creation blindly.
-See [Server role rules](../server_jvm/README.md#llm-roles).
-
-The initial key signs the member into the workspace and authorizes
-[personal Usage](#usage) reads. Members issue a separate personal key for
-[SDK calls](#standard-sdk-without-session-headers). Creating an account
-grants the issuer no access to that member's call history.
+The trusted **成员管理** flow remains available after [activation](deployment/README.md#member-creation).
+`POST /api/v1/llm/members` requires `chat.use` and `chat.members.create`
+in `chat`. Supply a unique 4–9 character lowercase alphanumeric `userId`
+without a leading zero and a `displayName` of at most 80 characters.
+`GET /members/groups` returns the enabled groups and current authorization.
+A delegated issuer may choose their own enabled group or leave the account
+ungrouped. A chat Project manager can choose any enabled group and may name
+an existing agent. A 201 response contains the initial login key once.
+Only use this path with a trusted issuer who can handle that credential.
+Never replay a write after losing its response. Contact platform management
+for login recovery.
 
 ## Customer operations
 
-A platform administrator opens **代理商管理** in XA LLM, creates a separate
-login and delivers the one-time key privately. From that row choose **开通客户**,
-check the preselected agent in **成员管理**, then select a consumption group or
-leave it empty. An ungrouped customer can sign in and appears in the roster,
-but cannot issue a personal API Key yet. The group controls model access,
-channel selection and the price on future calls. Changing a group never
-changes the agent or the value of a past call.
+1. A platform administrator creates an agent in **Console → 用户管理**,
+   assigns Project `chat`, then issues the agent's own login key.
+2. In **代理商管理**, a chat Project manager selects **可发放方案**.
+   Select the enabled groups this agent may offer. A same-name replacement
+   group gets a new identity and requires a new grant.
+3. On **登录 → 申请开通模型服务**, the customer requests an account or
+   supplies their existing platform login. Keep this tab open. Send the
+   agent only the request code.
+4. In **客户消费 → 开通客户**, the agent enters the code and selects an
+   authorized group or **暂不分组**. The customer reviews the agent and
+   entitlement in the original tab, activates, saves the login key and
+   signs in. An existing account keeps its original login. The customer
+   issues their own personal Key after receiving a model grant.
+5. Check the first completed order in **客户列表** and **消费明细**.
+   A group change affects subsequent calls. Revoking agency access preserves
+   existing customers, their keys and the amounts recorded at admission.
 
-Only platform administrators with user management, `chat.use` and Project
-`chat` can name an agent. Ordinary delegated enrollment creates a direct
-member. A customer can have one immutable assignment, made only at creation.
-Existing ordinary members stay direct. There is no transfer, later attachment
-or ID reuse. This lets a query join customer IDs with the original ledger
-without copying commercial metadata into every call. The agent has no
-administration, Key issuance, model access or supply rights. To consume,
-use a separate ordinary member account.
+The application records every customer in `llm.customers`, including
+unassigned and zero-usage customers. A missing `llm.customer_agents` row
+for a registered customer means direct enrollment. A customer has at most
+one agent in this Project. Existing ownership cannot be transferred.
+The platform directory alone never establishes customer status. Agents
+need `chat.customers.view` on `chat` to read their roster and `customers.create`
+on `chat` to approve applications. Neither grant allows model calls, supply,
+platform account changes or issuance of customer credentials.
 
-| Operation under `/api/v1/llm` on the platform origin | Result |
+| Operation under `/api/v1/llm` | Result |
 | --- | --- |
-| `GET /agents` | Administrator directory with enabled state and all assigned counts. Add `period=month` for successful USD consumption and active customers. |
-| `POST /agents` | Create a read-only account using `userId` and `displayName`. Only the response contains the login key. |
-| `POST /agents/{id}/name` | Change only the display name. |
-| `POST /agents/{id}/disable` | Clear the login key and block new assignments. Existing customers keep their access, history and ownership. |
-| `POST /agents/{id}/access-key` | Replace the key or reactivate a disabled account. The old credential stays invalid. |
+| `GET /agents` | Project directory with enabled state, enrollment ability and assigned counts. Add `period=month` for successful USD consumption and active customers. |
+| `GET` and `POST /agents/{id}/offers` | Inspect or replace offerable groups using the reviewed policy revision. The saved grant binds the group's stable identity. |
 | `GET /customers/statistics` | Totals, daily trend and top 100 customers. A customer is active after at least one complete success in the period. Model analysis requires `user` and `view=analysis`. |
 | `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
 | `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, four reported Token counts, actual USD amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
 | `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current basic `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
 
-An agent logs in at `/llm/` and lands on **客户概览**. The only other views
-are **客户列表** and **消费明细**. Each request starts from that authenticated
-agent's rows in `llm.customer_agents`. An administrator can inspect all
-ordinary members, choose `agentId` or filter `customerKind=managed` or
+An agent logs in at `/llm/` and lands on **客户概览**. The other views
+are **客户列表** and **消费明细**. Agents with `customers.create` can approve
+a pending application from **开通客户**. Each request starts from that authenticated
+agent's rows in `llm.customer_agents`. A chat Project manager can inspect all
+registered customers, choose `agentId` or filter `customerKind=managed` or
 `direct`. The agent cannot supply either argument. A user filter only narrows
 the result. Unrelated and missing IDs have the same response. Customer views
 and exports omit Key identity, standard prices, multipliers, group names,
@@ -919,7 +919,10 @@ convert currency, allocate supplier costs or settle commissions.
 
 The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM
 business data in its own schema. Inference uses verified configuration and price snapshots.
-Enrollment commits the platform user and application membership together. Only built-in
+Enrollment commits the platform user and application membership together.
+Control-plane work acquires reentrant locks in [enrollment order](../server_jvm/README.md#user-directory-and-access-keys)
+across offer validation, commit and snapshot publication. Inference does
+not acquire these locks. Only built-in
 credentials use the platform master key. Remote Host secrets stay with the supplier.
 
 ### Diagnosing access
@@ -999,13 +1002,13 @@ Under `/api/v1/llm` the new endpoints are:
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /usage/statistics` | Personal by default. Global requires admin. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
+| `GET /usage/statistics` | Personal by default. Global requires `projects.manage` on `chat`. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
 | `GET /usage/history` | Latest committed page by default. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator access. Read the installed reference used for model details and Usage. |
 
 Global statistics also accept `groupBy=agent`. Each call goes into exactly
-one bucket, `agent:<userId>`, `direct` for current unassigned ordinary members,
+one bucket, `agent:<userId>`, `direct` for registered customers without an agent,
 or `other` for platform and other accounts. The latter has no customer count.
 Filter with `agentId` or `customerKind=managed|direct|other` in global statistics
 and history. See [customer operations](#customer-operations) for roster and CSV.
@@ -1076,7 +1079,7 @@ history and cursors. Every read requires `chat.use` and the chat Project.
 
 | Query | Contract |
 | --- | --- |
-| `scope=me` (default) or `global` | Current caller only, or administrator only. Provider identities separately require `runtime.view`. |
+| `scope=me` (default) or `global` | Current caller or managers of `chat` for global. Provider identities separately require `runtime.view`. |
 | `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
 | `entrypoint` | Filter recent rows by `native`, `desktop` or `playground`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
 | `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |

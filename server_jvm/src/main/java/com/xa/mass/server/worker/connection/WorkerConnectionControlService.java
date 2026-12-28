@@ -40,7 +40,7 @@ public final class WorkerConnectionControlService {
     }
 
     public View get(TaskCaller caller, String groupId, String workerId) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         try {
             WorkerDescriptor worker = requireWorker(groupId, workerId);
             return view(worker, store.read(groupId, workerId), clock.millis());
@@ -49,7 +49,7 @@ public final class WorkerConnectionControlService {
     }
 
     public View put(TaskCaller caller, String groupId, String workerId, WorkerConnectionControlStore.Change change) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         try {
             return operations.execute("worker-connection-control", workerId, () -> {
                 WorkerDescriptor worker = requireWorker(groupId, workerId);

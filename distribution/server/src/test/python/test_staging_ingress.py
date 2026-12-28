@@ -114,8 +114,10 @@ class StagingIngressTest(unittest.TestCase):
             self.assertNotIn(("POST", path), ADMIN_OPERATIONS)
         for action in ("name", "access-key", "disable"):
             path = "/api/v1/llm/agents/{id}/" + action
-            self.assertIn(("POST", path), ADMIN_OPERATIONS)
-            self.assertNotIn(("GET", path), ADMIN_OPERATIONS)
+            self.assertNotIn(("POST", path), ADMIN_OPERATIONS)
+        self.assertNotIn(("POST", "/api/v1/llm/agents"), ADMIN_OPERATIONS)
+        for method in ("GET", "POST"):
+            self.assertIn((method, "/api/v1/llm/agents/{id}/offers"), ADMIN_OPERATIONS)
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/channels/review"), ADMIN_OPERATIONS)
         for path in ("definitions/model-providers", "definitions/models", "definitions/channels",
                      "channels/reference", "channels/{id}/link", "channels/{id}/adopt", "channels/{id}/remove"):

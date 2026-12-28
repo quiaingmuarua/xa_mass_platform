@@ -73,7 +73,7 @@ def proof(jar, logs):
             check("no-reseed", [*java, "db", "init", str(seed)], admin, False)
             assert pg.sql("SELECT has_schema_privilege('xa_mass_runtime','platform','CREATE');").strip() == "f"
             with running("first"):
-                request("users", data={"userId": "1321", "displayName": "PG Proof", "role": "operator",
+                request("users", data={"userId": "1321", "displayName": "PG Proof", "role": "supplier",
                                        "projectIds": []})
                 request("users/1321/worker-groups", data={"workerGroupIds": ["sample"]}, method="PUT")
                 key = request("users/1321/access-key", data={})["accessKey"]

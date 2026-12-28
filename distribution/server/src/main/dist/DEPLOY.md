@@ -67,7 +67,13 @@ Use the actual configuration path on the host in all three commands. On an exist
 
 For a v5.0.0 PostgreSQL deployment the installer reads the previous Provider groups from the installed runtime.yaml. Keep this file intact. See tools/POSTGRESQL.md for the one-time V5 and V6 conversion. You can turn off acceptance.verify-after-restart after the first PostgreSQL cutover. No new admin seed or legacy import is required.
 
-V8 adds immutable customer assignments and requires Runtime contract 3. Review the customer assignment cutover in `tools/POSTGRESQL.md` before upgrading. Use this package's tools and Runtime together. No existing member is assigned automatically. Create agents and customers in XA LLM after deployment, never in deployment YAML.
+V8 adds immutable customer assignments and requires Runtime contract 3. Review the customer assignment cutover in `tools/POSTGRESQL.md` before upgrading. Use this package's tools and Runtime together. No existing member is assigned automatically. Create agent accounts in Console and assign their offerable groups in XA LLM after deployment.
+
+For the account permission cutover, review the account plan and keep the
+matching Runtime configuration, credentials, database and Redis recovery
+point. The installer requires read access to registrations and scoped Redis
+DUMP and PEXPIRETIME operations while stopped. Review any blocked mixed
+accounts before resuming. See the account permission cutover in `tools/POSTGRESQL.md` for V10 and Runtime contract 4.
 
 For an upgrade run these commands from the newly verified package with your existing configuration. Preserve the database, service name, roots, master key and scope. An unchanged deployment retains its PID, live grants, usage and recovery points. The host owns one Runtime unit and a dedicated service-name-ingress unit. Keep other listeners off these ports.
 

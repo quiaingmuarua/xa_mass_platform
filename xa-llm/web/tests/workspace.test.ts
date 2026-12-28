@@ -406,6 +406,9 @@ async function mount(
                 "chat.use",
                 "runtime.view",
                 "platform.use",
+                "platform.manage",
+                "projects.manage",
+                "projects.observe",
                 "console.view",
                 "users.manage"
               ]
@@ -424,7 +427,27 @@ async function mount(
   app.provide(chatSessionKey, session);
   if (demo) {
     app.provide(demoKey, demo);
-    app.provide(apiTransportKey, createPreviewTransport(demo));
+    const transport = createPreviewTransport(demo);
+    app.provide(apiTransportKey, (base, signal, path, input, actor) =>
+      transport(
+        base,
+        signal,
+        path,
+        input,
+        actor ??
+          llmIdentity.current.value ?? {
+            userId:
+              role === "admin"
+                ? "1000"
+                : role === "member-issuer"
+                  ? "owner"
+                  : role === "member"
+                    ? "first"
+                    : "alice",
+            role
+          }
+      )
+    );
     app.provide(previewModeKey, true);
   }
   app.provide(runtimeViewerConfigKey, { mode: "api", apiBaseUrl: "/api" });
@@ -1083,7 +1106,7 @@ it("shows an entry refusal instead of an empty personal Key inventory", async ()
     source(),
     vi.fn(),
     { ...catalog, consumptionEnabled: true },
-    "llm-member"
+    "member"
   );
   const panel = host.querySelector(".consumer")!;
   await vi.waitFor(() =>
@@ -1114,7 +1137,10 @@ it("shows an entry refusal instead of an empty personal Key inventory", async ()
 describe("personal Key model groups in preview", () => {
   async function openGroups(demo: Demo) {
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-      userId: "first"
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
@@ -1125,7 +1151,7 @@ describe("personal Key model groups in preview", () => {
       source(),
       vi.fn(),
       initial,
-      "llm-member",
+      "member",
       demo
     );
     const click = (label: string) =>
@@ -1188,7 +1214,10 @@ describe("personal Key model groups in preview", () => {
   it("filters the model home by an explicit key and keeps that destination in Playground", async () => {
     const demo = createDemo();
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-      userId: "first"
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const catalog = await demo
       .source("first", false, false)
@@ -1203,7 +1232,7 @@ describe("personal Key model groups in preview", () => {
       source(),
       vi.fn(),
       catalog,
-      "llm-member",
+      "member",
       demo
     );
     const select = host.querySelector<HTMLSelectElement>(
@@ -1226,7 +1255,10 @@ describe("personal Key model groups in preview", () => {
   it("starts empty on a changed group destination with the same key without replaying the original draft", async () => {
     const demo = createDemo();
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-      userId: "first"
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const sourceForMember = demo.source("first", false, false);
     const initial = await sourceForMember.catalog(new AbortController().signal);
@@ -1243,7 +1275,7 @@ describe("personal Key model groups in preview", () => {
       source(),
       stream,
       initial,
-      "llm-member",
+      "member",
       demo
     );
     session.switchTo({ model: "deepseek-flash", keyId: key.keyId, channel: "direct" });
@@ -1364,7 +1396,10 @@ it.each(["playground", "desktop"])(
   async (destination) => {
     const demo = createDemo();
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-      userId: "first"
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const stream = vi.fn();
     const catalog = await demo
@@ -1378,7 +1413,7 @@ it.each(["playground", "desktop"])(
       source(),
       stream,
       catalog,
-      "llm-member",
+      "member",
       demo
     );
     const button = (text: string) =>
@@ -1433,7 +1468,10 @@ it.each([true, false])(
   async (limited) => {
     const demo = createDemo();
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-      userId: "first"
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
     } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
@@ -1445,7 +1483,7 @@ it.each([true, false])(
       source(),
       stream,
       initial,
-      "llm-member",
+      "member",
       demo
     );
     const click = (text: string) =>
@@ -1492,7 +1530,10 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
     .source("first", false, false)
     .catalog(new AbortController().signal);
   vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-    userId: "first"
+    userId: "first",
+    role: "member",
+    projectIds: ["chat"],
+    displayName: "First"
   } as ReturnType<typeof llmIdentity.requireCurrent>);
   const group = demo.groups.groupFor("first")!;
   demo.groups
@@ -1520,7 +1561,7 @@ it("respects a pinned key, hides stale output and never expands an empty Pi subs
     source(),
     vi.fn(),
     directory,
-    "llm-member",
+    "member",
     demo
   );
   await vi.waitFor(() => expect(host.textContent).toContain("2 把 Key"));
@@ -1669,7 +1710,7 @@ it("shows a new member key once without replacing the issuer or fetching the dir
       ...catalog,
       canCreateMembers: true
     },
-    "llm-admin"
+    "member-issuer"
   );
   expect(host.querySelector(".brand-toggle[aria-label]")).toBeNull();
   expect(host.textContent).toContain("用户组决定可用的渠道和型号");
@@ -1884,8 +1925,10 @@ it("keeps account controls reachable when the monthly report fails", async () =>
   await vi.waitFor(() => expect(host.textContent).toContain("本月累计暂不可用"));
   const row = host.querySelector(".agency tbody tr");
   expect(row?.textContent).toContain("华东团队");
-  expect(row?.textContent).toContain("停用");
-  expect(row?.textContent).toContain("重签密钥");
+  expect(row?.textContent).not.toContain("重签密钥");
+  expect(host.querySelector('a[href="/?view=users"]')?.textContent).toContain(
+    "管理平台账号"
+  );
 });
 
 it("loads personal usage only on entry and aborts a pending page on departure", async () => {
@@ -2174,7 +2217,7 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
   await vi.waitFor(() => expect(host.textContent).not.toContain("用户汇总"));
   expect(api.preview).not.toHaveBeenCalled();
 });
-it.each(["operator", "llm-admin", "admin"])(
+it.each(["operator", "member-issuer", "admin"])(
   "gates detailed supply and local tools for %s",
   async (role) => {
     const fetch = vi
@@ -4629,7 +4672,7 @@ it("issues a key with explicit routes bound to the current authorization", async
     source(),
     vi.fn(),
     { ...catalog, consumptionEnabled: true },
-    "llm-member"
+    "member"
   );
   await vi.waitFor(() => expect(host.textContent).toContain("Basic"));
   host.querySelector<HTMLButtonElement>(".consumer header .primary")!.click();

@@ -130,7 +130,8 @@ public final class StagingCanary {
         Identity me = client.me();
         report.put("caller", Map.of("userId", me.userId(), "role", me.roleId(), "projectIds", me.projectIds(),
                 "taskScope", me.taskScope(), "projectScope", me.projectScope()));
-        require(me.roleId().equals("operator") && me.userId().equals(config.rpcOwner())
+        require(me.permissions().containsAll(List.of("platform.use", "batch-checks.tasks"))
+                        && !me.permissions().contains("platform.manage") && me.userId().equals(config.rpcOwner())
                         && me.taskScope().equals("own") && me.projectScope().equals("assigned")
                         && me.projectIds().containsAll(List.of(config.rpcProject(), "batch-checks")),
                 "Expected the configured operator, own/assigned scopes and both project grants");

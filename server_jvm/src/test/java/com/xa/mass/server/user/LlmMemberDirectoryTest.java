@@ -34,14 +34,10 @@ import tools.jackson.databind.json.JsonMapper;
 class LlmMemberDirectoryTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final ClassPathResource SEED = new ClassPathResource("users/development-directory.json");
-    private static final UserDirectory.ApplicationRoles ENABLED = presets(true);
-    private static UserDirectory.ApplicationRoles presets(boolean enabled) {
-        var member = new UserDirectory.Role("llm-member", "Member", List.of("chat.use"), "own","assigned","/llm/");
-        var manager = new UserDirectory.Role("llm-admin", "Manager", List.of("chat.use","chat.members.create"),
-                "own","assigned","/llm/");
-        var agent = new UserDirectory.Role("llm-agent", "Agent", List.of("chat.customers.view"), "own","assigned","/llm/");
-        return new UserDirectory.ApplicationRoles(member, manager, agent, "chat", "chat.use", "chat.members.create",
-                enabled, Set.of("reserved"), (connection, id) -> id.equals("fixed"));
+    private static final UserDirectory.EnrollmentPolicy ENABLED = presets(true);
+    private static UserDirectory.EnrollmentPolicy presets(boolean enabled) {
+        return new UserDirectory.EnrollmentPolicy("chat", "chat.use", "chat.members.create", "/llm/",
+                enabled, Set.of("reserved"), (connection, id, supply) -> id.equals("fixed"));
     }
     private static final List<String> CHAT = List.of("chat");
     private final ProjectDirectory projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
@@ -59,18 +55,19 @@ class LlmMemberDirectoryTest {
         String newKey;
         try (var db = PgFixture.open(temp.resolve("control-plane.sqlite"), file)) {
             try (var old = open(file, db, false)) {
-                assertThat(old.roles()).hasSize(2);
+                assertThat(old.roles()).hasSize(4);
                 assertThat(old.authenticate(devKey("1001")).role()).isEqualTo("operator");
             }
             Files.delete(file);
             try (var users = open(file, db, true)) {
                 assertThat(users.roles()).hasSize(5);
                 var admin = users.authenticate(devKey("1000"));
-                users.create(admin, new UserDirectory.User("owner", "Owner", "llm-admin", CHAT));
+                users.createRole(admin, new UserDirectory.NewRole("member-issuer","委托开户",List.of("chat.use","chat.members.create"),null));
+                users.create(admin, new UserDirectory.User("owner", "Owner", "member-issuer", CHAT));
                 var owner = users.authenticate(users.issueAccessKey(admin, "owner").accessKey());
-                for (var bad : List.of(new UserDirectory.User("test1","X","llm-member",List.of()),
-                        new UserDirectory.User("test1","X","llm-member",CHAT,List.of("supply")),
-                        new UserDirectory.User("test1","X","llm-admin",List.of("chat","messages"))))
+                for (var bad : List.of(new UserDirectory.User("test1","X","member",List.of()),
+                        new UserDirectory.User("test1","X","member",CHAT,List.of("supply")),
+                        new UserDirectory.User("test1","X","member-issuer",List.of("chat","messages"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createMember(owner, "reserved", "Alice",connection -> null, () -> {}))
                         .isInstanceOf(ServerException.class);
@@ -94,15 +91,15 @@ class LlmMemberDirectoryTest {
                     newKey = keys.getFirst();
                 }
                 var member = users.authenticate(newKey);
-                assertThat(member.role()).isEqualTo("llm-member");
+                assertThat(member.role()).isEqualTo("member");
                 assertThat(member.workerProvider()).isFalse();
                 assertThatThrownBy(() -> users.createMember(member, "bob1", "Bob",connection -> null, () -> {})).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","llm-admin",CHAT)))
+                assertThatThrownBy(() -> users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","member-issuer",CHAT)))
                         .isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createMember(owner, "alice", "Duplicate",connection -> null, () -> {})).isInstanceOf(ServerException.class);
             }
             try (var reopened = open(file, db, true)) {
-                assertThat(reopened.roles()).hasSize(5);
+                assertThat(reopened.roles()).hasSize(6);
                 assertThat(reopened.authenticate(newKey).userId()).isEqualTo("alice");
             }
             try (var users = open(file, db, false)) {
@@ -122,64 +119,62 @@ class LlmMemberDirectoryTest {
                 client.perform(post("/api/v1/llm/members").header("Authorization",auth)).andExpect(status().is4xxClientError());
                 users.clearAccessKey(admin,"alice");
                 assertThatThrownBy(() -> users.authenticate(newKey)).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.create(admin, new UserDirectory.User("test1","X","llm-admin",CHAT)))
+                assertThatThrownBy(() -> users.create(admin, new UserDirectory.User("test1","X","member-issuer",CHAT)))
                         .isInstanceOf(ServerException.class);
             }
             try (var users = open(file, db, true)) {
                 var admin = users.authenticate(devKey("1000"));
-                users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","llm-admin",CHAT));
-                assertThat(users.authenticate(users.issueAccessKey(admin,"alice").accessKey()).role()).isEqualTo("llm-admin");
+                users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","member-issuer",CHAT));
+                assertThat(users.authenticate(users.issueAccessKey(admin,"alice").accessKey()).role()).isEqualTo("member-issuer");
             }
         }
         Files.write(file, backup);
         try (var db = PgFixture.open(file,file); var restored = open(file, db, false)) {
-            assertThat(restored.roles()).hasSize(2);
+            assertThat(restored.roles()).hasSize(4);
             assertThat(restored.containsUser("alice")).isFalse();
             assertThat(restored.authenticate(devKey("1000")).role()).isEqualTo("admin");
         }
     }
 
-    @Test void addsOnlyMissingAgentPresetAndProtectsCommercialIdentities() throws Exception {
+    @Test void projectScopedAgentCannotConsumeOrChangeOwnership() throws Exception {
         var file = Files.write(temp.resolve("seed.json"), SEED.getContentAsByteArray());
         try (var db = PgFixture.open(temp.resolve("agent-db"),file)) {
             try (var prior = open(file,db,true)) {
                 assertThat(prior.roles()).hasSize(5);
             }
-            db.inTransaction(c -> {
-                try (var q = c.createStatement()) { q.executeUpdate("DELETE FROM platform.roles WHERE role_id='llm-agent'"); }
-                return null;
-            });
             String active;
             try (var users = open(file,db,true)) {
                 var admin = users.authenticate(devKey("1000"));
                 assertThat(users.roles()).hasSize(5);
-                var first = users.createAgent(admin,"alpha","Partner A");
+                users.create(admin,new UserDirectory.User("alpha","Partner A","agent",List.of("chat")));
+                var first = users.issueAccessKey(admin,"alpha");
                 var agent = users.authenticate(first.accessKey());
                 assertThat(agent.hasPermission("chat.customers.view")).isTrue();
                 for (var permission : List.of("platform.use","chat.use","chat.members.create","runtime.view","users.manage","console.view"))
                     assertThat(agent.hasPermission(permission)).isFalse();
-                assertThat(users.findUser("alpha").projectIds()).isEmpty();
-                assertThatThrownBy(() -> agent.requireProject("chat")).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.createAgent(agent,"agentb","B")).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.createAgent(admin,"alpha","Again")).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.create(admin, new UserDirectory.User("other","Other","llm-agent",List.of())))
-                        .isInstanceOf(ServerException.class);
+                assertThat(users.findUser("alpha").projectIds()).containsExactly("chat");
+                assertThatThrownBy(() -> agent.requireProject("other")).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> users.create(agent,new UserDirectory.User("agentb","B","agent",List.of("chat")))).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> users.create(admin,new UserDirectory.User("alpha","Again","agent",List.of("chat")))).isInstanceOf(ServerException.class);
+                users.createRole(admin,new UserDirectory.NewRole("member-issuer","委托开户",List.of("chat.use","chat.members.create"),null));
+                users.create(admin, new UserDirectory.User("other","Other","agent",List.of()));
+                assertThat(users.findCaller("other").allowed("customers.create","chat")).isFalse();
                 assertThatThrownBy(() -> users.createRole(admin, new UserDirectory.NewRole("mixed","Custom",
                         List.of("chat.use","chat.customers.view"),null))).isInstanceOf(ServerException.class);
                 var key = users.createMember(admin,"fixed","Client",c -> null,() -> {});
                 users.clearAccessKey(admin,"alpha");
                 assertThatThrownBy(() -> users.authenticate(first.accessKey())).isInstanceOf(ServerException.class);
                 assertThat(users.authenticate(key.accessKey()).userId()).isEqualTo("fixed");
-                var update = new UserDirectory.UpdateUser("New role","llm-admin",CHAT);
+                var update = new UserDirectory.UpdateUser("New role","member-issuer",CHAT);
                 assertThatThrownBy(() -> users.update(admin,"alpha",update)).isInstanceOf(ServerException.class);
                 users.clearAccessKey(admin,"fixed");
                 assertThatThrownBy(() -> users.update(admin,"fixed",update)).isInstanceOf(ServerException.class);
-                assertThat(users.findUser("fixed").role()).isEqualTo("llm-member");
+                assertThat(users.findUser("fixed").role()).isEqualTo("member");
                 active = users.issueAccessKey(admin,"alpha").accessKey();
             }
             try (var users = open(file,db,false)) {
-                assertThat(users.authenticate(active).role()).isEqualTo("llm-agent");
-                assertThat(users.findUser("fixed").role()).isEqualTo("llm-member");
+                assertThat(users.authenticate(active).role()).isEqualTo("agent");
+                assertThat(users.findUser("fixed").role()).isEqualTo("member");
             }
         }
     }
@@ -191,9 +186,9 @@ class LlmMemberDirectoryTest {
         try (var db = PgFixture.open(file,file); var users = open(file,db,true)) {
             assertThat(users.roles()).hasSize(5);
             assertThatThrownBy(() -> new UserDirectory(projects, new PostgresUserDirectoryStore(db,JSON),
-                    Map.of("llm-member",List.of("users.manage")),ENABLED)).isInstanceOf(IllegalArgumentException.class);
+                    Map.of("member",List.of("users.manage")),ENABLED)).isInstanceOf(IllegalArgumentException.class);
             db.inTransaction(c -> {
-                try (var q = c.createStatement()) { q.execute("DELETE FROM platform.roles WHERE role_id='llm-member'"); }
+                try (var q = c.createStatement()) { q.execute("UPDATE platform.roles SET permissions_json='[]' WHERE role_id='member'"); }
                 return null;
             });
             assertThatThrownBy(() -> open(file,db,true)).isInstanceOf(IllegalArgumentException.class);
@@ -233,7 +228,7 @@ class LlmMemberDirectoryTest {
                 assertThat(caller.hasPermission("platform.use")).isFalse();
                 assertThat(users.canCreateMember(caller)).isTrue();
                 var issued = users.createMember(caller, "team1", "Member",connection -> null, () -> {});
-                assertThat(users.authenticate(issued.accessKey()).role()).isEqualTo("llm-member");
+                assertThat(users.authenticate(issued.accessKey()).role()).isEqualTo("member");
                 assertThatThrownBy(() -> users.createRole(caller, observer)).isInstanceOf(ServerException.class);
                 for (var bad : List.of(new UserDirectory.User("test1","X",lead.id(),List.of()),
                         new UserDirectory.User("test1","X",observer.id(),CHAT),
@@ -265,6 +260,17 @@ class LlmMemberDirectoryTest {
                     .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
                     .addFilters(new AccessKeyFilter(users,JSON)).build();
             String auth = "Bearer " + devKey("1000");
+            for (String field : List.of("roles", "permissions", "workerGroupIds")) {
+                var input = new java.util.HashMap<String, Object>();
+                input.put("userId", "extra");
+                input.put("displayName", "Extra");
+                input.put("role", "operator");
+                input.put("projectIds", List.of());
+                input.put(field, List.of("admin"));
+                mvc.perform(post("/api/v1/users").header("Authorization", auth).contentType("application/json")
+                        .content(JSON.writeValueAsBytes(input))).andExpect(status().isBadRequest());
+                assertThat(users.containsUser("extra")).isFalse();
+            }
             String path = "/api/v1/roles";
             var body = Map.of("id","model-reviewer","label","Review","permissions",List.of("chat.use","runtime.view"));
             for (String route : List.of(path,"/api/v1/users"))

@@ -5,7 +5,7 @@ import {
   detailsSchema,
   pickerSchema
 } from "@/llm/usage/customers";
-import { agentDirectory, issuedLogin, agentStatus } from "@/llm/shared/agents";
+import { agentDirectory } from "@/llm/shared/agents";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import fs from "node:fs";
 import path from "node:path";
@@ -203,10 +203,13 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/members", "post"],
       ["/api/v1/llm/members/groups", "get"],
       ["/api/v1/llm/agents", "get"],
-      ["/api/v1/llm/agents", "post"],
-      ["/api/v1/llm/agents/{id}/name", "post"],
-      ["/api/v1/llm/agents/{id}/access-key", "post"],
-      ["/api/v1/llm/agents/{id}/disable", "post"],
+      ["/api/v1/llm/agents/{id}/offers", "get"],
+      ["/api/v1/llm/agents/{id}/offers", "post"],
+      ["/api/v1/projects/{projectId}/enrollments/request", "post"],
+      ["/api/v1/projects/{projectId}/enrollments/offers", "get"],
+      ["/api/v1/projects/{projectId}/enrollments/confirm", "post"],
+      ["/api/v1/projects/{projectId}/enrollments/status", "post"],
+      ["/api/v1/projects/{projectId}/enrollments/claim", "post"],
       ["/api/v1/llm/customers", "get"],
       ["/api/v1/llm/customers/history", "get"],
       ["/api/v1/llm/customers/statistics", "get"],
@@ -330,18 +333,6 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         name: "shared/agents.ts#directory",
         zodSchema: agentDirectory.element,
         openapiName: "Agent",
-        strict: true
-      },
-      {
-        name: "shared/agents.ts#status",
-        zodSchema: agentStatus,
-        openapiName: "AgentStatus",
-        strict: true
-      },
-      {
-        name: "shared/agents.ts#issued",
-        zodSchema: issuedLogin,
-        openapiName: "IssuedAccessKey",
         strict: true
       },
       {
@@ -501,7 +492,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     };
     const memberCaller = {
       userId: "first",
-      role: "llm-member",
+      role: "member",
       accessKey: "xak_preview_test"
     };
 

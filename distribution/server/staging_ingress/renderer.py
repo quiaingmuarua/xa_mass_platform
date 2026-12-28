@@ -10,6 +10,13 @@ import re
 
 # Current Server/Scenario operations. These are method/path allowlists, not prefix grants.
 ADMIN_OPERATIONS = (
+    ("POST", "/api/v1/projects/{projectId}/enrollments/request"),
+    ("POST", "/api/v1/projects/{projectId}/enrollments/status"),
+    ("POST", "/api/v1/projects/{projectId}/enrollments/claim"),
+    ("GET", "/api/v1/projects/{projectId}/enrollments/offers"),
+    ("POST", "/api/v1/projects/{projectId}/enrollments/confirm"),
+    ("GET", "/api/v1/me/worker-groups/{workerGroupId}"),
+    ("GET", "/api/v1/llm/agents/{id}/offers"), ("POST", "/api/v1/llm/agents/{id}/offers"),
     ("GET", "/api/v1/projects"), ("POST", "/api/v1/projects"),
     ("GET", "/api/v1/projects/{projectId}"), ("PUT", "/api/v1/projects/{projectId}"),
     ("DELETE", "/api/v1/projects/{projectId}"),
@@ -75,10 +82,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"),
     ("POST", "/api/v1/llm/members"),
     ("GET", "/api/v1/llm/members/groups"),
-    ("GET", "/api/v1/llm/agents"), ("POST", "/api/v1/llm/agents"),
-    ("POST", "/api/v1/llm/agents/{id}/name"),
-    ("POST", "/api/v1/llm/agents/{id}/access-key"),
-    ("POST", "/api/v1/llm/agents/{id}/disable"),
+    ("GET", "/api/v1/llm/agents"),
     ("GET", "/api/v1/llm/customers"),
     ("GET", "/api/v1/llm/customers/statistics"),
     ("GET", "/api/v1/llm/customers/history"),

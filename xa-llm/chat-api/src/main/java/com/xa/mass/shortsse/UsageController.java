@@ -89,7 +89,7 @@ public final class UsageController {
     }
 
     @Operation(summary = "Read XA LLM runtime-local usage since startup",
-            description = "Requires chat.use and chat Project. Global reads require admin. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+            description = "Requires chat.use and chat Project. Global reads require projects.manage for chat. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
             parameters = {
                 @Parameter(in = ParameterIn.QUERY, name = "scope", schema = @Schema(defaultValue = "me", allowableValues = {"me","global"})),
                 @Parameter(in = ParameterIn.QUERY, name = "view", schema = @Schema(defaultValue = "recent", allowableValues = {"recent","users"})),
@@ -118,7 +118,7 @@ public final class UsageController {
         String scope = java.util.Objects.requireNonNullElse(request.getParameter("scope"), "me");
         String view = java.util.Objects.requireNonNullElse(request.getParameter("view"), "recent");
         boolean global = scope.equals("global"), users = view.equals("users");
-        if (global || users) caller.requireAdmin();
+        if (global || users) caller.require("projects.manage", ChatChannel.PROJECT);
         if (!global && !scope.equals("me") || !users && !view.equals("recent") || users && !global) throw invalid();
         String user = global ? null : caller.userId();
         String model = request.getParameter("model");

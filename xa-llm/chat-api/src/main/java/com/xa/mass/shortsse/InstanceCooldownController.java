@@ -59,14 +59,14 @@ public final class InstanceCooldownController {
     public record Receipt(int matched, int applied, int unchanged, int failed, int unconfirmed, boolean complete) {}
 
     @PostMapping(value = "/observe", consumes = "application/json")
-    @Capability("runtime.view")
+    @Capability({"runtime.view", "projects.observe"})
     @Operation(summary = "Inspect current instance scheduling cooldowns without changing Worker state",
-            description = "Only admins receive supply protection and quota details when configured. Target capacity is a soft limit.",
+            description = "Only platform managers receive supply protection and quota details when configured. Target capacity is a soft limit.",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = Instance.class))))
     public View observe(@Parameter(hidden = true) TaskCaller caller,
                         HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
-        caller.requirePermission("runtime.view");
+        if (!caller.hasPermission("runtime.view")) caller.require("projects.observe", ChatChannel.PROJECT);
         var input = read(request);
         var instance = instance(input, false);
         var snapshot = controls.lookup(instance);
@@ -75,12 +75,12 @@ public final class InstanceCooldownController {
         return new View(snapshot.deadlines().size(), (int) active.getCount(),
                 active.getCount() == 0 ? null : active.getMin(), active.getCount() == 0 ? null : active.getMax(),
                 now, snapshot.complete(), InstanceCooldowns.selection(instance, snapshot),
-                "admin".equals(caller.role()) ? controls.protection(instance, snapshot, now, (int) active.getCount()) : null);
+                caller.managesPlatform() ? controls.protection(instance, snapshot, now, (int) active.getCount()) : null);
     }
 
     @PostMapping(consumes = "application/json")
-    @Capability("runtime.view")
-    @Operation(summary = "Apply or clear an absolute scheduling deadline for the observed replicas (admin only)",
+    @Capability("projects.manage")
+    @Operation(summary = "Apply or clear an absolute scheduling deadline for the observed replicas (chat Project management)",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = Change.class))))
     public Receipt change(@Parameter(hidden = true) TaskCaller caller,
                           HttpServletRequest request, HttpServletResponse response) {

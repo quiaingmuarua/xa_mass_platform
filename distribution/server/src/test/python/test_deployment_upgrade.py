@@ -99,6 +99,13 @@ class SchemaTest(unittest.TestCase):
             current["minimumRuntimeContract"] = 4
             with self.assertRaises(ValueError):
                 pg.db.check(migrating_from=version7)
+            current.update(migration=10, history=current["history"] + [
+                [9, "9", "SQL", "V9__usage_user_day.sql", 9, True],
+                [10, "10", "SQL", "V10__account_permissions.sql", 10, True]])
+            self.assertEqual(pg.db.check(migrating_from=version7), current)
+            current["history"][-1][3] = "V10__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                pg.db.check(migrating_from=version7)
             current.update(migration=7, history=version7["history"], validatedRank=prior["validatedRank"])
             current["minimumRuntimeContract"] = 2
             current["running"] = True
@@ -541,7 +548,7 @@ class FleetTest(unittest.TestCase):
 class CallSelectionTest(unittest.TestCase):
     def setUp(self):
         self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
-        self.users = [dict(userId="member", hasAccessKey=True, role="llm-member")]
+        self.users = [dict(userId="member", hasAccessKey=True, role="member",projectIds=["chat"])]
         self.rows = [
             dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,
@@ -554,6 +561,8 @@ class CallSelectionTest(unittest.TestCase):
 
     def select(self, selection=None):
         def read(route):
+            if route == "/roles":
+                return [dict(id="member", permissions=["chat.use"])]
             self.assertEqual("/llm/usage/history?scope=global&outcome=completed&limit=100", route)
             return dict(rows=self.rows)
         return select_calls(read, self.activation, self.users, self.path, selection)

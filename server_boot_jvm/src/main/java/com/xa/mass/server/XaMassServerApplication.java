@@ -35,7 +35,7 @@ public final class XaMassServerApplication {
                     }
                 } else batch = java.nio.file.Files.readString(java.nio.file.Path.of(args[3]));
                 com.xa.mass.scenario.batchchecks.BatchCheckScenarioConfiguration.initialize(connection, batch);
-            });
+            }, System.getenv(), com.xa.mass.shortsse.ChatScenarioConfiguration.enrollment(false));
             return;
         }
         SpringApplication.run(ServerBootConfiguration.class, args);

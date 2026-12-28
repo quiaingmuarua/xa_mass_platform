@@ -8,7 +8,7 @@ import "element-plus/es/components/message-box/style/css";
 import CreditAccountPanel from "@/credits/CreditAccountPanel.vue";
 import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
-import { can } from "@/access-policy";
+import { can, scopedRole } from "@/access-policy";
 import { normalizeTaskUserId } from "@/task-user-id";
 import "element-plus/es/components/dialog/style/css";
 import { consoleIdentity } from "@/console-identity";
@@ -63,9 +63,12 @@ const form = reactive({
   userId: "",
   displayName: "",
   role: "operator" as RoleId,
+  allProjects: false,
   projectIds: [] as string[]
 });
-const allProjects = computed(() => projectScope(form) === "all");
+const allProjects = computed(
+  () => form.allProjects && definition.value?.projectScope === "all"
+);
 const tab = ref<"users" | "roles" | "workers">("users");
 const target = ref<string>();
 function showGrants(userId?: string) {
@@ -73,17 +76,32 @@ function showGrants(userId?: string) {
   tab.value = "workers";
 }
 const definition = computed(() => roles[form.role]);
-const restricted = computed(() => !can(form, "platform.use"));
+const effective = computed(
+  () => definition.value && scopedRole(definition.value, form.allProjects)
+);
+const restricted = computed(
+  () =>
+    !definition.value?.permissions.includes("platform.use") &&
+    !can(form, "chat.customers.view")
+);
+const platform = computed(() => can(consoleIdentity.current.value, "platform.manage"));
+const editingAgent = computed(
+  () =>
+    !!editing.value &&
+    consoleIdentity.users.some(
+      (u) => u.userId === editing.value && can(u, "chat.customers.view")
+    )
+);
 function roleChanged() {
+  form.allProjects = false;
   form.projectIds = restricted.value && can(form, "chat.use") ? ["chat"] : [];
 }
 const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
-      ([value, role]) =>
-        (role.permissions.includes("platform.use") ||
-          consoleIdentity.current.value?.role === "admin") &&
-        (value !== "llm-agent" || (editing.value && form.role === value))
+      ([, role]) =>
+        !editing.value ||
+        role.permissions.includes("chat.customers.view") === editingAgent.value
     )
     .map(([value, role]) => ({
       value,
@@ -130,6 +148,7 @@ function open(user?: ConsoleUser) {
     userId: user?.userId ?? "",
     displayName: user?.displayName ?? "",
     role: user?.role ?? "operator",
+    allProjects: user?.allProjects ?? false,
     projectIds: [...(user?.projectIds ?? [])]
   });
   error.value = "";
@@ -143,10 +162,9 @@ async function save() {
     const prior = consoleIdentity.users.find((u) => u.userId === editing.value);
     if (
       prior?.hasAccessKey &&
-      prior.role !== form.role &&
-      (restricted.value || !can(prior, "platform.use"))
+      (prior.role !== form.role || !!prior.allProjects !== form.allProjects)
     )
-      throw new Error("切换受限角色前请先清除原密钥，保存后重新签发。");
+      throw new Error("更改角色或管理范围前请先清除原密钥，保存后重新签发。");
     await consoleIdentity.saveUser(
       { ...form, projectIds: allProjects.value ? [] : [...form.projectIds] },
       editing.value
@@ -219,12 +237,7 @@ function projectLabel(projectId: string) {
 </script>
 <template>
   <section class="user-management">
-    <div
-      v-if="consoleIdentity.current.value?.role === 'admin'"
-      class="directory-tabs"
-      role="group"
-      aria-label="目录管理"
-    >
+    <div v-if="platform" class="directory-tabs" role="group" aria-label="目录管理">
       <button :aria-pressed="tab === 'users'" @click="tab = 'users'">用户管理</button>
       <button :aria-pressed="tab === 'roles'" @click="tab = 'roles'">角色管理</button>
       <button :aria-pressed="tab === 'workers'" @click="showGrants()">
@@ -232,10 +245,7 @@ function projectLabel(projectId: string) {
       </button>
     </div>
     <RoleManagement v-if="tab === 'roles'" />
-    <WorkerGrants
-      v-else-if="tab === 'workers' && consoleIdentity.current.value?.role === 'admin'"
-      :initial-user="target"
-    />
+    <WorkerGrants v-else-if="tab === 'workers' && platform" :initial-user="target" />
     <template v-else>
       <header class="user-management__heading">
         <div>
@@ -253,7 +263,7 @@ function projectLabel(projectId: string) {
       <el-alert
         :title="
           mock
-            ? 'Mock 用户数据仅用于前端演示，刷新后重置。'
+            ? '模拟账号和授权在本标签页共享，重置演示后恢复初始数据。'
             : '用户和角色由 Server 统一保存。修改对后续请求生效，密钥只在签发时显示一次。'
         "
         type="info"
@@ -308,8 +318,8 @@ function projectLabel(projectId: string) {
           <template #default="{ row }">
             <el-button
               v-if="
-                consoleIdentity.current.value?.role === 'admin' &&
-                ['admin', 'operator'].includes(row.role) &&
+                platform &&
+                can(row, 'workers.provide') &&
                 row.userId !== consoleIdentity.current.value?.userId
               "
               link
@@ -464,7 +474,6 @@ function projectLabel(projectId: string) {
             >角色<el-select
               v-model="form.role"
               aria-label="用户角色"
-              :disabled="form.role === 'llm-agent'"
               @change="roleChanged"
               ><el-option
                 v-for="role in roleOptions"
@@ -472,32 +481,42 @@ function projectLabel(projectId: string) {
                 :value="role.value"
                 :label="`${role.label} · ${role.value}`" /></el-select
           ></label>
-          <p v-if="definition">
-            默认进入 {{ definition.home }} · {{ definition.permissions.join(" · ") }}
-          </p>
+          <label v-if="definition?.projectScope === 'all'">
+            <input
+              v-model="form.allProjects"
+              type="checkbox"
+              @change="form.projectIds = []"
+            />
+            全平台管理（含账号、角色和共享资源）
+          </label>
+          <details v-if="effective" class="permission-details">
+            <summary>有效权限 · {{ effective.permissions.length }} 项</summary>
+            <p>{{ effective.permissions.join(" · ") }}</p>
+          </details>
           <p v-if="restricted">
-            {{
-              can(form, "chat.use")
-                ? "仅授予 chat 项目，模型仍按用户授权。"
-                : "无需授予 Project。"
-            }}
-            {{ can(form, "chat.members.create") ? "允许开通普通成员。" : "" }}
-            {{
-              can(form, "chat.customers.view")
-                ? "只读名下客户消费，代理商角色固定。"
-                : ""
-            }}
-            {{
-              editing && form.role === "llm-member"
-                ? "已归属代理商的客户不能变更角色。"
-                : ""
-            }}
-            {{ can(form, "runtime.view") ? "可跨 Project 查看资源与调度信息。" : "" }}
-            不提供 Worker。
+            <template v-if="can(form, 'workers.provide')"
+              >此账号只用于执行资源接入。保存后到「Worker 授权」指定可注册的
+              WorkerGroup。</template
+            >
+            <template v-else>
+              {{
+                can(form, "chat.use")
+                  ? "限 chat 项目，模型仍需单独授权。"
+                  : "无需授予 Project。"
+              }}
+              {{ can(form, "chat.members.create") ? "允许按授权开通普通成员。" : "" }}
+              {{ can(form, "runtime.view") ? "可跨 Project 查看资源与调度信息。" : "" }}
+            </template>
           </p>
           <template v-else>
             <label
-              >支持的 Project
+              >{{
+                can(form, "chat.customers.view")
+                  ? "可代理的 Project"
+                  : can(form, "projects.manage")
+                    ? "管理的 Project"
+                    : "支持的 Project"
+              }}
               <span v-if="allProjects">全部 Project</span>
               <el-select
                 v-else
@@ -516,6 +535,12 @@ function projectLabel(projectId: string) {
                 />
               </el-select>
             </label>
+            <p v-if="!allProjects && !form.projectIds.length">
+              未选择 Project，该账号不会获得项目权限。
+            </p>
+            <p v-if="can(form, 'chat.customers.view')">
+              仅能管理授权范围内的所属客户。可开通的用户组在 XA LLM 配置。
+            </p>
           </template>
           <el-alert
             v-if="error"

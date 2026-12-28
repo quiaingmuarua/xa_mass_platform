@@ -152,7 +152,7 @@ public final class PoolInstanceDirectory {
 
     /** Registers a new declarative Pool Instance in control-plane PostgreSQL and hot-swaps Matching snapshot. */
     public synchronized PoolInstanceView create(TaskCaller caller, @Nullable CreatePoolRequest request) {
-        Objects.requireNonNull(caller, "caller").requireAdmin();
+        Objects.requireNonNull(caller, "caller").requirePlatformManagement();
         if (!store.isWritable()) {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,
@@ -247,7 +247,7 @@ public final class PoolInstanceDirectory {
 
     /** Deletes an unused control-plane Pool Instance (admin only, idempotent when absent). */
     public synchronized void delete(TaskCaller caller, @Nullable String poolName) {
-        Objects.requireNonNull(caller, "caller").requireAdmin();
+        Objects.requireNonNull(caller, "caller").requirePlatformManagement();
         if (!store.isWritable()) {
             throw new ServerException(
                     ServerErrorCode.POOL_DIRECTORY_CONFLICT,

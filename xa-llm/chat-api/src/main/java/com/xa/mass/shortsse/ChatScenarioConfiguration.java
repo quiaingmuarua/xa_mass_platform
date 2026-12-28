@@ -35,15 +35,9 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration(proxyBeanMethods = false)
 @Import({TaskRpcStreamConfiguration.class, ModelController.SupplySchema.class})
 public class ChatScenarioConfiguration {
-    public static UserDirectory.ApplicationRoles roles(boolean enabled, @org.jspecify.annotations.Nullable ChatResources resources) {
-        var member = new UserDirectory.Role("llm-member", "XA LLM 成员", List.of("chat.use"),
-                "own", "assigned", "/llm/");
-        var manager = new UserDirectory.Role("llm-admin", "XA LLM 管理员", List.of("chat.use", "chat.members.create"),
-                "own", "assigned", "/llm/");
-        var agent = new UserDirectory.Role("llm-agent", "XA LLM 代理商", List.of("chat.customers.view"),
-                "own", "assigned", "/llm/");
-        return new UserDirectory.ApplicationRoles(member, manager, agent, ChatChannel.PROJECT,
-                "chat.use", "chat.members.create", enabled, Set.of(), Consumption::assignedCustomer);
+    public static UserDirectory.EnrollmentPolicy enrollment(boolean enabled) {
+        return new UserDirectory.EnrollmentPolicy(ChatChannel.PROJECT,
+                "chat.use", "chat.members.create", "/llm/", enabled, Set.of(), Consumption::assignedCustomer);
     }
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
@@ -237,8 +231,8 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper, consumption);
     }
 
-    @Bean AgentController agentController(UserDirectory directory, ObjectMapper mapper, java.util.Optional<UsageStore> store) {
-        return new AgentController(directory, mapper, consumption,store.orElse(null));
+    @Bean AgentController agentController(UserDirectory directory, java.util.Optional<UsageStore> store) {
+        return new AgentController(directory, consumption,store.orElse(null));
     }
 
     @Bean ModelReference modelReference(

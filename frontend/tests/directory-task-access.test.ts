@@ -77,9 +77,16 @@ describe.each(["messages", "batch-checks"] as const)(
       );
       expect(await create(A)).toEqual(first);
       expect((await source.loadTask(A, first.taskId)).task).toEqual(original);
+      await directory.clearKey(ADMIN, A.userId);
       await directory.save(
         ADMIN,
-        { ...A, displayName: "A admin", role: "admin", projectIds: [] },
+        {
+          ...A,
+          displayName: "A admin",
+          role: "admin",
+          allProjects: true,
+          projectIds: []
+        },
         A.userId
       );
       await expect(create(A)).rejects.toMatchObject({ status: 403 });
@@ -142,18 +149,20 @@ it("requires re-entry after a role change and rechecks runtime permissions per r
   const identity = createConsoleIdentity(undefined, [], directory);
   await identity.login(devKey(A.userId));
   const generation = identity.generation.value;
+  await directory.clearKey(ADMIN, A.userId);
   await directory.save(
     ADMIN,
-    { ...A, displayName: "A admin", role: "admin", projectIds: [] },
+    { ...A, displayName: "A admin", role: "admin", allProjects: true, projectIds: [] },
     A.userId
   );
   await identity.load(true);
   expect(identity.current.value).toBeNull();
   expect(identity.generation.value).toBe(generation + 1);
-  await identity.login(devKey(A.userId));
+  await identity.login(await directory.issueKey(ADMIN, A.userId));
   expect(identity.requireCurrent().role).toBe("admin");
   const runtime = new MockRuntimeViewerDataSource(identity.requireCurrent(), directory);
   await expect(runtime.previewTasks(10)).resolves.toBeDefined();
+  await directory.clearKey(ADMIN, A.userId);
   await directory.save(
     ADMIN,
     { ...A, displayName: "A", projectIds: ["messages"] },

@@ -1,13 +1,15 @@
 import { shallowRef } from "vue";
-import { authenticate } from "@/current-user";
+import { demoDirectory } from "@/demo-directory";
+import { authenticate, sameAccess } from "@/current-user";
 import {
   accessKeyStorageKey,
   isAccessKey,
   setSessionAccessKey
 } from "@/access-session";
-import { canUseConsole, installRoles } from "@/access-policy";
+import { canUseConsole, consoleHome, installRoles } from "@/access-policy";
 import {
   withAccessKey,
+  requireCaller,
   HttpOriginError,
   TaskApiError,
   type TaskCaller
@@ -16,17 +18,30 @@ import type { ConsoleUser } from "@/development-users";
 
 const current = shallowRef<ConsoleUser>();
 let accessKey: string | undefined;
-function remember(key?: string) {
+function remember(key?: string, id?: string) {
   accessKey = key;
   setSessionAccessKey(key ?? null);
   try {
-    if (key) sessionStorage.setItem(accessKeyStorageKey, key);
+    const saved = __LLM_DEMO__
+      ? demoDirectory().sessionReference(key ?? null, id)
+      : key;
+    if (saved) sessionStorage.setItem(accessKeyStorageKey, saved);
     else sessionStorage.removeItem(accessKeyStorageKey);
   } catch {
     /* The login still works until navigation. */
   }
 }
 
+export async function resolveAccount(key: string) {
+  if (!isAccessKey(key)) throw new Error("请输入有效的 Access Key");
+  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock" && !__LLM_DEMO__)
+    throw new Error("XA LLM 未启用");
+  return __LLM_DEMO__
+    ? (await import("./preview")).previewAccount(key)
+    : authenticate(key);
+}
+
+let attempt = 0;
 export const llmIdentity = {
   restoreError: undefined as unknown,
   current,
@@ -35,28 +50,33 @@ export const llmIdentity = {
     return current.value;
   },
   requireCaller(): TaskCaller {
-    const { userId, role } = this.requireCurrent();
-    return withAccessKey({ userId, role }, accessKey);
+    const { userId, role, access } = this.requireCurrent();
+    return requireCaller(withAccessKey({ userId, role, access }, accessKey));
   },
   async login(raw: string) {
     const key = raw.trim();
-    if (!isAccessKey(key)) throw new Error("请输入有效的 Access Key");
-    if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock" && !__LLM_DEMO__)
-      throw new Error("XA LLM 未启用");
-    const { user, role } = __LLM_DEMO__
-      ? await (await import("./preview")).previewAccount(key)
-      : await authenticate(key);
+    const version = ++attempt;
+    const { user, role } = await resolveAccount(key);
+    if (version !== attempt) throw new Error("登录已取消");
     const account = { ...user, access: role };
+    if (canUseConsole(account, "workers.provide")) {
+      // Console revalidates the same credential. Never mount a consumption workspace for supply.
+      remember(key, user.userId);
+      location.replace(consoleHome(account));
+      return "console";
+    }
     if (
       !canUseConsole(account, "chat.use") &&
       !canUseConsole(account, "chat.customers.view")
     )
       throw new TaskApiError(403, "当前账号没有 XA LLM 使用权限");
     installRoles([role]);
-    remember(key);
-    current.value = user;
+    remember(key, user.userId);
+    current.value = account;
+    return "workspace";
   },
   logout() {
+    attempt++;
     current.value = undefined;
     installRoles([]);
     remember();
@@ -71,6 +91,36 @@ export function expireLogin(callerKey: string | undefined) {
     location.replace("/llm/login");
   }
 }
+// Refresh only after a permission denial. Never retry the original operation.
+let checking: Promise<void> | undefined;
+let checkingAt = -1;
+export function recheckLogin(callerKey?: string) {
+  const login = current.value;
+  if (!login || !callerKey || accessKey !== callerKey) return;
+  if (checking && checkingAt === attempt) return checking;
+  const observed = attempt;
+  checkingAt = observed;
+  checking = resolveAccount(callerKey)
+    .then(
+      (admitted) => {
+        if (observed === attempt && !sameAccess(login, admitted))
+          expireLogin(callerKey);
+      },
+      (error) => {
+        if (
+          observed === attempt &&
+          error instanceof TaskApiError &&
+          error.status === 401
+        )
+          expireLogin(callerKey);
+      }
+    )
+    .finally(() => {
+      if (checkingAt === observed) checking = undefined;
+    });
+  return checking;
+}
+
 export function storedKey() {
   try {
     return sessionStorage.getItem(accessKeyStorageKey);

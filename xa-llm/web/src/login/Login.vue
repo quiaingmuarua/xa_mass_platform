@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { ref, inject, onMounted } from "vue";
+import { ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { previewKeys } from "../preview";
-import { demoKey } from "../preview/key";
+import { demoLogins, resetDemo } from "@/demo-directory";
+import Enroll from "./Enroll.vue";
+import { demoApplication, type DemoApplication } from "./pending";
 import { View, Hide, Moon, Sunny, Key, Right } from "@element-plus/icons-vue";
 import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
 import { llmIdentity, loginError, storedKey } from "../identity";
 import { destination } from "../router";
 const previewMode = __LLM_DEMO__;
-const scenario = inject(demoKey, null);
+const pending = previewMode ? demoApplication : undefined;
+const registering = ref(!!pending?.value);
 const route = useRoute(),
   router = useRouter(),
   theme = useThemeStore();
@@ -19,7 +21,7 @@ const raw = ref(""),
 const error = ref(llmIdentity.restoreError ? loginError(llmIdentity.restoreError) : "");
 llmIdentity.restoreError = undefined;
 onMounted(() => (document.title = "登录 · XA LLM"));
-async function login(key = raw.value.trim(), scenarioId?: keyof typeof previewKeys) {
+async function login(key = raw.value.trim()) {
   if (busy.value) return;
   if (!isAccessKey(key)) {
     error.value = "请输入有效的 Access Key";
@@ -28,39 +30,29 @@ async function login(key = raw.value.trim(), scenarioId?: keyof typeof previewKe
   busy.value = true;
   error.value = "";
   try {
-    await llmIdentity.login(key);
+    const target = await llmIdentity.login(key);
     raw.value = "";
-    await router.replace(
-      scenarioId === "fleet" && !route.query.redirect
-        ? { path: "/llm/providers", query: { tab: "hosts" } }
-        : scenarioId === "guide" && !route.query.redirect
-          ? { path: "/llm/guide", query: { client: "pi" } }
-          : destination(route.query.redirect)
-    );
+    if (target === "workspace") await router.replace(destination(route.query.redirect));
   } catch (e) {
     error.value = loginError(e);
   } finally {
     busy.value = false;
   }
 }
-async function demoLogin(id: keyof typeof previewKeys) {
+async function demoLogin(id: (typeof demoLogins)[number]["id"]) {
   if (__LLM_DEMO__) {
-    if (id === "empty") scenario?.reset(true);
-    if (id === "fleet") scenario?.reset("fleet");
-    await login((await import("../preview")).previewKeys[id], id);
+    await login(demoLogins.find((item) => item.id === id)!.key);
   }
 }
-const demo = [
-  ["admin", "平台管理员"],
-  ["viewer", "资源观察员"],
-  ["llm-admin", "应用管理员"],
-  ["agent", "代理商"],
-  ["member", "普通成员"],
-  ["empty", "空受管 Host"],
-  ["fleet", "30 台远程 Host"],
-  ["consumer", "新消费者"],
-  ["guide", "多渠道接入"]
-] as const;
+function handOff(value: DemoApplication) {
+  demoApplication.value = value;
+  void demoLogin("agent");
+}
+function back(key?: string) {
+  registering.value = false;
+  demoApplication.value = undefined;
+  if (key) void login(key);
+}
 </script>
 <template>
   <main class="sign-in">
@@ -71,64 +63,80 @@ const demo = [
       <div class="mark">
         <img src="/logo.svg" height="42" width="42" alt="" />XA LLM
       </div>
-      <h1>登录模型工作台</h1>
-      <p>
-        {{
-          previewMode
-            ? "只使用模拟数据，请勿输入真实密钥。选择演示身份即可进入。"
-            : "使用团队管理员提供的访问密钥。"
-        }}
-      </p>
-      <form @submit.prevent="login()">
-        <label for="key">Access Key</label>
-        <div class="field">
-          <Key /><input
-            id="key"
-            v-model="raw"
-            :type="visible ? 'text' : 'password'"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            placeholder="xak_…"
-            required
-          /><button
-            type="button"
-            :aria-label="visible ? '隐藏密钥' : '显示密钥'"
-            @click="visible = !visible"
-          >
-            <Hide v-if="visible" /><View v-else />
-          </button>
-        </div>
-        <p v-if="error" role="alert">
-          {{ error }}
-          <button v-if="storedKey()" type="button" @click="login(storedKey() ?? '')">
-            重试
-          </button>
+      <Enroll
+        v-if="registering"
+        :handoff="pending"
+        :demo="previewMode"
+        @demonstrate="handOff"
+        @close="back()"
+        @login="back"
+      />
+      <template v-else>
+        <h1>登录模型工作台</h1>
+        <p>
+          {{
+            previewMode
+              ? "只使用模拟数据，请勿输入真实密钥。选择演示身份即可进入。"
+              : "使用团队管理员提供的访问密钥。"
+          }}
         </p>
-        <button class="submit" :disabled="busy">
-          {{ busy ? "正在验证…" : "登录" }}<Right />
-        </button>
-      </form>
-      <div v-if="previewMode" class="demo">
-        <small
-          >同页切换身份保留模拟配置和个人 Key。空
-          Host、集群场景或刷新页面会重置演示数据。</small
-        >
-        <div>
-          <button
-            v-for="[id, label] in demo"
-            :key="id"
-            :disabled="busy"
-            @click="demoLogin(id)"
-          >
-            {{ label }}
+        <form @submit.prevent="login()">
+          <label for="key">Access Key</label>
+          <div class="field">
+            <Key /><input
+              id="key"
+              v-model="raw"
+              :type="visible ? 'text' : 'password'"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="xak_…"
+              required
+            /><button
+              type="button"
+              :aria-label="visible ? '隐藏密钥' : '显示密钥'"
+              @click="visible = !visible"
+            >
+              <Hide v-if="visible" /><View v-else />
+            </button>
+          </div>
+          <p v-if="error" role="alert">
+            {{ error }}
+            <button v-if="storedKey()" type="button" @click="login(storedKey() ?? '')">
+              重试
+            </button>
+          </p>
+          <button class="submit" :disabled="busy">
+            {{ busy ? "正在验证…" : "登录" }}<Right />
           </button>
+        </form>
+        <button class="register" type="button" @click="registering = true">
+          申请开通模型服务
+        </button>
+        <div v-if="previewMode" class="demo">
+          <small>四个账号共享本标签页的模拟业务数据。</small>
+          <div>
+            <button
+              v-for="{ id, label } in demoLogins"
+              :key="id"
+              :disabled="busy"
+              @click="demoLogin(id)"
+            >
+              {{ label }}
+            </button>
+          </div>
+          <button type="button" class="reset" @click="resetDemo">重置演示数据</button>
         </div>
-      </div>
+      </template>
     </section>
   </main>
 </template>
 <style scoped>
+.register {
+  width: 100%;
+  color: var(--rv-primary);
+  margin-top: 18px;
+}
 .sign-in {
   min-height: 100dvh;
   display: grid;
@@ -149,8 +157,7 @@ section {
 }
 .mark,
 .field,
-button,
-.demo div {
+button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -254,25 +261,27 @@ svg {
 .demo small {
   font-size: 12px;
 }
-.demo div {
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 10px;
-}
-.demo button {
-  font-size: 13px;
-  flex: 1;
-  height: 34px;
-  background: var(--rv-primary-soft);
-  color: var(--rv-primary);
-  border-radius: 7px;
-}
 .demo > div {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin-top: 10px;
 }
-.demo button {
-  min-height: 36px;
+.demo > div button {
+  min-height: 40px;
+  background: var(--rv-primary-soft);
+  color: var(--rv-primary);
+  border-radius: 7px;
+  font-size: 14px;
+}
+.demo > div button:hover {
+  box-shadow: inset 0 0 0 1px var(--rv-primary);
+}
+.reset {
+  margin: 14px auto 0;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--rv-text-secondary);
 }
 </style>

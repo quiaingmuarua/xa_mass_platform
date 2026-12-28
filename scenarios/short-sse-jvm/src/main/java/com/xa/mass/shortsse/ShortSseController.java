@@ -58,7 +58,7 @@ final class ShortSseController {
 
     @GetMapping("/metrics")
     Map<String, Long> metrics(TaskCaller caller) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         return service.snapshot();
     }
 

@@ -57,16 +57,18 @@ export function requireCaller(caller: TaskCaller): TaskCaller {
   if (!caller || typeof caller.userId !== "string" || !isRole(caller.role))
     throw new TaskApiError(400, "调用方无效");
   try {
-    return Object.freeze(
-      withAccessKey(
-        {
-          userId: normalizeTaskUserId(caller.userId),
-          role: caller.role,
-          ...(caller.access ? { access: caller.access } : {})
-        },
-        caller.accessKey
-      )
+    // Effective access belongs to this login only. Neither the key nor the
+    // authorization snapshot is part of the serialized consumer identity.
+    const value = withAccessKey(
+      { userId: normalizeTaskUserId(caller.userId), role: caller.role },
+      caller.accessKey
     );
+    if (caller.access)
+      Object.defineProperty(value, "access", {
+        value: caller.access,
+        enumerable: false
+      });
+    return Object.freeze(value);
   } catch (error) {
     throw new TaskApiError(400, (error as Error).message);
   }

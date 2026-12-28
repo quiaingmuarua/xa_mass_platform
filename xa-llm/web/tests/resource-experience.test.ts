@@ -46,9 +46,9 @@ describe("workspace navigation", () => {
       "runtime.view",
       "console.view"
     ]);
-    expect(
-      (await previewAccount(previewKeys["llm-admin"])).role.permissions
-    ).not.toContain("runtime.view");
+    expect((await previewAccount(previewKeys.issuer)).role.permissions).not.toContain(
+      "runtime.view"
+    );
   });
 });
 

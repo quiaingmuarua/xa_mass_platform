@@ -93,7 +93,7 @@ public final class PgFixture {
                     }
                 }
                 try {
-                    DatabaseCommand.run(new String[]{"db","init",seed.toString()},extra,config);
+                    DatabaseCommand.run(new String[]{"db","init",seed.toString()},extra,config,null);
                 } finally {
                     if (suppliedSeed == null) Files.deleteIfExists(seed);
                 }

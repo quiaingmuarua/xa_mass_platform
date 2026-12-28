@@ -128,7 +128,11 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
             raise ValueError("Different personal credentials")
         owner = (user, key)
         member = _one(reads["/users"], userId=user)
-        if member["role"] == "admin" or member["hasAccessKey"] is not True or user == reads["/me"]["userId"]:
+        permissions = set(_one(reads["/roles"], id=member["role"])["permissions"])
+        if ("chat.use" not in permissions or "chat" not in member["projectIds"] or
+                permissions.intersection({"platform.manage", "projects.manage", "workers.provide",
+                                          "chat.members.create", "chat.customers.view"}) or
+                member["hasAccessKey"] is not True or user == reads["/me"]["userId"]):
             raise ValueError("Expected an ordinary member")
         group = _one(policy["members"], id=user)["groupId"]
         grants = _one(policy["groups"], id=group, enabled=True)["channels"]
@@ -220,7 +224,8 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
         return json.loads(body)
 
     checks = {
-        "/me": lambda obj: bool(obj["userId"]) and obj["role"]["id"] == "admin",
+        "/me": lambda obj: bool(obj["userId"]) and "platform.manage" in obj["role"]["permissions"],
+        "/roles": lambda obj: isinstance(obj, list) and bool(obj),
         "/users": lambda obj: isinstance(obj, list) and bool(obj),
         "/llm/catalog": lambda obj: obj["enabled"] is True and obj["consumptionEnabled"] is True
             and obj["requireQualifiedChannels"] is True and isinstance(obj["models"], list) and bool(obj["models"]),
@@ -255,7 +260,7 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
         checks["/llm/supply/hosts"] = registered
     for route, valid in checks.items():
         try:
-            obj = fetch(route, route, private=route not in ("/me", "/users", "/llm/catalog"))
+            obj = fetch(route, route, private=route != "/llm/catalog")
             if not valid(obj):
                 raise ValueError
             reads[route] = obj

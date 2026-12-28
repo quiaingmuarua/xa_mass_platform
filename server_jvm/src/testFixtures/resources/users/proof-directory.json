@@ -4,6 +4,10 @@
       "id": "admin",
       "label": "管理员",
       "permissions": [
+        "platform.use",
+        "platform.manage",
+        "projects.manage",
+        "projects.observe",
         "console.view",
         "chat.use",
         "users.manage",
@@ -26,6 +30,7 @@
       "id": "operator",
       "label": "普通用户",
       "permissions": [
+        "platform.use",
         "console.view",
         "chat.use",
         "credits.view",
@@ -35,6 +40,27 @@
       "taskScope": "own",
       "projectScope": "assigned",
       "home": "/batch-checks"
+    },
+    {
+      "id": "supplier",
+      "label": "供应商",
+      "permissions": [
+        "workers.provide"
+      ],
+      "taskScope": "own",
+      "projectScope": "assigned",
+      "home": "/?view=supply"
+    },
+    {
+      "id": "agent",
+      "label": "代理商",
+      "permissions": [
+        "chat.customers.view",
+        "customers.create"
+      ],
+      "taskScope": "own",
+      "projectScope": "assigned",
+      "home": "/llm/customers"
     }
   ],
   "users": [
@@ -43,7 +69,8 @@
       "accessKeySha256": "0bb28598731b45a95638921710906a8b5c90441af4cf27a787c2ee42ca01eca0",
       "displayName": "管理员",
       "role": "admin",
-      "projectIds": []
+      "projectIds": [],
+      "allProjects": true
     },
     {
       "userId": "1001",
@@ -70,14 +97,16 @@
       "accessKeySha256": "76004cd5376e19ce505281c0baf845c72b860483cb8e0ba12ca2c3bc3b2259fb",
       "displayName": "proof",
       "role": "admin",
-      "projectIds": []
+      "projectIds": [],
+      "allProjects": true
     },
     {
       "userId": "another1",
       "accessKeySha256": "cdd2355b50654d1c87e80e8af155ca1f39dc6fd9fc66a481eacdda8bd0d92ad0",
       "displayName": "another1",
       "role": "admin",
-      "projectIds": []
+      "projectIds": [],
+      "allProjects": true
     },
     {
       "userId": "alice",

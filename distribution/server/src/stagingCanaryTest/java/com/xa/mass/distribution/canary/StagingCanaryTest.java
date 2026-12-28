@@ -279,7 +279,7 @@ class StagingCanaryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"operator-role", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
+    @ValueSource(strings = {"operator-permission", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
     void refusesToSubmitOnAnyFleetOrOwnershipMismatch(String fault) throws Exception {
         try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY)) {
             var canary = new StagingCanary();
@@ -336,7 +336,8 @@ class StagingCanaryTest {
                 response = Map.of();
             } else if (path.equals("/api/v1/me")) {
                 response = Map.of("userId",fault.equals("operator-id")?"other":OWNER, "displayName","User",
-                        "role",Map.of("id",fault.equals("operator-role")?"admin":"operator","permissions",List.of(),
+                        "role",Map.of("id","restricted","permissions",fault.equals("operator-permission")
+                                ? List.of("platform.use") : List.of("platform.use","batch-checks.tasks"),
                                 "taskScope",fault.equals("task-scope")?"all":"own","projectScope",fault.equals("project-scope")?"all":"assigned"),
                         "projectIds",fault.equals("grant")?List.of("batch-checks"):List.of(PROJECT,"batch-checks"));
             } else if (path.endsWith("/workers:preview")) {

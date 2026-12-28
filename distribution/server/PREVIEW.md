@@ -108,8 +108,8 @@ Supplier Prepare and Worker connections still use HTTPS and WSS. The local
 exception leaves [public admission](src/main/dist/examples/staging-ingress/README.md)
 and outbound model access unchanged.
 
-Preview creates a dedicated `supply01` operator with no Projects and only
-`chat-workers`. The protected Supplier credential and the selected mock port
+Preview creates a dedicated `supply01` supplier with `workers.provide`, no
+Projects and only the `chat-workers` grant. The protected Supplier credential and the selected mock port
 stay in `<work-dir>/data/preview-supplier` for restart with the same database.
 Keep that directory private. If a grant or credential changes, reconcile it with
 the administrator. The launcher does not rotate an existing user's credential.
@@ -119,9 +119,14 @@ The executable configuration uses the Preview topology with definitions, persona
 consumption, qualified matching and remote management enabled. Assembly-only
 catalog previews retain the original profile. For a new database, assign a
 consumption group and issue a personal key to exercise Playground.
-The existing optional member enrollment flow requires
-`xa.mass.scenarios.llm.member-creation-enabled: true` in your Runtime YAML and
-the appropriate grants. Choosing HTTP or HTTPS does not change these permissions.
+With the controlled simulator, member creation and [Project enrollment](../../server_jvm/README.md#project-enrollment)
+are enabled in the executable Preview. For a configured external upstream,
+opt in with `xa.mass.scenarios.llm.member-creation-enabled: true`. An explicit
+Runtime YAML setting takes precedence. Manage supplier and agent accounts
+in Console. Supply requires an independent login, no business Project and
+separate inference and management Group grants. Chat agents approve a short
+code and an authorized group. Only the original applicant receives the new
+login key. HTTP and HTTPS use the same permissions.
 
 Preview flags describe individual upstream endpoints with a single `model`.
 The launcher writes one-element `models` arrays and one private credential file per authenticated instance.

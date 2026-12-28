@@ -21,15 +21,27 @@ def click(page, name):
     button(page, name).click()
 
 
-def create_agent(page):
+def create_agent(page, uid="agenta"):
+    """Platform accounts come from Console. Set the exact Project before issuing the key."""
+    if urlsplit(page.url).path != "/llm/agents":
+        page.get_by_role("link", name="代理商管理").click()
+    page.get_by_role("link", name="管理平台账号").click()
+    click(page, "新增用户")
+    page.get_by_label("userId", exact=True).fill(uid)
+    page.get_by_label("用户名称", exact=True).fill("华东团队" if uid == "agenta" else "代理开户")
+    page.locator(".el-select__wrapper").filter(has=page.get_by_role("combobox", name="用户角色")).click()
+    page.get_by_role("option", name=re.compile("代理商 · agent$")).click()
+    page.locator(".el-select__wrapper").filter(has=page.get_by_role("combobox", name="支持的 Project")).click()
+    page.get_by_role("option", name="chat", exact=True).click()
+    page.keyboard.press("Escape")
+    click(page, "保存用户")
+    click(page, "签发访问密钥 " + uid)
+    key = page.get_by_label("新访问密钥").input_value()
+    click(page, "我已保存，关闭")
+    click(page, "切换应用")
+    page.get_by_role("menuitem", name="XA LLM").click()
     page.get_by_role("link", name="代理商管理").click()
-    click(page, "创建代理商")
-    page.get_by_label("代理商 ID", exact=True).fill("agenta")
-    page.get_by_label("代理商名称", exact=True).fill("East")
-    click(page, "创建并签发密钥")
-    click(page, "显示密钥")
-    key = page.locator(".editor code").inner_text()
-    click(page, "已保存密钥")
+    page.locator(".agency tbody tr").filter(has_text=uid).first.wait_for()
     return key
 
 
@@ -145,42 +157,86 @@ class Workspace:
         click(p, "切换应用")
         p.get_by_role("menuitem", name="XA Mass").click()
         p.get_by_text("用户管理", exact=True).first.click()
+        click(p,"角色管理")
+        click(p,"新增角色")
+        p.get_by_placeholder("例如 AI 团队负责人").fill("受限开户")
+        p.get_by_placeholder("例如 ai-team-lead").fill("member-issuer")
+        p.get_by_role("checkbox", name=re.compile("开通普通成员")).check()
+        click(p,"创建角色")
+        p.get_by_text("已创建「受限开户」",exact=False).wait_for()
+        click(p,"用户管理")
         click(p, "新增用户")
         p.get_by_label("userId", exact=True).fill("manager")
         p.get_by_label("用户名称").fill("Manager")
         p.locator(".el-select__wrapper").filter(has=p.get_by_role("combobox", name="用户角色")).click()
-        p.get_by_role("option", name=re.compile("llm-admin")).click()
+        p.get_by_role("option", name=re.compile("member-issuer")).click()
         click(p, "保存用户")
         click(p, "签发访问密钥 manager")
         manager = p.get_by_label("新访问密钥").input_value()
         click(p, "我已保存，关闭")
-        m = self.login(manager)
-        m.get_by_text("成员管理", exact=True).first.click()
-        m.get_by_placeholder("alice01", exact=True).fill("alice")
-        m.get_by_placeholder("Alice", exact=True).fill("Alice")
-        click(m, "创建成员")
-        click(m, "显示密钥")
-        alice = m.locator(".delivery code").filter(has_text=re.compile("^xak_")).inner_text()
-        m.close()
-        self.page = p
         click(p, "切换应用")
         p.get_by_role("menuitem", name="XA LLM").click()
-        user, token = self.grant_and_issue(p, alice, "Subscription")
-        return user, manager, alice, token
+        self.create_group(p, "Subscription")
+        sponsor = create_agent(p, "agentx")
+        row = p.locator(".agency tbody tr").filter(has_text="agentx")
+        click(row, "可发放方案")
+        p.get_by_role("checkbox", name="Developer").check()
+        click(p, "保存可发放方案")
+        p.get_by_text("已更新", exact=False).first.wait_for()
+        alice = self.activate(sponsor, "alice", "Alice", "Developer")
+        user, token = self.issue(alice, FLASH)
+        return user, manager, alice, token, sponsor
 
-    def grant_and_issue(self, p, alice, channel, *, model=FLASH):
+    def activate(self, agent, uid, name, group):
+        member = self.browser.new_context(viewport={"width": 1280, "height": 900}, locale="zh-CN").new_page()
+        member.on("request", self.observe_request)
+        member.set_default_timeout(15000)
+        self.page = member
+        member.goto(self.url + "/llm/login")
+        click(member, "申请开通模型服务")
+        member.get_by_label("用户 ID").fill(uid)
+        member.get_by_label("显示名称").fill(name)
+        click(member, "获取申请编号")
+        code = member.locator(".enrollment .number").inner_text()
+        dealer = self.login(agent)
+        click(dealer, "开通客户")
+        dealer.get_by_label("申请编号").fill(code)
+        dealer.get_by_label("服务方案").select_option(index=1 if not group else 2)
+        require((group or "暂不分组") in dealer.locator(".approve option:checked").inner_text(), "Wrong grant displayed")
+        with dealer.expect_response(lambda r: r.url.endswith("/enrollments/confirm")) as response:
+            click(dealer, "确认开通")
+        require(response.value.status == 204 and not any("xak_" in v for v in response.value.headers.values()), "Agent received an unexpected credential")
+        dealer.close()
+        self.page = member
+        click(member, "查询申请状态")
+        member.get_by_text("请核对代理商和授权").wait_for()
+        require((group or "暂不分组") in member.locator(".enrollment").inner_text(), "Mismatched approved grant")
+        click(member, "确认并领取登录 Key")
+        click(member, "显示登录 Key")
+        login = member.locator(".enrollment code").inner_text()
+        member.close()
+        return login
+
+    def create_group(self, p, channel):
         p.get_by_role("link", name="用户与授权", exact=True).click()
         click(p, "创建分组")
         p.get_by_placeholder("例如 开发团队").fill("Developer")
         p.get_by_role("checkbox", name=re.compile(re.escape(channel))).check()
         click(p, "核对变更")
         click(p, "确认创建分组")
+        p.get_by_text("Developer", exact=True).first.wait_for()
+
+    def grant_and_issue(self, p, alice, channel, *, model=FLASH):
+        self.create_group(p, channel)
         p.get_by_role("link", name="成员分组").click()
         click(p.get_by_role("group", name="选择成员"), re.compile("Alice"))
         p.get_by_label("Developer", exact=True).check()
         click(p, "核对变更")
         click(p, "确认保存")
         p.get_by_text("当前 · Developer", exact=True).wait_for()
+        return self.issue(alice, model)
+
+    def issue(self, alice, model):
         user = self.login(alice)
         nav = user.locator('nav[aria-label="XA LLM 导航"]')
         expect(nav).to_be_visible()

@@ -270,7 +270,25 @@ export function createGroupAccess(
       }
     };
   }
+  function snapshot() {
+    return {
+      groupUsers,
+      directory: directory.value,
+      recommended: recommended.value,
+      members: [...members.value],
+      version
+    };
+  }
+  function restore(previous: ReturnType<typeof snapshot>) {
+    directory.value = previous.directory;
+    recommended.value = previous.recommended;
+    members.value = new Map(previous.members);
+    groupUsers.splice(0, groupUsers.length, ...previous.groupUsers);
+    version = previous.version;
+  }
   return {
+    snapshot,
+    restore,
     groupUsers,
     directory,
     recommended,

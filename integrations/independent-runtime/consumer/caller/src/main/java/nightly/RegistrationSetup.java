@@ -93,7 +93,7 @@ final class RegistrationSetup {
         String batchKey = System.getenv("XA_NIGHTLY_BATCH_KEY_FILE");
         try (var admin = new RuntimeClient(url, adminKey);
              var operator = batchKey == null ? null : new RuntimeClient(url, Files.readString(Path.of(batchKey)).strip())) {
-            require("admin".equals(admin.me().roleId()), "Expected administrator");
+            require(admin.me().permissions().contains("platform.manage"), "Expected administrator");
             if (operator != null) require(operator.me().userId().equals(env("BATCH_OWNER")), "Unexpected Batch Checks consumer");
             var ops = admin.operations();
             var descriptor = groupDescriptor(admin, group);

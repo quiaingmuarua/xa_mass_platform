@@ -14,6 +14,8 @@ export const consoleRoutes: RouteRecordRaw[] = [
       title: "控制台",
       viewPermissions: {
         users: "users.manage",
+        supply: "workers.provide",
+        projects: "projects.observe",
         credits: "credits.view",
         home: "console.view"
       }

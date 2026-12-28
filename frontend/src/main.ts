@@ -65,8 +65,8 @@ function start() {
   app.mount("#app");
 }
 if (
+  __LLM_DEMO__ &&
   import.meta.env.DEV &&
-  import.meta.env.MODE === "llm-preview" &&
   import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock"
 ) {
   void import("@/console-identity").then(async ({ consoleIdentity }) => {

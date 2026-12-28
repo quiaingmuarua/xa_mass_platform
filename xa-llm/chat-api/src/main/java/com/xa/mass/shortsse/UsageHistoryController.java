@@ -37,7 +37,7 @@ public final class UsageHistoryController {
                 new CustomerUsage(store,queries,users,consumption::groupedUsers);
     }
 
-    private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (admin). "
+    private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). "
             + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. "
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
             + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
@@ -50,7 +50,7 @@ public final class UsageHistoryController {
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
         var args = arguments(request);
-        if ("global".equals(args.get("scope"))) caller.requireAdmin();
+        if ("global".equals(args.get("scope"))) caller.require("projects.manage", ChatChannel.PROJECT);
         return args;
     }
 
@@ -96,25 +96,19 @@ public final class UsageHistoryController {
         return queries.statistics(caller,args);
     }
 
-    private static final String CUSTOMERS = "Agent login or platform administrator with chat access and users.manage. "
+    private static final String CUSTOMERS = "Agent login or manager with access to chat. "
             + "The server restricts agents to their own customers. Optional period or from/to within 62 report days, user "
             + "and snapshot. Only admins can specify agentId or customerKind.";
 
     private Map<String,String> customerParams(TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("Cache-Control","no-store");
-        if ("llm-agent".equals(caller.role())) caller.requirePermission("chat.customers.view");
-        else {
-            caller.requireAdmin();
-            caller.requirePermission("chat.use");
-            caller.requirePermission("users.manage");
-            caller.requireProject(ChatChannel.PROJECT);
-        }
+        if (!caller.allowed("projects.manage",ChatChannel.PROJECT)) caller.require("chat.customers.view",ChatChannel.PROJECT);
         if (customers == null) throw new Failure(404,"usage_disabled");
         return arguments(req);
     }
 
     @GetMapping("/customers")
-    @Capability("chat.customers.view")
+    @Capability({"chat.customers.view","projects.manage"})
     @Operation(summary="Current customer roster with period usage",description=CUSTOMERS+
             " Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100)."+
             " Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
@@ -128,7 +122,7 @@ public final class UsageHistoryController {
     }
 
     @GetMapping("/customers/statistics")
-    @Capability("chat.customers.view")
+    @Capability({"chat.customers.view","projects.manage"})
     @Operation(summary="Customer totals, trend and rankings in USD",description=CUSTOMERS+
             " Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, "+
             "period=15m and model ranking within 50000 indexed candidates.",parameters={
@@ -139,7 +133,7 @@ public final class UsageHistoryController {
     }
 
     @GetMapping("/customers/history")
-    @Capability("chat.customers.view")
+    @Capability({"chat.customers.view","projects.manage"})
     @Operation(summary="Redacted consumption for one authorized customer",description=CUSTOMERS+
             " Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. "+
             "Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
@@ -150,7 +144,7 @@ public final class UsageHistoryController {
     }
 
     @GetMapping(value="/customers/export",produces="text/csv")
-    @Capability("chat.customers.view")
+    @Capability({"chat.customers.view","projects.manage"})
     @Operation(summary="Export all matching customer summaries in USD",description=CUSTOMERS+
             " Requires an identical basic list or overview snapshot and filters. Exclude page and limit. "+
             "UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.")
@@ -162,8 +156,8 @@ public final class UsageHistoryController {
     }
 
     @GetMapping("/usage/storage")
-    @Capability("runtime.view")
-    @Operation(summary="Inspect administrator-only Usage write health")
+    @Capability("projects.manage")
+    @Operation(summary="Inspect Usage write health for chat Project management")
     public UsageStore.Health storage(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         SupplyController.authorize(caller,req,res);
         if (store == null) throw new Failure(404,"usage_disabled");
@@ -171,7 +165,7 @@ public final class UsageHistoryController {
     }
 
     @GetMapping(value="/supply/model-reference", produces="application/json")
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary="Read the installed models.dev reference and dated base price offers")
     public Map<String,Object> modelReference(@Parameter(hidden=true) TaskCaller caller,
             HttpServletRequest req, HttpServletResponse res) {

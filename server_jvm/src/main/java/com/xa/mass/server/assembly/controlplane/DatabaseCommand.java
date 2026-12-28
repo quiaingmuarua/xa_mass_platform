@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.ObjectMapper;
 
-/** Explicit offline operations. No Spring application, transport, Pacer or Redis client. */
+/** Explicit offline operations. Only the stopped account preflight reads Redis registration owners. */
 public final class DatabaseCommand {
     private DatabaseCommand() {}
 
@@ -23,17 +23,14 @@ public final class DatabaseCommand {
         void apply(Connection connection) throws Exception;
     }
 
-    public static void run(String[] args, Seed seed) throws Exception {
-        run(args,seed,System.getenv());
-    }
-
-    static void run(String[] args, Seed seed, java.util.Map<String,String> env) throws Exception {
+    public static void run(String[] args, Seed seed, java.util.Map<String,String> env,
+                           UserDirectory.@org.jspecify.annotations.Nullable EnrollmentPolicy policy) throws Exception {
         if (args.length == 3 && args[1].equals("admin-seed")) {
             UserDirectory.prepareAdministrator(Path.of(args[2]), new ObjectMapper());
             return;
         }
-        if (args.length < 2 || !Set.of("init", "migrate", "verify", "verify-restore", "compatible", "release").contains(args[1]))
-            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | migrate | verify | release <stopped-run-id>");
+        if (args.length < 2 || !Set.of("init", "migrate", "plan-accounts", "backup-scope", "restore-scope", "verify", "verify-restore", "compatible", "release").contains(args[1]))
+            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | plan-accounts | migrate | backup-scope <file> | restore-scope <file> <sha256> | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
                 env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
@@ -71,19 +68,31 @@ public final class DatabaseCommand {
                         users = stream.readAllBytes();
                     }
                 } else users = Files.readAllBytes(Path.of(args[2]));
-                UserDirectory.initialize(connection, new ObjectMapper(), users);
+                UserDirectory.initialize(connection, new ObjectMapper(), users, policy);
                 seed.apply(connection);
                 grant(connection);
                 connection.commit();
             } else {
                 checkDeployment(connection, config.deploymentId(), scope, recovery || action.equals("release"));
+                if (action.equals("backup-scope") || action.equals("restore-scope")) {
+                    com.xa.mass.server.assembly.redis.ScopeRecovery.run(config.deploymentId(),
+                            new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"), args);
+                    return;
+                }
                 if (action.equals("release")) {
                     if (args.length != 3) throw new IllegalArgumentException("Confirm previous stopped run ID");
                     try (var update = connection.prepareStatement("UPDATE platform.deployment SET run_id=NULL WHERE run_id=?")) {
                         update.setObject(1, UUID.fromString(args[2]));
                         if (update.executeUpdate() != 1) throw new SQLException("Stopped run ID mismatch");
                     }
-                } else if (action.equals("migrate")) {
+                } else if (action.equals("migrate") || action.equals("plan-accounts")) {
+                    if (!AccountUpgrade.applied(connection)) {
+                        var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
+                                new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"));
+                        AccountUpgrade.inspect(connection,owners);
+                        flyway = AccountUpgrade.migrations(pool,owners);
+                    }
+                    if (action.equals("plan-accounts")) return;
                     var groups = previousGroups(connection, env.get("XA_MASS_PREVIOUS_PROVIDER_GROUPS"));
                     flyway.migrate();
                     flyway.validate();
@@ -176,6 +185,12 @@ public final class DatabaseCommand {
             // Only enrollment may establish an affiliation. Runtime has no transfer or deletion operation.
             try (var tables = connection.getMetaData().getTables(null, "llm", "customer_agents", null)) {
                 if (tables.next()) statement.execute("REVOKE UPDATE,DELETE ON llm.customer_agents FROM xa_mass_runtime");
+            }
+            try (var tables = connection.getMetaData().getTables(null, "llm", "customers", null)) {
+                if (tables.next()) {
+                    statement.execute("REVOKE UPDATE,DELETE ON llm.customers FROM xa_mass_runtime");
+                    statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON platform.enrollments TO xa_mass_runtime");
+                }
             }
             statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA llm TO xa_mass_runtime");
             statement.execute("GRANT SELECT ON platform.flyway_schema_history, platform.deployment TO xa_mass_runtime");

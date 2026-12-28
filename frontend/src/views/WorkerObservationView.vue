@@ -65,7 +65,7 @@ const groupManagementSource = computed(() =>
   createWorkerGroupManagementSource(runtimeConfig, consoleMock?.workerGroupManagement)
 );
 const platform = computed(() => can(consoleIdentity.current.value, "platform.use"));
-const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
+const isAdmin = computed(() => can(consoleIdentity.current.value, "platform.manage"));
 const networkIsMock = runtimeConfig.mode === "mock";
 const schedulingIsMock = runtimeConfig.mode === "mock";
 const searchText = ref("");
