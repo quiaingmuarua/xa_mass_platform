@@ -168,8 +168,27 @@ def command(config, action, *args, previous_groups=None):
         env=env,
         timeout=1800 if action == "backup-scope" else 180,
         code="DATABASE_" + action.upper(),
-        check=action != "migrate",
+        check=action not in ("migrate", "plan-accounts"),
     )
+    if action == "plan-accounts":
+        summary, conflicts = None, []
+        for line in result.stdout.splitlines():
+            if not line.startswith(b"{"):
+                continue
+            entry = json.loads(line)
+            if not isinstance(entry, dict):
+                continue
+            if "accountTotals" in entry:
+                summary = dict(counts=entry["accountTotals"], conflicts=entry["conflicts"])
+            elif entry.get("to") == "SPLIT" or "missingOwner" in entry or "conflictingRole" in entry:
+                conflicts.append({k: entry[k] for k in ("user", "from", "evidence", "missingOwner", "conflictingRole") if k in entry})
+        need(summary is not None and summary["conflicts"] == len(conflicts), "ACCOUNT_PREFLIGHT_UNAVAILABLE",
+             "Verify the bound PG and Redis scope and permissions for the read-only account check.")
+        need(not conflicts, "ACCOUNT_CONFLICT",
+             "Keep each registered supplier ID. Separate business access and reconcile conflicts before maintenance.",
+             actual=dict(**summary, accounts=conflicts))
+        need(result.returncode == 0, "ACCOUNT_PREFLIGHT_UNAVAILABLE", "Check the bound PG and Redis scope.")
+        return summary
     if action == "migrate":
         # Keep the offline differences even for a blocked account cutover. Never
         # include SQL exceptions, process logs, registration keys or key material.

@@ -69,6 +69,11 @@ For a v5.0.0 PostgreSQL deployment the installer reads the previous Provider gro
 
 V8 adds immutable customer assignments and requires Runtime contract 3. Review the customer assignment cutover in `tools/POSTGRESQL.md` before upgrading. Use this package's tools and Runtime together. No existing member is assigned automatically. Create agent accounts in Console and assign their offerable groups in XA LLM after deployment.
 
+When upgrading across V10, inspect `accountPreflight` in the dry run. If
+`ACCOUNT_CONFLICT` lists a mixed account, preserve the registered supplier
+ID and separate its business access before stopping the Runtime. If the
+check is unavailable verify access to the bound PG and Redis. Repeat the
+same dry run. The installer rechecks before Drain and again after stop.
 For the account permission cutover, review the account plan and keep the
 matching Runtime configuration, credentials, database and Redis recovery
 point. The installer requires read access to registrations and scoped Redis

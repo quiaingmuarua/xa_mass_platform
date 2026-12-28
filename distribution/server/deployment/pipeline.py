@@ -83,6 +83,7 @@ class Pipeline:
         self.fingerprint = digest(canonical(self.desired))
         self.schema = database.packaged_migrations(cfg.jar)
         self.db = None
+        self.account_plan = None
         self.live = None
 
     def report(self, status, **fields):
@@ -100,6 +101,7 @@ class Pipeline:
             recoveryPoint=current.get("recoveryPoint"),
             traffic=self.traffic(),
             databaseRank=(self.db or {}).get("validatedRank"),
+            **({"accountPreflight": self.account_plan} if self.account_plan is not None else {}),
             runtimePid=int((self.live or {}).get("MainPID", 0)),
             **fields,
         )
@@ -407,6 +409,10 @@ class Pipeline:
         c, svc = self.cfg, self.services
         self.probe()
         self.prepare()
+        if ((dry_run or not read_only) and self.action == "migrate" and self.previous
+                and self.db["running"] and self.db["minimumRuntimeContract"] < 4
+                and "V10__account_permissions.sql" in self.schema):
+            self.account_plan = database.command(c, "plan-accounts")
         if self.healthy:
             self.check_reference(self.previous)
             self.stage = "Verify"

@@ -180,8 +180,15 @@ Rebuilding does not reissue requests or change historical prices.
 
 ## Account permission cutover
 
-V10 requires Runtime contract 4. Stop admissions and writers. Use the
-previous deployment's Redis URL and scope. The installer takes the original
+V10 requires Runtime contract 4. Run the target package's `deploy --dry-run`
+while the old Runtime is serving. On this transition, dry run and deploy
+both check the deployment binding, account grants and registered owners
+before Drain. A mixed supplier and business identity blocks the upgrade
+with `ACCOUNT_CONFLICT`. An unavailable check blocks it with
+`ACCOUNT_PREFLIGHT_UNAVAILABLE`. Resolve these before maintenance.
+The live read-only snapshot is advisory. The stopped migration repeats
+the check under the exclusive lock. For manual migration, stop admissions
+and writers after the live check. Use the previous deployment's Redis URL and scope. The installer takes the original
 PostgreSQL, configuration and scoped Redis recovery point before migration.
 For a manual upgrade also preserve the Runtime configuration and private key
 files separately. Review `python3 tools/xa_mass_db.py plan-accounts` with the
