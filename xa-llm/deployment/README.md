@@ -40,6 +40,23 @@ Stop new paid work and verify no reserved or waiting settlements before taking a
 recovery point. Confirm the deployed model reference and rates for each charging group.
 Never refill a balance from a daily report or resend an inference to repair a missing receipt.
 
+In **使用情况 → 存储与消费结算**, check global paid admission separately
+from reporting health and individual metering pauses. The existing manager endpoint
+GET /api/v1/llm/usage/storage shows the following.
+- In-flight calls plus completed, unconfirmed calls share 2,048 places. The five-second
+  age limit applies only to completed work. Queue pressure can independently stop admission.
+  Check available Writer capacity, database latency and Run ownership as indicated.
+- A local pause affects one actual model, channel and output mode. Refresh to check its
+  remaining time. Use **查看相关调用** for the last 15 minutes. An instance on a receipt
+  identifies where the call ran. It does not establish responsibility for missing prices.
+- Compare the reported cache usage with the installed reference version. Correct a missing
+  unit price through a reviewed reference deployment. For missing token evidence, inspect
+  the provider response format and final stream usage. Reopening admission does not fix
+  a missing price or guarantee a valid upstream response.
+- The latest 20 combinations are shown. Recent diagnostics expire after ten minutes
+  and retain at most 256 combinations independently of active protection. Inspect
+  persisted call details for earlier events. No automatic provider changes occur.
+
 
 For Release Preview enable **applications.llm.refresh-model-reference** in
 deployment.yaml. A new release fetches the models.dev catalog once before

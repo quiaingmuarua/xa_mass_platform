@@ -18,7 +18,8 @@ Status: current bounded-observation troubleshooting guide.
 | Worker 已连接，任务不执行 | Task 审核状态、实际 events snapshot、Group 资源及 Properties | 连接、能力、资格与实际执行不是同一状态 | 按[执行链](#不执行沿链检查)定位；提供已知 Task／Worker 与最早失败环节 |
 | Batch Checks 配置保存后行为不变 | 已保存与当前生效的指纹、激活响应、有效 Catalog、Task 创建时间 | 保存后尚未激活、激活校验失败，或查询的是按原快照执行的旧 Task | 按[生效规则](configuration.md#配置已保存为什么行为没变)核对指纹与宿主依赖，激活后用新 Task 验证。 |
 | 钱包显示“核对中” | 原请求编号、人工调整或应用扣款回执、Runtime 运行权 | 提交结果未确认时，界面暂停调整并保留查询 | 用原编号核对回执。由管理员确认运行权后按[部署流程](deploy.md)重启并核对余额。不要用新编号重复操作 |
-| 模型付费调用被拒绝 | HTTP 状态和 `X-XA-Access-Reason` | 402 表示余额不足，429 可能达到账号并发上限。503 且原因为 `metering_unavailable` 时，该模型和渠道组合暂停接收新的付费调用 | 核对对应渠道的用量回执。计量保护持续 60 秒，调用中断不会触发用户级冷却 |
+| 模型付费调用被拒绝 | HTTP 状态和 `X-XA-Access-Reason` | 402 查钱包和 Key 上限，429 查输入容量、执行会话及用户或 Key 并发。503 且原因为 `settlement_unavailable` 时，核对本人钱包、Key 状态和全局结算容量 | 在「存储与消费结算」核对收费在途、待确认数、最老待确认时间及具体拒绝原因 |
+| 模型正常返回却未扣款 | 调用详情中的用量和未扣款原因 | 缺少最终 Token 时核对上游协议，已报告缓存量但缺价时核对价格版本 | `metering_unavailable` 仅暂停同模型、渠道和输出方式的新付费请求。60 秒内连续 5 次异常后暂停 60 秒，剩余秒数见 `X-XA-Metering-Retry-After`。到期恢复准入，仍需核对原异常 |
 | Batch Checks 无法启动 | 任务的数量／费用确认与原启动请求状态、所有者余额 | 余额不足、明确拒绝和扣款未确认含义不同 | 保留原 requestId 核对／继续；提供状态、数量和金额，不重复新建扣费 |
 | Runtime 结果已不可读 | Task 保留阶段、historyId 与显式 Storage 入口 | RELEASED 后 Runtime 拒绝载荷读取；有效历史可独立读取 | 按[数据说明](configuration.md)切换历史；记录数据源、阶段和期限 |
 | RPC 查询没有内容 | 原 messageId、调用类型及先前回执 | 原子 take 可能已消费，空结果不能证明未执行 | 保留回执并核对[工作台](../usage/workbench.md)，避免重放调用 |

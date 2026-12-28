@@ -5,7 +5,7 @@ import type { ConnectionIntent } from "../consumption/access";
 import type { GroupStart } from "../consumption/groups";
 import type { KeySeed, provideKeys } from "../consumption/keys";
 import { pagePaths, resourceLink, type Tab } from "../pages";
-import { journeyKey, listState } from "./journey";
+import { journeyKey, listState, type TraceFilter } from "./journey";
 
 type ChatSession = ReturnType<typeof createChatSession>;
 type KeySnapshot = ReturnType<typeof provideKeys>;
@@ -31,9 +31,9 @@ export function useWorkspaceJourney(options: {
   const enrollmentGroup = ref<string>();
   // Only an explicit click in this login carries the admin's global query.
   // A bookmark, reload or shared link always starts with personal history.
-  let accountTrace: { host: string; instance: string } | undefined;
-  function traceFor(host: string, instance: string) {
-    accountTrace = { host, instance };
+  let accountTrace: TraceFilter | undefined;
+  function traceFor(filter: TraceFilter) {
+    accountTrace = filter;
     void router
       .push({ path: pagePaths.scheduling, query: { tab: "traces" } })
       .then((failure) => {

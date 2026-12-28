@@ -1562,6 +1562,13 @@ rows and counters across backup and restore. Use `XA_CREDITS_STUDY=1` with
 one vs. many Keys and reconciles the committed counters. It measures the Writer
 only and does not establish a Gateway throughput result.
 
+Use the controlled simulator to return a complete SSE delivery without final
+usage, or nonzero cache reads without an installed rate. Check durable reasons,
+unchanged debits, scoped 503 and no upstream execution on denial, then verify
+normal JSON and another channel. Inspect the project administrator's metering
+diagnostics and filtered trace. The deterministic clock in MeteringTest covers
+expiry without making the packaged journey wait for a minute.
+
 Two suppliers and two members exercise Native, Desktop and Playground on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
 The registered `flash` ID resolves through the unique official request name

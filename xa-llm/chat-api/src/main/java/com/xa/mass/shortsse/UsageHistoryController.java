@@ -42,7 +42,7 @@ public final class UsageHistoryController {
     private static final String DESCRIPTION = "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). "
             + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. "
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
-            + "model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), "
+            + "model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), "
             + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
             + "Global only: agentId or customerKind (direct, managed or other). "
             + "host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters.";
@@ -71,6 +71,7 @@ public final class UsageHistoryController {
     @Capability("chat.use")
     @Operation(summary="Read persisted XA LLM calls", description=DESCRIPTION+
             " Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.", parameters={
+            @Parameter(in=ParameterIn.QUERY,name="streaming",schema=@Schema(type="boolean")),
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
             @Parameter(in=ParameterIn.QUERY,name="cursor",description="Use nextCursor instead of snapshot for later pages"),
@@ -88,6 +89,7 @@ public final class UsageHistoryController {
             "Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. "+
             "A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",parameters={
             @Parameter(in=ParameterIn.QUERY,name="view",schema=@Schema(allowableValues={"basic","analysis"},defaultValue="basic")),
+            @Parameter(in=ParameterIn.QUERY,name="streaming",schema=@Schema(type="boolean")),
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
             @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","group","model","maker","key","channel","agent"})),
@@ -158,7 +160,7 @@ public final class UsageHistoryController {
     }
 
     public record Credits(com.xa.mass.server.credits.PlatformWallet.Balance balance,boolean chargeCredits,
-                          int maxConcurrentCalls,int activeCalls,String settlementStatus) {}
+                          int maxConcurrentCalls,int activeCalls,String settlementStatus,String settlementReason) {}
 
     @GetMapping("/credits")
     @Capability("chat.use")
@@ -167,13 +169,16 @@ public final class UsageHistoryController {
         if (!params(caller,req,res).isEmpty()) throw new Failure(400,"invalid_request");
         if (store==null || consumption==null) throw new Failure(404,"usage_disabled");
         var billing=consumption.billing(caller.userId());
-        return new Credits(store.balance(caller.userId()),billing.chargeCredits(),billing.userConcurrency(),
-                store.settlement.active(caller.userId()),store.settlementHealth().status());
+        var balance=store.balance(caller.userId());
+        var health=store.settlementHealth();
+        return new Credits(balance,billing.chargeCredits(),billing.userConcurrency(),
+                store.settlement.active(caller.userId()),health.status(),
+                balance.reconciling() ? "wallet_reconciling" : Settlement.publicReason(health.reason()));
     }
 
     @GetMapping("/usage/storage")
     @Capability("projects.manage")
-    @Operation(summary="Inspect Usage write health for chat Project management")
+    @Operation(summary="Inspect Usage writes, global settlement capacity and temporary model/channel/streaming pauses for chat management")
     public UsageStore.Health storage(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         SupplyController.authorize(caller,req,res);
         if (store == null) throw new Failure(404,"usage_disabled");

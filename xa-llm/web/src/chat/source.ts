@@ -99,7 +99,15 @@ export async function readReply(
       reason && Object.hasOwn(accessReasons, reason)
         ? " · " + accessReasons[reason]
         : "";
-    throw new Error("HTTP " + response.status + hint);
+    const seconds = Number(response.headers.get("X-XA-Metering-Retry-After"));
+    const wait =
+      reason === "metering_unavailable" &&
+      Number.isInteger(seconds) &&
+      seconds > 0 &&
+      seconds <= 60
+        ? "预计 " + seconds + " 秒后恢复准入。"
+        : "";
+    throw new Error("HTTP " + response.status + hint + wait);
   }
   if (
     !response.body ||

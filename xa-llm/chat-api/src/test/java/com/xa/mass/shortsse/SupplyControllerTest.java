@@ -214,11 +214,11 @@ class SupplyControllerTest {
         assertThatThrownBy(() -> control.apply(member,request("{}"),response)).isInstanceOf(ServerException.class);
         var playback = request("");
         playback.addHeader(ConsumptionController.SELECTOR,"ref");
-        ConsumptionController.resolve(access,member,playback,true);
-        verify(access).scope("reader","ref");
-        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,playback,false)).isInstanceOf(Failure.class);
+        ConsumptionController.resolve(access,member,playback,true,null);
+        verify(access).scope("reader","ref",null,null);
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,playback,false,null)).isInstanceOf(Failure.class);
         playback.addHeader(ConsumptionController.SELECTOR,"extra");
-        assertThatThrownBy(() -> ConsumptionController.resolve(access,member,playback,true)).isInstanceOf(Failure.class);
-        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,request(""),false)).isInstanceOf(Failure.class);
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,member,playback,true,null)).isInstanceOf(Failure.class);
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,request(""),false,null)).isInstanceOf(Failure.class);
     }
 }

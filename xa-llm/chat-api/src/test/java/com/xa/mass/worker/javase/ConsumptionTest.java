@@ -715,7 +715,7 @@ class ConsumptionTest {
                 assertThat(view.available()).isFalse();
                 assertThat(view.totalUsd()).isNull();
                 var call=broken.new Selection("alice",broken.scope("alice",id),"flash");
-                assertThatThrownBy(()->call.admit(call.requireActive(),true,()->{})).hasMessageContaining("settlement_unavailable");
+                assertThatThrownBy(()->call.admit(call.requireActive(),true,()->{})).hasMessageContaining("key_spend_unavailable");
                 call.admit(call.requireActive(),false,()->{});
                 call.release();
             }

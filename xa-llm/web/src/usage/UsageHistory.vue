@@ -22,6 +22,7 @@ import {
 import { number, stamp, percent, duration, entryNames, results } from "./usage";
 import { speedLabel } from "./metrics";
 import CallTable from "./CallTable.vue";
+import SettlementHealth from "./SettlementHealth.vue";
 import CallDetail from "./CallDetail.vue";
 
 const props = defineProps<{
@@ -68,7 +69,9 @@ const linkedKey =
   /^[a-f0-9-]{36}$/i.test(route.query.key)
     ? route.query.key
     : "";
-const range = ref(linkedKey ? "today" : "7d"),
+const range = ref(
+    account && "streaming" in account ? "15m" : linkedKey ? "today" : "7d"
+  ),
   from = ref(""),
   to = ref("");
 const group = ref<keyof typeof groupNames>("model"),
@@ -78,10 +81,10 @@ const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
-  ...account,
   ...(linkedKey ? { key: linkedKey } : {}),
   messageId: target,
-  model: typeof route.query.model === "string" ? route.query.model : ""
+  model: typeof route.query.model === "string" ? route.query.model : "",
+  ...account
 });
 const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
 const opened = ref(!!target || !!linkedKey || trace),
@@ -278,7 +281,7 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
       return;
     }
     compare(false);
-    if (props.admin && props.observe && !trace)
+    if (props.admin && !trace)
       void get("/usage/storage")
         .then((v) => {
           if (!signal.aborted) health.value = healthSchema.parse(v);
@@ -484,6 +487,18 @@ onBeforeUnmount(() => {
           >实际渠道<input v-model.trim="filters.channel" placeholder="渠道 ID"
         /></label>
         <label
+          >请求渠道<input
+            v-model.trim="filters.requestedChannel"
+            placeholder="授权渠道 ID"
+        /></label>
+        <label
+          >输出方式<select v-model="filters.streaming">
+            <option value="">全部</option>
+            <option value="true">流式 SSE</option>
+            <option value="false">非流式 JSON</option>
+          </select></label
+        >
+        <label
           >入口<select v-model="filters.entrypoint">
             <option value="">全部</option>
             <option v-for="(name, id) in entryNames" :key="id" :value="id">
@@ -528,7 +543,6 @@ onBeforeUnmount(() => {
             @input="filters.messageId = ''"
         /></label>
         <template v-if="trace">
-          <label>请求渠道<input v-model.trim="filters.requestedChannel" /></label>
           <label>Host<input v-model.trim="filters.host" /></label>
           <label>Provider 实例<input v-model.trim="filters.instance" /></label>
           <label v-if="runtimeView"
@@ -546,6 +560,7 @@ onBeforeUnmount(() => {
           : "当前条件只查询明细。选择「按模型或渠道分析」可计算筛选后的金额和排行。"
       }}
     </p>
+    <SettlementHealth v-if="health" :health="health" :traceable="admin && observe" />
     <p v-if="reportError" role="alert" class="llm-warning">{{ reportError }}</p>
     <p v-if="reportBusy" role="status" class="llm-muted">
       正在读取{{ analysis ? "分析结果" : "累计数据" }}…
@@ -921,46 +936,6 @@ onBeforeUnmount(() => {
         </button>
       </footer>
     </section>
-    <details v-if="health" class="llm-panel exceptions">
-      <summary>
-        统计存储 ·
-        {{ { ready: "正常", delayed: "延迟", error: "异常" }[health.status] }} · 待写
-        {{ health.pending }} · 本次已知丢失 {{ health.dropped }}
-      </summary>
-      <p>
-        <template v-if="health.settlement">
-          付费结算 {{ health.settlement.status === "ready" ? "正常" : "暂停" }} · 在途
-          {{ health.settlement.inFlight }} · 待确认 {{ health.settlement.waiting }} ·
-          最长等待 {{ health.settlement.oldestMs ?? 0 }} ms<br />
-        </template>
-        最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
-        {{ stamp(health.lastWrite ?? undefined, true) }} · 调用明细及索引
-        {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}
-      </p>
-      <p>
-        用户日累计 ·
-        {{
-          { ready: "正常", delayed: "更新中", building: "准备中", error: "暂不可用" }[
-            health.rollup.status
-          ]
-        }}
-        · 最近更新 {{ stamp(health.rollup.updatedAt ?? undefined, true) }}
-        <span v-if="health.rollup.pendingSince">
-          · 自 {{ stamp(health.rollup.pendingSince, true) }} 起有待处理记录</span
-        >
-        <span v-if="health.rollup.error">
-          · {{ health.rollup.error === "busy" ? "数据库繁忙" : "存储异常" }}</span
-        >
-      </p>
-      <p>
-        本次运行最长读取等候 {{ health.maxReadWaitMs }} ms · 最长读取连接等候
-        {{ health.maxConnectionWaitMs }} ms
-      </p>
-      <p v-if="health.gapFrom">
-        可能缺失的时间范围 {{ stamp(health.gapFrom, true) }} 至
-        {{ stamp(health.gapTo ?? undefined, true) }}
-      </p>
-    </details>
     <CallDetail
       v-if="focused"
       :call="focused.call"

@@ -14,6 +14,8 @@ const results = {
     timeout: "超时",
     stream_drop: "中途断流",
     stream_error: "流式错误",
+    missing_final_usage: "流式缺少最终用量",
+    cache_read: "报告缓存读取",
     cancelled: "取消",
     interrupted: "中断"
 };

@@ -919,8 +919,15 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     public Scope scope(String owner, String id) {
+        return scope(owner,id,null,null);
+    }
+
+    /** Attribute a denial only to the owner's verified credential, never to an unchecked selector. */
+    public Scope scope(String owner, String id, Long generation, java.util.function.Consumer<PersonalKey> verified) {
         var state = snapshot().state;
         var key = owned(state, owner, id);
+        if (generation != null && generation != key.secretRevision) throw new Failure(401,"key_invalid");
+        if (verified != null) verified.accept(key);
         requireUsable(key);
         return new Scope(key, state.policy.forUser(owner), definitions.catalog());
     }

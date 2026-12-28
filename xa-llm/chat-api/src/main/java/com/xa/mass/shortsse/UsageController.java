@@ -73,15 +73,21 @@ public final class UsageController {
     }
 
     enum Visibility {
-        PERSONAL, INSTANCE, RUNTIME;
+        PERSONAL, INSTANCE, RUNTIME, RUNTIME_ADMIN;
         static Visibility of(TaskCaller caller) {
-            if (caller.hasPermission("runtime.view")) return RUNTIME;
-            return caller.allowed("projects.manage", ChatChannel.PROJECT) ? INSTANCE : PERSONAL;
+            boolean manager = caller.allowed("projects.manage", ChatChannel.PROJECT);
+            if (caller.hasPermission("runtime.view")) return manager ? RUNTIME_ADMIN : RUNTIME;
+            return manager ? INSTANCE : PERSONAL;
+        }
+        boolean runtime() { return this == RUNTIME || this == RUNTIME_ADMIN; }
+        String reason(String cause) {
+            if (cause == null || this == INSTANCE || this == RUNTIME_ADMIN) return cause;
+            return Settlement.publicReason(cause);
         }
     }
 
     static RecentCall project(Entry entry, boolean global, Visibility access) {
-        boolean details = access == Visibility.RUNTIME;
+        boolean details = access.runtime();
         boolean instances = access != Visibility.PERSONAL;
         var c = entry.call();
         return new RecentCall(global ? entry.sequence() : entry.personalSequence(), c.userId(),
@@ -91,7 +97,7 @@ public final class UsageController {
                 details ? c.workerId() : null, c.selection(), instances ? identity(c.provider()) : null,
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
-                c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
+                c.gatewayStatus(), c.nativeStop(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), access.reason(c.reason()), c.tokens(),
                 c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(),
                 c.requestedApiProviderName(), instances || c.consumptionKeyId() != null ? c.actualApiProvider() : null,
                 instances || c.consumptionKeyId() != null ? c.appliedDefinitionRevision() : null,

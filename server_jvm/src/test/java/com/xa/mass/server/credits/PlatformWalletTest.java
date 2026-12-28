@@ -96,7 +96,7 @@ class PlatformWalletTest {
             }))).isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
             assertThat(wallet.balance("1001").reconciling()).isTrue();
             assertThat(wallet.balance("1001").availableUsd()).isNull();
-            assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.UNAVAILABLE);
+            assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.RECONCILING);
             assertThatThrownBy(() -> wallet.adjust("1001","1000",grant("5"))).isInstanceOf(ServerException.class);
             assertThat(wallet.admission("1002")).isEqualTo(PlatformWallet.Admission.READY);
         }

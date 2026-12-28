@@ -877,6 +877,9 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "settlementReason" : {
+            "type" : "string"
+          },
           "settlementStatus" : {
             "type" : "string"
           }
@@ -1678,6 +1681,9 @@
           "maxReadWaitMs" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "metering" : {
+            "$ref" : "#/components/schemas/MeteringHealth"
           },
           "oldestAt" : {
             "format" : "int64",
@@ -2525,6 +2531,77 @@
           },
           "name" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MeteringHealth" : {
+        "properties" : {
+          "paused" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "routes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MeteringRoute"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "MeteringRoute" : {
+        "properties" : {
+          "ageMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "channel" : {
+            "type" : "string"
+          },
+          "consecutive" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "instance" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "priceRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reasons" : {
+            "additionalProperties" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "remainingMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "streaming" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -4208,9 +4285,20 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "maxOutstanding" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxWaitMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "oldestMs" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "reason" : {
+            "type" : "string"
           },
           "status" : {
             "type" : "string"
@@ -7834,7 +7922,7 @@
             "description" : "Key or user concurrency, session, input or upstream rate limit"
           },
           "503" : {
-            "description" : "Unavailable settlement, metering, model price or execution"
+            "description" : "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."
           },
           "default" : {
             "description" : "Request or upstream error"
@@ -8726,7 +8814,7 @@
             "description" : "Key or user concurrency, session, input or upstream rate limit"
           },
           "503" : {
-            "description" : "Unavailable settlement, metering, model price or execution"
+            "description" : "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."
           },
           "default" : {
             "description" : "Request or upstream error"
@@ -11332,9 +11420,15 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
         "operationId" : "history_1",
         "parameters" : [ {
+          "in" : "query",
+          "name" : "streaming",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
           "in" : "query",
           "name" : "group"
@@ -11400,7 +11494,7 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
         "operationId" : "statistics",
         "parameters" : [ {
           "in" : "query",
@@ -11409,6 +11503,12 @@
             "default" : "basic",
             "enum" : [ "basic", "analysis" ],
             "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "streaming",
+          "schema" : {
+            "type" : "boolean"
           }
         }, {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -11513,7 +11613,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Inspect Usage write health for chat Project management",
+        "summary" : "Inspect Usage writes, global settlement capacity and temporary model/channel/streaming pauses for chat management",
         "tags" : [ "Tasks" ]
       }
     },
@@ -11620,7 +11720,7 @@
             "description" : "Key or user concurrency, session, input or upstream rate limit"
           },
           "503" : {
-            "description" : "Unavailable settlement, metering, model price or execution"
+            "description" : "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."
           },
           "default" : {
             "description" : "Request or upstream error"

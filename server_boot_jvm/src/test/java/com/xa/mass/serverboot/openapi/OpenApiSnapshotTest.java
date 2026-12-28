@@ -79,6 +79,11 @@ class OpenApiSnapshotTest {
         assertThat(paths.path("/api/v1/llm/supply/hosts").has("get")).isTrue();
         assertThat(paths.path("/api/v1/llm/supply/hosts/observe").has("post")).isTrue();
         assertThat(paths.path("/api/v1/llm/supply/hosts/instances").has("post")).isTrue();
+        assertThat(reference.at("/components/schemas/MeteringRoute/properties").propertyNames())
+                .contains("model","channel","streaming","status","reason","remainingMs","reasons","priceRevision")
+                .doesNotContain("workerId","taskId","userId","keyId");
+        assertThat(reference.at("/components/schemas/SettlementHealth/properties").propertyNames())
+                .contains("reason","inFlight","waiting","maxOutstanding","maxWaitMs");
         assertThat(paths.path("/api/v1/llm/keys").propertyNames()).contains("get", "post");
         for (var action : List.of("enabled", "reset"))
             assertThat(paths.path("/api/v1/llm/keys/{keyId}/" + action).has("post")).isTrue();

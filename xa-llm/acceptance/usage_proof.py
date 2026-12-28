@@ -623,6 +623,116 @@ def verify(args, root):
         success.first.click()
         signed.locator(".usage-detail").filter(has_text=alternate["call"]["messageId"]).wait_for()
         print("PASS soft limit on all three paths, no upstream request, browser lifecycle and Key detail",flush=True)
+
+        # Keep the earlier fixed receipt set intact. All calls below use the controlled simulator.
+        run.wait_for(ready,60,"both supply Hosts after restart")
+        def send(token, *, stream=True, path="/v1/messages", model="flash", extra=None):
+            status, _, headers = gate.request("localhost","POST",API+path,token,
+                    headers={"Content-Type":"application/json", **(extra or {})},
+                    body=json.dumps({**request,"model":model,"stream":stream}))
+            return status,{k.lower():v for k,v in headers.items()}
+
+        def expect_denied(token, code, reason, **kwargs):
+            status, h = send(token,**kwargs)
+            require(status==code and h.get("x-xa-access-reason")==reason and "x-xa-message-id" not in h,
+                    f"Expected {reason}, got HTTP {status} and {h.get('x-xa-access-reason')}")
+            if code==503:
+                require(1<=int(h["x-xa-metering-retry-after"])<=60,"Invalid metering recovery hint")
+
+        def fresh_key(name, channel):
+            k = http(API+"/keys",dict(name=name,assignments={"general":channel},
+                     authorization=after_mapping),key=alice)
+            witness.add_credentials({name:k["token"]})
+            return k["key"]["keyId"],k["token"]
+
+        primary_id = personal["call"]["consumptionKeyId"]
+        secondary, token_b = fresh_key("SecondChannel","remote-b")
+        pause_path=API+"/keys/"+secondary
+        paused=http(pause_path+"/enabled",dict(revision=1,enabled=False),key=alice)
+        before=sim.control()["recent"]
+        def all_paths(token, kid, channel, status, reason):
+            expect_denied(token,status,reason)
+            expect_denied(token,status,reason,path="/desktop/general/v1/messages",model="desktop-flash")
+            expect_denied(alice,status,reason,path="/playground/messages",
+                          extra={"X-XA-Consumption-Key-Id":kid,"X-XA-Expected-Channel":channel})
+        all_paths(token_b,secondary,"remote-b",403,"key_paused")
+        stale=http(pause_path+"/configure",dict(revision=paused["revision"],expiresAt="2000-01-01T00:00:00Z"),key=alice)
+        enabled=http(pause_path+"/enabled",dict(revision=stale["revision"],enabled=True),key=alice)
+        all_paths(token_b,secondary,"remote-b",403,"key_expired")
+        http(pause_path+"/configure",dict(revision=enabled["revision"],expiresAt=None),key=alice)
+        require(before==sim.control()["recent"],"Inactive Key reached the origin")
+        def key_denials():
+            rows=http(HISTORY+"?key="+secondary,key=alice)["rows"]
+            return Counter((r["call"].get("reason"),r["call"]["entrypoint"]) for r in rows
+                           if r["call"]["outcome"]=="rejected" and not r["call"]["submitted"])
+        run.wait_for(lambda:key_denials()==Counter((cause,entry) for cause in ("key_paused","key_expired")
+                     for entry in ("native","desktop","playground")),6,"verified Key denial ownership")
+        print("PASS paused and expired Key refusals in own history on all three paths",flush=True)
+
+        def delivered(token, stream=True):
+            status,h=send(token,stream=stream)
+            require(status==200 and "x-xa-message-id" in h,f"Unexpected delivery HTTP {status}")
+            message=h["x-xa-message-id"]
+            run.wait_for(lambda:history(alice,messageId=message),8,"committed metering evidence")
+            row,=history(alice,messageId=message)
+            call=row["call"]
+            require(call["outcome"]=="completed" and call["receiptVerified"] and call["terminalWritten"]
+                    and call["streaming"]==stream, "Delivery or mode was lost")
+            return row
+
+        def behavior(fault):
+            for account_id in ("pro-a","pro-b"):
+                sim.control("behavior",account=account_id,fault=fault,once=False,firstMs=10,intervalMs=5,chunks=2)
+
+        def spend(kid):
+            return Decimal(next(k["spend"]["totalUsd"] for k in http(API+"/keys",key=alice) if k["keyId"]==kid))
+        def funds():
+            return Decimal(http(account)["availableUsd"])
+
+        start_funds, start_spend = funds(),spend(primary_id)
+        behavior("cache_read")
+        missing_rate=delivered(secret,False)
+        require(missing_rate["call"]["tokens"]["cacheRead"]==7 and missing_rate["call"]["reason"]=="missing_cache_read_price"
+                and missing_rate["debitStatus"]=="unbillable" and Decimal(missing_rate["debitedUsd"])==0,
+                "Nonzero cache hit without a rate was mispriced")
+        behavior("missing_final_usage")
+        for _ in range(5):
+            missing=delivered(secret)
+            require(missing["call"]["reason"]=="missing_final_usage" and missing["debitStatus"]=="unbillable"
+                    and Decimal(missing["debitedUsd"])==0,"Missing stream evidence must not debit")
+        last=missing["call"]["messageId"]
+        live,=http(API+"/usage?messageId="+last,key=alice)["recent"]
+        require(live["reason"]=="missing_final_usage" and not live.get("provider"),"Live reason or visibility differs")
+        before=sim.control()["recent"]
+        all_paths(secret,primary_id,"remote-a",503,"metering_unavailable")
+        require(before==sim.control()["recent"] and funds()==start_funds and spend(primary_id)==start_spend,
+                "Unbillable or blocked calls changed debits or forwarded a rejected request")
+        http(API+"/usage/storage",key=alice,expected=403)
+        health=http(API+"/usage/storage",key=chief)
+        pause,=[r for r in health["metering"]["routes"] if r["status"]=="paused"]
+        require(health["settlement"]["status"]=="ready" and pause["streaming"] and pause["model"]=="flash"
+                and pause["channel"]=="remote-a" and pause["host"]=="remote-a" and pause["instance"] in ("p1","p2")
+                and pause["reasons"]=={"missing_final_usage":5},"Incorrect pause scope or counters")
+        paid_json=delivered(secret,False)
+        paid_other=delivered(token_b)
+        charges=[Decimal(r["debitedUsd"]) for r in (paid_json,paid_other)]
+        require(min(charges)>0 and funds()==start_funds-sum(charges) and spend(primary_id)==start_spend+charges[0]
+                and spend(secondary)==charges[1],"Unrelated channel or JSON did not settle normally")
+        lead=ui.login(chief)
+        lead.goto(run.url+"/llm/usage")
+        paused_row=lead.locator(".health article").filter(has_text="流式 SSE")
+        paused_row.filter(has_text="暂停").wait_for()
+        click(paused_row,"查看相关调用")
+        lead.locator(".calls tbody tr").filter(has_text=last).first.click()
+        lead.locator(".usage-detail").filter(has_text="缺少最终输出用量").wait_for()
+        require(not lead.get_by_label("Worker ID",exact=True).count(),"Project administrator gained Worker visibility")
+        require(lead.get_by_label("请求渠道",exact=True).input_value()=="remote-a"
+                and lead.get_by_label("输出方式").input_value()=="true"
+                and lead.get_by_role("button",name="近 15 分钟").get_attribute("aria-pressed")=="true",
+                "Trace did not inherit mode, time or channel")
+        signed.goto(run.url+"/llm/usage?messageId="+last)
+        signed.locator(".usage-detail").filter(has_text="本次未扣款").wait_for()
+        print("PASS pricing vs stream faults, no overcharge, 503 before dispatch, normal JSON and second channel, admin trace",flush=True)
         restore_pricing(run,runtime[0],work)
 
 

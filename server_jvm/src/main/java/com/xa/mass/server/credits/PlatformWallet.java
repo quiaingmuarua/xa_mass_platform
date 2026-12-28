@@ -48,11 +48,12 @@ public final class PlatformWallet {
         }
     }
 
-    public enum Admission { READY, INSUFFICIENT, UNAVAILABLE }
+    public enum Admission { READY, INSUFFICIENT, RECONCILING, RUNTIME_NOT_ADMITTING }
     public Admission admission(String user) {
         var w = wallet(user);
         synchronized (w) {
-            if (w.uncertain || !database.admitting()) return Admission.UNAVAILABLE;
+            if (w.uncertain) return Admission.RECONCILING;
+            if (!database.admitting()) return Admission.RUNTIME_NOT_ADMITTING;
             return w.available().signum() > 0 ? Admission.READY : Admission.INSUFFICIENT;
         }
     }

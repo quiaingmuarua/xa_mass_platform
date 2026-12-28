@@ -3,7 +3,7 @@ import { onBeforeUnmount, shallowRef, watch } from "vue";
 import { ElPopover } from "element-plus";
 import "element-plus/es/components/popover/style/css";
 import { z } from "zod";
-import { useWorkspaceApi } from "./api";
+import { accessReasons, useWorkspaceApi } from "./api";
 const props = defineProps<{ base: string; epoch: number; page: string }>();
 const amount = z.string().regex(/^-?\d+(\.\d{1,16})?$/);
 const schema = z.object({
@@ -16,7 +16,8 @@ const schema = z.object({
   chargeCredits: z.boolean(),
   maxConcurrentCalls: z.number(),
   activeCalls: z.number(),
-  settlementStatus: z.string()
+  settlementStatus: z.string(),
+  settlementReason: z.string().nullish()
 });
 const value = shallowRef<z.infer<typeof schema>>();
 const { request } = useWorkspaceApi();
@@ -92,7 +93,9 @@ function label(raw?: string | null) {
           value.chargeCredits &&
           (value.balance.reconciling || value.settlementStatus === 'paused')
         "
-        >结算核对中，付费调用暂停。</span
+        >{{
+          accessReasons[value.settlementReason ?? ""] ?? "结算核对中，付费调用暂停。"
+        }}</span
       >
       <span
         v-else-if="

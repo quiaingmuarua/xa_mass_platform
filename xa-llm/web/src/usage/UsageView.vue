@@ -11,7 +11,8 @@ import {
 } from "vue";
 import { RefreshRight, Search, ArrowRight } from "@element-plus/icons-vue";
 import { captureTaskCaller } from "../identity";
-import { useWorkspaceApi } from "../shared/api";
+import { meteringReasons, settlementReasons } from "./diagnostics";
+import { accessReasons, useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
 import TraceSummary from "./TraceSummary.vue";
 import CallDetail from "./CallDetail.vue";
@@ -647,9 +648,19 @@ onBeforeUnmount(() => active?.abort());
                 </template>
                 <td class="num" data-title="耗时">{{ duration(row.durationMs) }}</td>
                 <td>
-                  <span class="label" :class="row.outcome" :title="row.reason">{{
-                    results[row.outcome]
-                  }}</span>
+                  <span
+                    class="label"
+                    :class="row.outcome"
+                    :title="
+                      row.reason
+                        ? (meteringReasons[row.reason] ??
+                          settlementReasons[row.reason] ??
+                          accessReasons[row.reason] ??
+                          row.reason)
+                        : undefined
+                    "
+                    >{{ results[row.outcome] }}</span
+                  >
                 </td>
                 <td><ArrowRight /></td>
               </tr>

@@ -29,7 +29,7 @@ final class MessageObservation {
         boolean paid = terms.chargeCredits() && terms.multiplierUnits()!=0 && !UsagePricing.free(price);
         if (paid && price.rates()==null) throw new ManagedBuiltInChatHost.Failure(503,"model_price_unavailable");
         assignment.admit(terms, paid, () -> {
-            if (terms.chargeCredits()) ticket=observer.admit(userId, model, assignment.channel, price, terms);
+            if (terms.chargeCredits()) ticket=observer.admit(userId, model, assignment.channel, Boolean.TRUE.equals(streaming), price, terms);
         });
     }
     Integer inputBytes, upstreamStatus;
@@ -70,7 +70,6 @@ final class MessageObservation {
             case 400 -> fail(Outcome.rejected, "input");
             case 403 -> fail(Outcome.rejected, "model_access");
             case 413 -> fail(Outcome.rejected, "input_limit");
-            case 429 -> fail(Outcome.rejected, model == null ? "input_budget" : "session_limit");
             default -> fail(Outcome.unknown, "submission");
         }
     }
@@ -166,8 +165,8 @@ final class MessageObservation {
                     assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider);
             if (ticket == null) observer.finished(callId, fact, price, terms);
             else {
-                ticket.complete(callId, fact, price, terms, finalOutput, assignment);
-                observer.onFinished(fact);
+                var recorded = ticket.complete(callId, fact, price, terms, finalOutput, assignment);
+                if (recorded != null) observer.onFinished(recorded);
             }
         } catch (RuntimeException ignored) {
             warn();

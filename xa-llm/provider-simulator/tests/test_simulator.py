@@ -184,6 +184,17 @@ class HTTPTest(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 413)
         conn.close()
 
+    def test_delivery_and_usage_evidence_are_independent(self):
+        self.set_behavior(fault="missing_final_usage", once=False)
+        code, raw = self.call(stream=True)
+        self.assertEqual(code, 200)
+        self.assertIn(b"event: message_stop", raw)
+        self.assertIn(b"event: content_block_delta", raw)
+        self.assertNotIn(b"output_tokens", raw.split(b"event: message_delta")[1])
+        self.assertGreater(json.loads(self.call()[1])["usage"]["output_tokens"], 0)
+        self.set_behavior(fault="cache_read")
+        self.assertEqual(json.loads(self.call()[1])["usage"]["cache_read_input_tokens"], 7)
+
     def test_responses_and_shared_charges(self):
         result = json.loads(self.call(max_tokens=1)[1])
         self.assertEqual(result["stop_reason"], "max_tokens")

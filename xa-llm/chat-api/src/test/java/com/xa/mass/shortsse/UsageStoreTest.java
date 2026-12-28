@@ -353,6 +353,13 @@ class UsageStoreTest {
             p.put("cursor",page.nextCursor());
             assertThat(q.history(me,p).rows().getFirst().callId()).isNotEqualTo(row.callId());
             assertThatThrownBy(() -> q.history(bob,p)).isInstanceOf(Failure.class);
+            p.put("streaming","false");
+            assertThatThrownBy(()->q.history(me,p)).isInstanceOf(Failure.class);
+            p.remove("streaming");
+            assertThat(q.history(me,Map.of("streaming","true")).rows()).extracting(UsageQueries.Line::callId)
+                    .containsExactlyInAnyOrder(callId("1"),callId("2"),callId("3"),callId("5"));
+            assertThat(q.history(me,Map.of("streaming","false")).rows()).isEmpty();
+            assertThatThrownBy(()->q.history(me,Map.of("streaming","no"))).isInstanceOf(Failure.class);
             p.put("model","model");
             assertThatThrownBy(() -> q.history(me,p)).isInstanceOf(Failure.class);
             assertThatThrownBy(() -> q.statistics(me,Map.of("host","home"))).isInstanceOf(Failure.class);

@@ -87,7 +87,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
                     @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
                     @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
-                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."),
                     @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
@@ -118,7 +118,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
                     @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
                     @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
-                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."),
                     @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
@@ -140,7 +140,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
                     @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
                     @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
-                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")})
     @PostMapping(value = "/api/v1/llm/playground/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void playground(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -164,16 +164,16 @@ public final class MessagesController {
             output.observation = call;
         }
         try {
-            var scope = ConsumptionController.resolve(channel.consumption, caller, request, playground);
-            if (call != null && scope != null) {
-                call.keyId = scope.key().keyId();
-                call.keyName = scope.key().name();
-            }
+            var scope = ConsumptionController.resolve(channel.consumption, caller, request, playground, call);
             var desktop = maker == null ? null : ClientModels.desktop(scope, maker);
             execute(caller, request, response, output, call, scope, desktop, playground);
+        } catch (Metering.Paused paused) {
+            response.setHeader("X-XA-Metering-Retry-After",Long.toString(paused.seconds));
+            output.refuse(503,"metering_unavailable");
         } catch (com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure denied) {
             if (denied.status == 403) output.deny(denied.reason);
-            else if (Settlement.REASONS.contains(denied.reason)) output.billing(denied.status, denied.reason);
+            else if (Settlement.REASONS.contains(denied.reason) || Settlement.UNAVAILABLE.contains(denied.reason))
+                output.refuse(denied.status, denied.reason);
             else output.reject(denied.status);
         } catch (IOException failure) {
             if (call != null) call.fail(CallObserver.Outcome.interrupted, "input_read");
@@ -250,7 +250,7 @@ public final class MessagesController {
                 call.resolved(assignment.maker, call.model);
                 call.admit();
             } else if (terms.chargeCredits()) {
-                output.billing(503,"settlement_unavailable");
+                output.refuse(503,"usage_disabled");
                 return;
             }
             if (call == null) assignment.admit(terms, false, () -> {});
@@ -275,10 +275,13 @@ public final class MessagesController {
             }
         } catch (ResponseStatusException error) {
             if (error.getStatusCode().value() == 413) output.oversize(channel.resources.maxRequestBytes());
+            else if (error.getStatusCode().value() == 429 && "input_budget".equals(error.getReason()))
+                output.refuse(429,"input_budget");
             else output.reject(error.getStatusCode().value());
             return;
         } catch (ServerException unavailable) {
-            output.reject(unavailable.errorCode() == ServerErrorCode.STREAM_CAPACITY_EXCEEDED ? 429 : 503);
+            if (unavailable.errorCode() == ServerErrorCode.STREAM_CAPACITY_EXCEEDED) output.refuse(429,"session_limit");
+            else output.reject(503);
             return;
         }
     }
