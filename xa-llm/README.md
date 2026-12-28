@@ -287,6 +287,7 @@ today's facts by Key ID. Select the last 15 minutes for an over-budget query.
 Earlier retained calls can predate tracking. Last use records admission in this
 Runtime only.
 
+Verified paused and expired Key denials remain searchable by their own stable ID. Unknown selectors and invalid credentials cannot claim an identity.
 To retire a token, choose **永久撤销** and check the name, ID and affected
 channels. The saved snapshot removes that credential, frees one slot and leaves
 other keys and retained Usage intact. Editing a key keeps its secret. Clearing platform access suspends
@@ -996,9 +997,28 @@ does not debit. Missing cache counters alone allow an estimate from the reported
 A stream needs a final output count and native stop, along with the verified receipt and
 successfully written terminal. A stream can be interrupted by a Worker disconnect,
 shutdown or failed delivery. Interruptions remain visible in Usage and do not suspend
-the member's other calls. Five completed paid deliveries without adequate metering
-on the same model and channel trigger a 60-second pause for that pair. A metered
-completion resets the count. Other models and channels remain available.
+the member's other calls.
+
+A completed delivery can be unbillable. It retains its reported tokens, price snapshot
+and execution outcome with zero wallet and Key debit. The first blocking reason is
+missing_input_tokens, missing_output_tokens, missing_final_usage, missing_cache_read_price,
+missing_cache_write_price or amount_overflow, in that order. A positive reported cache
+count needs the corresponding rate. Unknown counts remain unknown. Earlier rows without
+a specific cause keep their original evidence.
+
+Five consecutive unbillable deliveries in the last 60 seconds pause new paid calls
+for 60 seconds on the same actual model, global channel and output mode (JSON or SSE).
+Native, Desktop and Playground share this rule across members, Keys and instances.
+A valid metered completion clears an unfinished streak. Errors, cancellations, explicitly
+free and observation-only calls do not participate. A pause has a fixed deadline.
+In-flight results still settle and cannot shorten or extend it. Admission reopens on
+expiry without probing or replay. A restart forgets this temporary state. Neither
+the deadline nor the count bounds total losses from outstanding or sparse calls.
+
+The 503 response includes X-XA-Access-Reason metering_unavailable and
+X-XA-Metering-Retry-After in whole seconds rounded up. The latter describes the
+pause at rejection. It does not establish recovery of the underlying model or rates.
+Check the [settlement panel](deployment/README.md#usage-storage) before retrying.
 
 `GET /api/v1/llm/credits` shows the member's own balance and policy. An insufficient balance
 returns 402. Exceeding the shared concurrency limit returns 429. Missing prices,
@@ -1102,7 +1122,7 @@ Under `/api/v1/llm` the new endpoints are:
 | Endpoint | Contract |
 | --- | --- |
 | `GET /usage/statistics` | Personal by default. Global requires `projects.manage` on `chat`. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
-| `GET /usage/history` | Latest committed page by default. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
+| `GET /usage/history` | Latest committed page by default. Filter on requestedChannel and streaming=true or false to isolate SSE or JSON. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator access. Read the installed reference used for model details and Usage. |
 

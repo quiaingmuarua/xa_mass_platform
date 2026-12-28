@@ -312,7 +312,9 @@ Never save an absolute cached balance. Manual adjustments and prepaid purchases 
 per-user reentrant lock. Inference only locks the in-memory balance briefly and never
 waits for that lock across database I/O. A settlement transaction
 checks the current deployment and holds a shared lock on its run marker until completion.
-Startup claims that marker before reading balances. Uncertain commits must be reconciled before
+Startup claims that marker before reading balances. Wallet admission distinguishes
+an uncertain operation on one user from loss of Runtime ownership. Applications keep
+these diagnostics within the caller's scope and control their own metering pauses. Uncertain commits must be reconciled before
 resuming charges. Account recovery reads account rows only. The exact invariant is opening
 funds plus applied adjustments less the sum of committed application debits.
 
