@@ -161,6 +161,20 @@ public final class RuntimeDatabase implements AutoCloseable {
         }
     }
 
+    /** A directory write can publish several interdependent snapshots. On an ambiguous
+     * COMMIT none can be treated as current until the owner restarts from the database. */
+    public void publishTransaction(SqlTransaction<Void> work) throws SQLException {
+        try {
+            inTransaction(c -> {
+                requireOwner(c);
+                return work.execute(c);
+            });
+        } catch (UnconfirmedCommit unknown) {
+            fence();
+            throw unknown;
+        }
+    }
+
     public <T> T inTransaction(SqlTransaction<T> work) throws SQLException {
         T value = null;
         boolean committed = false;

@@ -234,33 +234,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     void createMember(UserDirectory.User user, String accessKeySha256, RuntimeDatabase.SqlTransaction<Void> membership)
             throws IOException {
         run("create control-plane user", () -> database.inTransaction(connection -> {
-            int nextOrdinal;
-            try (var query = connection.createStatement();
-                 var rows = query.executeQuery("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM platform.users")) {
-                rows.next();
-                nextOrdinal = rows.getInt(1);
-            }
-            try (var insertUser = connection.prepareStatement("""
-                    INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, all_projects, enabled)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """)) {
-                insertUser.setString(1, user.userId());
-                insertUser.setInt(2, nextOrdinal);
-                insertUser.setString(3, user.displayName());
-                insertUser.setString(4, user.role());
-                insertUser.setString(5, accessKeySha256);
-                insertUser.setBoolean(6, user.allProjects());
-                insertUser.setBoolean(7, accessKeySha256 != null);
-                insertUser.executeUpdate();
-            }
-            if (!user.projectIds().isEmpty()) {
-                try (var insertProject = connection.prepareStatement("""
-                        INSERT INTO platform.user_projects(user_id, ordinal, project_id)
-                        VALUES (?, ?, ?)
-                        """)) {
-                    insertUserProjects(insertProject, user.userId(), user.projectIds());
-                }
-            }
+            insertMember(connection, user, accessKeySha256, accessKeySha256 != null);
             return membership.execute(connection);
         }));
     }
@@ -299,20 +273,84 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
         }));
     }
 
+    private static void insertMember(java.sql.Connection connection, UserDirectory.User user,
+                                     @Nullable String accessKeySha256, boolean enabled) throws SQLException {
+        int nextOrdinal;
+        try (var query = connection.createStatement();
+             var rows = query.executeQuery("SELECT COALESCE(MAX(ordinal), -1) + 1 FROM platform.users")) {
+            rows.next();
+            nextOrdinal = rows.getInt(1);
+        }
+        try (var insertUser = connection.prepareStatement("""
+                INSERT INTO platform.users(user_id, ordinal, display_name, role_id, access_key_sha256, all_projects, enabled)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            insertUser.setString(1, user.userId());
+            insertUser.setInt(2, nextOrdinal);
+            insertUser.setString(3, user.displayName());
+            insertUser.setString(4, user.role());
+            insertUser.setString(5, accessKeySha256);
+            insertUser.setBoolean(6, user.allProjects());
+            insertUser.setBoolean(7, enabled);
+            insertUser.executeUpdate();
+        }
+        if (!user.projectIds().isEmpty()) {
+            try (var insertProject = connection.prepareStatement("""
+                    INSERT INTO platform.user_projects(user_id, ordinal, project_id)
+                    VALUES (?, ?, ?)
+                    """)) {
+                insertUserProjects(insertProject, user.userId(), user.projectIds());
+            }
+        }
+    }
+
+    private static void changeIdentity(java.sql.Connection connection,String userId,
+                                       UserDirectory.Identity identity, boolean link) throws SQLException {
+        try (var op = connection.prepareStatement(link
+                ? "INSERT INTO platform.external_identities(provider,subject,user_id,linked_at,display_label) VALUES (?,?,?,?,?)"
+                : "DELETE FROM platform.external_identities WHERE provider=? AND subject=? AND user_id=?")) {
+            op.setString(1, identity.provider());
+            op.setString(2, identity.subject());
+            op.setString(3, userId);
+            if (link) {
+                op.setLong(4, identity.linkedAt());
+                op.setString(5, identity.displayLabel());
+            }
+            if (op.executeUpdate() != 1) throw new SQLException("Identity changed");
+        }
+    }
+
+    void invite(UserDirectory.User user, UserDirectory.@Nullable Identity login, @Nullable String sponsor,
+                java.math.BigDecimal gift, com.xa.mass.server.credits.PlatformWallet wallets,
+                RuntimeDatabase.SqlTransaction<Void> membership) throws IOException {
+        RuntimeDatabase.SqlTransaction<Void> work = connection -> {
+            if (login == null) {
+                // Append one grant. Never rewrite the existing profile, credentials or other grants.
+                try (var q=connection.prepareStatement(
+                        "INSERT INTO platform.user_projects(user_id,ordinal,project_id) VALUES (?,?,?)")) {
+                    q.setString(1,user.userId());
+                    q.setInt(2,user.projectIds().size()-1);
+                    q.setString(3,user.projectIds().getLast());
+                    q.executeUpdate();
+                }
+            } else {
+                insertMember(connection,user,null,true);
+                changeIdentity(connection,user.userId(),login,true);
+            }
+            return membership.execute(connection);
+        };
+        run("accept invitation", () -> {
+            if (gift.signum()==0) database.publishTransaction(work);
+            else if (!wallets.transfer(Objects.requireNonNull(sponsor),user.userId(),gift,work))
+                throw new com.xa.mass.server.error.ServerException(
+                        com.xa.mass.server.error.ServerErrorCode.CREDIT_BALANCE_INSUFFICIENT,"invitation.fund",null,null);
+            return null;
+        });
+    }
+
     void changeIdentity(String userId, UserDirectory.Identity identity, boolean link) throws IOException {
         run("change login identity", () -> database.inTransaction(connection -> {
-            try (var op = connection.prepareStatement(link
-                    ? "INSERT INTO platform.external_identities(provider,subject,user_id,linked_at,display_label) VALUES (?,?,?,?,?)"
-                    : "DELETE FROM platform.external_identities WHERE provider=? AND subject=? AND user_id=?")) {
-                op.setString(1, identity.provider());
-                op.setString(2, identity.subject());
-                op.setString(3, userId);
-                if (link) {
-                    op.setLong(4, identity.linkedAt());
-                    op.setString(5, identity.displayLabel());
-                }
-                if (op.executeUpdate() != 1) throw new SQLException("Identity changed");
-            }
+            changeIdentity(connection,userId,identity,link);
             return null;
         }));
     }

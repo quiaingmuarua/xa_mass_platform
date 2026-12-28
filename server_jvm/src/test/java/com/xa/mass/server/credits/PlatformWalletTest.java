@@ -32,6 +32,40 @@ class PlatformWalletTest {
         return wrapper;
     }
 
+    @Test void transferSharesTheReceiptTransactionAndSerializesTheLastAvailableDollar() throws Exception {
+        try (var db = PgFixture.open(directory); var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            var wallets = new PlatformWallet(db);
+            wallets.adjust("1001","1000",grant("2"));
+            wallets.pending("1001", ONE_USD);
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,c -> {
+                c.createStatement().execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");
+                throw new SQLException("receipt rejected");
+            })).hasMessage("receipt rejected");
+            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("1");
+            assertThat(wallets.balance("1002").availableUsd()).isEqualTo("0");
+            var barrier=new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<Boolean> transfer=() -> {
+                barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return wallets.transfer("1001","1002",ONE_USD,c -> {
+                    try(var q=c.createStatement()){q.execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");}
+                    return null;
+                });
+            };
+            var a=pool.submit(transfer);
+            var b=pool.submit(transfer);
+            assertThat(java.util.List.of(a.get(),b.get())).containsExactlyInAnyOrder(true,false);
+            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("0");
+            assertThat(wallets.balance("1002").availableUsd()).isEqualTo("1");
+            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,c -> null))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        try (var db=PgFixture.open(directory)) {
+            var wallets=new PlatformWallet(db);
+            assertThat(wallets.balance("1001").settledUsd()).isEqualTo("1");
+            assertThat(wallets.balance("1002").settledUsd()).isEqualTo("1");
+        }
+    }
+
     @Test void failedAcquisitionAndRolledBackDebitReleaseTheReservationAndKeepPaidAdmission() throws Exception {
         try (var db = PgFixture.open(directory)) {
             var wallet = new PlatformWallet(db);
