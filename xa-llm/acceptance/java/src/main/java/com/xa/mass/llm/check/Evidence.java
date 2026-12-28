@@ -101,7 +101,7 @@ final class Evidence {
     }
 
     // This isolated workload starts with empty histories and has a single admitted caller.
-    static JsonArray consumerRows(JsonArray global, JsonObject personal, JsonObject input) {
+    static void verifyConsumerRows(JsonArray global, JsonObject personal, JsonObject input) {
         var rows = window(personal, 0, global.size());
         require(rows != null, "consumer_usage");
         privateData(global.toString(), input);
@@ -114,13 +114,12 @@ final class Evidence {
                         && "metered".equals(string(operator, "requestedApiProvider"))
                         && "metered".equals(string(operator, "actualApiProvider")), "independent_provider");
             }
-            for (var field : Set.of("taskId", "provider", "preferredProvider", "apiProvider", "usageType")) {
+            for (var field : Set.of("taskId", "workerId", "provider", "preferredProvider", "apiProvider", "usageType")) {
                 require(!rows.get(i).getAsJsonObject().has(field), "provider_disclosure");
                 expected.remove(field);
             }
             require(expected.equals(rows.get(i)), "usage_projection");
         }
-        return rows;
     }
 
     static void accounting(JsonArray rows, Map<String, String> delivered, String worker, String model, JsonObject input) {

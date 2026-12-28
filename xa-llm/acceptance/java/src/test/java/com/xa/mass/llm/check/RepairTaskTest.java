@@ -65,7 +65,7 @@ class RepairTaskTest {
 
     @Test void noFallbackNeedsAnAdmittedUnboundCallAndTheCorrectStatusReasonPair() {
         var row = JsonParser.parseString("""
-                {"gatewayStatus":504,"submitted":true,"durationMs":5000,"workerId":null,"upstreamStatus":null,
+                {"gatewayStatus":504,"submitted":true,"durationMs":5000,"upstreamStatus":null,
                  "receiptVerified":false,"terminalWritten":false,"writeFailed":false,"outcome":"timeout","reason":"binding"}
                 """).getAsJsonObject();
         RepairTask.unbound(row, 504);
@@ -81,7 +81,7 @@ class RepairTaskTest {
         }
         row.addProperty("workerId", "unapproved");
         assertThrows(Main.Failure.class, () -> RepairTask.unbound(row, 502));
-        row.add("workerId", com.google.gson.JsonNull.INSTANCE);
+        row.remove("workerId");
         row.addProperty("durationMs", 4999);
         assertThrows(Main.Failure.class, () -> RepairTask.unbound(row, 502));
     }
