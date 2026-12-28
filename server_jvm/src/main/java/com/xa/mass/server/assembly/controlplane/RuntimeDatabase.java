@@ -153,24 +153,45 @@ public final class RuntimeDatabase implements AutoCloseable {
         }
     }
 
+    /** Only a failure of COMMIT itself can leave the transaction's effects unknown.
+     * Connection acquisition and failures in the transaction body never carry this marker. */
+    public static final class UnconfirmedCommit extends SQLException {
+        private UnconfirmedCommit(SQLException cause) {
+            super("PostgreSQL commit was not confirmed", cause.getSQLState(), cause.getErrorCode(), cause);
+        }
+    }
+
     public <T> T inTransaction(SqlTransaction<T> work) throws SQLException {
+        T value = null;
+        boolean committed = false;
         try (var connection = connection()) {
             connection.setAutoCommit(false);
             try {
-                var value = work.execute(connection);
+                value = work.execute(connection);
                 if (!admitting()) throw new SQLException("Runtime ownership expired");
                 try {
                     connection.commit();
-                } catch (SQLException uncertain) {
-                    if (uncertain.getSQLState() == null || uncertain.getSQLState().startsWith("08")) fence();
-                    throw uncertain;
+                    committed = true;
+                } catch (SQLException failure) {
+                    String state = failure.getSQLState();
+                    if (state == null || state.startsWith("08")) {
+                        fence();
+                        throw new UnconfirmedCommit(failure);
+                    }
+                    if ("40003".equals(state)) throw new UnconfirmedCommit(failure);
+                    throw failure;
                 }
-                return value;
             } catch (SQLException | RuntimeException | Error failure) {
                 try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
                 throw failure;
             }
+        } catch (SQLException failure) {
+            if (!committed) throw failure;
+            // COMMIT was acknowledged. A pool return error cannot undo it or prevent publication.
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
+                    "PostgreSQL connection cleanup failed after a confirmed commit");
         }
+        return value;
     }
 
     @Override public synchronized void close() throws SQLException {

@@ -78,14 +78,20 @@ function label(raw?: string | null) {
       <strong
         >平台钱包 · 可用余额 · USD {{ value.balance.availableUsd ?? "核对中" }}</strong
       >
-      <span>已结算 ${{ value.balance.settledUsd }}</span>
+      <span v-if="!value.balance.reconciling"
+        >已结算 ${{ value.balance.settledUsd }}</span
+      >
       <span>待结算消费 ${{ value.balance.pendingUsd }}</span>
       <span v-if="value.chargeCredits"
         >已启用扣款 · 所有 Key 共享 {{ value.activeCalls }} /
         {{ value.maxConcurrentCalls }} 并发</span
       >
       <span v-else>当前用户组仅统计消费价值</span>
-      <span v-if="value.balance.reconciling || value.settlementStatus === 'paused'"
+      <span
+        v-if="
+          value.chargeCredits &&
+          (value.balance.reconciling || value.settlementStatus === 'paused')
+        "
         >结算核对中，付费调用暂停。</span
       >
       <span

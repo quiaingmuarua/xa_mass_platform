@@ -122,10 +122,11 @@ refresh or logout/login; it never retries a write or changes the caller.
 
 Open **我的钱包** for personal USD Credits, or **用户管理 → 钱包** for a directory user.
 Platform Wallet is shared by the user across authorized applications. It shows available and settled funds, unconfirmed spend and manual adjustments.
-Keep the request ID and use the original result lookup on an interrupted submission.
 Use **核对调整** and **确认调整** to fund a directory account. Never invent a new
 request ID after losing a reply. Use **查询原结果** first. Account data is scoped to
 the current login. Project permissions alone never grant cross-user access.
+While the wallet reports an unconfirmed balance, adjustment history and original
+receipt lookup remain available. The panel hides stale balances and pauses new edits.
 
 The Batch Checks editor takes `unitPriceUsd` as a decimal string. An empty migrated
 price means that creation is disabled. Set a positive price to at most six decimal

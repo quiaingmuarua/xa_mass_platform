@@ -10,12 +10,99 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
+import java.sql.Connection;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.*;
 
 class PlatformWalletTest {
     @TempDir Path directory;
     private static PlatformWallet.Adjustment grant(String value) {
         return new PlatformWallet.Adjustment(UUID.randomUUID().toString(),"grant",value,"trial",null);
+    }
+
+    private static final BigDecimal ONE_USD = new BigDecimal("10000000000000000");
+
+    // Use real PG transactions. Inject only the connection or the missing JDBC reply.
+    private static RuntimeDatabase withConnection(RuntimeDatabase db, Connection next) throws Exception {
+        var wrapper = mock(RuntimeDatabase.class, delegatesTo(db));
+        doCallRealMethod().when(wrapper).inTransaction(any());
+        doReturn(next).when(wrapper).connection();
+        return wrapper;
+    }
+
+    @Test void failedAcquisitionAndRolledBackDebitReleaseTheReservationAndKeepPaidAdmission() throws Exception {
+        try (var db = PgFixture.open(directory)) {
+            var wallet = new PlatformWallet(db);
+            wallet.adjust("1001", "1000", grant("2"));
+            var busy = withConnection(db, null);
+            doThrow(new java.sql.SQLTransientConnectionException("No connection", "08001"))
+                    .when(busy).connection();
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> busy.inTransaction(c -> {
+                throw new AssertionError("Connection acquisition failed");
+            }))).isInstanceOf(java.sql.SQLTransientConnectionException.class);
+            assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.READY);
+            assertThat(wallet.balance("1001").reservedUsd()).isEqualTo("0");
+
+            // A statement error with no SQLState used to freeze the entire shared wallet.
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> db.inTransaction(c -> {
+                assertThat(funded).isTrue();
+                wallet.debit(c, Map.of("1001", ONE_USD));
+                throw new SQLException("before commit");
+            }))).hasMessage("before commit");
+            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("2");
+            assertThat(wallet.adjust("1001", "1000", grant("1")).afterUsd()).isEqualTo("3");
+            boolean paid = wallet.prepay("1001", ONE_USD, funded -> db.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_USD));
+                return new PlatformWallet.Purchase<>(funded, true);
+            }));
+            assertThat(paid).isTrue();
+            assertThat(wallet.balance("1001").settledUsd()).isEqualTo("2");
+        }
+        try (var db = PgFixture.open(directory)) {
+            assertThat(new PlatformWallet(db).balance("1001").settledUsd()).isEqualTo("2");
+        }
+    }
+
+    @Test void unconfirmedCommitRequiresReconciliationButCleanupAfterCommitDoesNot() throws Exception {
+        try (var db = PgFixture.open(directory)) {
+            var wallet = new PlatformWallet(db);
+            wallet.adjust("1001", "1000", grant("3"));
+            wallet.adjust("1002", "1000", grant("1"));
+            var actual = db.connection();
+            var after = mock(Connection.class, delegatesTo(actual));
+            doAnswer(call -> {
+                actual.close();
+                throw new SQLException("failed to return to pool", "08006");
+            }).when(after).close();
+            var cleanup = withConnection(db, after);
+            wallet.prepay("1001", ONE_USD, funded -> cleanup.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_USD));
+                return new PlatformWallet.Purchase<>(true, true);
+            }));
+            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("2");
+
+            var underlying = db.connection();
+            var lost = mock(Connection.class, delegatesTo(underlying));
+            doAnswer(call -> {
+                underlying.commit();
+                throw new SQLException("no commit confirmation", "40003");
+            }).when(lost).commit();
+            var uncertain = withConnection(db, lost);
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> uncertain.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_USD));
+                return new PlatformWallet.Purchase<>(true, true);
+            }))).isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
+            assertThat(wallet.balance("1001").reconciling()).isTrue();
+            assertThat(wallet.balance("1001").availableUsd()).isNull();
+            assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.UNAVAILABLE);
+            assertThatThrownBy(() -> wallet.adjust("1001","1000",grant("5"))).isInstanceOf(ServerException.class);
+            assertThat(wallet.admission("1002")).isEqualTo(PlatformWallet.Admission.READY);
+        }
+        try (var db = PgFixture.open(directory)) {
+            assertThat(new PlatformWallet(db).balance("1001").availableUsd()).isEqualTo("1");
+        }
     }
 
     @Test void concurrentReplayPendingConsumptionAndRestart() throws Exception {
