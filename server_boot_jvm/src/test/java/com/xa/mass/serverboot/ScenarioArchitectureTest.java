@@ -16,7 +16,7 @@ class ScenarioArchitectureTest {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
                 var source = Files.readString(path);
                 assertThat(source).doesNotContain("org.h2.", "jdbc:sqlite:", "platform.pools", "platform.projects", "llm.settings");
-                if (!Set.of("BatchCheckConfigurationStore.java","BatchCheckScenarioConfiguration.java")
+                if (!Set.of("BatchCheckConfigurationStore.java","BatchCheckScenarioConfiguration.java","BatchChargeStore.java")
                         .contains(path.getFileName().toString())) assertThat(source).doesNotContain("java.sql.");
             }
         }
@@ -33,7 +33,7 @@ class ScenarioArchitectureTest {
                                     || normalizedPath.contains("/assembly/controlplane/")
                                     || normalizedPath.endsWith("/user/UserDirectory.java")
                                     || normalizedPath.endsWith("/user/Enrollments.java")
-                                    || normalizedPath.endsWith("/credits/UsdCredits.java")
+                                    || normalizedPath.endsWith("/credits/PlatformWallet.java")
                                     || normalizedPath.endsWith("/user/PostgresUserDirectoryStore.java")
                                     || normalizedPath.endsWith("/project/PostgresProjectDirectoryStore.java")
                                     || normalizedPath.endsWith("/pool/PostgresPoolDirectoryStore.java"));
@@ -76,10 +76,9 @@ class ScenarioArchitectureTest {
                         "project.ProjectWorkerRequirementsVerifier", "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",
-                        "credits.CreditModels", "credits.CreditModels.BusinessCharge", "credits.CreditModels.CreditTransaction",
-                        "credits.CreditService", "error.ServerErrorCode", "error.ServerException",
+                        "credits.PlatformWallet", "error.ServerErrorCode", "error.ServerException",
                         "task.FiniteTaskApprovalAdmission", "task.credit.TaskCreditConfirmation",
-                        "task.credit.TaskCreditService", "task.directory.TaskAttribution",
+                        "task.credit.TaskCreditStartStore", "task.directory.TaskAttribution",
                         "operation.OperationGuard", "operation.OperationAlreadyRunningException", "task.result.TaskResultsExportService", "api.v1.contract.ActionOutcome", "api.v1.contract.task.TaskItemResultResponse", "api.v1.contract.task.TaskCreateRequest",
                         "api.v1.contract.task.TaskCreateResponse", "api.v1.contract.task.TaskItemRequest",
                         "api.v1.contract.task.TaskItemResultStatus"),

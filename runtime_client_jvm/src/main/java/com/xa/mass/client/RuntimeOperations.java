@@ -101,9 +101,9 @@ public final class RuntimeOperations {
         return key;
     }
 
-    public Map<String, Object> adjustCredits(String userId, String requestId, long delta, String reason) {
-        return client.post("/api/v1/users/" + RuntimeClient.segment(userId) + "/credits/adjustments",
-                Map.of("requestId", requestId, "delta", delta, "reason", reason));
+    public Map<String, Object> adjustCredits(String userId, String requestId, long deltaMicros, String reason) {
+        return client.post("/api/v1/credits/accounts/" + RuntimeClient.segment(userId) + "/adjustments",
+                Map.of("requestId", requestId, "kind", "correction", "amountUsd", BatchChecks.usd(deltaMicros), "reason", reason));
     }
 
     public Map<String, Object> projectTasks(String projectId, int limit) {

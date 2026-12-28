@@ -75,7 +75,9 @@ function label(raw?: string | null) {
       </button></template
     >
     <div class="credits">
-      <strong>可用余额 · USD {{ value.balance.availableUsd ?? "核对中" }}</strong>
+      <strong
+        >平台钱包 · 可用余额 · USD {{ value.balance.availableUsd ?? "核对中" }}</strong
+      >
       <span>已结算 ${{ value.balance.settledUsd }}</span>
       <span>待结算消费 ${{ value.balance.pendingUsd }}</span>
       <span v-if="value.chargeCredits"
@@ -92,7 +94,7 @@ function label(raw?: string | null) {
           (value.balance.availableUsd === '0' ||
             value.balance.availableUsd?.startsWith('-'))
         "
-        >余额不足，请联系平台管理员补充 Credits。</span
+        >余额不足，请联系管理员为平台钱包补充 Credits。</span
       >
       <button type="button" class="llm-text" @click="load">刷新余额</button>
     </div>

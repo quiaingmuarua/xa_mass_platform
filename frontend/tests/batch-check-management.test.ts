@@ -101,7 +101,7 @@ describe("Batch Checks management prototype", () => {
     expect(counts.all).toBe(901);
     expect(counts.matched + counts.unmatched).toBe(counts.all);
     expect((await source.loadActivity(CALLER, taskId)).map((row) => row.label)).toEqual(
-      ["创建任务", "导入种子", "扣分并启动", "查询结束"]
+      ["创建任务", "导入种子", "扣款并启动", "查询结束"]
     );
     const exported = await source.exportTask(CALLER, taskId, "all");
     const csv = await new Promise<string>((resolve, reject) => {

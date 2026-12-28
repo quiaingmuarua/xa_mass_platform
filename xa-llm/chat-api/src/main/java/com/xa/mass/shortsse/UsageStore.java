@@ -4,7 +4,7 @@ import static com.xa.mass.shortsse.UsagePricing.*;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
-import com.xa.mass.server.credits.UsdCredits;
+import com.xa.mass.server.credits.PlatformWallet;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.ZoneId;
@@ -22,7 +22,7 @@ public final class UsageStore implements AutoCloseable {
             this(id,call,price,terms,UsagePricing.decision(call,price,terms,false,false),false);
         }
     }
-    private final UsdCredits accounts;
+    private final PlatformWallet accounts;
     final Settlement settlement;
     private int reserved;
     private final java.util.LinkedHashMap<String, Long> outstanding = new java.util.LinkedHashMap<>();
@@ -31,7 +31,7 @@ public final class UsageStore implements AutoCloseable {
     private static final long MAX_WAIT=TimeUnit.SECONDS.toNanos(5);
     public record SettlementHealth(String status,int inFlight,int waiting,Long oldestMs) {}
 
-    UsdCredits.Balance balance(String user) { return accounts.balance(user); }
+    PlatformWallet.Balance balance(String user) { return accounts.balance(user); }
 
     synchronized SettlementHealth settlementHealth() {
         Long age=outstanding.isEmpty() ? null : TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-outstanding.firstEntry().getValue());
@@ -89,13 +89,13 @@ public final class UsageStore implements AutoCloseable {
         this(database, zone, 8192);
     }
 
-    public UsageStore(RuntimeDatabase database, ZoneId zone, UsdCredits credits) {
+    public UsageStore(RuntimeDatabase database, ZoneId zone, PlatformWallet credits) {
         this(database,zone,8192,credits);
     }
 
     UsageStore(RuntimeDatabase database, ZoneId zone, int capacity) { this(database,zone,capacity,null); }
 
-    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity, UsdCredits credits) {
+    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity, PlatformWallet credits) {
         this.accounts=credits;
         settlement=new Settlement(this, credits);
         this.zone = zone;

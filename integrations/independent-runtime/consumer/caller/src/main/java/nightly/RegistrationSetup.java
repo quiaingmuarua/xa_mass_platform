@@ -49,7 +49,7 @@ final class RegistrationSetup {
     static Map<String, Object> map(JsonObject value) { return JSON.fromJson(value, new TypeToken<Map<String, Object>>() {}); }
 
     private static JsonObject declaration(String group) {
-        return json(Map.of("label", LABEL, "workerGroupId", group, "checkType", "registration-v1", "unitPrice", 1,
+        return json(Map.of("label", LABEL, "workerGroupId", group, "checkType", "registration-v1", "unitPriceUsd", "0.000001",
                 "parameters", Map.of(), "execution", Map.of("eventCode", EVENT, "seedsPerItem", 1,
                         "workerSelector", Map.of("executorName", SELECTOR, "input", Map.of()),
                         "refill", List.of(Map.of("poolName", CHECK, "target", Map.of(), "count", STOCK)))));
@@ -73,7 +73,7 @@ final class RegistrationSetup {
         var entry = find(catalog.getAsJsonArray("checks"), "checkId", CHECK);
         require(entry != null, "Registration check is not active");
         var expected = declaration(group);
-        for (String key : List.of("label", "workerGroupId", "checkType", "unitPrice", "execution")) {
+        for (String key : List.of("label", "workerGroupId", "checkType", "unitPriceUsd", "execution")) {
             require(expected.get(key).equals(entry.get(key)), "Unexpected active registration " + key);
         }
         var dims = entry.getAsJsonArray("targetDimensions");

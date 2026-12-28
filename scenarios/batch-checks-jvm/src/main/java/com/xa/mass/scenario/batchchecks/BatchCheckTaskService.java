@@ -117,7 +117,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
                     item.put("label", check.label());
                     item.put("workerGroupId", check.workerGroupId());
                     item.put("checkType", check.checkType());
-                    item.put("unitPrice", check.unitPrice());
+                    item.put("unitPriceUsd", check.unitPrice()==0 ? "" : BatchCharge.usd(check.unitPrice()));
                     item.put("execution", check.execution().toMap());
                     item.put("targetDimensions", targetDimensionsFor(check));
                     return Collections.unmodifiableMap(item);
@@ -135,6 +135,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
         try {
             specification = BatchCheckSpecification.parse(caller, input);
             app = current.requireCheck(specification.checkId());
+            if (app.unitPrice()==0) throw new IllegalArgumentException("请先在检查配置中设置 USD 单价并激活");
             contracts.require(app.checkType()).seedType().requireCountry(specification.country());
         }
         catch (IllegalArgumentException invalid) { throw new RequestFailure(400, invalid.getMessage(), null); }
@@ -147,7 +148,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
             throw new RequestFailure(400, invalid.getMessage(), null);
         }
         var metadata = new LinkedHashMap<>(Map.ofEntries(
-                Map.entry("unitPrice", Long.toString(app.unitPrice())), Map.entry("scenario", PROJECT), Map.entry("inputVersion", "5"),
+                Map.entry("unitPriceUsd", BatchCharge.usd(app.unitPrice())), Map.entry("scenario", PROJECT), Map.entry("inputVersion", "5"),
                 Map.entry("seedsPerItem", Integer.toString(app.execution().seedsPerItem())),
                 Map.entry("checkId", specification.checkId()), Map.entry("checkLabel", app.label()),
                 Map.entry("checkTypeLabel", contracts.require(app.checkType()).label()),

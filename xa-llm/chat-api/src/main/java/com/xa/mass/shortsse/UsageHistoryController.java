@@ -157,7 +157,7 @@ public final class UsageHistoryController {
         customers.export(caller,args,new CustomerCsv(res));
     }
 
-    public record Credits(com.xa.mass.server.credits.UsdCredits.Balance balance,boolean chargeCredits,
+    public record Credits(com.xa.mass.server.credits.PlatformWallet.Balance balance,boolean chargeCredits,
                           int maxConcurrentCalls,int activeCalls,String settlementStatus) {}
 
     @GetMapping("/credits")

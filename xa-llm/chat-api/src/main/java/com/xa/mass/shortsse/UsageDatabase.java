@@ -15,9 +15,9 @@ import java.util.Map;
 final class UsageDatabase {
     private final RuntimeDatabase database;
 
-    private final com.xa.mass.server.credits.UsdCredits accounts;
+    private final com.xa.mass.server.credits.PlatformWallet accounts;
     UsageDatabase(RuntimeDatabase database) { this(database,null); }
-    UsageDatabase(RuntimeDatabase database, com.xa.mass.server.credits.UsdCredits accounts) {
+    UsageDatabase(RuntimeDatabase database, com.xa.mass.server.credits.PlatformWallet accounts) {
         this.database=database;
         this.accounts=accounts;
     }

@@ -22,11 +22,11 @@ public final class RuntimeExample {
               me
               prepare-rpc <projectId> <workerGroupId> <ownerUserId>
               call <rpcTaskId> <messageId> <text>
-              fund <userId> <requestId> <credits>
+              fund <userId> <requestId> <amountUsd>
               create <requestId>
               import <taskId> <UTF-8 seed file>
               quote <taskId> [debitRequestId]
-              approve <taskId> <debitRequestId> <itemCount> <seedCount> <amount>
+              approve <taskId> <debitRequestId> <itemCount> <seedCount> <amountUsd>
               status <taskId>
               export <taskId> <CSV output file>
             """;
@@ -77,7 +77,7 @@ public final class RuntimeExample {
             }
             case "fund" -> {
                 requireArgs(args, 4);
-                client.operations().adjustCredits(args[1], args[2], Long.parseLong(args[3]), "Local SDK example");
+                client.operations().adjustCredits(args[1], args[2], com.xa.mass.client.BatchChecks.micros(args[3]), "Local SDK example");
                 System.out.printf("userId=%s requestId=%s%n", args[1], args[2]);
             }
             case "create" -> {
@@ -94,13 +94,13 @@ public final class RuntimeExample {
             case "quote" -> {
                 if (args.length != 2 && args.length != 3) throw new IllegalArgumentException(USAGE);
                 var quote = checks.quote(args[1], args.length == 3 ? args[2] : null);
-                System.out.printf("taskId=%s itemCount=%d seedCount=%d amount=%d requestStatus=%s%n",
-                        args[1], quote.itemCount(), quote.seedCount(), quote.amount(), quote.requestStatus());
+                System.out.printf("taskId=%s itemCount=%d seedCount=%d amountUsd=%s requestStatus=%s%n",
+                        args[1], quote.itemCount(), quote.seedCount(), com.xa.mass.client.BatchChecks.usd(quote.amount()), quote.requestStatus());
             }
             case "approve" -> {
                 requireArgs(args, 6);
                 var outcome = checks.approve(args[1], Long.parseLong(args[3]), args[2],
-                        Long.parseLong(args[4]), Long.parseLong(args[5]));
+                        Long.parseLong(args[4]), com.xa.mass.client.BatchChecks.micros(args[5]));
                 System.out.printf("taskId=%s status=%s%n", args[1], outcome.get("status"));
                 if ("rejected".equals(outcome.get("status"))) {
                     throw new IllegalStateException("Approval rejected, code=" + outcome.get("code"));

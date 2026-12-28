@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { consoleMockKey } from "@/console-mock";
 import { usdSource, apiUsd } from "@/credits/usd";
-import { creditSourceKey, ApiCreditSource } from "@/credits/source";
 import ConsoleLayout from "./ConsoleLayout.vue";
 import { historySourceKey, historySessionsKey } from "@/task-history/context";
 import { ApiTaskHistorySource } from "@/task-history/source";
@@ -52,11 +51,6 @@ if (configResult.ok) {
       : new ApiTaskHistorySource(configResult.value.apiBaseUrl)
   );
   provide(historySessionsKey, new Map());
-  const credits =
-    configResult.value.mode === "mock"
-      ? mock?.credits
-      : new ApiCreditSource(configResult.value.apiBaseUrl);
-  if (credits) provide(creditSourceKey, credits);
   provide(
     usdSource,
     configResult.value.mode === "mock"

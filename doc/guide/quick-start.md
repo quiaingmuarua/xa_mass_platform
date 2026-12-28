@@ -37,7 +37,7 @@ python run_local_runtime.py --profile preview
 
 1. 在 Console 输入访问密钥登录。本地内置目录的公开开发密钥是管理员 `xak_dev_1000`、
    用户 A `xak_dev_1001` 和用户 B `xak_dev_1002`，启动输出也会打印管理员密钥。
-2. 管理员可以观察 Runtime、管理用户和积分；普通用户按 Project 授权管理自己的业务任务。
+2. 管理员可以观察 Runtime、管理用户和USD 余额；普通用户按 Project 授权管理自己的业务任务。
 3. 打开“批量检查”，确认可以读取检查能力，然后按[第一个任务](first-task.md)执行。
 
 这些公开开发密钥仅用于本机演示。开发账号导入 PostgreSQL 后，管理员可按权限管理用户。

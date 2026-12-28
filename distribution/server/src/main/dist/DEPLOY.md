@@ -53,6 +53,14 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+When crossing V12, run the dry run with the previous Runtime online.
+Finish or close pending Batch Checks Tasks there. Resolve any unconfirmed charge by
+its original request ID. Take a stopped recovery point including the bound Redis scope.
+The installer checks the old point ledger and archives it without converting points to USD.
+After migration, set and activate the intended USD prices in Batch Checks, then fund
+the Task owners via the Console. Confirm that the quote uses the expected USD amount
+before approving. Do not start an older binary after this migration.
+
 ## Install or upgrade
 
 **Before draining an existing XA LLM site**, confirm access to the

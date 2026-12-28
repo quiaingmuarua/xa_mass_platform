@@ -105,7 +105,7 @@ const pageTitle = computed(() =>
     ? route.query.view === "users"
       ? "用户管理"
       : route.query.view === "credits"
-        ? "我的账户"
+        ? "我的钱包"
         : "控制台"
     : String(route.meta.title ?? "Runtime")
 );

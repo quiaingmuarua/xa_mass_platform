@@ -235,7 +235,7 @@ describe("Batch Checks data boundary", () => {
     const confirmation = {
       requestId: crypto.randomUUID(),
       expectedSeedCount: 1,
-      expectedAmount: 1
+      expectedAmountUsd: "0.000001"
     };
     await source.approveTask(CALLER, "t", 1, confirmation);
     await source.closeTask(CALLER, "t");

@@ -507,10 +507,8 @@ class ServerApplicationContextTest {
         assertPositiveOptionalBound(schemas, TaskItemRequest.class, "ttlMillis", null);
         assertPositiveOptionalBound(schemas, TaskRpcCallRequest.class, "waitTimeoutMillis", 60_000L);
         assertPositiveOptionalBound(schemas, DirectCallRequest.class, "waitTimeoutMillis", 10_000L);
-        var creditDelta = schemas.path("CreditAdjustmentRequest").path("properties").path("delta");
-        assertThat(creditDelta.path("type").asText()).isEqualTo("integer");
-        assertThat(creditDelta.path("minimum").asLong()).isEqualTo(-9_007_199_254_740_991L);
-        assertThat(creditDelta.path("maximum").asLong()).isEqualTo(9_007_199_254_740_991L);
+        assertThat(schemas.path("Adjustment").path("properties").path("amountUsd").path("type").asText())
+                .isEqualTo("string");
     }
 
     private void assertPositiveOptionalBound(
@@ -569,7 +567,7 @@ class ServerApplicationContextTest {
         if (path.equals("/api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe")) {
             return Set.of("200", "400", "403");
         }
-        if (path.startsWith("/api/v1/users/{userId}/credits") || path.startsWith("/api/v1/credits/accounts/")) return "post".equals(method)
+        if (path.startsWith("/api/v1/credits/accounts/")) return "post".equals(method)
                 ? Set.of("200", "400", "403", "404", "409", "503") : Set.of("200", "400", "403", "404", "503");
         if (path.equals("/api/v1/roles") && "post".equals(method)) return Set.of("201","400","403","409","503");
         if (ApiTags.USERS.equals(tag)) {

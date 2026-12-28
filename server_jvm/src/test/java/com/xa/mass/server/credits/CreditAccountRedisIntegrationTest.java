@@ -1,6 +1,6 @@
 package com.xa.mass.server.credits;
 
-import com.xa.mass.server.credits.CreditModels.*;
+import com.xa.mass.server.credits.LegacyPointModels.*;
 import com.xa.mass.server.error.*;
 import com.xa.mass.server.testsupport.RedisTestScope;
 import com.xa.mass.server.user.UserDirectory;
@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.*;
 import static com.xa.mass.server.testsupport.ServerIntegrationProfile.REDIS_URL;
-import static com.xa.mass.server.credits.CreditModels.MAX_POINTS;
+import static com.xa.mass.server.credits.LegacyPointModels.MAX_POINTS;
 import static org.assertj.core.api.Assertions.*;
 
 @Tag("redis-owner")

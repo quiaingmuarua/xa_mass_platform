@@ -389,13 +389,12 @@ function onKeydown(event: KeyboardEvent) {
             </label>
             <div class="checks-editor-inline-nums">
               <label class="checks-editor-field">
-                <span>单价（积分/种子）</span>
+                <span>单价（USD / 种子）</span>
                 <input
-                  v-model.number="draft.unitPrice"
-                  type="number"
-                  min="1"
-                  step="1"
-                  aria-label="积分单价"
+                  v-model="draft.unitPriceUsd"
+                  inputmode="decimal"
+                  placeholder="例如 0.001"
+                  aria-label="USD 单价"
                   :disabled="saving"
                 />
               </label>

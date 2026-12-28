@@ -180,7 +180,6 @@ class ServerArchitectureBoundaryTest {
                     .map(path -> path.getFileName().toString())
                     .toList())
                     .containsExactlyInAnyOrder(
-                            "credits",
                             "delivery",
                             "runtimeview",
                             "task",
@@ -188,7 +187,7 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(23L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(22L);
         assertThat(CONTROLLERS.resolve("UsdCreditController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();
@@ -202,7 +201,6 @@ class ServerArchitectureBoundaryTest {
         String contractSources = readSources(CONTRACTS);
         assertThat(requestRecordNames(contractSources))
                 .containsExactlyInAnyOrder(
-                        "CreditAdjustmentRequest",
                         "DirectCallRequest",
                         "TaskCreateRequest",
                         "TaskApproveRequest",
@@ -314,6 +312,7 @@ class ServerArchitectureBoundaryTest {
         assertThat(serverSources).doesNotContain("WorkerBindingRegistry").doesNotContain("WorkerBindingService");
         assertThat(Files.readString(TASK.resolve("credit/TaskCreditStartStore.java")))
                 .contains(":server:task-credit-start:")
+                .doesNotContain("BatchCharge", "unitPrice", "expectedSeedCount", "checkId", "LegacyPointModels")
                 .doesNotContain("TaskRuntime", "TaskScoreBandCore", "Pacer", "resultsKey", "itemsKey");
         assertThat(readSources(SERVER_PACKAGE.resolve("worker/connection")))
                 .doesNotContain("WorkerScoreCore", "TaskRuntime", "TaskLifecycleService", "TaskItemScore", "MatchingComposition");
@@ -753,7 +752,9 @@ class ServerArchitectureBoundaryTest {
         Path projectPackage = SERVER_PACKAGE.resolve("project");
         Path poolPackage = SERVER_PACKAGE.resolve("pool");
         Path taskHistory = TASK.resolve("history");
-        Path credits = SERVER_PACKAGE.resolve("credits/UsdCredits.java");
+        Path credits = SERVER_PACKAGE.resolve("credits/PlatformWallet.java");
+        assertThat(Files.readString(credits)).doesNotContain("LegacyPoint", "BatchCharge", "unitPrice",
+                "expectedSeedCount", "checkId", "taskId", "llm.", "batch_checks.", "io.lettuce");
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
         assertThat(controlPlane).isDirectory();
         assertThat(readSources(controlPlane))

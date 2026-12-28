@@ -3,22 +3,22 @@ package com.xa.mass.server.task.credit;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.xa.mass.server.credits.CreditModels;
+import com.xa.mass.server.credits.PlatformWallet;
 import tools.jackson.databind.JsonNode;
 
 public record TaskCreditConfirmation(
         @io.swagger.v3.oas.annotations.media.Schema(format = "uuid", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String requestId,
         @io.swagger.v3.oas.annotations.media.Schema(minimum = "1", maximum = "9007199254740991", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) long expectedSeedCount,
-        @io.swagger.v3.oas.annotations.media.Schema(minimum = "1", maximum = "9007199254740991", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) long expectedAmount) {
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String expectedAmountUsd) {
     public TaskCreditConfirmation {
-        requestId = CreditModels.requestId(requestId);
-        if (expectedSeedCount < 1 || expectedSeedCount > CreditModels.MAX_POINTS
-                || expectedAmount < 1 || expectedAmount > CreditModels.MAX_POINTS)
-            throw new IllegalArgumentException("Credit confirmation requires positive safe integers");
+        requestId = PlatformWallet.requestId(requestId);
+        if (expectedSeedCount < 1 || expectedSeedCount > 9_007_199_254_740_991L
+                || expectedAmountUsd == null || expectedAmountUsd.isBlank() || expectedAmountUsd.length() > 40)
+            throw new IllegalArgumentException("Invalid approval confirmation");
     }
     @JsonCreator public static TaskCreditConfirmation fromJson(@JsonProperty("requestId") String requestId,
-            @JsonProperty("expectedSeedCount") JsonNode count, @JsonProperty("expectedAmount") JsonNode amount) {
-        return new TaskCreditConfirmation(requestId, positive(count), positive(amount));
+            @JsonProperty("expectedSeedCount") JsonNode count, @JsonProperty("expectedAmountUsd") JsonNode amount) {
+        return new TaskCreditConfirmation(requestId, positive(count), amount!=null && amount.isString() ? amount.asString() : null);
     }
     private static long positive(JsonNode value) {
         if (value == null || !value.isIntegralNumber() || !value.canConvertToLong())

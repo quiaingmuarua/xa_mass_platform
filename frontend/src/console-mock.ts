@@ -16,7 +16,7 @@ export function createConsoleMock(directory: MockUserDirectorySource) {
   return {
     directory,
     credits,
-    usd: mockUsd(),
+    usd: mockUsd(credits),
     history,
     workerConnectionControl: new MockWorkerConnectionControlSource(directory),
     workerGroupManagement: new MockWorkerGroupManagementSource(),

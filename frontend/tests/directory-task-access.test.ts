@@ -65,7 +65,7 @@ describe.each(["messages", "batch-checks"] as const)(
           source.approveTask(A, first.taskId, 1, {
             requestId: crypto.randomUUID(),
             expectedSeedCount: 1,
-            expectedAmount: 1
+            expectedAmountUsd: "0.000001"
           }),
         () => source.closeTask(A, first.taskId)
       ])

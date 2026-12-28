@@ -2,7 +2,7 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.server.assembly.controlplane.PgFixture;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
-import com.xa.mass.server.credits.UsdCredits;
+import com.xa.mass.server.credits.PlatformWallet;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import java.nio.file.Path;
 import java.time.ZoneId;
@@ -28,7 +28,7 @@ class CreditWriterStudyTest {
                 SELECT 'load'||i,10000000000000000000,1 FROM generate_series(1,10000)i
                 """);
             long t=System.nanoTime();
-            var accounts=new UsdCredits(db);
+            var accounts=new PlatformWallet(db);
             System.out.println("Restored 10000 balances ms="+(System.nanoTime()-t)/1e6);
             for (int users:List.of(1,1000)) for(boolean paid:List.of(false,true))
                 measure(db,accounts,users,paid);
@@ -41,7 +41,7 @@ class CreditWriterStudyTest {
         }
     }
 
-    private static void measure(RuntimeDatabase db,UsdCredits accounts,int users,boolean paid) throws Exception {
+    private static void measure(RuntimeDatabase db,PlatformWallet accounts,int users,boolean paid) throws Exception {
         final int n=10000;
         var terms=new Terms(UUID.randomUUID(),"group","study",6000,paid,512);
         try(var store=new UsageStore(db,ZoneId.of("UTC"),accounts);

@@ -715,7 +715,7 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
               <small class="checks-overview-sub">{{ row.selector.executorName }}</small>
             </td>
             <td class="checks-number">
-              {{ quantity(row.unitPrice) }} 积分
+              {{ row.unitPriceUsd || "待设置" }} USD
               <small class="checks-overview-sub"
                 >每项 {{ row.seedsPerItem }} 种子</small
               >
@@ -915,8 +915,8 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
       @input="state.draft = ($event.target as HTMLTextAreaElement).value"
     />
     <p class="checks-hint">
-      参数按检查项整份覆盖或采用类型默认值；不递归合并。unitPrice
-      是每个种子的积分单价，必须为正整数；新任务保存当时单价，已有任务不随配置改价。保存校验配置结构，热生效或启动时校验宿主资源。
+      参数按检查项整份覆盖或采用类型默认值；不递归合并。unitPriceUsd 是每个种子的USD
+      单价，须大于零，最多六位小数；新任务保存当时单价，已有任务不随配置改价。保存校验配置结构，热生效或启动时校验宿主资源。
     </p>
 
     <details v-if="state.snapshot" class="checks-auxiliary">

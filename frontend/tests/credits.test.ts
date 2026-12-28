@@ -1,18 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockUserDirectorySource } from "@/user-directory-source";
 import { MockCreditSource } from "@/credits/mock-source";
-import { ApiCreditSource } from "@/credits/source";
-import { createCreditWorkspace } from "@/credits/workspace";
+import { apiUsd } from "@/credits/usd";
 import {
-  CreditSubmissionUnknown,
   transactionSchema,
   MAX_CREDITS,
   normalizeAdjustment,
-  type CreditAdjustment,
-  type CreditOutcome
+  type CreditAdjustment
 } from "@/credits/model";
 import { developmentUsers } from "@/development-users";
-import { ADMIN, OPERATOR_A, OPERATOR_B } from "./identity-fixture";
+import { ADMIN, OPERATOR_A } from "./identity-fixture";
 import { routeAllowed } from "@/router/access";
 import { consoleRoutes } from "@/router";
 
@@ -142,125 +139,23 @@ describe("credit account facts", () => {
     ).toBe(true);
   });
 });
-describe("credit requests and confirmation", () => {
-  it("retains original content after a committed response loss and permits query or exact retry", async () => {
-    const { source } = setup();
-    const workspace = createCreditWorkspace(source, ADMIN, "1001");
-    source.dropNextResponse(ADMIN);
-    await workspace.submit(100, " reason ");
-    const pending = workspace.pending.value;
-    expect(pending).toMatchObject({ delta: 100, reason: "reason" });
-    await workspace.submit(300, "different");
-    expect(workspace.pending.value).toBe(pending);
-    await workspace.reconcile();
-    expect(workspace.account.value?.balance).toBe(100);
-    expect(workspace.entries.value).toHaveLength(1);
-    source.dropNextResponse(ADMIN);
-    await workspace.submit(-30, "subtract");
-    const original = workspace.pending.value;
-    await workspace.retry();
-    expect(workspace.confirmed.value?.requestId).toBe(original?.requestId);
-    expect(workspace.account.value?.balance).toBe(70);
-    expect(workspace.entries.value).toHaveLength(2);
-    workspace.dispose();
-    const nextLogin = createCreditWorkspace(source, OPERATOR_A, "1001");
-    await nextLogin.load();
-    expect(nextLogin.account.value?.balance).toBe(70);
-    expect(nextLogin.pending.value).toBeUndefined();
-  });
-  it("a missing receipt keeps the original pending intent, and 403 is never unknown", async () => {
-    const { source } = setup();
-    const adjust = vi
-      .spyOn(source, "adjust")
-      .mockRejectedValueOnce(new CreditSubmissionUnknown());
-    const workspace = createCreditWorkspace(source, ADMIN, "1001");
-    await workspace.submit(1, "reason");
-    const original = workspace.pending.value;
-    await workspace.reconcile();
-    expect(workspace.pending.value).toBe(original);
-    expect(workspace.notice.value).toContain("不能据此认定失败");
-    expect(adjust).toHaveBeenCalledTimes(1);
-    await workspace.retry();
-    expect(workspace.account.value?.balance).toBe(1);
-    const forbidden = createCreditWorkspace(source, OPERATOR_A, "1001");
-    await forbidden.submit(1, "forbidden");
-    expect(forbidden.pending.value).toBeUndefined();
-    expect(forbidden.error.value).toContain("重新登录");
-  });
-  it("double clicks submit once and logout ignores late writes without follow-up reads", async () => {
-    const { source } = setup();
-    const real = source.adjust.bind(source);
-    let finish!: (outcome: CreditOutcome) => void;
-    let saved!: CreditOutcome;
-    const adjust = vi.spyOn(source, "adjust").mockImplementation(async (...args) => {
-      saved = await real(...args);
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    });
-    let current = true;
-    const caller = { ...ADMIN };
-    const workspace = createCreditWorkspace(source, caller, "1001", () => current);
-    const write = workspace.submit(1, "one");
-    await workspace.submit(1, "one");
-    expect(adjust).toHaveBeenCalledTimes(1);
-    caller.userId = OPERATOR_B.userId;
-    await Promise.resolve();
-    current = false;
-    workspace.dispose();
-    const reads = vi.spyOn(source, "account");
-    finish(saved);
-    await write;
-    expect(reads).not.toHaveBeenCalled();
-    expect(workspace.account.value).toBeUndefined();
-    expect(adjust.mock.calls[0]?.[0]).toEqual(ADMIN);
-    expect((await source.account(ADMIN, "1001")).balance).toBe(1);
-  });
-  it("late reads cannot repopulate a disposed view", async () => {
-    const { source } = setup();
-    let finish!: (value: Awaited<ReturnType<typeof source.account>>) => void;
-    vi.spyOn(source, "account").mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      })
-    );
-    const workspace = createCreditWorkspace(source, OPERATOR_A, "1001");
-    const load = workspace.load();
-    workspace.dispose();
-    finish({
-      userId: "1001",
-      balance: 100,
-      latestSequence: 1,
-      updatedAtMillis: 1,
-      userPresent: true
-    });
-    await load;
-    expect(workspace.account.value).toBeUndefined();
-  });
-  it("HTTP keeps caller headers and distinguishes 409, 403 and unknown writes", async () => {
-    const source = new ApiCreditSource();
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(Response.json({ code: 18004 }, { status: 409 }))
-      .mockResolvedValueOnce(Response.json({}, { status: 403 }))
-      .mockRejectedValueOnce(new Error("lost"))
-      .mockResolvedValueOnce(new Response("bad payload", { status: 200 }))
-      .mockResolvedValueOnce(new Response("", { status: 503 }));
-    vi.stubGlobal("fetch", fetcher);
-    await expect(source.adjust(ADMIN, "1001", input(-1))).rejects.toMatchObject({
-      status: 409,
-      errorCode: 18004
-    });
-    await expect(source.adjust(ADMIN, "1001", input(1))).rejects.toMatchObject({
-      status: 403
-    });
-    for (let i = 0; i < 3; i++)
-      await expect(source.adjust(ADMIN, "1001", input(1))).rejects.toBeInstanceOf(
-        CreditSubmissionUnknown
-      );
-    expect(fetcher.mock.calls[0]?.[1].headers).toMatchObject({
-      Authorization: "Bearer xak_dev_1000"
-    });
-    expect(fetcher).toHaveBeenCalledTimes(5);
-  });
+it("uses authenticated USD requests, exact decimals and reports an unconfirmed write", async () => {
+  const send = apiUsd("/api");
+  const fetcher = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce(new Response("{}", { status: 403 }));
+  vi.stubGlobal("fetch", fetcher);
+  const body = {
+    requestId: crypto.randomUUID(),
+    kind: "grant" as const,
+    amountUsd: "1.000001",
+    reason: "test",
+    reference: ""
+  };
+  await expect(send(ADMIN, "1001", "/adjustments", body)).rejects.toThrow("lost");
+  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/credits/accounts/1001/adjustments");
+  expect(fetcher.mock.calls[0]?.[1].body).toBe(JSON.stringify(body));
+  expect(fetcher.mock.calls[0]?.[1].headers.Authorization).toBeTruthy();
+  await expect(send(ADMIN, "1001", "")).rejects.toThrow("403");
 });

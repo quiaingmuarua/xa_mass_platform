@@ -419,7 +419,7 @@ export function checkTaskView(entry: ProjectTask): CheckTask {
     ])
       if (metadata[key] !== undefined) row[key] = metadata[key];
     row.refill = entry.task?.refill;
-    if (metadata.unitPrice !== undefined) row.unitPrice = Number(metadata.unitPrice);
+    if (metadata.unitPriceUsd !== undefined) row.unitPriceUsd = metadata.unitPriceUsd;
     if (metadata.seedsPerItem !== undefined) {
       const size = Number(metadata.seedsPerItem);
       if (Number.isInteger(size) && size >= 1 && size <= 100) row.seedsPerItem = size;

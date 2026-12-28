@@ -2,9 +2,12 @@ import { can } from "@/access-policy";
 import type { UsdTransport, receiptSchema } from "./usd";
 import type { z } from "zod";
 
-export function mockUsd(): UsdTransport {
+import type { MockCreditSource } from "./mock-source";
+import { CreditSubmissionUnknown } from "./model";
+
+// Console and Batch Checks share this single demo account. Integer units are micro-USD.
+export function mockUsd(accounts: MockCreditSource): UsdTransport {
   const receipts = new Map<string, z.infer<typeof receiptSchema>>();
-  const balances = new Map<string, bigint>();
   const money = (value: bigint) =>
     (value / 1000000n).toString() +
     "." +
@@ -15,7 +18,7 @@ export function mockUsd(): UsdTransport {
       ((id !== caller.userId || input) && !can(caller, "credits.manage"))
     )
       throw new Error("HTTP 403");
-    const value = balances.get(id) ?? 0n;
+    const value = BigInt((await accounts.account(caller, id)).balance);
     if (!path)
       return {
         currency: "USD",
@@ -40,12 +43,28 @@ export function mockUsd(): UsdTransport {
         return prev;
       }
       const [whole, decimal = ""] = input.amountUsd.replace("-", "").split(".");
-      const next =
-        value +
-        BigInt(whole + decimal.padEnd(6, "0")) *
-          (input.amountUsd.startsWith("-") ? -1n : 1n);
-      const applied = next >= 0n;
-      if (applied) balances.set(id, next);
+      const delta =
+        Number(whole + decimal.padEnd(6, "0")) *
+        (input.amountUsd.startsWith("-") ? -1 : 1);
+      let lost = false;
+      try {
+        await accounts.adjust(caller, id, {
+          requestId: input.requestId,
+          reason: input.reason,
+          delta
+        });
+      } catch (failure) {
+        lost = failure instanceof CreditSubmissionUnknown;
+        if (
+          !lost &&
+          !(failure instanceof Error && "status" in failure && failure.status === 409)
+        )
+          throw failure;
+      }
+      const decision = await accounts.adjustment(caller, id, input.requestId);
+      if (decision.status === "not_observed") throw new Error("HTTP 409");
+      const applied = decision.status === "applied";
+      const next = applied ? BigInt(decision.transaction.balanceAfter) : value;
       const row = {
         ...input,
         userId: id,
@@ -56,6 +75,7 @@ export function mockUsd(): UsdTransport {
         applied
       };
       receipts.set(input.requestId, row);
+      if (lost) throw new CreditSubmissionUnknown();
       return row;
     }
     if (path.startsWith("/adjustments/")) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onMounted, ref, shallowRef, watch } from "vue";
+import { inject, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { z } from "zod";
 import { captureTaskCaller, identityLabel } from "@/console-identity";
 import { can } from "@/access-policy";
@@ -14,6 +14,10 @@ import {
 const props = defineProps<{ userId: string }>();
 const emit = defineEmits<{ unsettled: [value: boolean] }>();
 const caller = captureTaskCaller();
+let disposed = false;
+onUnmounted(() => {
+  disposed = true;
+});
 const manage = can(caller, "credits.manage") && can(caller, "platform.manage");
 const send = inject(usdSource)!;
 const balance = shallowRef<z.infer<typeof balanceSchema>>();
@@ -34,6 +38,7 @@ async function read(cursor?: string) {
     send(caller, props.userId, ""),
     send(caller, props.userId, page)
   ]);
+  if (disposed) return;
   balance.value = balanceSchema.parse(value);
   history.value = adjustmentsSchema.parse(rows);
 }
@@ -43,7 +48,7 @@ async function load(cursor?: string) {
   try {
     await read(cursor);
   } catch {
-    error.value = "暂时无法读取 USD 账户。";
+    error.value = "暂时无法读取平台钱包。";
   } finally {
     busy.value = false;
   }
@@ -86,7 +91,17 @@ async function submit(check = false) {
         check ? undefined : input
       )
     );
-    if (receipt.requestId !== input.requestId || receipt.userId !== props.userId)
+    if (disposed) return;
+    if (
+      receipt.requestId !== input.requestId ||
+      receipt.userId !== props.userId ||
+      receipt.actor !== caller.userId ||
+      receipt.kind !== input.kind ||
+      receipt.reason !== input.reason ||
+      receipt.reference !== input.reference ||
+      receipt.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") !==
+        input.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
+    )
       throw new Error();
     pending.value = undefined;
     submitted.value = false;
@@ -110,7 +125,7 @@ async function submit(check = false) {
 onMounted(() => load());
 </script>
 <template>
-  <section aria-label="USD 消费账户" class="usd-account">
+  <section aria-label="平台钱包" class="usd-account">
     <header>
       <h2>{{ identityLabel(userId) }} · Credits</h2>
       <el-button :disabled="busy" @click="load()">刷新余额</el-button>
@@ -163,9 +178,11 @@ onMounted(() => load());
       <el-button v-else :disabled="busy" @click="pending = undefined">取消</el-button>
     </div>
     <strong>人工调整记录</strong>
-    <p v-if="!history?.rows.length">
-      暂无调整记录。模型扣款请在 XA LLM 使用情况中核对。
+    <p>
+      各应用共享钱包中的 Credits。模型扣款请在 XA LLM
+      使用情况中核对，批量检查费用请查看任务启动回执。
     </p>
+    <p v-if="!history?.rows.length">暂无调整记录。</p>
     <div v-for="row in history?.rows" :key="row.requestId" class="entry">
       <span
         >{{ new Date(row.createdAt).toLocaleString() }} · {{ categories[row.kind] }} ·

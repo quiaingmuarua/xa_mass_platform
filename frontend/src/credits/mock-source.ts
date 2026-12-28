@@ -13,7 +13,6 @@ import {
   type CreditOutcome,
   type CreditAdjustment
 } from "./model";
-import type { CreditSource } from "./source";
 
 interface Account {
   balance: number;
@@ -22,7 +21,7 @@ interface Account {
   businesses: Map<string, string>;
 }
 /** App-lifetime account facts; admission always uses the shared current directory. */
-export class MockCreditSource implements CreditSource {
+export class MockCreditSource {
   private readonly accounts = new Map<string, Account>();
   private readonly lostResponses = new Set<string>();
   constructor(
@@ -37,10 +36,10 @@ export class MockCreditSource implements CreditSource {
     );
     const target = normalizeTaskUserId(userId);
     if (!write && target !== caller.userId && !can(caller, "credits.manage"))
-      throw new CreditApiError(403, "积分访问被拒绝");
+      throw new CreditApiError(403, "额度访问被拒绝");
     const present = this.directory.containsUser(target);
     if (!present && (write || !this.accounts.has(target)))
-      throw new CreditApiError(404, "用户或积分账户不存在，当前目录外的账户只能查询");
+      throw new CreditApiError(404, "用户或额度账户不存在，当前目录外的账户只能查询");
     return { caller, target, present };
   }
   async account(declared: TaskCaller, userId: string): Promise<CreditAccount> {
@@ -75,7 +74,7 @@ export class MockCreditSource implements CreditSource {
           throw new Error();
         before = Math.min(+value, before);
       } catch {
-        throw new CreditApiError(400, "无效积分明细游标");
+        throw new CreditApiError(400, "无效额度明细游标");
       }
     }
     const start = Math.max(0, before - limit);
@@ -135,7 +134,7 @@ export class MockCreditSource implements CreditSource {
       business.quantity < 1 ||
       business.quantity > Math.floor(MAX_CREDITS / business.unitPrice)
     )
-      throw new CreditApiError(400, "积分数量或总额超出安全整数范围");
+      throw new CreditApiError(400, "额度数量或总额超出安全整数范围");
     const value = normalizeAdjustment({
       requestId,
       delta: -business.unitPrice * business.quantity,

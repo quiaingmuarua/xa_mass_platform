@@ -37,7 +37,7 @@ async function create(source: MockBatchCheckTaskSource, count = 23) {
     confirmation: {
       requestId: crypto.randomUUID(),
       expectedSeedCount: quote.seedCount,
-      expectedAmount: quote.amount
+      expectedAmountUsd: quote.amountUsd
     }
   };
 }
@@ -48,8 +48,8 @@ it("charges accepted seeds including the short group once, keeps owner attributi
   expect(quote).toMatchObject({
     itemCount: 3,
     seedCount: 23,
-    amount: 23,
-    balance: 100
+    amountUsd: "0.000023",
+    balanceUsd: "0.0001"
   });
   await source.approveTask(ADMIN, taskId, 3, confirmation);
   await source.approveTask(ADMIN, taskId, 3, confirmation);
@@ -98,7 +98,7 @@ it("reconciles a post-debit lost response using the shared account before explic
   ).rejects.toBeInstanceOf(CheckStartUnconfirmed);
   expect((await source.loadTask(A, taskId)).task.state).toBe("pre_review");
   expect(await source.loadCredits(ADMIN, taskId, confirmation.requestId)).toMatchObject(
-    { status: "charged", balance: 77, requestStatus: "applied" }
+    { status: "charged", balanceUsd: "0.000077", requestStatus: "applied" }
   );
   await expect(source.importSeeds(A, taskId, new Blob(["new"]))).rejects.toThrow(
     "不能继续导入"
@@ -111,7 +111,7 @@ it("fixes prices on creation and serializes competing Tasks against the same acc
   await fund(100);
   const original = await create(source, 40);
   const view = await source.loadConfiguration(ADMIN);
-  view.saved.configuration.checks["md5-prefix"].unitPrice = 2;
+  view.saved.configuration.checks["md5-prefix"].unitPriceUsd = "0.000002";
   await source.saveConfiguration(
     ADMIN,
     view.saved.fingerprint,
@@ -119,8 +119,8 @@ it("fixes prices on creation and serializes competing Tasks against the same acc
   );
   await source.simulateConfigurationRestart(ADMIN);
   const fresh = await create(source, 40);
-  expect((await source.loadCredits(A, original.taskId)).unitPrice).toBe(1);
-  expect(fresh.quote.amount).toBe(80);
+  expect((await source.loadCredits(A, original.taskId)).unitPriceUsd).toBe("0.000001");
+  expect(fresh.quote.amountUsd).toBe("0.00008");
   const outcomes = await Promise.allSettled([
     source.approveTask(A, original.taskId, 4, original.confirmation),
     source.approveTask(A, fresh.taskId, 4, fresh.confirmation)

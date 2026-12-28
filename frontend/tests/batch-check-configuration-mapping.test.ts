@@ -299,7 +299,7 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
           seedType: "phonenumber",
           country: "CN",
           eventCode: "extension.worker.app.registration.check",
-          unitPrice: "1",
+          unitPriceUsd: "0.000001",
           seedsPerItem: "1",
           workerTarget: JSON.stringify({ country: ["US"], device: ["android"] }),
           workerSelector: JSON.stringify({
@@ -391,6 +391,11 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     const idInput = drawer()!.querySelector<HTMLInputElement>(
       'input[aria-label="检查能力 ID"]'
     )!;
+    const price = drawer()!.querySelector<HTMLInputElement>(
+      'input[aria-label="USD 单价"]'
+    )!;
+    price.value = "0.000003";
+    price.dispatchEvent(new Event("input"));
     idInput.value = "app-a-us-ios";
     idInput.dispatchEvent(new Event("input"));
 
@@ -421,6 +426,7 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
       savedAfterCreate.effective.configuration.checks["app-a-us-ios"]
     ).toMatchObject({
       label: "App A 美国 iOS 检测",
+      unitPriceUsd: "0.000003",
       workerGroupId: "app-a-sim",
       execution: {
         eventCode: "extension.worker.app.registration.check",

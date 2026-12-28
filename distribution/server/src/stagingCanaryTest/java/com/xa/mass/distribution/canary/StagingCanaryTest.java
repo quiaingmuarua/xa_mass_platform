@@ -103,7 +103,7 @@ class StagingCanaryTest {
             var dimensions = List.of("country", "networkType").stream()
                     .map(name -> Map.of("name", name, "propertyKey", name, "source", "worker")).toList();
             var check = Map.of("checkId", RegistrationCanary.CHECK, "label", "Registration", "checkType", "simulated-registration-v1",
-                    "workerGroupId", StagingCanary.GROUP, "unitPrice", 1, "execution", execution, "targetDimensions", dimensions);
+                    "workerGroupId", StagingCanary.GROUP, "unitPriceUsd", "0.000001", "execution", execution, "targetDimensions", dimensions);
             server.server.createContext("/api/v1/batch-checks/catalog", exchange ->
                     Endpoint.reply(exchange, 200, Map.of("projectId", "batch-checks", "checks", List.of(check))));
             String id = "registration-task";
@@ -170,21 +170,21 @@ class StagingCanaryTest {
     private static CsvExport csv(String text, long count) { return new CsvExport(text.getBytes(StandardCharsets.UTF_8), count); }
 
     @Test void debitMustCorrespondToOriginalTaskOwnerQuantityAndRequest() {
-        var tx = new LinkedHashMap<String,Object>(Map.of("userId",OWNER,"actorUserId",OWNER,"sequence",5L,"delta",-7L,
-                "balanceBefore",100L,"balanceAfter",93L,"business",Map.of("taskId","task","checkId",RegistrationCanary.CHECK,"unitPrice",1L,"quantity",7L)));
-        var settled = new BatchChecks.Quote("task",OWNER,1,7,7,7,93,"ready","debit","applied",null,tx);
+        var tx = new LinkedHashMap<String,Object>(Map.of("userId",OWNER,"actorUserId",OWNER,"sequence",5L,"amountUsd","0.000007",
+                "balanceBeforeUsd","0.0001","balanceAfterUsd","0.000093","taskId","task","checkId",RegistrationCanary.CHECK,"unitPriceUsd","0.000001","quantity",7L));
+        var settled = new BatchChecks.Quote("task",OWNER,1,7,7,7,java.math.BigDecimal.valueOf(93,6),"ready","debit","applied",null,tx);
         RegistrationCanary.verifyDebit(settled,"task",OWNER,"debit",7);
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyDebit(settled,"task",OWNER,"other",7));
-        tx.put("balanceAfter",92L);
+        tx.put("balanceAfterUsd","0.000092");
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyDebit(settled,"task",OWNER,"debit",7));
     }
 
     @Test void quoteMustMatchTheReceiptAndAnAlreadyFundedOperator() {
-        var quote = new BatchChecks.Quote("task", OWNER, 1, 3, 3, 3, 100, "ready", null, "none", null, null);
+        var quote = new BatchChecks.Quote("task", OWNER, 1, 3, 3, 3, java.math.BigDecimal.valueOf(100,6), "ready", null, "none", null, null);
         RegistrationCanary.verifyQuote(quote, OWNER, 3, 3);
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyQuote(quote, OWNER, 4, 3));
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyQuote(quote, "other", 3, 3));
-        var unfunded = new BatchChecks.Quote("task", OWNER, 1, 3, 3, 3, 2, "ready", null, "none", null, null);
+        var unfunded = new BatchChecks.Quote("task", OWNER, 1, 3, 3, 3, java.math.BigDecimal.valueOf(2,6), "ready", null, "none", null, null);
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyQuote(unfunded, OWNER, 3, 3));
     }
 

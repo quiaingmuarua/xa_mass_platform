@@ -2,7 +2,7 @@ package com.xa.mass.server.credits;
 
 import com.xa.mass.kernel.redis.RedisKeyspace;
 import com.xa.mass.server.credits.CreditAccountValidator.StoredReceipt;
-import com.xa.mass.server.credits.CreditModels.*;
+import com.xa.mass.server.credits.LegacyPointModels.*;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import io.lettuce.core.KeyValue;
@@ -23,7 +23,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-@Component
 public final class CreditAccountStore implements AutoCloseable {
     private static final String SCRIPT = script();
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -49,7 +48,7 @@ public final class CreditAccountStore implements AutoCloseable {
     record Observation(boolean exists, CreditAdjustmentResponse response) {}
 
     Account account(String userId) {
-        String normalizedUser = CreditModels.userId(userId);
+        String normalizedUser = LegacyPointModels.userId(userId);
         String accountKey = key(normalizedUser);
         try {
             var redisCommands = connection().sync();
@@ -66,9 +65,9 @@ public final class CreditAccountStore implements AutoCloseable {
     }
 
     Page transactions(String userId, String cursor, int limit) {
-        String normalizedUser = CreditModels.userId(userId);
+        String normalizedUser = LegacyPointModels.userId(userId);
         if (limit < 1 || limit > 100) {
-            throw CreditModels.invalid("limit must be in 1..100");
+            throw LegacyPointModels.invalid("limit must be in 1..100");
         }
         long before = decodeCursor(normalizedUser, cursor);
         String accountKey = key(normalizedUser);
@@ -127,8 +126,8 @@ public final class CreditAccountStore implements AutoCloseable {
     }
 
     Observation adjustment(String userId, String requestId) {
-        String normalizedUser = CreditModels.userId(userId);
-        String normalizedRequest = CreditModels.requestId(requestId);
+        String normalizedUser = LegacyPointModels.userId(userId);
+        String normalizedRequest = LegacyPointModels.requestId(requestId);
         String accountKey = key(normalizedUser);
         try {
             var redisCommands = connection().sync();
@@ -194,26 +193,26 @@ public final class CreditAccountStore implements AutoCloseable {
         }
     }
 
-    CreditAdjustmentResponse adjust(String userId, String actor, Adjustment input) {
-        String normalizedUser = CreditModels.userId(userId);
-        String normalizedActor = CreditModels.userId(actor);
-        String fingerprint = CreditModels.fingerprint(normalizedActor, input);
+    public CreditAdjustmentResponse adjust(String userId, String actor, Adjustment input) {
+        String normalizedUser = LegacyPointModels.userId(userId);
+        String normalizedActor = LegacyPointModels.userId(actor);
+        String fingerprint = LegacyPointModels.fingerprint(normalizedActor, input);
         return commit("adjust", normalizedUser, normalizedActor, input.requestId(), fingerprint,
                 input.delta(), input.reason(), null);
     }
 
     /** Internal bookkeeping primitive. The application must authorize and durably bind its intent first. */
     public CreditAdjustmentResponse debit(String userId, String actor, Debit input) {
-        String normalizedUser = CreditModels.userId(userId);
-        String normalizedActor = CreditModels.userId(actor);
+        String normalizedUser = LegacyPointModels.userId(userId);
+        String normalizedActor = LegacyPointModels.userId(actor);
         BusinessCharge business = input.business();
-        String fingerprint = CreditModels.fingerprint(normalizedActor, input);
+        String fingerprint = LegacyPointModels.fingerprint(normalizedActor, input);
         return commit("debit", normalizedUser, normalizedActor, input.requestId(), fingerprint,
                 -business.amount(), business.source() + " task start", business);
     }
 
     public CreditAdjustmentResponse debitReceipt(String userId, String requestId) {
-        return adjustment(userId, CreditModels.requestId(requestId)).response();
+        return adjustment(userId, LegacyPointModels.requestId(requestId)).response();
     }
 
     private CreditAdjustmentResponse commit(
@@ -227,7 +226,7 @@ public final class CreditAccountStore implements AutoCloseable {
             @Nullable BusinessCharge business
     ) {
         long now = clock.millis();
-        if (now < 0 || now > CreditModels.MAX_POINTS) {
+        if (now < 0 || now > LegacyPointModels.MAX_POINTS) {
             throw unavailable(operation, new IllegalStateException("Clock timestamp out of safe-integer range"));
         }
         String accountKey = key(userId);
@@ -251,7 +250,7 @@ public final class CreditAccountStore implements AutoCloseable {
             if ("committed".equals(outcome)) {
                 String rawReceipt = values.get(1);
                 String rawTx = values.get(2);
-                StoredReceipt receipt = CreditAccountValidator.decodeReceipt(rawReceipt, CreditModels.MAX_POINTS);
+                StoredReceipt receipt = CreditAccountValidator.decodeReceipt(rawReceipt, LegacyPointModels.MAX_POINTS);
                 CreditTransaction tx = receipt.isApplied()
                         ? CreditAccountValidator.decodeTransaction(rawTx, userId, receipt.sequence())
                         : null;
@@ -440,17 +439,17 @@ public final class CreditAccountStore implements AutoCloseable {
                 throw new IllegalArgumentException();
             }
             long value = Long.parseLong(parts[1]);
-            if (value > CreditModels.MAX_POINTS) {
+            if (value > LegacyPointModels.MAX_POINTS) {
                 throw new IllegalArgumentException();
             }
             return value;
         } catch (IllegalArgumentException failure) {
-            throw CreditModels.invalid("Invalid credit cursor");
+            throw LegacyPointModels.invalid("Invalid credit cursor");
         }
     }
 
     String key(String userId) {
-        return keyspace.base() + ":server:credits:account:" + CreditModels.userId(userId);
+        return keyspace.base() + ":server:credits:account:" + LegacyPointModels.userId(userId);
     }
 
     private synchronized StatefulRedisConnection<String, String> connection() {

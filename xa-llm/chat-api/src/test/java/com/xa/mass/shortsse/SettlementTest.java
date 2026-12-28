@@ -1,7 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.assembly.controlplane.PgFixture;
-import com.xa.mass.server.credits.UsdCredits;
+import com.xa.mass.server.credits.PlatformWallet;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -17,8 +17,8 @@ import static org.assertj.core.api.Assertions.*;
 class SettlementTest {
     @TempDir Path root;
     static final Terms PAID=new Terms(UUID.randomUUID(),"test","Paid",6000,true,1);
-    private static void topup(UsdCredits accounts,String value) {
-        accounts.adjust("1001","1000",new UsdCredits.Adjustment(UUID.randomUUID().toString(),"topup",value,"test",null));
+    private static void topup(PlatformWallet accounts,String value) {
+        accounts.adjust("1001","1000",new PlatformWallet.Adjustment(UUID.randomUUID().toString(),"topup",value,"test",null));
     }
     private static UsageStore.Item charge(String id) {
         var sample=item(id,"1001",System.currentTimeMillis(),1);
@@ -29,7 +29,7 @@ class SettlementTest {
     @Test void sharedAdmissionPendingDebtAndRecovery() throws Exception {
         var sample=charge("first");
         try (var db=PgFixture.open(root)) {
-            var accounts=new UsdCredits(db);
+            var accounts=new PlatformWallet(db);
             try (var store=new UsageStore(db,ZoneId.of("UTC"),2,accounts)) {
                 var gate=store.settlement;
                 assertThatThrownBy(()->gate.admit("1001","model","channel",sample.price(),PAID))
@@ -66,13 +66,13 @@ class SettlementTest {
             }
         }
         try (var db=PgFixture.open(root)) {
-            assertThat(new UsdCredits(db).balance("1001").availableUsd()).isEqualTo("0.9926");
+            assertThat(new PlatformWallet(db).balance("1001").availableUsd()).isEqualTo("0.9926");
         }
     }
 
     @Test void duplicateBatchConflictingEvidenceAndAtomicRollback() throws Exception {
         try (var db=PgFixture.open(root)) {
-            var accounts=new UsdCredits(db);
+            var accounts=new PlatformWallet(db);
             topup(accounts,"10");
             var usage=new UsageDatabase(db,accounts);
             usage.start(1L);

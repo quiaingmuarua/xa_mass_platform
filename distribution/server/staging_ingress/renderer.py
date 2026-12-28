@@ -39,10 +39,6 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/credits/accounts/{userId}/adjustments"),
     ("GET", "/api/v1/credits/accounts/{userId}/adjustments/{requestId}"),
     ("GET", "/api/v1/llm/credits"),
-    ("GET", "/api/v1/users/{userId}/credits"),
-    ("GET", "/api/v1/users/{userId}/credits/transactions"),
-    ("GET", "/api/v1/users/{userId}/credits/adjustments/{requestId}"),
-    ("POST", "/api/v1/users/{userId}/credits/adjustments"),
     ("POST", "/api/v1/tasks"),
     ("POST", "/api/v1/tasks/rpc"),
     *(("POST", "/api/v1/tasks/{taskId}/" + operation) for operation in (

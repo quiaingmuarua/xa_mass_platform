@@ -1,13 +1,12 @@
 package com.xa.mass.server.credits;
 
-import com.xa.mass.server.credits.CreditModels.*;
+import com.xa.mass.server.credits.LegacyPointModels.*;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.UserDirectory;
 import org.springframework.stereotype.Service;
 
-@Service
 public final class CreditService {
     private final UserDirectory users;
     private final CreditAccountStore accounts;
@@ -29,7 +28,7 @@ public final class CreditService {
     }
     public CreditAdjustmentResponse adjustment(TaskCaller caller, String userId, String requestId) {
         userId = readTarget(caller, userId);
-        requestId = CreditModels.requestId(requestId);
+        requestId = LegacyPointModels.requestId(requestId);
         boolean present = users.containsUser(userId);
         var receipt = accounts.adjustment(userId, requestId);
         requireKnown(present, receipt.exists());
@@ -37,7 +36,7 @@ public final class CreditService {
     }
     public CreditAdjustmentResponse adjust(TaskCaller caller, String userId, Adjustment input) {
         caller.requirePermission("credits.manage");
-        userId = CreditModels.userId(userId);
+        userId = LegacyPointModels.userId(userId);
         requireKnown(users.containsUser(userId), false);
         var result = accounts.adjust(userId, caller.userId(), input);
         if (result.status().equals("rejected")) {
@@ -49,7 +48,7 @@ public final class CreditService {
     }
     private static String readTarget(TaskCaller caller, String userId) {
         caller.requirePermission("credits.view");
-        String target = CreditModels.userId(userId);
+        String target = LegacyPointModels.userId(userId);
         if (!target.equals(caller.userId())) caller.requirePermission("credits.manage");
         return target;
     }

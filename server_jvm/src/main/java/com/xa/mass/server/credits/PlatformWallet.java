@@ -1,6 +1,7 @@
 package com.xa.mass.server.credits;
 
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
+import com.xa.mass.server.task.directory.TaskUserId;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import java.math.BigDecimal;
@@ -9,9 +10,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
-/** The single running deployment's USD balances. Amounts inside this class are integer 10^-16 USD. */
+/** One Platform Wallet per stable user. All applications share its USD Credits. Amounts inside this class are integer 10^-16 USD. */
 @Service
-public final class UsdCredits {
+public final class PlatformWallet {
     private final RuntimeDatabase database;
     private final Map<String, Wallet> accounts = new ConcurrentHashMap<>();
     private static final BigDecimal ZERO = BigDecimal.ZERO;
@@ -22,7 +23,7 @@ public final class UsdCredits {
         BigDecimal available() { return posted.subtract(pending).subtract(reserved); }
     }
 
-    public UsdCredits(RuntimeDatabase database) throws SQLException {
+    public PlatformWallet(RuntimeDatabase database) throws SQLException {
         this.database = database;
         database.inTransaction(c -> {
             try (var s = c.createStatement()) {
@@ -111,7 +112,7 @@ public final class UsdCredits {
         }
     }
     public Receipt find(String user, String requestId) {
-        var id = UUID.fromString(CreditModels.requestId(requestId));
+        var id = UUID.fromString(requestId(requestId));
         try (var c=database.connection()) {
             var result = find(c,id);
             if (result==null || !result.userId().equals(user))
@@ -120,7 +121,7 @@ public final class UsdCredits {
         } catch (SQLException e) { throw unavailable(e); }
     }
     public History history(String user, String cursor, int limit) {
-        if (limit < 1 || limit > 100) throw CreditModels.invalid("Invalid limit");
+        if (limit < 1 || limit > 100) throw invalid("Invalid limit");
         try (var c=database.connection(); var q=c.prepareStatement("""
                 SELECT * FROM platform.credit_adjustments WHERE user_id=?
                 """ + (cursor==null ? "" : """
@@ -130,7 +131,7 @@ public final class UsdCredits {
             q.setString(1,user);
             if (cursor!=null) {
                 q.setString(2,user);
-                q.setObject(3,UUID.fromString(CreditModels.requestId(cursor)));
+                q.setObject(3,UUID.fromString(requestId(cursor)));
             }
             q.setInt(cursor==null ? 2 : 4,limit+1);
             var results=new ArrayList<Receipt>();
@@ -142,16 +143,16 @@ public final class UsdCredits {
     }
 
     public Receipt adjust(String user, String actor, Adjustment input) {
-        var id=UUID.fromString(CreditModels.requestId(input.requestId()));
+        var id=UUID.fromString(requestId(input.requestId()));
         String ref=input.reference()==null ? "" : input.reference().strip();
         if (input.kind()==null || !Set.of("topup","grant","return","correction").contains(input.kind())
                 || input.amountUsd()==null || !input.amountUsd().matches("-?(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?")
                 || input.reason()==null || input.reason().isBlank() || input.reason().length()>200 || ref.length()>128
                 || (input.reason()+ref).chars().anyMatch(Character::isISOControl))
-            throw CreditModels.invalid("Invalid adjustment");
+            throw invalid("Invalid adjustment");
         var amount=new BigDecimal(input.amountUsd()).movePointRight(16).setScale(0);
         if (amount.signum()==0 || amount.signum()<0 && !input.kind().equals("correction"))
-            throw CreditModels.invalid("Invalid amount");
+            throw invalid("Invalid amount");
         var w=wallet(user);
         synchronized (w.control) {
             boolean allowed;
@@ -211,6 +212,61 @@ public final class UsdCredits {
                 synchronized (w) { w.reserved=ZERO; }
             }
         }
+    }
+    /** Serialize determinate business purchases against manual adjustments. Model admission only
+     * takes the wallet monitor briefly and subtracts the reservation while PG is busy. */
+    public record Purchase<T>(T result, boolean insertedDebit) {}
+    @FunctionalInterface public interface PurchaseWork<T> {
+        Purchase<T> execute(boolean funded) throws SQLException;
+    }
+    public <T> T prepay(String user, BigDecimal units, PurchaseWork<T> work) throws SQLException {
+        if (units.signum()<=0 || units.scale()!=0) throw new IllegalArgumentException("Invalid purchase");
+        var w=wallet(user);
+        synchronized (w.control) {
+            boolean funded;
+            synchronized (w) {
+                if (w.uncertain || !database.admitting()) throw unavailable(null);
+                funded=w.available().compareTo(units)>=0;
+                if (funded) w.reserved=units;
+            }
+            try {
+                var result=work.execute(funded);
+                synchronized (w) {
+                    if (result.insertedDebit()) w.posted=w.posted.subtract(units);
+                    w.reserved=ZERO;
+                }
+                return result.result();
+            } catch (SQLException failure) {
+                String state=failure.getSQLState();
+                if (state==null || state.startsWith("08") || state.equals("40003")) {
+                    synchronized (w) { w.uncertain=true; }
+                }
+                throw failure;
+            } finally {
+                synchronized (w) { w.reserved=ZERO; }
+            }
+        }
+    }
+
+    public BigDecimal postedIn(Connection c,String user) throws SQLException {
+        try (var q=c.prepareStatement("SELECT balance FROM platform.credit_accounts WHERE user_id=?")) {
+            q.setString(1,user);
+            try(var r=q.executeQuery()) {return r.next()? r.getBigDecimal(1):ZERO;}
+        }
+    }
+
+    public static String userId(String value) {
+        try { return TaskUserId.normalize(value); }
+        catch (RuntimeException invalid) { throw invalid("Invalid userId"); }
+    }
+    public static String requestId(String value) {
+        try {
+            if (value == null || !UUID.fromString(value).toString().equals(value)) throw new IllegalArgumentException();
+            return value;
+        } catch (IllegalArgumentException invalid) { throw invalid("requestId must be a canonical UUID"); }
+    }
+    static ServerException invalid(String message) {
+        return new ServerException(ServerErrorCode.INVALID_CREDIT_REQUEST, "credits.validate", message, null);
     }
     private static ServerException unavailable(SQLException e) {
         return new ServerException(ServerErrorCode.CREDIT_UNAVAILABLE,"credits.account",null,e);

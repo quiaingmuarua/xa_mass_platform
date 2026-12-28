@@ -192,7 +192,7 @@ def print_scope_warning(settings):
     if settings["temporary_scope"]:
         print(
             f"警告：当前为临时环境（scope={settings['scope']}）。\n"
-            "正常退出会删除此 scope 的任务、结果、积分等 Redis 数据及本次私有任务归档；"
+            "正常退出会删除此 scope 的任务、结果等 Redis 数据及本次私有任务归档；"
             "配置文件和 Worker inventory 保留。\n"
             "需要跨重启保留运行数据，请在启动时显式指定 --redis-scope <固定名称>，并复用同一 --work-dir。",
             file=sys.stderr, flush=True,

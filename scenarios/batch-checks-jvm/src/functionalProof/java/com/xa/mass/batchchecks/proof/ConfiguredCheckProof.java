@@ -169,7 +169,7 @@ public final class ConfiguredCheckProof {
         added.put("execution", execution);
         added.put("label", "CI " + id);
         added.put("parameters", PARAMETERS);
-        added.put("unitPrice", number(existing.get("unitPrice")) + 2);
+        added.put("unitPriceUsd", com.xa.mass.client.BatchChecks.usd(com.xa.mass.client.BatchChecks.micros(text(existing.get("unitPriceUsd"))) + 2));
         checks.put(id, added);
         return next;
     }

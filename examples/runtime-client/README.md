@@ -25,7 +25,7 @@ $env:XA_EXAMPLE_RUNTIME = 'http://127.0.0.1:18500'
 $env:XA_EXAMPLE_ACCESS_KEY = 'xak_dev_1000'
 $fundId = [guid]::NewGuid().ToString('D')
 & $example me
-& $example fund 1001 $fundId 3
+& $example fund 1001 $fundId 0.000003
 
 $env:XA_EXAMPLE_ACCESS_KEY = 'xak_dev_1001'
 & $example me
@@ -40,12 +40,12 @@ $seedFile = Join-Path $PWD 'examples/runtime-client/build/seeds.txt'
 & $example quote $task
 ```
 
-Read the import receipt and quote before approving. With the shipped Preview seed, these three inputs produce one Item and cost three credits.
+Read the import receipt and quote before approving. With the shipped Preview seed, these three inputs produce one Item and cost 0.000003 USD.
 
 ```powershell
 $items = Read-Host 'itemCount from the import receipt'
 $seeds = Read-Host 'seedCount from the quote'
-$amount = Read-Host 'amount from the quote'
+$amount = Read-Host 'amountUsd from the quote'
 $debitId = [guid]::NewGuid().ToString('D')
 & $example approve $task $debitId $items $seeds $amount
 & $example quote $task $debitId

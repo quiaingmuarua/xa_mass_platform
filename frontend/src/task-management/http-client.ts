@@ -29,12 +29,12 @@ const SAFE_ERROR_MESSAGES: Record<number, string> = {
   12010: "Task results are not ready.",
   12012: "开发调用方无效。",
   12013: "当前调用方不能访问此任务，请刷新页面或退出后重新登录。",
-  18002: "积分确认参数无效。",
+  18002: "费用确认参数无效。",
   18003: "任务所有者不在当前用户目录。",
-  18004: "积分余额不足，本次启动已拒绝；请充值后重新确认。",
+  18004: "USD 余额不足，本次启动已拒绝；请充值后重新确认。",
   18005: "启动请求或费用已变化，请核对原请求。",
-  18006: "积分金额超过安全整数范围。",
-  18007: "扣分结果未确认，请核对原启动请求。",
+  18006: "USD 金额超出计价范围。",
+  18007: "扣款结果未确认，请核对原启动请求。",
   12011: "The selected WorkerGroup no longer exists.",
   19001: "The Task request body is invalid."
 };
@@ -85,7 +85,11 @@ export class HttpFiniteTaskClient implements FiniteTaskClient {
     caller: TaskCaller,
     taskId: string,
     expectedItemCount: number,
-    credits?: { requestId: string; expectedSeedCount: number; expectedAmount: number }
+    credits?: {
+      requestId: string;
+      expectedSeedCount: number;
+      expectedAmountUsd: string;
+    }
   ): Promise<void> {
     const requestId = createRequestId();
     try {

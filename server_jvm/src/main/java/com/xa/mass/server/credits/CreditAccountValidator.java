@@ -1,9 +1,9 @@
 package com.xa.mass.server.credits;
 
-import static com.xa.mass.server.credits.CreditModels.MAX_POINTS;
+import static com.xa.mass.server.credits.LegacyPointModels.MAX_POINTS;
 
-import com.xa.mass.server.credits.CreditModels.BusinessCharge;
-import com.xa.mass.server.credits.CreditModels.CreditTransaction;
+import com.xa.mass.server.credits.LegacyPointModels.BusinessCharge;
+import com.xa.mass.server.credits.LegacyPointModels.CreditTransaction;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;

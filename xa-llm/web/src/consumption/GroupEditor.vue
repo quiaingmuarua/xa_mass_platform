@@ -214,7 +214,7 @@ if (props.confirmOnly) check();
         <p v-if="!removing">
           {{
             draft.chargeCredits
-              ? "从 Credits 账户扣款，每用户并发 " + draft.userConcurrency
+              ? "从平台钱包扣款，每用户并发 " + draft.userConcurrency
               : "仅统计消费价值"
           }}
           · {{ review.bound }} 位成员 · {{ review.boundKeys }} 把 Key
@@ -292,8 +292,8 @@ if (props.confirmOnly) check();
         <fieldset class="billing-choice">
           <legend>消费结算</legend>
           <label
-            ><input v-model="draft.chargeCredits" type="checkbox" /> 从 Credits
-            账户扣款</label
+            ><input v-model="draft.chargeCredits" type="checkbox" />
+            从平台钱包扣款</label
           >
           <template v-if="draft.chargeCredits">
             <label

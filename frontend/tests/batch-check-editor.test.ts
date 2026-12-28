@@ -89,6 +89,7 @@ describe("Batch Checks guided editor model", () => {
       appABindings
     );
     draft.checkId = "app-a-us-ios";
+    draft.unitPriceUsd = "0.000001";
     draft.label = "App A 美国 iOS";
     draft.pinnedTargetDimensions = {
       country: ["US", "GB", "US"],
@@ -108,7 +109,7 @@ describe("Batch Checks guided editor model", () => {
     const entry = buildCheckEntryFromDraft(draft);
     expect(entry).toMatchObject({
       label: "App A 美国 iOS",
-      unitPrice: 1,
+      unitPriceUsd: "0.000001",
       workerGroupId: "app-a-sim",
       checkType: SIMULATED_CONTRACT,
       execution: {
@@ -151,7 +152,7 @@ describe("Batch Checks guided editor model", () => {
   it("generates unique checkId suffixes on duplicate and preserves custom multi-refill losslessly", () => {
     const customEntry: CheckEntry = {
       label: "双路补给自定义",
-      unitPrice: 3,
+      unitPriceUsd: "0.000003",
       workerGroupId: "app-a-sim",
       checkType: SIMULATED_CONTRACT,
       execution: {
@@ -252,7 +253,7 @@ describe("Batch Checks guided editor model", () => {
     );
     draft.checkId = "app-a-registration";
     draft.label = "";
-    draft.unitPrice = 0;
+    draft.unitPriceUsd = "0";
     draft.seedsPerItem = 99;
     draft.refillCount = 1001;
 
@@ -264,7 +265,7 @@ describe("Batch Checks guided editor model", () => {
     );
     expect(errors.some((e) => e.includes("已存在"))).toBe(true);
     expect(errors.some((e) => e.includes("label"))).toBe(true);
-    expect(errors.some((e) => e.includes("unitPrice"))).toBe(true);
+    expect(errors.some((e) => e.includes("unitPriceUsd"))).toBe(true);
     expect(errors.some((e) => e.includes("seedsPerItem"))).toBe(true);
     expect(errors.some((e) => e.includes("count"))).toBe(true);
     expect(errors.some((e) => e.includes("typeDefaults"))).toBe(true);
@@ -273,7 +274,7 @@ describe("Batch Checks guided editor model", () => {
     const customDraft = applyPoolSelectionToDraft(draft, "custom", "", appABindings);
     customDraft.mode = "edit";
     customDraft.label = "ok";
-    customDraft.unitPrice = 1;
+    customDraft.unitPriceUsd = "0.000001";
     customDraft.seedsPerItem = 1;
     customDraft.useTypeDefaultParameters = false;
     customDraft.customRefillJson = "{bad json";

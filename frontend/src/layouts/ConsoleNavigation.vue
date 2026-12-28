@@ -139,7 +139,7 @@ const messagesEnabled = computed(() =>
         active-class=""
         exact-active-class=""
       >
-        <el-icon><Tickets /></el-icon><span>我的账户</span>
+        <el-icon><Tickets /></el-icon><span>我的钱包</span>
       </router-link>
     </template>
     <template v-if="allowed('reference.view')">

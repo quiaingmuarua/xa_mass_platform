@@ -12,16 +12,16 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import static org.assertj.core.api.Assertions.*;
 
-class UsdCreditsTest {
+class PlatformWalletTest {
     @TempDir Path directory;
-    private static UsdCredits.Adjustment grant(String value) {
-        return new UsdCredits.Adjustment(UUID.randomUUID().toString(),"grant",value,"trial",null);
+    private static PlatformWallet.Adjustment grant(String value) {
+        return new PlatformWallet.Adjustment(UUID.randomUUID().toString(),"grant",value,"trial",null);
     }
 
     @Test void concurrentReplayPendingConsumptionAndRestart() throws Exception {
         var first=grant("10");
         try (var db=PgFixture.open(directory); var pool=Executors.newVirtualThreadPerTaskExecutor()) {
-            var accounts=new UsdCredits(db);
+            var accounts=new PlatformWallet(db);
             assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0");
             var requests=java.util.stream.IntStream.range(0,12).mapToObj(i ->
                     pool.submit(() -> accounts.adjust("1001","1000",first))).toList();
@@ -29,7 +29,7 @@ class UsdCreditsTest {
             assertThatThrownBy(() -> accounts.adjust("1001","1002",first)).isInstanceOf(ServerException.class);
             var debit=new BigDecimal("20000000000000001");
             accounts.pending("1001",debit);
-            var correction=new UsdCredits.Adjustment(UUID.randomUUID().toString(),"correction","-8","correction",null);
+            var correction=new PlatformWallet.Adjustment(UUID.randomUUID().toString(),"correction","-8","correction",null);
             assertThat(accounts.adjust("1001","1000",correction).applied()).isFalse();
             accounts.adjust("1001","1000",grant("20"));
             assertThat(accounts.adjust("1001","1000",correction).applied()).isFalse();
@@ -46,7 +46,7 @@ class UsdCreditsTest {
             assertThat(accounts.history("1001",page.nextCursor(),2).rows()).hasSize(1);
         }
         try (var db=PgFixture.open(directory)) {
-            var accounts=new UsdCredits(db);
+            var accounts=new PlatformWallet(db);
             assertThat(accounts.adjust("1001","1000",first).afterUsd()).isEqualTo("10");
             assertThat(accounts.balance("1001").availableUsd()).isEqualTo("27.9999999999999999");
         }
