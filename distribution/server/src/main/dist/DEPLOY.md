@@ -67,12 +67,24 @@ enabled platform administrator's `xak_` available for recovery.
 4. Sign in with the existing platform key. In **登录方式**, choose **绑定 GitHub**
    or **绑定 Google**, authorize, verify both accounts and select **确认绑定**.
    Sign out, sign back in with the provider and check the original ID, Project
-   and wallet. Unlinked accounts receive no new account or permissions.
+   and wallet. Ordinary login never creates an account.
 5. Before disabling a provider check accounts relying on it and provide an
    alternate login. A restart ends browser sessions. If login fails, verify
    origin, callback, enabled client, credentials and clock. Use the emergency
    key for recovery. For a lost confirmation response, inspect **登录方式**
    before repeating anything. Never copy a callback, cookie or token into logs.
+
+## Invite customers
+
+Enable XA LLM consumption and member creation, and configure at least one
+browser provider above. Upgrading creates no enabled invitation. In the XA LLM
+customer view, a Project manager can create **直营邀请** for a free Playground
+or observation-only group. For an agent, authorize a group in **可发放方案**.
+The agent opens **邀请客户** and chooses a gift from their own shared wallet.
+Optional limits count all successful signups and USD sent across link rotations.
+Verify /llm/invite through the HTTPS console origin. Keep the fragment private.
+A blocked grant requires available funds and remaining budget. After a lost
+response sign in with the same identity and check the workspace before retrying.
 
 ## Preserve the installation
 

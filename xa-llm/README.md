@@ -903,6 +903,51 @@ select a personal Key in Playground or review the wallet. An enabled account
 with the required Project, group and personal Key can keep using model clients
 after the platform key is cleared. Disabling the account suspends new calls.
 
+## Invited customers
+
+**客户管理 → 直营邀请** is shared by chat Project managers. Select an enabled
+group with at least one free or observation-only Playground route. Direct
+enrollment sends no Credits. For an agent, grant a group under **可发放方案**.
+An enabled agent with customer creation rights can use **邀请客户** to set
+the offer and USD gift per first enrollment, optionally capping total gifts
+and successful signups. Share the copied link privately. Anyone with it may
+apply. Rotate a leaked link or pause new signups. Edits and rotation retain
+the cumulative totals and do not change existing customers. A changed offer
+or re-grant requires the inviter to review and save the group again.
+
+The invitation page shows the sponsor, models, charging mode and gift.
+Sign in with GitHub or Google, or join with an existing platform login.
+Review the sponsor's access to XA LLM consumption and explicitly confirm.
+An eligible first join keeps other Projects and any previous balance.
+A returning customer should enter the existing workspace. Contact the
+operator for withdrawn grants. Opening someone else's link cannot transfer
+a customer. The manual application-code option under **开通客户** remains
+available without a welcome grant.
+
+**创建第一把个人 Key** opens the existing assignment editor. Check the proposed
+model and channel, issue the Key, save its one-time secret and continue to
+Playground or the client guide. No model call is sent until requested.
+A supply outage or a failed Key operation does not reverse enrollment.
+
+Nonzero grants come from the agent's available Platform Wallet, including
+pending consumption and reservations. Shared Credits can also pay for other
+authorized applications. The agent sees their own available balance and the
+customer's XA LLM consumption only. No matching wallet funds or budget means
+no signup and no partial grant. Refill the wallet or change the terms, then
+have the applicant review them again. Confirmed grants do not enter model
+Usage or personal Key spend. Positive receipts keep application-specific
+markers for the verified external identities present at signup. Unlinking
+does not make a previously rewarded identity eligible again. Separate
+identities are not proof of distinct people.
+
+The management endpoint is `/api/v1/llm/invitations`. Use revision zero for
+creation, the current revision for edits and the subpaths `enabled` and
+`rotate` for lifecycle changes. Each source has one current link.
+`POST /api/v1/projects/chat/invitations/preview` accepts the token in the body.
+`activate` checks the pinned applicant, reviewed revision and request UUID.
+Use authenticated `status` with that UUID to verify a lost response. Neither
+a URL visit nor the login callback alone signs up a customer.
+
 ## Customer operations
 
 1. A platform administrator creates an agent in **Console → 用户管理**,

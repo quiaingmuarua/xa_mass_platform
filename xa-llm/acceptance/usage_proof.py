@@ -11,6 +11,7 @@ import uuid
 from decimal import Decimal
 from collections import Counter
 
+from invitation_proof import verify_invitations
 from external_login import IdentityFixture, verify_browser, verify_existing_login
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
@@ -41,6 +42,8 @@ def restore_pricing(run, package, work):
     env["XA_MASS_DATABASE_URL"] += "_restore"
     subprocess.run([*command, "restore", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
     for query in ("SELECT id,group_identity,revision,charge_credits,user_concurrency FROM llm.user_groups ORDER BY id",
+                  "SELECT * FROM llm.invitations ORDER BY invitation_id",
+                  "SELECT * FROM llm.invitation_enrollments ORDER BY request_id",
                   "SELECT * FROM platform.credit_accounts ORDER BY user_id",
                   "SELECT * FROM llm.personal_keys ORDER BY id",
                   "SELECT * FROM llm.key_spend ORDER BY key_id",
@@ -74,11 +77,11 @@ def verify(args, root):
     reference = work / "models.catalog"
     def publish(day, rate):
         offer = dict(provider="general", upstream="flash", conditional=False,
-                     rates=dict(input=str(rate),output="5"))
+                     rates=dict(input=str(rate),output="100000" if args.invitations_only else "5"))
         reference.write_text(json.dumps(dict(format=1, date=day, labs=[], providers={},
                                              models={"general/flash-1214":dict(name="Flash",context=65536,
                                                                          images=True,prices=[offer])})))
-    publish("2026-12-23",1)
+    publish("2026-12-23",0 if args.invitations_only else 1)
     catalog = {"enabled": True, "candidate-count": 16, "member-creation-enabled": True,
                "reference-file": str(reference.resolve())}
     markers = {name: "sk-fake-" + name for name in ("pro-a", "pro-b", "max")}
@@ -196,6 +199,12 @@ def verify(args, root):
                                         "remote-b":dict(scope="selected",models=["reasoning","flash"],
                                                         multiplier=second_rate)}))
         ui = Workspace(stack, gate)
+        if args.invitations_only:
+            # Two deterministic output tokens at 100000 USD per million give exactly 0.20 USD.
+            sim.control("behavior",account="max",fault="normal",once=False,chunks=2)
+            verify_invitations(fixture, ui, run, http, policy, ready, fixed=True)
+            restore_pricing(run,runtime[0],work)
+            return
         east = onboard(ui, gate, witness, api.key)
         http("/api/v1/users", dict(userId="agentb", displayName="West", role="agent", projectIds=["chat"]))
         west = http("/api/v1/users/agentb/access-key", {})["accessKey"]
@@ -743,12 +752,14 @@ def verify(args, root):
         print("PASS pricing vs stream faults, no overcharge, 503 before dispatch, normal JSON and second channel, admin trace",flush=True)
         verify_browser(fixture, ui, run, http, alice, token_b, send, funds, request, ready, bob)
         verify_existing_login(fixture, ui, run, http, east_active)
+        verify_invitations(fixture, ui, run, http, policy, ready)
         restore_pricing(run,runtime[0],work)
 
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-zip", required=True, type=Path)
+    parser.add_argument("--invitations-only", action="store_true")
     parser.add_argument("--import-from", type=Path)
     parser.add_argument("--importer", type=Path)
     parser.add_argument("--host-jar", required=True, type=Path)

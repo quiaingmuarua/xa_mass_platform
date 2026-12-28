@@ -251,7 +251,15 @@ Old points never add funds. Old tasks cannot start new purchases. Review and act
 USD prices, then fund accounts explicitly. Back up `batch_checks.task_charges` with
 the shared account and model usage. No automatic conversion, refund or downgrade is available.
 
-## Personal Key controls
+## Invitation enrollment and external identities
+
+V15 adds one invitation per source and immutable successful enrollment receipts
+in llm. No existing account, grant or customer is backfilled. Minimum Runtime
+contract 8 is unchanged. Earlier programs cannot offer invited signup.
+Restore invitations, receipts, current links, directory, customers, groups
+and wallet balances from one recovery point. Reconcile grants since the
+backup and rotate any superseded link before reopening traffic. A pending
+browser confirmation does not survive restart.
 
 V14 raises the minimum Runtime contract to 8. A user with no legacy
 `access_key_sha256` stays disabled. After migration `platform.users.enabled`
@@ -260,6 +268,8 @@ governs access independently of that credential. Restore it and the unique
 A restore requires fresh browser sign-in. Provider client secrets remain
 external to backups. Verify an enabled platform manager with a key before
 the upgrade. Earlier runtimes cannot enforce account suspension.
+
+## Personal Key controls
 
 V13 raises the minimum Runtime contract to 7. Older binaries cannot enforce
 pause, expiry, concurrency or debit thresholds. Existing credentials and routes
