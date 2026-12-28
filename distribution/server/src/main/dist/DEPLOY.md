@@ -56,9 +56,14 @@ enabled platform administrator's `xak_` available for recovery.
    installer nor the disabled providers need internet access. Live login needs
    outbound HTTPS to the selected provider's authorization, token and user
    or signing-key endpoints. Keep the system clock accurate.
-3. Run the normal dry-run and deploy. Confirm `GET /api/v1/auth/providers`
-   lists the intended providers. Keep callback query strings out of proxy
-   logs. Retain the normal maintenance and acceptance restrictions.
+3. Run the normal dry-run and deploy. The installer reads `GET /api/v1/auth/providers`
+   without a Bearer token and checks the enabled names, including an empty set.
+   `LOGIN_PROVIDERS_MISMATCH` reports the expected and observed names.
+   For `LOGIN_PROVIDERS_UNAVAILABLE`, check the local endpoint and ingress.
+   A new activation stays restricted until verification passes. A failed
+   login-list check on an already accepted, otherwise healthy installation
+   reports the problem and preserves traffic. Fix the cause and rerun the
+   same command. Keep callback query strings out of proxy logs.
 4. Sign in with the existing platform key. In **登录方式**, choose **绑定 GitHub**
    or **绑定 Google**, authorize, verify both accounts and select **确认绑定**.
    Sign out, sign back in with the provider and check the original ID, Project

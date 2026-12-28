@@ -266,6 +266,7 @@ Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己�
 两个外部 Java 应用的接入和回执核对见[独立消费示例](../../../integrations/independent-runtime/consumer/README.md)。
 
 已绑定可用外部身份时，清除平台密钥只拒绝该密钥的后续请求。要停止账号全部新增使用，请在用户管理选择停用账号。
+部署工具会核对工作台实际开放的登录方式，即使未启用外部登录也会检查空列表。该检查不访问第三方，也不能代替真实登录验收。
 浏览器登录配置、回调地址和应急入口见[随包说明](../../../distribution/server/src/main/dist/DEPLOY.md#browser-login)。
 删除 Worker 网关凭据主要拒绝新接入，
 撤销已有连接还需实际关闭连接，不能把 Nginx reload 当作已断连。

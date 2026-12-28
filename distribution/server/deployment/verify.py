@@ -1,10 +1,12 @@
 """Read-only capability and acceptance checks. Never initiate inference."""
 
+import http.client
 import json
 import re
 from datetime import datetime, timezone
 
 from verify_upgrade import request_page, verify_llm
+from .config import LOGIN_PROVIDERS
 from .common import Problem, canonical, digest, need, private, read_json, secret, wait_for
 
 
@@ -230,6 +232,26 @@ def confirm_calls(activation, proposal, result, selection):
                   + f"Review these verified calls. If intended, rerun the same deploy command with "
                     f"--accept-calls {code}. No inference will be sent.",
                   status="pending_acceptance", retryable=True, actual={"calls": summary, "confirmation": code})
+
+
+def verify_login_providers(svc, *, existing=False):
+    """Read the public workbench entry without credentials or calls to the external providers."""
+    expected = sorted(svc.cfg.login_providers)
+    state = "blocked" if existing else "pending_acceptance"
+    try:
+        status, body = svc.request("/api/v1/auth/providers")
+        providers = json.loads(body) if status == 200 else None
+    except (OSError, http.client.HTTPException, ValueError):
+        providers = None
+    if (not isinstance(providers, list) or any(name not in LOGIN_PROVIDERS for name in providers)
+            or len(set(providers)) != len(providers)):
+        raise Problem("LOGIN_PROVIDERS_UNAVAILABLE",
+                      "Check the public login provider endpoint and console ingress, then rerun verification.",
+                      expected=expected, status=state, retryable=True)
+    if sorted(providers) != expected:
+        raise Problem("LOGIN_PROVIDERS_MISMATCH",
+                      "Compare authentication settings and Runtime credentials with the configured providers.",
+                      expected=expected, actual=sorted(providers), status=state, retryable=True)
 
 
 def verify(svc, activation, accepted=None, *, accept_calls=None):

@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import pwd
 import re
 from urllib.parse import urlsplit
 
@@ -68,9 +67,13 @@ def ingress_limits(ingress):
     return {k.replace("-", "_"): v for k, v in values.items()}
 
 
+LOGIN_PROVIDERS = ("github", "google")
+
+
 def configure_login(raw, mass, credentials):
-    auth = section(raw, "authentication", "public-origin github google", False)
-    for provider in ("github", "google"):
+    auth = section(raw, "authentication", "public-origin " + " ".join(LOGIN_PROVIDERS), False)
+    enabled = []
+    for provider in LOGIN_PROVIDERS:
         client = section(auth, provider, "enabled client-id client-secret-file", False)
         if not flag(client, "enabled"):
             continue
@@ -81,10 +84,12 @@ def configure_login(raw, mass, credentials):
              and client.get("client-secret-file"), "LOGIN_CLIENT", "Supply the client id and private secret file.")
         path = absolute(client["client-secret-file"])
         need(private(path).stat().st_size <= 4096 and secret(path).strip(), "LOGIN_SECRET", "Check the login secret file.")
+        enabled.append(provider)
         credentials["login-" + provider] = path
         mass.setdefault("authentication", {"public-origin": auth["public-origin"]})[provider] = {
             "enabled": True, "client-id": client_id
         }
+    return enabled
 
 
 class Config:
@@ -114,6 +119,7 @@ class Config:
             "Choose a dedicated Runtime unit name.",
         )
         self.user = name(rt.get("user", "xa-mass"))
+        import pwd
         need(pwd.getpwnam(self.user).pw_uid > 0, "RUNTIME_USER", "Provision a non-root Runtime account.")
         self.initial_heap = rt.get("initial-heap-mib")
         self.max_heap = rt.get("maximum-heap-mib")
@@ -314,7 +320,7 @@ class Config:
                     "runtime-websocket": {"public-uri": f"wss://{origin}/api/v1/worker-delivery/websocket"}
                 }
             }
-        configure_login(raw, mass, self.credentials)
+        self.login_providers = configure_login(raw, mass, self.credentials)
         if self.apps["llm"]:
             cfg = {
                 "consumption": {"enabled": True},

@@ -137,7 +137,7 @@ class Services:
             "login": cfg.pg["runtime"]["XA_MASS_DATABASE_USERNAME"],
             "database": cfg.db["url"],
             "jar": cfg.identity["jar"],
-            "loginProviders": [p for p in ("github", "google") if "login-" + p in cfg.credentials],
+            "loginProviders": cfg.login_providers,
             "master": "master" in cfg.credentials,
             "ca": "root-ca" in cfg.credentials,
             "config": str(cfg.runtime),
