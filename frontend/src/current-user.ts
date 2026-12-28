@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type RoleDefinition, isRole } from "@/access-policy";
-import { bearerHeaders, isAccessKey } from "@/access-session";
+import { loginHeaders, isAccessKey, type Login } from "@/access-session";
 import type { ConsoleUser } from "@/development-users";
 import { HttpOriginError, TaskApiError } from "@/task-caller";
 import { normalizeTaskUserId } from "@/task-user-id";
@@ -86,10 +86,11 @@ const me = z
   })
   .strict();
 
-export async function authenticate(accessKey: string): Promise<AuthenticatedUser> {
-  if (!isAccessKey(accessKey)) throw new TaskApiError(401, "访问密钥格式无效");
+export async function authenticate(accessKey: Login): Promise<AuthenticatedUser> {
+  if (typeof accessKey === "string" && !isAccessKey(accessKey))
+    throw new TaskApiError(401, "访问密钥格式无效");
   const response = await fetch("/api/v1/me", {
-    headers: bearerHeaders(accessKey),
+    headers: loginHeaders(accessKey),
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(10000)
@@ -98,7 +99,11 @@ export async function authenticate(accessKey: string): Promise<AuthenticatedUser
   if (!response.ok)
     throw new TaskApiError(
       response.status,
-      response.status === 401 ? "访问密钥无效或已被清除" : "无法确认当前身份"
+      response.status === 401
+        ? typeof accessKey === "string"
+          ? "访问密钥无效或已撤销"
+          : "登录已失效"
+        : "无法确认当前身份"
     );
   const value = me.parse(await response.json());
   const { role, ...user } = value;

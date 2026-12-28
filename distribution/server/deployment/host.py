@@ -137,6 +137,7 @@ class Services:
             "login": cfg.pg["runtime"]["XA_MASS_DATABASE_USERNAME"],
             "database": cfg.db["url"],
             "jar": cfg.identity["jar"],
+            "loginProviders": cfg.login_providers,
             "master": "master" in cfg.credentials,
             "ca": "root-ca" in cfg.credentials,
             "config": str(cfg.runtime),
@@ -527,6 +528,8 @@ def serve(path):
         "--spring.config.location=classpath:/,file:" + p["config"],
         "--spring.web.resources.static-locations=" + (Path.cwd() / "frontend/dist").as_uri() + "/",
     ]
+    for provider in p["loginProviders"]:
+        command.append(f"--xa.mass.authentication.{provider}.client-secret-file=" + str(credentials / ("login-" + provider)))
     if p["master"]:
         command.append("--xa.mass.scenarios.llm.encryption.key-file=" + str(private_master(credentials)))
     os.execve(command[0], command, env)

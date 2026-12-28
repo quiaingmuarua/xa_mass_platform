@@ -118,7 +118,7 @@ describe("credit account facts", () => {
       "1001"
     );
     expect((await source.account(OPERATOR_A, "1001")).balance).toBe(100);
-    await directory.clearKey(ADMIN, "1001");
+    await directory.setEnabled(ADMIN, "1001", false);
     await directory.save(
       ADMIN,
       { ...developmentUsers[1]!, role: "admin", allProjects: true, projectIds: [] },

@@ -1,6 +1,15 @@
 {
   "components" : {
     "schemas" : {
+      "AccountState" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "enabled" ],
+        "type" : "object"
+      },
       "ActionOutcome" : {
         "properties" : {
           "code" : {
@@ -2118,6 +2127,21 @@
         },
         "type" : "object"
       },
+      "Link" : {
+        "properties" : {
+          "displayLabel" : {
+            "type" : "string"
+          },
+          "linkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "provider" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "LlmCooldownChange" : {
         "properties" : {
           "builtIn" : {
@@ -2385,6 +2409,14 @@
         },
         "type" : "object"
       },
+      "Location" : {
+        "properties" : {
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "MagpieCatalog" : {
         "properties" : {
           "endpoint" : {
@@ -2602,6 +2634,23 @@
           },
           "streaming" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Methods" : {
+        "properties" : {
+          "hasAccessKey" : {
+            "type" : "boolean"
+          },
+          "identities" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Link"
+            },
+            "type" : "array"
+          },
+          "pending" : {
+            "$ref" : "#/components/schemas/Link"
           }
         },
         "type" : "object"
@@ -4279,6 +4328,27 @@
         },
         "type" : "object"
       },
+      "Session" : {
+        "properties" : {
+          "csrf" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "instance" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SettlementHealth" : {
         "properties" : {
           "inFlight" : {
@@ -4306,6 +4376,17 @@
           "waiting" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Start" : {
+        "properties" : {
+          "purpose" : {
+            "type" : "string"
+          },
+          "workspace" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -5432,8 +5513,17 @@
           "displayName" : {
             "type" : "string"
           },
+          "enabled" : {
+            "type" : "boolean"
+          },
           "hasAccessKey" : {
             "type" : "boolean"
+          },
+          "loginProviders" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "projectIds" : {
             "items" : {
@@ -6451,6 +6541,12 @@
         "description" : "Per-user access key from activation or platform management. Provider Prepare requires an enabled supplier with a Group grant. trusted Host and internal Adapter routes use their deployment ingress.",
         "scheme" : "bearer",
         "type" : "http"
+      },
+      "browserSession" : {
+        "description" : "Same-origin browser session. Pin X-XA-Login on every request and send X-XA-CSRF and Origin for writes.",
+        "in" : "cookie",
+        "name" : "__Host-xa-mass-session",
+        "type" : "apiKey"
       }
     }
   },
@@ -6461,6 +6557,202 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/auth/logout" : {
+      "post" : {
+        "operationId" : "logout",
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "End this browser session",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/auth/logout-all" : {
+      "post" : {
+        "operationId" : "logoutAll",
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "End every browser session belonging to the caller",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/auth/providers" : {
+      "get" : {
+        "operationId" : "providers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array",
+                  "uniqueItems" : true
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Configured login providers, without client settings",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/auth/session" : {
+      "get" : {
+        "operationId" : "session",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Session"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Check this browser's session and obtain its request binding, never the cookie",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/auth/{provider}/callback" : {
+      "get" : {
+        "operationId" : "callback",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "303" : {
+            "description" : "Return to the same workbench"
+          }
+        },
+        "summary" : "Complete a single-use authorization with the original browser and provider",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/auth/{provider}/start" : {
+      "post" : {
+        "operationId" : "start",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Start"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Location"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller lacks operation access"
+          }
+        },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Start same-origin login or authenticated linking with a tab-bound X-XA-Binding intent",
+        "tags" : [ "Development Users" ]
+      }
+    },
     "/api/v1/credits/accounts/{userId}" : {
       "get" : {
         "operationId" : "read",
@@ -6536,6 +6828,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read available, settled and pending USD credits",
         "tags" : [ "Development Users" ]
@@ -6632,6 +6926,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read manual USD adjustments, most recent first",
         "tags" : [ "Development Users" ]
@@ -6730,6 +7026,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Apply a USD adjustment once by requestId. A rejected correction retains its original result.",
         "tags" : [ "Development Users" ]
@@ -6817,6 +7115,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Look up the immutable USD adjustment receipt. Absence does not prove rollback.",
         "tags" : [ "Development Users" ]
@@ -6862,6 +7162,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List agent accounts and assigned customer counts (project management only)",
         "tags" : [ "Tasks" ]
@@ -6915,6 +7217,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Monthly agent consumption and active customers by agent ID",
         "tags" : [ "Tasks" ]
@@ -6965,6 +7269,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read the active groups that this Project can delegate to an agent",
         "tags" : [ "Tasks" ]
@@ -7023,6 +7329,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace this agent's grantable groups after reviewing their current identities",
         "tags" : [ "Tasks" ]
@@ -7066,6 +7374,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read configured LLM models",
         "tags" : [ "Tasks" ]
@@ -7128,6 +7438,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Inspect the active XA LLM resource declaration",
         "tags" : [ "Tasks" ]
@@ -7211,6 +7523,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read own group, channel multipliers and eligible model prices",
         "tags" : [ "Tasks" ]
@@ -7294,6 +7608,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read user groups and membership",
         "tags" : [ "Tasks" ]
@@ -7385,6 +7701,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Apply the reviewed user group or member change",
         "tags" : [ "Tasks" ]
@@ -7476,6 +7794,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read enabled model group options. Include disabled groups and counts for group administration.",
         "tags" : [ "Tasks" ]
@@ -7569,6 +7889,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview a group edit, empty group deletion or membership replacement",
         "tags" : [ "Tasks" ]
@@ -7611,6 +7933,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read only the logged-in member's USD balance and XA LLM charging conditions",
         "tags" : [ "Tasks" ]
@@ -7663,6 +7987,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Current customer roster with period usage",
         "tags" : [ "Tasks" ]
@@ -7707,6 +8033,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Export all matching customer summaries in USD",
         "tags" : [ "Tasks" ]
@@ -7755,6 +8083,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Redacted consumption for one authorized customer",
         "tags" : [ "Tasks" ]
@@ -7807,6 +8137,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Customer totals, trend and rankings in USD",
         "tags" : [ "Tasks" ]
@@ -8120,6 +8452,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List own personal keys without secrets",
         "tags" : [ "Tasks" ]
@@ -8211,6 +8545,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Issue a personal key. Save the token now. It cannot be retrieved again.",
         "tags" : [ "Tasks" ]
@@ -8312,6 +8648,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Edit a personal key and its maker routes without rotating the token",
         "tags" : [ "Tasks" ]
@@ -8412,6 +8750,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Pause or resume an owned Key without replacing its credentials or limits",
         "tags" : [ "Tasks" ]
@@ -8512,6 +8852,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace only the personal Key secret. Save the token now. It cannot be retrieved again.",
         "tags" : [ "Tasks" ]
@@ -8606,6 +8948,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Permanently revoke your own personal key",
         "tags" : [ "Tasks" ]
@@ -8699,6 +9043,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create a chat-only member and return its initial key once",
         "tags" : [ "Tasks" ]
@@ -8744,6 +9090,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List groups assignable to a new member without exposing other memberships",
         "tags" : [ "Tasks" ]
@@ -8822,6 +9170,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Run Playground with an owned personal key ID and platform login",
         "tags" : [ "messages-controller" ]
@@ -8895,6 +9245,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Inspect managed built-in supply",
         "tags" : [ "Tasks" ]
@@ -8978,6 +9330,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List trusted remote channel bindings",
         "tags" : [ "Tasks" ]
@@ -9069,6 +9423,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Approve a provider account and Host-local channel",
         "tags" : [ "Tasks" ]
@@ -9162,6 +9518,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Withdraw a remote approval",
         "tags" : [ "Tasks" ]
@@ -9255,6 +9613,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create managed channel",
         "tags" : [ "Tasks" ]
@@ -9348,6 +9708,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Install a channel definition on this Host",
         "tags" : [ "Tasks" ]
@@ -9449,6 +9811,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Adopt mapping and model subsets while stopped",
         "tags" : [ "Tasks" ]
@@ -9550,6 +9914,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Link identical local channel",
         "tags" : [ "Tasks" ]
@@ -9651,6 +10017,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Remove an empty managed Host channel reference",
         "tags" : [ "Tasks" ]
@@ -9733,6 +10101,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Apply or clear an absolute scheduling deadline for the observed replicas (chat Project management)",
         "tags" : [ "Tasks" ]
@@ -9816,6 +10186,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Inspect current instance scheduling cooldowns without changing Worker state",
         "tags" : [ "Tasks" ]
@@ -9889,6 +10261,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Inspect XA LLM global definitions",
         "tags" : [ "Tasks" ]
@@ -9992,6 +10366,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create or edit API provider",
         "tags" : [ "Tasks" ]
@@ -10075,6 +10451,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Review new models granted to whole-channel groups and existing keys",
         "tags" : [ "Tasks" ]
@@ -10176,6 +10554,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace the ordered Desktop mappings for one model provider",
         "tags" : [ "Tasks" ]
@@ -10279,6 +10659,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create or edit model provider",
         "tags" : [ "Tasks" ]
@@ -10382,6 +10764,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create, edit or delete an actual model",
         "tags" : [ "Tasks" ]
@@ -10432,6 +10816,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Discover registered remote Host managers. Registration does not prove reachability.",
         "tags" : [ "Tasks" ]
@@ -10484,6 +10870,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
         "tags" : [ "Tasks" ]
@@ -10536,6 +10924,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read one live DESCRIBE page or OBSERVE one instance via targeted Task RPC",
         "tags" : [ "Tasks" ]
@@ -10629,6 +11019,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create managed instance",
         "tags" : [ "Tasks" ]
@@ -10730,6 +11122,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).",
         "tags" : [ "Tasks" ]
@@ -10841,6 +11235,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Disable managed instance",
         "tags" : [ "Tasks" ]
@@ -10942,6 +11338,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Enable managed instance",
         "tags" : [ "Tasks" ]
@@ -11043,6 +11441,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Permanently retire a stopped, drained managed instance",
         "tags" : [ "Tasks" ]
@@ -11144,6 +11544,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Verify managed instance",
         "tags" : [ "Tasks" ]
@@ -11257,6 +11659,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview Magpie channels and chat models without saving credentials or starting inference",
         "tags" : [ "Tasks" ]
@@ -11300,6 +11704,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read the installed models.dev reference and dated base price offers",
         "tags" : [ "Tasks" ]
@@ -11413,6 +11819,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read XA LLM runtime-local usage since startup",
         "tags" : [ "Tasks" ]
@@ -11487,6 +11895,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read persisted XA LLM calls",
         "tags" : [ "Tasks" ]
@@ -11570,6 +11980,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read user-day totals or request a bounded exact analysis",
         "tags" : [ "Tasks" ]
@@ -11612,6 +12024,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Inspect Usage writes, global settlement capacity and temporary model/channel/streaming pauses for chat management",
         "tags" : [ "Tasks" ]
@@ -11867,8 +12281,178 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read the authenticated user's role, Projects and Worker Provider qualification",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/me/identities" : {
+      "get" : {
+        "operationId" : "identities",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Methods"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "List my login methods and any pending identity for this login and tab",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/me/identities/{provider}" : {
+      "delete" : {
+        "operationId" : "unlinkIdentity",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Methods"
+                }
+              }
+            },
+            "description" : "Updated login methods"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Last login method"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Unlink this identity and revoke its sessions, retaining another way to log in",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/me/identities/{provider}/confirm" : {
+      "post" : {
+        "operationId" : "confirmIdentity",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Methods"
+                }
+              }
+            },
+            "description" : "Updated login methods"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "An identity is already linked"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Confirm the proposed identity for this login and tab",
         "tags" : [ "Development Users" ]
       }
     },
@@ -11941,6 +12525,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Sample scheduling states for my own registered Workers in a granted Group",
         "tags" : [ "Worker Resources" ]
@@ -12003,6 +12589,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List startup and control-plane Pool Instances from in-memory snapshots without PostgreSQL or Redis I/O",
         "tags" : [ "Worker Resources" ]
@@ -12083,6 +12671,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Register a declarative control-plane Pool Instance (ANY, WINDOW, or TARGET; administrator only)",
         "tags" : [ "Worker Resources" ]
@@ -12156,6 +12746,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Delete an unused control-plane Pool Instance (administrator only, idempotent when absent)",
         "tags" : [ "Worker Resources" ]
@@ -12233,6 +12825,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Observe managed refill declarations, last selection and full local target coverage",
         "tags" : [ "Worker Resources" ]
@@ -12328,6 +12922,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace one opted-in service refill policy without changing resident stock",
         "tags" : [ "Worker Resources" ]
@@ -12393,6 +12989,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read the current in-memory Project directory without Runtime or PostgreSQL reads",
         "tags" : [ "Tasks" ]
@@ -12473,6 +13071,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)",
         "tags" : [ "Tasks" ]
@@ -12546,6 +13146,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Delete an unused editable control-plane Project (administrator only, idempotent when absent)",
         "tags" : [ "Tasks" ]
@@ -12614,6 +13216,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups",
         "tags" : [ "Tasks" ]
@@ -12702,6 +13306,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace Pool and Targeted bindings for an editable control-plane Project (administrator only)",
         "tags" : [ "Tasks" ]
@@ -12802,6 +13408,8 @@
         },
         "security" : [ { }, {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Is customer enrollment open for this Project?",
         "tags" : [ "Development Users" ]
@@ -12912,6 +13520,8 @@
         },
         "security" : [ { }, {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Accept a reviewed grant once. Only a new account receives a login key. Never retry automatically.",
         "tags" : [ "Development Users" ]
@@ -13015,6 +13625,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Approve a pending request as the authenticated agent. Never issues a credential.",
         "tags" : [ "Development Users" ]
@@ -13118,6 +13730,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read only this agent's currently authorized Project offers",
         "tags" : [ "Development Users" ]
@@ -13228,6 +13842,8 @@
         },
         "security" : [ { }, {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Request enrollment for 15 minutes. Keep the one-time claim secret in this tab. Sign in to join with an existing account.",
         "tags" : [ "Development Users" ]
@@ -13338,6 +13954,8 @@
         },
         "security" : [ { }, {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Check this applicant's request, including after a lost response. Never returns a login key.",
         "tags" : [ "Development Users" ]
@@ -13424,6 +14042,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read a bounded Project or user Task batch, without pagination or Result reads",
         "tags" : [ "Tasks" ]
@@ -13501,6 +14121,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Point-read a known Task in a configured Project",
         "tags" : [ "Tasks" ]
@@ -13590,6 +14212,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read bounded Task Item counts after validating every Project and caller identity",
         "tags" : [ "Tasks" ]
@@ -13663,6 +14287,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read bound Groups and the Matching Pools and functions authorized for this Project",
         "tags" : [ "Tasks" ]
@@ -13718,6 +14344,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read effective roles with users.manage",
         "tags" : [ "Development Users" ]
@@ -13798,6 +14426,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create a restricted role (administrator with users.manage)",
         "tags" : [ "Development Users" ]
@@ -13885,6 +14515,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Observe bounded Worker network projections",
         "tags" : [ "Runtime View" ]
@@ -13960,6 +14592,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview a bounded Task Score window",
         "tags" : [ "Runtime View" ]
@@ -14003,6 +14637,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List Groups from startup Matching configuration and current Project bindings",
         "tags" : [ "Runtime View" ]
@@ -14073,6 +14709,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read a Group's Matching capabilities, host-configured bindings and current Projects",
         "tags" : [ "Runtime View" ]
@@ -14143,6 +14781,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Observe bounded buckets and sampled Workers for one configured (WorkerGroup, Pool) without Redis I/O",
         "tags" : [ "Runtime View" ]
@@ -14227,6 +14867,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview a bounded Worker sample",
         "tags" : [ "Runtime View" ]
@@ -14314,6 +14956,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Observe bounded Worker scheduling projections",
         "tags" : [ "Runtime View" ]
@@ -14392,6 +15036,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Load known WorkerGroups by ID",
         "tags" : [ "Runtime View" ]
@@ -14467,6 +15113,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview a bounded WorkerGroup sample",
         "tags" : [ "Runtime View" ]
@@ -14509,6 +15157,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read process-local CandidateBudget and per-(WorkerGroup, Pool) inventory summary without Redis I/O",
         "tags" : [ "Runtime View" ]
@@ -14617,6 +15267,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List immutable finite Task history in the current scope",
         "tags" : [ "Tasks" ]
@@ -14694,6 +15346,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read a saved finite Task",
         "tags" : [ "Tasks" ]
@@ -14787,6 +15441,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Page saved Item inputs, independent states and observed Results",
         "tags" : [ "Tasks" ]
@@ -14864,6 +15520,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview at most 100 observed historical Results",
         "tags" : [ "Tasks" ]
@@ -14941,6 +15599,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Export every successful historical Result as JSONL",
         "tags" : [ "Tasks" ]
@@ -15013,6 +15673,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create a finite Task",
         "tags" : [ "Tasks" ]
@@ -15086,6 +15748,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Create or reuse an active Server-minted RPC channel",
         "tags" : [ "Tasks" ]
@@ -15167,6 +15831,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Approve a finite Task",
         "tags" : [ "Tasks" ]
@@ -15239,6 +15905,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Close a finite Task or an administrator-managed raw RPC channel",
         "tags" : [ "Tasks" ]
@@ -15311,6 +15979,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Confirm a known Task's directory entry from its immutable Server metadata",
         "tags" : [ "Tasks" ]
@@ -15400,6 +16070,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Append Items to a finite Task",
         "tags" : [ "Tasks" ]
@@ -15485,6 +16157,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Call a managed Task",
         "tags" : [ "Tasks" ]
@@ -15576,6 +16250,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Load TaskItem score states",
         "tags" : [ "Tasks" ]
@@ -15649,6 +16325,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Export successful finite Task results",
         "tags" : [ "Tasks" ]
@@ -15740,6 +16418,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Load TaskItem result states",
         "tags" : [ "Tasks" ]
@@ -15812,6 +16492,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Preview at most 100 raw Task results without continuation",
         "tags" : [ "Tasks" ]
@@ -15900,6 +16582,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Take current RPC Results",
         "tags" : [ "Tasks" ]
@@ -15972,6 +16656,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Advance eligible finite Task archival/purge or immediately purge a closed RPC Task",
         "tags" : [ "Tasks" ]
@@ -16027,6 +16713,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read directory users; access-key presence only, never key material",
         "tags" : [ "Development Users" ]
@@ -16097,6 +16785,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Add a user without an access key or Worker grants. Use the Worker groups operation to grant access.",
         "tags" : [ "Development Users" ]
@@ -16177,6 +16867,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Update another user's name, role and Projects. Worker grants are managed separately.",
         "tags" : [ "Development Users" ]
@@ -16247,8 +16939,10 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
-        "summary" : "Clear another user's access key; later requests with it are rejected",
+        "summary" : "With another login available, clear another user's access key; later requests with it are rejected",
         "tags" : [ "Development Users" ]
       },
       "post" : {
@@ -16270,7 +16964,7 @@
                 }
               }
             },
-            "description" : "Current directory value"
+            "description" : "Issued credential, shown once"
           },
           "400" : {
             "content" : {
@@ -16315,8 +17009,92 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
-        "summary" : "Issue another user's access key, replacing any previous key; the key is returned only once",
+        "summary" : "Enable and issue another user's access key, replacing any previous key; the key is returned only once",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/users/{userId}/enabled" : {
+      "post" : {
+        "operationId" : "enabled",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AccountState"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description" : "Current directory value"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid user, role, Project or update"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "No available external login. Enable by issuing a new key"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Disable an account and revoke logins, or restore an account with a usable external login",
         "tags" : [ "Development Users" ]
       }
     },
@@ -16395,6 +17173,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Replace another user's Worker group grants. An empty list revokes all grants.",
         "tags" : [ "Development Users" ]
@@ -16550,6 +17330,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Call an Adapter or caller-selected Workers directly",
         "tags" : [ "Worker Delivery" ]
@@ -16818,6 +17600,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List registered WorkerGroups with deletion protection reasons and Kernel Worker state counts",
         "tags" : [ "Worker Resources" ]
@@ -16906,6 +17690,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Idempotently remove an idle WorkerGroup's Runtime state",
         "tags" : [ "Worker Resources" ]
@@ -16991,6 +17777,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Update metadata (attributes and eventCodes) for a registered WorkerGroup",
         "tags" : [ "Worker Resources" ]
@@ -17076,6 +17864,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Idempotently remove a single offline Worker's Runtime state",
         "tags" : [ "Worker Resources" ]
@@ -17154,6 +17944,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Read Worker connection control (administrator)",
         "tags" : [ "Worker Resources" ]
@@ -17250,6 +18042,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Set or release Worker connection cooldown (administrator)",
         "tags" : [ "Worker Resources" ]
@@ -17340,6 +18134,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Patch Worker platform properties",
         "tags" : [ "Worker Resources" ]
@@ -17419,6 +18215,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Pause Worker scheduling",
         "tags" : [ "Worker Resources" ]
@@ -17498,6 +18296,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Resume Worker scheduling",
         "tags" : [ "Worker Resources" ]
@@ -17757,6 +18557,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "Register a WorkerGroup",
         "tags" : [ "Worker Resources" ]
@@ -17812,6 +18614,8 @@
         },
         "security" : [ {
           "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
         } ],
         "summary" : "List groups open to external Worker Providers. Administrator only.",
         "tags" : [ "Development Users" ]

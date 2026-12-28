@@ -77,7 +77,7 @@ describe.each(["messages", "batch-checks"] as const)(
       );
       expect(await create(A)).toEqual(first);
       expect((await source.loadTask(A, first.taskId)).task).toEqual(original);
-      await directory.clearKey(ADMIN, A.userId);
+      await directory.setEnabled(ADMIN, A.userId, false);
       await directory.save(
         ADMIN,
         {
@@ -149,7 +149,7 @@ it("requires re-entry after a role change and rechecks runtime permissions per r
   const identity = createConsoleIdentity(undefined, [], directory);
   await identity.login(devKey(A.userId));
   const generation = identity.generation.value;
-  await directory.clearKey(ADMIN, A.userId);
+  await directory.setEnabled(ADMIN, A.userId, false);
   await directory.save(
     ADMIN,
     { ...A, displayName: "A admin", role: "admin", allProjects: true, projectIds: [] },
@@ -162,7 +162,7 @@ it("requires re-entry after a role change and rechecks runtime permissions per r
   expect(identity.requireCurrent().role).toBe("admin");
   const runtime = new MockRuntimeViewerDataSource(identity.requireCurrent(), directory);
   await expect(runtime.previewTasks(10)).resolves.toBeDefined();
-  await directory.clearKey(ADMIN, A.userId);
+  await directory.setEnabled(ADMIN, A.userId, false);
   await directory.save(
     ADMIN,
     { ...A, displayName: "A", projectIds: ["messages"] },

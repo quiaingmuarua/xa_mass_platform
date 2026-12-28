@@ -94,7 +94,7 @@ class LlmMemberDirectoryTest {
                 assertThat(member.role()).isEqualTo("member");
                 assertThat(member.workerProvider()).isFalse();
                 assertThatThrownBy(() -> users.createMember(member, "bob1", "Bob",connection -> null, () -> {})).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.update(admin, "alice", new UserDirectory.UpdateUser("Alice","member-issuer",CHAT)))
+                assertThatThrownBy(() -> users.update(member, "alice", new UserDirectory.UpdateUser("Alice","member-issuer",CHAT)))
                         .isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createMember(owner, "alice", "Duplicate",connection -> null, () -> {})).isInstanceOf(ServerException.class);
             }
@@ -117,7 +117,7 @@ class LlmMemberDirectoryTest {
                 for (var uri : List.of("projects","worker-groups","me/","llm/catalogue","llm/configuration","llm/usage/other","unknown"))
                     client.perform(get("/api/v1/" + uri).header("Authorization",auth)).andExpect(status().is4xxClientError());
                 client.perform(post("/api/v1/llm/members").header("Authorization",auth)).andExpect(status().is4xxClientError());
-                users.clearAccessKey(admin,"alice");
+                users.setEnabled(admin,"alice", false);
                 assertThatThrownBy(() -> users.authenticate(newKey)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.create(admin, new UserDirectory.User("test1","X","member-issuer",CHAT)))
                         .isInstanceOf(ServerException.class);
@@ -162,12 +162,12 @@ class LlmMemberDirectoryTest {
                 assertThatThrownBy(() -> users.createRole(admin, new UserDirectory.NewRole("mixed","Custom",
                         List.of("chat.use","chat.customers.view"),null))).isInstanceOf(ServerException.class);
                 var key = users.createMember(admin,"fixed","Client",c -> null,() -> {});
-                users.clearAccessKey(admin,"alpha");
+                users.setEnabled(admin,"alpha", false);
                 assertThatThrownBy(() -> users.authenticate(first.accessKey())).isInstanceOf(ServerException.class);
                 assertThat(users.authenticate(key.accessKey()).userId()).isEqualTo("fixed");
                 var update = new UserDirectory.UpdateUser("New role","member-issuer",CHAT);
                 assertThatThrownBy(() -> users.update(admin,"alpha",update)).isInstanceOf(ServerException.class);
-                users.clearAccessKey(admin,"fixed");
+                users.setEnabled(admin,"fixed", false);
                 assertThatThrownBy(() -> users.update(admin,"fixed",update)).isInstanceOf(ServerException.class);
                 assertThat(users.findUser("fixed").role()).isEqualTo("member");
                 active = users.issueAccessKey(admin,"alpha").accessKey();
@@ -234,7 +234,7 @@ class LlmMemberDirectoryTest {
                         new UserDirectory.User("test1","X",observer.id(),CHAT),
                         new UserDirectory.User("test1","X",observer.id(),List.of(),List.of("supply"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
-                assertThatThrownBy(() -> users.update(admin,"lead1",new UserDirectory.UpdateUser("L",observer.id(),List.of())))
+                assertThatThrownBy(() -> users.update(caller,"lead1",new UserDirectory.UpdateUser("L",observer.id(),List.of())))
                         .isInstanceOf(ServerException.class);
             }
             Files.delete(file);
@@ -242,7 +242,7 @@ class LlmMemberDirectoryTest {
                 var admin = users.authenticate(devKey("1000"));
                 assertThat(users.authenticate(key).role()).isEqualTo("team-lead");
                 assertThat(users.canCreateMember(users.authenticate(key))).isFalse();
-                users.clearAccessKey(admin,"lead1");
+                users.setEnabled(admin,"lead1", false);
                 users.update(admin,"lead1",new UserDirectory.UpdateUser("L","ops-view",List.of()));
                 assertThatThrownBy(() -> users.authenticate(key)).isInstanceOf(ServerException.class);
                 var current = users.authenticate(users.issueAccessKey(admin,"lead1").accessKey());

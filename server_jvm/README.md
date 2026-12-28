@@ -5,7 +5,7 @@ Status: current Runtime API, application admission and Server resource assembly.
 ## Responsibilities and API Reference
 
 Within the [global behavior loop](../doc/kernel/scheduling-overview.md#system-behavior-model),
-Server owns `/api/v1` admission and error mapping, access-key authentication, user/credit/Project
+Server owns `/api/v1` admission and error mapping, browser and access-key authentication, user/credit/Project
 directories, external Worker Identity, Endpoint defaults, Worker Prepare, Task/Direct Call waiting,
 finite retention/history, and Spring provider, Pacer and Adapter assembly. It never selects candidates,
 interprets Matching queries, acquires Worker leases, claims Items, retries execution, recovers Workers,
@@ -156,9 +156,9 @@ request can still fail authentication (401) or resource authorization (403).
 ### Access-key front door
 
 - An optional application credential resolver admits its own Bearer prefix only for exact operations. The filter resolves an active account from Server's current directory and attaches an opaque key ID to the request. No application credential changes the machine exemption table or carries a cached role. Clearing login access suspends these credentials.
-- `AccessKeyFilter` authenticates every `/api/**` request via exactly one `Authorization: Bearer <access key>` header; missing, malformed or unknown keys return `401/18008` with `WWW-Authenticate: Bearer` before routing (so unknown `/api/**` paths also return `401`).
+- For explicit credentials, `AccessKeyFilter` requires exactly one `Authorization: Bearer <access key>` header; missing, malformed or unknown keys return `401/18008` with `WWW-Authenticate: Bearer` before routing (so unknown `/api/**` paths also return `401`).
 - Trusted Host Prepare and Prepare batch can omit the user key outside the configured Provider Group. Prepare requests carrying Authorization are authenticated; [Provider admission](#external-worker-providers) requires Bearer. The enrollment request, status and claim POSTs also accept anonymous applicants with separate possession checks. The remaining exact machine exemptions are `commands:poll`, `workers/{workerId}/results`, `commands:consume`, and `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
-- Each key resolves one immutable per-request `TaskCaller` snapshot (role policy + Project grants) handed to controllers via MVC argument resolver. No request can declare a user, role, grant or service identity. There is no session, password, ThreadLocal or token refresh.
+- Each admitted login resolves one immutable per-request `TaskCaller` snapshot (role policy + Project grants) handed to controllers via MVC argument resolver. No request can declare a user, role, grant or service identity. The browser flow below uses no password or token refresh.
 - Directory updates apply to subsequent requests; admitted work retains its snapshot (including already-issued writes), and user/role/Project/key edits never rewrite Task attribution or creation correlation.
 
 ### User directory and access keys
@@ -177,10 +177,13 @@ all virtual thread carriers. Identity reads remain lock-free.
 An empty database requires explicit initialization.
 
 Login keys contain `xak_` and 32 random base64url bytes. Only the lowercase
-SHA-256 hash is persisted. A missing hash disables new authentication.
+SHA-256 hash is persisted. A missing hash prevents access through that credential.
 The plaintext appears once in an uncached issuance response. Never log it.
-Self-edit and ID reuse are forbidden. Clear a login before changing roles or
-switching between platform and assigned scope. Issue a fresh key afterwards.
+Administrative self-edit and ID reuse are forbidden. Role and platform scope
+changes clear the key and revoke sessions in the same directory edit. With
+no usable external login the account becomes disabled. Ordinary Project and
+WorkerGroup changes take effect on the next request. Keep at least one
+enabled platform manager with an access key.
 
 | Operation under `/api/v1` | Admission and effect |
 | --- | --- |
@@ -188,13 +191,49 @@ switching between platform and assigned scope. Issue a fresh key afterwards.
 | `GET /users` and `GET /roles` | Platform-wide `platform.manage` and `users.manage`. View key presence, scope and role templates. |
 | `POST /roles` | Same management grant. Define a restricted role once. Duplicate and reserved IDs return 409. |
 | `POST /users` and `PUT /users/{userId}` | Same grant. Create without credentials or update another user. Set `allProjects: true` explicitly for a platform administrator. |
-| `POST` and `DELETE /users/{userId}/access-key` | Same grant. Rotate or revoke another account's login. |
+| `POST` and `DELETE /users/{userId}/access-key` | Issue a fresh key and enable the account. DELETE requires a different, configured login method. |
+| `POST /users/{userId}/enabled` | Explicitly stop an account, or restore it if a configured provider remains linked. Stopping clears the platform key, revokes all browser sessions and suspends new personal Key calls. Data, external links, balances and application grants remain intact. |
 | `GET /worker-provider-groups` and `PUT /users/{userId}/worker-groups` | Same grant. Replace a supplier's grants as a set. Use `expectedWorkerGroupIds` to detect stale writes. |
 | `GET /me/worker-groups/{workerGroupId}` | Active supplier with this Group grant. Inspect only scheduling states for caller-owned Workers among up to 100 sampled descriptors. The sample cannot prove total inventory or liveness. |
 
 Both account views include sorted `workerGroupIds` and a derived `workerProvider`
 flag. Attempts to set supply through the flag return 400/18022. A temporarily
 closed Group remains visible and removable. Rotation preserves assignments.
+
+### Browser login
+
+Browser sessions and programmatic keys resolve the same platform user. The
+directory publishes `enabled` independently of `hasAccessKey`. The only durable
+external identity is a unique GitHub numeric ID or Google subject per provider,
+linked to an existing user. Display labels are informational. There is no
+email lookup, automatic registration, claim-based permission grant or token store.
+
+A same-origin POST starts login or linking. The Server holds at most 4,096
+single-use flows for ten minutes, binding the provider, state, S256 challenge
+and verifier, browser cookie and intent. Google ID tokens require a matching
+signature, issuer, audience, authorized party, time and nonce. GitHub identity
+comes from the authenticated user endpoint. Only these server-to-server
+exchanges use provider networking, limited to 16 simultaneous exchanges.
+Callback navigation is restricted to the two workbenches. A link requires
+a second confirmation from the original account, login and tab. If the
+response is lost, inspect `GET /me/identities` before starting again.
+
+The opaque `__Host-xa-mass-session` cookie is Secure, HttpOnly, host-only,
+SameSite=Lax and rooted at /. `GET /auth/session` supplies a browser login
+instance and CSRF value. Send `X-XA-Login` for all session operations and
+`X-XA-CSRF` plus the configured HTTPS Origin on writes. Cookie presence alone
+does not select a caller. An explicit Bearer may arrive with cookies, but
+combining it with a session marker fails. Invalid marked enrollment cannot
+become anonymous. Worker authentication and model clients keep their own
+credentials. No session lookup occurs for those paths.
+
+Sessions expire after seven days or on Runtime restart. A new login replaces
+the browser's previous session. At ten sessions per user the oldest is
+revoked. At 50,000 across the Runtime new logins fail after expired entries
+are reclaimed. Reads use the in-memory index. Revocation visits only the
+owner's sessions. Unlinking removes that provider's sessions. Logging out
+everywhere leaves platform and personal keys intact. Configuration changes
+take effect on restart. See [deployment](../distribution/server/src/main/dist/DEPLOY.md#browser-login).
 
 ### Capability roles
 

@@ -160,6 +160,7 @@ const PREVIEW_UI_CHROME_ALLOWLIST = new Set<string>([
 const CONSOLE_SHARED_ALLOWLIST = new Set<string>([
   "@/access-policy",
   "@/access-session",
+  "@/LoginMethods.vue",
   "@/current-user",
   "@/development-users",
   "@/demo-directory",

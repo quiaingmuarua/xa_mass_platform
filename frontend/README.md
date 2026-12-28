@@ -5,13 +5,24 @@ API identifiers and source directory remain technical names; current Group bindi
 are deployment-owned configuration and do not replace saved Task execution values.
 
 Vue 3 console for Worker and unified Runtime Task observation/management (RPC calls, finite Tasks and cross-Project global scheduling), Scenario pages and public Demo. It is derived from Pure Admin Thin 6.2.0.
-Login uses one per-user access key issued by an administrator, without passwords or
-sessions. Server authenticates every API request from that key against its user directory
+The workbenches share [browser login](../server_jvm/README.md#browser-login)
+and support explicit platform keys in independent tabs. Server resolves each caller against the directory
 and checks Project grants and Task ownership across task entrypoints.
 
 ## Access-key login and access
 
-`/` asks for an access key and enters the console only after Server accepts it.
+Open **登录方式** after signing in to bind or remove GitHub or Google.
+Explicit key tabs ignore the browser cookie. Other tabs pin their browser
+session instance on requests, recheck it on focus and receive logout notices.
+A stale page must sign in again or explicitly choose the current account.
+A key logout clears only that tab. Browser logout can clear an expired local
+session. **退出所有浏览器登录** requires HTTP 204 from the Server. If the login
+has expired, sign in again and explicitly repeat that operation. Other
+devices may still be signed in until the Server confirms revocation.
+**刷新用户** reloads both directory bindings and the enabled login providers.
+If the provider list is unavailable, retry the refresh before removing a key
+or restoring an externally linked user.
+Reloading after a Runtime restart requires a new browser login.
 [Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
 Only platform-wide managers with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.
 Server owns the user directory. Its built-in development
@@ -35,8 +46,7 @@ Task scope, Project scope and home route. In **用户管理 → 角色管理** a
 can inspect effective permissions, add a [capability role](../server_jvm/README.md#capability-roles)
 and assign it from the user form. Observation grants **cross-Project** resource
 visibility. Model users have only Project chat, pure observers have none and
-all custom roles disable Worker supply. Clear the old key before changing a
-role or switching platform scope. The editor shows the resulting effective
+all custom roles disable Worker supply. Role and platform scope changes invalidate previous keys and browser sessions. The editor shows the resulting effective
 permissions and any available Project or WorkerGroup controls.
 
 One account has one role. The administrator preset starts with assigned
@@ -51,9 +61,8 @@ operation controls consume the same permission policy; Catalog availability is a
 separate prerequisite. The Batch Checks configuration view declares its permission
 alongside the route, without a path-regex allowlist.
 
-[Login state](src/console-identity.ts) starts anonymous. Login takes one access key
-(`xak_…`) and resolves it through `GET /api/v1/me`. Model-only users go directly to XA LLM. Observers land on Workers.
-The effective permission set controls the home and application switcher. Only the key is stored, in the current tab's
+[Login state](src/console-identity.ts) starts anonymous. The selected session or tab key (`xak_…`) resolves through `GET /api/v1/me`. Model-only users go directly to XA LLM. Observers land on Workers.
+The effective permission set controls the home and application switcher. Only explicit key login stores a credential in the current tab's
 `sessionStorage` under `xa-mass.console-access-key`; userId, role and label are never
 trusted from storage and are re-resolved on reload. A rejected (`401`) or cleared key
 returns to login and removes the stored key; other failures show an explicit retry and

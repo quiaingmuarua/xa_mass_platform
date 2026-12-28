@@ -36,7 +36,7 @@ export function previewAgents() {
         u.userId,
         {
           name: u.displayName,
-          enabled: !!u.hasAccessKey,
+          enabled: !!u.enabled,
           canEnroll: roles
             .find((r) => r.id === u.role)!
             .permissions.includes("customers.create")

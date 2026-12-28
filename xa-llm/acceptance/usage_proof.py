@@ -5,11 +5,13 @@ import os
 import subprocess
 from pathlib import Path
 import tempfile
+import time
 import json
 import uuid
 from decimal import Decimal
 from collections import Counter
 
+from external_login import IdentityFixture, verify_browser, verify_existing_login
 from archives import local_receipt, require, verified_runtime
 from operator_journey.browser import Workspace, click
 from operator_journey.customers import onboard, verify_scope
@@ -45,7 +47,8 @@ def restore_pricing(run, package, work):
                   "SELECT * FROM platform.credit_adjustments ORDER BY request_id",
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
                   "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
-                  "SELECT user_id,role_id,access_key_sha256 FROM platform.users ORDER BY user_id",
+                  "SELECT * FROM platform.external_identities ORDER BY user_id,provider",
+                  "SELECT user_id,role_id,enabled,access_key_sha256 FROM platform.users ORDER BY user_id",
                   "SELECT * FROM llm.usage_calls ORDER BY seq",
                   "SELECT * FROM llm.usage_user_day ORDER BY report_day,user_id",
                   "SELECT * FROM llm.usage_rollup_state"):
@@ -80,6 +83,8 @@ def verify(args, root):
                "reference-file": str(reference.resolve())}
     markers = {name: "sk-fake-" + name for name in ("pro-a", "pro-b", "max")}
     with ExitStack() as stack:
+        if not args.import_from:
+            fixture = options.identity_fixture = IdentityFixture(work, stack)
         sim = Simulator(stack, work)
         api, run, witness, gate, _ = stack.enter_context(standard_runtime(
             options, work, markers, {"redis": {}}, runtime, catalog=catalog))
@@ -87,6 +92,9 @@ def verify(args, root):
                                      legacy_supplier=bool(args.import_from))
 
         def http(path, body=None, **kw):
+            # Browser profiles, SDKs and management share the same loopback ingress budget.
+            # Pace only the synthetic control traffic. Never retry a rejected operation.
+            time.sleep(3 / gate.config.admin_requests_per_second)
             return api.http(run.url, path, body, **kw)
 
         def ready():
@@ -205,7 +213,7 @@ def verify(args, root):
             require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
             enroll("charlie","vip","agentb")
             previous_west = west
-            http("/api/v1/users/agentb/access-key",method="DELETE")
+            http("/api/v1/users/agentb/enabled", {"enabled": False})
             http(API+"/customers",key=previous_west,expected=401)
             unpriced = turn(other,"pro")
             run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="error", 8, "projection error")
@@ -733,6 +741,8 @@ def verify(args, root):
         signed.goto(run.url+"/llm/usage?messageId="+last)
         signed.locator(".usage-detail").filter(has_text="本次未扣款").wait_for()
         print("PASS pricing vs stream faults, no overcharge, 503 before dispatch, normal JSON and second channel, admin trace",flush=True)
+        verify_browser(fixture, ui, run, http, alice, token_b, send, funds, request, ready, bob)
+        verify_existing_login(fixture, ui, run, http, east_active)
         restore_pricing(run,runtime[0],work)
 
 

@@ -208,7 +208,7 @@ describe("customer workspace", () => {
     expect(customers.rows).toMatchObject([
       { userId: "bobb", grouped: false, usage: { requests: 0 } }
     ]);
-    await demoDirectory().clearKey(admin, "west");
+    await demoDirectory().setEnabled(admin, "west", false);
     await expect(previewAccount(accessKey)).rejects.toThrow();
     await expect(
       send("/members", { userId: "boba", displayName: "Bob", agentId: "west" })

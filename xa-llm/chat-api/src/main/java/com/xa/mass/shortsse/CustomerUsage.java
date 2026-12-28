@@ -84,7 +84,7 @@ public final class CustomerUsage {
         if (kind != null && (owner != null || !Set.of("direct","managed").contains(kind))) throw invalid();
         if (owner != null) {
             var account = users.findUser(owner);
-            if (account == null || !users.allowed(owner,"chat.customers.view",ChatChannel.PROJECT) || delegated && !account.hasAccessKey())
+            if (account == null || !users.allowed(owner,"chat.customers.view",ChatChannel.PROJECT) || delegated && !account.enabled())
                 throw new Failure(403,"usage_access_denied");
         }
         String requested = params.get("user");

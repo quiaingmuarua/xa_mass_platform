@@ -427,7 +427,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     private void requireAgent(String agent) {
         var actor = accounts().findUser(agent);
-        if (actor == null || !actor.hasAccessKey() || !accounts().allowed(agent,"customers.create", projectId()))
+        if (actor == null || !actor.enabled() || !accounts().allowed(agent,"customers.create", projectId()))
             throw new Failure(403,"agent_unavailable");
     }
 
@@ -607,7 +607,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 // The directory serializes agent key changes and this callback, including ungrouped enrollments.
                 if (agentId != null) {
                     var agent = accounts().findUser(agentId);
-                    if (agent == null || !accounts().allowed(agentId,"chat.customers.view","chat") || !agent.hasAccessKey())
+                    if (agent == null || !accounts().allowed(agentId,"chat.customers.view","chat") || !agent.enabled())
                         throw new Failure(409, "agent_unavailable");
                     ConsumptionRows.assignCustomer(connection, id, agentId, caller.userId());
                 }
@@ -649,7 +649,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     if (!granted && group == null && !customers.contains(u.userId())) return null;
                     return new Member(u.userId(), u.displayName(), group == null ? "" : group, index.keysOf(u.userId()).size(),
                             agents.get(u.userId()), customers.contains(u.userId()),
-                            !granted ? "no_project" : !u.hasAccessKey() ? "disabled" : "eligible");
+                            !granted ? "no_project" : !u.enabled() ? "disabled" : "eligible");
                 }).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(Member::id)).toList();
         return new Policy(state.revision, definitions.routing().revision(),
@@ -739,7 +739,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 var account = accounts().findUser(member);
                 if (account == null) throw new Failure(404, "unknown_user");
                 if (id.isEmpty() ? policy.forUser(member) == null :
-                        !accounts().allowed(member,"chat.use","chat") || !account.hasAccessKey())
+                        !accounts().allowed(member,"chat.use","chat") || !account.enabled())
                     throw new Failure(403,"group_denied");
                 next = policy.assign(member, id);
                 before = policy.forUser(member);

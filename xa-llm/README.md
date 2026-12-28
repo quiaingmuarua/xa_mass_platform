@@ -232,8 +232,8 @@ rechecks that choice and model use before private delivery.
 
 In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
-model discovery and Messages on the Native or enabled Desktop paths. Keep the platform `xak_`
-key for the workspace, and keep supplier credentials on the Host. The SDK
+model discovery and Messages on the Native or enabled Desktop paths. Use [browser login](../server_jvm/README.md#browser-login) or the platform
+`xak_` key for the workspace. Keep supplier credentials on the Host. The SDK
 example below reads the personal `xllm_` token from `XA_MASS_API_KEY`. Leave other SDK credentials
 unset. The gateway rejects mixed credentials.
 
@@ -290,8 +290,8 @@ Runtime only.
 Verified paused and expired Key denials remain searchable by their own stable ID. Unknown selectors and invalid credentials cannot claim an identity.
 To retire a token, choose **永久撤销** and check the name, ID and affected
 channels. The saved snapshot removes that credential, frees one slot and leaves
-other keys and retained Usage intact. Editing a key keeps its secret. Clearing platform access suspends
-all remaining keys and reissuing login access restores only those keys.
+other keys and retained Usage intact. Editing a key keeps its secret. Account suspension blocks new calls.
+Restoring the account preserves personal Key revocations and limits.
 
 Revocation prevents new authentication, submission and private delivery
 authorization. A send that passed the last delivery check may finish. If the
@@ -503,7 +503,7 @@ by their enabled user group. Check the selected personal key for the subset
 available to a particular client. All callers need an eligible key to use a model.
 Select a model to open the Playground or its integration guide. The guide
 uses credential placeholders and only offers eligible examples. The Console
-and XA LLM share a build, theme and current-tab key. The site has its own
+and XA LLM share a build, theme and choice of browser session or current-tab key. The site has its own
 login at `/llm/login`, router and conversations. It resolves the caller through
 `GET /api/v1/me` without downloading users or roles. Existing `/llm?view=…`
 links and `/chat` lead to the corresponding pages. Moving within the site
@@ -870,7 +870,7 @@ activation check the indexed call history. Activity in this Runtime also
 counts before an asynchronous batch commits. Restore the previous service
 for returning users. No historical amounts change owner.
 
-Project withdrawal or a disabled login blocks new grants and calls. In
+Project withdrawal or a disabled account blocks new grants and calls. In
 **用户与授权**, existing assignments stay visible and count toward deletion
 checks. Managers can remove them without restoring access. Regranting the
 Project does not recreate a removed assignment.
@@ -897,6 +897,11 @@ an existing agent. A 201 response contains the initial login key once.
 Only use this path with a trusted issuer who can handle that credential.
 Never replay a write after losing its response. Contact platform management
 for login recovery.
+
+A linked member needs no platform key to sign in, request membership,
+select a personal Key in Playground or review the wallet. An enabled account
+with the required Project, group and personal Key can keep using model clients
+after the platform key is cleared. Disabling the account suspends new calls.
 
 ## Customer operations
 

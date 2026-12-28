@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeProviders, refreshProviders } from "@/access-session";
 import { runtimeViewerStoreKey } from "@/runtime-context";
 import { consoleMockKey } from "@/console-mock";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue";
@@ -174,10 +175,13 @@ async function save() {
   try {
     const prior = consoleIdentity.users.find((u) => u.userId === editing.value);
     if (
-      prior?.hasAccessKey &&
+      prior?.enabled &&
       (prior.role !== form.role || !!prior.allProjects !== form.allProjects)
     )
-      throw new Error("更改角色或管理范围前请先清除原密钥，保存后重新签发。");
+      await ElMessageBox.confirm(
+        "更改角色或管理范围会撤销原平台密钥和浏览器登录。没有其他可用登录方式时账号将停用。",
+        "确认更改权限"
+      );
     await consoleIdentity.saveUser(
       { ...form, projectIds: allProjects.value ? [] : [...form.projectIds] },
       editing.value
@@ -198,6 +202,11 @@ async function issueKey(user: ConsoleUser) {
   notice.value = "";
   error.value = "";
   try {
+    if (!user.enabled)
+      await ElMessageBox.confirm(
+        "启用后保留的个人 API Key 也会按当前授权恢复使用。",
+        "启用并签发平台密钥"
+      );
     if (user.hasAccessKey)
       await ElMessageBox.confirm(
         `为 ${user.displayName}（${user.userId}）重新签发访问密钥后，旧密钥立即失效。`,
@@ -216,12 +225,47 @@ async function issueKey(user: ConsoleUser) {
     if (active) keyBusy.value = "";
   }
 }
+const refreshing = ref(false);
+async function refreshUsers() {
+  if (refreshing.value) return;
+  refreshing.value = true;
+  try {
+    await Promise.all([
+      consoleIdentity.load(true),
+      mock ? undefined : refreshProviders()
+    ]);
+  } finally {
+    refreshing.value = false;
+  }
+}
+function alternative(user: ConsoleUser) {
+  return activeProviders.value?.some((name) => user.loginProviders?.includes(name));
+}
+async function changeState(user: ConsoleUser) {
+  if (keyBusy.value) return;
+  const enabled = !user.enabled;
+  try {
+    await ElMessageBox.confirm(
+      enabled
+        ? "恢复后可用已绑定身份登录，保留的个人 API Key 按当前授权恢复。"
+        : "将撤销平台密钥及所有浏览器登录，停止个人 API Key 新调用。保留外部绑定、授权、钱包和历史记录。",
+      (enabled ? "恢复账号 " : "停用账号 ") + user.userId
+    );
+    keyBusy.value = user.userId;
+    await consoleIdentity.setEnabled(user.userId, enabled);
+    if (active) notice.value = enabled ? "已恢复账号" : "已停用账号";
+  } catch (e) {
+    if (active && e instanceof Error) notice.value = e.message;
+  } finally {
+    if (active) keyBusy.value = "";
+  }
+}
 async function clearKey(user: ConsoleUser) {
   if (keyBusy.value) return;
   notice.value = "";
   try {
     await ElMessageBox.confirm(
-      `清除后 ${user.displayName}（${user.userId}）当前的访问密钥立即失效，需重新签发才能登录。`,
+      `清除后 ${user.displayName}（${user.userId}）当前的访问密钥立即失效，可继续使用已绑定的外部登录方式和个人 API Key。`,
       "清除访问密钥",
       { confirmButtonText: "清除", cancelButtonText: "取消", type: "warning" }
     );
@@ -267,8 +311,8 @@ function projectLabel(projectId: string) {
         </div>
         <div>
           <el-button
-            :loading="consoleIdentity.loading.value"
-            @click="consoleIdentity.load(true)"
+            :loading="refreshing || consoleIdentity.loading.value"
+            @click="refreshUsers"
             >刷新用户</el-button
           ><el-button type="primary" @click="open()">新增用户</el-button>
         </div>
@@ -288,6 +332,13 @@ function projectLabel(projectId: string) {
         type="success"
         :closable="false"
         role="status"
+      />
+      <el-alert
+        v-if="!mock && activeProviders === null"
+        type="warning"
+        :closable="false"
+        role="alert"
+        title="暂时无法核对外部登录方式。请刷新用户后再清除密钥或恢复账号。"
       />
       <div v-if="directoryError" role="alert" class="user-management__error">
         {{ directoryError }}
@@ -321,6 +372,18 @@ function projectLabel(projectId: string) {
             >
             <span v-else>未分配</span>
           </template></el-table-column
+        >
+        <el-table-column label="账号状态" min-width="100"
+          ><template #default="{ row }">{{
+            row.enabled ? "已启用" : "已停用"
+          }}</template></el-table-column
+        >
+        <el-table-column label="外部登录" min-width="120"
+          ><template #default="{ row }">{{
+            row.loginProviders
+              ?.map((name: string) => (name === "github" ? "GitHub" : "Google"))
+              .join(" / ") || "—"
+          }}</template></el-table-column
         >
         <el-table-column label="访问密钥" min-width="110"
           ><template #default="{ row }">{{
@@ -381,14 +444,26 @@ function projectLabel(projectId: string) {
                 :aria-label="`签发访问密钥 ${row.userId}`"
                 :loading="keyBusy === row.userId"
                 @click="issueKey(row)"
-                >{{ row.hasAccessKey ? "重新签发" : "签发密钥" }}</el-button
+                >{{
+                  row.hasAccessKey
+                    ? "重新签发"
+                    : row.enabled
+                      ? "签发密钥"
+                      : "启用并签发密钥"
+                }}</el-button
               >
               <el-button
-                v-if="row.hasAccessKey"
+                v-if="row.hasAccessKey && alternative(row)"
                 :aria-label="`清除访问密钥 ${row.userId}`"
                 :disabled="keyBusy === row.userId"
                 @click="clearKey(row)"
                 >清除密钥</el-button
+              >
+              <el-button
+                v-if="row.enabled || alternative(row)"
+                :disabled="!!keyBusy"
+                @click="changeState(row)"
+                >{{ row.enabled ? "停用账号" : "恢复账号" }}</el-button
               >
             </template>
             <el-button

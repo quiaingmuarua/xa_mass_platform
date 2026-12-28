@@ -8,7 +8,13 @@ import {
 } from "./task-caller";
 import { demoDirectory } from "./demo-directory";
 import { canUseConsole, installRoles, roles, type NewRole } from "./access-policy";
-import { isAccessKey, setSessionAccessKey } from "./access-session";
+import {
+  isAccessKey,
+  setSessionAccessKey,
+  restoreBrowser,
+  logoutBrowser,
+  type Login
+} from "./access-session";
 import { developmentUsers, type ConsoleUser } from "./development-users";
 import {
   ApiUserDirectorySource,
@@ -45,7 +51,7 @@ export function createConsoleIdentity(
   const ready = shallowRef(false);
   const loading = shallowRef(false);
   const error = shallowRef("");
-  let accessKey: string | null = null;
+  let accessKey: Login | null = null;
   let pending: Promise<boolean> | undefined;
   // Advanced by login, logout and local writes; a late directory read from an older state is discarded.
   let epoch = 0;
@@ -56,14 +62,16 @@ export function createConsoleIdentity(
   } catch {
     /* Storage is optional. */
   }
-  const remember = (key: string | null, id?: string) => {
+  const remember = (key: Login | null, id?: string) => {
     accessKey = key;
     setSessionAccessKey(key);
     try {
       const saved =
         source instanceof MockUserDirectorySource
-          ? source.sessionReference(key, id)
-          : key;
+          ? source.sessionReference(typeof key === "string" ? key : null, id)
+          : typeof key === "string"
+            ? key
+            : null;
       if (saved) storage?.setItem(accessKeyStorageKey, saved);
       else storage?.removeItem(accessKeyStorageKey);
     } catch {
@@ -75,7 +83,7 @@ export function createConsoleIdentity(
     users.value = Object.freeze(snapshot.users.map((user) => freezeUser(user)));
   }
   // A changed authority invalidates callers captured by the previous view.
-  async function admit(key: string, observed: number, replaceLogin: boolean) {
+  async function admit(key: Login, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
     const current = selected.value;
     if (observed !== epoch) return false;
@@ -104,6 +112,13 @@ export function createConsoleIdentity(
     installRoles([]);
     if (wasLoggedIn) generation.value++;
   }
+  function forgetExpired() {
+    forget(
+      typeof accessKey === "string"
+        ? "访问密钥已失效，请重新登录。"
+        : "登录已失效，请重新登录。"
+    );
+  }
   async function load(force = false): Promise<boolean> {
     if (pending) return pending;
     if (ready.value && !force) return true;
@@ -112,23 +127,26 @@ export function createConsoleIdentity(
     const observed = epoch;
     pending = (async () => {
       try {
+        if (!accessKey && !ready.value && source instanceof ApiUserDirectorySource)
+          accessKey = restoreBrowser() ?? null;
         if (accessKey) await admit(accessKey, observed, false);
         ready.value = true;
         return true;
       } catch (cause) {
         if (cause instanceof TaskApiError && cause.status === 401) {
-          if (observed === epoch) forget("访问密钥已失效，请重新登录。");
+          if (observed === epoch) forgetExpired();
           ready.value = true;
           return true;
         }
         if (observed === epoch)
           error.value = cause instanceof Error ? cause.message : "无法读取用户目录";
         return false;
-      } finally {
-        loading.value = false;
-        pending = undefined;
       }
-    })();
+    })().finally(() => {
+      // Even a first visit with no credentials must release the shared read.
+      loading.value = false;
+      pending = undefined;
+    });
     return pending;
   }
   async function write<T>(
@@ -151,7 +169,7 @@ export function createConsoleIdentity(
         cause instanceof TaskApiError &&
         cause.status === 401
       )
-        forget("访问密钥已失效，请重新登录。");
+        forgetExpired();
       throw cause;
     }
   }
@@ -209,8 +227,14 @@ export function createConsoleIdentity(
         (caller) => source.issueKey(caller, userId),
         () => {
           const target = users.value.find((entry) => entry.userId === userId);
-          if (target) replaceLocal({ ...target, hasAccessKey: true });
+          if (target) replaceLocal({ ...target, hasAccessKey: true, enabled: true });
         }
+      );
+    },
+    setEnabled(userId: string, enabled: boolean) {
+      return write(
+        (caller) => source.setEnabled(caller, userId, enabled),
+        replaceLocal
       );
     },
     clearAccessKey(userId: string) {
@@ -256,6 +280,14 @@ export function createConsoleIdentity(
       }
     },
     logout() {
+      if (accessKey && typeof accessKey !== "string") {
+        void logoutBrowser()
+          .then((ok) => {
+            if (ok) forget();
+          })
+          .catch(() => window.alert("退出未确认，请重试"));
+        return;
+      }
       forget();
     }
   };

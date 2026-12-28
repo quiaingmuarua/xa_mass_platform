@@ -28,13 +28,20 @@ class RuntimeDatabaseTest {
                 INSERT INTO llm.model_providers VALUES('maker','Maker');
                 INSERT INTO llm.key_assignments VALUES('old','maker',NULL);
                 """.formatted(id,id));
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("13").load().migrate();
+            sql.execute("INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256) "
+                    + "VALUES('bob1',2,'Bob','fixture',repeat('a',64))");
             RuntimeDatabase.migrations(pool).migrate();
+            try (var r = sql.executeQuery("SELECT bool_and(enabled=(user_id='bob1')) AND count(*)=2 "
+                    + "AND count(access_key_sha256)=1 AND max(access_key_sha256)=repeat('a',64) FROM platform.users")) {
+                assertThat(r.next() && r.getBoolean(1)).isTrue();
+            }
             try(var r=sql.executeQuery("""
                     SELECT k.user_id='alice' AND k.credential_hash='original' AND k.revision=8 AND k.enabled
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=7
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=8
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id
                         JOIN llm.key_assignments a ON a.key_id=k.id CROSS JOIN platform.deployment d
                     WHERE k.id='old' AND a.maker='maker'

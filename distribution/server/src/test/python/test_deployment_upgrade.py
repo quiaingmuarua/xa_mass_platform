@@ -19,6 +19,63 @@ from deployment.common import digest
 
 @unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
 class MasterCredentialTest(unittest.TestCase):
+    def test_external_login_needs_matching_console_and_private_credential(self):
+        from deployment.config import configure_login
+
+        mass, credentials = {}, {}
+        self.assertEqual(configure_login({}, mass, credentials), [])
+        self.assertEqual((mass, credentials), ({}, {}))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "secret"
+            origin = "https://example.test"
+            auth = {"public-origin": origin,
+                    "google": {"enabled": True, "client-id": "client", "client-secret-file": str(path)},
+                    "github": {"enabled": False}}
+            raw = {"authentication": auth}
+            for settings in ({}, {"ingress": {"portal-origin": origin + ":444"}}):
+                with self.assertRaises(Problem):
+                    configure_login(raw, settings, credentials)
+            mass["ingress"] = {"portal-origin": origin}
+            with self.assertRaises(Problem):
+                configure_login(raw, mass, credentials)
+            path.write_text("private-value")
+            path.chmod(0o600)
+            self.assertEqual(configure_login(raw, mass, credentials), ["google"])
+            self.assertEqual(credentials, {"login-google": path})
+            self.assertEqual(mass["authentication"], {"public-origin": origin,
+                             "google": {"client-id": "client", "enabled": True}})
+            self.assertNotIn("private-value", str(mass))
+
+
+    def test_launcher_keeps_database_username_independent_of_login_provider_files(self):
+        from deployment.host import Services, serve
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "redis").write_text("redis://127.0.0.1:6379")
+            for providers in ((), ("google",), ("github", "google")):
+                credentials = {"postgres": root / "postgres", "redis": root / "redis"}
+                for provider in providers:
+                    credentials["login-" + provider] = root / ("login-" + provider)
+                    credentials["login-" + provider].write_text("synthetic-client-secret")
+                cfg = SimpleNamespace(
+                    service="test", etc=root, port=1234, adapter=5678, scope="test_launch", id="test",
+                    user="test", nofile=1024, memory=None, release=root, initial_heap=0, max_heap=0,
+                    credentials=credentials, login_providers=list(providers), pg={"runtime": {"XA_MASS_DATABASE_USERNAME": "runtime_owner"}},
+                    db={"url": "jdbc:postgresql://localhost/test"}, identity={"jar": "test.jar"},
+                    runtime=root / "runtime.yaml", settings=b"{}", tls=False,
+                )
+                services = Services(cfg)
+                services.launch.write_bytes(services.units[services.launch])
+                with patch.dict(os.environ, CREDENTIALS_DIRECTORY=directory), patch("os.execve") as execute:
+                    serve(services.launch)
+                _, command, env = execute.call_args.args
+                self.assertEqual(env["XA_MASS_DATABASE_USERNAME"], "runtime_owner")
+                actual = [flag for flag in command if flag.startswith("--xa.mass.authentication.")]
+                self.assertEqual(actual, [f"--xa.mass.authentication.{p}.client-secret-file={root / ('login-' + p)}"
+                                          for p in providers])
+                self.assertNotIn("synthetic-client-secret", str((services.units, command, env)))
+
     def test_owner_only_view_of_systemd_credential(self):
         from deployment.host import private_master
 
@@ -155,7 +212,7 @@ class InterruptedDeployment(unittest.TestCase):
             tls=True,
             port=4567,
             contract=1,
-            apps={"batch-checks": False},
+            apps={"batch-checks": False}, login_providers=[],
             restart_proof=False,
             inventory=None,
         )
@@ -180,6 +237,11 @@ class InterruptedDeployment(unittest.TestCase):
 
             def __init__(self, c):
                 self.cfg = c
+
+            def request(self, path):
+                if path != "/api/v1/auth/providers":
+                    raise AssertionError("Expected an unauthenticated login provider check")
+                return flags.get("providers", (200, "[]"))
 
             def fingerprints(self):
                 return {}
@@ -446,6 +508,60 @@ class InterruptedDeployment(unittest.TestCase):
                 self.assertEqual(calls.count("start"), 1)
                 self.assertEqual(calls.count("install"), 1)
 
+    def test_login_mismatch_blocks_activation_then_same_operation_can_recover(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.login_providers = ["github", "google"]
+            flags["providers"] = (200, '["github"]')
+            with self.assertRaisesRegex(Problem, "LOGIN_PROVIDERS_MISMATCH") as cm:
+                flow.Pipeline(cfg).run()
+            self.assertEqual(cm.exception.fields["status"], "pending_acceptance")
+            self.assertEqual(cm.exception.fields["expected"], ["github", "google"])
+            self.assertEqual(cm.exception.fields["actual"], ["github"])
+            self.assertFalse(flags["open"])
+            self.assertFalse(cfg.state.exists())
+            op = read_json(cfg.op)["operationId"]
+            flags["providers"] = (503, "private content")
+            with self.assertRaisesRegex(Problem, "LOGIN_PROVIDERS_UNAVAILABLE") as cm:
+                flow.Pipeline(cfg).run()
+            self.assertNotIn("private content", str(cm.exception.fields))
+            self.assertFalse(flags["open"])
+            flags["providers"] = (200, '["google","github"]')
+            self.assertEqual(flow.Pipeline(cfg).run()["operationId"], op)
+            self.assertTrue(flags["open"])
+            self.assertEqual(calls.count("start"), 1)
+
+    def test_no_change_reports_login_drift_without_restricting_other_traffic(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.login_providers = ["google"]
+            flags["providers"] = (200, '["google"]')
+            flow.Pipeline(cfg).run()
+            original = cfg.state.read_bytes()
+            for status, body, code in (
+                    (200, '["github"]', "LOGIN_PROVIDERS_MISMATCH"),
+                    (503, "unavailable", "LOGIN_PROVIDERS_UNAVAILABLE"),
+                    (200, '{}', "LOGIN_PROVIDERS_UNAVAILABLE"),
+                    (200, '["google","google"]', "LOGIN_PROVIDERS_UNAVAILABLE"),
+                    (200, '["private content"]', "LOGIN_PROVIDERS_UNAVAILABLE"),
+                    (200, 'invalid json', "LOGIN_PROVIDERS_UNAVAILABLE")):
+                flags["providers"] = (status, body)
+                for read_only in (True, False):
+                    with self.assertRaisesRegex(Problem, code) as cm:
+                        flow.Pipeline(cfg).run(read_only)
+                    self.assertEqual(cm.exception.fields["status"], "blocked")
+                    self.assertNotIn("private content", str(cm.exception.fields))
+                    self.assertTrue(flags["open"])
+            with patch.object(flow.Services, "request", side_effect=TimeoutError):
+                with self.assertRaisesRegex(Problem, "LOGIN_PROVIDERS_UNAVAILABLE"):
+                    flow.Pipeline(cfg).run()
+            self.assertTrue(flags["open"])
+            self.assertFalse(cfg.op.exists())
+            self.assertEqual(cfg.state.read_bytes(), original)
+            flags["providers"] = (200, '["google"]')
+            self.assertEqual(flow.Pipeline(cfg).run()["code"], "NO_CHANGE")
+            self.assertEqual(calls.count("start"), 1)
+
     def test_stale_record_and_read_only_failure(self):
         with ExitStack() as stack:
             cfg, flags, calls = self.fixture(stack)
@@ -591,7 +707,7 @@ class FleetTest(unittest.TestCase):
 class CallSelectionTest(unittest.TestCase):
     def setUp(self):
         self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
-        self.users = [dict(userId="member", hasAccessKey=True, role="member",projectIds=["chat"])]
+        self.users = [dict(userId="member", hasAccessKey=False, enabled=True, role="member",projectIds=["chat"])]
         self.rows = [
             dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,

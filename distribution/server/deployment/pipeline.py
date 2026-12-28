@@ -26,7 +26,7 @@ from .common import (
     wait_for,
 )
 from .host import Services, ctl, directory, ready, service_state
-from .verify import verify
+from .verify import verify, verify_login_providers
 
 
 def now():
@@ -426,6 +426,8 @@ class Pipeline:
                 if not read_only:
                     svc.admission(False)
                 raise
+            # A discrepancy on the login page must not close already accepted business traffic.
+            verify_login_providers(svc, existing=True)
             self.stage = "Complete"
             return self.report("completed", code="NO_CHANGE")
         if accept_calls:
@@ -477,6 +479,7 @@ class Pipeline:
         # A process killed after committing the deployment record only needs final reconciliation.
         if self.previous and self.previous["operationId"] == op["operationId"]:
             need(self.same and ready(c.port), "ACTIVATION_UNCERTAIN", "Reconcile the installed process.")
+            verify_login_providers(svc)
             verify(svc, op, self.previous["acceptance"])
             return self.complete(self.previous["acceptance"])
 
@@ -530,6 +533,7 @@ class Pipeline:
         svc.activate_ingress(op["reload"] and not op.get("ingressApplied"))
         op["ingressApplied"] = True
         self.step("Verify")
+        verify_login_providers(svc)
         evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None),
                           accept_calls=accept_calls)
         op["acceptance"] = evidence

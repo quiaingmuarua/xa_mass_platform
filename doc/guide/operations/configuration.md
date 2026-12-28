@@ -37,7 +37,7 @@ consumer 默认启用 Batch Checks 和 Messages，但不自动提供应用、检
 启用 Batch Checks 时一并提供检查配置。已有部署按[升级与恢复流程](../../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)
 操作。重启读取已提交的记录，修改种子文件不会改变线上账号。公开开发密钥仅限本地示例。
 
-Console 登录和平台 API 使用用户 Access Key。通过 Server 管理用户、角色、Project 授权和密钥。
+Console 和 XA LLM 可使用当前标签页的访问密钥或[已绑定的 GitHub、Google 浏览器登录](../../../server_jvm/README.md#browser-login)。自动化使用独立授权的平台访问密钥。通过 Server 管理用户、角色、Project 授权和密钥。
 新密钥只显示一次，替换或清除后旧密钥不能用于新请求。已创建 Task 的归属保持不变。
 
 外部供给 Worker 使用具备供给资格的用户身份接入。

@@ -62,7 +62,7 @@ public final class AgentController {
         var counts = consumption.customerCounts();
         var agents = directory.users().stream().filter(u -> directory.allowed(u.userId(),"chat.customers.view", ChatChannel.PROJECT)).toList();
         return agents.stream()
-                .map(u -> new Agent(u.userId(), u.displayName(), u.hasAccessKey(), counts.getOrDefault(u.userId(), 0), directory.memberCreationEnabled() && directory.allowed(u.userId(),"customers.create", ChatChannel.PROJECT)))
+                .map(u -> new Agent(u.userId(), u.displayName(), u.enabled(), counts.getOrDefault(u.userId(), 0), directory.memberCreationEnabled() && directory.allowed(u.userId(),"customers.create", ChatChannel.PROJECT)))
                 .sorted(Comparator.comparing(Agent::userId)).toList();
     }
 

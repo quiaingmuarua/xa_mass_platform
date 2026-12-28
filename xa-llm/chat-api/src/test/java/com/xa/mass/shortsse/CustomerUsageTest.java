@@ -155,7 +155,7 @@ class CustomerUsageTest {
                     .isInstanceOf(ServerException.class);
             consumption.enroll(ADMIN,"added","Added","","","agenta");
             assertThatThrownBy(() -> customers.list(a,Map.of("snapshot",stats.snapshot()))).isInstanceOf(Failure.class);
-            users.clearAccessKey(ADMIN,"agenta");
+            users.setEnabled(ADMIN,"agenta", false);
             assertThatThrownBy(() -> customers.list(a,Map.of())).isInstanceOf(Failure.class);
             assertThat(customers.statistics(ADMIN,Map.of("agentId","agenta")).totals().consumptionUsd()).isEqualTo("0.0435");
         }
@@ -352,7 +352,7 @@ class CustomerUsageTest {
                     .isInstanceOf(ServerException.class);
             assertThat(users.containsUser("alice")).isFalse();
             consumption.enroll(ADMIN, "alice", "Alice", "", "", null);
-            users.clearAccessKey(ADMIN, "alice");
+            users.setEnabled(ADMIN, "alice", false);
             assertThatThrownBy(() -> users.update(ADMIN, "alice",
                     new UserDirectory.UpdateUser("Alice", "supplier", List.of()))).isInstanceOf(ServerException.class);
             assertThat(users.canSupply("alice")).isFalse();
@@ -395,7 +395,7 @@ class CustomerUsageTest {
                 assertThat(users.containsUser("alice")).isFalse();
                 assertThat(consumption.affiliations()).isEmpty();
                 users.update(ADMIN, status.agentId(), new UserDirectory.UpdateUser("Restored", "agent", List.of("chat")));
-                users.clearAccessKey(ADMIN, status.agentId());
+                users.setEnabled(ADMIN, status.agentId(), false);
                 assertThatThrownBy(() -> service.status("chat", null, request.code(), request.secret()))
                         .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode())
                                 .isEqualTo(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT));
@@ -486,7 +486,7 @@ class CustomerUsageTest {
             var stamp=consumption.enrollmentGroups(ADMIN).getFirst().authorization();
             long before=consumption.policy().revision();
             firstKey = createAgent(users,"agenta","North").accessKey();
-            users.clearAccessKey(ADMIN,"agenta");
+            users.setEnabled(ADMIN,"agenta", false);
             assertThatThrownBy(() -> consumption.enroll(ADMIN,"alice","Alice","vip",stamp,"agenta"))
                     .hasMessageContaining("agent_unavailable");
             assertThatThrownBy(() -> consumption.enroll(ADMIN,"alice","Alice","","","1001"))
@@ -506,7 +506,7 @@ class CustomerUsageTest {
             assertThatThrownBy(() -> users.authenticate(firstKey)).isInstanceOf(ServerException.class);
             assertThat(users.authenticate(activated).role()).isEqualTo("agent");
             memberKey=consumption.enroll(ADMIN,"alice","Alice","vip",stamp,"agenta").accessKey();
-            users.clearAccessKey(ADMIN,"agenta");
+            users.setEnabled(ADMIN,"agenta", false);
             assertThatThrownBy(() -> users.authenticate(activated)).isInstanceOf(ServerException.class);
             assertThat(consumption.access("alice").enabled()).isTrue();
         }
@@ -516,7 +516,7 @@ class CustomerUsageTest {
             assertThat(consumption.affiliations()).containsExactly(entry("alice","agenta"));
             assertThat(consumption.groupedUsers()).containsExactly("alice");
             assertThat(consumption.access("alice").enabled()).isTrue();
-            users.clearAccessKey(ADMIN,"alice");
+            users.setEnabled(ADMIN,"alice", false);
             assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","operator",List.of())))
                     .isInstanceOf(ServerException.class);
             assertThat(users.findUser("alice").role()).isEqualTo("member");

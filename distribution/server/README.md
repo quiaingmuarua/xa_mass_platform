@@ -77,6 +77,8 @@ python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/
 
 The launcher's Worker connection check currently uses the public development
 administrator key and has no private-key option. A directory containing only
+For optional GitHub and Google workbench login, follow the [provider and recovery instructions](src/main/dist/DEPLOY.md#browser-login). Existing deployments default to platform key login.
+
 Initialize private deployments with operator-supplied user and Batch Checks inputs.
 Use [one role and explicit scope](../../server_jvm/README.md#capability-roles)
 for each login. Private administrators require `allProjects: true`. A

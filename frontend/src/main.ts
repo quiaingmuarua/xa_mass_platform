@@ -1,3 +1,4 @@
+import { prepareBrowser } from "@/access-session";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import {
@@ -82,4 +83,4 @@ if (
     }
     start();
   });
-} else start();
+} else void prepareBrowser().then(start);

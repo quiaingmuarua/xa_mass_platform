@@ -81,6 +81,7 @@ public final class HttpIngressFilter extends OncePerRequestFilter {
             }
         }
         // Top-level navigation from another site is fine. Sensitive reads and mutations must be same-origin.
+        if ("GET".equals(method) && AccessKeyFilter.callback(path)) return true;
         if (!api && ("GET".equals(method) || "HEAD".equals(method))) return true;
         String site = request.getHeader("Sec-Fetch-Site");
         if (site != null && (!single(request, "Sec-Fetch-Site", site)

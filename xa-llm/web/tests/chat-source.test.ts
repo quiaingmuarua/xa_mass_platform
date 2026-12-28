@@ -85,6 +85,14 @@ it("distinguishes platform entry denial from a revoked login, missing grant or d
   expect(session.availability.value).toBe("disabled");
   deny(401);
   expect(await login()).toContain("已撤销");
+  const expired = await authenticate({
+    userId: "1001",
+    provider: "github",
+    instance: "a".repeat(43),
+    csrf: "b".repeat(43),
+    expiresAt: 0
+  }).catch(loginError);
+  expect(expired).toBe("登录已失效，请重新登录。");
   session.dispose();
 });
 it.each([

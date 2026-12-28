@@ -655,8 +655,8 @@ function revoke(key: PersonalKey) {
       <details>
         <summary>渠道变更与使用限制</summary>
         渠道忙时不会切换到其他渠道。用户组增加厂商后，可编辑 Key
-        补选。渠道改变时请新建客户端会话。每人最多 32 把有效 Key。清空平台登录 Key
-        会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的 Key。
+        补选。渠道改变时请新建客户端会话。每人最多 32 把有效 Key。停用平台账号会阻止个人
+        Key 新调用。 保留外部登录并清除平台密钥不影响个人 Key。
       </details>
     </aside>
     <ElDrawer

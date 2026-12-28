@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { logoutBrowser } from "@/access-session";
+import LoginMethods from "@/LoginMethods.vue";
 import {
   computed,
   defineAsyncComponent,
@@ -274,7 +276,13 @@ watch(
   },
   { immediate: true }
 );
-function logout() {
+async function logout() {
+  try {
+    if (!(await logoutBrowser())) return;
+  } catch {
+    window.alert("退出未确认，请重试");
+    return;
+  }
   llmIdentity.logout();
   void router.replace({ name: "login" });
 }
@@ -376,7 +384,7 @@ if (!agent) void session.load();
         @reset-demo="resetDemo"
         @toggle-theme="theme.toggle"
         @logout="logout"
-        ><CreditsBadge
+        ><LoginMethods :user-id="identity.userId" /><CreditsBadge
           v-if="!agent && catalog?.consumptionEnabled"
           :base="base"
           :epoch="session.creditEpoch.value"

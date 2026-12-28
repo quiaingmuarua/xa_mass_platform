@@ -64,7 +64,8 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                     return true;
                 }
                 if (uri.contains(";") || uri.contains("%") || uri.contains("//") || uri.contains("/.")
-                        || !java.util.Set.of("GET", "POST", "PUT", "PATCH").contains(request.getMethod()))
+                        || !java.util.Set.of("GET", "POST", "PUT", "PATCH").contains(request.getMethod())
+                        && !("DELETE".equals(request.getMethod()) && uri.startsWith("/api/v1/me/identities/")))
                     throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "api.admission", null, null);
                 if (java.util.Arrays.stream(grant.value()).noneMatch(p ->
                         p.isEmpty() || (p.equals("platform.manage") ? caller.managesPlatform() : caller.hasPermission(p))))
@@ -90,13 +91,24 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                     .type(SecurityScheme.Type.HTTP).scheme("bearer")
                     .description("Per-user access key from activation or platform management. Provider Prepare requires an enabled supplier with a Group grant. "
                             + "trusted Host and internal Adapter routes use their deployment ingress."));
+            document.getComponents().addSecuritySchemes("browserSession", new SecurityScheme()
+                    .type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.COOKIE).name("__Host-xa-mass-session")
+                    .description("Same-origin browser session. Pin X-XA-Login on every request and send X-XA-CSRF and Origin for writes."));
             if (document.getPaths() == null) return;
             document.getPaths().forEach((template, item) -> item.readOperationsMap().forEach((method, operation) -> {
+                if (template.startsWith("/api/v1/auth/")) {
+                    if (template.endsWith("/start")) operation.addSecurityItem(new SecurityRequirement());
+                    else if (template.endsWith("/callback") || template.endsWith("/providers") || template.endsWith("/session")) return;
+                }
                 if (AccessKeyFilter.exemptTemplate(method.name(), template)) {
                     if (!AccessKeyFilter.isPrepare(template) && !template.contains("/enrollments/")) return;
                     operation.addSecurityItem(new SecurityRequirement());
                 }
-                operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
+                if (!template.equals("/api/v1/auth/logout"))
+                    operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
+                if (!AccessKeyFilter.isPrepare(template) && !template.startsWith("/api/v1/worker-provider/")
+                        && !template.startsWith("/api/v1/llm/v1/") && !template.startsWith("/api/v1/llm/desktop/"))
+                    operation.addSecurityItem(new SecurityRequirement().addList("browserSession"));
                 if (!operation.getResponses().containsKey("403"))
                     operation.getResponses().addApiResponse("403", errorResponse("Caller lacks operation access"));
                 operation.getResponses().addApiResponse("401", errorResponse("Access key is missing or invalid"));

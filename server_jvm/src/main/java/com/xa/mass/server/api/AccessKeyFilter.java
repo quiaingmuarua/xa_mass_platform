@@ -5,6 +5,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.user.BrowserLogin;
 import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -24,8 +25,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The one front door for {@code /api/**}: every request carries exactly one {@code Authorization: Bearer} access
- * key except for the exact machine routes and the public enrollment availability and applicant operations below.
+ * The one front door for {@code /api/**}. Explicit Bearer and session requests are mutually exclusive.
+ * Cookies alone never authorize a business operation.
  * An applicant's supplied login must be valid. Authorization remains with each operation.
  */
 @Component
@@ -57,6 +58,21 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     }
 
     private ApplicationKey application;
+    @org.springframework.beans.factory.annotation.Autowired
+    private BrowserLogin browser;
+
+    public static boolean callback(String path) {
+        return path.equals("/api/v1/auth/github/callback") || path.equals("/api/v1/auth/google/callback");
+    }
+
+    private static boolean publicLogin(String method, String path) {
+        return "GET".equals(method) && (callback(path) || path.equals("/api/v1/auth/providers") || path.equals("/api/v1/auth/session"))
+                || "POST".equals(method) && (path.equals("/api/v1/auth/github/start") || path.equals("/api/v1/auth/google/start"));
+    }
+
+    private static boolean marked(HttpServletRequest request) {
+        return request.getHeader(BrowserLogin.INSTANCE) != null || request.getHeader(BrowserLogin.CSRF) != null;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void application(ApplicationKey application) {
@@ -91,12 +107,14 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
 
     /** Exact method and route-template comparison, used by OpenAPI documentation. */
     public static boolean exemptTemplate(String method, String template) {
+        if ("GET".equalsIgnoreCase(method) && (template.equals("/api/v1/auth/{provider}/callback")
+                || template.equals("/api/v1/auth/session") || template.equals("/api/v1/auth/providers"))) return true;
         return EXEMPTIONS.stream().anyMatch(exemption -> exemption.method().equalsIgnoreCase(method)
                 && exemption.template().equals(template));
     }
 
     static boolean exemptRequest(String method, String path) {
-        return EXEMPTIONS.stream().anyMatch(exemption -> exemption.method().equals(method)
+        return publicLogin(method, path) || EXEMPTIONS.stream().anyMatch(exemption -> exemption.method().equals(method)
                 && exemption.pattern().matcher(path).matches());
     }
 
@@ -108,6 +126,7 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             String mapped = request.getServletPath();
             return !mapped.equals("/api") && !mapped.startsWith("/api/");
         }
+        if (marked(request) || path.startsWith("/api/v1/auth/")) return false;
         if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
                 || request.getHeader("Authorization") != null && isPrepare(path))) return false;
         if (!exemptRequest(request.getMethod(), path)) return false;
@@ -133,11 +152,29 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             reject(request,response,ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,503);
             return;
         }
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        boolean login = publicLogin(request.getMethod(), path);
+        if (marked(request) || login || path.startsWith("/api/v1/me/identities")) response.setHeader("Cache-Control", "no-store");
+        if (login && !marked(request) && request.getHeader("Authorization") == null && request.getHeader("x-api-key") == null) {
+            chain.doFilter(request, response);
+            return;
+        }
         final TaskCaller caller;
         try {
             String token = bearer(request);
-            if (application != null && token != null && token.startsWith(application.prefix())) {
-                String path = request.getRequestURI().substring(request.getContextPath().length());
+            if (login && !path.endsWith("/start")) {
+                reject(request, response, ServerErrorCode.UNAUTHENTICATED, 401);
+                return;
+            }
+            if (marked(request)) {
+                if (browser == null || request.getHeader("Authorization") != null || request.getHeader("x-api-key") != null
+                        || path.startsWith("/api/v1/worker-delivery/") || path.startsWith("/api/v1/worker-provider/")
+                        || isPrepare(path) || application != null && application.admits(request.getMethod(), path)) {
+                    reject(request, response, ServerErrorCode.UNAUTHENTICATED, 401);
+                    return;
+                }
+                caller = browser.authenticate(request);
+            } else if (application != null && token != null && token.startsWith(application.prefix())) {
                 if (!application.admits(request.getMethod(), path) || request.getHeader("x-api-key") != null) {
                     reject(request, response, ServerErrorCode.UNAUTHENTICATED, 401);
                     return;

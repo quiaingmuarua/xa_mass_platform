@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginMethods from "@/LoginMethods.vue";
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch, inject } from "vue";
 import { useRoute } from "vue-router";
 import { consoleIdentity } from "@/console-identity";
@@ -166,7 +167,8 @@ onMounted(() => theme.apply());
               >{{ identity.displayName }} · {{ identity.userId }}</span
             ></BuildInfo
           >
-          <span class="source-badge">{{ roles[identity.role].label }}</span>
+          <span class="source-badge">{{ roles[identity.role].label }}</span
+          ><LoginMethods :user-id="identity.userId" />
           <el-button @click="consoleIdentity.logout()">退出</el-button>
           <span
             class="source-badge"

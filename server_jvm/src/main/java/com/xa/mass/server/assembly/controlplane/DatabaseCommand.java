@@ -267,6 +267,9 @@ public final class DatabaseCommand {
                     statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON platform.enrollments TO xa_mass_runtime");
                 }
             }
+            try (var tables = connection.getMetaData().getTables(null, "platform", "external_identities", null)) {
+                if (tables.next()) statement.execute("GRANT SELECT,INSERT,DELETE ON platform.external_identities TO xa_mass_runtime");
+            }
             statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA llm TO xa_mass_runtime");
             statement.execute("GRANT SELECT ON platform.flyway_schema_history, platform.deployment TO xa_mass_runtime");
             statement.execute("GRANT UPDATE(run_id) ON platform.deployment TO xa_mass_runtime");

@@ -6,6 +6,8 @@ export interface ConsoleUser extends ProjectAccessSubject {
   readonly workerProvider?: boolean;
   /** Directory reads report only whether a key exists, never key material. */
   readonly hasAccessKey?: boolean;
+  readonly enabled?: boolean;
+  readonly loginProviders?: readonly string[];
 }
 
 /** The documented public development key of a built-in user; Mock and local runs only. */

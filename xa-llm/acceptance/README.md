@@ -1553,6 +1553,17 @@ python -B -u xa-llm/acceptance/usage_proof.py \
   --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
 ```
 
+For a fresh installation, the same workload uses a private HTTPS proxy and
+an ephemeral issuer key for the test JVM. The browser intercepts authorization
+pages. The Server exchanges single-use codes at its fixed provider URLs using
+PKCE. Browser profiles, SDKs and the management driver share one loopback
+source address. The driver spaces its own API requests at one third of
+the configured ingress rate. This functional proof does not measure throughput.
+Check a failed provider lookup followed by manual key login, user refresh,
+GitHub and signed Google callbacks, explicit link confirmation,
+tab independence, rejected credentials, Session-only consumption and restart.
+The fixture does not contact public providers or establish public readiness.
+
 Verify rotation while paused, retained Key identity and limits, wallet and
 per-Key debits, and rejection at all three entry points after restart. Compare
 the simulator ledger before and after denials. Edit limits, pause, resume,

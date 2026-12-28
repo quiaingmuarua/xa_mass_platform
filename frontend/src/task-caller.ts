@@ -7,7 +7,12 @@ import {
   type Permission,
   type AccessSubject
 } from "@/access-policy";
-import { bearerHeaders, isAccessKey } from "@/access-session";
+import {
+  loginHeaders,
+  isAccessKey,
+  type Login,
+  type BrowserSession
+} from "@/access-session";
 
 export class HttpOriginError extends Error {
   static readonly code = 18023;
@@ -25,7 +30,10 @@ export class HttpOriginError extends Error {
  * A captured login. `accessKey` is non-enumerable so that copies, snapshots and serialization never carry it;
  * requests made for this caller authenticate as this login even after another login replaces the session.
  */
-export type TaskCaller = AccessSubject & { readonly accessKey?: string };
+export type TaskCaller = AccessSubject & {
+  readonly accessKey?: string;
+  readonly browser?: BrowserSession;
+};
 
 export class TaskApiError extends Error {
   constructor(
@@ -37,7 +45,7 @@ export class TaskApiError extends Error {
       status === 403
         ? `${message}，请刷新页面或退出后重新登录。`
         : status === 401
-          ? `${message}，请使用有效访问密钥重新登录。`
+          ? `${message}，请重新登录。`
           : message
     );
   }
@@ -46,10 +54,14 @@ export class TaskApiError extends Error {
 /** Attaches an access key without making it enumerable. */
 export function withAccessKey<T extends object>(
   value: T,
-  accessKey: string | undefined
+  accessKey: Login | undefined
 ): T {
   if (accessKey !== undefined)
-    Object.defineProperty(value, "accessKey", { value: accessKey, enumerable: false });
+    Object.defineProperty(
+      value,
+      typeof accessKey === "string" ? "accessKey" : "browser",
+      { value: accessKey, enumerable: false }
+    );
   return value;
 }
 
@@ -61,7 +73,7 @@ export function requireCaller(caller: TaskCaller): TaskCaller {
     // authorization snapshot is part of the serialized consumer identity.
     const value = withAccessKey(
       { userId: normalizeTaskUserId(caller.userId), role: caller.role },
-      caller.accessKey
+      caller.browser ?? caller.accessKey
     );
     if (caller.access)
       Object.defineProperty(value, "access", {
@@ -75,9 +87,10 @@ export function requireCaller(caller: TaskCaller): TaskCaller {
 }
 
 export function callerHeaders(caller: TaskCaller): Record<string, string> {
-  const accessKey = requireCaller(caller).accessKey;
+  const { accessKey, browser } = requireCaller(caller);
+  if (browser) return loginHeaders(browser);
   if (!isAccessKey(accessKey)) throw new TaskApiError(401, "当前登录没有访问密钥");
-  return bearerHeaders(accessKey);
+  return loginHeaders(accessKey);
 }
 
 export function requireCallerPermission(caller: TaskCaller, permission: Permission) {

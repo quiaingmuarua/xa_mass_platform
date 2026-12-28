@@ -1,3 +1,4 @@
+import { prepareBrowser, restoreBrowser, type Login } from "@/access-session";
 import { demoKey } from "./preview/key";
 import { apiTransportKey } from "./shared/api";
 import { previewModeKey } from "./shared/context";
@@ -15,7 +16,8 @@ import { TaskApiError } from "@/task-caller";
 
 async function start() {
   const dev = import.meta.env.DEV;
-  let key = storedKey();
+  await prepareBrowser();
+  let key: Login | undefined = storedKey() ?? restoreBrowser();
   if (__LLM_DEMO__) {
     const { previewKeys } = await import("./preview");
     const url = new URL(location.href);
