@@ -351,18 +351,22 @@ class CustomerUsageTest {
             var grant = service.offers("chat", sponsor).getLast();
             service.confirm("chat", sponsor, b.code(),"vip", grant.revision());
             try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var start = new java.util.concurrent.CyclicBarrier(8);
                 var jobs = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
-                for (int i = 0;i<8;i++) jobs.add(pool.submit(() -> {
+                for (int i = 0; i < start.getParties(); i++) jobs.add(pool.submit(() -> {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
                     try {
                         var key = service.claim("chat", null, b.code(), b.secret(), grant.revision());
                         assertThat(users.authenticate(key.accessKey()).userId()).isEqualTo("alice");
                         return true;
                     } catch (ServerException conflict) {
+                        assertThat(conflict.errorCode()).isIn(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT,
+                                com.xa.mass.server.error.ServerErrorCode.USER_ID_UNAVAILABLE);
                         return false;
                     }
                 }));
                 int succeeded = 0;
-                for (var job:jobs) if (job.get()) succeeded++;
+                for (var job : jobs) if (job.get(10, java.util.concurrent.TimeUnit.SECONDS)) succeeded++;
                 assertThat(succeeded).isOne();
             }
             assertThat(service.status("chat", null, b.code(), b.secret()).state()).isEqualTo("activated");

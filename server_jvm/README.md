@@ -169,6 +169,10 @@ permissions and grants in one snapshot. A change becomes visible after commit.
 Identity and directory reads (me, users, roles and available Provider groups)
 return `Cache-Control: no-store` so a client cannot reuse stale grants.
 Directory writes validate the next snapshot in proportion to directory size.
+A per-directory reentrant lock covers the write through commit and publication.
+The enrollment order is application policy, definitions, then directory. Keep
+these JDBC sections free of Java 21 monitors so a pool handoff cannot occupy
+all virtual thread carriers. Identity reads remain lock-free.
 An empty database requires explicit initialization.
 
 Login keys contain `xak_` and 32 random base64url bytes. Only the lowercase

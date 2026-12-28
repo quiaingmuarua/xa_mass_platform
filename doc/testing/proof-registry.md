@@ -539,8 +539,10 @@ the admission snapshot, changed-grant writes and authorization revisions.
 `RuntimeDatabaseTest` exercises the V6, V7 and V9 upgrade boundaries through
 V10, including reserved roles, mixed accounts, legacy read-only agents and
 retained supplier ownership. Redis Owner verifies the scoped registration
-inventory and bounded restore target. `CustomerUsageTest` checks concurrent
-single-use activation, stale or revoked offers, existing accounts, enrollment rollback,
+inventory and bounded restore target. `CustomerUsageTest` starts eight virtual
+threads together on one activation. Only one can receive the credential and
+the others must report conflicts. It also checks stale or revoked offers,
+existing accounts, enrollment rollback,
 agent isolation, fixed amounts, roster-bound cursors and the full CSV.
 The packaged Usage proof covers customer login, reporting and key rotation.
 `CustomerScaleTest` measures the scoped reports and export on demand.

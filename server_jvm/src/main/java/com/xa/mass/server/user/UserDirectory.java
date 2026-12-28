@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,8 +85,20 @@ public final class UserDirectory implements AutoCloseable {
     private final ProjectDirectory projects;
     private final UserDirectoryStore store;
     private final WorkerProviderAdmission providers;
+    // Serialize directory writes through commit and publication without pinning a
+    // virtual thread in the enrollment transaction. Credential reads use snapshot.
+    private final ReentrantLock edits = new ReentrantLock();
     private volatile Snapshot snapshot;
     private boolean closed;
+
+    private <T> T write(Supplier<T> operation) {
+        edits.lock();
+        try {
+            return operation.get();
+        } finally {
+            edits.unlock();
+        }
+    }
 
     @Autowired
     public UserDirectory(ObjectMapper mapper, ProjectDirectory projects, RuntimeDatabase database,
@@ -284,52 +298,56 @@ public final class UserDirectory implements AutoCloseable {
                 user.workerGroupIds(), user.workerProvider());
     }
 
-    public synchronized UserView create(TaskCaller caller, User input) {
-        caller.requirePermission("users.manage");
-        caller.requirePlatformManagement();
-        var user = normalize(input);
-        if (user.workerProvider()) throw rejected("Grant Worker groups separately");
-        checkAssignment(user.role());
-        if (snapshot.users().containsKey(user.userId())) {
-            throw rejected("User already exists");
-        }
-        user.projectIds().forEach(projects::require);
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(user.userId(), new Entry(user, null));
-        return persist("create", next, nextSeed -> store.createUser(user, null, nextSeed))
-                .users().get(user.userId()).view();
+    public UserView create(TaskCaller caller, User input) {
+        return write(() -> {
+            caller.requirePermission("users.manage");
+            caller.requirePlatformManagement();
+            var user = normalize(input);
+            if (user.workerProvider()) throw rejected("Grant Worker groups separately");
+            checkAssignment(user.role());
+            if (snapshot.users().containsKey(user.userId())) {
+                throw rejected("User already exists");
+            }
+            user.projectIds().forEach(projects::require);
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(user.userId(), new Entry(user, null));
+            return persist("create", next, nextSeed -> store.createUser(user, null, nextSeed))
+                    .users().get(user.userId()).view();
+        });
     }
 
-    public synchronized UserView update(TaskCaller caller, String userId, UpdateUser input) {
-        var existing = target(caller, userId);
-        if (input.workerProvider() != null && input.workerProvider() != existing.user().workerProvider()) {
-            caller.requirePlatformManagement();
-            throw new ServerException(ServerErrorCode.WORKER_GROUP_GRANTS_REQUIRED, "userDirectory.update", null, null);
-        }
-        var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
-                existing.user().workerGroupIds(), input.allProjects()));
-        if (!existing.user().role().equals(user.role()) || user.allProjects() != existing.user().allProjects()) {
-            var before = snapshot.admitted().get(userId);
-            var after = snapshot.effectiveRoles().get(user.role()).forUser(user);
-            if (before.permissions().contains("chat.customers.view") != after.permissions().contains("chat.customers.view"))
-                throw rejected("Use a separate account for customer management");
-            if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role or scope");
-            checkAssignment(user.role());
-        }
-        user.projectIds().forEach(projects::require);
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(userId, new Entry(user, existing.accessKeySha256()));
-        return persist("update", next, nextSeed -> {
-            if (members != null
-                    && !user.role().equals(existing.user().role()) && store instanceof PostgresUserDirectoryStore db) {
-                db.updateUser(user, c -> {
-                    boolean supply = snapshot.roles().get(user.role()).permissions().contains("workers.provide");
-                    if (members.binding().fixed(c, userId, supply)) throw rejected("Account retains customer or consumption grants");
-                    return null;
-                });
-            } else store.updateUser(user, nextSeed);
-        })
-                .users().get(userId).view();
+    public UserView update(TaskCaller caller, String userId, UpdateUser input) {
+        return write(() -> {
+            var existing = target(caller, userId);
+            if (input.workerProvider() != null && input.workerProvider() != existing.user().workerProvider()) {
+                caller.requirePlatformManagement();
+                throw new ServerException(ServerErrorCode.WORKER_GROUP_GRANTS_REQUIRED, "userDirectory.update", null, null);
+            }
+            var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
+                    existing.user().workerGroupIds(), input.allProjects()));
+            if (!existing.user().role().equals(user.role()) || user.allProjects() != existing.user().allProjects()) {
+                var before = snapshot.admitted().get(userId);
+                var after = snapshot.effectiveRoles().get(user.role()).forUser(user);
+                if (before.permissions().contains("chat.customers.view") != after.permissions().contains("chat.customers.view"))
+                    throw rejected("Use a separate account for customer management");
+                if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role or scope");
+                checkAssignment(user.role());
+            }
+            user.projectIds().forEach(projects::require);
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(user, existing.accessKeySha256()));
+            return persist("update", next, nextSeed -> {
+                if (members != null
+                        && !user.role().equals(existing.user().role()) && store instanceof PostgresUserDirectoryStore db) {
+                    db.updateUser(user, c -> {
+                        boolean supply = snapshot.roles().get(user.role()).permissions().contains("workers.provide");
+                        if (members.binding().fixed(c, userId, supply)) throw rejected("Account retains customer or consumption grants");
+                        return null;
+                    });
+                } else store.updateUser(user, nextSeed);
+            })
+                    .users().get(userId).view();
+        });
     }
 
     public List<String> providerGroups(TaskCaller caller) {
@@ -342,25 +360,27 @@ public final class UserDirectory implements AutoCloseable {
         return replaceWorkerGroups(caller, userId, ids, null);
     }
 
-    public synchronized UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids,
+    public UserView replaceWorkerGroups(TaskCaller caller, String userId, List<String> ids,
                                                       @Nullable List<String> expected) {
-        caller.requirePlatformManagement();
-        var existing = target(caller, userId);
-        var user = existing.user();
-        if (expected != null && (expected.size() != user.workerGroupIds().size()
-                || !new java.util.HashSet<>(expected).containsAll(user.workerGroupIds())))
-            throw new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.workerGroups",
-                    "Worker grants changed. Refresh before saving.", null);
-        if (!snapshot.admitted().get(userId).permissions().contains("workers.provide")) throw rejected("Supply permission required");
-        if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null ||
-                !providers.accepts(id) && !user.workerGroupIds().contains(id)))
-            throw rejected("Only enabled Provider groups may be added");
-        var updated = normalize(new User(userId, user.displayName(), user.role(), user.projectIds(), ids, false));
-        if (updated.equals(user)) return existing.view();
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(userId, new Entry(updated, existing.accessKeySha256()));
-        return persist("workerGroups", next, seed -> store.replaceWorkerGroups(userId, updated.workerGroupIds()))
-                .users().get(userId).view();
+        return write(() -> {
+            caller.requirePlatformManagement();
+            var existing = target(caller, userId);
+            var user = existing.user();
+            if (expected != null && (expected.size() != user.workerGroupIds().size()
+                    || !new java.util.HashSet<>(expected).containsAll(user.workerGroupIds())))
+                throw new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.workerGroups",
+                        "Worker grants changed. Refresh before saving.", null);
+            if (!snapshot.admitted().get(userId).permissions().contains("workers.provide")) throw rejected("Supply permission required");
+            if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null ||
+                    !providers.accepts(id) && !user.workerGroupIds().contains(id)))
+                throw rejected("Only enabled Provider groups may be added");
+            var updated = normalize(new User(userId, user.displayName(), user.role(), user.projectIds(), ids, false));
+            if (updated.equals(user)) return existing.view();
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(updated, existing.accessKeySha256()));
+            return persist("workerGroups", next, seed -> store.replaceWorkerGroups(userId, updated.workerGroupIds()))
+                    .users().get(userId).view();
+        });
     }
 
     private void checkAssignment(String id) {
@@ -392,29 +412,31 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** Called with the Project's offer locked. No role or key change on an existing login. */
-    synchronized IssuedAccessKey activate(String project, String sponsor, String userId, String name,
+    IssuedAccessKey activate(String project, String sponsor, String userId, String name,
             boolean existing, RuntimeDatabase.SqlTransaction<Void> membership, Runnable publish) {
-        if (!enrollmentEnabled(project)) throw rejected("Enrollment disabled");
-        requireActiveSponsor(sponsor, project);
-        projects.require(project);
-        if (!existing) {
-            return enroll(normalize(new User(userId, name, members.member().id(), List.of(project))), membership, publish);
-        }
-        checkJoin(project, userId);
-        var old = snapshot.users().get(userId);
-        var user = old.user();
-        var grants = new ArrayList<>(user.projectIds());
-        grants.add(project);
-        var joined = normalize(new User(userId, user.displayName(), user.role(), grants));
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(userId, new Entry(joined, old.accessKeySha256()));
-        if (!(store instanceof PostgresUserDirectoryStore db))
-            throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,"userDirectory.activate", null, null);
-        persist("activate", next, seed -> {
-            db.updateUser(joined, membership);
-            publish.run();
+        return write(() -> {
+            if (!enrollmentEnabled(project)) throw rejected("Enrollment disabled");
+            requireActiveSponsor(sponsor, project);
+            projects.require(project);
+            if (!existing) {
+                return enroll(normalize(new User(userId, name, members.member().id(), List.of(project))), membership, publish);
+            }
+            checkJoin(project, userId);
+            var old = snapshot.users().get(userId);
+            var user = old.user();
+            var grants = new ArrayList<>(user.projectIds());
+            grants.add(project);
+            var joined = normalize(new User(userId, user.displayName(), user.role(), grants));
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(joined, old.accessKeySha256()));
+            if (!(store instanceof PostgresUserDirectoryStore db))
+                throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,"userDirectory.activate", null, null);
+            persist("activate", next, seed -> {
+                db.updateUser(joined, membership);
+                publish.run();
+            });
+            return new IssuedAccessKey(userId, null);
         });
-        return new IssuedAccessKey(userId, null);
     }
 
     public boolean canCreateMember(TaskCaller caller) {
@@ -423,14 +445,16 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** A delegate can only enroll a new account with the application's fixed member grant. */
-    public synchronized IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName,
+    public IssuedAccessKey createMember(TaskCaller caller, String userId, String displayName,
             RuntimeDatabase.SqlTransaction<Void> membership, Runnable publishMembership) {
-        if (!canCreateMember(caller))
-            throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
-        caller.requireProject(members.project());
-        var user = normalize(new User(userId, displayName, members.member().id(), List.of(members.project())));
-        projects.require(members.project());
-        return enroll(user, membership, publishMembership);
+        return write(() -> {
+            if (!canCreateMember(caller))
+                throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createMember", null, null);
+            caller.requireProject(members.project());
+            var user = normalize(new User(userId, displayName, members.member().id(), List.of(members.project())));
+            projects.require(members.project());
+            return enroll(user, membership, publishMembership);
+        });
     }
 
     private IssuedAccessKey enroll(User user, RuntimeDatabase.SqlTransaction<Void> membership, Runnable publishMembership) {
@@ -451,31 +475,40 @@ public final class UserDirectory implements AutoCloseable {
     }
 
     /** Replaces the user's key; the returned plaintext is the only copy and is never logged or stored. */
-    public synchronized IssuedAccessKey issueAccessKey(TaskCaller caller, String userId) {
-        var existing = target(caller, userId);
-        String accessKey = uniqueKey();
-        String keyHash = hash(accessKey);
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(userId, new Entry(existing.user(), keyHash));
-        persist("issueAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, keyHash, nextSeed));
-        return new IssuedAccessKey(userId, accessKey);
+    public IssuedAccessKey issueAccessKey(TaskCaller caller, String userId) {
+        return write(() -> {
+            var existing = target(caller, userId);
+            String accessKey = uniqueKey();
+            String keyHash = hash(accessKey);
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(existing.user(), keyHash));
+            persist("issueAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, keyHash, nextSeed));
+            return new IssuedAccessKey(userId, accessKey);
+        });
     }
 
-    public synchronized UserView clearAccessKey(TaskCaller caller, String userId) {
-        var existing = target(caller, userId);
-        var next = new LinkedHashMap<>(snapshot.users());
-        next.put(userId, new Entry(existing.user(), null));
-        return persist("clearAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, null, nextSeed))
-                .users().get(userId).view();
+    public UserView clearAccessKey(TaskCaller caller, String userId) {
+        return write(() -> {
+            var existing = target(caller, userId);
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(userId, new Entry(existing.user(), null));
+            return persist("clearAccessKey", next, nextSeed -> store.updateAccessKeyHash(userId, null, nextSeed))
+                    .users().get(userId).view();
+        });
     }
 
     @Override
-    public synchronized void close() throws IOException {
-        if (closed) {
-            return;
+    public void close() throws IOException {
+        edits.lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            store.close();
+        } finally {
+            edits.unlock();
         }
-        closed = true;
-        store.close();
     }
 
     private Entry target(TaskCaller caller, String userId) {
@@ -539,28 +572,30 @@ public final class UserDirectory implements AutoCloseable {
                           @NotBlank @Size(max = 80) String label,
                           @NotNull @Size(min = 1, max = 3) List<@NotBlank String> permissions, String home) {}
 
-    public synchronized Role createRole(TaskCaller caller, NewRole input) {
-        caller.requirePlatformManagement();
-        caller.requirePermission("users.manage");
-        String id = input.id();
-        if (id == null || !id.matches(ROLE_ID)) throw rejected("Invalid role ID");
-        if (snapshot.roles().containsKey(id) || "service".equals(id) || Set.of("llm-admin","llm-member","llm-agent","member","supplier","agent","agent-reader").contains(id))
-            throw new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.createRole",
-                    "Role ID is unavailable", null);
-        final Role role;
-        try {
-            if (input.permissions() == null || input.permissions().contains("console.view"))
-                throw new IllegalArgumentException("Choose observation to enable Console access");
-            role = customRole(members, id, input.label(), input.permissions(), input.home());
-        } catch (IllegalArgumentException e) {
-            throw rejected(e.getMessage());
-        }
-        if (members != null && !members.enabled() && role.permissions().contains(members.delegate()))
-            throw rejected("Member creation is disabled");
-        var roles = new ArrayList<>(snapshot.roles().values());
-        roles.add(role);
-        persist("createRole", toSeed(roles, snapshot.users().values()), seed -> store.createRole(role, seed));
-        return role;
+    public Role createRole(TaskCaller caller, NewRole input) {
+        return write(() -> {
+            caller.requirePlatformManagement();
+            caller.requirePermission("users.manage");
+            String id = input.id();
+            if (id == null || !id.matches(ROLE_ID)) throw rejected("Invalid role ID");
+            if (snapshot.roles().containsKey(id) || "service".equals(id) || Set.of("llm-admin","llm-member","llm-agent","member","supplier","agent","agent-reader").contains(id))
+                throw new ServerException(ServerErrorCode.USER_DIRECTORY_CONFLICT, "userDirectory.createRole",
+                        "Role ID is unavailable", null);
+            final Role role;
+            try {
+                if (input.permissions() == null || input.permissions().contains("console.view"))
+                    throw new IllegalArgumentException("Choose observation to enable Console access");
+                role = customRole(members, id, input.label(), input.permissions(), input.home());
+            } catch (IllegalArgumentException e) {
+                throw rejected(e.getMessage());
+            }
+            if (members != null && !members.enabled() && role.permissions().contains(members.delegate()))
+                throw rejected("Member creation is disabled");
+            var roles = new ArrayList<>(snapshot.roles().values());
+            roles.add(role);
+            persist("createRole", toSeed(roles, snapshot.users().values()), seed -> store.createRole(role, seed));
+            return role;
+        });
     }
 
     private static Role customRole(@Nullable EnrollmentPolicy members, String id, String label, List<String> requested, @Nullable String home) {

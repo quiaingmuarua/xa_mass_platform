@@ -6,7 +6,9 @@ import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 
 /** Deployment definitions. No Worker, installed route or secret belongs to this directory. */
@@ -67,9 +69,19 @@ public final class SupplyDefinitions implements AutoCloseable {
     }
 
     private final RuntimeDatabase database;
+    private final ReentrantLock edits = new ReentrantLock();
     private Consumer<WorkerQuery> queryValidator = ignored -> {};
     private volatile Catalog saved = Catalog.build(new Directory(3, 0, Map.of(), Map.of(), Map.of(), false, Map.of(), ""), queryValidator);
     private volatile boolean healthy;
+
+    <T> T withDefinitions(Supplier<T> action) {
+        edits.lock();
+        try {
+            return action.get();
+        } finally {
+            edits.unlock();
+        }
+    }
 
     public SupplyDefinitions(RuntimeDatabase database) throws java.sql.SQLException {
         this.database = database;
@@ -136,15 +148,25 @@ public final class SupplyDefinitions implements AutoCloseable {
         return saved;
     }
 
-    synchronized void validateQueries(Consumer<WorkerQuery> validator) {
-        queryValidator = validator;
-        if (healthy) saved = Catalog.build(saved.directory(), validator);
+    void validateQueries(Consumer<WorkerQuery> validator) {
+        edits.lock();
+        try {
+            queryValidator = validator;
+            if (healthy) saved = Catalog.build(saved.directory(), validator);
+        } finally {
+            edits.unlock();
+        }
     }
 
-    synchronized void lockMakers() {
-        var d = read();
-        if (!d.makersLocked) save(new Directory(d.schemaVersion, d.revision + 1, d.modelProviders,
-                d.actualModels, d.apiProviders, true, d.desktopMappings, d.defaultModel));
+    void lockMakers() {
+        edits.lock();
+        try {
+            var d = read();
+            if (!d.makersLocked) save(new Directory(d.schemaVersion, d.revision + 1, d.modelProviders,
+                    d.actualModels, d.apiProviders, true, d.desktopMappings, d.defaultModel));
+        } finally {
+            edits.unlock();
+        }
     }
 
     ApiProviderConfig reference(String localId, Map<String, Object> input, ApiProviderConfig previous) {
@@ -163,102 +185,106 @@ public final class SupplyDefinitions implements AutoCloseable {
                 c.modelMapping, id, c.definitionRevision, local);
     }
 
-    public synchronized Directory change(Kind kind, Map<String, Object> input) {
-        var current = read();
-        if (!(input.get("revision") instanceof Long version)) throw invalid("revision");
-        if (current.revision != version) throw new Failure(409, "revision_conflict");
-        var id = text(input.get("id"));
-        var exists = switch (kind) {
-            case MAKER -> current.modelProviders.containsKey(id);
-            case MODEL -> current.actualModels.containsKey(id);
-            case CHANNEL -> current.apiProviders.containsKey(id);
-        };
-        switch (text(input.get("operation"))) {
-            case "create" -> { if (exists) throw new Failure(409, "duplicate"); }
-            case "update" -> { if (!exists) throw new Failure(404, "unknown_definition"); }
-            case "delete" -> {
-                if (kind != Kind.MODEL) throw invalid("operation");
-                fields(input, "revision", "operation", "id");
-                if (!exists) throw new Failure(404, "unknown_definition");
-                if (current.apiProviders.values().stream().anyMatch(p -> p.modelMapping.containsKey(id)))
-                    throw new Failure(409, "model_in_channel");
-                if (current.desktopMappings.values().stream().anyMatch(m -> m.models.containsValue(id)))
-                    throw new Failure(409, "model_in_desktop");
-                var remaining = new HashMap<>(current.actualModels);
-                remaining.remove(id);
-                return save(new Directory(current.schemaVersion, current.revision + 1, current.modelProviders,
-                        remaining, current.apiProviders, current.makersLocked, current.desktopMappings,
-                        id.equals(current.defaultModel) ? "" : current.defaultModel));
+    public Directory change(Kind kind, Map<String, Object> input) {
+        return withDefinitions(() -> {
+            var current = read();
+            if (!(input.get("revision") instanceof Long version)) throw invalid("revision");
+            if (current.revision != version) throw new Failure(409, "revision_conflict");
+            var id = text(input.get("id"));
+            var exists = switch (kind) {
+                case MAKER -> current.modelProviders.containsKey(id);
+                case MODEL -> current.actualModels.containsKey(id);
+                case CHANNEL -> current.apiProviders.containsKey(id);
+            };
+            switch (text(input.get("operation"))) {
+                case "create" -> { if (exists) throw new Failure(409, "duplicate"); }
+                case "update" -> { if (!exists) throw new Failure(404, "unknown_definition"); }
+                case "delete" -> {
+                    if (kind != Kind.MODEL) throw invalid("operation");
+                    fields(input, "revision", "operation", "id");
+                    if (!exists) throw new Failure(404, "unknown_definition");
+                    if (current.apiProviders.values().stream().anyMatch(p -> p.modelMapping.containsKey(id)))
+                        throw new Failure(409, "model_in_channel");
+                    if (current.desktopMappings.values().stream().anyMatch(m -> m.models.containsValue(id)))
+                        throw new Failure(409, "model_in_desktop");
+                    var remaining = new HashMap<>(current.actualModels);
+                    remaining.remove(id);
+                    return save(new Directory(current.schemaVersion, current.revision + 1, current.modelProviders,
+                            remaining, current.apiProviders, current.makersLocked, current.desktopMappings,
+                            id.equals(current.defaultModel) ? "" : current.defaultModel));
+                }
+                default -> throw invalid("operation");
             }
-            default -> throw invalid("operation");
-        }
-        var makers = new HashMap<>(current.modelProviders);
-        var models = new HashMap<>(current.actualModels);
-        var channels = new HashMap<>(current.apiProviders);
-        var preferred = current.defaultModel;
-        switch (kind) {
-            case MAKER -> {
-                fields(input, "revision", "operation", "id", "displayName");
-                makers.put(id, new Maker(label(input.get("displayName"))));
-            }
-            case MODEL -> {
-                fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel");
-                if (current.makersLocked && exists && models.get(id).modelProvider != null
-                        && !models.get(id).modelProvider.equals(input.get("modelProvider")))
-                    throw new Failure(409, "model_provider_locked");
-                var prior = models.get(id);
-                if (!(input.getOrDefault("codingOnly", exists && prior.codingOnly()) instanceof Boolean coding)
-                        || !(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
-                        || aliases.size() > 100) throw invalid("model");
-                models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
-                        text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList()));
-                if (input.containsKey("defaultModel")) {
-                    if (!(input.get("defaultModel") instanceof Boolean selected)) throw invalid("defaultModel");
-                    if (selected) preferred = id;
-                    else if (preferred.equals(id)) preferred = "";
+            var makers = new HashMap<>(current.modelProviders);
+            var models = new HashMap<>(current.actualModels);
+            var channels = new HashMap<>(current.apiProviders);
+            var preferred = current.defaultModel;
+            switch (kind) {
+                case MAKER -> {
+                    fields(input, "revision", "operation", "id", "displayName");
+                    makers.put(id, new Maker(label(input.get("displayName"))));
+                }
+                case MODEL -> {
+                    fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel");
+                    if (current.makersLocked && exists && models.get(id).modelProvider != null
+                            && !models.get(id).modelProvider.equals(input.get("modelProvider")))
+                        throw new Failure(409, "model_provider_locked");
+                    var prior = models.get(id);
+                    if (!(input.getOrDefault("codingOnly", exists && prior.codingOnly()) instanceof Boolean coding)
+                            || !(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
+                            || aliases.size() > 100) throw invalid("model");
+                    models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
+                            text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList()));
+                    if (input.containsKey("defaultModel")) {
+                        if (!(input.get("defaultModel") instanceof Boolean selected)) throw invalid("defaultModel");
+                        if (selected) preferred = id;
+                        else if (preferred.equals(id)) preferred = "";
+                    }
+                }
+                case CHANNEL -> {
+                    fields(input, "revision", "operation", "id", "displayName", "addressMode",
+                            "endpoint", "authentication", "modelMapping");
+                    var mode = text(input.get("addressMode"));
+                    var auth = text(input.get("authentication"));
+                    String endpoint = input.containsKey("endpoint") ? text(input.get("endpoint")) : null;
+                    if (mode.equals("fixed") && endpoint == null) throw invalid("endpoint");
+                    var mapping = ApiProviderConfig.mapping(input);
+                    var old = channels.get(id);
+                    if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
+                            || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
+                    if (old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
+                        throw new Failure(409, "append_only");
+                    long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
+                    channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
                 }
             }
-            case CHANNEL -> {
-                fields(input, "revision", "operation", "id", "displayName", "addressMode",
-                        "endpoint", "authentication", "modelMapping");
-                var mode = text(input.get("addressMode"));
-                var auth = text(input.get("authentication"));
-                String endpoint = input.containsKey("endpoint") ? text(input.get("endpoint")) : null;
-                if (mode.equals("fixed") && endpoint == null) throw invalid("endpoint");
-                var mapping = ApiProviderConfig.mapping(input);
-                var old = channels.get(id);
-                if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
-                        || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
-                if (old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
-                    throw new Failure(409, "append_only");
-                long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
-                channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
-            }
-        }
-        return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,
-                current.makersLocked, current.desktopMappings, preferred));
+            return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,
+                    current.makersLocked, current.desktopMappings, preferred));
+        });
     }
 
-    public synchronized Directory desktop(String maker, Map<String, Object> input) {
-        var current = read();
-        fields(input, "revision", "enabled", "models", "confirmChange");
-        if (!current.modelProviders.containsKey(maker) || !(input.get("revision") instanceof Long version)
-                || !(input.get("enabled") instanceof Boolean enabled)
-                || !(input.get("models") instanceof Map<?, ?> raw) || raw.size() > 100
-                || enabled && raw.isEmpty() || !(input.getOrDefault("confirmChange", false) instanceof Boolean))
-            throw invalid("desktopMappings");
-        if (version != current.revision) throw new Failure(409, "revision_conflict");
-        var models = new LinkedHashMap<String, String>();
-        raw.forEach((alias, id) -> models.put(text(alias), text(id)));
-        var previous = current.desktopMappings.get(maker);
-        if (previous != null && !Boolean.TRUE.equals(input.get("confirmChange"))
-                && (previous.enabled && !enabled || !models.entrySet().containsAll(previous.models.entrySet())))
-            throw new Failure(409, "confirm_desktop_change");
-        var all = new HashMap<>(current.desktopMappings);
-        if (models.isEmpty()) all.remove(maker);
-        else all.put(maker, new DesktopMapping(enabled, models));
-        return save(new Directory(3, current.revision + 1, current.modelProviders, current.actualModels,
-                current.apiProviders, current.makersLocked, all, current.defaultModel));
+    public Directory desktop(String maker, Map<String, Object> input) {
+        return withDefinitions(() -> {
+            var current = read();
+            fields(input, "revision", "enabled", "models", "confirmChange");
+            if (!current.modelProviders.containsKey(maker) || !(input.get("revision") instanceof Long version)
+                    || !(input.get("enabled") instanceof Boolean enabled)
+                    || !(input.get("models") instanceof Map<?, ?> raw) || raw.size() > 100
+                    || enabled && raw.isEmpty() || !(input.getOrDefault("confirmChange", false) instanceof Boolean))
+                throw invalid("desktopMappings");
+            if (version != current.revision) throw new Failure(409, "revision_conflict");
+            var models = new LinkedHashMap<String, String>();
+            raw.forEach((alias, id) -> models.put(text(alias), text(id)));
+            var previous = current.desktopMappings.get(maker);
+            if (previous != null && !Boolean.TRUE.equals(input.get("confirmChange"))
+                    && (previous.enabled && !enabled || !models.entrySet().containsAll(previous.models.entrySet())))
+                throw new Failure(409, "confirm_desktop_change");
+            var all = new HashMap<>(current.desktopMappings);
+            if (models.isEmpty()) all.remove(maker);
+            else all.put(maker, new DesktopMapping(enabled, models));
+            return save(new Directory(3, current.revision + 1, current.modelProviders, current.actualModels,
+                    current.apiProviders, current.makersLocked, all, current.defaultModel));
+        });
     }
 
     private Directory save(Directory next) {
@@ -277,7 +303,12 @@ public final class SupplyDefinitions implements AutoCloseable {
         return next;
     }
 
-    @Override public synchronized void close() {
-        healthy = false;
+    @Override public void close() {
+        edits.lock();
+        try {
+            healthy = false;
+        } finally {
+            edits.unlock();
+        }
     }
 }

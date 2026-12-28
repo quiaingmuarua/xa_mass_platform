@@ -919,7 +919,10 @@ convert currency, allocate supplier costs or settle commissions.
 
 The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM
 business data in its own schema. Inference uses verified configuration and price snapshots.
-Enrollment commits the platform user and application membership together. Only built-in
+Enrollment commits the platform user and application membership together.
+Control-plane work acquires reentrant locks in [enrollment order](../server_jvm/README.md#user-directory-and-access-keys)
+across offer validation, commit and snapshot publication. Inference does
+not acquire these locks. Only built-in
 credentials use the platform master key. Remote Host secrets stay with the supplier.
 
 ### Diagnosing access
