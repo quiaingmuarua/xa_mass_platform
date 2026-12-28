@@ -17,6 +17,8 @@ Status: current bounded-observation troubleshooting guide.
 | Worker 无法接入／反复断开 | Host 日志、HTTPS/WSS endpoint、网关认证、Worker 详情“接入控制” | 区分凭据拒绝、冷却、连接故障与 Host 已停止 | 依下文核对冷却或显式恢复；保留原身份、错误码和时间 |
 | Worker 已连接，任务不执行 | Task 审核状态、实际 events snapshot、Group 资源及 Properties | 连接、能力、资格与实际执行不是同一状态 | 按[执行链](#不执行沿链检查)定位；提供已知 Task／Worker 与最早失败环节 |
 | Batch Checks 配置保存后行为不变 | 已保存与当前生效的指纹、激活响应、有效 Catalog、Task 创建时间 | 保存后尚未激活、激活校验失败，或查询的是按原快照执行的旧 Task | 按[生效规则](configuration.md#配置已保存为什么行为没变)核对指纹与宿主依赖，激活后用新 Task 验证。 |
+| 钱包显示“核对中” | 原请求编号、人工调整或应用扣款回执、Runtime 运行权 | 提交结果未确认时，界面暂停调整并保留查询 | 用原编号核对回执。由管理员确认运行权后按[部署流程](deploy.md)重启并核对余额。不要用新编号重复操作 |
+| 模型付费调用被拒绝 | HTTP 状态和 `X-XA-Access-Reason` | 402 表示余额不足，429 可能达到账号并发上限。503 且原因为 `metering_unavailable` 时，该模型和渠道组合暂停接收新的付费调用 | 核对对应渠道的用量回执。计量保护持续 60 秒，调用中断不会触发用户级冷却 |
 | Batch Checks 无法启动 | 任务的数量／费用确认与原启动请求状态、所有者余额 | 余额不足、明确拒绝和扣款未确认含义不同 | 保留原 requestId 核对／继续；提供状态、数量和金额，不重复新建扣费 |
 | Runtime 结果已不可读 | Task 保留阶段、historyId 与显式 Storage 入口 | RELEASED 后 Runtime 拒绝载荷读取；有效历史可独立读取 | 按[数据说明](configuration.md)切换历史；记录数据源、阶段和期限 |
 | RPC 查询没有内容 | 原 messageId、调用类型及先前回执 | 原子 take 可能已消费，空结果不能证明未执行 | 保留回执并核对[工作台](../usage/workbench.md)，避免重放调用 |

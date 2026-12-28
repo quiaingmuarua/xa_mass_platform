@@ -2,7 +2,7 @@
 import { multiplierLabel } from "../shared/pricing";
 import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
-import { coversService, type GroupStart } from "../consumption/groups";
+import { coversService, type GroupStart, type ModelGroup } from "../consumption/groups";
 import type { KeySeed } from "../consumption/keys";
 import { routeChanges, grants, groupModels } from "./groups";
 import { policyError, type LivePolicy } from "./policy";
@@ -62,6 +62,15 @@ function eligibility(u: LivePolicy["members"][number]) {
 const original = shallowRef(groupFor(user.value.id));
 const draft = ref("");
 const selected = computed(() => keyGroups.value.find((g) => g.id === draft.value));
+function billing(group?: ModelGroup) {
+  if (!group) return { mode: "未分组", limit: null };
+  if (!group.enabled) return { mode: "已停用", limit: null };
+  return group.chargeCredits
+    ? { mode: "从平台钱包扣款", limit: group.userConcurrency ?? 4 }
+    : { mode: "仅统计", limit: null };
+}
+const before = computed(() => billing(original.value));
+const after = computed(() => billing(selected.value));
 const search = ref(""),
   review = ref(false),
   message = ref("");
@@ -331,6 +340,21 @@ async function save() {
               : "已经开始的请求保留原去向。"
           }}
         </p>
+        <div v-if="before.limit !== after.limit" class="hint billing-change">
+          <strong v-if="before.mode !== after.mode"
+            >结算方式 · {{ before.mode }} → {{ after.mode }}</strong
+          >
+          <p>
+            每用户并发上限 · {{ before.limit ?? "未启用" }} →
+            {{ after.limit ?? "未启用" }}
+          </p>
+          <small v-if="after.limit && !before.limit">
+            保存后，仍有效的个人 Key
+            发起的付费调用将从该成员的平台钱包扣款。免费调用不扣款。
+          </small>
+          <small v-else-if="!after.limit">保存后的新调用不再从该组扣款。</small>
+          <small v-else>同一成员的所有个人 Key 共享并发上限。</small>
+        </div>
         <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
         <div v-if="reviewed?.multipliers.length" class="changes">
           <strong>消费价格变化 · 影响 {{ reviewed.priceKeys }} 把 Key</strong>
@@ -401,6 +425,13 @@ async function save() {
   max-height: 34vh;
   overflow: auto;
   overflow-wrap: anywhere;
+}
+.billing-change {
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.billing-change p {
+  margin: 0;
 }
 .hint {
   padding: 10px;

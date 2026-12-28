@@ -8,7 +8,6 @@ export const accessReasons: Record<string, string> = {
   settlement_unavailable: "消费结算暂时不可用，请稍后再试。",
   model_price_unavailable: "模型缺少标准单价，请联系管理员核对或使用其他模型。",
   metering_unavailable: "当前渠道暂时无法确认用量，请稍后再试。",
-  interruption_cooldown: "连续多次中断，请一分钟后再试。",
   key_required: "请选择有效的个人 API Key，客户端请通过 Bearer 认证。",
   unexpected_selector: "客户端使用个人 API Key 即可，请移除 Playground 的 Key 选择头。",
   group_required: "账号尚未加入用户组，请管理员分配可用分组。",

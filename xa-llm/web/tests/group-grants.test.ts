@@ -13,17 +13,22 @@ import {
 } from "@/llm/consumption/groups";
 import { issued, type PersonalKey } from "@/llm/consumption/keys";
 
+function mountGrants(live: Awaited<ReturnType<typeof loadPolicy>>, user?: string) {
+  const host = document.createElement("div");
+  const app = createApp(GroupGrants, { live, start: user ? { user } : undefined });
+  app.mount(host);
+  return { app, host };
+}
+
 it("previews a reduced scope, requires confirmation, and preserves another user's grants", async () => {
   const demo = createDemo();
-  const host = document.createElement("div");
   const live = await loadPolicy(
     "/api/v1/llm",
     new AbortController().signal,
     asManager(demo)
   );
-  const app = createApp(GroupGrants, { live });
   const requests = vi.spyOn(globalThis, "fetch");
-  app.mount(host);
+  const { app, host } = mountGrants(live);
   try {
     const click = (name: string) =>
       [...host.querySelectorAll("button")]
@@ -84,6 +89,61 @@ function setup() {
       );
   return { demo, group, user, issue, mine, assign, stream };
 }
+it.each([
+  { from: false, to: true, expected: "仅统计 → 从平台钱包扣款", limit: "未启用 → 2" },
+  { from: true, to: false, expected: "从平台钱包扣款 → 仅统计", limit: "8 → 未启用" },
+  { from: true, to: true, expected: "所有个人 Key 共享", limit: "8 → 2" }
+])(
+  "shows a membership change with identical channels and rates ($limit)",
+  async ({ from, to, expected, limit }) => {
+    const { demo, group, user, issue } = setup();
+    issue();
+    const original = group
+      .reviewGroup({
+        ...group.groupFor(user)!,
+        recommended: true,
+        chargeCredits: from,
+        userConcurrency: 8
+      })
+      .commit();
+    group
+      .reviewGroup({
+        ...original,
+        id: "sameprice",
+        name: "同价组",
+        revision: 0,
+        recommended: false,
+        chargeCredits: to,
+        userConcurrency: 2
+      })
+      .commit();
+    const live = await loadPolicy(
+      "/api/v1/llm",
+      new AbortController().signal,
+      asManager(demo)
+    );
+    const { app, host } = mountGrants(live, user);
+    try {
+      const choice = host.querySelector<HTMLInputElement>('input[value="sameprice"]')!;
+      expect(choice.disabled).toBe(false);
+      choice.checked = true;
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+      [...host.querySelectorAll("button")]
+        .find((b) => b.textContent?.includes("核对变更"))!
+        .click();
+      await vi.waitFor(() =>
+        expect(host.querySelector(".billing-change")?.textContent).toContain(expected)
+      );
+      expect(host.querySelector(".billing-change")?.textContent).toContain(limit);
+      expect(host.querySelector(".review")?.textContent).not.toContain("消费价格变化");
+      expect(group.groupFor(user)?.id).toBe("default");
+    } finally {
+      app.unmount();
+    }
+  }
+);
+
 it("reviews pricing separately, rejects stale confirmations and keeps Key assignments intact", async () => {
   const { demo, user, issue, mine } = setup();
   const key = issue();

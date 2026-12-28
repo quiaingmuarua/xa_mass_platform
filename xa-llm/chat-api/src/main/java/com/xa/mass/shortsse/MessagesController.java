@@ -87,7 +87,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
                     @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
-                    @ApiResponse(responseCode = "429", description = "User concurrency, interruption cooldown, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "429", description = "User concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
@@ -117,7 +117,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
                     @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
-                    @ApiResponse(responseCode = "429", description = "User concurrency, interruption cooldown, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "429", description = "User concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
