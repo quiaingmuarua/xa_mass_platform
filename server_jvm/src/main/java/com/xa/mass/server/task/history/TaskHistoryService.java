@@ -56,7 +56,7 @@ public final class TaskHistoryService {
     public TaskHistoryStore.Page<Entry> list(TaskCaller caller, @Nullable String projectId, @Nullable String userId,
             @Nullable String taskId, @Nullable String cursor, int limit) {
         limit(limit);
-        if (projectId == null) caller.requireAdmin(); else caller.requireProject(projectId);
+        if (projectId == null) caller.requirePlatformManagement(); else caller.requireProject(projectId);
         userId = caller.selectUser(userId);
         try {
             var page = store.list(scope, projectId, userId, taskId, cursor, limit, clock.getAsLong());

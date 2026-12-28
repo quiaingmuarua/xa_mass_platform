@@ -89,8 +89,10 @@ final class RedisWorkerIdentityRegistry
         commands().unlink(workerIdsKey(workerGroupId));
     }
 
+    static String registrationPrefix(RedisKeyspace keyspace) { return keyspace.base() + ":worker:identity:"; }
+
     private String workerIdsKey(String workerGroupId) {
-        return keyspace.base() + ":worker:identity:" + workerGroupId;
+        return registrationPrefix(keyspace) + workerGroupId;
     }
 
     private RedisCommands<String, String> commands() {

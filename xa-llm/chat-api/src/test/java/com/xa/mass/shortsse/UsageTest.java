@@ -24,7 +24,9 @@ class UsageTest {
     static TaskCaller user(String id, boolean admin, String... permissions) {
         String role = admin ? "admin" : "operator";
         return TaskCaller.fromDirectory(new UserDirectory.User(id, id, role, List.of("chat")),
-                new UserDirectory.Role(role, role, List.of(permissions), "own", "assigned", "/chat"));
+                new UserDirectory.Role(role, role, admin ? java.util.stream.Stream.concat(
+                        java.util.Arrays.stream(permissions),java.util.stream.Stream.of("platform.manage","projects.manage")).toList()
+                        : List.of(permissions), "own", admin ? "all" : "assigned", "/chat"));
     }
 
     private static final TaskCaller ME = user("1001", false, "chat.use");

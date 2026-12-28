@@ -481,7 +481,7 @@ def _prove_agentforge_bindings(base_url: str) -> None:
 
 
 def _prove_access_keys_before_restart(base_url: str, users_file: Path) -> str:
-    """An administrator creates a user and issues its key; the file keeps only the hash."""
+    """Issue a platform login and verify that the seed does not contain the issued credential."""
     status, _, _ = _request("GET", f"{base_url}/api/v1/me", headers={})
     if status != 401:
         raise RuntimeError("An API request without an access key was admitted")
@@ -507,8 +507,16 @@ def _prove_access_keys_after_restart(base_url: str, access_key: str) -> None:
     """The persisted key survives restart, and clearing it rejects the next request."""
     issued = {"Authorization": f"Bearer {access_key}"}
     status, payload, _ = _request("GET", f"{base_url}/api/v1/me", headers=issued)
-    if status != 200 or json.loads(payload).get("role", {}).get("id") != "operator":
-        raise RuntimeError("Issued access key did not survive Runtime restart")
+    account = json.loads(payload) if status == 200 else {}
+    role = account.get("role", {})
+    rights = set(role.get("permissions", ()))
+    if (account.get("userId") != "proofkey" or role.get("projectScope") != "assigned"
+            or "platform.use" not in rights or account.get("projectIds") != []
+            or rights & {"users.manage", "workers.provide", "platform.manage", "customers.create"}):
+        raise RuntimeError("Issued identity or scope changed across Runtime restart")
+    status, _, _ = _request("GET", f"{base_url}/api/v1/users", headers=issued)
+    if status != 403:
+        raise RuntimeError("An ordinary login accessed the account directory")
     status, _, _ = _request("DELETE", f"{base_url}/api/v1/users/proofkey/access-key")
     if status != 200:
         raise RuntimeError("Access-key clearing failed")

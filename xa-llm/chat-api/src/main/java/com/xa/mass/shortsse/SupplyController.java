@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.*;
 @ApiResponse(responseCode = "409", description = "Revision, identity or activity conflict")
 @ApiResponse(responseCode = "503", description = "Storage or installation unavailable")
 public final class SupplyController {
-    private static final String ADMIN = "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.";
+    private static final String ADMIN = "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.";
     private static final int MAX_BYTES = 131072;
     private final Optional<ManagedBuiltInChatHost> host;
     private final ChatResources resources;
@@ -77,8 +77,7 @@ public final class SupplyController {
 
     static void authorize(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         consumer(caller, request, response);
-        caller.requirePermission("runtime.view");
-        caller.requireAdmin();
+        caller.require("projects.manage", ChatChannel.PROJECT);
     }
 
     static void consumer(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
@@ -100,7 +99,7 @@ public final class SupplyController {
     }
 
     @GetMapping
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary = "Inspect managed built-in supply", description = ADMIN)
     public ManagedBuiltInChatHost.View supply(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         authorize(caller, request, response);
@@ -136,7 +135,7 @@ public final class SupplyController {
         return ManagedBuiltInChatHost.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
     }
 
-    private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.";
+    private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.";
     public record DefineMaker(long revision, String operation, String id, String displayName) {}
     public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider,
                               Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel) {}
@@ -154,7 +153,7 @@ public final class SupplyController {
 
     public record DesktopChange(long revision, boolean enabled, Map<String, String> models, boolean confirmChange) {}
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/definitions/desktop/{modelProvider:[a-zA-Z0-9_-]{1,64}}", consumes = "application/json")
     @Operation(summary = "Replace the ordered Desktop mappings for one model provider", description = DEFINITION_ACCESS,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -171,7 +170,7 @@ public final class SupplyController {
     }
 
     @GetMapping("/definitions")
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @Operation(summary = "Inspect XA LLM global definitions", description = DEFINITION_ACCESS)
     public SupplyDefinitions.Directory directory(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -204,7 +203,7 @@ public final class SupplyController {
         @Override public String toString() { return "MagpieDiscovery[redacted]"; }
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/magpie/discover", consumes = "application/json")
     @Operation(summary = "Preview Magpie channels and chat models without saving credentials or starting inference",
             description = ADMIN + " Requires global definitions. Reads /v1/models once on the confirmed origin under the Host network policy.",
@@ -225,7 +224,7 @@ public final class SupplyController {
         }
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/channels", consumes = "application/json")
     @Operation(summary = "Create managed channel", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -237,7 +236,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.CHANNEL, null);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances", consumes = "application/json")
     @Operation(summary = "Create managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -251,7 +250,7 @@ public final class SupplyController {
 
     public record RetireInstance(long revision, String confirmation) {}
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/channels/{id}/remove", consumes = "application/json")
     @Operation(summary = "Remove an empty managed Host channel reference", description = ADMIN
             + " Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
@@ -264,7 +263,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.REMOVE_CHANNEL, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/retire", consumes = "application/json")
     @Operation(summary = "Permanently retire a stopped, drained managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -276,7 +275,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.RETIRE, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/configure", consumes = "application/json")
     @Operation(summary = "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -288,7 +287,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.CONFIGURE, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/enable", consumes = "application/json")
     @Operation(summary = "Enable managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -300,7 +299,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.ENABLE, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/disable", consumes = "application/json")
     @Operation(summary = "Disable managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -313,7 +312,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.DISABLE, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/verify", consumes = "application/json")
     @Operation(summary = "Verify managed instance", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -325,7 +324,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.VERIFY, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/definitions/model-providers", consumes = "application/json")
     @Operation(summary = "Create or edit model provider", description = DEFINITION_ACCESS,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -339,7 +338,7 @@ public final class SupplyController {
         return define(caller, request, response, SupplyDefinitions.Kind.MAKER);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/definitions/models", consumes = "application/json")
     @Operation(summary = "Create, edit or delete an actual model", description = DEFINITION_ACCESS
             + " To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
@@ -354,7 +353,7 @@ public final class SupplyController {
         return define(caller, request, response, SupplyDefinitions.Kind.MODEL);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/definitions/channels/review", consumes = "application/json")
     @Operation(summary = "Review new models granted to whole-channel groups and existing keys",
             description = DEFINITION_ACCESS, requestBody = @RequestBody(required = true, content = @Content(
@@ -370,7 +369,7 @@ public final class SupplyController {
         }
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/definitions/channels", consumes = "application/json")
     @Operation(summary = "Create or edit API provider", description = DEFINITION_ACCESS,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -384,7 +383,7 @@ public final class SupplyController {
         return define(caller, request, response, SupplyDefinitions.Kind.CHANNEL);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/channels/reference", consumes = "application/json")
     @Operation(summary = "Install a channel definition on this Host", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -396,7 +395,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.REFERENCE, null);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/channels/{id}/link", consumes = "application/json")
     @Operation(summary = "Link identical local channel", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
@@ -408,7 +407,7 @@ public final class SupplyController {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.LINK, id);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/channels/{id}/adopt", consumes = "application/json")
     @Operation(summary = "Adopt mapping and model subsets while stopped", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",

@@ -23,12 +23,38 @@ def exercise(run, launcher, report):
     admin = launcher.DEVELOPMENT_ADMIN_KEY
     with ExitStack() as stack:
         ui = Workspace(stack, run.supplier.gateway, preview_origin=run.url)
+        from preview_supplier import INFERENCE, SUPPLIER
+
+        report["stage"] = "supplier-login"
+        # Use the real launcher's existing supplier in its own tab. Neither a demo
+        # identity shortcut nor access to the XA LLM management catalog is needed.
+        provider = ui.browser.new_context()
+        try:
+            supply = provider.new_page()
+            supply.set_default_timeout(15000)
+            key = (run.supplier.state / (SUPPLIER + ".key")).read_text().strip()
+            routes = []
+            supply.on("request", lambda req: routes.append(req.url))
+            supply.goto(run.url + "/llm/login")
+            supply.get_by_label("Access Key", exact=True).fill(key)
+            click(supply, "登录")
+            supply.wait_for_url(run.url + "/?view=supply")
+            with supply.expect_response(run.url + "/api/v1/me/worker-groups/" + INFERENCE) as result:
+                click(supply, "查看我的 Worker")
+            require(result.value.ok and set(result.value.json()) == set(run.chat_workers.values())
+                    and run.chat_workers, "Supplier could not observe its own Workers")
+            require(not any(key in url or url.startswith(run.url + API + "/") for url in routes),
+                    "Supplier login exposed a credential or requested business data")
+            report["supplierLogin"] = True
+        finally:
+            provider.close()
+
         report["stage"] = "console"
         page = ui.login(admin, console=True)
         require(page.url.startswith(run.url + "/llm/"), "Console origin changed")
 
-        def request(path, key=admin, body=None, expected=200):
-            response = page.request.fetch(run.url + API + path, method="GET" if body is None else "POST",
+        def request(path, key=admin, body=None, expected=200, base=API, method=None):
+            response = page.request.fetch(run.url + base + path, method=method or ("GET" if body is None else "POST"),
                                           headers={"Authorization": "Bearer " + key}, data=body, max_redirects=0)
             if response.status != expected:
                 report.update(expected=expected, observed=response.status)
@@ -96,8 +122,52 @@ def exercise(run, launcher, report):
                                        "AND verified AND terminal AND outcome='completed'")
         require(saved.splitlines() == [mid], "Usage ledger")
         require(len(request("/customers/history?user=alice", agent)["rows"]) == 1, "Customer projection")
+        report["stage"] = "project-isolation"
+        # Same role ID, disjoint resources. Exercise both the real portal and the
+        # operation checks, including reads without a Project path parameter.
+        def assigned(uid, project):
+            request("/users", body=dict(userId=uid, displayName=uid, role="admin",
+                                         projectIds=[project], allProjects=False), base="/api/v1")
+            key = request("/users/"+uid+"/access-key", body={}, base="/api/v1")["accessKey"]
+            me = request("/me", key, base="/api/v1")
+            rights = set(me["role"]["permissions"])
+            require(me["role"]["projectScope"] == "assigned" and me["projectIds"] == [project]
+                    and {"projects.manage", "projects.observe"} <= rights and not rights.intersection(
+                        {"runtime.view", "platform.manage", "platform.use", "users.manage", "workers.provide"}),
+                    "Project scope leaked global authority")
+            projects = request("/projects", key, base="/api/v1")
+            require([p["projectId"] for p in projects] == [project], "Cross-Project list")
+            request("/users", key, expected=403, base="/api/v1")
+            request("/users/alice/access-key", key, body={}, expected=403, base="/api/v1")
+            request("/runtime-view/worker-groups/bindings", key, expected=403, base="/api/v1")
+            return key
+
+        local = assigned("scopea", "chat")
+        other_app = assigned("scopeb", "messages")
+        for path in ("/consumption/groups", "/agents", "/supply/hosts", "/usage/history?scope=global",
+                     "/customers?limit=50", "/customers/statistics", "/customers/history?user=alice"):
+            request(path, local)
+            request(path, other_app, expected=403)
+        request("/customers/export?period=month", other_app, expected=403)
+        request("/consumption/groups/review", other_app, body={"userId": "alice", "groupId": ""}, expected=403)
+        for key, forbidden in ((local, "messages"), (other_app, "chat")):
+            for suffix in ("", "/tasks", "/worker-groups", "/tasks/unknown"):
+                request("/projects/"+forbidden+suffix, key, base="/api/v1", expected=403)
+            request("/projects/"+forbidden+"/tasks:stats", key, base="/api/v1", body=["test"], expected=403)
+        request("/messages/catalog", local, expected=403, base="/api/v1")
+        request("/messages/catalog", other_app, base="/api/v1")
+        request("/worker-groups/chat-workers/workers/example:pause-scheduling", "xak_dev_1001",
+                body={}, expected=403, base="/api/v1")
+        request("/worker-groups/chat-workers/workers/example/platform-properties", "xak_dev_1001",
+                method="PATCH", body={}, expected=403, base="/api/v1")
+        request("/users/scopea", body=dict(displayName="scopea", role="admin", projectIds=[]),
+                base="/api/v1", method="PUT")
+        request("/agents", local, expected=403)
+        require(not request("/projects", local, base="/api/v1"), "Empty grant is global")
+        report["projectIsolation"] = True
         report["stage"] = "customer-isolation"
-        other = request("/agents", body=dict(userId="agentb", displayName="Other"), expected=201)
+        request("/users", body=dict(userId="agentb", displayName="Other", role="agent", projectIds=["chat"]), base="/api/v1")
+        other = request("/users/agentb/access-key", body={}, base="/api/v1")
         request("/customers/history?user=alice", other["accessKey"], expected=404)
         customers = ui.login(agent)
         customers.get_by_role("link", name="客户列表").click()
@@ -149,10 +219,8 @@ def main():
     report = dict(passed=False, stage="startup")
     try:
         with tempfile.TemporaryDirectory(prefix="xa-preview-access-") as work:
-            config = Path(work) / "local.yaml"
-            config.write_text("xa.mass.scenarios.llm.member-creation-enabled: true\n")
             settings = run_preview.resolve(run_preview.parse_local_arguments([
-                "--work-dir", work, "--runtime-config", str(config), "--server-port", str(args.port),
+                "--work-dir", work, "--server-port", str(args.port),
                 "--adapter-port", str(args.port+3), "--redis-url", os.environ["XA_MASS_REDIS_URL"],
                 "--redis-scope", "test_products_" + uuid.uuid4().hex, "--java-count", "demo-sim=1",
                 "--java-count", "app-a-sim=1", "--java-count", "app-b-sim=1"], preview=True), product=root)

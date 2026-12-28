@@ -65,7 +65,7 @@ public final class TaskCallers {
 
     private static UserDirectory.SeedUser seed(UserDirectory.User user) {
         return new UserDirectory.SeedUser(user.userId(), user.displayName(), user.role(), user.projectIds(),
-                UserDirectory.hash(devKey(user.userId().strip())), user.workerGroupIds());
+                UserDirectory.hash(devKey(user.userId().strip())), user.workerGroupIds(), user.role().equals("admin"));
     }
 
     private static List<UserDirectory.Role> defaultRoles() throws IOException {

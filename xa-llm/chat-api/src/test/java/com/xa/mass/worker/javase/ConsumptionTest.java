@@ -29,7 +29,8 @@ class ConsumptionTest {
 
     private void configure(SupplyDefinitions defs) {
         when(users.containsUser("alice")).thenReturn(true);
-        when(users.containsUser("supplier")).thenReturn(true);
+        when(users.allowed("alice","chat.use","chat")).thenReturn(true);
+        when(users.canSupply("supplier")).thenReturn(true);
         for (String id : List.of("one", "two"))
             defs.change(SupplyDefinitions.Kind.MAKER, Map.of("operation","create","id",id,
                     "displayName",id,"revision",defs.read().revision()));
@@ -510,7 +511,6 @@ class ConsumptionTest {
             apply(c, draft("other", "gateway", 0L, true, List.of("flash")));
             var actor = mock(com.xa.mass.server.task.access.TaskCaller.class);
             when(actor.userId()).thenReturn("alice");
-            when(actor.role()).thenReturn("llm-admin");
             when(users.canCreateMember(actor)).thenReturn(true);
             assertThat(c.enrollmentGroups(actor)).extracting(Consumption.EnrollmentGroup::id).containsExactly("direct");
             var stamp = c.enrollmentGroups(actor).getFirst().authorization();

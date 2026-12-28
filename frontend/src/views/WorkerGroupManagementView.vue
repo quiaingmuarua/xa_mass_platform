@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
@@ -23,7 +24,7 @@ const source = computed(() =>
 );
 
 const currentUser = computed(() => consoleIdentity.current.value);
-const isAdmin = computed(() => currentUser.value?.role === "admin");
+const isAdmin = computed(() => can(currentUser.value, "platform.manage"));
 
 const groups = ref<WorkerGroupManagedView[]>([]);
 const nextCursor = ref("0");

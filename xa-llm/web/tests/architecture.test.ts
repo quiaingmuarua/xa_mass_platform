@@ -148,8 +148,6 @@ const LEAF_CROSS_DOMAIN_ALLOWLIST = new Set<string>([
 const PREVIEW_UI_CHROME_ALLOWLIST = new Set<string>([
   "chat/ChatSessionProvider.vue -> preview/key.ts",
   "configuration/TaskLifecycle.vue -> preview/key.ts",
-  "login/Login.vue -> preview.ts",
-  "login/Login.vue -> preview/key.ts",
   "resources/ResourceDetail.vue -> preview/edit.ts",
   "resources/ResourceDetail.vue -> preview/key.ts",
   "resources/Resources.vue -> preview/Editor.vue",
@@ -164,6 +162,7 @@ const CONSOLE_SHARED_ALLOWLIST = new Set<string>([
   "@/access-session",
   "@/current-user",
   "@/development-users",
+  "@/demo-directory",
   "@/layouts/AppSwitch.vue",
   "@/layouts/BuildInfo.vue",
   "@/runtime-context",

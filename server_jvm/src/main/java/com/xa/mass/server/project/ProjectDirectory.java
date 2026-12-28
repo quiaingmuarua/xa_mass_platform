@@ -259,7 +259,7 @@ public final class ProjectDirectory {
 
     /** Creates a new non-exclusive control-plane Project (admin only, PostgreSQL-backed). */
     public synchronized ProjectView create(TaskCaller caller, @Nullable CreateProjectRequest request) {
-        Objects.requireNonNull(caller, "caller").requireAdmin();
+        Objects.requireNonNull(caller, "caller").requirePlatformManagement();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
                     "project.create", "Project directory is read-only", null);
@@ -294,7 +294,7 @@ public final class ProjectDirectory {
 
     /** Replaces Pool and Targeted bindings for an editable control-plane Project (admin only). */
     public synchronized ProjectView update(TaskCaller caller, String projectId, @Nullable UpdateProjectRequest request) {
-        Objects.requireNonNull(caller, "caller").requireAdmin();
+        Objects.requireNonNull(caller, "caller").requirePlatformManagement();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
                     "project.update", "Project directory is read-only", null);
@@ -329,7 +329,7 @@ public final class ProjectDirectory {
 
     /** Deletes an unused editable control-plane Project (admin only, idempotent when absent). */
     public synchronized void delete(TaskCaller caller, String projectId) {
-        Objects.requireNonNull(caller, "caller").requireAdmin();
+        Objects.requireNonNull(caller, "caller").requirePlatformManagement();
         if (!store.isWritable()) {
             throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
                     "project.delete", "Project directory is read-only", null);

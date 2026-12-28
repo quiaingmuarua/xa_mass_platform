@@ -25,8 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The one front door for {@code /api/**}: every request carries exactly one {@code Authorization: Bearer} access
- * key, except the exact Worker and internal Adapter machine routes below. Their exposure stays with the gateway
- * Worker realm and loopback binding. Authorization of the admitted caller remains with each operation.
+ * key except for the exact machine routes and the three original-browser enrollment operations below.
+ * An applicant's supplied login must be valid. Authorization remains with each operation.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
@@ -34,6 +34,9 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     public static final String CALLER_ATTRIBUTE = "com.xa.mass.server.api.AccessKeyFilter.caller";
     private static final String SEGMENT = "[A-Za-z0-9_.:-]+";
     public static final List<Exemption> EXEMPTIONS = List.of(
+            new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/request"),
+            new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/status"),
+            new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/claim"),
             new Exemption("POST", "/api/v1/worker-groups/{workerGroupId}/workers:prepare"),
             new Exemption("POST", "/api/v1/worker-groups/{workerGroupId}/workers:prepare-batch"),
             new Exemption("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/workers/{workerId}/commands:poll"),
@@ -106,6 +109,9 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
         if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
                 || request.getHeader("Authorization") != null && isPrepare(path))) return false;
         if (!exemptRequest(request.getMethod(), path)) return false;
+        // Anonymous application or authenticated opt-in. Never downgrade a supplied credential to anonymous.
+        if (path.startsWith("/api/v1/projects/"))
+            return request.getHeader("Authorization") == null && request.getHeader("x-api-key") == null;
         if (application != null && request.getHeader("Authorization") != null) {
             String value = bearer(request);
             return value != null && !value.startsWith(application.prefix());

@@ -128,7 +128,7 @@ class QualifiedChannelsTest {
     }
 
     @Test void priorApprovalsStayVisibleButDoNotAuthorizeStrictRoutes() throws Exception {
-        when(users.containsUser("supplier")).thenReturn(true);
+        when(users.canSupply("supplier")).thenReturn(true);
         try (var d = definitions()) {
             pg().database.inTransaction(c -> LlmRows.update(c,
                     "INSERT INTO llm.remote_approvals VALUES('supplier','lab','local','gateway',NULL)"));
@@ -155,7 +155,7 @@ class QualifiedChannelsTest {
     }
 
     @Test void fingerprintIsChannelScopedAndWithdrawalFencesOldGrant() throws Exception {
-        when(users.containsUser("supplier")).thenReturn(true);
+        when(users.canSupply("supplier")).thenReturn(true);
         var ch = new ApiProviderConfig("local",URI.create(ADDRESS),"bearer",FIRST,"gateway",1L);
         var upstream = new MessagesProvider(List.of("flash"),ch,KEY,"lab","p1","subscription");
         var facts = new HashMap<>(upstream.properties("replica",1));
@@ -201,7 +201,7 @@ class QualifiedChannelsTest {
                 guard.delivered(route);
                 assertThat(guard.actualChannel()).isEqualTo("gateway");
                 // User grants are consulted only at registration, not on each model call.
-                when(users.containsUser("supplier")).thenReturn(false);
+                when(users.canSupply("supplier")).thenReturn(false);
                 assertThat(guard.accepts(route)).isTrue();
                 c.close();
                 assertThatThrownBy(c::approvals).hasMessageContaining("unavailable");

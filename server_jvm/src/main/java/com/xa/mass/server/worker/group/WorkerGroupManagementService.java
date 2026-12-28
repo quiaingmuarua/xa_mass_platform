@@ -116,7 +116,7 @@ public final class WorkerGroupManagementService {
     }
 
     public WorkerGroupDirectoryPageResponse list(TaskCaller caller, @Nullable String cursor, int limit) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         String normalizedCursor = (cursor == null || cursor.isBlank()) ? "0" : cursor.strip();
         if (!normalizedCursor.matches("[0-9]+") || limit < 1 || limit > MAX_PAGE_LIMIT) {
             throw new ServerException(
@@ -179,7 +179,7 @@ public final class WorkerGroupManagementService {
             Map<String, Object> attributes,
             List<String> eventCodes
     ) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         validateDescriptorInputs(workerGroupId, attributes, eventCodes, "workerGroup.update");
         try {
             return operations.execute("worker-group-manage", workerGroupId, () -> {
@@ -238,7 +238,7 @@ public final class WorkerGroupManagementService {
     }
 
     public WorkerGroupDeleteResponse deleteGroup(TaskCaller caller, String workerGroupId) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         if (workerGroupId == null || workerGroupId.isBlank()) {
             throw new ServerException(
                     ServerErrorCode.INVALID_WORKER_GROUP_REQUEST,
@@ -349,7 +349,7 @@ public final class WorkerGroupManagementService {
             String workerGroupId,
             String workerId
     ) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         if (workerGroupId == null || workerGroupId.isBlank() || workerId == null || workerId.isBlank()) {
             throw new ServerException(
                     ServerErrorCode.INVALID_WORKER_RESOURCE_REQUEST,

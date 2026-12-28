@@ -561,6 +561,7 @@ class Pipeline:
         directory(root, 0o700)
         target = root / op["operationId"]
         need(not self.db["running"], "DATABASE_BUSY", "Confirm old process exit.")
+        cutover = self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema
         if not target.exists():
             import tempfile
 
@@ -574,8 +575,17 @@ class Pipeline:
                     "Inspect Usage shutdown before migration.",
                 )
                 info = db.backup(folder / "postgresql")
+                # The account cutover changes who can reuse a registration. Capture the
+                # stopped deployment's bound scope together with its configuration.
+                runtime_data = None
+                if cutover:
+                    database.command(c, "backup-scope", folder / "redis.scope")
+                    runtime_data = checksum(folder / "redis.scope")
                 files = {}
-                for index, path in enumerate([c.state, c.receipt, *svc.units]):
+                sources = [c.state, c.receipt, *svc.units]
+                if runtime_data:
+                    sources.append(c.runtime)
+                for index, path in enumerate(dict.fromkeys(sources)):
                     if path.exists():
                         copy = folder / str(index)
                         shutil.copyfile(path, copy)
@@ -589,6 +599,7 @@ class Pipeline:
                         files=files,
                         database=info,
                         redisScope=c.scope,
+                        redisScopeSha256=runtime_data,
                         archive=archive,
                         masterKeyVersion=1 if "master" in c.credentials else None,
                     ),
@@ -602,6 +613,9 @@ class Pipeline:
             point["operationId"] == op["operationId"]
             and point["binding"] == c.binding
             and point["source"] == self.previous["target"]
+            and point["redisScope"] == c.scope
+            and (not cutover or (point.get("redisScopeSha256") and str(c.runtime) in point["files"]))
+            and (not point.get("redisScopeSha256") or check_file(target / "redis.scope", point["redisScopeSha256"]))
             and point["database"] == read_json(pg / "backup.json")
             and check_file(pg / "xa-mass.dump", point["database"]["sha256"])
             and all(check_file(target / name, h) for name, h in point["files"].values()),

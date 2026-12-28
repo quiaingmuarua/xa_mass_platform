@@ -164,8 +164,12 @@ class NetworkEvidenceFilterRuntimeBoundaryTest {
                         .isNull();
                 // Keep the older evidence in the SAME Score time slot. Score's existing time
                 // check alone would admit it, so the assertion exercises the new timestamp filter.
+                // Rounding backwards can predate Pacer activation on a fast start. Use the
+                // next aligned pair after Prepare and submit only once both times are real.
                 long now = System.currentTimeMillis();
-                connectedAt = now % 100 == 0 ? now - 1 : now - now % 100 + 1;
+                long nextBoundary = now - now % 100 + 100;
+                connectedAt = nextBoundary + 1;
+                await(() -> System.currentTimeMillis() >= connectedAt);
                 api.deliverThenBarrier(connection(worker, "CONNECTED", connectedAt));
                 connectedScore = api.score(worker);
                 assertThat(connectedScore).isPositive();

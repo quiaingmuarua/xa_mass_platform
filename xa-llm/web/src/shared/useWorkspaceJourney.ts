@@ -125,23 +125,6 @@ export function useWorkspaceJourney(options: {
     resumeIssue.value = false;
   }
 
-  function resetJourney() {
-    accountTrace = undefined;
-    groupStart.value = undefined;
-    enrollmentGroup.value = undefined;
-    resumeIssue.value = false;
-    guideSelection.value = undefined;
-    consumption.clear();
-    intent.value = undefined;
-    pending.value = undefined;
-    seed.value = undefined;
-    const defaults = listState();
-    Object.assign(filters.models, defaults.models);
-    Object.assign(filters.services, defaults.services);
-    Object.assign(filters.providers, defaults.providers);
-    Object.assign(filters.remote, defaults.remote);
-  }
-
   provide(journeyKey, {
     play,
     filters,
@@ -196,7 +179,6 @@ export function useWorkspaceJourney(options: {
     play,
     chooseDraft,
     issue,
-    consumeKeySeed,
-    resetJourney
+    consumeKeySeed
   };
 }

@@ -27,6 +27,9 @@ import {
   type Overview,
   type Details
 } from "./customers";
+import { canUseConsole } from "@/access-policy";
+import { llmIdentity } from "../identity";
+import ConfirmCustomer from "./ConfirmCustomer.vue";
 import CustomerOverview from "./CustomerOverview.vue";
 
 const props = defineProps<{ base: string; admin: boolean }>();
@@ -406,6 +409,13 @@ onBeforeUnmount(() => {
         }}
       </div>
       <div class="head-actions">
+        <ConfirmCustomer
+          v-if="
+            !admin &&
+            canUseConsole(llmIdentity.current.value ?? null, 'customers.create')
+          "
+          :base="base"
+        />
         <button
           class="llm-button"
           :disabled="active"

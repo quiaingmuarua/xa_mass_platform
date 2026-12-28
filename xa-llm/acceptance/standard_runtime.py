@@ -25,7 +25,9 @@ FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 
 
 def create_user(module, run, witness, user, *, supply=False, projects=()):
-    module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
+    # Only the pinned pre-upgrade study starts a V8 process with its old directory.
+    role = "supplier" if supply and not getattr(run, "v8", False) else "operator"
+    module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": role,
                 "projectIds": list(projects)})
     if supply:
         available = module.http(run.url, "/api/v1/worker-provider-groups")
@@ -72,12 +74,12 @@ def configure(root, work, admin_key, remote_management=False, high_concurrency=F
     # The test directory has one private bootstrap administrator and no development keys.
     roles = [
         dict(id="admin", label="Admin", taskScope="all", projectScope="all", home="/runtime/workers",
-             permissions=["console.view", "runtime.view", "users.manage", "messages.use",
+             permissions=["platform.use","platform.manage","projects.manage","projects.observe","console.view", "runtime.view", "users.manage", "messages.use",
                           "batch-checks.tasks", "batch-checks.configuration", "chat.use"]),
         dict(id="operator", label="Operator", taskScope="own", projectScope="assigned", home="/chat",
-             permissions=["console.view", "chat.use"]),
+             permissions=["platform.use","console.view", "chat.use"]),
     ]
-    admin = dict(userId="root1", displayName="Fixture administrator", role="admin", projectIds=[],
+    admin = dict(userId="root1", displayName="Fixture administrator", role="admin", allProjects=True, projectIds=[],
                  accessKeySha256=hashlib.sha256(admin_key.encode()).hexdigest())
     users = work / "users.json"
     users.write_text(json.dumps(dict(roles=roles, users=[admin])), encoding="utf-8")
@@ -196,7 +198,7 @@ class StandardRuntime:
     def check_access(self, key, proof):
         gate = self.management.gate
         me = self.management.http(self.url, "/api/v1/me", key=key)
-        require(me["userId"] == "consumer" and me["role"]["id"] == "operator" and
+        require(me["userId"] == "consumer" and "chat.use" in me["role"]["permissions"] and "projects.manage" not in me["role"]["permissions"] and
                 me["projectIds"] == ["chat"] and not me["workerProvider"], "Unexpected consumer identity")
         self.management.http(self.url, "/api/v1/worker-groups", key=key, expected=403)
         path = "/api/v1/llm/configuration"
@@ -251,6 +253,14 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     remote_management = getattr(args, "remote_management", False)
     high_concurrency = getattr(args, "high_concurrency", False)
     settings = configure(root, work, admin_key, remote_management, high_concurrency)
+    if usage_baseline or getattr(args, "import_from", None):
+        # The historical binary strictly rejects fields introduced after its release.
+        path = work / "users.json"
+        seed = json.loads(path.read_text())
+        seed["users"][0].pop("allProjects")
+        for role in seed["roles"]:
+            role["permissions"] = [p for p in role["permissions"] if not p.startswith(("platform.", "projects."))]
+        path.write_text(json.dumps(seed))
     if getattr(args, "quota_file", None):
         prefix = "--xa.mass.scenarios.llm.supply-policy."
         settings.extend([prefix + "enabled=true", prefix + "check-interval=1s",
@@ -428,7 +438,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if getattr(args, "import_from", None):
                 from postgres_cutover import Cutover
                 cutover = Cutover(args.import_from, args.importer, work, getattr(args,"managed_host_key","quota-local"),
-                                  scope, pg, env, getattr(args,"v429",False))
+                                  scope, pg, {**env, "XA_MASS_REDIS_URL": url}, getattr(args,"v429",False))
             else:
                 subprocess.run(["java", "-jar", str(usage_baseline or jar), "db", "init", str(work / "users.json"),
                                 str(work / "inputs/batch-checks-configuration.json")], check=True, cwd=work,
@@ -452,6 +462,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env, work / "server.log")
                     run.postgres = pg
+                    run.v8 = bool(usage_baseline)
                     if managed:
                         def restart(*, upgrade_usage=False):
                             nonlocal process
@@ -459,7 +470,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                             if upgrade_usage:
                                 require(usage_baseline and str(usage_baseline) in command, "Missing V8 baseline")
                                 subprocess.run(["java", "-jar", str(jar), "db", "migrate"], cwd=work,
-                                               env={**env, **pg.environment(scope, "migrator")}, check=True, timeout=90)
+                                               env={**env, **pg.environment(scope, "migrator"), "XA_MASS_REDIS_URL": url}, check=True, timeout=90)
+                                run.v8 = False
                                 command[command.index(str(usage_baseline))] = str(jar)
                             if cutover and not cutover.complete:
                                 if getattr(args,"deploy_import",False):

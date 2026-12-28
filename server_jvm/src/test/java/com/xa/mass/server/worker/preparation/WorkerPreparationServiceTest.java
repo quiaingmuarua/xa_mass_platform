@@ -68,7 +68,7 @@ class WorkerPreparationServiceTest {
         var restricted = new WorkerPreparationService(identities, endpoints, catalog, controls,
                 new WorkerProviderAdmission("", List.of("group", "other")));
         var directory = com.xa.mass.server.testing.TaskCallers.directory(
-                new com.xa.mass.server.user.UserDirectory.User("1002", "Provider", "operator", List.of(), List.of("group")));
+                new com.xa.mass.server.user.UserDirectory.User("1002", "Provider", "supplier", List.of(), List.of("group")));
         var provider = directory.findCaller("1002");
         var properties = List.of(Map.<String, Object>of("clientWorkerKey", "blue"));
         var kind = WorkerRegistrationKind.CLIENT_KEY;

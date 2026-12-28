@@ -185,7 +185,8 @@ def verify(args, root):
                                                         multiplier=second_rate)}))
         ui = Workspace(stack, gate)
         east = onboard(ui, gate, witness, api.key)
-        west = http(API + "/agents", dict(userId="agentb", displayName="West"), expected=201)["accessKey"]
+        http("/api/v1/users", dict(userId="agentb", displayName="West", role="agent", projectIds=["chat"]))
+        west = http("/api/v1/users/agentb/access-key", {})["accessKey"]
         witness.add_credentials({"west":west})
         alice, secret = create("alice","vip","agenta")
         bob, other = create("bobb","lab","agentb")
@@ -200,12 +201,12 @@ def verify(args, root):
             require(len(http(API+"/agents"))==2,"Monthly failure hid the directory")
             enroll("charlie","vip","agentb")
             previous_west = west
-            http(API+"/agents/agentb/disable",{})
+            http("/api/v1/users/agentb/access-key",method="DELETE")
             http(API+"/customers",key=previous_west,expected=401)
             unpriced = turn(other,"pro")
             run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="error", 8, "projection error")
             require(http(API+"/usage/storage")["status"]=="ready","Report contention marked the writer unhealthy")
-            west = http(API+"/agents/agentb/access-key",{})["accessKey"]
+            west = http("/api/v1/users/agentb/access-key",{})["accessKey"]
             witness.add_credentials({"westActive":west})
             detail = http(API+"/customers/history?user=bobb",key=west)
             require(len(detail["rows"])==1,"Latest customer detail waited for the report")
@@ -359,7 +360,7 @@ def verify(args, root):
             member.get_by_label("模型授权范围").select_option(key_id)
             flash = member.locator(".model-card").filter(has_text="flash").first
             flash.locator(".model-price").filter(has_text="输入 $"+rate).wait_for()
-        click(flash,"试用")
+        click(flash,"立即试用")
         member.locator(".chat-price summary").filter(has_text="输入 $0.5").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")

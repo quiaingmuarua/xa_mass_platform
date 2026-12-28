@@ -15,6 +15,7 @@ import "element-plus/es/components/dialog/style/css";
 import { ElDialog } from "element-plus";
 import { RefreshRight, Warning } from "@element-plus/icons-vue";
 import { workspaceNavigation } from "./navigation";
+import { resetDemo } from "@/demo-directory";
 import { canUseConsole } from "@/access-policy";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
@@ -75,33 +76,31 @@ const runtime = inject(runtimeViewerConfigKey, undefined);
 const identity = llmIdentity.requireCurrent();
 const theme = useThemeStore();
 
-const canObserve = canUseConsole(identity, "runtime.view");
+const runtimeView = canUseConsole(identity, "runtime.view");
+const canObserve = runtimeView || canUseConsole(identity, "projects.observe");
 const agent = canUseConsole(identity, "chat.customers.view");
-const manageCustomers = computed(
-  () =>
-    identity.role === "admin" &&
-    canUseConsole(identity, "users.manage") &&
-    !!catalog.value?.consumptionEnabled
-);
 const canConfigure =
-  canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
+  canUseConsole(identity, "chat.use") && canUseConsole(identity, "projects.manage");
+const manageCustomers = computed(
+  () => canConfigure && !!catalog.value?.consumptionEnabled
+);
 const consoleTarget = !canUseConsole(identity, "console.view")
   ? undefined
   : canUseConsole(identity, "platform.use")
     ? "/"
-    : "/runtime/workers";
+    : runtimeView
+      ? "/runtime/workers"
+      : "/?view=projects";
 const preview = __LLM_DEMO__ && runtime?.mode === "mock";
-const manager = !!demo && preview && identity.role === "admin";
-const canResetDemo =
-  manager || (preview && ["first", "guide"].includes(identity.userId));
+const manager = !!demo && preview && canUseConsole(identity, "demo.control");
 
 const inspection = computed(() =>
   !canObserve
     ? undefined
     : runtime?.mode === "api"
-      ? createObservations(observationSource(runtime, captureTaskCaller()))
+      ? createObservations(observationSource(runtime, captureTaskCaller()), runtimeView)
       : preview && demo
-        ? createObservations(previewObservations(demo.data.value))
+        ? createObservations(previewObservations(demo.data.value), runtimeView)
         : undefined
 );
 
@@ -111,10 +110,7 @@ provide(
 );
 
 const groupsEnabled = computed(
-  () =>
-    canConfigure &&
-    (manager || canUseConsole(identity, "users.manage")) &&
-    !!catalog.value?.consumptionEnabled
+  () => canConfigure && !!catalog.value?.consumptionEnabled
 );
 const tab = computed(() => resourceTab(route.query.tab));
 const channelPolicy = computed(
@@ -184,8 +180,7 @@ const {
   play,
   chooseDraft,
   issue,
-  consumeKeySeed,
-  resetJourney
+  consumeKeySeed
 } = useWorkspaceJourney({
   userId: identity.userId,
   session,
@@ -219,34 +214,6 @@ watch(listPage, (next, prev) => {
         main.value.scrollTop = positions.get(next) ?? 0;
     });
 });
-
-function resetFilters() {
-  resetJourney();
-  providerPane.value = "instances";
-  positions.clear();
-}
-
-function resetDemo(empty = false) {
-  if (
-    !demo ||
-    !manager ||
-    !window.confirm("重置演示数据会清空本页的会话、配置改动及模拟调用。继续吗？")
-  )
-    return;
-  declarations.value = [];
-  resetFilters();
-  demo.reset(empty);
-  session.reset();
-  void router.replace(resourceLink("services"));
-}
-
-function resetConsumer() {
-  if (!demo || !confirm("重置当前体验账号的模拟 Key、会话和调用记录？")) return;
-  demo.resetConsumer(identity.userId);
-  session.reset();
-  resetFilters();
-  void router.replace(pagePaths.models);
-}
 
 const readAt = computed(
   () =>
@@ -398,13 +365,13 @@ if (!agent) void session.load();
         :group="current?.group"
         :title="title"
         :preview="preview"
-        :can-reset-demo="canResetDemo"
+        :can-reset-demo="manager"
         :dark="theme.dark"
         :has-catalog="!!catalog"
         :consumption-enabled="!!catalog?.consumptionEnabled"
         :display-name="identity.displayName"
         @open-drawer="drawer = true"
-        @reset-demo="manager ? resetDemo() : resetConsumer()"
+        @reset-demo="resetDemo"
         @toggle-theme="theme.toggle"
         @logout="logout"
       />
@@ -532,6 +499,7 @@ if (!agent) void session.load();
           v-else-if="view === 'agents'"
           :base="base"
           :can-enroll="!!catalog.canCreateMembers"
+          :platform="canUseConsole(identity, 'platform.manage')"
         />
         <Members
           v-else-if="view === 'members'"
@@ -548,7 +516,7 @@ if (!agent) void session.load();
           v-else-if="view === 'usage' || tracing"
           :key="tracing ? 'traces' : 'usage'"
           :tracing="tracing"
-          :admin="identity.role === 'admin'"
+          :admin="canConfigure"
           :preview="preview"
           :consumption="catalog.consumptionEnabled"
           :observe="canObserve"
@@ -648,7 +616,6 @@ if (!agent) void session.load();
             :base="base"
             @pane="providerPane = $event"
             @issue="issue"
-            @empty="resetDemo(true)"
             @refresh="observe"
             @expand-sample="inspection?.refresh('providers', canConfigure, 1000)"
             @changed="session.load(true, true)"

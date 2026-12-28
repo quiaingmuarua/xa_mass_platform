@@ -39,6 +39,9 @@
       },
       "Agent" : {
         "properties" : {
+          "canEnroll" : {
+            "type" : "boolean"
+          },
           "customers" : {
             "format" : "int32",
             "type" : "integer"
@@ -80,28 +83,6 @@
           "valued" : {
             "format" : "int64",
             "type" : "integer"
-          }
-        },
-        "type" : "object"
-      },
-      "AgentName" : {
-        "properties" : {
-          "displayName" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "AgentStatus" : {
-        "properties" : {
-          "displayName" : {
-            "type" : "string"
-          },
-          "enabled" : {
-            "type" : "boolean"
-          },
-          "userId" : {
-            "type" : "string"
           }
         },
         "type" : "object"
@@ -151,24 +132,39 @@
         },
         "type" : "object"
       },
-      "Approval" : {
+      "Applicant" : {
         "properties" : {
-          "apiProvider" : {
+          "displayName" : {
+            "maxLength" : 80,
+            "minLength" : 1,
             "type" : "string"
           },
-          "definitionId" : {
+          "userId" : {
+            "pattern" : "[1-9a-z][0-9a-z]{3,8}",
             "type" : "string"
-          },
-          "hostKey" : {
-            "type" : "string"
-          },
-          "providerUserId" : {
-            "type" : "string"
-          },
-          "review" : {
-            "$ref" : "#/components/schemas/ChannelReview"
           }
         },
+        "required" : [ "displayName", "userId" ],
+        "type" : "object"
+      },
+      "Approval" : {
+        "properties" : {
+          "code" : {
+            "pattern" : "[A-Za-z0-9_-]{12}",
+            "type" : "string"
+          },
+          "offer" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "revision" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "offer", "revision" ],
         "type" : "object"
       },
       "ApprovalChange" : {
@@ -540,6 +536,25 @@
             "type" : "object"
           }
         },
+        "type" : "object"
+      },
+      "Claim" : {
+        "properties" : {
+          "code" : {
+            "pattern" : "[A-Za-z0-9_-]{12}",
+            "type" : "string"
+          },
+          "revision" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "secret" : {
+            "pattern" : "[A-Za-z0-9_-]{43}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "secret" ],
         "type" : "object"
       },
       "Configuration" : {
@@ -1582,6 +1597,20 @@
           },
           "scope" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Grantable" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "selected" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2638,22 +2667,11 @@
         },
         "type" : "object"
       },
-      "NewAgent" : {
-        "properties" : {
-          "displayName" : {
-            "type" : "string"
-          },
-          "userId" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
       "NewMember" : {
         "additionalProperties" : false,
         "properties" : {
           "agentId" : {
-            "description" : "Platform administrator only. Fixed at creation.",
+            "description" : "Project manager only. Fixed at creation.",
             "type" : "string"
           },
           "authorization" : {
@@ -2704,6 +2722,9 @@
       },
       "NewUser" : {
         "properties" : {
+          "allProjects" : {
+            "type" : "boolean"
+          },
           "displayName" : {
             "maxLength" : 80,
             "minLength" : 0,
@@ -2733,6 +2754,52 @@
           }
         },
         "required" : [ "displayName", "projectIds", "role", "userId" ],
+        "type" : "object"
+      },
+      "Offer" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "models" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OfferPolicy" : {
+        "properties" : {
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Grantable"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OfferUpdate" : {
+        "properties" : {
+          "groups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "Offers" : {
@@ -3986,6 +4053,45 @@
         },
         "type" : "object"
       },
+      "Started" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "secret" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Status" : {
+        "properties" : {
+          "agentId" : {
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "offer" : {
+            "$ref" : "#/components/schemas/Offer"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "StockSummary" : {
         "properties" : {
           "bucketCount" : {
@@ -4835,6 +4941,9 @@
       },
       "UpdateUser" : {
         "properties" : {
+          "allProjects" : {
+            "type" : "boolean"
+          },
           "displayName" : {
             "maxLength" : 80,
             "minLength" : 0,
@@ -5056,6 +5165,9 @@
       },
       "UserView" : {
         "properties" : {
+          "allProjects" : {
+            "type" : "boolean"
+          },
           "displayName" : {
             "type" : "string"
           },
@@ -6075,7 +6187,7 @@
     },
     "securitySchemes" : {
       "accessKey" : {
-        "description" : "Per-user access key issued by an administrator. Provider Prepare requires an enabled user; trusted Host and internal Adapter routes use their deployment ingress.",
+        "description" : "Per-user access key from activation or platform management. Provider Prepare requires an enabled supplier with a Group grant. trusted Host and internal Adapter routes use their deployment ingress.",
         "scheme" : "bearer",
         "type" : "http"
       }
@@ -6090,7 +6202,7 @@
   "paths" : {
     "/api/v1/llm/agents" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list_4",
         "parameters" : [ {
           "description" : "Set to month for active customers and actual USD consumption this month",
           "in" : "query",
@@ -6134,163 +6246,61 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List Agent accounts and assigned customer counts (administrator only)",
+        "summary" : "List Agent accounts and assigned customer counts (project management only)",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/agents/{id}/offers" : {
+      "get" : {
+        "operationId" : "offers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OfferPolicy"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read the active groups that this Project can delegate to an agent",
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "operationId" : "create_5",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/NewAgent"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/IssuedAccessKey"
-                }
-              }
-            },
-            "description" : "Created"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        } ],
-        "summary" : "Create a read-only Agent with a one-time login key",
-        "tags" : [ "Tasks" ]
-      }
-    },
-    "/api/v1/llm/agents/{id}/access-key" : {
-      "post" : {
-        "operationId" : "issue",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "id",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/IssuedAccessKey"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        } ],
-        "summary" : "Rotate or reactivate this Agent's login. The old key stops working immediately.",
-        "tags" : [ "Tasks" ]
-      }
-    },
-    "/api/v1/llm/agents/{id}/disable" : {
-      "post" : {
-        "operationId" : "disable",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "id",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AgentStatus"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        } ],
-        "summary" : "Revoke this Agent login while keeping assigned customers and their keys",
-        "tags" : [ "Tasks" ]
-      }
-    },
-    "/api/v1/llm/agents/{id}/name" : {
-      "post" : {
-        "operationId" : "rename",
+        "operationId" : "offers_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -6303,7 +6313,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/AgentName"
+                "$ref" : "#/components/schemas/OfferUpdate"
               }
             }
           },
@@ -6314,7 +6324,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/AgentStatus"
+                  "$ref" : "#/components/schemas/OfferPolicy"
                 }
               }
             },
@@ -6344,7 +6354,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Rename an Agent",
+        "summary" : "Replace this agent's grantable groups after reviewing their current identities",
         "tags" : [ "Tasks" ]
       }
     },
@@ -6393,7 +6403,7 @@
     },
     "/api/v1/llm/configuration" : {
       "get" : {
-        "description" : "Requires chat.use, the chat Project and runtime.view. include=lifecycle reads the local maintenance snapshot. include=supply additionally requires platform admin. No Task preparation or Worker sampling.",
+        "description" : "Requires chat.use, the chat Project and project or runtime observation. include=lifecycle reads the local maintenance snapshot. include=supply additionally requires project management. No Task preparation or Worker sampling.",
         "operationId" : "configuration",
         "parameters" : [ {
           "in" : "query",
@@ -6538,7 +6548,7 @@
     },
     "/api/v1/llm/consumption/groups" : {
       "get" : {
-        "description" : "Platform admin with chat access, runtime.view and users.manage.",
+        "description" : "Requires chat.use and projects.manage for chat.",
         "operationId" : "groups",
         "responses" : {
           "200" : {
@@ -6712,7 +6722,7 @@
     },
     "/api/v1/llm/consumption/groups/review" : {
       "post" : {
-        "description" : "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires platform administration.",
+        "description" : "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires projects.manage for chat.",
         "operationId" : "review",
         "requestBody" : {
           "content" : {
@@ -6805,7 +6815,7 @@
     },
     "/api/v1/llm/customers" : {
       "get" : {
-        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
+        "description" : "Agent login or manager with access to chat. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
         "operationId" : "customers",
         "parameters" : [ {
           "description" : "directory for selection without statistics",
@@ -6857,7 +6867,7 @@
     },
     "/api/v1/llm/customers/export" : {
       "get" : {
-        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires an identical basic list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.",
+        "description" : "Agent login or manager with access to chat. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires an identical basic list or overview snapshot and filters. Exclude page and limit. UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.",
         "operationId" : "customerExport",
         "responses" : {
           "200" : {
@@ -6901,7 +6911,7 @@
     },
     "/api/v1/llm/customers/history" : {
       "get" : {
-        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
+        "description" : "Agent login or manager with access to chat. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Requires user. Optional model, outcome (completed/failed/interrupted), consumptionPricing or period=15m. Use cursor for later pages and limit (1-100). Narrow the range on HTTP 422 for sparse filters over 50000 candidates.",
         "operationId" : "customerHistory",
         "parameters" : [ {
           "in" : "query",
@@ -6949,7 +6959,7 @@
     },
     "/api/v1/llm/customers/statistics" : {
       "get" : {
-        "description" : "Agent login or platform administrator with chat access and users.manage. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, period=15m and model ranking within 50000 indexed candidates.",
+        "description" : "Agent login or manager with access to chat. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, period=15m and model ranking within 50000 indexed candidates.",
         "operationId" : "customerStatistics",
         "parameters" : [ {
           "in" : "query",
@@ -7801,7 +7811,7 @@
     },
     "/api/v1/llm/supply" : {
       "get" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "supply",
         "responses" : {
           "400" : {
@@ -7874,7 +7884,7 @@
     },
     "/api/v1/llm/supply/approvals" : {
       "get" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
+        "description" : "Requires chat.use and projects.manage for chat.",
         "operationId" : "approvals",
         "responses" : {
           "200" : {
@@ -7955,7 +7965,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
+        "description" : "Requires chat.use and projects.manage for chat.",
         "operationId" : "approve",
         "requestBody" : {
           "content" : {
@@ -8048,7 +8058,7 @@
     },
     "/api/v1/llm/supply/approvals/remove" : {
       "post" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project.",
+        "description" : "Requires chat.use and projects.manage for chat.",
         "operationId" : "remove",
         "requestBody" : {
           "content" : {
@@ -8141,7 +8151,7 @@
     },
     "/api/v1/llm/supply/channels" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "createChannel",
         "requestBody" : {
           "content" : {
@@ -8234,7 +8244,7 @@
     },
     "/api/v1/llm/supply/channels/reference" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "channelReference",
         "requestBody" : {
           "content" : {
@@ -8327,7 +8337,7 @@
     },
     "/api/v1/llm/supply/channels/{id}/adopt" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "channelAdoption",
         "parameters" : [ {
           "in" : "path",
@@ -8428,7 +8438,7 @@
     },
     "/api/v1/llm/supply/channels/{id}/link" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "channelLink",
         "parameters" : [ {
           "in" : "path",
@@ -8529,7 +8539,7 @@
     },
     "/api/v1/llm/supply/channels/{id}/remove" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically. Confirm the local ID. Even disabled accounts must be removed first. The global API Provider remains.",
         "operationId" : "removeChannel",
         "parameters" : [ {
           "in" : "path",
@@ -8706,13 +8716,13 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Apply or clear an absolute scheduling deadline for the observed replicas (admin only)",
+        "summary" : "Apply or clear an absolute scheduling deadline for the observed replicas (chat Project management)",
         "tags" : [ "Tasks" ]
       }
     },
     "/api/v1/llm/supply/cooldowns/observe" : {
       "post" : {
-        "description" : "Only admins receive supply protection and quota details when configured. Target capacity is a soft limit.",
+        "description" : "Only platform managers receive supply protection and quota details when configured. Target capacity is a soft limit.",
         "operationId" : "observe_2",
         "requestBody" : {
           "content" : {
@@ -8795,7 +8805,7 @@
     },
     "/api/v1/llm/supply/definitions" : {
       "get" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
         "operationId" : "directory_1",
         "responses" : {
           "400" : {
@@ -8868,7 +8878,7 @@
     },
     "/api/v1/llm/supply/definitions/channels" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
         "operationId" : "defineChannel",
         "requestBody" : {
           "content" : {
@@ -8971,7 +8981,7 @@
     },
     "/api/v1/llm/supply/definitions/channels/review" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
         "operationId" : "reviewChannel",
         "requestBody" : {
           "content" : {
@@ -9054,7 +9064,7 @@
     },
     "/api/v1/llm/supply/definitions/desktop/{modelProvider}" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
         "operationId" : "desktop",
         "parameters" : [ {
           "in" : "path",
@@ -9155,7 +9165,7 @@
     },
     "/api/v1/llm/supply/definitions/model-providers" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
         "operationId" : "defineMaker",
         "requestBody" : {
           "content" : {
@@ -9258,7 +9268,7 @@
     },
     "/api/v1/llm/supply/definitions/models" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat. To delete, send only revision, id and operation=delete. Channel and Desktop references block deletion. Native aliases and default selection are removed with the model.",
         "operationId" : "defineModel",
         "requestBody" : {
           "content" : {
@@ -9361,7 +9371,7 @@
     },
     "/api/v1/llm/supply/hosts" : {
       "get" : {
-        "operationId" : "list_4",
+        "operationId" : "list_3",
         "parameters" : [ {
           "in" : "query",
           "name" : "workerId",
@@ -9515,7 +9525,7 @@
     },
     "/api/v1/llm/supply/instances" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "createInstance",
         "requestBody" : {
           "content" : {
@@ -9608,7 +9618,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/configure" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "configureInstance",
         "parameters" : [ {
           "in" : "path",
@@ -9709,7 +9719,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/disable" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "disableInstance",
         "parameters" : [ {
           "in" : "path",
@@ -9820,7 +9830,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/enable" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "enableInstance",
         "parameters" : [ {
           "in" : "path",
@@ -9921,7 +9931,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/retire" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "retireInstance",
         "parameters" : [ {
           "in" : "path",
@@ -10022,7 +10032,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/verify" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
         "operationId" : "verifyInstance",
         "parameters" : [ {
           "in" : "path",
@@ -10123,7 +10133,7 @@
     },
     "/api/v1/llm/supply/magpie/discover" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Requires global definitions. Reads /v1/models once on the confirmed origin under the Host network policy.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically. Requires global definitions. Reads /v1/models once on the confirmed origin under the Host network policy.",
         "operationId" : "discover",
         "requestBody" : {
           "content" : {
@@ -10279,7 +10289,7 @@
     },
     "/api/v1/llm/usage" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. Global reads require admin. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+        "description" : "Requires chat.use and chat Project. Global reads require projects.manage for chat. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
         "operationId" : "page",
         "parameters" : [ {
           "in" : "query",
@@ -10392,7 +10402,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
         "operationId" : "history",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
@@ -10460,7 +10470,7 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (admin). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host, instance, worker and execution details require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
         "operationId" : "statistics",
         "parameters" : [ {
           "in" : "query",
@@ -10573,7 +10583,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Inspect administrator-only Usage write health",
+        "summary" : "Inspect Usage write health for chat Project management",
         "tags" : [ "Tasks" ]
       }
     },
@@ -10824,6 +10834,80 @@
         } ],
         "summary" : "Read the authenticated user's role, Projects and Worker Provider qualification",
         "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/me/worker-groups/{workerGroupId}" : {
+      "get" : {
+        "description" : "Up to 100 Group descriptors are checked. An empty sample is not proof of absence or disconnection.",
+        "operationId" : "own",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workerGroupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "type" : "string"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Observed states by owned Worker ID"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Observation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Sample scheduling states for my own registered Workers in a granted Group",
+        "tags" : [ "Worker Resources" ]
       }
     },
     "/api/v1/pools" : {
@@ -11585,6 +11669,542 @@
         } ],
         "summary" : "Replace Pool and Targeted bindings for an editable control-plane Project (administrator only)",
         "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/claim" : {
+      "post" : {
+        "operationId" : "claim",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IssuedAccessKey"
+                }
+              }
+            },
+            "description" : "Current enrollment result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Denied for this Project"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Accept a reviewed grant once. Only a new account receives a login key. Never retry automatically.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/confirm" : {
+      "post" : {
+        "operationId" : "confirm",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Approved"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Approve a pending request as the authenticated agent. Never issues a credential.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/offers" : {
+      "get" : {
+        "operationId" : "offers_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Offer"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Current enrollment result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read only this agent's currently authorized Project offers",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/request" : {
+      "post" : {
+        "operationId" : "request",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Applicant"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Started"
+                }
+              }
+            },
+            "description" : "Current enrollment result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Denied for this Project"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Request enrollment for 15 minutes. Keep the one-time claim secret in this tab. Sign in to join with an existing account.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/projects/{projectId}/enrollments/status" : {
+      "post" : {
+        "operationId" : "status",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Status"
+                }
+              }
+            },
+            "description" : "Current enrollment result"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid enrollment"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Denied for this Project"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable or expired"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Stale or already claimed"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Request limit reached"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Directory unavailable"
+          }
+        },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Check this applicant's request, including after a lost response. Never returns a login key.",
+        "tags" : [ "Development Users" ]
       }
     },
     "/api/v1/projects/{projectId}/tasks" : {
@@ -12761,7 +13381,7 @@
     "/api/v1/storage/tasks" : {
       "get" : {
         "description" : "Storage only. Authorization filters precede cursor pagination; no Runtime fallback.",
-        "operationId" : "list_3",
+        "operationId" : "list_2",
         "parameters" : [ {
           "in" : "query",
           "name" : "caller",

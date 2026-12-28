@@ -112,11 +112,11 @@ and retain certificate verification.
 | Provider Access Key | Supply user | Host registration. The upstream model secret is separate and stays on the resource machine |
 
 1. In Console → 用户管理 check the designated member. The user must differ
-   from the verifier, have a non-admin role with `chat.use`, the `chat`
-   Project and an active login key. The administrator's HTTPS
-   `GET /api/v1/users` response should show `role != admin`,
-   `hasAccessKey: true` and `chat` in `projectIds`. A retired Project,
-   a read-only agent and the administrator account cannot substitute.
+   from the verifier. Check `GET /api/v1/users` for `hasAccessKey: true`
+   and `chat` in `projectIds`. Look up the account's single role in
+   `GET /api/v1/roles`. It must grant `chat.use` without management, delegated
+   enrollment, customer reporting or supply rights. Check the admitted
+   permissions using the member's own `GET /api/v1/me`.
 2. In XA LLM → 用户组 and 成员管理 verify membership in an enabled group
    granting the actual channel and both test models. If no suitable
    member exists and account creation is authorized, use 成员管理 →

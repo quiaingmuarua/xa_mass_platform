@@ -14,11 +14,12 @@ import { llmIdentity, storedKey } from "./identity";
 import { TaskApiError } from "@/task-caller";
 
 async function start() {
+  const dev = import.meta.env.DEV;
   let key = storedKey();
   if (__LLM_DEMO__) {
     const { previewKeys } = await import("./preview");
     const url = new URL(location.href);
-    const mode = url.searchParams.get("preview");
+    const mode = dev ? url.searchParams.get("preview") : null;
     if (mode && Object.hasOwn(previewKeys, mode)) {
       key = previewKeys[mode as keyof typeof previewKeys];
       url.searchParams.delete("preview");
@@ -27,7 +28,7 @@ async function start() {
   }
   if (key) {
     try {
-      await llmIdentity.login(key);
+      if ((await llmIdentity.login(key)) === "console") return;
     } catch (e) {
       if (e instanceof TaskApiError && e.status === 401) llmIdentity.logout();
       llmIdentity.restoreError = e;
@@ -35,14 +36,19 @@ async function start() {
   }
   const app = createApp(App);
   if (__LLM_DEMO__) {
+    const quotaDemo =
+      dev && new URL(location.href).searchParams.get("quotaDemo") === "1";
     const data = (await import("./preview/data")).createDemo({
       strict: true,
-      official: new URL(location.href).searchParams.get("quotaDemo") === "1"
+      official: quotaDemo
     });
     const { previewKeys } = await import("./preview");
+    const { loadBusinessDemo } = await import("./preview/session");
     const { createPreviewTransport } = await import("./preview/transport");
     if (key === previewKeys.empty) data.reset(true);
     if (key === previewKeys.fleet) data.reset("fleet");
+    if (key !== previewKeys.empty && key !== previewKeys.fleet && !quotaDemo)
+      loadBusinessDemo(data);
     app.provide(demoKey, data);
     app.provide(apiTransportKey, createPreviewTransport(data));
     app.provide(previewModeKey, true);

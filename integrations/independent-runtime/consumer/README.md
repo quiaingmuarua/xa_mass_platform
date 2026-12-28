@@ -57,8 +57,9 @@ registers `extension.worker.invoice.total`, creates a TARGET Pool with the
 required Worker dimension `cohort` and selector `worker.invoice.target`,
 and binds it on the existing raw RPC Project. Prepare A's channel with two
 refill entries for this Pool, each with count 1 and target `{"cohort":["blue"]}`
-or `{"cohort":["amber"]}`. A is an operator assigned that Project, B is a
-separate Provider-enabled operator with no Projects.
+or `{"cohort":["amber"]}`. Give consumer A access to that Project. Supply B
+uses a separate account with `workers.provide`, no Projects and an explicit
+grant for the Provider Group. Never use the Consumer credential for Prepare.
 
 In the protected `release-preview-load` GitHub Environment set the secrets
 `INDEPENDENT_CONSUMER_KEY` and `INDEPENDENT_PROVIDER_KEY` and the

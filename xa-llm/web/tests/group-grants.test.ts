@@ -1,7 +1,7 @@
 import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
-import { createPreviewTransport } from "@/llm/preview/transport";
+import { asManager } from "./preview-manager";
 import { loadPolicy } from "@/llm/consumption/policy";
 import GroupGrants from "@/llm/consumption/GroupMembers.vue";
 import {
@@ -19,7 +19,7 @@ it("previews a reduced scope, requires confirmation, and preserves another user'
   const live = await loadPolicy(
     "/api/v1/llm",
     new AbortController().signal,
-    createPreviewTransport(demo)
+    asManager(demo)
   );
   const app = createApp(GroupGrants, { live });
   const requests = vi.spyOn(globalThis, "fetch");
@@ -87,13 +87,13 @@ function setup() {
 it("reviews pricing separately, rejects stale confirmations and keeps Key assignments intact", async () => {
   const { demo, user, issue, mine } = setup();
   const key = issue();
-  const api = createPreviewTransport(demo);
+  const api = asManager(demo);
   const base = "/api/v1/llm";
   const signal = new AbortController().signal;
   const read = () =>
     api(base, signal, "/consumption", undefined, {
       userId: user,
-      role: "llm-member",
+      role: "member",
       accessKey: "xak_preview_test"
     }) as Promise<{
       authorization: string;
@@ -226,7 +226,7 @@ it("a group is an allow-list of individual models, even for a shared channel", a
   expect(() => issue()).toThrow();
   expect(mine()[0].assignments).toEqual({});
   await expect(stream(other, flash)).rejects.toThrow(/无法使用/);
-  demo.resetConsumer(user);
+  demo.restore(JSON.parse(JSON.stringify(demo.snapshot())));
   expect(demo.groups.groupFor(user)).toBeUndefined();
   demo.reset();
   expect(demo.groups.groupFor(user)?.id).toBe("default");

@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { z } from "zod";
 import { ElDialog } from "element-plus";
-import { CopyDocument, Plus, Refresh, Search } from "@element-plus/icons-vue";
-import {
-  agentDirectory,
-  agentStatus,
-  agentName,
-  issuedLogin,
-  type Agent
-} from "../shared/agents";
+import { Refresh, Search } from "@element-plus/icons-vue";
+import { agentDirectory, agentName, type Agent } from "../shared/agents";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { usd } from "../shared/pricing";
 import { pagePaths } from "../pages";
 
-const props = defineProps<{ base: string; canEnroll: boolean }>();
+const props = defineProps<{ base: string; canEnroll: boolean; platform: boolean }>();
 const { request } = useWorkspaceApi();
 const list = shallowRef<Agent[]>([]);
 const search = ref(""),
@@ -21,31 +16,57 @@ const search = ref(""),
   loading = ref(false),
   failure = ref(""),
   monthly = ref("");
-const error = ref(""),
+const offers = z.strictObject({
+  revision: z.string(),
+  groups: z.array(
+    z.strictObject({ id: z.string(), name: z.string(), selected: z.boolean() })
+  )
+});
+const target = shallowRef<Agent>(),
+  policy = shallowRef<z.infer<typeof offers>>();
+const chosen = ref<string[]>([]),
   saving = ref(false),
-  unconfirmed = ref(false),
-  copied = ref(false),
-  show = ref(false);
-const id = ref(""),
-  name = ref(""),
-  issued = ref("");
-const actions = {
-  create: "创建代理商",
-  name: "修改名称",
-  "access-key": "重新签发登录密钥",
-  disable: "停用代理商"
-};
-const action = ref<keyof typeof actions>();
-const target = shallowRef<Agent>();
-const title = computed(() =>
-  issued.value
-    ? "保存代理商登录密钥"
-    : action.value === "access-key" && !target.value?.enabled
-      ? "重新启用代理商"
-      : action.value
-        ? actions[action.value]
-        : ""
-);
+  error = ref(""),
+  notice = ref("");
+let edit: AbortController | undefined;
+async function editGrants(agent: Agent, save = false) {
+  if (saving.value) return;
+  edit?.abort();
+  const { signal } = (edit = new AbortController());
+  if (!save) {
+    target.value = agent;
+    policy.value = undefined;
+    chosen.value = [];
+  }
+  error.value = notice.value = "";
+  saving.value = true;
+  try {
+    const data = offers.parse(
+      await request(
+        props.base,
+        signal,
+        "/agents/" + agent.userId + "/offers",
+        save ? { revision: policy.value!.revision, groups: chosen.value } : undefined
+      )
+    );
+    if (signal.aborted) return;
+    policy.value = data;
+    chosen.value = data.groups.filter((g) => g.selected).map((g) => g.id);
+    if (save) {
+      target.value = undefined;
+      notice.value =
+        "已更新 " + agent.displayName + " 的可发放方案。已开通客户不受影响。";
+    }
+  } catch (e) {
+    if (signal.aborted) return;
+    policy.value = undefined;
+    error.value =
+      (e instanceof WorkspaceApiError ? e.message : "无法确认结果。") +
+      "请关闭后重新核对。";
+  } finally {
+    if (!signal.aborted) saving.value = false;
+  }
+}
 const visible = computed(() =>
   list.value.filter(
     (a) =>
@@ -53,7 +74,7 @@ const visible = computed(() =>
       agentName(a).toLowerCase().includes(search.value.trim().toLowerCase())
   )
 );
-const life = new AbortController();
+
 let read: AbortController | undefined;
 async function load() {
   read?.abort();
@@ -93,85 +114,11 @@ async function load() {
     if (!signal.aborted) monthly.value = "本月累计暂不可用，账号管理仍可使用。";
   }
 }
-function close() {
-  action.value = undefined;
-  issued.value = error.value = id.value = name.value = "";
-  target.value = undefined;
-  show.value = copied.value = unconfirmed.value = false;
-}
-function open(op: keyof typeof actions, agent?: Agent) {
-  close();
-  action.value = op;
-  target.value = agent;
-  id.value = agent?.userId ?? "";
-  name.value = agent?.displayName ?? "";
-}
-async function save() {
-  const op = action.value;
-  if (!op || issued.value || saving.value || unconfirmed.value) return;
-  const create = op === "create";
-  const userId = id.value,
-    displayName = name.value.trim();
-  if (!displayName || !/^[1-9a-z][a-z0-9]{3,8}$/.test(userId)) {
-    error.value = "请输入有效的用户 ID 和显示名称。";
-    return;
-  }
-  saving.value = true;
-  error.value = "";
-  try {
-    const result = await request(
-      props.base,
-      life.signal,
-      create ? "/agents" : "/agents/" + userId + "/" + op,
-      create ? { userId, displayName } : op === "name" ? { displayName } : {}
-    );
-    if (life.signal.aborted) return;
-    if (create || op === "access-key") {
-      const data = issuedLogin.parse(result);
-      if (data.userId !== userId) throw new Error();
-      issued.value = data.accessKey;
-    } else {
-      const data = agentStatus.parse(result);
-      if (
-        data.userId !== userId ||
-        (op === "disable" && data.enabled) ||
-        (op === "name" && data.displayName !== displayName)
-      )
-        throw new Error();
-      close();
-    }
-    void load();
-  } catch (e) {
-    if (life.signal.aborted) return;
-    const status = e instanceof WorkspaceApiError ? e.status : 0;
-    if (status === 409) error.value = "用户 ID 已存在或目录已变化，请核对后再试。";
-    else if (status === 400) error.value = "请核对用户 ID 和显示名称。";
-    else if (e instanceof WorkspaceApiError && e.status === 403)
-      error.value = e.permissionDenied ? "当前账号没有管理权限。" : e.message;
-    else if (status === 404) error.value = "当前代理商不可用，请刷新名单。";
-    else {
-      unconfirmed.value = true;
-      error.value =
-        "保存结果未确认。请关闭后刷新核对账号。已创建但未收到密钥时，可重新签发。";
-    }
-  } finally {
-    saving.value = false;
-  }
-}
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(issued.value);
-    copied.value = true;
-  } catch {
-    show.value = true;
-    error.value = "请选中密钥手动复制。";
-  }
-}
 function leave() {
   read?.abort();
-  life.abort();
-  close();
+  edit?.abort();
   list.value = [];
+  target.value = undefined;
 }
 onMounted(load);
 window.addEventListener("pagehide", leave);
@@ -187,16 +134,14 @@ onBeforeUnmount(() => {
         <h2>
           代理商账号 <small>{{ list.length }}</small>
         </h2>
-        <p>代理商只读名下客户的消费。客户在开通时确定归属，消费价格由用户组决定。</p>
+        <p>
+          选择代理商可以发放的用户组。客户本人领取登录
+          Key，代理商仅可查看名下客户的消费。
+        </p>
       </div>
-      <button
-        v-if="canEnroll"
-        class="llm-button primary-action"
-        @click="open('create')"
-      >
-        <Plus />创建代理商
-      </button>
+      <a v-if="platform" href="/?view=users" class="llm-button">管理平台账号</a>
     </header>
+    <p v-if="notice" role="status">{{ notice }}</p>
     <div class="agency-tools">
       <label
         ><Search /><input
@@ -222,7 +167,11 @@ onBeforeUnmount(() => {
     <section class="llm-panel">
       <p v-if="loading && !list.length" class="llm-empty">正在读取代理商…</p>
       <div v-else-if="!visible.length" class="llm-empty">
-        {{ list.length ? "没有匹配的代理商" : "暂无代理商。创建后可为其开通客户。" }}
+        {{
+          list.length
+            ? "没有匹配的代理商"
+            : "暂无代理商。请由平台管理员在控制台为代理商授权当前项目。"
+        }}
       </div>
       <div v-else class="agency-table">
         <table>
@@ -278,13 +227,14 @@ onBeforeUnmount(() => {
                     :to="{ path: pagePaths.members, query: { agentId: a.userId } }"
                     >开通客户</router-link
                   >
-                  <button class="llm-text" @click="open('name', a)">改名</button>
-                  <button class="llm-text" @click="open('access-key', a)">
-                    {{ a.enabled ? "重签密钥" : "重新启用" }}
+                  <button
+                    v-if="a.enabled && a.canEnroll && canEnroll"
+                    class="llm-text"
+                    @click="editGrants(a)"
+                  >
+                    可发放方案
                   </button>
-                  <button v-if="a.enabled" class="llm-text" @click="open('disable', a)">
-                    停用
-                  </button>
+                  <span v-else-if="!a.canEnroll">只读</span>
                 </div>
               </td>
             </tr>
@@ -296,84 +246,32 @@ onBeforeUnmount(() => {
       活跃客户指本月至少有一次成功调用的客户。账期按平台报告时区划分。
     </p>
     <ElDialog
-      :model-value="!!action"
-      :title="title"
-      width="min(450px,94vw)"
+      :model-value="!!target"
+      title="可发放方案"
+      width="min(470px,94vw)"
       :close-on-click-modal="false"
-      :close-on-press-escape="!saving && !issued"
-      :show-close="!saving && !issued"
-      @close="close"
+      @close="
+        target = undefined;
+        edit?.abort();
+        saving = false;
+      "
     >
-      <div v-if="issued" class="editor">
-        <strong>{{ name }} · {{ id }}</strong>
-        <p>
-          密钥只展示一次。请通过可信渠道交付，代理商使用 XA LLM 登录页访问客户消费。
-        </p>
-        <code>{{ show ? issued : "xak_••••••••••••••••••••••" }}</code>
-        <div class="agent-actions">
-          <button class="llm-text" @click="show = !show">
-            {{ show ? "隐藏" : "显示密钥" }}
-          </button>
-          <button class="llm-button" @click="copy">
-            <CopyDocument />{{ copied ? "已复制" : "复制密钥" }}
-          </button>
-        </div>
+      <div v-if="target" class="editor">
+        <strong>{{ agentName(target) }} · XA LLM</strong>
+        <p>仅展示已启用的用户组。代理商也能开通未分组客户，客户入组后才能使用模型。</p>
+        <label v-for="group in policy?.groups" :key="group.id">
+          <input v-model="chosen" type="checkbox" :value="group.id" />{{ group.name }}
+        </label>
+        <p v-if="policy && !policy.groups.length">请先创建并启用用户组。</p>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button class="llm-button primary-action" @click="close">已保存密钥</button>
+        <button
+          class="llm-button primary-action"
+          :disabled="saving || !policy"
+          @click="editGrants(target, true)"
+        >
+          保存可发放方案
+        </button>
       </div>
-      <form v-else-if="action" class="editor" @submit.prevent="save">
-        <label v-if="action === 'create'"
-          >用户 ID<input
-            v-model="id"
-            required
-            aria-label="代理商 ID"
-            maxlength="9"
-            autocomplete="off"
-            placeholder="4～9 位小写字母或数字，首位不能为 0"
-            :disabled="saving"
-        /></label>
-        <strong v-else-if="target">{{ agentName(target) }}</strong>
-        <label v-if="action === 'create' || action === 'name'"
-          >显示名称<input
-            v-model="name"
-            required
-            maxlength="80"
-            aria-label="代理商名称"
-            placeholder="代理商名称"
-            autocomplete="off"
-            :disabled="saving"
-        /></label>
-        <p v-if="action === 'create'">
-          该账号只能查看名下客户消费，不能调用模型或创建客户。角色固定。
-        </p>
-        <p v-if="action === 'access-key'">
-          {{
-            target?.enabled
-              ? "原登录密钥会立即失效。"
-              : "签发后恢复登录，可查看原有客户的全部历史消费。"
-          }}
-        </p>
-        <p v-if="action === 'disable'">
-          停用后登录密钥立即失效，不能再接收新客户。已有客户归属、模型权限与消费保持不变。
-        </p>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <div class="agent-actions end">
-          <button type="button" class="llm-button" :disabled="saving" @click="close">
-            取消
-          </button>
-          <button class="llm-button primary-action" :disabled="saving || unconfirmed">
-            {{
-              saving
-                ? "正在保存…"
-                : action === "create"
-                  ? "创建并签发密钥"
-                  : action === "disable"
-                    ? "确认停用"
-                    : "确认保存"
-            }}
-          </button>
-        </div>
-      </form>
     </ElDialog>
   </div>
 </template>

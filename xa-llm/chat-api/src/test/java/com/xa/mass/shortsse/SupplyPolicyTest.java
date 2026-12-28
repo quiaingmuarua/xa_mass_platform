@@ -323,15 +323,15 @@ class SupplyPolicyTest {
         setup(8);
         controls.check();
         var api = new InstanceCooldownController(controls);
-        for (String role : List.of("admin","observer")) {
+        for (String role : List.of("full","admin","observer")) {
             var caller = TaskCaller.fromDirectory(new UserDirectory.User("reader", "Test", role, List.of("chat")),
-                    new UserDirectory.Role(role, "Test", List.of("chat.use","runtime.view"), "own", "assigned", "/llm"));
+                    new UserDirectory.Role(role, "Test", role.equals("full") ? List.of("chat.use","runtime.view","platform.manage") : List.of("chat.use","runtime.view"), "own", "all", "/llm"));
             var req = new MockHttpServletRequest();
             req.setContent("""
                     {"hostKey":"lab","providerId":"seat","builtIn":false}
                     """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             var view = api.observe(caller, req, new MockHttpServletResponse());
-            assertThat(view.protection() != null).isEqualTo(role.equals("admin"));
+            assertThat(view.protection() != null).isEqualTo(role.equals("full"));
         }
         reset(targets);
         assertThatThrownBy(() -> new InstanceCooldowns(targets, query, commands, clock, policy, source, new OfficialQuotas(null)))

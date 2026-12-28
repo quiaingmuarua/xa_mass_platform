@@ -80,7 +80,7 @@ def verify(run, probe):
     api = supplier.api
     key = supplier.account(SUPPLIER, [INFERENCE]).read_text()
     other = supplier.account(MANAGER, [MANAGEMENT])
-    manager(run, MANAGER, other)
+    other_manager = manager(run, MANAGER, other)
     check(not api("/me", key=key)["projectIds"], "Supplier unexpectedly needs Project access")
 
     def deny(group, token):
@@ -99,6 +99,11 @@ def verify(run, probe):
     check(code == 200, f"Authorized Prepare returned {code}")
     known = json.loads(raw)["workerId"]
     identify(gate, key, known, "platform.worker.properties.snapshot")
+    mine = "/me/worker-groups/" + INFERENCE
+    own = api(mine, key=key)
+    check(known in own and set(own) <= {known, *run.chat_workers.values()}, "Supplier observation escaped ownership")
+    for token in (other.read_text(), "xak_dev_1000"):
+        check(gate.request("localhost", "GET", "/api/v1" + mine, token)[0] == 403, "Cross-Group observation")
     identify(gate, other.read_text(), known, "worker.connection.close")
     identify(gate, key, str(uuid.uuid4()), "worker.connection.close")
     from local_runtime import http
@@ -119,9 +124,13 @@ def verify(run, probe):
     path = f"/users/{SUPPLIER}/worker-groups"
     api(path, dict(workerGroupIds=[INFERENCE,MANAGEMENT]),"PUT")
     target = manager(run, SUPPLIER, supplier.state / (SUPPLIER+".key"))
+    for owner, expected in ((key, target), (other.read_text(), other_manager)):
+        sample = api("/me/worker-groups/" + MANAGEMENT, key=owner)
+        check(set(sample) == {expected["workerId"]}, "Same-Group supplier identity leak")
     api(path, dict(workerGroupIds=[MANAGEMENT]), "PUT")
     check(api("/me",key=key)["workerProvider"], "Lost manager grant")
     deny(INFERENCE, key)
+    check(gate.request("localhost", "GET", "/api/v1" + mine, key)[0] == 403, "Retained observation after withdrawal")
     identify(gate, key, known, "platform.worker.properties.snapshot")
     api("/llm/supply/hosts/observe",dict(**target,operation="DESCRIBE",offset=0))
     api(path,dict(workerGroupIds=[]),"PUT")

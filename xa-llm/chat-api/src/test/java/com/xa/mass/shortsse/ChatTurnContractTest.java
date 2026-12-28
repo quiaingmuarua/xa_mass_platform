@@ -425,7 +425,7 @@ class ChatTurnContractTest {
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
                 new com.xa.mass.server.user.UserDirectory.User("accept4", "Test", "admin", List.of()),
-                new com.xa.mass.server.user.UserDirectory.Role("admin", "Admin", List.of("chat.use", "runtime.view"),
+                new com.xa.mass.server.user.UserDirectory.Role("admin", "Admin", List.of("chat.use", "runtime.view","projects.manage"),
                         "all", "all", "/chat"));
         assertThat(catalog.catalog(owner).models()).containsExactlyInAnyOrder("public", "personal", "coding");
         assertThat(catalog.catalog(owner).playgroundModels()).containsExactlyInAnyOrder("public", "personal");

@@ -162,7 +162,10 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
 }
 
 // Every refresh starts a new sample. A failed axis cannot inherit a value from an older cohort.
-export function createObservations(source: ReturnType<typeof observationSource>) {
+export function createObservations(
+  source: ReturnType<typeof observationSource>,
+  runtimeView = true
+) {
   const state = shallowRef<Observation>({ errors: [], loading: false });
   let request: AbortController | undefined;
   function clear() {
@@ -194,6 +197,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
     );
     if (config) {
       publish({ config });
+      if (!runtimeView) return publish({ loading: false });
       const group = config.workerGroupId;
       async function sampleWorkers() {
         const sample = await read("Worker 样本", () =>

@@ -123,7 +123,7 @@ public final class ModelController {
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
         var live = channel.consumption == null ? null : channel.consumption.catalog();
-        var allowed = live == null || caller.role().equals("admin") ? null
+        var allowed = live == null || caller.allowed("projects.manage", ChatChannel.PROJECT) ? null
                 : channel.consumption.allowedModels(caller.userId(), live.directory());
         var visible = (live == null ? channel.resources.models() : live.models()).stream()
                 .filter(m -> allowed == null || allowed.contains(m.modelId())).toList();
@@ -253,22 +253,22 @@ public final class ModelController {
     }
 
     @Operation(summary = "Inspect the active XA LLM resource declaration",
-            description = "Requires chat.use, the chat Project and runtime.view. include=lifecycle reads the local maintenance snapshot. include=supply additionally requires platform admin. No Task preparation or Worker sampling.")
+            description = "Requires chat.use, the chat Project and project or runtime observation. include=lifecycle reads the local maintenance snapshot. include=supply additionally requires project management. No Task preparation or Worker sampling.")
     @ApiResponse(responseCode = "400", description = "Invalid include", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
     @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
-    @Capability("runtime.view")
+    @Capability({"runtime.view","projects.observe"})
     @GetMapping("/configuration")
     public Configuration configuration(@Parameter(hidden = true) TaskCaller caller,
             @Parameter(schema = @Schema(allowableValues = {"supply", "lifecycle"}))
             @RequestParam(name = "include", required = false) String include, HttpServletResponse response) {
         authorize(caller);
-        caller.requirePermission("runtime.view");
+        if (!caller.hasPermission("runtime.view")) caller.require("projects.observe",ChatChannel.PROJECT);
         if (include != null) {
             response.setHeader("Cache-Control", "no-store");
             if (!"supply".equals(include) && !"lifecycle".equals(include))
                 throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST, "llm.configuration", null, null);
-            if ("supply".equals(include)) caller.requireAdmin();
+            if ("supply".equals(include)) caller.require("projects.manage", ChatChannel.PROJECT);
         }
         var r = channel.resources;
         var current = channel.consumption == null ? null : channel.consumption.catalog();

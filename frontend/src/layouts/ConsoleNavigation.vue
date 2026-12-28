@@ -34,6 +34,18 @@ const messagesEnabled = computed(() =>
     aria-label="Main navigation"
     @click="emit('navigate')"
   >
+    <router-link
+      v-if="allowed('workers.provide')"
+      class="runtime-navigation__link"
+      to="/?view=supply"
+      ><el-icon><Collection /></el-icon>我的供给</router-link
+    >
+    <router-link
+      v-if="allowed('projects.observe') && !allowed('platform.manage')"
+      class="runtime-navigation__link"
+      to="/?view=projects"
+      ><el-icon><FolderOpened /></el-icon>我的项目</router-link
+    >
     <template v-if="allowed('runtime.view')">
       <span class="runtime-navigation__eyebrow">RUNTIME</span>
       <router-link

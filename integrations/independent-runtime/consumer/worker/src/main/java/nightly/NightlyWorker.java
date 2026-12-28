@@ -43,7 +43,7 @@ public final class NightlyWorker {
             var identity = client.me();
             provider = identity.userId();
             if (!provider.equals(System.getenv("XA_NIGHTLY_PROVIDER")) || !List.of(group).equals(identity.workerGroupIds())
-                    || !identity.roleId().equals("operator") || !identity.projectIds().isEmpty()
+                    || !identity.permissions().equals(List.of("workers.provide")) || !identity.projectIds().isEmpty()
                     || !identity.projectScope().equals("assigned") || !identity.taskScope().equals("own")) {
                 throw new IllegalStateException("Unexpected Provider identity or grants");
             }

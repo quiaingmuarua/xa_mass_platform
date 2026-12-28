@@ -117,7 +117,7 @@ def seed_stage(stage, api, run, witness, gate, sim, markers):
     admin.request(
         "/api/v1/roles",
         dict(
-            id="llm-admin",
+            id="member-issuer",
             label="LLM Admin",
             permissions=["chat.use", "chat.members.create"],
             home="/llm/",
@@ -129,7 +129,7 @@ def seed_stage(stage, api, run, witness, gate, sim, markers):
         dict(
             userId="manager",
             displayName="Manager",
-            role="llm-admin",
+            role="member-issuer",
             projectIds=["chat"],
             workerProvider=False,
         ),

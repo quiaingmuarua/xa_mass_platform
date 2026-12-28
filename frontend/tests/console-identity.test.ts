@@ -5,7 +5,8 @@ import {
   consoleIdentity
 } from "@/console-identity";
 import { canUseConsole, canAccessTask, consoleHome, roles } from "@/access-policy";
-import { developmentUsers } from "@/development-users";
+import { routeAllowed } from "@/router/access";
+import { developmentRoles, developmentUsers } from "@/development-users";
 import { callerHeaders, selectTaskUser } from "@/task-caller";
 import { captureTaskCaller } from "@/console-identity";
 import { ADMIN, OPERATOR_A, devKey } from "./identity-fixture";
@@ -25,6 +26,21 @@ function memoryStorage() {
   };
 }
 describe("console access-key login and role policy", () => {
+  it("keeps an agent whose Project was removed on a signed-in empty page", () => {
+    const access = developmentRoles.find((r) =>
+      r.permissions.includes("customers.create")
+    )!;
+    const account = { userId: "east", role: access.id, access, projectIds: [] };
+    expect(canUseConsole(account, "chat.customers.view")).toBe(false);
+    expect(consoleHome(account)).toBe("/?view=home");
+    const meta = {
+      public: true,
+      viewPermissions: { home: "console.view", users: "users.manage" }
+    } as const;
+    expect(routeAllowed(account, { meta, query: { view: "home" } })).toBe(true);
+    expect(routeAllowed(account, { meta, query: { view: "users" } })).toBe(false);
+    expect(routeAllowed(null, { meta, query: { view: "home" } })).toBe(false);
+  });
   it("starts signed out and never treats an old user selection as login", async () => {
     const storage = memoryStorage();
     storage.setItem("xa-mass.console-user", "1000");
@@ -92,7 +108,13 @@ describe("console access-key login and role policy", () => {
         role: "operator",
         projectIds: ["batch-checks"]
       },
-      { userId: "1004", displayName: "管理员 D", role: "admin", projectIds: [] }
+      {
+        userId: "1004",
+        displayName: "管理员 D",
+        role: "admin",
+        projectIds: [],
+        allProjects: true
+      }
     ]);
     await identity.login(devKey("1003"));
     expect(canUseConsole(identity.requireCurrent(), "batch-checks.tasks")).toBe(true);
@@ -159,7 +181,7 @@ describe("console access-key login and role policy", () => {
     expect((await identity.clearAccessKey("userc")).hasAccessKey).toBe(false);
     await expect(identity.login(second)).rejects.toThrow("无效");
   });
-  it("edits role and project grants for the next login with the same key", async () => {
+  it("updates projects and requires a new credential for role promotion", async () => {
     const identity = createConsoleIdentity();
     await identity.login(devKey("1000"));
     const user = {
@@ -173,8 +195,13 @@ describe("console access-key login and role policy", () => {
     expect(consoleHome(identity.requireCurrent())).toBe("/?view=home");
     expect(callerHeaders(identity.requireCaller())).toEqual(callerHeaders(OPERATOR_A));
     await identity.login(devKey("1000"));
-    await identity.saveUser({ ...user, role: "admin" }, "1001");
-    await identity.login(devKey("1001"));
+    const promote = { ...user, role: "admin", allProjects: true };
+    await expect(identity.saveUser(promote, "1001")).rejects.toThrow("清除原密钥");
+    await identity.clearAccessKey("1001");
+    await identity.saveUser(promote, "1001");
+    const issued = await identity.issueAccessKey("1001");
+    await expect(identity.login(devKey("1001"))).rejects.toThrow();
+    await identity.login(issued);
     expect(consoleHome(identity.requireCurrent())).toBe("/runtime/workers");
     expect(canUseConsole(identity.requireCurrent(), "users.manage")).toBe(true);
     await expect(

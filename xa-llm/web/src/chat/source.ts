@@ -1,5 +1,5 @@
 import { accessReasons } from "../shared/api";
-import { expireLogin } from "../identity";
+import { expireLogin, recheckLogin } from "../identity";
 import {
   callerHeaders,
   HttpOriginError,
@@ -173,6 +173,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       if (response.status === 404) return null;
       if (response.status === 403) {
         await HttpOriginError.checkDenied(response);
+        if (!signal.aborted) await recheckLogin(caller.accessKey);
         throw new TaskApiError(403, "当前账号无权读取模型目录");
       }
       if (response.status === 401 && !signal.aborted) expireLogin(caller.accessKey);

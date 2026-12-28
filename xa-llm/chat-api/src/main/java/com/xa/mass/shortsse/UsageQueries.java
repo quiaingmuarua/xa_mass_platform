@@ -140,7 +140,7 @@ public final class UsageQueries {
             var callerScope = options.getOrDefault("scope","me");
             if (!Set.of("me","global").contains(callerScope)) throw invalid();
             global = callerScope.equals("global");
-            if (global) caller.requireAdmin();
+            if (global) caller.require("projects.manage", ChatChannel.PROJECT);
             if (!global && customers == null && (options.containsKey("user") || options.containsKey("group"))) throw invalid();
             if (!global && customers == null && (options.containsKey("agentId") || options.containsKey("customerKind"))) throw invalid();
             try {
@@ -197,8 +197,8 @@ public final class UsageQueries {
                 } else {
                     if (!Set.of("direct","other").contains(kind)) throw invalid();
                     sql.append(" AND user_id NOT IN (SELECT customer_user_id FROM llm.customer_agents)");
-                    sql.append("direct".equals(kind) ? " AND user_id=ANY(?)" : " AND user_id<>ALL(?)");
-                    args.add(memberIds(db));
+                    sql.append("direct".equals(kind) ? " AND user_id IN " : " AND user_id NOT IN ")
+                            .append("(SELECT user_id FROM llm.customers)");
                 }
             }
             for (var entry : options.entrySet()) {
@@ -288,11 +288,6 @@ public final class UsageQueries {
             bind(query,values.toArray());
             return query;
         }
-    }
-
-    private java.sql.Array memberIds(Connection db) throws SQLException {
-        return db.createArrayOf("text",directory.users().stream().filter(u -> "llm-member".equals(u.role()))
-                .map(UserDirectory.UserView::userId).toArray(String[]::new));
     }
 
     static LocalDate date(long time,ZoneId zone) { return Instant.ofEpochMilli(time).atZone(zone).toLocalDate(); }
@@ -447,15 +442,14 @@ public final class UsageQueries {
         var sql = "WITH per_user AS (SELECT user_id,"+UsageSums.ranking(f.daily)+" FROM "+f.source+f.where+" "+"""
                 GROUP BY user_id)
                 SELECT CASE WHEN agent_user_id IS NOT NULL THEN 'agent:'||agent_user_id
-                            WHEN member_id IS NOT NULL THEN 'direct' ELSE 'other' END AS bucket_id,
+                            WHEN clients.user_id IS NOT NULL THEN 'direct' ELSE 'other' END AS bucket_id,
                        null AS label,sum(requests) AS requests,sum(completed) AS completed,sum(tokens) AS tokens,
                        sum(dollars) AS dollars,sum(consumption) AS consumption,
                        null AS group_code,count(*) FILTER(WHERE completed>0) AS active_customers
                 FROM per_user LEFT JOIN llm.customer_agents ON customer_user_id=user_id
-                LEFT JOIN unnest(?::text[]) AS clients(member_id) ON member_id=user_id
+                LEFT JOIN llm.customers AS clients ON clients.user_id=per_user.user_id
                 """ + suffix;
         var args = new ArrayList<>(f.args);
-        args.add(memberIds(db));
         var query = db.prepareStatement(sql);
         bind(query,args.toArray());
         return query;

@@ -391,6 +391,10 @@ physical effects. State and permission edge cases remain Android Host tests.
   personal Usage links and identity changes in the interactive preview. Use
   the controlled Runtime for actual reads, redaction and stream correlation.
   Scheduling tests separate redacted pool totals, empty inventory and unavailable reads.
+  [Project enrollment](../../xa-llm/web/tests/project-enrollment.test.ts) follows a supplier,
+  manager, agent and customer through the shared demo directory. Verify the chosen
+  Host, credential ownership, stream receipt, reloaded roster and exclusion of
+  private text and secrets from tab storage. Only the controlled Runtime proves real delivery.
   Console tests cover old links, Mock isolation, restricted handoff after `/me`, role changes on refresh,
   management write revocation and late 401 responses from earlier logins. Verify both applications,
   mobile drawers and login-scoped streams in the [local preview](../../frontend/README.md#xa-llm-workspace).
@@ -425,7 +429,7 @@ file, and verifies committed history across restart without repeating inference.
 - **Targeted extensions:** pass an independent LLM Host JAR to the same proof for browser login, two registered Managers, controlled HTTPS calls and historical receipts. `--scale` additionally measures an isolated million-row synthetic backup, restore and no-change path. The v4.29.0 [legacy proof](../../xa-llm/acceptance/postgres_legacy_proof.py) with `--deploy-import` hands the verified import to the packaged installer. With an independent Host JAR, the proof also holds ordinary traffic closed across repeated deployment and a real Runtime restart, then rechecks the same two committed calls. These are separate claims from the base CI lane.
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
-- **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves using an explicitly seeded PostgreSQL test database that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
+- **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves using an explicitly seeded PostgreSQL test database that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The private diagnostic login also has `runtime.view` to check fleet readiness and cleanup. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
 - **Staging nonclaims:** The Runtime authenticates administrator access keys.
   Trusted gateway credentials alone cannot prove which Worker executed a call.
   Android SDK and App changes use their local/CI proofs. The
@@ -455,10 +459,13 @@ file, and verifies committed history across restart without repeating inference.
 The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)
 tests one checkout and one [continuous installation](../../xa-llm/acceptance/README.md#operator-journey).
 Real Chromium must register the first models and channel from service setup
-and provision the first account and customer through the packaged UI.
-The member starts on a model card. Issuance must return to Playground with
-the same target and Key. Reselect only on a fresh login after restart. Also enroll a read-only agent and ungrouped customer, reject
-delegated assignment and verify that the roster survives restart.
+and provision the first account and agent through the packaged UI.
+A manager grants an offer. A separate customer browser requests access,
+the agent approves the short code and only the applicant activates.
+The member starts on a model card. Issuance returns to Playground with
+the same target and Key. Check the agent's first completed order against
+the browser and recorded delivery. A second agent has a zero-usage customer.
+Reject cross-agent reads and delegated assignment. Verify the roster on restart.
 The official SDK, member Usage, administrative receipts,
 installed Worker observations and independent simulator ledger must agree
 before and after a process restart. Check denial without forwarding,
@@ -529,8 +536,11 @@ global drilldown, restart, a blocked writer and a separate restored database.
 Use `--import-from` with the pinned #345 source to verify the intact standard
 amounts and absence of invented consumption amounts. `ConsumptionTest` covers
 the admission snapshot, changed-grant writes and authorization revisions.
-`RuntimeDatabaseTest` exercises V6 and V7 upgrades through V8, including a
-reserved-role collision. `CustomerUsageTest` checks enrollment rollback,
+`RuntimeDatabaseTest` exercises the V6, V7 and V9 upgrade boundaries through
+V10, including reserved roles, mixed accounts, legacy read-only agents and
+retained supplier ownership. Redis Owner verifies the scoped registration
+inventory and bounded restore target. `CustomerUsageTest` checks concurrent
+single-use activation, stale or revoked offers, existing accounts, enrollment rollback,
 agent isolation, fixed amounts, roster-bound cursors and the full CSV.
 The packaged Usage proof covers customer login, reporting and key rotation.
 `CustomerScaleTest` measures the scoped reports and export on demand.
@@ -687,7 +697,10 @@ the actual SDK request, Worker binding and verified receipt.
 The [Preview HTTP journey](../../integrations/scenario-coexistence/README.md#preview-http)
 uses the same archive to prove that Console login, Key issuance and Playground
 work at the direct loopback origin. Check the browser's actual requests and the
-matching persisted receipt. The [Runtime Distribution](#runtime_distribution)
+matching persisted receipt. Use the same administrator role in two disjoint
+Projects. Check scoped configuration and observation, cross-Project list,
+detail, statistics and export denial, and immediate withdrawal of the last
+Project grant. The [Runtime Distribution](#runtime_distribution)
 gateway proof separately rejects cleartext application traffic and checks that
 the proxy replaces untrusted forwarded headers.
 

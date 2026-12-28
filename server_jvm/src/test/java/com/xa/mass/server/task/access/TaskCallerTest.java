@@ -42,7 +42,7 @@ class TaskCallerTest {
         com.xa.mass.server.testing.TaskCallers.caller("1000", "admin").requireTask(descriptor);
         var service = TaskCaller.forProjectService(ProjectDefinition.targeted("example", List.of("g"), null));
         service.requireInput(task("example", null, "example"), "example");
-        assertThatThrownBy(service::requireAdmin).isInstanceOf(ServerException.class);
+        assertThatThrownBy(service::requirePlatformManagement).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> service.requireTask(descriptor)).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> own.requireTask(task("example", null, "example"))).isInstanceOf(ServerException.class);
     }

@@ -54,7 +54,7 @@ public final class PoolController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Registered Pool Instance",
                     content = @Content(schema = @Schema(implementation = PoolInstanceDirectory.PoolInstanceView.class))),
-            @ApiResponse(responseCode = "403", description = "Administrator role required",
+            @ApiResponse(responseCode = "403", description = "Platform management permission and platform-wide scope required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "Pool directory is read-only, limit reached, or Pool/function name conflicts",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -71,7 +71,7 @@ public final class PoolController {
     @Operation(summary = "Delete an unused control-plane Pool Instance (administrator only, idempotent when absent)")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Pool deleted or already absent"),
-            @ApiResponse(responseCode = "403", description = "Administrator role required",
+            @ApiResponse(responseCode = "403", description = "Platform management permission and platform-wide scope required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "Pool directory is read-only, Pool is startup-configured, or still bound by Projects/Tasks",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

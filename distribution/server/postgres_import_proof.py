@@ -43,7 +43,16 @@ def prove(jar, importer):
         d = Path(tmp).resolve()
         users = d / "legacy-users.json"
         original = json.loads((repo / "server_jvm/src/main/resources/users/development-directory.json").read_text(encoding="utf-8"))
-        original["users"][1]["workerProvider"] = True
+        # Reconstruct the pre-V10 role definitions and separate the active and
+        # withdrawn suppliers from the consumer who has a personal credential.
+        original["roles"] = original["roles"][:2]
+        for role in original["roles"]:
+            role["permissions"] = [p for p in role["permissions"] if p not in
+                                   ("platform.use", "platform.manage", "projects.manage", "projects.observe")]
+        original["users"][0].pop("allProjects")
+        original["users"].extend([dict(userId=uid, displayName=uid, role="operator", projectIds=[],
+                                      workerProvider=uid == "prov1") for uid in ("prov1", "prov2")])
+        os.environ.setdefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15")
         users.write_text(json.dumps(original))
         batch = repo / "xa-android/config/batch-checks-configuration.json"
         channel = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "flash-v1", "pro": "pro-v1"},
@@ -61,7 +70,7 @@ def prove(jar, importer):
         evidence = dict(definitionId="direct", endpointDigest=endpoint,
                         fingerprint="v1:" + hashlib.sha256(fields.encode()).hexdigest(), **channel)
         approvals = [dict(providerUserId=uid, hostKey="remote", apiProvider="test",
-                          definitionId="direct", review=evidence) for uid in ("1001", "1002")]
+                          definitionId="direct", review=evidence) for uid in ("prov1", "prov2")]
         envelope(d, "consumption", "xa-llm:consumption:v1", dict(schemaVersion=4, revision=7,
                  policy=dict(groups={"team":dict(id="team",name="Team",description="",enabled=True,revision=1,
                              channels={"direct":dict(scope="all",models=[])},defaults={})},
@@ -123,16 +132,25 @@ def prove(jar, importer):
         review(True)
         print("PASS reviewed dormant routes, split access and exact original key scope")
         manifest.write_text(json.dumps(source))
+        for index in (3, 4):
+            original["users"][index]["projectIds"] = ["chat"]
+            users.write_text(json.dumps(original))
+            run("plan-import", reject=True)
+            original["users"][index]["projectIds"] = []
+        users.write_text(json.dumps(original))
+        print("PASS active and withdrawn mixed suppliers blocked before import")
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)
         assert pg.sql("SELECT group_identity IS NOT NULL, multiplier_units FROM llm.user_groups g "
                       "JOIN llm.group_channels a ON g.id=a.group_id").strip()=="t|10000"
-        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="3"
+        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="4"
+        assert pg.sql("SELECT user_id,role_id,all_projects FROM platform.users ORDER BY 1").splitlines() == [
+            "1000|admin|t", "1001|operator|f", "1002|operator|f", "prov1|supplier|f", "prov2|supplier|f"]
         assert pg.sql("SELECT count(*) FROM llm.customer_agents").strip()=="0"
-        assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
+        assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="prov1|chat-workers"
         assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [
-            "1001|t", "1002|f"]
+            "prov1|t", "prov2|f"]
         assert pg.sql("SELECT consumption_revision, approval_revision FROM llm.settings").strip() == "8|4"
         print("PASS withdrawn supplier stays pending, active supplier keeps the reviewed route")
         assert pg.sql("SELECT model FROM llm.instance_models ORDER BY ordinal").splitlines()==["flash","pro"]
@@ -142,8 +160,8 @@ def prove(jar, importer):
             ("llm.instance_models","DELETE FROM llm.instance_models WHERE model='pro'"),
             ("platform.user_projects", "DELETE FROM platform.user_projects WHERE user_id='1001' AND project_id='chat'"),
             ("platform.users","UPDATE platform.users SET access_key_sha256=repeat('1',64) WHERE user_id='1001'"),
-            ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='1002'"),
-            ("platform.user_worker_groups","INSERT INTO platform.user_worker_groups VALUES ('1002','unreviewed')"),
+            ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='prov2'"),
+            ("platform.user_worker_groups","INSERT INTO platform.user_worker_groups VALUES ('prov2','unreviewed')"),
             ("batch_checks.configuration", "UPDATE batch_checks.configuration SET document=replace(document,'android-demo-workers','other-workers')"),
             ("llm.builtin_channels","UPDATE llm.builtin_channels SET endpoint='https://other.example.com/v1/messages'"),
             ("llm.builtin_channels","UPDATE llm.builtin_channels SET mapping=replace(mapping,'flash-v1','flash-v2')"),
@@ -180,7 +198,7 @@ def prove(jar, importer):
             info = xa_mass_db.backup(backup)
             fresh()
             assert xa_mass_db.restore(backup,jar=jar)["running"] is running
-            assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="1001|chat-workers"
+            assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="prov1|chat-workers"
         changed = json.loads(json.dumps(info))
         changed["history"][-1][-2] += 1
         for wrong in (changed, {**info,"migration":1,"validatedRank":1}):

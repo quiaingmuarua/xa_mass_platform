@@ -25,8 +25,8 @@ class RuntimeDatabaseTest {
             org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("6").load().migrate();
             sql.executeUpdate("""
                     INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES('%s','%s',true);
-                    INSERT INTO platform.roles VALUES('member',1,'Member','[]','own','all','chat');
-                    INSERT INTO platform.users VALUES('alice',1,'Alice','member','test-hash',false);
+                    INSERT INTO platform.roles VALUES('fixture',1,'Member','[]','own','all','chat');
+                    INSERT INTO platform.users VALUES('alice',1,'Alice','fixture','test-hash',false);
                     INSERT INTO llm.model_providers VALUES('maker','Maker');
                     INSERT INTO llm.actual_models VALUES('flash','maker','Flash',false);
                     INSERT INTO llm.api_providers VALUES('direct','Direct','host',NULL,'none',1);
@@ -46,7 +46,14 @@ class RuntimeDatabaseTest {
         var env = java.util.Map.of("XA_MASS_DATABASE_URL",legacy.url(),"XA_MASS_DATABASE_USERNAME",legacy.username(),
                 "XA_MASS_DATABASE_PASSWORD_FILE",legacy.passwordFile().toString(),"XA_MASS_DATABASE_DEPLOYMENT_ID",db,
                 "XA_MASS_REDIS_SCOPE",db);
-        DatabaseCommand.run(new String[]{"db","migrate"},c -> {},env);
+        // This synthetic V6 database has no Worker scope. Exercise the same preflight with an empty owner inventory.
+        try (var pool = legacy.pool(true); var c = pool.getConnection()) {
+            AccountUpgrade.inspect(c, java.util.Set.of());
+            var upgrade = AccountUpgrade.migrations(pool, java.util.Set.of());
+            upgrade.migrate();
+            upgrade.validate();
+            DatabaseCommand.grant(c);
+        }
         var upgraded = new DatabaseProperties(legacy.url(),current.username(),current.passwordFile(),db,12,null);
         try (var instance = new RuntimeDatabase(upgraded,db,() -> {}); var c = instance.connection(); var sql = c.createStatement()) {
             try (var rows = sql.executeQuery("""
@@ -65,7 +72,7 @@ class RuntimeDatabaseTest {
                       FROM platform.deployment
                     """)) {
                 assertThat(rows.next()).isTrue();
-                assertThat(rows.getInt(1)).isEqualTo(3);
+                assertThat(rows.getInt(1)).isEqualTo(RuntimeDatabase.CONTRACT);
                 assertThat(rows.getInt(2)).isEqualTo(2);
                 assertThat(rows.getInt(3)).isEqualTo(2);
                 assertThat(rows.getInt(4)).isOne();
@@ -122,7 +129,7 @@ class RuntimeDatabaseTest {
                              AND multiplier_units=6000 AND consumption_pricing='estimated') FROM platform.deployment
                     """)) {
                 assertThat(row.next()).isTrue();
-                assertThat(row.getInt(1)).isEqualTo(3);
+                assertThat(row.getInt(1)).isEqualTo(RuntimeDatabase.CONTRACT);
                 assertThat(row.getLong(2)).isZero();
                 assertThat(row.getLong(3)).isEqualTo(6000000000L);
             }
@@ -150,6 +157,71 @@ class RuntimeDatabaseTest {
                     assertThat(rows.getString(2)).isEqualTo(group);
                 }
                 assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    @Test void accountUpgradePreservesIdentityAndBlocksMixedOwnersBeforeWriting() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId()+"_v9";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE "+id+" OWNER xa_mass_owner");
+        }
+        var settings = new DatabaseProperties(current.url()+"_v9", migrator.username(), migrator.passwordFile(), id, 12, null);
+        try (var pool = settings.pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("9").load().migrate();
+            sql.executeUpdate("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                      VALUES('%s','%s',true,3);
+                    INSERT INTO platform.roles VALUES
+                      ('admin',0,'Manager','["users.manage","chat.use"]','all','all','/'),
+                      ('operator',1,'User','["chat.use"]','own','assigned','/'),
+                      ('llm-member',2,'Client','["chat.use"]','own','assigned','/llm/'),
+                      ('llm-admin',3,'Lead','["chat.use","chat.members.create"]','own','assigned','/llm/'),
+                      ('llm-agent',4,'East','["chat.customers.view"]','own','assigned','/llm/');
+                    INSERT INTO platform.users VALUES
+                      ('root1',0,'Admin','admin',repeat('a',64),false),
+                      ('alice',1,'Direct','llm-member',repeat('b',64),false),
+                      ('bobby',2,'Customer','llm-member',null,false),
+                      ('east1',3,'Agent','llm-agent',repeat('c',64),false),
+                      ('host1',4,'Revoked supplier','operator',repeat('d',64),false),
+                      ('host2',5,'Owns Group','operator',repeat('e',64),false),
+                      ('lead1',6,'Can enroll','llm-admin',null,false);
+                    INSERT INTO platform.user_projects VALUES ('alice',0,'chat'),('bobby',0,'chat'),('lead1',0,'chat'),('host2',0,'chat');
+                    INSERT INTO platform.user_worker_groups VALUES ('host2','chat-workers');
+                    INSERT INTO llm.customer_agents VALUES ('bobby','east1',0,'root1');
+                    INSERT INTO llm.personal_keys VALUES ('id1','alice','test-digest','personal',2,'2026-12-01T00:00:00Z');
+                    INSERT INTO llm.usage_calls (call_id,user_id,started,finished,duration,outcome,pricing,amount,consumption_pricing)
+                       VALUES(gen_random_uuid(),'alice',2,3,1,'completed','priced',42,'legacy');
+                    INSERT INTO llm.model_prices VALUES('fakemodel',1,'1','2','1','2');
+                    """.formatted(id,id));
+            var registered = java.util.Set.of("host1");
+            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered)).isInstanceOf(SQLException.class);
+            assertThat(AccountUpgrade.applied(c)).isFalse();
+            sql.executeUpdate("DELETE FROM platform.user_projects WHERE user_id='host2'");
+            AccountUpgrade.inspect(c, registered);
+            AccountUpgrade.migrations(pool, registered).migrate();
+            DatabaseCommand.grant(c);
+            try(var result=sql.executeQuery("""
+                SELECT minimum_runtime_contract,
+                  (SELECT count(*) FROM platform.users WHERE role_id='supplier'),
+                  (SELECT count(*) FROM llm.customers),
+                  (SELECT count(*) FROM llm.customer_agents WHERE agent_user_id='east1' AND customer_user_id='bobby'),
+                  (SELECT count(*) FROM platform.user_worker_groups WHERE user_id='host1'),
+                  (SELECT count(*) FROM platform.users WHERE access_key_sha256 IS NULL),
+                  (SELECT count(*) FROM platform.users WHERE user_id='root1' AND all_projects AND access_key_sha256=repeat('a',64)),
+                  (SELECT count(*) FROM platform.users WHERE role_id='agent-reader'),
+                  (SELECT count(*) FROM platform.users WHERE role_id='member-issuer'),
+                  (SELECT count(*) FROM llm.personal_keys WHERE user_id='alice'),
+                  (SELECT count(*) FROM llm.usage_calls WHERE user_id='alice' AND amount=42 AND consumption_pricing='legacy'),
+                  (SELECT count(*) FROM llm.model_prices)
+                  FROM platform.deployment
+                """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(4);
+                for (int i = 2;i <= 12;i++) assertThat(result.getInt(i)).as("migration column "+i)
+                        .isEqualTo(switch (i) { case 2, 3, 6 -> 2; case 5 -> 0; default -> 1; });
             }
         }
     }

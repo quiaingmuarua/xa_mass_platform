@@ -82,7 +82,7 @@ public final class RuntimeCaller {
         try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
             operation = "admin-identity";
             var identity = admin.me();
-            require(identity.roleId().equals("admin") && identity.userId().equals("1000"), "Expected fixture administrator");
+            require(identity.permissions().contains("platform.manage") && identity.userId().equals("1000"), "Expected fixture administrator");
             var ops = admin.operations();
             operation = "group-register";
             var registered = ops.registerWorkerGroup(group, Map.of(), List.of(EVENT));
@@ -100,7 +100,7 @@ public final class RuntimeCaller {
                     && List.of(project).equals(user.get("projectIds")) && Boolean.FALSE.equals(user.get("hasAccessKey")),
                     "Unexpected initial operator grants or key");
             operation = "provider-create";
-            ops.createUser(provider, "Invoice provider", "operator", List.of());
+            ops.createUser(provider, "Invoice provider", "supplier", List.of());
             var supplier = ops.replaceWorkerGroups(provider, List.of(group));
             require(provider.equals(supplier.get("userId")) && List.of(group).equals(supplier.get("workerGroupIds"))
                     && List.of().equals(supplier.get("projectIds")), "Unexpected Provider grants");
@@ -122,12 +122,10 @@ public final class RuntimeCaller {
 
     private void bindPool(Path witnesses) throws Exception {
         operation = "worker-readiness";
-        Map<String, String> workers;
-        try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
-            workers = awaitWorkers(operator.operations(), witnesses);
-        }
         try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
             var ops = admin.operations();
+            // The provisioning identity can observe the unbound Group. The consumer cannot.
+            var workers = awaitWorkers(ops, witnesses);
             operation = "pool-create";
             var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
             var spec = Map.of("dimensions", List.of(dimension));
@@ -162,7 +160,7 @@ public final class RuntimeCaller {
         try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
             operation = "operator-identity";
             var identity = operator.me();
-            require(identity.userId().equals(owner) && identity.roleId().equals("operator") && !identity.workerProvider()
+            require(identity.userId().equals(owner) && identity.permissions().contains("platform.use") && !identity.permissions().contains("platform.manage") && !identity.workerProvider()
                     && identity.taskScope().equals("own") && identity.projectScope().equals("assigned")
                     && identity.projectIds().equals(List.of(project)), "Unexpected operator identity or grants");
             var ops = operator.operations();

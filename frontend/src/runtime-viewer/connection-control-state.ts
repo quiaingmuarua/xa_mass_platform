@@ -28,7 +28,7 @@ export function createWorkerConnectionControlState(
     notice = ref("");
   let disposed = false;
   let read: AbortController | undefined;
-  const permitted = caller.role === "admin" && can(caller, "runtime.view");
+  const permitted = can(caller, "platform.manage") && can(caller, "runtime.view");
   const readable = computed(
     () => permitted && !disposed && !loading.value && !busy.value
   );

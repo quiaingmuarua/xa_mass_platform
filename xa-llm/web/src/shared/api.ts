@@ -1,6 +1,6 @@
 import { inject, type InjectionKey } from "vue";
 import { callerHeaders, HttpOriginError, type TaskCaller } from "@/task-caller";
-import { captureTaskCaller, expireLogin } from "../identity";
+import { captureTaskCaller, expireLogin, llmIdentity, recheckLogin } from "../identity";
 
 export const accessReasons: Record<string, string> = {
   key_required: "请选择有效的个人 API Key，客户端请通过 Bearer 认证。",
@@ -61,6 +61,10 @@ export const apiErrors: Record<string, string> = {
   group_not_empty: "组内还有成员，请先在成员分组中移出所有成员。",
   model_in_channel: "此模型仍在 API 渠道中使用，无法删除。请重新核对模型库。",
   model_in_desktop: "请先移除指向该型号的 Desktop 兼容映射，包括已停用的映射。",
+  "18024": "申请不存在、已过期或当前项目暂未开放开户。",
+  "18025": "授权已变更或已领取，请核对申请状态。",
+  "18026": "申请过于频繁，请稍后再试。",
+  "18021": "该账号已存在。请用原平台账号申请，或联系管理员核对。",
   key_limit: "当前账号已达到 32 把个人 Key 的上限。",
   invalid_request: "请检查输入、供给账号资格和渠道映射。",
   unknown_user: "找不到该账号。",
@@ -132,13 +136,20 @@ export async function workspaceRequest(
   signal: AbortSignal,
   suffix: string,
   body?: Record<string, unknown>,
-  caller = captureTaskCaller()
+  caller?: TaskCaller
 ): Promise<unknown> {
-  const response = await fetch(base + suffix, {
+  const enrollment = suffix.startsWith("/enrollments/");
+  const url = enrollment
+    ? base.replace(/\/llm$/, "/projects/chat") + suffix
+    : base + suffix;
+  const auth =
+    caller ??
+    (!enrollment || llmIdentity.current.value ? captureTaskCaller() : undefined);
+  const response = await fetch(url, {
     method: body ? "POST" : "GET",
     signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
     headers: {
-      ...callerHeaders(caller),
+      ...(auth ? callerHeaders(auth) : {}),
       ...(body ? { "Content-Type": "application/json" } : {})
     },
     redirect: "error",
@@ -146,7 +157,7 @@ export async function workspaceRequest(
     body: body ? JSON.stringify(body) : undefined
   });
   if (signal.aborted) throw new WorkspaceApiError("expired");
-  if (response.status === 401) expireLogin(caller.accessKey);
+  if (response.status === 401) expireLogin(auth?.accessKey);
   if (response.ok && !body && suffix.startsWith("/customers/export?")) {
     const rows = response.headers.get("X-XA-Export-Rows");
     const gap = response.headers.get("X-XA-Usage-Gap");
@@ -161,9 +172,15 @@ export async function workspaceRequest(
     if (signal.aborted) throw new WorkspaceApiError("expired");
     return customerCsv(bytes, Number(rows), gap === "true");
   }
-  if (response.status === 204 && suffix.endsWith("/revoke")) return;
+  if (
+    response.status === 204 &&
+    (suffix.endsWith("/revoke") || suffix === "/enrollments/confirm")
+  )
+    return;
   if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json().catch(() => null);
+  if (!signal.aborted && response.status === 403 && String(json?.code) === "12013")
+    await recheckLogin(auth?.accessKey);
   if (!response.ok)
     throw new WorkspaceApiError(String(json?.code ?? ""), response.status);
   if (signal.aborted) throw new WorkspaceApiError("expired");

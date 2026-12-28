@@ -17,7 +17,10 @@ class Journey:
         self.stack, self.report, self.ui = stack, report, ui
         self.run, self.gate, self.sim, self.witness = run, gate, sim, witness
         self.prompt = markers["prompt"]
-        self.admin = ManagementClient(gate, api.key)
+        # All browsers, SDKs and management checks share one ingress address. Pace
+        # scripted admin traffic at half that address’s rate. Never replay a request.
+        self.admin = ManagementClient(gate, api.key,
+                                      requests_per_second=gate.config.admin_requests_per_second / 2)
         self.changes = SupplyChanges(self.admin.request)
         self.root = api.key
         self.denials = 0
@@ -132,7 +135,8 @@ class Journey:
         )
 
     def authorize(self):
-        self.buyer, manager, alice, token = self.ui.authorize(self.page)
+        self.buyer, manager, alice, token, sponsor = self.ui.authorize(self.page)
+        self.sponsor = self.as_user("agentx", sponsor)
         self.manager = self.as_user("manager", manager)
         self.alice_key = alice
         owner = self.as_user("alice", alice)
@@ -142,19 +146,30 @@ class Journey:
         self.alice = Consumer(self, "alice", owner, token, key["keyId"])
         role = owner.request("/api/v1/me")
         require(
-            role["role"]["id"] == "llm-member"
+            role["role"]["permissions"] == ["chat.use"]
             and role["projectIds"] == ["chat"]
             and not role["workerProvider"],
             "Unexpected enrollment",
         )
         (group,) = self.admin.request(GROUPS)["groups"]
         self.developer = group["id"]
-        require(group["name"] == "Developer" and set(group["channels"]) == {self.subscription} and key["assignments"] == {"fiction": self.subscription}, "Initial grants")
-        self.alice.models(FLASH, PRO)
-        self.effort["membershipAndGroupSaves"] = self.ui.writes.count(GROUPS)
-        require_browser(
-            self.admin.writes + self.manager.writes + owner.writes, self.effort["membershipAndGroupSaves"]
+        require(
+            group["name"] == "Developer" and set(group["channels"]) == {self.subscription}
+            and key["assignments"] == {"fiction": self.subscription},
+            "Initial grants",
         )
+        self.alice.models(FLASH, PRO)
+        enrollment = "/api/v1/projects/chat/enrollments/"
+        self.effort["membershipAndGroupSaves"] = self.ui.writes.count(GROUPS) + self.ui.writes.count(enrollment + "claim")
+        require_browser(
+            self.admin.writes + self.manager.writes + owner.writes + self.sponsor.writes,
+            self.effort["membershipAndGroupSaves"],
+        )
+        for step in ("request", "confirm", "claim"):
+            require(self.ui.writes.count(enrollment + step) == 1, "Missing or duplicate browser " + step)
+        roster = self.sponsor.request(BASE + "/customers")["rows"]
+        require([row["userId"] for row in roster] == ["alice"] and roster[0]["usage"]["completed"] == 0,
+                "Expected exactly the newly activated customer with no orders")
         require(len(self.sim.control()["recent"]) == 1, "Unexpected submission")
 
     def order(self, user):
@@ -166,6 +181,20 @@ class Journey:
                 "Seed admin, empty model library, TLS, private stores, TARGET and quota file"
             )
             self.first = mid
+
+            def projected():
+                result = self.sponsor.request(BASE + "/customers")
+                records = result["rows"]
+                require(len(records) == 1 and records[0]["userId"] == "alice", "Wrong agent roster")
+                self.operations["firstAgentTotals"] = dict(
+                    completed=records[0]["usage"]["completed"], freshness=result["freshness"]["status"])
+                return records[0]["usage"]["completed"] == 1
+
+            # The immutable per-call receipt precedes the asynchronous user-day projection.
+            self.run.wait_for(projected, 10, "Agent's first daily total")
+            visible = self.sponsor.request(BASE + "/customers/history?user=alice")["rows"]
+            require(len(visible) == 1 and visible[0]["outcome"] == "completed" and visible[0]["model"] == FLASH,
+                    "Agent first order differs from the browser and supplier")
             user.locator(".usage-detail").screenshot(
                 path=self.report.out / "screenshots" / "personal-usage.png",
                 mask=[user.locator(".usage-detail .identifier dd").first],
@@ -337,7 +366,7 @@ class Journey:
         definitions = self.admin.request(DEFS)
         users = {u["userId"] for u in self.admin.request("/api/v1/users")}
         require(users == {self.admin.request("/api/v1/me")["userId"], "manager", "alice", "bob1", "guest", "viewer",
-                          "agenta", "eric"}, "Missing account or partial enrollment")
+                          "agenta", "eric", "agentx"}, "Missing account or partial enrollment")
         self.operations.update(
             workers=sum(self.fleet.values()),
             channels=len(definitions["apiProviders"]),
@@ -348,7 +377,7 @@ class Journey:
         )
         require(
             [self.operations[k] for k in ("workers", "channels", "instances", "users", "makers", "models")]
-            == [16, 3, 4, 8, 2, 3],
+            == [16, 3, 4, 9, 2, 3],
             "Directory drift",
         )
         sub = dict(channel=self.subscription, models=[FLASH, PRO])
@@ -512,6 +541,7 @@ class Journey:
             users=a("/api/v1/users"),
             roles=a("/api/v1/roles"),
             groups=a(GROUPS),
+            activatedCustomers=self.sponsor.request(BASE + "/customers?view=directory")["rows"],
             agentCustomers=self.agent.request(BASE + "/customers")["rows"],
             definitions=a(DEFS),
             channels=supply["apiProviders"],

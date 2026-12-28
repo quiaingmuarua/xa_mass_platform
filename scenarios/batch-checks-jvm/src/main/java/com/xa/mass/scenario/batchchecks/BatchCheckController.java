@@ -1,6 +1,7 @@
 package com.xa.mass.scenario.batchchecks;
 
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,7 +25,9 @@ public final class BatchCheckController {
             BatchCheckCredits credits, BatchCheckScenarioConfiguration.BatchCheckConfigurationActivator activator) {
         this.tasks = tasks; this.configurations = configurations; this.credits = credits; this.activator = activator;
     }
+    @Capability("batch-checks.configuration")
     @GetMapping("/configuration") public Object configuration(TaskCaller caller) { caller.requirePermission("batch-checks.configuration"); caller.requireProject("batch-checks"); return configurations.view(); }
+    @Capability("batch-checks.configuration")
     @PutMapping("/configuration") public Object saveConfiguration(TaskCaller caller, @RequestBody Map<String, Object> input) {
         caller.requirePermission("batch-checks.configuration"); caller.requireProject("batch-checks");
         final String fingerprint;
@@ -37,6 +40,7 @@ public final class BatchCheckController {
         }
         return configurations.save(fingerprint, input.get("configuration"));
     }
+    @Capability("batch-checks.configuration")
     @PostMapping("/configuration:activate") public Object activateConfiguration(TaskCaller caller, @RequestBody Map<String, Object> input) {
         caller.requirePermission("batch-checks.configuration"); caller.requireProject("batch-checks");
         final String fingerprint;
@@ -53,19 +57,25 @@ public final class BatchCheckController {
     ResponseEntity<?> configurationFailure(BatchCheckConfigurationException failure) {
         return ResponseEntity.status(failure.status).body(Map.of("errorCode", failure.code.name(), "message", failure.getMessage()));
     }
-    @GetMapping("/catalog") public Object catalog() { return tasks.catalog(); }
+    @Capability("batch-checks.tasks")
+    @GetMapping("/catalog") public Object catalog(TaskCaller caller) { caller.require("batch-checks.tasks","batch-checks"); return tasks.catalog(); }
+    @Capability("batch-checks.tasks")
     @PostMapping("/tasks") public ResponseEntity<?> create(TaskCaller caller, @RequestBody Map<String, Object> input) {
         return ResponseEntity.status(201).body(tasks.create(caller, input));
     }
+    @Capability("batch-checks.tasks")
     @GetMapping("/tasks/{taskId}/credits")
     public BatchCheckCredits.View credits(TaskCaller caller, @PathVariable String taskId, @RequestParam(required = false) String requestId) {
         return credits.view(caller, taskId, requestId);
     }
+    @Capability("batch-checks.tasks")
     @GetMapping("/tasks/{taskId}/results")
     public Object results(TaskCaller caller,
             @PathVariable String taskId) { return tasks.results(caller, taskId); }
+    @Capability("batch-checks.tasks")
     @PostMapping(value = "/tasks/{taskId}/seeds:import", consumes = "text/plain")
     public Object importSeeds(TaskCaller caller, @PathVariable String taskId, InputStream input) { return tasks.importSeeds(caller, taskId, input); }
+    @Capability("batch-checks.tasks")
     @PostMapping("/tasks/{taskId}/results:export")
     public ResponseEntity<StreamingResponseBody> export(TaskCaller caller, @PathVariable String taskId, @RequestParam(defaultValue = "all") String filter) {
         var file = tasks.export(caller, taskId, filter);

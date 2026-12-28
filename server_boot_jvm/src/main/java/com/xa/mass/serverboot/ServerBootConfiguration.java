@@ -6,7 +6,6 @@ import com.xa.mass.server.XaMassServerConfiguration;
 import com.xa.mass.server.api.AccessKeyFilter;
 import com.xa.mass.server.api.HttpIngressFilter;
 import com.xa.mass.server.user.UserDirectory;
-import com.xa.mass.shortsse.ChatResources;
 import com.xa.mass.shortsse.ChatScenarioConfiguration;
 import java.net.URI;
 import org.jspecify.annotations.Nullable;
@@ -72,9 +71,8 @@ public class ServerBootConfiguration {
         return portal;
     }
 
-    // Keep protected definitions available when the site is disabled and old identities still exist.
-    @Bean UserDirectory.ApplicationRoles applicationRoles(ChatConfiguration.@Nullable Settings settings,
-                                                         @Nullable ChatResources resources) {
-        return ChatScenarioConfiguration.roles(settings != null && settings.memberCreationEnabled(), resources);
+    // Validate persisted accounts even when new enrollment is disabled.
+    @Bean UserDirectory.EnrollmentPolicy enrollmentPolicy(ChatConfiguration.@Nullable Settings settings) {
+        return ChatScenarioConfiguration.enrollment(settings != null && settings.memberCreationEnabled());
     }
 }

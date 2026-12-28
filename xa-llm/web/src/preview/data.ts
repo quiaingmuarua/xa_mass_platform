@@ -581,7 +581,12 @@ export function createDemo({ prepared = true, official = false, strict = false }
     const view = { ...key, assignments };
     return old ? view : { key: view, token: "xllm_preview".padEnd(48, "0") };
   }
-  function source(userId: string, manager: boolean, observe: boolean): ChatSource {
+  function source(
+    userId: string,
+    manager: boolean,
+    observe: boolean,
+    canCreateMembers = manager
+  ): ChatSource {
     const personalMode = strict || groupUsers.some((u) => u.id === userId);
     return {
       catalog: async () => {
@@ -589,7 +594,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
         const state = data.value;
         if (!personalMode || manager)
           return {
-            ...catalogOf(state, manager),
+            ...catalogOf(state, canCreateMembers),
             requireQualifiedChannels: strict,
             consumptionEnabled: personalMode || undefined
           };
@@ -602,6 +607,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
         );
         return {
           ...visible,
+          canCreateMembers,
           requireQualifiedChannels: strict,
           consumptionEnabled: true,
           defaultModel: allowed.has(state.defaultModel)
@@ -1220,8 +1226,53 @@ export function createDemo({ prepared = true, official = false, strict = false }
           : "复用 " + id
     };
   }
+  // An absent entry is a non-customer. An empty owner is a direct customer.
+  const customers = new Map([
+    ["alice", "east"],
+    ["first", ""],
+    ["guide", ""]
+  ]);
+  const offers = new Map<string, Record<string, string>>();
+  function snapshot() {
+    return {
+      data: {
+        ...data.value,
+        instances: data.value.instances.map((p) => ({
+          ...p,
+          credential: p.credential ? "模拟凭据" : ""
+        }))
+      },
+      groups: groups.snapshot(),
+      personal: [...personal],
+      records: records.value,
+      customers: [...customers],
+      offers: [...offers],
+      retired: [...retired],
+      sequence,
+      version,
+      approvals
+    };
+  }
+  function restore(previous: ReturnType<typeof snapshot>) {
+    data.value = previous.data;
+    groups.restore(previous.groups);
+    personal.clear();
+    for (const [user, keys] of previous.personal) personal.set(user, keys);
+    records.value = previous.records;
+    customers.clear();
+    for (const [id, owner] of previous.customers) customers.set(id, owner);
+    for (const [id, ids] of previous.offers) offers.set(id, ids);
+    for (const id of previous.retired) retired.add(id);
+    sequence = previous.sequence;
+    version = previous.version;
+    approvals = previous.approvals;
+  }
   return {
     data,
+    customers,
+    offers,
+    snapshot,
+    restore,
     discoverMagpie,
     quotaDemo,
     groups,
@@ -1236,18 +1287,6 @@ export function createDemo({ prepared = true, official = false, strict = false }
     useDefinition,
     records,
     reset,
-    resetConsumer(user = "first") {
-      epoch++;
-      chat.controls.selectScenario("complete");
-      if (user === "guide") {
-        resetGuide();
-        groups.keyChanged();
-        return;
-      }
-      personal.delete("first");
-      groups.keyChanged();
-      records.value = records.value.filter((r) => r.userId !== "first");
-    },
     source,
     supplies,
     managed,

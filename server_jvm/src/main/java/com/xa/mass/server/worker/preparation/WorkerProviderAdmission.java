@@ -54,6 +54,7 @@ public final class WorkerProviderAdmission {
     // WSS authenticates the owner of a prior registration. Group grants govern Prepare only.
     public String requireUser(@Nullable TaskCaller caller) {
         if (caller == null) throw new ServerException(ServerErrorCode.UNAUTHENTICATED, "workerProvider.admit", null, null);
+        caller.requirePermission("workers.provide");
         if (groups.isEmpty() || caller.userId() == null)
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "workerProvider.admit", null, null);
         return caller.userId();

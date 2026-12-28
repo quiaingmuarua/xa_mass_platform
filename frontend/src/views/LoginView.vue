@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { consoleIdentity } from "@/console-identity";
+import { demoLogins, resetDemo } from "@/demo-directory";
 import { loginDestination } from "@/router/access";
 const router = useRouter(),
   route = useRoute();
@@ -43,7 +44,22 @@ async function login() {
           placeholder="xak_…"
         />
       </label>
-      <p v-if="mock" class="console-login__hint">
+      <div v-if="llmDemo && mock" class="demo-logins">
+        <button
+          v-for="item in demoLogins"
+          :key="item.label"
+          type="button"
+          @click="
+            accessKey = item.key;
+            login();
+          "
+        >
+          {{ item.label }}
+        </button>
+        <button type="button" @click="resetDemo">重置演示数据</button>
+        <a href="/llm/login">申请开通</a>
+      </div>
+      <p v-else-if="mock" class="console-login__hint">
         Mock 演示可使用公开开发密钥，例如 <code>xak_dev_1000</code>（管理员）。
         <a v-if="llmDemo" href="/llm/login">进入 XA LLM 演示 →</a>
       </p>
@@ -77,6 +93,22 @@ async function login() {
   </main>
 </template>
 <style scoped>
+.demo-logins {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 18px 0;
+}
+.demo-logins button,
+.demo-logins a {
+  padding: 10px;
+  border: 1px solid var(--rv-border);
+  background: var(--rv-surface);
+  color: var(--rv-primary);
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+}
 .console-login {
   min-height: 100vh;
   display: grid;

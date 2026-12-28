@@ -24,6 +24,11 @@ const labels: Partial<Record<Permission, string>> = {
   "runtime.view": "运行观测",
   "console.view": "Console 入口",
   "platform.use": "平台业务",
+  "platform.manage": "全平台管理",
+  "projects.manage": "项目管理",
+  "projects.observe": "项目观测",
+  "workers.provide": "向授权 WorkerGroup 提供执行资源",
+  "customers.create": "开通获授权项目的客户",
   "users.manage": "用户管理",
   "credits.manage": "积分管理",
   "credits.view": "查看积分",
@@ -42,7 +47,7 @@ const rows = computed(() => {
   return Object.values(roles).map((r) => ({ ...r, count: counts.get(r.id) ?? 0 }));
 });
 const enrollment = computed(() =>
-  roles.admin?.permissions.includes("chat.members.create")
+  consoleIdentity.current.value?.access?.permissions.includes("chat.members.create")
 );
 const chosen = computed(() => {
   const permissions: Permission[] = [];

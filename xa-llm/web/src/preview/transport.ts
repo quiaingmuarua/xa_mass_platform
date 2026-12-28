@@ -1,6 +1,9 @@
+import { enrollmentPreview } from "./enrollments";
+import { can } from "@/access-policy";
 import { routeChanges, type GroupDraft } from "../consumption/groups";
 import { llmIdentity } from "../identity";
-import { previewAgents, previewCreate } from "../preview";
+import { previewAgents } from "../preview";
+import { demoDirectory } from "@/demo-directory";
 import { customerPreview, agentPreview, accountType } from "./customers";
 import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
 import { directorySchema } from "../supply/definitions";
@@ -22,37 +25,63 @@ function confirmationToken(payload: unknown): string {
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   let reference: ReturnType<typeof indexSnapshot> | undefined;
-  const customers = new Map([["alice", "east"]]);
+  const { customers } = demo;
+  const enrollments = enrollmentPreview(demo);
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
-    const userId = caller?.userId ?? current?.userId ?? "";
-    const role = caller?.role ?? current?.role ?? "admin";
     const [pathname, queryString] = suffix.split("?", 2);
+    const actor = caller ?? current;
+    if (current && caller && current.userId !== caller.userId)
+      throw new WorkspaceApiError("expired", 403);
+    if (pathname.startsWith("/enrollments/"))
+      return enrollments.apply(pathname, body, actor);
+    if (!actor) throw new WorkspaceApiError("unauthorized", 401);
+    const login = demoDirectory()
+      .snapshot()
+      .users.find((u) => u.userId === actor.userId);
+    if (!login?.hasAccessKey) throw new WorkspaceApiError("unauthorized", 401);
+    const subject = demoDirectory().resolveCaller(actor, "chat");
+    const userId = subject.userId;
+    const manager = can(subject, "projects.manage"),
+      agent = can(subject, "chat.customers.view");
+    const runtimeView = can(subject, "runtime.view");
     if (
-      pathname.startsWith("/customers") &&
-      !body &&
-      (role === "llm-agent" || role === "admin")
+      !manager &&
+      (pathname === "/usage/storage" ||
+        new URLSearchParams(queryString).get("scope") === "global")
     )
+      throw new WorkspaceApiError("access_denied", 403);
+    if (pathname.startsWith("/customers") && !body && (agent || manager))
       return customerPreview(
         demo,
         customers,
-        role === "admin" ? "" : userId,
+        manager ? "" : userId,
         pathname,
         new URLSearchParams(queryString)
       );
-    if (role === "llm-agent") throw new WorkspaceApiError("usage_access_denied", 403);
+    if (agent) throw new WorkspaceApiError("usage_access_denied", 403);
     if (pathname === "/agents" || pathname.startsWith("/agents/")) {
-      if (role !== "admin") throw new WorkspaceApiError("usage_access_denied", 403);
-      return agentPreview(
-        demo,
-        customers,
-        pathname,
-        body,
-        queryString === "period=month"
-      );
+      if (!manager) throw new WorkspaceApiError("usage_access_denied", 403);
+      if (pathname.endsWith("/offers"))
+        return enrollments.policy(pathname.split("/")[2], body);
+      if (body || pathname !== "/agents")
+        throw new WorkspaceApiError("invalid_request", 404);
+      return agentPreview(demo, customers, queryString === "period=month");
     }
 
+    if (!can(subject, "chat.use")) throw new WorkspaceApiError("access_denied", 403);
+    if (
+      (pathname.startsWith("/supply") || pathname.startsWith("/consumption/groups")) &&
+      !manager &&
+      !(
+        (runtimeView || can(subject, "projects.observe")) &&
+        pathname === "/supply/cooldowns/observe"
+      )
+    )
+      throw new WorkspaceApiError("access_denied", 403);
+    if (pathname.startsWith("/members") && !can(subject, "chat.members.create"))
+      throw new WorkspaceApiError("access_denied", 403);
     // Consumption keys
     if (pathname === "/keys" || pathname.startsWith("/keys/")) {
       return cloneJson(demo.consumer(userId, pathname, body));
@@ -95,7 +124,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           id: u.id,
           name: u.name,
           groupId: demo.groups.groupFor(u.id)?.id ?? "",
-          agentId: customers.get(u.id),
+          agentId: customers.get(u.id) || undefined,
           customer: accountType(u.id, customers) !== "other",
           keys: demo.groups.keyCount(u.id)
         }))
@@ -241,7 +270,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
 
     // Member enrollment
     if (pathname === "/members/groups" && !body) {
-      const canGrant = role === "admin";
+      const canGrant = manager;
       return cloneJson(
         demo.keyGroups
           .filter(
@@ -267,10 +296,16 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const displayName = String(body.displayName ?? "");
       const groupId = body.groupId ? String(body.groupId) : "";
       const agent = String(body.agentId ?? "");
-      if (agent && (role !== "admin" || !previewAgents.get(agent)?.enabled))
+      if (agent && (!manager || !previewAgents().get(agent)?.enabled))
         throw new WorkspaceApiError("agent_unavailable", 409);
-      const result = await previewCreate(newUserId, displayName);
-      if (agent) customers.set(newUserId, agent);
+      if (
+        groupId &&
+        ((!manager && demo.groups.groupFor(userId)?.id !== groupId) ||
+          !demo.keyGroups.some((g) => g.id === groupId && g.enabled))
+      )
+        throw new WorkspaceApiError("group_denied", 403);
+      const result = await demoDirectory().enroll(newUserId, displayName);
+      customers.set(newUserId, agent);
       demo.groups.addMember(newUserId, displayName);
       if (groupId) {
         demo.groups.assign(newUserId, groupId, demo.groups.version, demo.data.value);
@@ -293,8 +328,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           pathname,
           new URLSearchParams(queryString),
           userId,
-          role === "admin",
-          role === "admin" || role === "viewer",
+          manager,
+          runtimeView,
           demo.data.value.models.map((m) => m.id),
           demo.records.value,
           customers
@@ -303,8 +338,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
     if (pathname === "/usage" && !body) {
       const params = new URLSearchParams(queryString ?? "");
-      const isAdmin = role === "admin";
-      const canObserve = isAdmin || role === "viewer";
+      const isAdmin = manager;
+      const canObserve = runtimeView;
       const models = demo.data.value.models.map((m) => m.id);
       return cloneJson(
         previewUsage(params, isAdmin, models, demo.records.value, userId, canObserve)
@@ -495,7 +530,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       }
       const active =
         row?.cooldownUntil && row.cooldownUntil > Date.now() ? row.cooldownUntil : null;
-      const isManager = role === "admin";
+      const isManager = manager;
       const summary = isManager ? demo.quotaDemo(host, id) : undefined;
       const automatic = row?.quota?.automatic ?? 0;
       const deadline =

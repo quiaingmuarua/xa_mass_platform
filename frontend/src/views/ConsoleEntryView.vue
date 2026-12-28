@@ -3,6 +3,7 @@ import { useRoute } from "vue-router";
 import { ElEmpty } from "element-plus";
 import "element-plus/es/components/empty/style/css";
 import { isPublicRoute } from "@/router/access";
+import ScopeView from "./ScopeView.vue";
 import LoginView from "./LoginView.vue";
 import UserManagementView from "./UserManagementView.vue";
 import CreditsView from "./CreditsView.vue";
@@ -13,6 +14,10 @@ const route = useRoute();
   <LoginView v-if="isPublicRoute(route)" />
   <ConsoleSessionProvider v-else>
     <UserManagementView v-if="route.query.view === 'users'" />
+    <ScopeView
+      v-else-if="route.query.view === 'supply' || route.query.view === 'projects'"
+      :supply="route.query.view === 'supply'"
+    />
     <CreditsView v-else-if="route.query.view === 'credits'" />
     <el-empty v-else description="尚未分配可用的业务 Project，请联系管理员。" />
   </ConsoleSessionProvider>

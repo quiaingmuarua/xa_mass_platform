@@ -26,6 +26,18 @@ export function routeAllowed(
   route: Pick<RouteLocationNormalized, "meta" | "query">
 ): boolean {
   if (isPublicRoute(route)) return true;
+  if (
+    route.query.view === "supply" &&
+    route.meta.viewPermissions?.supply === "workers.provide"
+  )
+    return canUseConsole(user, "workers.provide");
+  if (
+    user &&
+    route.query.view === "home" &&
+    route.meta.public &&
+    route.meta.viewPermissions?.home === "console.view"
+  )
+    return true;
   if (!user || !canUseConsole(user, "console.view")) return false;
   if (
     route.meta.permission === "runtime.view" &&

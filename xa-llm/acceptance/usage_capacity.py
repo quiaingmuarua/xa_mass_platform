@@ -7,6 +7,8 @@ from contextlib import ExitStack, closing
 from datetime import datetime, timedelta
 from http.client import HTTPSConnection
 import json
+import hashlib
+import secrets
 from math import ceil
 import os
 from pathlib import Path
@@ -463,8 +465,8 @@ def operators(api, run, times, round_id, loops, stop):
             return
         timed("directory", API + "/agents")
         timed("auth", "/api/v1/me")
-        timed("disable", API + "/agents/agent20/disable", {})
-        key = timed("reissue", API + "/agents/agent20/access-key", {})["accessKey"]
+        timed("disable", "/api/v1/users/agent20/access-key", method="DELETE")
+        key = timed("reissue", "/api/v1/users/agent20/access-key", {})["accessKey"]
         timed("reauth", "/api/v1/me", key=key)
         timed(
             "enroll",
@@ -654,13 +656,15 @@ def verify(args, root):
             "Expected a V8 baseline",
         )
         origin = tls_origin(stack, sim, gate, work)
-        agents = {}
-        for i in range(1, 21):
-            agents[i] = api.http(
-                run.url, API + "/agents", dict(userId=f"agent{i}", displayName=f"Agent {i}"), expected=201
-            )["accessKey"]
-        witness.add_credentials({"agent1": agents[1]})
+        # Pinned V8 data only. Start the study with the old read-only agent login
+        # and keep that credential across the real upgrade, without adding retired
+        # account-management routes to the current gateway.
         stop_process(run.process)
+        agents = {i: "xak_" + secrets.token_urlsafe(32) for i in range(1, 21)}
+        witness.add_credentials({"agent1": agents[1]})
+        rows = ",".join(f"('agent{i}',{i},'Agent {i}','llm-agent','{hashlib.sha256(k.encode()).hexdigest()}')"
+                        for i, k in agents.items())
+        sql(pg, "INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256) VALUES " + rows)
         require(sql(pg, "SELECT count(*) FROM llm.usage_calls") == "0", "Nonempty fixture")
         # A synthetic directory independent of live business data. Half belongs to agent1.
         sql(
@@ -778,10 +782,11 @@ def verify(args, root):
             pg,
             """
             INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
-            SELECT 'c'||i,(SELECT max(ordinal) FROM platform.users)+i-2000,'New customer '||i,'llm-member'
+            SELECT 'c'||i,(SELECT max(ordinal) FROM platform.users)+i-2000,'New customer '||i,'member'
               FROM generate_series(2001,4000) i;
             INSERT INTO platform.user_projects(user_id,ordinal,project_id)
             SELECT 'c'||i,0,'chat' FROM generate_series(2001,4000) i;
+            INSERT INTO llm.customers SELECT 'c'||i FROM generate_series(2001,4000) i;
             INSERT INTO llm.customer_agents(customer_user_id,agent_user_id,created_at,created_by)
             SELECT 'c'||i,'agent1',100,'root1' FROM generate_series(2001,4000) i;
         """,

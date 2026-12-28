@@ -16,8 +16,9 @@ const session = createChatSession(
     : __LLM_DEMO__ && config.ok && config.value.mode === "mock" && demo
       ? demo.source(
           captureTaskCaller().userId,
-          can(captureTaskCaller(), "chat.members.create"),
-          can(captureTaskCaller(), "runtime.view")
+          can(captureTaskCaller(), "projects.manage"),
+          can(captureTaskCaller(), "runtime.view"),
+          can(captureTaskCaller(), "chat.members.create")
         )
       : undefined
 );

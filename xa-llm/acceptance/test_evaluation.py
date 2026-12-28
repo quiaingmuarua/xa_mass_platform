@@ -87,11 +87,11 @@ class EvaluationTest(unittest.TestCase):
         self.assertIsNone(cache([a])["hit"])
 
     def test_least_authority(self):
-        me = dict(userId="llmci", role=dict(id="operator"), workerProvider=False, projectIds=["chat"])
+        me = dict(userId="llmci", role=dict(id="example",permissions=["chat.use"]), workerProvider=False, projectIds=["chat"])
         models = [FLASH, *QWEN]
         catalog = dict(models=models, playgroundModels=models, enabled=True, consumptionEnabled=True)
         validate_identity(me, catalog, set(models))
-        for change in (dict(role=dict(id="admin")), dict(userId="1000"), dict(workerProvider=True),
+        for change in (dict(role=dict(id="privileged",permissions=["chat.use","projects.manage"])), dict(userId="1000"), dict(workerProvider=True),
                        dict(projectIds=["chat", "other"])):
             with self.assertRaises(ValueError):
                 validate_identity({**me, **change}, catalog, set(models))
@@ -103,7 +103,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_hourly_credential_lifecycle(self):
         models = [FLASH, *QWEN]
-        owner = dict(userId="llmci", role=dict(id="operator"), workerProvider=False, projectIds=["chat"])
+        owner = dict(userId="llmci", role=dict(id="example",permissions=["chat.use"]), workerProvider=False, projectIds=["chat"])
         catalog = dict(enabled=True, consumptionEnabled=True, models=models, playgroundModels=models)
         routes = {"deepseek-direct": {"models": {FLASH: "DeepSeek"}},
                   "qwen-host": {"models": dict.fromkeys(QWEN, "Qwen")}}

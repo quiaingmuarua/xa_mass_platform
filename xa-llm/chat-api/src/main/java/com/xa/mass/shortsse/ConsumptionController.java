@@ -143,32 +143,30 @@ public final class ConsumptionController {
         return ResponseEntity.noContent().build();
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @GetMapping("/consumption/groups")
-    @Operation(summary = "Read user groups and membership", description = "Platform admin with chat access, runtime.view and users.manage.")
+    @Operation(summary = "Read user groups and membership", description = "Requires chat.use and projects.manage for chat.")
     @ApiResponse(responseCode = "200", description = "Current policy and directory revisions")
     public Policy groups(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
-        caller.requirePermission("users.manage");
         return enabled().policy();
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/consumption/groups/review", consumes = "application/json")
     @Operation(summary = "Preview a group edit, empty group deletion or membership replacement",
-            description = "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires platform administration.",
+            description = "Submit a group draft, deleteGroupId for an empty group, or userId and groupId. Empty groupId unassigns. Deletion also clears the group's recommendation. Requires projects.manage for chat.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = PolicyChange.class))))
     @ApiResponse(responseCode = "200", description = "Changed destinations, affected members and confirmation")
     public Review review(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        caller.requirePermission("users.manage");
         return enabled().change(SupplyController.input(request), false);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/consumption/groups", consumes = "application/json")
     @Operation(summary = "Apply the reviewed user group or member change",
             description = "Repeat the reviewed payload with confirmation. Changes affect subsequent calls of existing keys.",
@@ -178,13 +176,12 @@ public final class ConsumptionController {
     public Review apply(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        caller.requirePermission("users.manage");
         return enabled().change(SupplyController.input(request), true);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @GetMapping("/supply/approvals")
-    @Operation(summary = "List trusted remote channel bindings", description = "Platform admin with runtime.view, chat.use and chat Project.")
+    @Operation(summary = "List trusted remote channel bindings", description = "Requires chat.use and projects.manage for chat.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Approvals approvals(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -192,9 +189,9 @@ public final class ConsumptionController {
         return enabled().approvals();
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/supply/approvals", consumes = "application/json")
-    @Operation(summary = "Approve a provider account and Host-local channel", description = "Platform admin with runtime.view, chat.use and chat Project.",
+    @Operation(summary = "Approve a provider account and Host-local channel", description = "Requires chat.use and projects.manage for chat.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApprovalChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -204,9 +201,9 @@ public final class ConsumptionController {
         return enabled().approve(SupplyController.input(request), false);
     }
 
-    @Capability("runtime.view")
+    @Capability("projects.manage")
     @PostMapping(value = "/supply/approvals/remove", consumes = "application/json")
-    @Operation(summary = "Withdraw a remote approval", description = "Platform admin with runtime.view, chat.use and chat Project.",
+    @Operation(summary = "Withdraw a remote approval", description = "Requires chat.use and projects.manage for chat.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApprovalChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")

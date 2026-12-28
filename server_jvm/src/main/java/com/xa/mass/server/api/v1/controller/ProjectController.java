@@ -1,6 +1,7 @@
 package com.xa.mass.server.api.v1.controller;
 
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
@@ -50,10 +51,13 @@ public final class ProjectController {
     }
 
     @Operation(summary = "Read the current in-memory Project directory without Runtime or PostgreSQL reads")
+    @Capability({"platform.use","projects.observe"})
     @GetMapping
     @ApiResponse(responseCode = "200", description = "Configured Project directory")
     public List<ProjectDirectory.ProjectView> list(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller) {
-        return List.copyOf(projects.projects().values());
+        return projects.projects().entrySet().stream()
+                .filter(entry -> caller.hasPermission("platform.use") || caller.canAccessProject(entry.getKey()))
+                .map(java.util.Map.Entry::getValue).toList();
     }
 
     @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)")
@@ -61,7 +65,7 @@ public final class ProjectController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Created Project",
                     content = @Content(schema = @Schema(implementation = ProjectDirectory.ProjectView.class))),
-            @ApiResponse(responseCode = "403", description = "Administrator role required",
+            @ApiResponse(responseCode = "403", description = "Platform management permission and platform-wide scope required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "Project directory is read-only or Project ID already exists",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -77,7 +81,7 @@ public final class ProjectController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Updated Project",
                     content = @Content(schema = @Schema(implementation = ProjectDirectory.ProjectView.class))),
-            @ApiResponse(responseCode = "403", description = "Administrator role required",
+            @ApiResponse(responseCode = "403", description = "Platform management permission and platform-wide scope required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "Project directory is read-only or Project is managed by a Scenario module",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -94,7 +98,7 @@ public final class ProjectController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Project deleted or already absent"),
-            @ApiResponse(responseCode = "403", description = "Administrator role required",
+            @ApiResponse(responseCode = "403", description = "Platform management permission and platform-wide scope required",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "Project directory is read-only, managed by a module, still granted to users, or still has hot Tasks",
                     content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -106,6 +110,7 @@ public final class ProjectController {
     }
 
     @Operation(summary = "Point-read a known Task in a configured Project")
+    @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}/tasks/{taskId}")
     @ApiResponse(responseCode = "200", description = "Known Project Task")
     public ProjectTaskQueryService.Entry task(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId, @PathVariable String taskId) {
@@ -113,22 +118,29 @@ public final class ProjectController {
     }
 
     @Operation(summary = "Read bound Groups and the Matching Pools and functions authorized for this Project")
+    @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}/worker-groups")
     @ApiResponse(responseCode = "200", description = "Group descriptors, when registered, and Project-authorized Matching capabilities")
     public List<ProjectWorkerGroupQueryService.ProjectWorkerGroup> groups(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId) {
-        return groups.list(projectId);
+        if (caller.hasPermission("platform.use")) return groups.list(projectId);
+        caller.require("projects.observe", projectId);
+        return groups.list(projectId).stream().map(g ->
+                new ProjectWorkerGroupQueryService.ProjectWorkerGroup(g.workerGroupId(), null, g.matching())).toList();
     }
 
     @Operation(summary = "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups")
+    @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}")
     @ApiResponse(responseCode = "200", description = "Configured Project",
             content = @Content(schema = @Schema(
                     implementation = ProjectDirectory.ProjectView.class)))
     public ProjectDirectory.ProjectView get(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId) {
+        if (!caller.hasPermission("platform.use")) caller.require("projects.observe",projectId);
         return projects.require(projectId);
     }
 
     @Operation(summary = "Read a bounded Project or user Task batch, without pagination or Result reads")
+    @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}/tasks")
     @ApiResponse(responseCode = "200", description = "Project Task window",
             content = @Content(schema = @Schema(
@@ -138,6 +150,7 @@ public final class ProjectController {
         return tasks.list(caller, projectId, limit, userId);
     }
 
+    @Capability({"platform.use","projects.observe"})
     @org.springframework.web.bind.annotation.PostMapping("/{projectId}/tasks:stats")
     @Operation(summary = "Read bounded Task Item counts after validating every Project and caller identity")
     @ApiResponse(responseCode = "200", description = "Current Item counts keyed by requested Task ID")

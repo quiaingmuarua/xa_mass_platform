@@ -134,6 +134,10 @@ def _users_file(directory: Path) -> Path:
         user.pop("accessKeySha256", None)
         if user["userId"] == "1000":
             user["accessKeySha256"] = hashlib.sha256(ADMIN_KEY.encode("utf-8")).hexdigest()
+    # The only live non-admin in this private diagnostic checks fleet readiness
+    # and disconnection. Keep these global reads out of the normal user preset.
+    diagnostic = next(role for role in document["roles"] if role["id"] == "operator")
+    diagnostic["permissions"] = ["platform.use", "runtime.view"]
     document["users"].append({"userId": EXTERNAL_USER, "displayName": "External user", "role": "operator",
                               "projectIds": [PROOF_PROJECT],
                               "accessKeySha256": hashlib.sha256(EXTERNAL_KEY.encode("utf-8")).hexdigest()})

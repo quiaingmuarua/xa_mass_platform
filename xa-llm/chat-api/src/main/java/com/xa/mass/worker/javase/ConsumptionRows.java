@@ -9,10 +9,37 @@ import static com.xa.mass.worker.javase.DefinitionRows.JSON;
 final class ConsumptionRows {
     private ConsumptionRows() {}
 
-    static boolean assignedCustomer(Connection db, String id) throws SQLException {
-        try (var q = db.prepareStatement("SELECT 1 FROM llm.customer_agents WHERE customer_user_id=?")) {
+    static Map<UUID, UUID> agentOffers(Connection c, String agent) throws SQLException {
+        var rows = new TreeMap<UUID, UUID>();
+        try (var q = c.prepareStatement("SELECT group_identity,revision FROM llm.agent_offers WHERE agent_id=?")) {
+            q.setString(1, agent);
+            try (var rs = q.executeQuery()) {
+                while (rs.next()) rows.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+            }
+        }
+        return rows;
+    }
+
+    static void saveOffers(Connection c, String agent, Set<UUID> before, Set<UUID> after) throws SQLException {
+        for (var id:before) if (!after.contains(id))
+            revision(update(c,"DELETE FROM llm.agent_offers WHERE agent_id=? AND group_identity=?", agent, id));
+        for (var id:after) if (!before.contains(id))
+            revision(update(c,"INSERT INTO llm.agent_offers(agent_id,group_identity) VALUES (?,?)", agent, id));
+    }
+
+    static boolean assignedCustomer(Connection db, String id, boolean toSupply) throws SQLException {
+        // Role changes are offline to the affected credential. Never turn an
+        // existing customer or Key owner into a supplier through a directory edit.
+        try (var q = db.prepareStatement("""
+                SELECT EXISTS(SELECT FROM llm.customer_agents WHERE customer_user_id=?)
+                  OR ? AND (EXISTS(SELECT FROM llm.customers WHERE user_id=?)
+                      OR EXISTS(SELECT FROM llm.group_members WHERE user_id=?)
+                      OR EXISTS(SELECT FROM llm.personal_keys WHERE user_id=?))
+                """)) {
             q.setString(1, id);
-            try (var r = q.executeQuery()) { return r.next(); }
+            q.setBoolean(2, toSupply);
+            for (int i = 3; i <= 5; i++) q.setString(i, id);
+            try (var rows = q.executeQuery()) { rows.next(); return rows.getBoolean(1); }
         }
     }
 
@@ -21,6 +48,19 @@ final class ConsumptionRows {
         read(db,"SELECT customer_user_id,agent_user_id FROM llm.customer_agents",
                 r -> rows.put(r.getString(1),r.getString(2)));
         return rows;
+    }
+
+    static boolean customer(Connection c, String id) throws SQLException {
+        try (var q = c.prepareStatement("SELECT 1 FROM llm.customers WHERE user_id=?")) {
+            q.setString(1, id);
+            try (var r = q.executeQuery()) { return r.next(); }
+        }
+    }
+
+    static Set<String> customers(Connection db) throws SQLException {
+        var customers = new HashSet<String>();
+        read(db,"SELECT user_id FROM llm.customers", r -> customers.add(r.getString(1)));
+        return customers;
     }
 
     static void assignCustomer(Connection db, String customer, String agent, String creator) throws SQLException {

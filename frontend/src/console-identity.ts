@@ -1,3 +1,4 @@
+import { sameAccess } from "./current-user";
 import { computed, shallowRef } from "vue";
 import {
   requireCaller,
@@ -5,13 +6,10 @@ import {
   withAccessKey,
   type TaskCaller
 } from "./task-caller";
+import { demoDirectory } from "./demo-directory";
 import { canUseConsole, installRoles, roles, type NewRole } from "./access-policy";
 import { isAccessKey, setSessionAccessKey } from "./access-session";
-import {
-  developmentUsers,
-  developmentRoles,
-  type ConsoleUser
-} from "./development-users";
+import { developmentUsers, type ConsoleUser } from "./development-users";
 import {
   ApiUserDirectorySource,
   MockUserDirectorySource,
@@ -58,11 +56,15 @@ export function createConsoleIdentity(
   } catch {
     /* Storage is optional. */
   }
-  const remember = (key: string | null) => {
+  const remember = (key: string | null, id?: string) => {
     accessKey = key;
     setSessionAccessKey(key);
     try {
-      if (key) storage?.setItem(accessKeyStorageKey, key);
+      const saved =
+        source instanceof MockUserDirectorySource
+          ? source.sessionReference(key, id)
+          : key;
+      if (saved) storage?.setItem(accessKeyStorageKey, saved);
       else storage?.removeItem(accessKeyStorageKey);
     } catch {
       /* In-memory login still works. */
@@ -72,33 +74,21 @@ export function createConsoleIdentity(
     installRoles(snapshot.roles);
     users.value = Object.freeze(snapshot.users.map((user) => freezeUser(user)));
   }
-  // Keep name and Project edits login-scoped. A changed role invalidates captured callers.
+  // A changed authority invalidates callers captured by the previous view.
   async function admit(key: string, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
     const current = selected.value;
     if (observed !== epoch) return false;
-    if (!replaceLogin && current) {
-      const previous = current.access;
-      const { role, user } = admitted;
-      if (
-        current.userId !== user.userId ||
-        !previous ||
-        previous.id !== role.id ||
-        previous.taskScope !== role.taskScope ||
-        previous.projectScope !== role.projectScope ||
-        previous.permissions.length !== role.permissions.length ||
-        !previous.permissions.every((p) => role.permissions.includes(p))
-      ) {
-        forget("角色或权限已变更，请重新登录。");
-        return false;
-      }
+    if (!replaceLogin && current && !sameAccess(current, admitted)) {
+      forget("角色或权限已变更，请重新登录。");
+      return false;
     }
     const snapshot = !admitted.role.permissions.includes("users.manage")
       ? { roles: [admitted.role], users: [admitted.user] }
       : await source.load(key);
     if (observed !== epoch) return false;
     applyDirectory(snapshot);
-    remember(key);
+    remember(key, admitted.user.userId);
     if (replaceLogin || !current)
       selected.value = freezeUser(admitted.user, admitted.role);
     return true;
@@ -237,7 +227,11 @@ export function createConsoleIdentity(
       if (!selected.value || !accessKey) throw new Error("请先登录控制台");
       return requireCaller(
         withAccessKey(
-          { userId: selected.value.userId, role: selected.value.role },
+          {
+            userId: selected.value.userId,
+            role: selected.value.role,
+            access: selected.value.access
+          },
           accessKey
         )
       );
@@ -276,36 +270,7 @@ function browserStorage() {
 function directorySource() {
   if (import.meta.env.VITE_RUNTIME_DATA_SOURCE !== "mock")
     return new ApiUserDirectorySource();
-  if (__LLM_DEMO__)
-    return new MockUserDirectorySource(
-      developmentUsers.map((u) => ({ ...u, projectIds: [...u.projectIds, "chat"] })),
-      [
-        ...developmentRoles.map((r) => ({
-          ...r,
-          permissions: [
-            ...r.permissions,
-            "chat.use" as const,
-            ...(r.id === "admin" ? ["chat.members.create" as const] : [])
-          ]
-        })),
-        {
-          id: "llm-admin",
-          label: "XA LLM 管理员",
-          permissions: ["chat.use", "chat.members.create"],
-          taskScope: "own",
-          projectScope: "assigned",
-          home: "/llm/"
-        },
-        {
-          id: "llm-member",
-          label: "XA LLM 成员",
-          permissions: ["chat.use"],
-          taskScope: "own",
-          projectScope: "assigned",
-          home: "/llm/"
-        }
-      ]
-    );
+  if (__LLM_DEMO__) return demoDirectory();
   return new MockUserDirectorySource();
 }
 export const consoleUserSource = directorySource();

@@ -21,8 +21,8 @@ public class ChatApiExportConfiguration {
         return new UsageHistoryController(null, null, null, null);
     }
 
-    @Bean AgentController agentDocumentation(ObjectMapper mapper) {
-        return new AgentController(null, mapper, null, null);
+    @Bean AgentController agentDocumentation() {
+        return new AgentController(null, null, null);
     }
 
     @Bean UsageController usageDocumentation() {

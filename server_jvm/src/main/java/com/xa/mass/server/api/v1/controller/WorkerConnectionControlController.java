@@ -39,7 +39,7 @@ public final class WorkerConnectionControlController {
                     + "An identical current request can repeat route revocation without extending the deadline.")
     public WorkerConnectionControlService.View put(@Parameter(hidden = true) TaskCaller caller,
             @PathVariable String workerGroupId, @PathVariable String workerId, @RequestBody WorkerConnectionControlRequest request) {
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         return service.put(caller, workerGroupId, workerId, request.normalized());
     }
 }

@@ -32,7 +32,7 @@ class WorkerConnectionControlServiceTest {
         when(store.update("g", "w", change, "admin", 100)).thenReturn(cold);
     }
     @Test void administratorAdmissionPrecedesAllOwnerAccess() {
-        doThrow(new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "test.requireAdmin", null, null)).when(admin).requireAdmin();
+        doThrow(new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "test.requireAdmin", null, null)).when(admin).requirePlatformManagement();
         assertCode(() -> service.put(admin, "g", "w", change), ServerErrorCode.TASK_ACCESS_DENIED);
         assertCode(() -> service.get(admin, "g", "w"), ServerErrorCode.TASK_ACCESS_DENIED);
         verifyNoInteractions(catalog, store, adapters, endpoints);

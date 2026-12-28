@@ -18,7 +18,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class SupplyControllerTest {
     private static final List<String> ACCESS = List.of("chat.use", "runtime.view");
     private static final List<String> CHAT = List.of("chat");
-    private final TaskCaller admin = caller("admin", ACCESS, CHAT);
+    private final TaskCaller admin = caller("operator-accounting", List.of("chat.use", "runtime.view","projects.manage"), CHAT);
     private final ManagedBuiltInChatHost host = mock(ManagedBuiltInChatHost.class);
     private final ChatResources resources = ChatResources.declare("a", List.of(
             new ChatResources.Declaration("a", false, List.of("alias")),
@@ -207,8 +207,8 @@ class SupplyControllerTest {
         control.keys(member,request(""),response);
         verify(access).keyAccess("reader");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        assertThatThrownBy(() -> control.groups(admin, request(""), response)).isInstanceOf(ServerException.class);
-        var manager = caller("admin", List.of("chat.use", "runtime.view", "users.manage"), CHAT);
+        assertThatThrownBy(() -> control.groups(caller("admin", ACCESS, CHAT), request(""), response)).isInstanceOf(ServerException.class);
+        var manager = caller("local", List.of("chat.use", "projects.manage"), CHAT);
         control.groups(manager,request(""),response);
         verify(access).policy();
         assertThatThrownBy(() -> control.apply(member,request("{}"),response)).isInstanceOf(ServerException.class);

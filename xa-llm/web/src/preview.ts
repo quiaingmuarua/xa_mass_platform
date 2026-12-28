@@ -1,165 +1,48 @@
 import { catalogOf, workerId, type Declarations } from "./preview/data";
 import { hosts } from "./preview/edit";
 import type { observationSource } from "./shared/observations";
-import { TaskApiError } from "@/task-caller";
-import {
-  developmentAccessKey,
-  developmentUsers,
-  developmentRoles
-} from "@/development-users";
-import type { AuthenticatedUser } from "@/current-user";
+import { demoDirectory } from "@/demo-directory";
+import { developmentAccessKey } from "@/development-users";
+
 export const previewKeys = {
-  admin: "xak_dev_1000",
-  viewer: "xak_dev_viewer",
-  "llm-admin": "xak_dev_owner",
-  agent: "xak_dev_agent",
-  member: "xak_dev_alice",
-  consumer: "xak_dev_first",
-  guide: "xak_dev_guide",
-  empty: "xak_dev_empty",
-  fleet: "xak_dev_fleet"
+  admin: developmentAccessKey("1000"),
+  member: developmentAccessKey("alice"),
+  agent: developmentAccessKey("east"),
+  supplier: developmentAccessKey("host1"),
+  viewer: developmentAccessKey("viewer"),
+  issuer: developmentAccessKey("owner"),
+  consumer: developmentAccessKey("first"),
+  guide: developmentAccessKey("guide"),
+  empty: developmentAccessKey("empty"),
+  fleet: developmentAccessKey("fleet")
 };
-const temporary = new Map<
-  string,
-  { userId: string; displayName: string; agent?: boolean }
->();
-export const previewAgents = new Map([["east", { name: "华东团队", enabled: true }]]);
-let originalAgentKey = true;
-async function previewHash(key: string) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-  return new Uint8Array(bytes).join("-");
-}
-export async function previewAccount(key: string): Promise<AuthenticatedUser> {
-  const operator = developmentUsers.find(
-    (u) => u.role === "operator" && developmentAccessKey(u.userId) === key
+export function previewAccount(key: string) {
+  return demoDirectory().authenticate(
+    key === previewKeys.empty || key === previewKeys.fleet ? previewKeys.admin : key
   );
-  if (operator) {
-    const role = developmentRoles.find((r) => r.id === operator.role)!;
-    return {
-      user: { ...operator, projectIds: [...operator.projectIds, "chat"] },
-      role: { ...role, permissions: [...role.permissions, "chat.use"] }
-    };
-  }
-  const viewer = key === previewKeys.viewer;
-  const created =
-    key === previewKeys.agent && originalAgentKey
-      ? { userId: "east", displayName: "华东团队", agent: true }
-      : temporary.get(await previewHash(key));
-  if (created?.agent) {
-    const agent = previewAgents.get(created.userId);
-    if (!agent?.enabled) throw new TaskApiError(401, "无效的预览密钥");
-    return {
-      user: {
-        userId: created.userId,
-        displayName: agent.name,
-        role: "llm-agent",
-        projectIds: []
-      },
-      role: {
-        id: "llm-agent",
-        label: "代理商",
-        permissions: ["chat.customers.view"],
-        home: "/llm/",
-        taskScope: "own",
-        projectScope: "assigned"
-      }
-    };
-  }
-  const consumer = key === previewKeys.consumer,
-    guide = key === previewKeys.guide;
-  const admin =
-      key === previewKeys.admin ||
-      key === previewKeys.empty ||
-      key === previewKeys.fleet,
-    owner = key === previewKeys["llm-admin"];
-  if (
-    !consumer &&
-    !guide &&
-    !admin &&
-    !viewer &&
-    !owner &&
-    key !== previewKeys.member &&
-    !created
-  )
-    throw new TaskApiError(401, "无效的预览密钥");
-  const id = viewer ? "viewer" : admin ? "admin" : owner ? "llm-admin" : "llm-member";
-  const label = viewer
-    ? "资源观察员"
-    : admin
-      ? "平台管理员"
-      : owner
-        ? "应用管理员"
-        : guide
-          ? "多渠道接入"
-          : consumer
-            ? "新消费者"
-            : "团队成员";
-  return {
-    user: {
-      userId:
-        created?.userId ??
-        (viewer
-          ? "viewer"
-          : admin
-            ? "1000"
-            : owner
-              ? "owner"
-              : guide
-                ? "guide"
-                : consumer
-                  ? "first"
-                  : "alice"),
-      displayName: created?.displayName ?? label,
-      role: id,
-      projectIds: admin ? [] : ["chat"]
-    },
-    role: admin
-      ? {
-          ...developmentRoles[0],
-          permissions: [
-            ...developmentRoles[0].permissions,
-            "chat.use",
-            "chat.members.create"
-          ]
-        }
-      : {
-          id,
-          label,
-          permissions: viewer
-            ? ["chat.use", "runtime.view", "console.view"]
-            : owner
-              ? ["chat.use", "chat.members.create"]
-              : ["chat.use"],
-          taskScope: "own",
-          projectScope: "assigned",
-          home: "/llm/"
-        }
-  };
 }
-export async function previewCreate(
-  userId: string,
-  displayName: string,
-  agent = false
-) {
-  if (
-    ["1000", "owner", "alice", "viewer", "first", "guide"].includes(userId) ||
-    previewAgents.has(userId) ||
-    [...temporary.values()].some((u) => u.userId === userId)
-  )
-    throw new TaskApiError(409, "用户 ID 不可用于开通");
-  if (agent) previewAgents.set(userId, { name: displayName, enabled: true });
-  return previewIssue(userId, displayName, agent);
-}
-export async function previewIssue(
-  userId: string,
-  displayName: string,
-  agent: boolean
-) {
-  if (userId === "east") originalAgentKey = false;
-  for (const [hash, u] of temporary) if (u.userId === userId) temporary.delete(hash);
-  const accessKey = "xak_preview_" + crypto.randomUUID();
-  temporary.set(await previewHash(accessKey), { userId, displayName, agent });
-  return { userId, displayName, accessKey };
+export function previewAgents() {
+  const { users, roles } = demoDirectory().snapshot();
+  return new Map(
+    users
+      .filter(
+        (u) =>
+          u.projectIds.includes("chat") &&
+          roles
+            .find((r) => r.id === u.role)
+            ?.permissions.includes("chat.customers.view")
+      )
+      .map((u) => [
+        u.userId,
+        {
+          name: u.displayName,
+          enabled: !!u.hasAccessKey,
+          canEnroll: roles
+            .find((r) => r.id === u.role)!
+            .permissions.includes("customers.create")
+        }
+      ])
+  );
 }
 
 export function previewObservations(

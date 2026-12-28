@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ElAlert, ElButton, ElInput, ElMessageBox, ElTag } from "element-plus";
 import "element-plus/es/components/alert/style/css";
@@ -43,7 +44,7 @@ const editingProject = ref<ProjectTopology>();
 const editorSaving = ref(false);
 const editorError = ref("");
 
-const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
+const isAdmin = computed(() => can(consoleIdentity.current.value, "platform.manage"));
 const allProjects = computed<ProjectTopology[]>(() => directory.value?.projects ?? []);
 const directoryWritable = computed(
   () => directory.value?.projectDirectoryWritable ?? false
@@ -122,7 +123,7 @@ function sourceTag(project: ProjectTopology): {
 function grantedOperators(projectId: string) {
   if (!isAdmin.value) return [];
   return consoleIdentity.users.filter(
-    (entry) => entry.role !== "admin" && entry.projectIds.includes(projectId)
+    (entry) => !entry.allProjects && entry.projectIds.includes(projectId)
   );
 }
 

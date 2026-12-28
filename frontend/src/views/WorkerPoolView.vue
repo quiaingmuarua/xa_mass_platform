@@ -71,7 +71,7 @@ const editorSaving = ref(false);
 const editorError = ref("");
 
 const platform = computed(() => can(consoleIdentity.current.value, "platform.use"));
-const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
+const isAdmin = computed(() => can(consoleIdentity.current.value, "platform.manage"));
 const directoryWritable = computed(() => poolDirectory.value?.writable ?? false);
 const dynamicPoolCount = computed(
   () =>

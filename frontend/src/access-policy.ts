@@ -2,6 +2,11 @@ import { shallowReactive } from "vue";
 
 export type Permission =
   | "platform.use"
+  | "platform.manage"
+  | "projects.manage"
+  | "projects.observe"
+  | "workers.provide"
+  | "customers.create"
   | "console.view"
   | "users.manage"
   | "credits.view"
@@ -45,6 +50,7 @@ export function installRoles(definitions: readonly RoleDefinition[]) {
 export interface AccessSubject {
   readonly userId: string;
   readonly role: RoleId;
+  readonly allProjects?: boolean;
   /** Directory-admitted Mock operation snapshot; never sent as HTTP authority. */
   readonly access?: RoleDefinition;
 }
@@ -55,6 +61,9 @@ export interface ProjectAccessSubject extends AccessSubject {
 // Console feature bindings; these do not add fields to the HTTP caller contract.
 const permissionProjects: Partial<Record<Permission, string>> = {
   "chat.use": "chat",
+  "chat.customers.view": "chat",
+  "customers.create": "chat",
+  "chat.members.create": "chat",
   "messages.use": "messages",
   "batch-checks.tasks": "batch-checks",
   "batch-checks.configuration": "batch-checks",
@@ -71,6 +80,7 @@ export const projectEntrypoints = [
 ] as const;
 
 export function projectScope(subject: AccessSubject): "all" | "assigned" {
+  if (subject.allProjects === false) return "assigned";
   return (subject.access ?? roles[subject.role]).projectScope;
 }
 export function canAccessProject(subject: ProjectAccessSubject, projectId: string) {
@@ -88,8 +98,12 @@ export function canUseConsole(
   );
 }
 export function consoleHome(subject: ProjectAccessSubject): string {
+  if (can(subject, "workers.provide")) return "/?view=supply";
+  if (can(subject, "projects.observe") && !can(subject, "platform.manage"))
+    return "/?view=projects";
   if (canUseConsole(subject, "chat.customers.view")) return "/llm/customers";
   const home = (subject.access ?? roles[subject.role]).home;
+  if (home === "/llm/customers") return "/?view=home";
   if (home === "/llm/" && canUseConsole(subject, "chat.use")) return home;
   const preferred = home === "/chat" || home === "/chat/" ? "/llm" : home;
   const binding = projectEntrypoints.find((entry) => entry.path === preferred);
@@ -107,12 +121,38 @@ export function isRole(value: unknown): value is RoleId {
     value !== "service"
   );
 }
+// Only role templates from the directory need scoping. /me is already the admitted snapshot.
+export function scopedRole(role: RoleDefinition, allProjects: boolean): RoleDefinition {
+  if (role.projectScope !== "all" || allProjects) return role;
+  const local: Permission[] = [
+    "console.view",
+    "projects.manage",
+    "projects.observe",
+    "chat.use",
+    "chat.members.create",
+    "messages.use",
+    "batch-checks.tasks",
+    "batch-checks.configuration",
+    "batch-checks.diagnostics"
+  ];
+  return {
+    ...role,
+    projectScope: "assigned",
+    taskScope: "own",
+    home: "/?view=projects",
+    permissions: role.permissions.filter((p) => local.includes(p))
+  };
+}
 export function can(subject: AccessSubject | null, permission: Permission): boolean {
   return (
     !!subject &&
     isRole(subject.role) &&
     (!subject.access || subject.access.id === subject.role) &&
-    !!(subject.access ?? roles[subject.role])?.permissions.includes(permission)
+    !!(
+      subject.access ??
+      (roles[subject.role] &&
+        scopedRole(roles[subject.role], subject.allProjects !== false))
+    )?.permissions.includes(permission)
   );
 }
 export function taskScope(subject: AccessSubject): "all" | "own" {

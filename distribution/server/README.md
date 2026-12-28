@@ -78,6 +78,11 @@ python run_local_runtime.py --profile consumer --runtime-config .runtime/inputs/
 The launcher's Worker connection check currently uses the public development
 administrator key and has no private-key option. A directory containing only
 Initialize private deployments with operator-supplied user and Batch Checks inputs.
+Use [one role and explicit scope](../../server_jvm/README.md#capability-roles)
+for each login. Private administrators require `allProjects: true`. A
+supplier receives only `workers.provide` and explicit Group grants. Use
+[account preflight and recovery](POSTGRESQL.md#account-permission-cutover)
+before upgrading an existing deployment.
 See the
 [combined consumer example](src/main/dist/examples/consumer-business/README.md),
 start the Runtime without local Worker options, and connect Workers independently.
@@ -359,7 +364,7 @@ but Android App provisioning is a separate slice. Secrets remain outside archive
 
 The existing Runtime Distribution Linux lane runs the actual Nginx/TLS contract
 proof and a packaged Runtime with the same-build Worker Simulator kit as its external Java
-Host; its finite rounds run the kit's shipped round command as a Project-scoped operator. Use
+Host; its finite rounds use an ordinary caller assigned only to the fixture Project. Its fleet diagnostics explicitly require `runtime.view`. Use
 `--staging-ingress --simulator-home <extracted kit root>` on the existing proof runner;
 HTTP/2-enabled Nginx, OpenSSL, htpasswd and JDK 21 must be installed. The same
 gateway proof checks JDK stream limits, POST receipt across GOAWAY and HTTP/1.1 fallback;

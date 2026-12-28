@@ -798,10 +798,12 @@ class BatchChecksIntegrationTest {
                 for (String action : List.of("/items:states", "/results:load"))
                     assertThat(world.postAs("/api/v1/tasks/" + id + action, "[\"m\"]", "application/json", "1001", "operator").statusCode()).isEqualTo(403);
                 assertThat(world.postAs(directory + ":stats", Jsons.toJson(List.of(id)), "application/json", "1001", "operator").statusCode()).isEqualTo(403);
-                world.updateUser("1001", "admin", List.of());
-                // The same key now resolves the promoted directory role; there is no declared role to spoof.
+                world.rebind("1001", "admin", List.of());
+                // Empty scope does not grant platform or Project rights. The next request sees an explicit grant.
+                assertThat(world.postAs(route, body, "application/json", "1001", "admin").statusCode()).isEqualTo(403);
+                world.updateUser("1001", "admin", List.of(project));
                 assertThat(Jsons.parseObject(world.postAs(route, body, "application/json", "1001", "admin").body())).containsEntry("taskId", id);
-                world.updateUser("1001", "operator", List.of("messages", "batch-checks"));
+                world.rebind("1001", "operator", List.of("messages", "batch-checks"));
                 assertThat(Jsons.parseObject(world.postAs(route, body, "application/json", "1001", "operator").body())).containsEntry("taskId", id);
                 assertThat(world.context.getBean(com.xa.mass.kernel.task.TaskResourceCatalog.class).loadTaskAllocationDescriptors(List.of(id)).get(id)).isEqualTo(original);
                 assertThat(world.http.send(world.request(directory, "missing", "admin").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
@@ -979,6 +981,20 @@ class BatchChecksIntegrationTest {
         int sequence;
         final java.util.concurrent.atomic.AtomicBoolean loseDebitResponse = new java.util.concurrent.atomic.AtomicBoolean();
         final java.util.concurrent.atomic.AtomicBoolean loseApprovalResponse = new java.util.concurrent.atomic.AtomicBoolean();
+        private final Map<String, String> issuedKeys = new java.util.HashMap<>();
+
+        void rebind(String id, String role, List<String> projects) throws Exception {
+            String endpoint = "/api/v1/users/" + id + "/access-key";
+            var previous = request("/api/v1/me", id, role).GET().build();
+            var cleared = http.send(request(endpoint, "proof", "admin").DELETE().build(), HttpResponse.BodyHandlers.discarding());
+            assertThat(cleared.statusCode()).isEqualTo(200);
+            updateUser(id, role, projects);
+            var issued = post(endpoint, "{}", "application/json");
+            assertThat(issued.statusCode()).isEqualTo(200);
+            issuedKeys.put(id, (String) Jsons.parseObject(issued.body()).get("accessKey"));
+            assertThat(http.send(previous, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        }
+
         void updateUser(String id, String role, List<String> projects) throws Exception {
             var response = http.send(request("/api/v1/users/" + id, "proof", "admin")
                     .header("Content-Type", "application/json")
@@ -1166,9 +1182,9 @@ class BatchChecksIntegrationTest {
             return postAs(path, body, contentType, "proof", "admin");
         }
         HttpRequest.Builder request(String path, String user, String role) {
-            // The directory decides the role; callers only present that user's public development key.
-            return HttpRequest.newBuilder(base.resolve(path))
-                    .header("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey(user));
+            // Only the credential crosses HTTP. The directory decides the role.
+            String key = issuedKeys.getOrDefault(user, com.xa.mass.server.testing.TaskCallers.devKey(user));
+            return HttpRequest.newBuilder(base.resolve(path)).header("Authorization", "Bearer " + key);
         }
         HttpResponse<String> postAs(String path, String body, String contentType, String user, String role) throws Exception {
             return http.send(request(path, user, role).timeout(Duration.ofSeconds(90))

@@ -105,7 +105,7 @@ After [HTTP ingress](#http-ingress), each non-exempt `/api/**` request passes th
 | `403 + ApiErrorResponse` | Authenticated caller lacks permission, Project grant or Task ownership |
 | `404 + ApiErrorResponse` | Credit target absent (framework `404/405/415/500` stay coarse without XA codes) |
 | `409 + ApiErrorResponse` | Credit balance/limit/idempotency conflict, read-only/externally edited user directory, read-only/module-owned/duplicate/in-use Project write, declared WorkerGroup delete (`18014`–`18016`), or read-only/startup/duplicate/in-use Pool write (`18018`, `18020`) |
-| `429 + ApiErrorResponse` | Admission capacity exhausted (Direct Call only) |
+| `429 + ApiErrorResponse` | Admission capacity exhausted for Direct Call or enrollment |
 | `503 + ApiErrorResponse` | Owner or required dependency temporarily unavailable |
 
 - Success bodies stay direct (scalars, collections, Maps, or named DTOs); never add generic response envelopes.
@@ -118,7 +118,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 | Operation | Admission | State effect | Failure boundary | Reference |
 | --- | --- | --- | --- | --- |
-| Project directory / lookup / create / edit / delete | Authenticated reads. Administrators manage non-exclusive control-plane Projects with writable PostgreSQL. | Reads use the in-memory snapshot. Create and edit validate bindings against Matching. Delete checks explicit user grants and the Project's Redis Task directory. Writes commit PostgreSQL before publishing the snapshot. | Delete returns `204` when removed or already absent. Explicit grants return `409/18014`, retained directory entries `409/18015`, and read-only or conflicting writes `409/18012`. Invalid requests return `400/18011` and storage failures return `503`. | [Projects](#projects-and-explicit-rpc-tasks) |
+| Project directory / lookup / create / edit / delete | `platform.use` discovery or `projects.observe` within assigned Projects. Platform managers write non-exclusive control-plane Projects in PostgreSQL. | Reads use the in-memory snapshot. Create and edit validate bindings against Matching. Delete checks explicit user grants and the Project's Redis Task directory. Writes commit PostgreSQL before publishing the snapshot. | Delete returns `204` when removed or already absent. Explicit grants return `409/18014`, retained directory entries `409/18015`, and read-only or conflicting writes `409/18012`. Invalid requests return `400/18011` and storage failures return `503`. | [Projects](#projects-and-explicit-rpc-tasks) |
 | Project Group capabilities | Current Project bindings | Point-read bound Group descriptors in batches of 100 and filter Matching capabilities to the Project scope | Missing descriptor is null. An inconsistent descriptor identity or a failed read returns `503`. Reads are separate observations. | [Projects](#projects-and-explicit-rpc-tasks) |
 | Project Task list / detail | Configured Project; `limit=1..1000` | Read bounded Project/user Task batch or known Task attribution + Score | Ownership checks precede reads; missing projections stay null; corruption fails | [Task directory](#task-attribution-and-directory) |
 | Task create | Business `requestId`, caller, declared Project & registered Group, valid supply | Create finite `CLOSE_WHEN_IDLE` descriptor + creation correlation | Validate before writes; unknown commit retains generated ID | [TaskCreationService](src/main/java/com/xa/mass/server/task/TaskCreationService.java) |
@@ -156,43 +156,65 @@ request can still fail authentication (401) or resource authorization (403).
 
 - An optional application credential resolver admits its own Bearer prefix only for exact operations. The filter resolves an active account from Server's current directory and attaches an opaque key ID to the request. No application credential changes the machine exemption table or carries a cached role. Clearing login access suspends these credentials.
 - `AccessKeyFilter` authenticates every `/api/**` request via exactly one `Authorization: Bearer <access key>` header; missing, malformed or unknown keys return `401/18008` with `WWW-Authenticate: Bearer` before routing (so unknown `/api/**` paths also return `401`).
-- Trusted Host Prepare and Prepare batch can omit the user key outside the configured Provider Group. Prepare requests carrying Authorization are authenticated; [Provider admission](#external-worker-providers) requires Bearer. The remaining exact machine exemptions are `commands:poll`, `workers/{workerId}/results`, `commands:consume`, and `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
+- Trusted Host Prepare and Prepare batch can omit the user key outside the configured Provider Group. Prepare requests carrying Authorization are authenticated; [Provider admission](#external-worker-providers) requires Bearer. The enrollment request, status and claim POSTs also accept anonymous applicants with separate possession checks. The remaining exact machine exemptions are `commands:poll`, `workers/{workerId}/results`, `commands:consume`, and `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
 - Each key resolves one immutable per-request `TaskCaller` snapshot (role policy + Project grants) handed to controllers via MVC argument resolver. No request can declare a user, role, grant or service identity. There is no session, password, ThreadLocal or token refresh.
 - Directory updates apply to subsequent requests; admitted work retains its snapshot (including already-issued writes), and user/role/Project/key edits never rewrite Task attribution or creation correlation.
 
 ### User directory and access keys
 
-- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), custom roles, users, Project grants, per-user WorkerGroup grants and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
-- Initialize users explicitly with the deployment tool. Login reads an immutable snapshot. Empty or uninitialized databases cannot bootstrap credentials at Runtime startup.
-- User mutations validate the complete next snapshot before committing changed rows. Enrollment publishes group membership before exposing the new account. A failed group write rolls back the login hash and user together.
-- An installation may add effective permissions to the two platform roles at startup with `xa.mass.users.role-permission-grants-json`, a JSON object mapping role IDs to permission arrays. The grants apply to caller admission and role views and have the lifetime of the deployment configuration. User writes persist the base roles. Invalid grants fail startup.
+[UserDirectory](src/main/java/com/xa/mass/server/user/UserDirectory.java) binds
+one role per account. Boot loads validated PostgreSQL rows into immutable
+snapshots. A credential lookup does no SQL. Each request uses the effective
+permissions and grants in one snapshot. A change becomes visible after commit.
+Identity and directory reads (me, users, roles and available Provider groups)
+return `Cache-Control: no-store` so a client cannot reuse stale grants.
+Directory writes validate the next snapshot in proportion to directory size.
+An empty database requires explicit initialization.
 
-| Operation | Admission | State effect |
-| --- | --- | --- |
-| `GET /me` | Authenticated caller | Own identity and effective grants |
-| `GET /users`, `/roles` | `users.manage` | Directory views with effective roles and key presence only |
-| `POST /roles` | `admin` with `users.manage` | Create a role once, return 201. Duplicate or reserved ID and store conflicts return 409 |
-| `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
-| `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. Preserve the access key and WorkerGroup grants. An unchanged legacy flag is accepted |
-| `GET /worker-provider-groups` | Admin with `users.manage` | List the deployed external Provider groups |
-| `PUT /users/{userId}/worker-groups` | Admin with `users.manage`, another platform user | Replace `workerGroupIds` as one set. An empty array revokes all grants. The Console sends its original `expectedWorkerGroupIds` for a 409 on concurrent changes |
-| `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
-| `DELETE /users/{userId}/access-key` | `users.manage`; another existing user | Clear key; subsequent requests return `401` |
+Login keys contain `xak_` and 32 random base64url bytes. Only the lowercase
+SHA-256 hash is persisted. A missing hash disables new authentication.
+The plaintext appears once in an uncached issuance response. Never log it.
+Self-edit and ID reuse are forbidden. Clear a login before changing roles or
+switching between platform and assigned scope. Issue a fresh key afterwards.
 
-Worker Providers can hold zero Project grants. Both `/me` and `/users` return the sorted assigned `workerGroupIds` and the compatibility flag
-`workerProvider` derived from a nonempty assignment. Attempts to change supply via that flag
-return 400/18022. The deployed Group list bounds admissions. A temporarily closed Group
-remains visible and removable and becomes effective again when reopened. Restricted roles
-cannot hold Worker grants. Key rotation preserves assignments.
+| Operation under `/api/v1` | Admission and effect |
+| --- | --- |
+| `GET /me` | Any authenticated account. Single effective role, Project IDs and WorkerGroup grants. |
+| `GET /users` and `GET /roles` | Platform-wide `platform.manage` and `users.manage`. View key presence, scope and role templates. |
+| `POST /roles` | Same management grant. Define a restricted role once. Duplicate and reserved IDs return 409. |
+| `POST /users` and `PUT /users/{userId}` | Same grant. Create without credentials or update another user. Set `allProjects: true` explicitly for a platform administrator. |
+| `POST` and `DELETE /users/{userId}/access-key` | Same grant. Rotate or revoke another account's login. |
+| `GET /worker-provider-groups` and `PUT /users/{userId}/worker-groups` | Same grant. Replace a supplier's grants as a set. Use `expectedWorkerGroupIds` to detect stale writes. |
+| `GET /me/worker-groups/{workerGroupId}` | Active supplier with this Group grant. Inspect only scheduling states for caller-owned Workers among up to 100 sampled descriptors. The sample cannot prove total inventory or liveness. |
+
+Both account views include sorted `workerGroupIds` and a derived `workerProvider`
+flag. Attempts to set supply through the flag return 400/18022. A temporarily
+closed Group remains visible and removable. Rotation preserves assignments.
 
 ### Capability roles
 
-Each user has one role. After authentication, MVC checks the matched operation.
-Server adds reserved `platform.use` to the effective `admin` and `operator`
-snapshots only. Their normal operations still require existing permission,
-Project, ownership and Worker checks. Other identities may only use explicitly
-annotated operations. `GET /me` is available to all authenticated users.
-Neither seeds nor deployment grants can assign `platform.use`.
+The standard presets are ordinary user (`operator`), administrator (`admin`),
+supplier (`supplier`) and agent (`agent`). Roles organize grants. Operation
+checks use effective permissions, target scope and ownership. An empty Project
+list gives no assigned access. The administrator template with assigned scope
+retains Project management and observation plus applicable business permissions,
+with own Task scope. Only explicit platform scope retains global management.
+The Server keeps Group and Pool changes, scheduling controls and platform
+property writes behind platform management. The same login cannot combine
+Worker supply, customer agency and business access.
+
+MVC requires at least one permission declared on the matched operation.
+`platform.use` admits ordinary platform operations without a declaration.
+It never bypasses declared permissions. Project membership and Task ownership
+are checked independently. Project observers receive their Projects and
+authorized Matching bindings without shared Group descriptors. Raw fleet
+views require `runtime.view`, which spans Projects. A Project administrator
+uses application-owned observations within their assigned Projects.
+
+`xa.mass.users.role-permission-grants-json` can add a limited list of existing
+application or observation permissions to platform users. Startup rejects
+unrecognized combinations and grants to restricted presets. The installation
+does not rewrite the base templates. Application enrollment is separately enabled.
 
 Create a role with `POST /api/v1/roles` and a JSON object like this.
 
@@ -216,43 +238,34 @@ The `platform.roles` transaction publishes before the effective
 snapshot changes. Back up the directory before adding custom roles. Restoring
 a binary that accepts only fixed roles also requires the matching backup.
 
-Only a platform administrator with `users.manage` can assign a restricted
-role or manage its users. For any role change involving a custom or application
-role, first clear the old key, then change the role and issue a fresh key.
-Transitions between the two platform roles keep their existing key behavior.
+### Project enrollment
 
-### LLM roles
+`POST /api/v1/projects/{projectId}/enrollments/request` returns a 15-minute
+code and a separate claim secret. Only the requester keeps the secret in
+memory. A signed-in ordinary user can join another Project with the existing
+account. Missing Project support, a mismatched caller or an invalid supplied
+credential fails closed. A request cannot take over an existing login.
 
-XA LLM supplies three protected roles. `llm-member` and `llm-admin` have
-`chat.use`, Project `chat` only and home `/llm/`. The manager also has
-`chat.members.create`. Server validates both definitions together and rejects
-deployment grants to restricted roles. With enrollment enabled it adds the
-delegation permission to the effective platform administrator with
-`users.manage` and `chat.use`. All issuers pass the same application checks.
-Delegation always targets `llm-member`. None of these roles confers platform access.
+An agent with `customers.create` in that Project reads `GET /offers` and
+sends the code, selected offer and its revision to `POST /confirm` under
+the same prefix. The Server binds the authenticated agent. Confirmation
+does not create an account or return credentials. The applicant uses the
+code and secret with `POST /status` and explicitly accepts the reviewed revision
+with `POST /claim`. Only a new account receives a key. If delivery is uncertain,
+check status before doing anything else. For an activated account with no key,
+use the trusted platform recovery flow. The protocol establishes browser
+possession and makes no assertion about a person's real-world identity.
 
-`llm-agent` has only `chat.customers.view`, an empty Project list and no
-Worker grants. The application checks the [customer scope](../xa-llm/README.md#customer-operations)
-on every report. This grant is unavailable in custom roles and deployment
-overrides. Enabling enrollment on a directory with the original pair adds
-only the missing preset. Disabling enrollment keeps the stored roles.
-
-The administrator can rename, revoke or rotate the login. An agent cannot
-switch roles, even with no login key. On a change away from the ordinary
-member role, the directory asks the application to check for a fixed
-assignment in the account update transaction. A managed customer stays a
-member. The application owns the relation and its SQL. No part of this
-check runs on authentication, Key resolution or model delivery.
-
-The [delegated operation](../xa-llm/README.md#member-access) commits a new
-user, initial hash, optional group and optional agent assignment in one
-transaction before publishing the new snapshot. Existing or reserved IDs
-return 409/18021. A second request cannot
-replace a key. Writes still serialize with directory authentication and rebuild
-the validated snapshot in proportion to directory size. Normal reads and
-authentication do no database I/O. See [activation and rollback](../xa-llm/deployment/README.md#member-creation).
-
-Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is forbidden to prevent self-lockout/escalation; there is no user deletion, registration or key expiry, and `userId` must not be reassigned to another person.
+[Enrollments](src/main/java/com/xa/mass/server/user/Enrollments.java) limits
+requests, confirmations and reads, and expires rows on subsequent requests.
+The application checks current agent access, group identity and revision.
+Conditional single-use consumption, account, grants and application writes
+commit together. A stale grant or concurrent claim cannot publish an extra
+user or key. The integration uses [ProjectEnrollment](src/main/java/com/xa/mass/server/user/ProjectEnrollment.java).
+Only [chat](../xa-llm/README.md#customer-operations) implements it.
+Existing delegated member creation remains separate and requires
+`chat.members.create`. It confers no access to the customer's ledger.
+See [account cutover](../distribution/server/POSTGRESQL.md#account-permission-cutover).
 
 ### User credit accounts
 
@@ -272,7 +285,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
   - Persists immutable active and prior start snapshots in `xa_mass:<scope>:server:task-credit-start:<Task-ID digest>` before attempting the debit; the account receipt remains authoritative for financial outcome.
   - Modules declaring an `exclusiveInputOwner` (e.g. [Batch Checks](../scenarios/batch-checks-jvm/README.md)) supply `FiniteTaskApprovalAdmission` at startup to validate and confirm payment under `OperationGuard.taskMutation` before Kernel approval. Reads never replay unknown debit/approval outcomes—explicit continuation with the original `requestId` reconciles the debit then attempts approval. Paid/unconfirmed starts block further imports; closure requires a known debit outcome and never refunds; final Task purge removes the start HASH while preserving account history.
 - **Task access & stats**:
-  - Role `projectScope` and `taskScope` govern Task access (`admin` sees all; `operator` sees assigned Projects and own `userId`; unattributed pure-Kernel observations are admin-only); `runtime.view` gates global Runtime Task preview. Catalogs stay discovery for any authenticated caller. Internal assembly paths may use a Project-scoped service caller (e.g. [Chat](../xa-llm/README.md)).
+  - Effective `projectScope` and `taskScope` govern Task access. Assigned Project managers and ordinary users retain ownership checks. Unattributed Kernel observations require platform-wide management. Global Runtime Task preview requires `runtime.view`. Project-only observations exclude unassigned Projects and shared Group descriptors. Internal assembly paths may use a Project-scoped service caller (e.g. [Chat](../xa-llm/README.md)).
   - Server stamps the immutable creator and `server.inputOwner`. Raw Tasks use `raw`. Services such as Messages, Batch Checks and Chat supply their own input owner. Public `metadata.userId` and `server.*` fields are rejected. Even an administrator can use raw append and Item Call only on raw-owned Tasks.
   - `POST /api/v1/projects/{projectId}/tasks:stats` validates Project membership and access for 1..100 Task IDs before reading bounded Item Score `{total, countsByTag}` maps (independent read-time observations).
 
@@ -617,7 +630,7 @@ concurrent re-registration is outside this maintenance contract.
 ### External Worker Providers
 
 An administrator grants individual WorkerGroups to a Supplier independently of Project grants.
-Supplier is a capability of an existing user. The Server persists one row per assignment in
+The account needs `workers.provide` and has no business Projects. The Server persists one row per assignment in
 `platform.user_worker_groups` and publishes the new directory snapshot after commit.
 The deployment explicitly names supply Groups with
 `xa.mass.worker-provider.group-ids`. A single legacy `group-id` is accepted.
@@ -636,8 +649,8 @@ deleting the Group removes all its identity fields.
 On physical upgrade the trusted gateway authenticates the account key via
 `GET /api/v1/worker-provider/session`. The Server compares the authenticated
 user with the registered owner in its existing batch read and checks the
-WorkerGroup, Endpoint Binding and cooldown. No user group grant is checked
-on this path. A valid key from another account cannot claim the ID.
+WorkerGroup, Endpoint Binding and cooldown. The supplier still needs `workers.provide` and an active login. Group grants
+control new Prepare calls only. A valid key from another account cannot claim the ID.
 Removing a grant stops subsequent single and batch Prepare requests, including
 a process restart that prepares again. It does not revoke a registered identity,
 disconnect routes or suspend authorized XA LLM channels. Existing Workers with

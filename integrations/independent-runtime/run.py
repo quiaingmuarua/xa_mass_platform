@@ -81,8 +81,8 @@ def unpack(path, dest, component, version, commit, checksum):
 
 
 def seeds(path, key, *, mixed=False):
-    admin_permissions = ["users.manage", "runtime.view"]
-    operator_permissions = []
+    admin_permissions = ["platform.use", "platform.manage", "projects.manage", "projects.observe", "users.manage", "runtime.view"]
+    operator_permissions = ["platform.use"]
     if mixed:
         admin_permissions.extend(["batch-checks.configuration", "batch-checks.tasks", "credits.manage", "credits.view"])
         operator_permissions.extend(["batch-checks.tasks", "credits.view"])
@@ -92,7 +92,7 @@ def seeds(path, key, *, mixed=False):
         {"id": "operator", "label": "Operator", "permissions": operator_permissions,
          "taskScope": "own", "projectScope": "assigned", "home": "/runtime/tasks"},
     ]
-    admin = {"userId": "1000", "displayName": "Nightly administrator", "role": "admin",
+    admin = {"userId": "1000", "displayName": "Nightly administrator", "role": "admin", "allProjects": True,
              "projectIds": [], "accessKeySha256": hashlib.sha256(key.encode()).hexdigest()}
     path.write_text(json.dumps({"roles": roles, "users": [admin]}), encoding="utf-8")
 

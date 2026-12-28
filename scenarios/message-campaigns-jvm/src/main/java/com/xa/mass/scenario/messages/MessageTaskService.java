@@ -63,7 +63,7 @@ public final class MessageTaskService implements SmartLifecycle, AutoCloseable {
     }
 
     public CreatedTask create(TaskCaller caller, Map<String, Object> input) {
-        caller.requireProject(PROJECT);
+        caller.require("messages.use", PROJECT);
         return admitted(null, false, () -> {
             var spec = MessageSpecification.parse(input);
             String workerGroupId = config.findApplication(spec.appId())
@@ -127,6 +127,7 @@ public final class MessageTaskService implements SmartLifecycle, AutoCloseable {
     }
 
     private ProjectTaskQueryService.Entry requireMessage(TaskCaller caller, String taskId) {
+        caller.require("messages.use", PROJECT);
         var entry = queries.get(caller, PROJECT, taskId);
         if (!isMessageTask(entry)) throw new MessageError(400, "只支持 Messages 有限任务", taskId);
         if (entry.scoreBand() == null) throw new MessageError(503, "任务状态不可用，请刷新后核对", taskId);

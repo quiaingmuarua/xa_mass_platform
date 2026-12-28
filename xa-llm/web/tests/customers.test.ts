@@ -7,6 +7,7 @@ import { runtimeViewerConfigKey } from "@/runtime-context";
 import { router } from "@/llm/router";
 import { llmIdentity } from "@/llm/identity";
 import { previewAccount, previewKeys } from "@/llm/preview";
+import { demoDirectory } from "@/demo-directory";
 import { createDemo } from "@/llm/preview/data";
 import { createPreviewTransport } from "@/llm/preview/transport";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
@@ -22,12 +23,12 @@ import {
   detailsSchema,
   exportSchema
 } from "@/llm/usage/customers";
-import { agentDirectory, issuedLogin } from "@/llm/shared/agents";
+import { agentDirectory } from "@/llm/shared/agents";
 import "@/llm/LlmWorkspace.vue";
 import "@/llm/usage/Customers.vue";
 
 const demo = () => createPreviewTransport(createDemo({ strict: true }));
-const agent = { userId: "east", role: "llm-agent" };
+const agent = { userId: "east", role: "agent" };
 const admin = { userId: "1000", role: "admin" };
 let leave: (() => void) | undefined;
 afterEach(() => {
@@ -183,11 +184,16 @@ describe("customer workspace", () => {
     const body = { userId: "west", displayName: "West" };
     const send = (p: string, b?: Record<string, unknown>) =>
       request("", signal, p, b, admin);
-    const owner = { userId: "owner", role: "llm-admin" };
+    const owner = { userId: "owner", role: "member-issuer" };
     await expect(request("", signal, "/agents", body, owner)).rejects.toThrow();
-    const { accessKey } = issuedLogin.parse(await send("/agents", body));
+    await expect(send("/agents", body)).rejects.toThrow();
+    const input = { ...body, role: "agent", projectIds: ["chat"] };
+    await expect(demoDirectory().save(owner, input)).rejects.toThrow();
+    await demoDirectory().save(admin, input);
+    const accessKey = await demoDirectory().issueKey(admin, "west");
     expect((await previewAccount(accessKey)).role.permissions).toEqual([
-      "chat.customers.view"
+      "chat.customers.view",
+      "customers.create"
     ]);
     await send("/members", { userId: "bobb", displayName: "Bob", agentId: "west" });
     const directory = agentDirectory.parse(await send("/agents?period=month"));
@@ -196,15 +202,15 @@ describe("customer workspace", () => {
     expect(customers.rows).toMatchObject([
       { userId: "bobb", grouped: false, usage: { requests: 0 } }
     ]);
-    await send("/agents/west/disable", {});
+    await demoDirectory().clearKey(admin, "west");
     await expect(previewAccount(accessKey)).rejects.toThrow();
     await expect(
       send("/members", { userId: "boba", displayName: "Bob", agentId: "west" })
     ).rejects.toThrow();
-    const active = issuedLogin.parse(await send("/agents/west/access-key", {}));
-    expect(active.accessKey).not.toBe(accessKey);
+    const active = await demoDirectory().issueKey(admin, "west");
+    expect(active).not.toBe(accessKey);
     await expect(previewAccount(accessKey)).rejects.toThrow();
-    expect((await previewAccount(active.accessKey)).user.userId).toBe("west");
+    expect((await previewAccount(active)).user.userId).toBe("west");
     expect(rosterSchema(true).parse(await send("/customers?agentId=west")).total).toBe(
       1
     );

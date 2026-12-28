@@ -28,7 +28,7 @@ class BatchCheckAccessTest {
         verify(activator).activate(fp);
         assertThatThrownBy(() -> controller.activateConfiguration(admin, Map.of("expectedFingerprint", fp, "extra", true)))
                 .isInstanceOfSatisfying(BatchCheckConfigurationException.class, error -> assertThat(error.status).isEqualTo(400));
-        controller.catalog();
+        controller.catalog(admin);
         verify(tasks).catalog();
     }
 }

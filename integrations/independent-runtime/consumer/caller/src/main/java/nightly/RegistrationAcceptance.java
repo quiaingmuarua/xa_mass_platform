@@ -49,7 +49,7 @@ final class RegistrationAcceptance {
         evidence.put("runId", runId);
         evidence.put("checkId", CHECK);
         var me = client.me();
-        require(owner.equals(me.userId()) && "operator".equals(me.roleId()) && me.projectIds().contains(PROJECT),
+        require(owner.equals(me.userId()) && me.permissions().contains("batch-checks.tasks") && !me.permissions().contains("platform.manage") && me.projectIds().contains(PROJECT),
                 "Unexpected Batch Checks identity or Project scope");
         Files.createDirectories(directory);
         var fleet = hostIds();

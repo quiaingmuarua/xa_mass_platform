@@ -1,3 +1,4 @@
+import { can } from "@/access-policy";
 import axios from "axios";
 import { z } from "zod";
 import { callerHeaders, TaskApiError, type TaskCaller } from "@/task-caller";
@@ -277,7 +278,7 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
   }
 
   private assertAdmin(caller: TaskCaller) {
-    if (caller.role !== "admin") {
+    if (!can(caller, "platform.manage")) {
       throw new TaskApiError(403, "仅管理员可管理 WorkerGroup 与离线 Worker");
     }
   }

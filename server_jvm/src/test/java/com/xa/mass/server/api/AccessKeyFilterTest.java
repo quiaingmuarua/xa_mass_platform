@@ -84,29 +84,33 @@ class AccessKeyFilterTest {
                 new com.xa.mass.server.project.ProjectAssemblyProperties(List.of()), List.of());
         try (var users = TaskCallers.writableDevelopmentDirectory(tmp, projects)) {
             var admin = users.findCaller("1000");
+            users.clearAccessKey(admin,"1002");
+            users.update(admin,"1002",new UserDirectory.UpdateUser("Supplier","supplier",List.of()));
+            var supplied = users.issueAccessKey(admin,"1002").accessKey();
             users.replaceWorkerGroups(admin, "1002", List.of("supply"));
             var client = MockMvcBuilders.standaloneSetup(new Routes(),
-                            new com.xa.mass.server.api.v1.controller.WorkerProviderSessionController(admission))
+                            new com.xa.mass.server.api.v1.controller.WorkerProviderSessionController(admission,
+                                    org.mockito.Mockito.mock(com.xa.mass.server.worker.resource.ServiceWorkers.class)))
                     .setControllerAdvice(new ApiExceptionHandler()).setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
                     .addFilters(new AccessKeyFilter(users, JsonMapper.builder().build(), admission)).build();
             String path = "/api/v1/worker-provider/session";
             client.perform(get(path)).andExpect(status().isUnauthorized());
             client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1000")))
-                    .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1000"));
-            client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
+                    .andExpect(status().isForbidden());
+            client.perform(get(path).header("Authorization", "Bearer " + supplied))
                     .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
             for (String action : List.of("prepare", "prepare-batch"))
                 client.perform(post("/api/v1/worker-groups/supply/workers:" + action)).andExpect(status().isUnauthorized());
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare")).andExpect(status().isOk());
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare").header("Authorization", "Bearer invalid"))
                     .andExpect(status().isUnauthorized());
-            assertThat(admission.requireUser(users.authenticate(TaskCallers.devKey("1002")), "supply")).isEqualTo("1002");
+            assertThat(admission.requireUser(users.authenticate(supplied), "supply")).isEqualTo("1002");
             users.clearAccessKey(admin, "1002");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> users.applicationCaller("1002"))
                     .isInstanceOf(com.xa.mass.server.error.ServerException.class);
             var replacement = users.issueAccessKey(admin, "1002").accessKey();
             assertThat(users.applicationCaller("1002").userId()).isEqualTo("1002");
-            client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
+            client.perform(get(path).header("Authorization", "Bearer " + supplied))
                     .andExpect(status().isUnauthorized());
             client.perform(get(path).header("Authorization", "Bearer " + replacement))
                     .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));

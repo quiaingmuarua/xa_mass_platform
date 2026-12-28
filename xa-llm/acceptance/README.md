@@ -38,8 +38,7 @@ for scaling. The [mixed delivery Nightly](capacity/README.md#mixed-delivery-nigh
 ## Member access
 
 The [repair client](#consumer-repair) starts as an ordinary [member](member_proof.py)
-created through the packaged API. Check the assigned Chat Project and member
-role, denial of further delegation and denial of global Usage. The member then
+created through the packaged API. Check the assigned chat Project, effective consumer permissions, denial of further delegation and denial of global Usage. The member then
 creates the personal keys used for the task. The Server owns the wider
 [role and directory tests](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java).
 The [earlier observations](observations/2026-12-17-members/summary.md) describe the deployment tested then.
@@ -55,10 +54,13 @@ runs on main at 05:30 Asia/Shanghai and by manual dispatch. Its single
 Linux job builds the standard Runtime ZIP from the checked-out SHA.
 It installs the packaged Console and XA LLM UI with one private bootstrap
 administrator and an empty dynamic model library. No model definitions,
-business users, accounts, groups or personal keys are seeded. The operator
-also creates an agent and a customer without a group through the UI. Check
-the read-only grant, inability to access other customers and persistence
-across the same restart.
+business users, accounts, groups or personal keys are seeded. A platform
+administrator provisions an agent in Console and grants an offer in XA LLM.
+A customer submits a code, the agent approves it in a separate browser and
+the original browser activates and consumes. Check the agent's first
+completed order against the independent simulation and both Usage views.
+A second agent receives an ungrouped customer. Cross-agent reads and
+delegated attribution must fail before and after the same restart.
 Use [the walkthrough](../deployment/README.md#first-day-and-continuing-operations)
 to repeat the operating steps.
 
@@ -103,8 +105,8 @@ serving a locally rebuilt `frontend/dist` without restarting Runtime), see
   Pro A uses a two-second local file policy and a
   one-second atomic publisher. Advancing simulator time only affects
   the synthetic subscription. No official quota or Magpie access is enabled.
-- The browser switches applications and uses separate admin, manager
-  and member contexts. Browser-only onboarding starts at **模型服务**.
+- The browser switches applications and uses separate admin, delegated issuer,
+  agent and applicant contexts. Browser-only onboarding starts at **模型服务**.
   The channel form registers both models. Verify the disabled account explicitly.
   The member selects a model before issuing the personal Key. Keep that choice
   through the first turn without reselecting it. A fresh login after restart

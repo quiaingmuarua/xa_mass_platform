@@ -1,6 +1,8 @@
 package com.xa.mass.server.worker.resource;
 
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
 import com.xa.mass.workermatching.WorkerProperties;
@@ -26,6 +28,31 @@ public final class ServiceWorkers {
 
     public record Entry(String workerId, String user, Map<String, Object> facts, String scheduling) {}
     public record Sample(int sampled, List<Entry> entries) {}
+
+    /** The provider never receives other owners, properties, Group counts or scheduling totals. */
+    public Map<String, String> ownScheduling(String group, String user) {
+        try {
+            return readOwned(group, user);
+        } catch (ServerException known) {
+            throw known;
+        } catch (RuntimeException failure) {
+            throw new ServerException(ServerErrorCode.WORKER_RESOURCE_UNAVAILABLE,
+                    "serviceWorkers.ownScheduling", null, failure);
+        }
+    }
+
+    private Map<String, String> readOwned(String group, String user) {
+        var ids = catalog.sampleWorkerDescriptors(group, 100).entrySet().stream()
+                .filter(e -> e.getValue() != null && group.equals(e.getValue().workerGroupId()))
+                .map(Map.Entry::getKey).toList();
+        if (ids.isEmpty()) return Map.of();
+        var owners = identities.providerOwners(group, ids).orTimeout(5, TimeUnit.SECONDS).join();
+        var owned = ids.stream().filter(id -> user.equals(owners.get(id))).toList();
+        if (owned.isEmpty()) return Map.of();
+        var result = new TreeMap<String, String>();
+        scheduling.observe(group, owned).statesByWorkerId().forEach((id, state) -> result.put(id, state.name()));
+        return result;
+    }
 
     public Sample observe(String group, String workerId) {
         var bindings = workerId == null ? catalog.sampleWorkerDescriptors(group, 1000)

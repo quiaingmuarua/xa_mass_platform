@@ -1,6 +1,7 @@
 """Small proof-only clients. No default user, transport retries or implicit approval."""
 
 import json
+import time
 from urllib.parse import urlsplit
 
 from archives import require
@@ -18,9 +19,11 @@ class RequestFailure(Exception):
 
 
 class ManagementClient:
-    def __init__(self, gate, key):
+    def __init__(self, gate, key, *, requests_per_second=None):
         if not isinstance(key, str) or not key.strip():
             raise ValueError("An explicit credential is required")
+        self._interval = 1 / requests_per_second if requests_per_second else 0
+        self._next = 0
         self._gate = gate
         self._key = key
         self.writes = 0
@@ -41,6 +44,11 @@ class ManagementClient:
             raise ValueError("Invalid management operation")
         if method != "GET" and not path.endswith(("/observe", "/review")):
             self.writes += 1
+        if self._interval:
+            delay = self._next - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self._next = time.monotonic() + self._interval
         try:
             status, data, _ = self._gate.request(
                 "localhost",

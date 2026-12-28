@@ -7,6 +7,9 @@ import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey;
 import com.xa.mass.server.api.AccessKeyFilter.ApplicationKey.Identity;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.user.ProjectEnrollment;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.nio.charset.StandardCharsets;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
@@ -17,7 +20,7 @@ import java.util.*;
 import java.util.function.Supplier;
 
 /** One deployment's consumer authorizations. Only management operations write to PostgreSQL. */
-public final class Consumption implements ApplicationKey, TaskRpcStreamService.RoutePolicy, AutoCloseable {
+public final class Consumption implements ProjectEnrollment, ApplicationKey, TaskRpcStreamService.RoutePolicy, AutoCloseable {
     private static final String KEY_PREFIX = "xllm_";
     public static final String PROPERTY = "llm.qualifiedApiProvider";
     public record PersonalKey(String keyId, String name, long revision, String createdAt,
@@ -287,6 +290,90 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         save(state.withKeys(keys));
     }
 
+    public record Grantable(String id, String name, boolean selected) {}
+    public record OfferPolicy(String revision, List<Grantable> groups) {}
+
+    @Override public String projectId() { return "chat"; }
+
+    private void requireAgent(String agent) {
+        var actor = accounts().findUser(agent);
+        if (actor == null || !actor.hasAccessKey() || !accounts().allowed(agent,"customers.create", projectId()))
+            throw new Failure(403,"agent_unavailable");
+    }
+
+    /** Editing uses group names and IDs. The grant itself is bound to the non-reusable group identity. */
+    public synchronized OfferPolicy agentPolicy(String agent, String revision, List<String> selected) {
+        requireAgent(agent);
+        synchronized (definitions) {
+            var state = read();
+            var groups = state.policy.groups();
+            try {
+                return database.inTransaction(c -> {
+                    var granted = ConsumptionRows.agentOffers(c, agent);
+                    var version = agentRevision(agent, granted, state);
+                    if (selected != null) {
+                        if (!version.equals(revision)) throw new Failure(409,"revision_conflict");
+                        var ids = new HashSet<UUID>();
+                        for (var id:selected) {
+                            var group = groups.get(id);
+                            if (group == null || !group.enabled() || !ids.add(group.groupIdentity()))
+                                throw new Failure(400,"invalid_group");
+                        }
+                        ConsumptionRows.saveOffers(c, agent, granted.keySet(), ids);
+                        granted = ConsumptionRows.agentOffers(c, agent);
+                        version = agentRevision(agent, granted, state);
+                    }
+                    var chosen = granted.keySet();
+                    return new OfferPolicy(version, groups.values().stream().filter(ModelGroups.Group::enabled)
+                            .sorted(Comparator.comparing(ModelGroups.Group::id))
+                            .map(g -> new Grantable(g.id(), g.name(), chosen.contains(g.groupIdentity()))).toList());
+                });
+            } catch (java.sql.SQLException e) { throw new Failure(503,"consumption_unavailable"); }
+        }
+    }
+
+    private String agentRevision(String agent, Map<UUID, UUID> granted, State state) {
+        return hash(agent+"|"+granted+"|"+state.revision()+"|"+definitions.routing().revision());
+    }
+
+    @Override public synchronized List<Offer> offers(String agent) {
+        accounts().requireActiveSponsor(agent, projectId());
+        synchronized (definitions) {
+            var policy = read().policy;
+            var d = definitions.routing();
+            Map<UUID, UUID> granted;
+            try { granted = database.inTransaction(c -> ConsumptionRows.agentOffers(c, agent)); }
+            catch (java.sql.SQLException e) { throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,"offers.read", null, e); }
+            var result = new ArrayList<Offer>();
+            result.add(new Offer("","暂不分组", 0, hash(agent+"|unassigned")));
+            policy.groups().values().stream().filter(g -> g.enabled() && granted.containsKey(g.groupIdentity()))
+                    .sorted(Comparator.comparing(ModelGroups.Group::id))
+                    .map(g -> new Offer(g.id(), g.name(), modelIds(g.choices(d)).size(),
+                            hash(agent+"|"+granted.get(g.groupIdentity())+"|"+authorization(g, d))))
+                    .forEach(result::add);
+            return List.copyOf(result);
+        }
+    }
+
+    @Override public synchronized UserDirectory.IssuedAccessKey activate(String agent, String user, Offer offer, Commit commit) {
+        synchronized (definitions) {
+            if (!offers(agent).contains(offer)) throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.activate", null, null);
+            var state = read();
+            if (state.policy.forUser(user) != null || state.keys.values().stream().anyMatch(k -> k.owner.equals(user)))
+                throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.customer", null, null);
+            var publication = offer.id().isEmpty() ? current :
+                    new Snapshot(new State(4, state.revision+1, state.policy.assign(user, offer.id()), state.keys, state.remote),
+                            current.tokens, current.providers);
+            return commit.apply(c -> {
+                if (ConsumptionRows.customer(c, user)) throw new ServerException(ServerErrorCode.ENROLLMENT_CONFLICT,"offers.customer", null, null);
+                registerCustomer(c, user);
+                if (publication != current) ConsumptionRows.save(c, state, publication.state);
+                ConsumptionRows.assignCustomer(c, user, agent, agent);
+                return null;
+            }, () -> current = publication);
+        }
+    }
+
     public record EnrollmentGroup(String id, String name, int models, int channels, boolean recommended, String authorization) {}
     public record Enrollment(String accessKey, String groupId) {
         @Override public String toString() { return "Enrollment[redacted]"; }
@@ -295,7 +382,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public synchronized List<EnrollmentGroup> enrollmentGroups(com.xa.mass.server.task.access.TaskCaller caller) {
         var policy = read().policy;
         var d = definitions.routing();
-        boolean all = caller.role().equals("admin") && caller.hasPermission("users.manage") && caller.hasPermission("runtime.view");
+        boolean all = caller.allowed("projects.manage","chat");
         var own = policy.forUser(caller.userId());
         return policy.groups().values().stream().filter(g -> g.enabled() && (all || g == own))
                 .sorted(Comparator.comparing(ModelGroups.Group::name))
@@ -303,8 +390,16 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                         g.id().equals(policy.recommended()), authorization(g, d))).toList();
     }
 
-    public static boolean assignedCustomer(java.sql.Connection db, String id) throws java.sql.SQLException {
-        return ConsumptionRows.assignedCustomer(db, id);
+    public static Void registerCustomer(java.sql.Connection db, String id) throws java.sql.SQLException {
+        try (var insert = db.prepareStatement("INSERT INTO llm.customers(user_id) VALUES(?)")) {
+            insert.setString(1, id);
+            insert.executeUpdate();
+        }
+        return null;
+    }
+
+    public static boolean assignedCustomer(java.sql.Connection db, String id, boolean toSupply) throws java.sql.SQLException {
+        return ConsumptionRows.assignedCustomer(db, id, toSupply);
     }
 
     public Set<String> groupedUsers() {
@@ -320,8 +415,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
     public synchronized Enrollment enroll(com.xa.mass.server.task.access.TaskCaller caller, String id,
                                           String name, String groupId, String version, String agentId) {
         if (agentId != null) {
-            caller.requireAdmin();
-            caller.requirePermission("users.manage");
+            caller.require("projects.manage","chat");
         }
         synchronized (definitions) {
             var state = read();
@@ -334,11 +428,12 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                     new Snapshot(new State(4, state.revision + 1, state.policy.assign(id, groupId), state.keys, state.remote),
                             current.tokens, current.providers);
             var issued = accounts().createMember(caller, id, name, connection -> {
+                registerCustomer(connection, id);
                 if (!groupId.isEmpty()) ConsumptionRows.save(connection, state, publication.state);
                 // The directory serializes agent key changes and this callback, including ungrouped enrollments.
                 if (agentId != null) {
                     var agent = accounts().findUser(agentId);
-                    if (agent == null || !"llm-agent".equals(agent.role()) || !agent.hasAccessKey())
+                    if (agent == null || !accounts().allowed(agentId,"chat.customers.view","chat") || !agent.hasAccessKey())
                         throw new Failure(409, "agent_unavailable");
                     ConsumptionRows.assignCustomer(connection, id, agentId, caller.userId());
                 }
@@ -354,10 +449,13 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         state.keys.values().forEach(k -> counts.merge(k.owner, 1, Integer::sum));
         var users = accounts().users();
         var agents = affiliations();
-        var members = users.stream().filter(u -> !"llm-agent".equals(u.role()))
+        Set<String> customers;
+        try { customers = database.inTransaction(ConsumptionRows::customers); }
+        catch (java.sql.SQLException e) { throw new Failure(503,"consumption_unavailable"); }
+        var members = users.stream().filter(u -> accounts().allowed(u.userId(),"chat.use","chat"))
                 .map(u -> new Member(u.userId(), u.displayName(),
                 state.policy.members().getOrDefault(u.userId(), ""), counts.getOrDefault(u.userId(), 0),
-                        agents.get(u.userId()), "llm-member".equals(u.role())))
+                        agents.get(u.userId()), customers.contains(u.userId())))
                 .sorted(Comparator.comparing(Member::id)).toList();
         return new Policy(state.revision, definitions.routing().revision(),
                 state.policy.groups().values().stream().sorted(Comparator.comparing(ModelGroups.Group::name)).toList(),
@@ -441,8 +539,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 fields(input, "revision", "definitionRevision", "userId", "groupId", "confirmation");
                 member = text(input.get("userId"));
                 if (!accounts().containsUser(member)) throw new Failure(404, "unknown_user");
-                var account = accounts().findUser(member);
-                if (account != null && "llm-agent".equals(account.role())) throw new Failure(403,"group_denied");
+                if (!accounts().allowed(member,"chat.use","chat")) throw new Failure(403,"group_denied");
                 if (!(input.get("groupId") instanceof String id)) throw invalid("groupId");
                 next = policy.assign(member, id);
                 before = policy.forUser(member);
@@ -584,7 +681,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             var prior = snapshot().providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider));
             if (prior == null || !prior.definitionId.equals(a.definitionId) || !list.remove(prior)) throw new Failure(404, "unknown_approval");
         } else {
-            if (!accounts().containsUser(a.providerUserId) || !ApiProviderConfig.validId(a.apiProvider)
+            if (!accounts().canSupply(a.providerUserId) || !ApiProviderConfig.validId(a.apiProvider)
                     || a.hostKey.length() > 128 || a.hostKey.contains("/") || a.hostKey.chars().anyMatch(Character::isISOControl)
                     || !definitions.routing().apiProviders().containsKey(a.definitionId)) throw invalid("approval");
             if (snapshot().providers.containsKey(List.of(a.providerUserId, a.hostKey, a.apiProvider)))

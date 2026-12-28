@@ -144,7 +144,7 @@ public final class PoolRefillDirectory {
         authorize(caller, group, pool);
         var policy = saved.policy();
         var round = control.lastRound();
-        boolean admin = "admin".equals(caller.role());
+        boolean admin = caller.managesPlatform();
         var others = new LinkedHashMap<EligibilityQuery, Integer>();
         if (round != null) round.others().forEach(row -> others.merge(
                 targetPolicy().normalizeQuery(group, row.target()), row.count(), Math::max));
@@ -170,7 +170,7 @@ public final class PoolRefillDirectory {
 
     public synchronized View put(TaskCaller caller, String group, String pool, Policy policy) {
         authorize(caller, group, pool);
-        caller.requireAdmin();
+        caller.requirePlatformManagement();
         if (!store.isWritable() || !saved.policy().revision().equals(policy.revision())) throw conflict();
         var updated = new Policy(policy.revision() + 1, policy.enabled(), policy.sharedCount(), policy.targets());
         var next = new Saved(updated, caller.userId(), System.currentTimeMillis());

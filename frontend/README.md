@@ -13,17 +13,19 @@ and checks Project grants and Task ownership across task entrypoints.
 
 `/` asks for an access key and enters the console only after Server accepts it.
 [Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
-Only identities with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.
+Only platform-wide managers with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.
 Server owns the user directory. Its built-in development
 directory includes `1000` (管理员), `1001` (用户 A) and `1002` (用户 B) with public keys
 `xak_dev_<userId>` for local runs only. Admin manages users at `/?view=users`: userId,
 name, role, Project grants and access keys. In **用户管理 → Worker 授权**, an administrator
-selects an existing platform account and assigns one or more deployment-enabled WorkerGroups.
+selects a supplier with `workers.provide` and assigns one or more deployment-enabled WorkerGroups.
 Search or filter the Supplier list, or open a user's grant summary directly. Closed groups
 remain removable. Clear the selection and confirm to revoke all new Worker registration rights while keeping
 the account and its key. Existing Worker IDs can still reconnect under the original
 owner and receive work. Only this tab writes group membership. A failed write reloads the directory.
-A Provider can have an empty Project list. POST `/users`, PUT `/users/{userId}`
+A supplier has no business Projects. A supplier login from either application
+opens **我的供给** using `workers.provide` and the same tab credential. Console
+rechecks the login without putting the key in the URL. The page lists granted Groups and requests a bounded sample of the supplier's own registered Worker IDs and scheduling states on demand. POST `/users`, PUT `/users/{userId}`
 and the `access-key` operations persist through the Server directory; a built-in
 classpath directory is read-only and reports that. User IDs cannot be changed after creation; the
 currently logged-in user's profile is read-only to avoid changing an active caller;
@@ -33,17 +35,17 @@ Task scope, Project scope and home route. In **用户管理 → 角色管理** a
 can inspect effective permissions, add a [capability role](../server_jvm/README.md#capability-roles)
 and assign it from the user form. Observation grants **cross-Project** resource
 visibility. Model users have only Project chat, pure observers have none and
-all custom roles disable Worker supply. Clear the existing key before changing
-to, from or between restricted roles and issue a fresh key afterwards.
-No user ID grants special access.
+all custom roles disable Worker supply. Clear the old key before changing a
+role or switching platform scope. The editor shows the resulting effective
+permissions and any available Project or WorkerGroup controls.
 
-Admin can use all enabled console features and reads Tasks across users. Operator
-can create and manage its own Messages and Batch Checks Tasks in assigned Projects,
-including their existing import, approval, closure and result operations. Both
-built-in operators have `messages` and `batch-checks`. Admin has all Projects; user
-management choices come from the common Project directory. Project assignment
-does not grant a role's missing operations: Task preview, Reference,
-configuration, user management and Mock demonstration controls remain admin-only.
+One account has one role. The administrator preset starts with assigned
+scope. Only an explicit `allProjects` grants platform-wide scope. An empty
+list grants no assigned Projects. Project managers enter **我的项目**, can
+configure their own applications and cannot read cross-Project fleet data
+or change shared resources. Ordinary users can create and operate their own
+Messages and Batch Checks Tasks in authorized Projects. Model use still
+requires its application grants and a personal Key.
 Route metadata, navigation and
 operation controls consume the same permission policy; Catalog availability is a
 separate prerequisite. The Batch Checks configuration view declares its permission
@@ -51,7 +53,7 @@ alongside the route, without a path-regex allowlist.
 
 [Login state](src/console-identity.ts) starts anonymous. Login takes one access key
 (`xak_…`) and resolves it through `GET /api/v1/me`. Model-only users go directly to XA LLM. Observers land on Workers.
-Combined roles use the selected home and can switch applications. Only the key is stored, in the current tab's
+The effective permission set controls the home and application switcher. Only the key is stored, in the current tab's
 `sessionStorage` under `xa-mass.console-access-key`; userId, role and label are never
 trusted from storage and are re-resolved on reload. A rejected (`401`) or cleared key
 returns to login and removes the stored key; other failures show an explicit retry and
@@ -91,7 +93,10 @@ Project grants before business work. A changed directory governs the next operat
 business display filters without another role-based ownership filter.
 The explicit Mock directory uses [frontend-only fixtures](src/development-users.ts):
 built-in users log in with the public keys `xak_dev_<userId>`, and issued Mock keys
-are random. Only Mock resets on browser reload. API mode has no built-in user fallback.
+are random. The shared demo retains its directory and business configuration in
+the current tab across reloads. Reset from either login page or the authorized
+workspace toolbar clears both applications and exits the login. API mode has
+no built-in user fallback.
 
 Task and Scenario methods take an explicit immutable caller snapshot captured at
 login. The snapshot carries that login's key as a non-enumerable property, so
@@ -451,10 +456,12 @@ the latest committed facts independently of the delayed daily report.
 per-channel analysis explicitly. The account directory loads before the
 monthly report, so a busy report leaves management actions available.
 
-Platform administrators use **代理商管理** (`/llm/agents`) and **用户与授权 → 成员管理**.
-Keep customer assignment separate from consumption groups. **全局使用**
-can reconcile an agent, direct members and other accounts. The development
-Preview includes a synthetic agent and pre-pricing records.
+Manage account credentials in **Console → 用户管理**. In XA LLM, chat
+Project managers use **代理商管理** to assign offerable groups. The
+[applicant's original tab](../xa-llm/README.md#customer-operations) keeps
+the claim secret in memory. An agent sees only the code supplied by the
+applicant and the permitted group choices. Customer history and export use
+the same owner scope. An interrupted claim requires a status check.
 
 **高级管理 → 配置观测** requests `configuration?include=lifecycle` with
 the existing runtime observation grant. It shows the maintenance snapshot
@@ -485,16 +492,21 @@ Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
 Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
 when adding more supply.
 
-Run `pnpm dev:llm` from `frontend` and visit
-`http://127.0.0.1:18510/llm/login`. Pick a fixture there or use
-`/llm/?preview=admin`, `/llm/members?preview=llm-admin` or `/llm/?preview=member`.
-New fixture credentials only work in the current document, until reload.
-The local preview, `dev:mock` and `build:demo` use public Mock identities,
-synthetic inventory and simulated streams. Their displayed Base URL illustrates
-the integration format only. Never enter real credentials. Production uses
-Runtime authentication. Click the current user in either app to check the
-frontend build, source revision and data source. XA LLM also reports the
-consumption mode from the current catalog.
+Run `pnpm dev:llm` from `frontend` and open
+`http://127.0.0.1:18510/llm/login`. Both sites offer the same four demo
+logins. Connect simulated supply as **供应商**, grant a group as **管理员**,
+then start a customer application. The demo can switch to **代理商** in the
+same document, approve the code and return to the applicant after logout.
+Activate, sign in and issue a personal Key. A completed Playground turn appears
+in that agent's customer summary. **重置演示数据** clears the tab's demo state.
+
+`dev:mock` and `build:demo` use the same versioned, tab-local directory and
+business state. Issued logins are checked against digests. Only a mock
+session reference crosses documents. Never enter real credentials. Mock
+streams, drafts, claim secrets and pending requests stay out of business
+storage. The API build authenticates against the Runtime and has no demo
+fallback. Development-only fixtures include `?preview=empty`,
+`?preview=fleet`, `?preview=consumer` and `?preview=guide`.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
 Administrators use **模型库** (`tab=actual-models`) to maintain deployed
@@ -1190,7 +1202,7 @@ saved Task values, only within existing Runtime UI permissions. Mock shares one 
 
 The detail drawer's **接入控制** tab is an explicit administrator operation,
 separate from Network, scheduling PAUSE and Pool qualification. The session
-requires both the Server `admin` role and existing Runtime permission before
+requires platform-wide `platform.manage` and `runtime.view` before
 reading or showing controls. GET/PUT target one known Group/Worker at
 `/api/v1/worker-groups/{groupId}/workers/{workerId}/connection-control`.
 Polling and nonlocal/stopped Adapters show the Server's unsupported reason.

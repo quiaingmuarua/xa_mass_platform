@@ -1,6 +1,7 @@
 package com.xa.mass.server.api.v1.controller;
 
 import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.v1.contract.ActionOutcome;
 import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
 import com.xa.mass.server.error.ServerErrorCode;
@@ -37,6 +38,7 @@ public class ResourceCommandController {
         this.workerResources = workerResources;
     }
 
+    @Capability("platform.manage")
     @PatchMapping(
             "/{workerGroupId}/workers/{workerId}/platform-properties"
     )

@@ -158,15 +158,15 @@ describe("Worker connection control state", () => {
     expect(state.notice.value).toContain("已到期");
     expect(state.notice.value).not.toContain("路由撤销已确认");
   });
-  it("requires the Server admin role even if a caller has runtime viewing permission", async () => {
+  it("requires platform management even if the role label is administrator", async () => {
     const source = mock();
     const read = vi.spyOn(source, "read");
     const save = vi.spyOn(source, "save");
     const viewer = {
-      ...OPERATOR_A,
+      ...ADMIN,
       access: {
         ...developmentRoles.find((role) => role.id === "admin")!,
-        id: "operator" as const
+        permissions: ["runtime.view" as const]
       }
     };
     const state = createWorkerConnectionControlState(source, viewer, "group", "one");
