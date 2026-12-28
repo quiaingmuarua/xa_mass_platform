@@ -53,6 +53,12 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+When crossing V13, drain the previous Runtime before migration. Existing personal
+API Keys keep their credentials and grants. Daily and total debit tracking starts
+at upgrade. Keep the Usage reporting zone unchanged for a normal restart.
+Runtime contract 7 is required after this change. Check Key status and spend
+after restoration and reconcile rotations and revocations before reopening traffic.
+
 When crossing V12, run the dry run with the previous Runtime online.
 Finish or close pending Batch Checks Tasks there. Resolve any unconfirmed charge by
 its original request ID. Take a stopped recovery point including the bound Redis scope.

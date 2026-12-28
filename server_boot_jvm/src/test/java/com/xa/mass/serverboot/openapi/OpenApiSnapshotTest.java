@@ -80,6 +80,16 @@ class OpenApiSnapshotTest {
         assertThat(paths.path("/api/v1/llm/supply/hosts/observe").has("post")).isTrue();
         assertThat(paths.path("/api/v1/llm/supply/hosts/instances").has("post")).isTrue();
         assertThat(paths.path("/api/v1/llm/keys").propertyNames()).contains("get", "post");
+        for (var action : List.of("enabled", "reset"))
+            assertThat(paths.path("/api/v1/llm/keys/{keyId}/" + action).has("post")).isTrue();
+        assertThat(reference.at("/components/schemas/KeyAccess/properties/spend/$ref").asText())
+                .isEqualTo("#/components/schemas/KeySpendView");
+        assertThat(reference.at("/components/schemas/KeySpendView/properties").propertyNames())
+                .containsExactlyInAnyOrder("trackingSince","reportingDay","reportingZone","dailyUsd",
+                        "totalUsd","activeCalls","lastUsedAt","available");
+        for (var endpoint : List.of("v1/messages","desktop/{modelProvider}/v1/messages","playground/messages"))
+            assertThat(paths.path("/api/v1/llm/" + endpoint).at("/post/responses").propertyNames())
+                    .contains("402", "403", "429", "503");
         assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/0/name").asText())
                 .isEqualTo("X-XA-Consumption-Key-Id");
         assertThat(reference.at("/components/schemas/PersonalKey/properties").propertyNames())

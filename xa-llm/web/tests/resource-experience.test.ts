@@ -535,7 +535,13 @@ describe("Desktop gateway and personal key lifecycle", () => {
     expect(() => demo.consumer("bobby", revoke, { revision: 1 })).toThrow();
     expect(() => demo.consumer("first", revoke, { revision: 2 })).toThrow();
     demo.consumer("first", revoke, { revision: 1 });
-    expect(demo.consumer("first", "/keys")).toEqual([other]);
+    expect(demo.consumer("first", "/keys")).toEqual([
+      expect.objectContaining({
+        ...other,
+        expired: false,
+        spend: expect.objectContaining({ activeCalls: 0, available: true })
+      })
+    ]);
     expect(() =>
       demo.consumer("first", revoke.replace("revoke", "configure"), {
         ...form,

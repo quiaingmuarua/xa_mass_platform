@@ -351,7 +351,11 @@ it("keeps recommendation separate from membership and supports suspension and re
   expect(demo.choicesFor(user)).toEqual({});
   expect(() => group.assign("extra", off.id, group.version, demo.data.value)).toThrow();
   group.reviewGroup({ ...off, enabled: true, recommended: true }).commit();
-  expect(mine()[0]).toEqual(key);
+  expect(mine()[0]).toMatchObject({
+    ...key,
+    expired: false,
+    spend: { activeCalls: 0, available: true }
+  });
   expect(group.groupFor("extra")).toBeUndefined();
 });
 it("permits suspending unchanged stale routes but rejects new or restored broken pairings", () => {

@@ -19,6 +19,26 @@ export const personal = z.strictObject({
   name: z.string().max(64),
   createdAt: z.string(),
   revision,
+  enabled: z.boolean().optional(),
+  expired: z.boolean().optional(),
+  expiresAt: z.string().nullish(),
+  dailyLimitUsd: z.string().nullish(),
+  totalLimitUsd: z.string().nullish(),
+  maxConcurrency: z.number().int().min(1).max(1024).nullish(),
+  secretRevision: revision.optional(),
+  secretResetAt: z.string().nullish(),
+  spend: z
+    .strictObject({
+      trackingSince: z.string().nullish(),
+      reportingDay: z.string(),
+      reportingZone: z.string(),
+      dailyUsd: z.string().nullish(),
+      totalUsd: z.string().nullish(),
+      activeCalls: revision,
+      lastUsedAt: z.string().nullish(),
+      available: z.boolean()
+    })
+    .optional(),
   unavailable: z.array(id).optional(),
   effectiveAssignments: z.record(id, id).optional(),
   assignments: z.record(id, id)

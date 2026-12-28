@@ -251,6 +251,20 @@ Old points never add funds. Old tasks cannot start new purchases. Review and act
 USD prices, then fund accounts explicitly. Back up `batch_checks.task_charges` with
 the shared account and model usage. No automatic conversion, refund or downgrade is available.
 
+## Personal Key controls
+
+V13 raises the minimum Runtime contract to 7. Older binaries cannot enforce
+pause, expiry, concurrency or debit thresholds. Existing credentials and routes
+survive, with unrestricted settings. `llm.key_spend` starts at migration
+or explicit legacy import, with no historical backfill. New Keys create the
+row alongside the credentials. The Usage transaction updates only newly
+inserted billable calls, grouped by Key, alongside wallet debits. Deleting a
+Key removes only its active meter and credentials. Pending facts and wallet
+debits still commit. An active Key missing its meter fails the debit transaction.
+Restore the wallet, Key rows and Usage in the same database. Reconcile
+revocations and rotations since backup before opening traffic. Check each
+affected Key's tracking start and limits from its owner's workspace.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

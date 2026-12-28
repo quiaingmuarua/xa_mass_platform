@@ -81,6 +81,8 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/desktop/{modelProvider}/v1/messages"),
     ("GET", "/api/v1/llm/desktop/{modelProvider}/v1/models"),
     ("POST", "/api/v1/llm/keys/{keyId}/revoke"),
+    ("POST", "/api/v1/llm/keys/{keyId}/reset"),
+    ("POST", "/api/v1/llm/keys/{keyId}/enabled"),
     ("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"),
     ("POST", "/api/v1/llm/members"),
     ("GET", "/api/v1/llm/members/groups"),

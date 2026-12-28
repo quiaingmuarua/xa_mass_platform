@@ -16,6 +16,9 @@ import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -25,13 +28,48 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private static final String KEY_PREFIX = "xllm_";
     public static final String PROPERTY = "llm.qualifiedApiProvider";
     public record PersonalKey(String keyId, String name, long revision, String createdAt,
-                              Map<String,String> assignments, Set<String> unavailable) {
+                              Map<String,String> assignments, Set<String> unavailable,
+                              boolean enabled, String expiresAt, String dailyLimitUsd, String totalLimitUsd,
+                              Integer maxConcurrency, long secretRevision, String secretResetAt) {
+        public PersonalKey(String keyId, String name, long revision, String createdAt,
+                           Map<String,String> assignments, Set<String> unavailable) {
+            this(keyId,name,revision,createdAt,assignments,unavailable,true,null,null,null,null,1,null);
+        }
         public PersonalKey {
+            // Original schema-4 offline records predate credential generations.
+            if (secretRevision == 0) {
+                enabled = true;
+                secretRevision = 1;
+            }
+            if (secretRevision < 1 || secretRevision > revision) throw invalid("secretRevision");
+            if (maxConcurrency != null && (maxConcurrency < 1 || maxConcurrency > 1024)) throw invalid("maxConcurrency");
+            expiresAt = instant(expiresAt);
+            secretResetAt = instant(secretResetAt);
+            dailyLimitUsd = limit(dailyLimitUsd);
+            totalLimitUsd = limit(totalLimitUsd);
             assignments = Map.copyOf(ModelGroups.selections(assignments));
             unavailable = Set.copyOf(unavailable);
             if (!Collections.disjoint(assignments.keySet(), unavailable) || revision < 1) throw invalid("key");
         }
     }
+    private static String instant(Object value) {
+        if (value == null) return null;
+        try { return Instant.ofEpochMilli(Instant.parse(text(value)).toEpochMilli()).toString(); }
+        catch (RuntimeException error) { throw invalid("expiresAt"); }
+    }
+
+    private static String limit(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof String v) || !v.matches("(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?"))
+            throw invalid("limitUsd");
+        return new BigDecimal(v).stripTrailingZeros().toPlainString();
+    }
+    private static Integer concurrency(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof Long n) || n < 1 || n > 1024) throw invalid("maxConcurrency");
+        return n.intValue();
+    }
+
     public record Issued(PersonalKey key, String token) {
         @Override public String toString() { return "Issued[redacted]"; }
     }
@@ -77,22 +115,25 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         }
     }
     private record Snapshot(State state, Map<String, Identity> tokens, Map<List<String>, Approval> providers,
-                            Map<String,List<PersonalKey>> byOwner) {
+                            Map<String,List<PersonalKey>> byOwner, Map<String,KeySpend> meters) {
         List<PersonalKey> keysOf(String owner) { return byOwner.getOrDefault(owner, List.of()); }
-        static Snapshot of(State state) {
+        static Snapshot of(State state, Map<String,KeySpend> existing, Clock clock) {
+            var meters = new HashMap<String,KeySpend>();
             var tokens = new HashMap<String, Identity>();
             var byOwner = new HashMap<String, List<PersonalKey>>();
             var providers = new HashMap<List<String>, Approval>();
             state.keys.forEach((id, c) -> {
                 byOwner.computeIfAbsent(c.owner, k -> new ArrayList<>()).add(c.key);
-                if (!id.equals(c.key.keyId) || tokens.put(c.hash, new Identity(c.owner, id)) != null)
+                var meter = existing.get(id);
+                meters.put(id, meter != null ? meter : new KeySpend(clock, Instant.parse(c.key.createdAt()).toEpochMilli()));
+                if (!id.equals(c.key.keyId) || tokens.put(c.hash, new Identity(c.owner, id, c.key.secretRevision)) != null)
                     throw invalid("key");
             });
             for (var a : state.remote.approvals)
                 if (providers.put(List.of(a.providerUserId, a.hostKey, a.apiProvider), a) != null)
                     throw invalid("approval");
             byOwner.replaceAll((user, keys) -> keys.stream().sorted(Comparator.comparing(PersonalKey::createdAt)).toList());
-            return new Snapshot(state, Map.copyOf(tokens), Map.copyOf(providers), Map.copyOf(byOwner));
+            return new Snapshot(state, Map.copyOf(tokens), Map.copyOf(providers), Map.copyOf(byOwner), Map.copyOf(meters));
         }
         @Override public String toString() { return "Snapshot[redacted]"; }
     }
@@ -104,6 +145,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private final Supplier<UserDirectory> users;
     private volatile UserDirectory accounts;
     private final RuntimeDatabase database;
+    private final Clock clock;
     private volatile Snapshot current;
 
     private <T> T withConsumption(Supplier<T> operation) {
@@ -129,6 +171,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     public Consumption(RuntimeDatabase database, SupplyDefinitions definitions, Supplier<UserDirectory> users)
             throws java.sql.SQLException {
+        this(database,definitions,users,Clock.system(ZoneId.of("Asia/Shanghai")));
+    }
+
+    public Consumption(RuntimeDatabase database, SupplyDefinitions definitions, Supplier<UserDirectory> users, Clock clock)
+            throws java.sql.SQLException {
+        this.clock = clock;
         this.definitions = definitions;
         this.database = database;
         this.users = users;
@@ -146,7 +194,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     throw invalid("assignments");
             }
         }
-        current = Snapshot.of(state);
+        var meters = database.inTransaction(c -> ConsumptionRows.loadSpend(c, clock, state));
+        current = Snapshot.of(state, meters, clock);
         for (var a : state.remote.approvals)
             if (a.review != null) validateReview(a.definitionId, a.review);
     }
@@ -165,12 +214,16 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private void save(State state) {
         var prior = snapshot();
         var next = prior.state.keys == state.keys && prior.state.remote == state.remote
-                ? new Snapshot(state, prior.tokens, prior.providers, prior.byOwner) : Snapshot.of(state);
+                ? new Snapshot(state, prior.tokens, prior.providers, prior.byOwner, prior.meters) : Snapshot.of(state, prior.meters, clock);
         try {
             database.inTransaction(connection -> {
                 ConsumptionRows.save(connection, prior.state, state);
                 return null;
             });
+        }
+        catch (RuntimeDatabase.UnconfirmedCommit unknown) {
+            current = null;
+            throw new Failure(503, "consumption_unavailable");
         }
         catch (Exception failure) {
             read();
@@ -219,7 +272,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     public record KeyAccess(@com.fasterxml.jackson.annotation.JsonUnwrapped PersonalKey key,
-                            Map<String,String> effectiveAssignments) {}
+                            Map<String,String> effectiveAssignments, boolean expired, KeySpend.KeySpendView spend) {}
 
     public List<KeyAccess> keyAccess(String owner) {
         definitions.read();
@@ -227,7 +280,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         var group = index.state.policy.forUser(owner);
         boolean active = group != null && group.enabled();
         return index.keysOf(owner).stream()
-                .map(key -> new KeyAccess(key, active ? key.assignments : Map.of())).toList();
+                .map(key -> new KeyAccess(key, active ? key.assignments : Map.of(),
+                        expired(key), index.meters.get(key.keyId).view())).toList();
     }
 
     public void validateQueries(java.util.function.Consumer<com.xa.mass.kernel.assignment.WorkerQuery> validator) {
@@ -270,11 +324,11 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private Issued issue(String owner, String id, Map<String,Object> input, State state, SupplyDefinitions.Directory d) {
         PersonalKey existing = null;
         if (id == null) {
-            fields(input, "name", "assignments", "authorization");
+            fields(input, "name", "assignments", "authorization", "expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency");
             if (snapshot().keysOf(owner).size() >= 32)
                 throw new Failure(409, "key_limit");
         } else {
-            fields(input, "revision", "name", "assignments", "authorization");
+            fields(input, "revision", "name", "assignments", "authorization", "expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency");
             existing = owned(state, owner, id);
             version(input, existing.revision);
         }
@@ -296,22 +350,60 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             });
             unavailable = Set.of();
         }
-        String name = text(input.get("name")).strip();
+        String name = existing != null && !input.containsKey("name") ? existing.name : text(input.get("name")).strip();
         if (name.isEmpty() || name.length() > 64 || name.chars().anyMatch(Character::isISOControl)) throw invalid("name");
         var keys = new HashMap<>(state.keys);
         String token = null;
         var prior = id == null ? null : keys.get(id);
         if (prior == null) {
             id = UUID.randomUUID().toString();
-            var bytes = new byte[32];
-            RANDOM.nextBytes(bytes);
-            token = KEY_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            token = newSecret();
         }
         var key = new PersonalKey(id, name, prior == null ? 1 : prior.key.revision + 1,
-                prior == null ? Instant.now().toString() : prior.key.createdAt, assignments, unavailable);
+                prior == null ? clock.instant().toString() : prior.key.createdAt, assignments, unavailable,
+                existing == null || existing.enabled,
+                instant(input.getOrDefault("expiresAt", existing == null ? null : existing.expiresAt)),
+                limit(input.getOrDefault("dailyLimitUsd", existing == null ? null : existing.dailyLimitUsd)),
+                limit(input.getOrDefault("totalLimitUsd", existing == null ? null : existing.totalLimitUsd)),
+                input.containsKey("maxConcurrency") ? concurrency(input.get("maxConcurrency")) :
+                        existing == null ? null : existing.maxConcurrency,
+                existing == null ? 1 : existing.secretRevision, existing == null ? null : existing.secretResetAt);
         keys.put(id, new Credential(owner, prior == null ? hash(token) : prior.hash, key));
         save(state.withKeys(keys));
         return new Issued(key, token);
+    }
+
+    private static String newSecret() {
+        var bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return KEY_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    public Issued reset(String owner, String id, Map<String,Object> input) {
+        fields(input, "revision");
+        return change(owner,id,input,null);
+    }
+    public PersonalKey enable(String owner, String id, Map<String,Object> input) {
+        fields(input, "revision","enabled");
+        if (!(input.get("enabled") instanceof Boolean enabled)) throw invalid("enabled");
+        return change(owner,id,input,enabled).key;
+    }
+    private Issued change(String owner, String id, Map<String,Object> input, Boolean enabled) {
+        return withConsumption(() -> {
+            var state = read();
+            var key = owned(state, owner, id);
+            version(input, key.revision);
+            boolean reset = enabled == null;
+            if (!reset && key.enabled == enabled) return new Issued(key,null);
+            String token = reset ? newSecret() : null;
+            var next = new PersonalKey(id, key.name, key.revision+1, key.createdAt, key.assignments, key.unavailable,
+                    reset ? key.enabled : enabled, key.expiresAt, key.dailyLimitUsd, key.totalLimitUsd, key.maxConcurrency,
+                    reset ? key.secretRevision+1 : key.secretRevision, reset ? clock.instant().toString() : key.secretResetAt);
+            var keys = new HashMap<>(state.keys);
+            keys.put(id,new Credential(owner, reset ? hash(token) : state.keys.get(id).hash, next));
+            save(state.withKeys(keys));
+            return new Issued(next, token);
+        });
     }
 
     public void revoke(String owner, String id, Map<String, Object> input) {
@@ -443,7 +535,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             var state = read();
             var publication = offer.id().isEmpty() ? current :
                     new Snapshot(new State(4, state.revision+1, state.policy.assign(user, offer.id()), state.keys, state.remote),
-                            current.tokens, current.providers, current.byOwner);
+                            current.tokens, current.providers, current.byOwner, current.meters);
             return commit.apply(c -> {
                 if (existing) checkFirstJoin(c, user);
                 registerCustomer(c, user);
@@ -508,7 +600,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             }
             var publication = groupId.isEmpty() ? current :
                     new Snapshot(new State(4, state.revision + 1, state.policy.assign(id, groupId), state.keys, state.remote),
-                            current.tokens, current.providers, current.byOwner);
+                            current.tokens, current.providers, current.byOwner, current.meters);
             var issued = accounts().createMember(caller, id, name, connection -> {
                 registerCustomer(connection, id);
                 if (!groupId.isEmpty()) ConsumptionRows.save(connection, state, publication.state);
@@ -705,7 +797,9 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     reconfigureKeys++;
                     if (updated == state.keys) updated = new HashMap<>(state.keys);
                     updated.put(entry.getKey(), new Credential(c.owner, c.hash, new PersonalKey(c.key.keyId,
-                            c.key.name, c.key.revision + 1, c.key.createdAt, chosen, lost)));
+                            c.key.name, c.key.revision + 1, c.key.createdAt, chosen, lost,
+                            c.key.enabled, c.key.expiresAt, c.key.dailyLimitUsd, c.key.totalLimitUsd,
+                            c.key.maxConcurrency, c.key.secretRevision, c.key.secretResetAt)));
                 }
             }
             int available = member == null ? 0 : modelIds(following).size();
@@ -826,7 +920,17 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     public Scope scope(String owner, String id) {
         var state = snapshot().state;
-        return new Scope(owned(state, owner, id), state.policy.forUser(owner), definitions.catalog());
+        var key = owned(state, owner, id);
+        requireUsable(key);
+        return new Scope(key, state.policy.forUser(owner), definitions.catalog());
+    }
+
+    private boolean expired(PersonalKey key) {
+        return key.expiresAt != null && clock.millis() >= Instant.parse(key.expiresAt).toEpochMilli();
+    }
+    private void requireUsable(PersonalKey key) {
+        if (!key.enabled) throw new Failure(403, "key_paused");
+        if (expired(key)) throw new Failure(403, "key_expired");
     }
 
     boolean trusted(MessagesProvider upstream) {
@@ -877,8 +981,15 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         public final String maker, channel, channelName;
         private volatile Route actual;
         private final boolean codingOnly;
+        private KeySpend held;
+        private final boolean bearer;
 
         public Selection(String owner, Scope scope, String model) {
+            this(owner,scope,model,true);
+        }
+
+        public Selection(String owner, Scope scope, String model, boolean bearer) {
+            this.bearer = bearer;
             this.owner = owner;
             this.model = model;
             key = scope.key;
@@ -901,9 +1012,41 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
         /** A slow client may still be uploading the body at revocation time. */
         public Terms requireActive() {
-            var group = authorized(snapshot());
+            return requireActive(snapshot());
+        }
+
+        private Terms requireActive(Snapshot index) {
+            var group = authorized(index);
             if (group == null) throw new Failure(403, "channel_denied");
             return new Terms(group.groupIdentity(), group.id(), group.name(), group.channels().get(channel).units(),group.chargeCredits(),group.userConcurrency());
+        }
+
+        // A single request holds its original meter, even after rotation, reconfiguration or removal.
+        public void admit(Terms expected, boolean paid, Runnable reserve) {
+            var meter = snapshot().meters.get(key.keyId);
+            if (meter == null) throw new Failure(403, "key_required");
+            synchronized (meter) {
+                var current = snapshot();
+                var latest = owned(current.state,owner,key.keyId);
+                if (bearer && latest.secretRevision != key.secretRevision) throw new Failure(401,"key_invalid");
+                requireUsable(latest);
+                if (current.meters.get(key.keyId)!=meter || !expected.equals(requireActive(current)))
+                    throw new Failure(403,"channel_changed");
+                if (held != null) throw new IllegalStateException("Duplicate Key admission");
+                meter.acquire(latest,paid,reserve);
+                held = meter;
+            }
+        }
+        public void debit(long finished, BigDecimal amount) {
+            if (held == null) throw new IllegalStateException("Missing Key admission");
+            held.debit(finished, amount);
+        }
+        public void release() {
+            var meter = held;
+            if (meter != null) {
+                held = null;
+                meter.release();
+            }
         }
 
         @Override public boolean accepts(TaskRpcStreamService.Grant grant) {

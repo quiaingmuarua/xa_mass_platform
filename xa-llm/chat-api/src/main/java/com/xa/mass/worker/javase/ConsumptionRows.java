@@ -108,10 +108,12 @@ final class ConsumptionRows {
                 unavailable.computeIfAbsent(r.getString(1),x -> new TreeSet<>()).add(r.getString(2));
             else choices.computeIfAbsent(r.getString(1),x -> new HashMap<>()).put(r.getString(2),r.getString(3));
         });
-        read(c,"SELECT id,user_id,credential_hash,name,revision,created_at FROM llm.personal_keys",r -> {
+        read(c,"SELECT id,user_id,credential_hash,name,revision,created_at,enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at FROM llm.personal_keys",r -> {
             var id = r.getString(1);
             keys.put(id,new Credential(r.getString(2),r.getString(3),new PersonalKey(id,r.getString(4),
-                    r.getLong(5),r.getString(6),choices.getOrDefault(id,Map.of()),unavailable.getOrDefault(id,Set.of()))));
+                    r.getLong(5),r.getString(6),choices.getOrDefault(id,Map.of()),unavailable.getOrDefault(id,Set.of()),
+                    r.getBoolean(7), instant(r,8), usd(r,9), usd(r,10), r.getObject(11)==null ? null : Math.toIntExact(r.getLong(11)),
+                    r.getLong(12), instant(r,13))));
         });
         read(c,"SELECT user_id,host,local_id,definition,review FROM llm.remote_approvals ORDER BY 1,2,3",r ->
                 approvals.add(new Approval(r.getString(1),r.getString(2),r.getString(3),r.getString(4),
@@ -176,16 +178,86 @@ final class ConsumptionRows {
         }
     }
 
+    private static String instant(ResultSet r,int column) throws SQLException {
+        Long time = r.getObject(column,Long.class);
+        return time == null ? null : java.time.Instant.ofEpochMilli(time).toString();
+    }
+    private static Long epoch(String time) {
+        return time == null ? null : java.time.Instant.parse(time).toEpochMilli();
+    }
+    private static String usd(ResultSet r,int column) throws SQLException {
+        var units = r.getBigDecimal(column);
+        return units == null ? null : KeySpend.usd(units);
+    }
+
+    static Map<String,KeySpend> loadSpend(Connection c, java.time.Clock clock, State state) throws SQLException {
+        var zone = clock.getZone();
+        var today = java.time.LocalDate.now(clock);
+        boolean changed;
+        try (var q=c.prepareStatement("SELECT EXISTS (SELECT FROM llm.key_spend WHERE reporting_zone<>?)")) {
+            q.setString(1,zone.getId());
+            try(var r=q.executeQuery()) { r.next(); changed=r.getBoolean(1); }
+        }
+        // Executed only after changing the reporting zone. Never reprice or rebuild lifetime totals.
+        if (changed) update(c,"""
+            WITH amounts AS (
+                SELECT s.key_id,coalesce(sum(u.debited),0) AS amount
+                FROM llm.key_spend s LEFT JOIN llm.usage_calls u
+                  ON u.user_id=s.user_id AND u.key_id=s.key_id AND u.finished>=s.tracking_since
+                 AND u.finished>=? AND u.finished<? AND u.debited>0
+                WHERE s.reporting_zone<>? GROUP BY s.key_id
+            )
+            UPDATE llm.key_spend s SET reporting_day=?, reporting_zone=?, day_debited=a.amount
+            FROM amounts a WHERE s.key_id=a.key_id
+            """,today.atStartOfDay(zone).toInstant().toEpochMilli(),
+                today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),zone.getId(),today,zone.getId());
+        var result = new HashMap<String,KeySpend>();
+        read(c,"SELECT key_id,user_id,tracking_since,total_debited,reporting_day,day_debited FROM llm.key_spend", r -> {
+            String id = r.getString(1);
+            var credential=state.keys().get(id);
+            if (credential==null || !credential.owner().equals(r.getString(2))) throw new SQLException("Key spend owner mismatch");
+            result.put(id,new KeySpend(clock,r.getLong(3),r.getBigDecimal(4),
+                    r.getObject(5,java.time.LocalDate.class),r.getBigDecimal(6)));
+        });
+        for (String id:state.keys().keySet()) {
+            if (!result.containsKey(id)) {
+                System.getLogger(ConsumptionRows.class.getName()).log(System.Logger.Level.ERROR,
+                        "Missing personal Key spend. Paid admission blocked for affected Key.");
+                result.put(id,KeySpend.unknown(clock));
+            }
+        }
+        return result;
+    }
+
     private static void saveKeys(Connection c, Map<String,Credential> old, Map<String,Credential> next) throws SQLException {
         for (var id : old.keySet())
             if (!next.containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
         changed(old,next,(id,credential) -> {
             var key = credential.key();
-            revision(update(c,"""
-                    INSERT INTO llm.personal_keys VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                    name=excluded.name,revision=excluded.revision
-                    WHERE personal_keys.user_id=excluded.user_id AND personal_keys.credential_hash=excluded.credential_hash
-                    """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt()));
+            var prior = old.get(id);
+            var created = prior == null;
+            if (created) {
+                revision(update(c,"""
+                        INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at,
+                            enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt(),
+                        key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitUsd()),
+                        KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
+                revision(update(c,"INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES(?,?,?)",
+                        id,credential.owner(),epoch(key.createdAt())));
+            } else {
+                if (credential.hash().equals(prior.hash()) != (key.secretRevision()==prior.key().secretRevision()))
+                    throw new SQLException("Inconsistent Key generation");
+                revision(update(c,"""
+                        UPDATE llm.personal_keys SET credential_hash=?,name=?,revision=?,enabled=?,expires_at=?,
+                          daily_limit=?,total_limit=?,max_concurrency=?,secret_revision=?,secret_reset_at=?
+                        WHERE id=? AND user_id=? AND revision=? AND credential_hash=?
+                        """,credential.hash(),key.name(),key.revision(),key.enabled(),epoch(key.expiresAt()),
+                        KeySpend.units(key.dailyLimitUsd()),KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),
+                        key.secretRevision(),epoch(key.secretResetAt()),id,credential.owner(),prior.key().revision(),prior.hash()));
+                if (prior.key().assignments().equals(key.assignments()) && prior.key().unavailable().equals(key.unavailable())) return;
+            }
             update(c,"DELETE FROM llm.key_assignments WHERE key_id=?",id);
             for (var entry : key.assignments().entrySet())
                 update(c,"INSERT INTO llm.key_assignments VALUES(?,?,?)",id,entry.getKey(),entry.getValue());

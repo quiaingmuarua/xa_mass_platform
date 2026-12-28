@@ -85,9 +85,10 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
-                    @ApiResponse(responseCode = "429", description = "User concurrency, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
@@ -115,9 +116,10 @@ public final class MessagesController {
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
                     @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
-                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits before submission"),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
                     @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
-                    @ApiResponse(responseCode = "429", description = "User concurrency, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
     @Capability("chat.use")
@@ -135,6 +137,10 @@ public final class MessagesController {
             responses = {@ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
                     content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                             @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
+                    @ApiResponse(responseCode = "402", description = "Insufficient USD Credits or personal Key daily or total debit limit reached"),
+                    @ApiResponse(responseCode = "403", description = "Access denied, Key paused or expired"),
+                    @ApiResponse(responseCode = "429", description = "Key or user concurrency, session, input or upstream rate limit"),
+                    @ApiResponse(responseCode = "503", description = "Unavailable settlement, metering, model price or execution"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")})
     @PostMapping(value = "/api/v1/llm/playground/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void playground(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -204,7 +210,7 @@ public final class MessagesController {
                     output.deny(denial);
                     return;
                 }
-                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
+                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), !playground);
                 if (playground &&
                         !java.util.Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(java.util.List.of(assignment.channel))) {
                     output.deny("channel_changed");
@@ -247,7 +253,9 @@ public final class MessagesController {
                 output.billing(503,"settlement_unavailable");
                 return;
             }
-            var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
+            if (call == null) assignment.admit(terms, false, () -> {});
+            try {
+                var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
                     null, 5_000L, selection.model().selector(selection.preferred(), assignment.channel));
             try (var use = channel.acquire()) {
                 var execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
@@ -261,6 +269,9 @@ public final class MessagesController {
                         });
                 if (call != null) call.submitted = true;
                 output.write(execution, stream, selection, caller.hasPermission("runtime.view"));
+                }
+            } finally {
+                if (call == null) assignment.release();
             }
         } catch (ResponseStatusException error) {
             if (error.getStatusCode().value() == 413) output.oversize(channel.resources.maxRequestBytes());

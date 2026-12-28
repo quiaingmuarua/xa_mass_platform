@@ -139,4 +139,48 @@ class SettlementTest {
             assertThat(UsagePricing.decision(one.call(),one.price(),PAID,true,false).status()).isEqualTo("unbillable");
         }
     }
+
+    @Test void spendIsIdempotentAcrossMidnightAndRevocationDoesNotPoisonTheBatch() throws Exception {
+        try (var db=PgFixture.open(root)) {
+            var wallet=new PlatformWallet(db);
+            topup(wallet,"100");
+            var ledger=new UsageDatabase(db,wallet,ZoneId.of("Asia/Shanghai"));
+            ledger.start(1L);
+            try(var c=db.connection(); var s=c.createStatement()){
+                s.execute("""
+                    INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at)
+                    VALUES ('key-1001','1001',repeat('a',64),'A',1,'2026-01-01T00:00:00Z'),
+                           ('key-1002','1002',repeat('b',64),'B',1,'2026-01-01T00:00:00Z');
+                    INSERT INTO llm.key_spend(key_id,user_id,tracking_since) SELECT id,user_id,0 FROM llm.personal_keys
+                    """);
+                long midnight = java.time.Instant.parse("2026-12-30T16:00:00Z").toEpochMilli();
+                var old=chargedAt("old","1001",midnight-1);
+                var fresh=chargedAt("new","1001",midnight);
+                var late=chargedAt("late","1001",midnight-2);
+                ledger.append(List.of(fresh,old),midnight,null,null);
+                ledger.append(List.of(old,fresh,late),midnight,null,null);
+                assertThat(UsageDatabase.number(s,"SELECT total_debited FROM llm.key_spend WHERE key_id='key-1001'")).isEqualTo(522000000000000L);
+                assertThat(UsageDatabase.number(s,"SELECT day_debited FROM llm.key_spend WHERE key_id='key-1001' AND reporting_day='2026-12-31'")).isEqualTo(174000000000000L);
+                var after=chargedAt("after","1001",midnight+1);
+                var revoked=chargedAt("revoked","1002",midnight+2);
+                s.execute("DELETE FROM llm.key_spend WHERE key_id='key-1002'");
+                assertThatThrownBy(()->ledger.append(List.of(after,revoked),midnight,null,null)).isInstanceOf(SQLException.class);
+                assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.usage_calls")).isEqualTo(3);
+                assertThat(UsageDatabase.number(s,"SELECT balance FROM platform.credit_accounts WHERE user_id='1001'")).isEqualTo(999478000000000000L);
+                s.execute("DELETE FROM llm.personal_keys WHERE id='key-1002'");
+                ledger.append(List.of(after,revoked),midnight,null,null);
+                ledger.append(List.of(after,revoked),midnight,null,null);
+                assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.usage_calls")).isEqualTo(5);
+                assertThat(UsageDatabase.number(s,"SELECT balance FROM platform.credit_accounts WHERE user_id='1002'")).isEqualTo(-174000000000000L);
+                assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.key_spend")).isOne();
+                assertThat(UsageDatabase.number(s,"SELECT total_debited FROM llm.key_spend")).isEqualTo(696000000000000L);
+            }
+        }
+    }
+
+    private static UsageStore.Item chargedAt(String id,String owner,long when) {
+        var sample=item(id,owner,when,1);
+        return new UsageStore.Item(sample.id(),sample.call(),sample.price(),PAID,
+                UsagePricing.decision(sample.call(),sample.price(),PAID,true,true),true);
+    }
 }

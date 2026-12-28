@@ -1829,14 +1829,30 @@
           "createdAt" : {
             "type" : "string"
           },
+          "dailyLimitUsd" : {
+            "type" : "string"
+          },
           "effectiveAssignments" : {
             "additionalProperties" : {
               "type" : "string"
             },
             "type" : "object"
           },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "expired" : {
+            "type" : "boolean"
+          },
+          "expiresAt" : {
+            "type" : "string"
+          },
           "keyId" : {
             "type" : "string"
+          },
+          "maxConcurrency" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "name" : {
             "type" : "string"
@@ -1844,6 +1860,19 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "secretResetAt" : {
+            "type" : "string"
+          },
+          "secretRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "spend" : {
+            "$ref" : "#/components/schemas/KeySpendView"
+          },
+          "totalLimitUsd" : {
+            "type" : "string"
           },
           "unavailable" : {
             "items" : {
@@ -1866,8 +1895,33 @@
           "authorization" : {
             "type" : "string"
           },
+          "dailyLimitUsd" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string"
+          },
+          "maxConcurrency" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "name" : {
             "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalLimitUsd" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "KeyEnabled" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
           },
           "revision" : {
             "format" : "int64",
@@ -1887,7 +1941,20 @@
           "authorization" : {
             "type" : "string"
           },
+          "dailyLimitUsd" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string"
+          },
+          "maxConcurrency" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "name" : {
+            "type" : "string"
+          },
+          "totalLimitUsd" : {
             "type" : "string"
           }
         },
@@ -1898,6 +1965,36 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "KeySpendView" : {
+        "properties" : {
+          "activeCalls" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "available" : {
+            "type" : "boolean"
+          },
+          "dailyUsd" : {
+            "type" : "string"
+          },
+          "lastUsedAt" : {
+            "type" : "string"
+          },
+          "reportingDay" : {
+            "type" : "string"
+          },
+          "reportingZone" : {
+            "type" : "string"
+          },
+          "totalUsd" : {
+            "type" : "string"
+          },
+          "trackingSince" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2914,8 +3011,21 @@
           "createdAt" : {
             "type" : "string"
           },
+          "dailyLimitUsd" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "expiresAt" : {
+            "type" : "string"
+          },
           "keyId" : {
             "type" : "string"
+          },
+          "maxConcurrency" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "name" : {
             "type" : "string"
@@ -2923,6 +3033,16 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "secretResetAt" : {
+            "type" : "string"
+          },
+          "secretRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalLimitUsd" : {
+            "type" : "string"
           },
           "unavailable" : {
             "items" : {
@@ -7695,7 +7815,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits before submission"
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {
@@ -7711,7 +7831,7 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "User concurrency, session, input or upstream rate limit"
+            "description" : "Key or user concurrency, session, input or upstream rate limit"
           },
           "503" : {
             "description" : "Unavailable settlement, metering, model price or execution"
@@ -8010,7 +8130,7 @@
     },
     "/api/v1/llm/keys/{keyId}/configure" : {
       "post" : {
-        "description" : "chat.use and chat Project.",
+        "description" : "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
         "operationId" : "configure",
         "parameters" : [ {
           "in" : "path",
@@ -8106,6 +8226,206 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Edit a personal key and its maker routes without rotating the token",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/keys/{keyId}/enabled" : {
+      "post" : {
+        "operationId" : "enable",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "keyId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeyEnabled"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonalKey"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Pause or resume an owned Key without replacing its credentials or limits",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/keys/{keyId}/reset" : {
+      "post" : {
+        "operationId" : "reset",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "keyId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeyRevision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Issued"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace only the personal Key secret. Save the token now. It cannot be retrieved again.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -8389,6 +8709,9 @@
             },
             "description" : "Access key is missing or invalid"
           },
+          "402" : {
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
+          },
           "403" : {
             "content" : {
               "application/json" : {
@@ -8398,6 +8721,12 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "429" : {
+            "description" : "Key or user concurrency, session, input or upstream rate limit"
+          },
+          "503" : {
+            "description" : "Unavailable settlement, metering, model price or execution"
           },
           "default" : {
             "description" : "Request or upstream error"
@@ -11272,7 +11601,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits before submission"
+            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {
@@ -11288,7 +11617,7 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "User concurrency, session, input or upstream rate limit"
+            "description" : "Key or user concurrency, session, input or upstream rate limit"
           },
           "503" : {
             "description" : "Unavailable settlement, metering, model price or execution"

@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
+import { protection, protectionChange, statuses, amount, date } from "./protection";
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import { chatSessionKey } from "../chat/session";
 import CopyValue from "../shared/CopyValue.vue";
@@ -98,6 +99,7 @@ function clear() {
   visible.value = false;
   delivered.value = undefined;
 }
+const limits = ref(protection());
 const name = ref(""),
   secret = ref(""),
   editing = ref(false),
@@ -204,6 +206,7 @@ function covered(assignments: Record<string, string>) {
   return Object.entries(assignments).flatMap(([m, id]) => models(m, id));
 }
 function trialModel(key: PersonalKey) {
+  if (key.enabled === false || key.expired) return;
   const offered = covered(key.assignments);
   if (key.keyId === delivered.value?.keyId && preferred.value.length) {
     return preferred.value.find(
@@ -251,6 +254,7 @@ function edit(key?: PersonalKey) {
     : initialChoices(choices.value, defaults.value);
   showModelIds.value = false;
   preferred.value = [];
+  limits.value = protection(key);
   prior.value = key;
   name.value = key?.name ?? "";
   editing.value = true;
@@ -298,8 +302,16 @@ function save() {
       error.value = "模型或渠道资格已变化，或已达 Key 上限。请核对分配后再签发。";
       return;
     }
+    let changes;
+    try {
+      changes = protectionChange(limits.value);
+    } catch (e) {
+      error.value = (e as Error).message;
+      return;
+    }
     const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
       name: pendingName,
+      ...changes,
       ...(!key || changed.value ? { assignments, authorization: reviewedVersion } : {}),
       ...(key ? { revision: key.revision } : {})
     });
@@ -315,6 +327,44 @@ function save() {
       keys.value = [fresh.key, ...keys.value];
     }
     editing.value = false;
+    await load();
+  });
+}
+function lifecycle(key: PersonalKey, reset = false) {
+  if (
+    reset &&
+    !window.confirm(
+      "重置「" +
+        key.name +
+        "」的密钥？\n原密钥将立即失效，请更新客户端。渠道、消费、并发占用、限制、有效期和暂停状态均保留。"
+    )
+  )
+    return;
+  void run(async () => {
+    const path = "/keys/" + key.keyId;
+    if (reset) {
+      try {
+        const result = issued.parse(
+          await request(path + "/reset", { revision: key.revision })
+        );
+        secret.value = result.token;
+        visible.value = false;
+        preferred.value = [];
+        delivered.value = result.key;
+      } catch {
+        error.value =
+          "重置结果未确认。请刷新核对修订和最近重置时间。若未保存新密钥，请核对后再次主动重置。";
+        return;
+      }
+    } else {
+      personal.parse(
+        await request(path + "/enabled", {
+          revision: key.revision,
+          enabled: key.enabled === false
+        })
+      );
+    }
+    await load();
   });
 }
 function refresh() {
@@ -425,7 +475,7 @@ function revoke(key: PersonalKey) {
         <p v-else-if="busy">正在核对分组和授权…</p>
         <p v-else>
           所属分组 · {{ groupTitle }} · {{ groupCount }} 个授权型号。各 Key
-          可独立选择渠道。
+          共享平台钱包，可独立设置渠道和限制。
         </p>
       </div>
       <button :disabled="busy" aria-label="刷新" @click="refresh">
@@ -448,7 +498,7 @@ function revoke(key: PersonalKey) {
     </button>
     <section v-if="secret" class="one-time" role="status">
       <strong>请立即保存，明文只显示一次</strong>
-      <p>仅用于模型调用和模型发现。妥善保管，遗失后请立即撤销。</p>
+      <p>仅用于模型调用和模型发现。妥善保管，遗失后请立即重置密钥。</p>
       <div class="delivery">
         <code>{{ visible ? secret : "xllm_••••••••••••••••••••••••••" }}</code>
         <button @click="visible = !visible">
@@ -507,43 +557,87 @@ function revoke(key: PersonalKey) {
     <article v-for="key in goal || secret ? [] : keys" :key="key.keyId">
       <header>
         <div>
-          <h3>{{ key.name }}</h3>
-          <p>
-            {{ Object.keys(key.assignments).length }} 个厂商 ·
-            {{ new Set(Object.values(key.assignments)).size }} 个渠道 ·
-            {{ covered(key.assignments).length }} 个当前可访问模型
-          </p>
-          <details class="identity">
-            <summary>管理标识 · {{ key.keyId.slice(0, 8) }}</summary>
-            <code>{{ key.keyId }}</code>
-            <CopyValue :value="key.keyId" label=" ID" caption />
-            <small>仅用于查找 Key，不能用作调用凭据。</small>
-          </details>
+          <h3>
+            {{ key.name }}
+            <span class="key-state">{{
+              statuses(
+                key,
+                !!covered(key.effectiveAssignments ?? key.assignments).length
+              )
+            }}</span>
+          </h3>
         </div>
-        <button :disabled="busy || !!secret" @click="edit(key)">编辑</button>
+        <router-link :to="{ path: '/llm/usage', query: { key: key.keyId } }"
+          >查看消费明细</router-link
+        >
+        <button :disabled="busy" @click="edit(key)">编辑</button>
+        <button :disabled="busy" @click="lifecycle(key)">
+          {{ key.enabled === false ? "恢复使用" : "暂停使用" }}
+        </button>
       </header>
+      <dl class="figures">
+        <div>
+          <dt>今日扣款 · USD</dt>
+          <dd>
+            {{ amount(key.spend?.dailyUsd) }}
+            <span>/ {{ key.dailyLimitUsd ? amount(key.dailyLimitUsd) : "不限" }}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>累计扣款 · USD</dt>
+          <dd>
+            {{ amount(key.spend?.totalUsd) }}
+            <span>/ {{ key.totalLimitUsd ? amount(key.totalLimitUsd) : "不限" }}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>当前并发</dt>
+          <dd>
+            {{ key.spend?.activeCalls ?? "—" }}
+            <span>/ {{ key.maxConcurrency ?? "不限" }}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>有效期至</dt>
+          <dd>{{ key.expiresAt ? date(key.expiresAt) : "永久" }}</dd>
+        </div>
+      </dl>
       <p v-for="maker in key.unavailable" :key="maker" class="llm-warning">
         {{ makerName(maker) }} 原渠道授权已移除，请编辑 Key 重新选择。
       </p>
-      <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
-        <strong>{{ makerName(maker) }}</strong>
-        <span>→ {{ channelName(id) }}</span
-        ><span>{{ models(maker, id).join(" · ") || "当前不可用" }}</span>
-      </div>
+      <details class="identity">
+        <summary>
+          {{ Object.keys(key.assignments).length }} 个厂商 ·
+          {{ new Set(Object.values(key.assignments)).size }} 个渠道 · 管理标识
+          {{ key.keyId.slice(0, 8) }}
+        </summary>
+        <code>{{ key.keyId }}</code
+        ><CopyValue :value="key.keyId" label=" ID" caption />
+        <small
+          >签发于 {{ date(key.createdAt) }} · 修订 {{ key.revision }} · 最近重置
+          {{ date(key.secretResetAt) }}</small
+        >
+        <small
+          >本次运行最近使用 {{ date(key.spend?.lastUsedAt) }} · 统计起点
+          {{ date(key.spend?.trackingSince) }} · 报告时区
+          {{ key.spend?.reportingZone ?? "—" }}</small
+        >
+        <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
+          <strong>{{ makerName(maker) }}</strong
+          ><span>→ {{ channelName(id) }}</span
+          ><span>{{ models(maker, id).join(" · ") || "当前不可用" }}</span>
+        </div>
+      </details>
       <footer>
-        签发于 {{ new Date(key.createdAt).toLocaleString() }}
-        <button v-if="trialModel(key)" @click="play(key)">进入 Playground</button
-        ><router-link
-          :to="{
-            path: '/llm/guide',
-            query: { keyId: key.keyId }
-          }"
+        <button v-if="trialModel(key)" @click="play(key)">进入 Playground</button>
+        <router-link
+          v-if="key.enabled !== false && !key.expired"
+          :to="{ path: '/llm/guide', query: { keyId: key.keyId } }"
           class="key-setup"
           >配置客户端</router-link
         >
-        <button class="revoke" :disabled="busy || !!secret" @click="revoke(key)">
-          永久撤销
-        </button>
+        <button :disabled="busy" @click="lifecycle(key, true)">重置密钥</button>
+        <button class="revoke" :disabled="busy" @click="revoke(key)">永久撤销</button>
       </footer>
     </article>
     <p v-if="!keys.length && !busy && !error && !groupGap && !goal">
@@ -552,9 +646,11 @@ function revoke(key: PersonalKey) {
     </p>
     <aside>
       <p>
+        扣款含待结算消费。统计起点前的明细不计入额度。每日按报告时区切换，达到上限仅阻止新的付费请求，已开始的调用可能使消费超出上限。
+      </p>
+      <p>
         调用接口请使用签发时保存的个人
-        Key（xllm_…）。工作台登录密钥（xak_…）只用于登录。遗失凭据时，请新建并撤销旧
-        Key。
+        Key（xllm_…）。工作台登录密钥（xak_…）只用于登录。遗失凭据时，请重置密钥并更新客户端。
       </p>
       <details>
         <summary>渠道变更与使用限制</summary>
@@ -592,6 +688,71 @@ function revoke(key: PersonalKey) {
             maxlength="64"
             placeholder="例如 My Coding Key"
         /></label>
+        <details
+          class="guard"
+          :open="
+            !!(
+              prior?.expiresAt ||
+              prior?.dailyLimitUsd ||
+              prior?.totalLimitUsd ||
+              prior?.maxConcurrency
+            )
+          "
+        >
+          <summary>消费保护（可选）</summary>
+          <fieldset :disabled="busy" class="protection">
+            <label
+              >有效期<select v-model="limits.expiry">
+                <option v-if="prior?.expiresAt" value="keep">
+                  保留至 {{ date(prior.expiresAt) }}
+                </option>
+                <option value="never">永久有效</option>
+                <option
+                  v-for="days in [1, 7, 30, 90]"
+                  :key="days"
+                  :value="String(days)"
+                >
+                  {{ days }} 天
+                </option>
+                <option value="custom">自定义截止时间</option>
+              </select></label
+            >
+            <label v-if="limits.expiry === 'custom'"
+              >截止时间（本机时区）<input
+                v-model="limits.custom"
+                required
+                type="datetime-local"
+            /></label>
+            <label
+              >最大并发<input
+                v-model.trim="limits.concurrency"
+                inputmode="numeric"
+                placeholder="不限 · 1～1024"
+            /></label>
+            <label
+              >每日消费上限（USD）<input
+                v-model.trim="limits.daily"
+                inputmode="decimal"
+                placeholder="不限"
+              /><small v-if="prior"
+                >今日已扣 {{ amount(prior.spend?.dailyUsd) }}</small
+              ></label
+            >
+            <label
+              >累计消费上限（USD）<input
+                v-model.trim="limits.total"
+                inputmode="decimal"
+                placeholder="不限"
+              /><small v-if="prior"
+                >累计已扣 {{ amount(prior.spend?.totalUsd) }}</small
+              ></label
+            >
+          </fieldset>
+          <p>
+            留空表示不限，金额填 0
+            仅阻止付费调用。按钱包实际扣款计算，已开始的调用仍会结算，最终消费可能超过上限。
+          </p>
+        </details>
         <div v-if="goal" class="review">
           <b>本次目标 · {{ focus }} · {{ purpose }}</b>
           <p>
@@ -770,6 +931,46 @@ function revoke(key: PersonalKey) {
   </section>
 </template>
 <style scoped>
+.guard,
+.figures {
+  margin-block: 14px;
+}
+.guard summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.figures,
+.protection {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border: 0;
+  min-width: 0;
+}
+.figures {
+  border-block: 1px solid var(--rv-border);
+  font-variant-numeric: tabular-nums;
+}
+.figures dt {
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.figures dd {
+  margin: 6px 0 0;
+  font-weight: 600;
+}
+.figures span {
+  color: var(--rv-text-secondary);
+  font-weight: 400;
+}
+.key-state {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--rv-primary);
+  margin-inline-start: 8px;
+}
+
 .identity {
   margin-top: 10px;
   color: var(--rv-text-secondary);

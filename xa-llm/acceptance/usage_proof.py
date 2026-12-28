@@ -40,6 +40,8 @@ def restore_pricing(run, package, work):
     subprocess.run([*command, "restore", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
     for query in ("SELECT id,group_identity,revision,charge_credits,user_concurrency FROM llm.user_groups ORDER BY id",
                   "SELECT * FROM platform.credit_accounts ORDER BY user_id",
+                  "SELECT * FROM llm.personal_keys ORDER BY id",
+                  "SELECT * FROM llm.key_spend ORDER BY key_id",
                   "SELECT * FROM platform.credit_adjustments ORDER BY request_id",
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
                   "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
@@ -332,6 +334,21 @@ def verify(args, root):
         alt = http(API+"/keys",dict(name="Alternate",assignments={"general":"remote-b"},
                    authorization=authorization),key=alice)
         witness.add_credentials({"secondAliceKey":alt["token"]})
+        # Rotate a paused key and exercise the new Secret against the real Host.
+        alt_id = alt["key"]["keyId"]
+        alt_path = API + "/keys/" + alt_id
+        old_secret = alt["token"]
+        paused = http(alt_path+"/enabled",dict(revision=alt["key"]["revision"],enabled=False),key=alice)
+        http(API+"/v1/models",key=old_secret,expected=403)
+        alt = http(alt_path+"/reset",dict(revision=paused["revision"]),key=alice)
+        witness.add_credentials({"rotatedAliceKey":alt["token"]})
+        require(not alt["key"]["enabled"] and alt["key"]["keyId"] == alt_id, "Rotation re-enabled or replaced identity")
+        http(alt_path+"/reset",dict(revision=paused["revision"]),key=alice,expected=409)
+        http(API+"/v1/models",key=old_secret,expected=401)
+        http(API+"/v1/models",key=alt["token"],expected=403)
+        active = http(alt_path+"/enabled",dict(revision=alt["key"]["revision"],enabled=True),key=alice)
+        alt["key"] = http(alt_path+"/configure",dict(revision=active["revision"],dailyLimitUsd="0.000001",
+                          maxConcurrency=2,totalLimitUsd="30"),key=alice)
         alternate = turn(alt["token"])
         require(alternate["call"]["actualApiProvider"]=="remote-b", "Personal channel selection lost")
         amount += verify_value(alternate,1,"0.7")
@@ -484,6 +501,20 @@ def verify(args, root):
         east_totals = http(API + "/customers/statistics", key=east_active)["totals"]
         require(expected["completed"] == 9 and Decimal(expected["valueUsd"]) == amount + regular_amount
                 and Decimal(expected["consumptionUsd"])==actual,"Failed call entered main value")
+        def meters():
+            listing = http(API + "/keys",key=alice)
+            require(len(listing)==2, "Unexpected Key count")
+            for key in listing:
+                meter = key["spend"]
+                due = sum(Decimal(r["debitedUsd"]) for r in paid if r["call"]["consumptionKeyId"]==key["keyId"])
+                require(meter["available"] and Decimal(meter["totalUsd"])==due and meter["activeCalls"]==0,
+                        "Personal Key debit differs from wallet facts")
+            return {k["keyId"]:k for k in listing}
+
+        snapshot = meters()
+        require(snapshot[alt_id]["spend"]["lastUsedAt"] and snapshot[alt_id]["maxConcurrency"]==2 and
+                snapshot[alt_id]["secretResetAt"] and snapshot[alt_id]["dailyLimitUsd"]=="0.000001" and
+                Decimal(snapshot[alt_id]["spend"]["dailyUsd"])>=Decimal("0.000001"), "Missing lifecycle or spend")
         # Stop owned suppliers before restarting the Runtime. Reuse the exact local
         # files and credentials, then check the previous registered execution ID.
         for _, child in children.values():
@@ -501,8 +532,13 @@ def verify(args, root):
         require(http(API+"/consumption",key=alice)["channels"]["remote-a"]["multiplier"]=="0.5000",
                 "Current multiplier not restored")
         require(after_mapping == http(API+"/consumption",key=alice)["authorization"], "Reference changed authorization")
-        require(http(API+"/keys",key=alice) == [*original_keys,{**alt["key"],"effectiveAssignments":alt["key"]["assignments"]}],
-                "Key identity or selections changed after restart")
+        restored = meters()
+        for listing in (snapshot,restored):
+            for k in listing.values():
+                k["spend"].pop("lastUsedAt",None)
+        require(snapshot==restored, "Key identity, controls or spend changed after restart")
+        http(API+"/v1/models",key=old_secret,expected=401)
+        http(API+"/v1/models",key=alt["token"])
         require(history(alice,messageId=mid) == [personal], "Earlier price not frozen")
         require(history(bob,messageId=unpriced["call"]["messageId"])[0]["pricing"] == "unpriced", "Unexpected backfill")
         signed = ui.login(alice)
@@ -548,6 +584,45 @@ def verify(args, root):
             run.wait_for(lambda: http(API+"/usage/storage")["dropped"] >= 1,6,"storage failure reporting")
         require(totals() == expected and http(STATS,key=bob)["gap"], "Lost write not disclosed")
         print("PASS PostgreSQL locked, real terminal delivered and coverage gap reported",flush=True)
+        sent = sim.control()["recent"]
+        def denied(path, token, model, extra=None):
+            response, _, headers = gate.request("localhost","POST",API+path,token,
+                    headers={"Content-Type":"application/json",**(extra or {})},
+                    body=json.dumps({**request,"model":model}))
+            lowered = {k.lower():v for k,v in headers.items()}
+            require(response==402 and lowered.get("x-xa-access-reason")=="key_daily_limit_reached"
+                    and "x-xa-message-id" not in lowered, f"Missing personal limit refusal at {path} (HTTP {response})")
+        denied("/v1/messages",alt["token"],"flash")
+        denied("/desktop/general/v1/messages",alt["token"],"desktop-flash")
+        denied("/playground/messages",alice,"flash",{"X-XA-Expected-Channel":"remote-b","X-XA-Consumption-Key-Id":alt_id})
+        require(sent==sim.control()["recent"],"A denied call reached the upstream simulator")
+        signed.goto(run.url+"/llm/keys")
+        card = signed.locator(".consumer article").filter(has_text="Alternate")
+        card.get_by_text("今日达限",exact=True).wait_for()
+        click(card,"编辑")
+        config = signed.locator("#key-assignment")
+        config.get_by_label("每日消费上限").fill("10")
+        click(signed,"确认修改")
+        card.locator(".figures").filter(has_text="$10").wait_for()
+        click(card,"暂停使用")
+        card.get_by_text("已暂停",exact=True).wait_for()
+        click(card,"恢复使用")
+        card.get_by_text("使用中",exact=True).wait_for()
+        signed.once("dialog",lambda dialog:dialog.accept())
+        click(card,"重置密钥")
+        signed.locator(".one-time").wait_for()
+        click(signed,"我已保存")
+        http(API+"/v1/models",key=alt["token"],expected=401)
+        require(meters()[alt_id]["spend"]["totalUsd"]==snapshot[alt_id]["spend"]["totalUsd"],"Browser rotation lost spend")
+        card.get_by_role("link",name="查看消费明细").click()
+        table = signed.locator(".calls tbody tr")
+        success = table.filter(has=signed.locator(".result.completed"))
+        success.first.wait_for()
+        require(signed.get_by_placeholder("Key ID，非密钥").input_value()==alt_id and success.count()==1,
+                "History did not isolate the chosen Key")
+        success.first.click()
+        signed.locator(".usage-detail").filter(has_text=alternate["call"]["messageId"]).wait_for()
+        print("PASS soft limit on all three paths, no upstream request, browser lifecycle and Key detail",flush=True)
         restore_pricing(run,runtime[0],work)
 
 

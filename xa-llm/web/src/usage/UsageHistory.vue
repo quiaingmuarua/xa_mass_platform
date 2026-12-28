@@ -62,7 +62,13 @@ const series = {
   tokens: "Token",
   requests: "请求数"
 };
-const range = ref("7d"),
+const linkedKey =
+  !trace &&
+  typeof route.query.key === "string" &&
+  /^[a-f0-9-]{36}$/i.test(route.query.key)
+    ? route.query.key
+    : "";
+const range = ref(linkedKey ? "today" : "7d"),
   from = ref(""),
   to = ref("");
 const group = ref<keyof typeof groupNames>("model"),
@@ -73,11 +79,12 @@ const target = typeof route.query.messageId === "string" ? route.query.messageId
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
   ...account,
+  ...(linkedKey ? { key: linkedKey } : {}),
   messageId: target,
   model: typeof route.query.model === "string" ? route.query.model : ""
 });
 const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
-const opened = ref(!!target || trace),
+const opened = ref(!!target || !!linkedKey || trace),
   busy = ref(false),
   error = ref(""),
   focused = shallowRef<Line>();
@@ -373,7 +380,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="periods">
         <button
-          v-if="analysis || trace"
+          v-if="analysis || trace || filters.key"
           :aria-pressed="range === '15m' && !exact"
           @click="
             range = '15m';

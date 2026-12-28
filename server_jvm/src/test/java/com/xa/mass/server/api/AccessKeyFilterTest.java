@@ -57,7 +57,7 @@ class AccessKeyFilterTest {
                 return method.equals("GET") && path.equals("/api/v1/whoami");
             }
             public Identity resolve(String token) {
-                return token.equals("example_valid") ? new Identity("1000", "ref") : null;
+                return token.equals("example_valid") ? new Identity("1000", "ref", 1) : null;
             }
         });
         var client = MockMvcBuilders.standaloneSetup(new Routes())

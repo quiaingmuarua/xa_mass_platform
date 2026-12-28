@@ -75,8 +75,9 @@ public class ChatConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.consumption", name = "enabled", havingValue = "true")
     Consumption consumption(RuntimeDatabase database, SupplyDefinitions definitions,
-                            ObjectProvider<UserDirectory> users) throws java.sql.SQLException {
-        return new Consumption(database, definitions, users::getObject);
+                            ObjectProvider<UserDirectory> users, Settings settings) throws java.sql.SQLException {
+        return new Consumption(database, definitions, users::getObject,
+                java.time.Clock.system(java.time.ZoneId.of(settings.usage().reportingZone())));
     }
 
     record ManagedSupply(boolean enabled, String hostKey,

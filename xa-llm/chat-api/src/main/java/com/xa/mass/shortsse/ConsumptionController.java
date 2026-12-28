@@ -50,7 +50,10 @@ public final class ConsumptionController {
         } else if (!selectors.isEmpty()) throw new Failure(403, "unexpected_selector");
         if (consumption == null) throw new Failure(403, "key_required");
         if (id == null || request.getHeader("x-api-key") != null) throw new Failure(403, "key_required");
-        return consumption.scope(caller.userId(), id);
+        var scope = consumption.scope(caller.userId(), id);
+        if (!playground && request.getAttribute(AccessKeyFilter.APPLICATION_KEY_REVISION) instanceof Long revision
+                && revision != scope.key().secretRevision()) throw new Failure(401,"key_invalid");
+        return scope;
     }
 
     private Consumption enabled() {
@@ -67,8 +70,10 @@ public final class ConsumptionController {
     @ExceptionHandler({IllegalArgumentException.class, IOException.class})
     ResponseEntity<SupplyController.SupplyError> invalid() { return failure(new Failure(400, "invalid_request")); }
 
-    public record KeyForm(String name, Map<String,String> assignments, String authorization) {}
-    public record KeyChange(long revision, String name, Map<String,String> assignments, String authorization) {}
+    public record KeyForm(String name, Map<String,String> assignments, String authorization,
+            String expiresAt, String dailyLimitUsd, String totalLimitUsd, Integer maxConcurrency) {}
+    public record KeyChange(long revision, String name, Map<String,String> assignments, String authorization,
+            String expiresAt, String dailyLimitUsd, String totalLimitUsd, Integer maxConcurrency) {}
     public record GroupDraft(String id, String name, String description, long revision, boolean enabled,
                              boolean recommended, Map<String, ModelGroups.Grant> channels, Map<String,String> defaults) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
@@ -117,7 +122,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "chat.use and chat Project.",
+    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -129,6 +134,31 @@ public final class ConsumptionController {
     }
 
     public record KeyRevision(long revision) {}
+    public record KeyEnabled(long revision, boolean enabled) {}
+
+    @Capability("chat.use")
+    @PostMapping(value = "/keys/{keyId}/enabled", consumes = "application/json")
+    @Operation(summary = "Pause or resume an owned Key without replacing its credentials or limits",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = KeyEnabled.class))))
+    @ApiResponse(responseCode = "200", description = "Success")
+    public PersonalKey enable(@Parameter(hidden = true) TaskCaller caller, @PathVariable String keyId,
+                              HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SupplyController.consumer(caller, request, response);
+        return enabled().enable(caller.userId(), keyId, SupplyController.input(request));
+    }
+
+    @Capability("chat.use")
+    @PostMapping(value = "/keys/{keyId}/reset", consumes = "application/json")
+    @Operation(summary = "Replace only the personal Key secret. Save the token now. It cannot be retrieved again.",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = KeyRevision.class))))
+    @ApiResponse(responseCode = "200", description = "Success")
+    public Issued reset(@Parameter(hidden = true) TaskCaller caller, @PathVariable String keyId,
+                        HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SupplyController.consumer(caller, request, response);
+        return enabled().reset(caller.userId(),keyId,SupplyController.input(request));
+    }
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/revoke", consumes = "application/json")

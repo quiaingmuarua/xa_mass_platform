@@ -7,6 +7,10 @@ import com.xa.mass.shortsse.ProviderAffinity.Provider;
 
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.sql.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +21,12 @@ final class UsageDatabase {
 
     private final com.xa.mass.server.credits.PlatformWallet accounts;
     UsageDatabase(RuntimeDatabase database) { this(database,null); }
+    private final ZoneId zone;
     UsageDatabase(RuntimeDatabase database, com.xa.mass.server.credits.PlatformWallet accounts) {
+        this(database,accounts,ZoneId.of("Asia/Shanghai"));
+    }
+    UsageDatabase(RuntimeDatabase database, com.xa.mass.server.credits.PlatformWallet accounts, ZoneId zone) {
+        this.zone=zone;
         this.database=database;
         this.accounts=accounts;
     }
@@ -126,19 +135,88 @@ final class UsageDatabase {
                 int[] counts=p.executeBatch();
                 if (paid) {
                     if (counts.length!=batch.size()) throw new SQLException("Incomplete usage batch");
-                    var debits=new HashMap<String,java.math.BigDecimal>();
+                    var debits=new HashMap<String,BigDecimal>();
+                    var keys=new HashMap<String,KeyDelta>();
                     for (int i=0;i<counts.length;i++) {
                         var item=batch.get(i);
                         if (!item.reserved()) continue;
                         if (counts[i]==0) verifyPrior(db,item);
                         else if (counts[i]!=1) throw new SQLException("Unconfirmed insert count");
-                        else if (item.decision().debit().signum()>0)
-                            debits.merge(item.call().userId(),item.decision().debit(),java.math.BigDecimal::add);
+                        else if (item.decision().debit().signum()>0) {
+                            var call=item.call();
+                            var amount=item.decision().debit();
+                            if (call.consumptionKeyId()==null) throw new SQLException("Missing personal Key identity");
+                            debits.merge(call.userId(),amount,BigDecimal::add);
+                            keys.computeIfAbsent(call.consumptionKeyId(),id -> new KeyDelta(call.userId()))
+                                    .add(call.userId(),LocalDate.ofInstant(Instant.ofEpochMilli(call.finishedAt()),zone),amount);
+                        }
                     }
                     accounts.debit(db,debits);
+                    updateSpend(db,keys);
                 }
             }
             db.commit();
+        }
+    }
+
+    /** Only the newest day's subtotal is needed for admission. Late rows still add to the total. */
+    private static final class KeyDelta {
+        final String owner;
+        LocalDate day;
+        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal daily = BigDecimal.ZERO;
+        KeyDelta(String owner) { this.owner = owner; }
+        void add(String user, LocalDate date, BigDecimal value) throws SQLException {
+            if (!owner.equals(user)) throw new SQLException("Personal Key owner mismatch");
+            total = total.add(value);
+            if (day==null || date.isAfter(day)) {
+                day = date;
+                daily = value;
+            } else if (date.equals(day)) daily = daily.add(value);
+        }
+    }
+
+    private void updateSpend(Connection db, Map<String,KeyDelta> keys) throws SQLException {
+        if (keys.isEmpty()) return;
+        int n = keys.size();
+        String[] ids = new String[n], owners = new String[n], days = new String[n];
+        BigDecimal[] totals = new BigDecimal[n], daily = new BigDecimal[n];
+        int i=0;
+        for (var entry:keys.entrySet()) {
+            var delta=entry.getValue();
+            ids[i]=entry.getKey();
+            owners[i]=delta.owner;
+            days[i]=delta.day.toString();
+            totals[i]=delta.total;
+            daily[i++]=delta.daily;
+        }
+        try(var q=db.prepareStatement("""
+                UPDATE llm.key_spend s
+                SET total_debited=s.total_debited+t.total,
+                    day_debited=CASE WHEN s.reporting_day>t.day THEN s.day_debited
+                                     WHEN s.reporting_day=t.day THEN s.day_debited+t.daily ELSE t.daily END,
+                    reporting_day=greatest(s.reporting_day,t.day), reporting_zone=?
+                FROM unnest(?::text[],?::text[],?::date[],?::numeric[],?::numeric[]) t(id,owner,day,total,daily)
+                WHERE s.key_id=t.id AND s.user_id=t.owner AND (s.reporting_zone IS NULL OR s.reporting_zone=?)
+                RETURNING s.key_id
+                """)) {
+            q.setString(1,zone.getId());
+            q.setArray(2,db.createArrayOf("text",ids));
+            q.setArray(3,db.createArrayOf("text",owners));
+            q.setArray(4,db.createArrayOf("date",days));
+            q.setArray(5,db.createArrayOf("numeric",totals));
+            q.setArray(6,db.createArrayOf("numeric",daily));
+            q.setString(7,zone.getId());
+            try(var r=q.executeQuery()) {
+                while(r.next()) keys.remove(r.getString(1));
+            }
+        }
+        // Revocation deletes the meter. A fresh READ COMMITTED statement sees a concurrent delete.
+        if (!keys.isEmpty()) try(var q=db.prepareStatement("SELECT FROM llm.personal_keys WHERE id=ANY(?) LIMIT 1")) {
+            q.setArray(1,db.createArrayOf("text",keys.keySet().toArray()));
+            try(var r=q.executeQuery()) {
+                if(r.next()) throw new SQLException("Missing or inconsistent active Key spend");
+            }
         }
     }
 

@@ -534,7 +534,16 @@ class Journey:
         self.ready(self.fleet)
         self.effort["faultIsolationAndRepairWrites"] = self.admin.writes - incident
 
-    def persisted(self):
+    def persisted(self, *, restarted=False):
+        def durable_keys(login):
+            keys = login.request(BASE + "/keys")
+            for key in keys:
+                meter = key["spend"]
+                require(meter["available"] and meter["activeCalls"] == 0, "Missing or busy personal Key meter")
+                last = meter.pop("lastUsedAt", None)
+                require(not restarted or last is None, "Restored a prior process's Key admission time")
+            return keys
+
         a = self.admin.request
         supply = a(SUPPLY)
         return dict(
@@ -553,8 +562,8 @@ class Journey:
                 }
                 for name, item in supply["providers"].items()
             },
-            keys=self.alice.login.request(BASE + "/keys"),
-            bobKeys=self.bob_login.request(BASE + "/keys"),
+            keys=durable_keys(self.alice.login),
+            bobKeys=durable_keys(self.bob_login),
         )
 
     def restart(self):
@@ -570,7 +579,7 @@ class Journey:
         self.run.restart()
         require(old.poll() is not None and old.pid != self.run.process.pid, "Restart skipped")
         require(self.ready(stable) == identities, "Restart changed active identities")
-        verify_recovery(before, self.persisted(), self.admin.writes - writes)
+        verify_recovery(before, self.persisted(restarted=True), self.admin.writes - writes)
         require(not self.alice.login.usage(self.first), "Unexpected retained instance history")
         self.viewer.request(SUPPLY, expected=403)
         require("protection" not in self.viewer.cooldown(HOST, "pro-a"), "Restored role leak")

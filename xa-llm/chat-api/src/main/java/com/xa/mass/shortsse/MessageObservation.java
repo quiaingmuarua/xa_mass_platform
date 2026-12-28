@@ -2,6 +2,7 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.ApiProviderConfig;
 import java.util.concurrent.atomic.AtomicLong;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import tools.jackson.databind.JsonNode;
 import static com.xa.mass.shortsse.CallObserver.Outcome;
 
@@ -25,7 +26,11 @@ final class MessageObservation {
     private boolean finalOutput;
 
     void admit() {
-        if (terms.chargeCredits()) ticket=observer.admit(userId, model, assignment.channel, price, terms);
+        boolean paid = terms.chargeCredits() && terms.multiplierUnits()!=0 && !UsagePricing.free(price);
+        if (paid && price.rates()==null) throw new ManagedBuiltInChatHost.Failure(503,"model_price_unavailable");
+        assignment.admit(terms, paid, () -> {
+            if (terms.chargeCredits()) ticket=observer.admit(userId, model, assignment.channel, price, terms);
+        });
     }
     Integer inputBytes, upstreamStatus;
     Boolean streaming;
@@ -161,11 +166,13 @@ final class MessageObservation {
                     assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider);
             if (ticket == null) observer.finished(callId, fact, price, terms);
             else {
-                ticket.complete(callId, fact, price, terms, finalOutput);
+                ticket.complete(callId, fact, price, terms, finalOutput, assignment);
                 observer.onFinished(fact);
             }
         } catch (RuntimeException ignored) {
             warn();
+        } finally {
+            if (assignment != null) assignment.release();
         }
     }
 }

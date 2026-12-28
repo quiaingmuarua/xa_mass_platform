@@ -45,11 +45,12 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             new Exemption("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/commands:consume"),
             new Exemption("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/results:append"));
 
+    public static final String APPLICATION_KEY_REVISION = AccessKeyFilter.class.getName() + ".applicationKeyRevision";
     public static final String APPLICATION_KEY = AccessKeyFilter.class.getName() + ".applicationKey";
 
     /** A scoped credential cannot authenticate any other operation, even for an administrator. */
     public interface ApplicationKey {
-        record Identity(String userId, String keyId) {}
+        record Identity(String userId, String keyId, long secretRevision) {}
         String prefix();
         boolean admits(String method, String path);
         Identity resolve(String token);
@@ -154,6 +155,7 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
                 }
                 caller = directory.applicationCaller(key.userId());
                 request.setAttribute(APPLICATION_KEY, key.keyId());
+                request.setAttribute(APPLICATION_KEY_REVISION, key.secretRevision());
             } else {
                 caller = directory.authenticate(token);
             }
