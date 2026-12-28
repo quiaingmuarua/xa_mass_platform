@@ -58,7 +58,7 @@ def verify(args, root):
     work.mkdir()
     (work / "hosts").write_text("127.0.0.1 localhost\n")
     options = Namespace(gateway_fixture=Path("distribution/server").resolve(), redis_image=None,
-                        remote_management=True, managed=True, provider_affinity=True)
+                        remote_management=True, managed=True, provider_affinity=True, verify_credits=not args.import_from)
     if args.import_from:
         prior = Namespace(runtime_zip=args.import_from.resolve(),
                           candidate=local_receipt(args.import_from,root/"previous.json"))
@@ -218,14 +218,21 @@ def verify(args, root):
         http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         page = ui.login(api.key, console=True)
-        page.goto(run.url + "/?view=users")
-        page.get_by_label("积分账户 alice", exact=True).first.click()
-        wallet = page.locator(".usd-account")
+        console = ui.browser.new_context(viewport={"width":1536,"height":960},locale="zh-CN").new_page()
+        console.set_default_timeout(12000)
+        console.goto(run.url + "/")
+        console.get_by_label("访问密钥",exact=True).fill(api.key)
+        click(console,"进入控制台")
+        console.get_by_text("用户管理", exact=True).first.click()
+        console.get_by_label("查询积分 userId").fill("alice")
+        click(console,"查询账户")
+        wallet = console.locator(".usd-account")
         wallet.get_by_label("金额 · USD").fill("10")
         wallet.get_by_label("调整原因").fill("isolated acceptance")
         click(wallet,"核对调整")
         click(wallet,"确认调整")
         wallet.get_by_text("调整已入账",exact=False).wait_for()
+        console.context.close()
         account = "/api/v1/credits/accounts/alice"
         require(http(account)["availableUsd"]=="10", "Unexpected opening balance")
         http(account,key=east,expected=403)

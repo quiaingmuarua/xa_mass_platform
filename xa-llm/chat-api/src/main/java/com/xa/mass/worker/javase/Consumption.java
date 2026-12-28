@@ -711,7 +711,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             int available = member == null ? 0 : modelIds(following).size();
             // A new group's random identity is assigned by the server, never supplied by the reviewer.
             Object reviewed = before == null && member == null
-                    ? List.of(after.id(), after.name(), after.description(), after.enabled(), after.channels(), after.defaults())
+                    ? List.of(after.id(), after.name(), after.description(), after.enabled(), after.channels(), after.defaults(),
+                              after.chargeCredits(), after.userConcurrency())
                     : after;
             var confirmation = hash(JSON.toJson(Arrays.asList(state.revision, d.revision(), member, before, reviewed,
                     next.recommended(), affected, keys, available, priceKeys, reconfigureKeys)));

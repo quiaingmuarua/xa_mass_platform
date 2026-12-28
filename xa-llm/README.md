@@ -937,6 +937,34 @@ stay blank, estimates and failed observations are separate. A gap warning
 applies to both the view and export. These statistics do not issue charges,
 convert currency, allocate supplier costs or settle commissions.
 
+## USD Credits
+
+Groups default to observation only. To charge a group, verify the installed model references
+and channel multipliers, fund the members in Console, then choose **从 Credits 账户扣款**
+and confirm the affected people and Keys. The limit defaults to four concurrent calls per
+user (1–1024), shared across personal credentials, Native, Desktop and Playground.
+A zero multiplier permits free use without a positive balance. Paid admission checks the
+current balance locally before submission. Already admitted work can finish below zero.
+Missing prices block paid submission. An incomplete billable meter or unsuccessful delivery
+does not debit. Missing cache counters alone allow an estimate from the reported counters.
+A stream needs a final output count and native stop, along with the verified receipt and
+successfully written terminal. Five consecutive unmeterable deliveries on a route, or
+five interrupted outputs for one user, trigger a 60-second cooldown for that scope.
+
+`GET /api/v1/llm/credits` shows the member's own balance and policy. An insufficient balance
+returns 402, concurrency and cooldown return 429, unavailable prices, metering or settlement
+return 503. Inspect X-XA-Access-Reason. No rejected request switches channels or runs for free.
+The Usage detail carries debitStatus and debitedUsd separately from consumptionUsd. Older calls
+remain legacy. Customer reports expose only the scoped application debits.
+
+A paid call reserves space, never money. The single writer commits the new call rows and
+aggregated account deltas in one transaction. Admission pauses at 2,048 unsettled calls
+(including active calls), five seconds of completed backlog, writer failure or no space.
+An unresolved paid batch stays with the writer. A confirmed replay cannot debit twice.
+Inspect settlement in /usage/storage. Daily reports can lag. After a crash only committed
+funds are restored. The platform absorbs lost uncommitted work. Count and time thresholds
+do not guarantee a maximum USD exposure. No automatic historical repricing or deletion.
+
 ## Usage
 
 The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM
@@ -995,8 +1023,8 @@ Neither missing nor failed evidence implies zero supplier charges.
 The four standard unit prices share one multiplier. For example, 10,000
 ordinary input, 2,000 output, 90,000 cache reads and zero cache writes at
 USD 1, 5, 0.10 and 1.25 per million give USD 0.029 in standard value.
-At 0.6× the consumption value is USD 0.0174. Both values are informational.
-There is no debit, currency conversion or supplier-cost calculation.
+At 0.6× the consumption value is USD 0.0174. Both values describe consumption. Only an opted-in group can debit the platform USD account.
+There is no currency conversion or supplier-cost calculation.
 
 `price`, `pricing` and `valueUsd` retain their standard meanings.
 `consumptionUsd` is the integer standard amount multiplied by the factor

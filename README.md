@@ -116,7 +116,9 @@ determine ownership.
   its schema, constraints, transaction boundaries and access logic. The platform
   coordinates [migrations, backups and recovery](distribution/server/POSTGRESQL.md).
 - **Runtime Data.** Redis Owners retain their state transitions and atomic
-  operations, including long-lived Worker registrations and the credit ledger.
+  operations, including long-lived Worker registrations and the legacy Batch Checks point ledger.
+- **USD Credits.** Server controls admission in the single Runtime. PostgreSQL commits
+  account deltas and application receipts together. See [USD accounts](server_jvm/README.md#user-credit-accounts).
   Matching keeps bounded candidate stock in memory. A saved Pool target and
   the candidates that currently satisfy it have different lifecycles.
 - **Deployment and external data.** Deployment settings, independent secrets,

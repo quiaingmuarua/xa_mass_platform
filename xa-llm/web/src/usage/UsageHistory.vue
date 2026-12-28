@@ -921,6 +921,11 @@ onBeforeUnmount(() => {
         {{ health.pending }} · 本次已知丢失 {{ health.dropped }}
       </summary>
       <p>
+        <template v-if="health.settlement">
+          付费结算 {{ health.settlement.status === "ready" ? "正常" : "暂停" }} · 在途
+          {{ health.settlement.inFlight }} · 待确认 {{ health.settlement.waiting }} ·
+          最长等待 {{ health.settlement.oldestMs ?? 0 }} ms<br />
+        </template>
         最早记录 {{ stamp(health.oldestAt ?? undefined, true) }} · 最近写入
         {{ stamp(health.lastWrite ?? undefined, true) }} · 调用明细及索引
         {{ health.bytes == null ? "—" : (health.bytes / 1048576).toFixed(2) + " MiB" }}

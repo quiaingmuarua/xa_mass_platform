@@ -45,6 +45,14 @@ Set `ingress.limits` to the reviewed listener limits. The template shows the sup
 
 Keep the existing reviewed `acceptance.worker-inventory-file` for a strict upgrade. If the deployment has changed, [reconcile it against the old site](examples/xa-llm/README.md#check-a-strict-worker-inventory) before switching. A bounded read can confirm up to 999 registered identities. Scheduling and network reads use batches of at most 100.
 
+## Check Credits before switching
+
+For a first V11 upgrade keep existing groups in observation mode until funded. Before any
+later switch, compare the installed model reference with the candidate for paid groups.
+Check changed prices, missing offers and zero multipliers with the Project administrator.
+Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
+after a restore. Contract 5 prevents returning to binaries that do not charge.
+
 ## Install or upgrade
 
 **Before draining an existing XA LLM site**, confirm access to the
