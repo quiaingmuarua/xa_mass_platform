@@ -253,6 +253,14 @@ the shared account and model usage. No automatic conversion, refund or downgrade
 
 ## Personal Key controls
 
+V14 raises the minimum Runtime contract to 8. A user with no legacy
+`access_key_sha256` stays disabled. After migration `platform.users.enabled`
+governs access independently of that credential. Restore it and the unique
+`platform.external_identities` associations with the rest of the directory.
+A restore requires fresh browser sign-in. Provider client secrets remain
+external to backups. Verify an enabled platform manager with a key before
+the upgrade. Earlier runtimes cannot enforce account suspension.
+
 V13 raises the minimum Runtime contract to 7. Older binaries cannot enforce
 pause, expiry, concurrency or debit thresholds. Existing credentials and routes
 survive, with unrestricted settings. `llm.key_spend` starts at migration

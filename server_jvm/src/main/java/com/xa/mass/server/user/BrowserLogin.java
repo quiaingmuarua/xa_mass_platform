@@ -27,6 +27,7 @@ public final class BrowserLogin {
     private final UserDirectory users;
     private final BrowserSessions sessions;
     private final ExternalAuthorization oauth;
+    private final java.util.function.LongSupplier now;
     private final LinkedHashMap<String, Flow> pending = new LinkedHashMap<>();
 
     public record Start(String purpose, String workspace) {}
@@ -41,7 +42,14 @@ public final class BrowserLogin {
         @Override public String toString() { return "Authorization"; }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
     BrowserLogin(LoginProviders providers, UserDirectory users, ExternalAuthorization oauth) {
+        this(providers, users, oauth, System::nanoTime);
+    }
+
+    BrowserLogin(LoginProviders providers, UserDirectory users, ExternalAuthorization oauth,
+                 java.util.function.LongSupplier now) {
+        this.now = now;
         this.providers = providers;
         this.users = users;
         this.sessions = users.sessions;
@@ -89,7 +97,7 @@ public final class BrowserLogin {
         String intent = request.getHeader("X-XA-Binding");
         if (bind && (intent == null || !intent.matches("[a-zA-Z0-9_-]{32,100}"))) throw invalid();
         var flow = new Flow(provider, random(), random(), random(), destination, bind ? caller.userId() : null,
-                bind ? credential(request) : null, bind ? intent : null, System.nanoTime() + TIMEOUT.toNanos(), null);
+                bind ? credential(request) : null, bind ? intent : null, now.getAsLong() + TIMEOUT.toNanos(), null);
         String handle = random();
         synchronized (pending) {
             pending.remove(cookie(request, FLOW));
@@ -187,11 +195,11 @@ public final class BrowserLogin {
         return flow == null || expired(flow) ? null : flow;
     }
 
-    private static boolean expired(Flow flow) { return System.nanoTime() - flow.limit() >= 0; }
+    private boolean expired(Flow flow) { return now.getAsLong() - flow.limit() >= 0; }
 
     private void clean() {
         while (!pending.isEmpty() && expired(pending.firstEntry().getValue())) pending.pollFirstEntry();
-        if (pending.size() >= 4096) pending.values().removeIf(BrowserLogin::expired);
+        if (pending.size() >= 4096) pending.values().removeIf(this::expired);
     }
 
     private static void setCookie(HttpServletResponse response, String name, String value, Duration ttl) {

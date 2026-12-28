@@ -39,6 +39,36 @@ For a new installation create the initial administrator once. The parent directo
 
 Set initialization.administrator-seed and acceptance.administrator-key-file to those files. For an existing installation use an authorized existing administrator key. Never put secret values in the YAML. The deployer passes only runtime credentials to the service.
 
+## Browser login
+
+Existing deployments can omit `authentication`. To offer browser login to
+existing users, use one HTTPS Console origin for both workbenches. Keep an
+enabled platform administrator's `xak_` available for recovery.
+
+1. Register a GitHub OAuth App or Google web client privately. With the example
+   host, the exact callback is `https://console.example.com/api/v1/auth/github/callback`
+   or `https://console.example.com/api/v1/auth/google/callback`. Include any
+   non-default HTTPS port. Keep Worker and Console domains separate.
+2. In the template set `authentication.public-origin` to that Console origin
+   without a path. Set `enabled: true`, `client-id` and `client-secret-file`
+   under each selected provider. Use a private, absolute, one-line secret file
+   per client. The unit passes it through systemd credentials. Neither the
+   installer nor the disabled providers need internet access. Live login needs
+   outbound HTTPS to the selected provider's authorization, token and user
+   or signing-key endpoints. Keep the system clock accurate.
+3. Run the normal dry-run and deploy. Confirm `GET /api/v1/auth/providers`
+   lists the intended providers. Keep callback query strings out of proxy
+   logs. Retain the normal maintenance and acceptance restrictions.
+4. Sign in with the existing platform key. In **登录方式**, choose **绑定 GitHub**
+   or **绑定 Google**, authorize, verify both accounts and select **确认绑定**.
+   Sign out, sign back in with the provider and check the original ID, Project
+   and wallet. Unlinked accounts receive no new account or permissions.
+5. Before disabling a provider check accounts relying on it and provide an
+   alternate login. A restart ends browser sessions. If login fails, verify
+   origin, callback, enabled client, credentials and clock. Use the emergency
+   key for recovery. For a lost confirmation response, inspect **登录方式**
+   before repeating anything. Never copy a callback, cookie or token into logs.
+
 ## Preserve the installation
 
 Set `ingress.limits` to the reviewed listener limits. The template shows the supported keys. Count external Workers across all Basic and Provider groups and include Manager connections. Supply both required-worker-connections and required-per-credential to catch insufficient limits before stopping services. Account for both sides of proxied connections, open files and reconnection bursts. Keep any existing ACME webroot and update the certificate renewal hook to test and reload the dedicated ingress unit. Keep non-LLM Provider group IDs under `ingress.provider-groups`. The application supplies its own chat group IDs. Preserve the existing Basic credential contracts.
@@ -56,7 +86,7 @@ after a restore. Contract 5 prevents returning to binaries that do not charge.
 When crossing V13, drain the previous Runtime before migration. Existing personal
 API Keys keep their credentials and grants. Daily and total debit tracking starts
 at upgrade. Keep the Usage reporting zone unchanged for a normal restart.
-Runtime contract 7 is required after this change. Check Key status and spend
+V13 requires Runtime contract 7. V14 raises the minimum to 8. Check Key status and spend
 after restoration and reconcile rotations and revocations before reopening traffic.
 
 When crossing V12, run the dry run with the previous Runtime online.
@@ -66,6 +96,11 @@ The installer checks the old point ledger and archives it without converting poi
 After migration, set and activate the intended USD prices in Batch Checks, then fund
 the Task owners via the Console. Confirm that the quote uses the expected USD amount
 before approving. Do not start an older binary after this migration.
+
+V14 marks legacy accounts with an existing platform key as enabled and
+leaves accounts without one disabled. It creates empty external identity
+bindings. Check recovery access before maintenance. A pre-V14 executable
+cannot enforce independent account status and cannot reopen this database.
 
 ## Install or upgrade
 

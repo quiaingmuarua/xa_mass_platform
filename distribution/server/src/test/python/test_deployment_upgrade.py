@@ -19,6 +19,34 @@ from deployment.common import digest
 
 @unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
 class MasterCredentialTest(unittest.TestCase):
+    def test_external_login_needs_matching_console_and_private_credential(self):
+        from deployment.config import configure_login
+
+        mass, credentials = {}, {}
+        configure_login({}, mass, credentials)
+        self.assertEqual((mass, credentials), ({}, {}))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "secret"
+            origin = "https://example.test"
+            auth = {"public-origin": origin,
+                    "google": {"enabled": True, "client-id": "client", "client-secret-file": str(path)},
+                    "github": {"enabled": False}}
+            raw = {"authentication": auth}
+            for settings in ({}, {"ingress": {"portal-origin": origin + ":444"}}):
+                with self.assertRaises(Problem):
+                    configure_login(raw, settings, credentials)
+            mass["ingress"] = {"portal-origin": origin}
+            with self.assertRaises(Problem):
+                configure_login(raw, mass, credentials)
+            path.write_text("private-value")
+            path.chmod(0o600)
+            configure_login(raw, mass, credentials)
+            self.assertEqual(credentials, {"login-google": path})
+            self.assertEqual(mass["authentication"], {"public-origin": origin,
+                             "google": {"client-id": "client", "enabled": True}})
+            self.assertNotIn("private-value", str(mass))
+
+
     def test_owner_only_view_of_systemd_credential(self):
         from deployment.host import private_master
 

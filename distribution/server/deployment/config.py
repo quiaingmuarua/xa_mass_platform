@@ -68,6 +68,25 @@ def ingress_limits(ingress):
     return {k.replace("-", "_"): v for k, v in values.items()}
 
 
+def configure_login(raw, mass, credentials):
+    auth = section(raw, "authentication", "public-origin github google", False)
+    for provider in ("github", "google"):
+        client = section(auth, provider, "enabled client-id client-secret-file", False)
+        if not flag(client, "enabled"):
+            continue
+        need("ingress" in mass and auth.get("public-origin") == mass["ingress"]["portal-origin"],
+             "LOGIN_ORIGIN", "Use the exact HTTPS console origin for authentication.")
+        client_id = client.get("client-id")
+        need(isinstance(client_id, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,255}", client_id)
+             and client.get("client-secret-file"), "LOGIN_CLIENT", "Supply the client id and private secret file.")
+        path = absolute(client["client-secret-file"])
+        need(private(path).stat().st_size <= 4096 and secret(path).strip(), "LOGIN_SECRET", "Check the login secret file.")
+        credentials["login-" + provider] = path
+        mass.setdefault("authentication", {"public-origin": auth["public-origin"]})[provider] = {
+            "enabled": True, "client-id": client_id
+        }
+
+
 class Config:
     def __init__(self, root, identity, path):
         self.root, self.identity = root, identity
@@ -295,22 +314,7 @@ class Config:
                     "runtime-websocket": {"public-uri": f"wss://{origin}/api/v1/worker-delivery/websocket"}
                 }
             }
-        auth = section(raw, "authentication", "public-origin github google", False)
-        for provider in ("github", "google"):
-            client = section(auth, provider, "enabled client-id client-secret-file", False)
-            if not flag(client, "enabled"):
-                continue
-            need(self.tls and auth.get("public-origin") == mass["ingress"]["portal-origin"],
-                 "LOGIN_ORIGIN", "Use the exact HTTPS console origin for authentication.")
-            client_id = client.get("client-id")
-            need(isinstance(client_id, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,255}", client_id)
-                 and client.get("client-secret-file"), "LOGIN_CLIENT", "Supply the client id and private secret file.")
-            path = absolute(client["client-secret-file"])
-            need(secret(path).strip() and path.stat().st_size <= 4096, "LOGIN_SECRET", "Check the login secret file.")
-            self.credentials["login-" + provider] = path
-            mass.setdefault("authentication", {"public-origin": auth["public-origin"]})[provider] = {
-                "enabled": True, "client-id": client_id
-            }
+        configure_login(raw, mass, self.credentials)
         if self.apps["llm"]:
             cfg = {
                 "consumption": {"enabled": True},

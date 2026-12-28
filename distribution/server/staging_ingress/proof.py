@@ -314,8 +314,8 @@ def _verify_private(directory: Path, *, nginx="nginx", openssl="openssl") -> dic
             before = len(runtime.observations)
             require(status("localhost", "GET", "/api/v1/me", headers={"Authorization": forwarded}) == 200,
                     "malformed authorization still reaches the Runtime front door")
-            require(not runtime.observations[before]["authorization"],
-                    "admin host strips Worker Basic and malformed authorization")
+            require(runtime.observations[before]["authorization"] == "invalid",
+                    "admin host replaces Worker Basic and malformed authorization with a non-credential")
         require(status("127.0.0.1", "POST", prepare, ADMIN_KEY) == 401, "admin access key cannot Prepare")
         require(status("127.0.0.1", "POST", prepare, WORKER) == 200, "Worker Prepare")
         require(status("127.0.0.1", "POST", prepare + "-batch", WORKER) == 200, "Worker batch Prepare")
@@ -358,7 +358,7 @@ def _verify_private(directory: Path, *, nginx="nginx", openssl="openssl") -> dic
         require(status("localhost", "GET", "/", ADMIN_KEY,
                        headers={"Proxy-Authorization": "secret", "X-XA-Ingress-User": "forged"}) == 200,
                 "header filtering request")
-        require(all(row["authorization"] in (None, "", "Bearer " + ADMIN_KEY) and not row["proxyAuthorization"]
+        require(all(row["authorization"] in (None, "", "invalid", "Bearer " + ADMIN_KEY) and not row["proxyAuthorization"]
                     and not row["ingressUser"] for row in runtime.observations),
                 "only administrator access keys are forwarded; forged gateway identity stripped")
         runtime.status = 503

@@ -405,6 +405,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
                 flags = [*flags, f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
+            if getattr(args, "identity_fixture", None):
+                args.identity_fixture.configure(flags, settings, trust, gate.admin_url)
             if built_in:
                 settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
             if official:

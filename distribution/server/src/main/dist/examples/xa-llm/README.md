@@ -107,12 +107,12 @@ and retain certificate verification.
 
 | Credential | Who uses it | Where |
 | --- | --- | --- |
-| Platform Access Key | Administrator or member, each with a separate key | Console and workspace login |
+| Platform login | Administrator or member with separate credentials | Use a platform key or a linked GitHub or Google account in the browser. Deployment automation uses its own authorized key |
 | Personal API Key | The designated ordinary member | Native models and Messages. Choose the same key in Playground |
 | Provider Access Key | Supply user | Host registration. The upstream model secret is separate and stays on the resource machine |
 
 1. In Console → 用户管理 check the designated member. The user must differ
-   from the verifier. Check `GET /api/v1/users` for `hasAccessKey: true`
+   from the verifier. Check `GET /api/v1/users` for `enabled: true`
    and `chat` in `projectIds`. Look up the account's single role in
    `GET /api/v1/roles`. It must grant `chat.use` without management, delegated
    enrollment, customer reporting or supply rights. Check the admitted
@@ -127,12 +127,12 @@ and retain certificate verification.
    个人 API Key offers the expected channel for each model maker.
    Confirm authorization to issue a temporary personal key and perform
    the two calls. Check model discovery before submitting a request.
-   Keep the login key, personal key and membership valid until deploy
+   Keep the login method, personal key and membership valid until deploy
    accepts the pair. Follow the restart instruction if configured.
 4. After verification, revoke the temporary personal key, confirm that
    its model discovery is rejected and close the member session. For a
    temporary account only, remove its test group access and use Console
-   → 用户管理 → 清除访问密钥. Check that the old login is refused.
+   → 用户管理 → 停用账号. Check that the old login is refused.
    Retain an existing designated member's normal grants and login.
 
 ## Verify member access

@@ -14,11 +14,12 @@ DNS for ordinary changes. Apply them to a public host only within an explicitly
 requested deployment or environment acceptance task.
 
 This gateway owns TLS, route allowlists, limits and the trusted Worker Host Basic realm.
-It does not authenticate Console users: the administrator host has no gateway
-credential and forwards only a well-formed `Authorization: Bearer xak_…` access key,
-which the Runtime [front door](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/server_jvm/README.md#access-key-front-door)
-authenticates against its in-memory account snapshot. Any other `Authorization` value, including a
-Worker Basic credential, is cleared before the Runtime. Trusted Basic Hosts share
+The Console host forwards platform Bearer credentials or a marked browser
+session to the Runtime [front door](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/server_jvm/README.md#access-key-front-door).
+It replaces malformed authorization with an invalid marker so the request
+cannot silently fall back to a cookie or anonymous enrollment. Only the exact
+GET callbacks for GitHub and Google accept cross-site navigation under the
+API. They require an outstanding authorization flow and browser cookie. Trusted Basic Hosts share
 a realm. Access through the optional Provider branch requires an explicit user
 grant; the Runtime separately checks the Consumer's Project and Task access.
 
@@ -231,7 +232,7 @@ Application logs retain their existing owners and limits.
 
 Changing the Worker htpasswd file rejects new requests/upgrades. Existing WSS connections
 remain active; a deliberate gateway stop/start closes them all. Administrator access is
-revoked in the Runtime by clearing the user's key; the next request returns `401`. A graceful reload is
+revoked by disabling the account. Clearing only a platform key leaves external sessions valid. A graceful reload is
 not claimed to revoke existing connections. Basic Hosts remain in the shared
 trusted realm. Provider connections use the individual Runtime user and Worker
 ownership checks described above.
