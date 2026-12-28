@@ -80,7 +80,7 @@ class CreditWriterStudyTest {
                         String owner="load"+(k%users+1);
                         var call=UsageStoreTest.item(paid+"-"+users+"-"+keys+"-"+k,owner,System.currentTimeMillis(),
                                 1,"key-"+owner+"-"+(k/users%keys));
-                        if (paid) store.settlement.admit(owner,"model","channel",call.price(),terms)
+                        if (paid) store.settlement.admit(owner,"model","channel",true,call.price(),terms)
                                 .complete(call.id(),call.call(),call.price(),terms,true);
                         else store.offer(new UsageStore.Item(call.id(),call.call(),call.price(),terms));
                     }));

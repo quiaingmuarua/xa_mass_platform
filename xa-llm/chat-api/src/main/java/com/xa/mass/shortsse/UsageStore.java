@@ -124,9 +124,9 @@ public final class UsageStore implements AutoCloseable {
         return new CallObserver() {
             @Override public void onStarted(String user, long time) { live.onStarted(user,time); }
             @Override public Price price(String maker, String model) { return reference.price(maker, model); }
-            @Override public Settlement.Ticket admit(String user,String model,String channel,Price price,Terms terms) {
+            @Override public Settlement.Ticket admit(String user,String model,String channel,boolean streaming,Price price,Terms terms) {
                 if (accounts==null) throw new Failure(503,"settlement_unavailable");
-                return settlement.admit(user,model,channel,price,terms);
+                return settlement.admit(user,model,channel,streaming,price,terms);
             }
             @Override public void onFinished(Finished call) { live.onFinished(call); }
             @Override public void finished(String id, Finished call, Price price, Terms terms) {

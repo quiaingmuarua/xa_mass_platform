@@ -171,6 +171,9 @@ public final class MessagesController {
             }
             var desktop = maker == null ? null : ClientModels.desktop(scope, maker);
             execute(caller, request, response, output, call, scope, desktop, playground);
+        } catch (Metering.Paused paused) {
+            response.setHeader("X-XA-Metering-Retry-After",Long.toString(paused.seconds));
+            output.billing(503,"metering_unavailable");
         } catch (com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure denied) {
             if (denied.status == 403) output.deny(denied.reason);
             else if (Settlement.REASONS.contains(denied.reason)) output.billing(denied.status, denied.reason);

@@ -18,9 +18,19 @@ interface CallObserver {
                     Outcome outcome, String reason, Tokens tokens,
                     String consumptionKeyId, String consumptionKeyName, String modelProvider,
                     String requestedApiProvider, String requestedApiProviderName, String actualApiProvider, Long appliedDefinitionRevision,
-                    String entrypoint, String desktopModelProvider) {}
+                    String entrypoint, String desktopModelProvider) {
+        // Only incomplete paid deliveries need a new projection. Keep the actual execution outcome.
+        Finished unbillable(String cause) {
+            return new Finished(userId,startedAt,finishedAt,durationNanos,firstTextNanos,requestedModel,model,
+                    streaming,inputBytes,messageId,taskId,submitted,workerId,selection,provider,preferred,upstreamStatus,
+                    upstreamRequestModel,upstreamModel,apiProvider,usageType,stopReason,gatewayStatus,nativeStop,
+                    receiptVerified,terminalWritten,writeFailed,outcome,cause,tokens,consumptionKeyId,consumptionKeyName,
+                    modelProvider,requestedApiProvider,requestedApiProviderName,actualApiProvider,appliedDefinitionRevision,
+                    entrypoint,desktopModelProvider);
+        }
+    }
 
-    default Settlement.Ticket admit(String user, String model, String channel, UsagePricing.Price price,
+    default Settlement.Ticket admit(String user, String model, String channel, boolean streaming, UsagePricing.Price price,
             com.xa.mass.worker.javase.Consumption.Terms terms) {
         throw new com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure(503, "settlement_unavailable");
     }

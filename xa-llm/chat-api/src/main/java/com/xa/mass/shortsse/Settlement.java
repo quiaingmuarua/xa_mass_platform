@@ -5,7 +5,7 @@ import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import com.xa.mass.shortsse.Metering.Route;
 
 /** Application admission is local. Seats are per user, independent of keys and group changes. */
 final class Settlement {
@@ -15,19 +15,7 @@ final class Settlement {
     private final UsageStore store;
     private final PlatformWallet accounts;
     private final ConcurrentHashMap<String,User> users=new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Route,Cooldown> meters=new ConcurrentHashMap<>();
-    private record Route(String model,String channel) {}
-    private static final class Cooldown {
-        private int consecutive;
-        private volatile long until;
-        synchronized void missingMeter() {
-            if (++consecutive>=5) {
-                consecutive=0;
-                until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60);
-            }
-        }
-        boolean blocked() { return until!=0 && until-System.nanoTime()>0; }
-    }
+    final Metering metering = new Metering(System::nanoTime);
     private static final class User { volatile int active; }
 
     Settlement(UsageStore store, PlatformWallet accounts) {
@@ -37,16 +25,15 @@ final class Settlement {
 
     int active(String id) { var user=users.get(id); return user==null ? 0 : user.active; }
 
-    Ticket admit(String user, String model, String channel, UsagePricing.Price price, Terms terms) {
+    Ticket admit(String user, String model, String channel, boolean streaming, UsagePricing.Price price, Terms terms) {
         boolean paid=terms.multiplierUnits()!=0 && !UsagePricing.free(price);
         if (paid && price.rates()==null) throw new Failure(503,"model_price_unavailable");
         var state=users.computeIfAbsent(user,k->new User());
-        var route=new Route(model,channel);
+        var route=new Route(model,channel,streaming);
         synchronized (state) {
             if (state.active>=terms.userConcurrency()) throw new Failure(429,"user_concurrency_exceeded");
             if (paid) {
-                var meter=meters.get(route);
-                if (meter!=null && meter.blocked()) throw new Failure(503,"metering_unavailable");
+                metering.requireOpen(route);
                 switch (accounts.admission(user)) {
                     case UNAVAILABLE -> throw new Failure(503,"settlement_unavailable");
                     case INSUFFICIENT -> throw new Failure(402,"insufficient_credits");
@@ -73,9 +60,9 @@ final class Settlement {
         void complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms, boolean finalOutput) {
             complete(id, call, price, terms, finalOutput, null);
         }
-        synchronized void complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms,
+        synchronized CallObserver.Finished complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms,
                                    boolean finalOutput, com.xa.mass.worker.javase.Consumption.Selection key) {
-            if (finished) return;
+            if (finished) return null;
             finished=true;
             try {
                 if (!owner.equals(call.userId())) throw new IllegalStateException("Mismatched charge owner");
@@ -85,10 +72,15 @@ final class Settlement {
                         accounts.pending(owner,decision.debit());
                         if (key != null) key.debit(call.finishedAt(),decision.debit());
                     }
-                    if (decision.status().equals("unbillable")) meters.computeIfAbsent(route,k->new Cooldown()).missingMeter();
-                    else if (call.outcome()==CallObserver.Outcome.completed) meters.remove(route);
+                    if (decision.status().equals("unbillable")) {
+                        call = call.unbillable(decision.standard().reason());
+                        metering.missing(route,call.reason(),call.provider(),price.revision());
+                    } else if (decision.status().equals("charged") || decision.status().equals("free")) {
+                        metering.valid(route);
+                    }
                 }
                 store.complete(new UsageStore.Item(id,call,price,terms,decision,paid));
+                return call;
             } catch (RuntimeException failure) {
                 if (paid) store.halt();
                 throw failure;

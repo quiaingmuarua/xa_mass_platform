@@ -36,7 +36,7 @@ class SettlementTest {
                 var text = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
                         .put("type","text_delta").put("text","test");
                 for (String reason : List.of("worker-disconnected","shutdown","cancelled","worker-disconnected","shutdown")) {
-                    var ticket = gate.admit("1001","model","channel",good.price(),PAID);
+                    var ticket = gate.admit("1001","model","channel",true,good.price(),PAID);
                     var facts = new java.util.ArrayList<CallObserver.Finished>();
                     var observation = new MessageObservation(new CallObserver() {
                         @Override public void onFinished(Finished call) { facts.add(call); }
@@ -55,12 +55,12 @@ class SettlementTest {
                 assertThat(gate.active("1001")).isZero();
                 assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1");
                 for(int i=0;i<5;i++){
-                    var ticket = gate.admit("1001","model","channel",good.price(),PAID);
+                    var ticket = gate.admit("1001","model","channel",true,good.price(),PAID);
                     ticket.complete(UsageStoreTest.callId("missing-"+i),good.call(),good.price(),PAID,false);
                 }
-                assertThatThrownBy(()->gate.admit("1001","model","channel",good.price(),PAID))
+                assertThatThrownBy(()->gate.admit("1001","model","channel",true,good.price(),PAID))
                         .hasMessageContaining("metering_unavailable");
-                var other = gate.admit("1001","model","other",good.price(),PAID);
+                var other = gate.admit("1001","model","other",true,good.price(),PAID);
                 other.complete(good.id(),good.call(),good.price(),PAID,true);
                 assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.9826");
             }
@@ -76,16 +76,16 @@ class SettlementTest {
             var accounts=new PlatformWallet(db);
             try (var store=new UsageStore(db,ZoneId.of("UTC"),2,accounts)) {
                 var gate=store.settlement;
-                assertThatThrownBy(()->gate.admit("1001","model","channel",sample.price(),PAID))
+                assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
                         .hasMessageContaining("insufficient_credits");
                 var free=new Terms(PAID.groupIdentity(),"test","Free",0,true,1);
-                var ticket=gate.admit("1001","model","channel",UsagePricing.NONE,free);
+                var ticket=gate.admit("1001","model","channel",true,UsagePricing.NONE,free);
                 ticket.complete(UsageStoreTest.callId("free"),sample.call(),UsagePricing.NONE,free,true);
                 topup(accounts,"0.01");
-                var first=gate.admit("1001","model","channel",sample.price(),PAID);
-                assertThatThrownBy(()->gate.admit("1001","other","another",sample.price(),PAID))
+                var first=gate.admit("1001","model","channel",true,sample.price(),PAID);
+                assertThatThrownBy(()->gate.admit("1001","other","another",true,sample.price(),PAID))
                         .hasMessageContaining("user_concurrency_exceeded");
-                assertThatThrownBy(()->gate.admit("1002","model","channel",UsagePricing.NONE,PAID))
+                assertThatThrownBy(()->gate.admit("1002","model","channel",true,UsagePricing.NONE,PAID))
                         .hasMessageContaining("model_price_unavailable");
                 try (var c=PgFixture.maintenance(root);var sql=c.createStatement()) {
                     c.setAutoCommit(false);
@@ -94,7 +94,7 @@ class SettlementTest {
                     first.complete(sample.id(),sample.call(),sample.price(),PAID,true);
                     assertThat(accounts.balance("1001").availableUsd()).isEqualTo("-0.0074");
                     assertThat(accounts.balance("1001").pendingUsd()).isEqualTo("0.0174");
-                    assertThatThrownBy(()->gate.admit("1001","model","channel",sample.price(),PAID))
+                    assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
                             .hasMessageContaining("insufficient_credits");
                     long deadline=System.nanoTime()+5_000_000_000L;
                     while (!store.settlementHealth().status().equals("paused") && System.nanoTime()<deadline) Thread.sleep(20);

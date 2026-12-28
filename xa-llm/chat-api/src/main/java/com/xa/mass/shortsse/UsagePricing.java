@@ -45,15 +45,18 @@ public final class UsagePricing {
     record Decision(Value standard, Charge consumption, String status, BigDecimal debit) {}
 
     static Decision decision(CallObserver.Finished call, Price price, Terms terms, boolean admitted, boolean finalOutput) {
-        var value=value(call.outcome(), call.tokens(), price);
+        boolean delivered = call.submitted() && call.outcome()==Outcome.completed && call.receiptVerified()
+                && call.terminalWritten() && !call.writeFailed() && (!Boolean.TRUE.equals(call.streaming()) || call.nativeStop());
+        boolean needsMeter = delivered && admitted && terms!=null && terms.chargeCredits()
+                && terms.multiplierUnits()!=0 && !free(price);
+        var value=value(call.outcome(), call.tokens(), price, needsMeter && !finalOutput);
         var cost=charge(value,terms);
         String status;
         if (terms==null || !call.submitted() || terms.chargeCredits() && !admitted) status="not_admitted";
         else if (!terms.chargeCredits()) status="observation_only";
-        else if (call.outcome()!=Outcome.completed || !call.receiptVerified() || !call.terminalWritten()
-                || call.writeFailed() || Boolean.TRUE.equals(call.streaming()) && !call.nativeStop()) status="not_completed";
-        else if (terms.multiplierUnits()==0 || free(price)) status="free";
-        else if (!finalOutput || cost.amount()==null) status="unbillable";
+        else if (!delivered) status="not_completed";
+        else if (!needsMeter) status="free";
+        else if (cost.amount()==null) status="unbillable";
         else status=cost.amount().signum()==0 ? "free" : "charged";
         return new Decision(value,cost,status,status.equals("charged") ? cost.amount() : BigDecimal.ZERO);
     }
@@ -64,8 +67,11 @@ public final class UsagePricing {
                 && "0.000000".equals(r.cacheRead) && "0.000000".equals(r.cacheWrite);
     }
 
-    record Value(Status status, Long amount, Long input, Long output, Long read, Long write) {
-        Value(Status status) { this(status, null, null, null, null, null); }
+    record Value(Status status, Long amount, Long input, Long output, Long read, Long write, String reason) {
+        Value(Status status) { this(status, null, null, null, null, null, null); }
+        static Value incomplete(String reason) {
+            return new Value(Status.incomplete, null, null, null, null, null, reason);
+        }
     }
 
     static String usd(Long amount) {
@@ -83,16 +89,23 @@ public final class UsagePricing {
     }
 
     static Value value(Outcome result, Tokens t, Price price) {
+        return value(result,t,price,false);
+    }
+
+    private static Value value(Outcome result, Tokens t, Price price, boolean missingFinal) {
         boolean success = result == Outcome.completed;
         boolean missing = t.input() == null || t.output() == null;
         if (!success && t.input() == null && t.output() == null && t.cacheRead() == null && t.cacheCreation() == null)
             return new Value(Status.not_applicable);
-        if (success && missing) return new Value(Status.incomplete);
+        if (success && t.input()==null) return Value.incomplete("missing_input_tokens");
+        if (success && t.output()==null) return Value.incomplete("missing_output_tokens");
+        if (missingFinal) return Value.incomplete("missing_final_usage");
         Rates r = price.rates();
         if (r == null) return new Value(Status.unpriced);
-        if ((r.cacheRead == null && t.cacheRead() != null && t.cacheRead() > 0)
-                || (r.cacheWrite == null && t.cacheCreation() != null && t.cacheCreation() > 0))
-            return new Value(Status.incomplete);
+        if (r.cacheRead == null && t.cacheRead() != null && t.cacheRead() > 0)
+            return Value.incomplete("missing_cache_read_price");
+        if (r.cacheWrite == null && t.cacheCreation() != null && t.cacheCreation() > 0)
+            return Value.incomplete("missing_cache_write_price");
         try {
             Long input = part(t.input(), r.input), output = part(t.output(), r.output);
             Long read = part(t.cacheRead(), r.cacheRead), write = part(t.cacheCreation(), r.cacheWrite);
@@ -100,9 +113,9 @@ public final class UsagePricing {
             for (var n : new Long[]{input, output, read, write})
                 if (n != null) total = Math.addExact(total, n);
             return new Value(missing || t.cacheRead() == null || t.cacheCreation() == null
-                    ? Status.estimated : Status.priced, total, input, output, read, write);
+                    ? Status.estimated : Status.priced, total, input, output, read, write, null);
         } catch (ArithmeticException overflow) {
-            return new Value(Status.incomplete);
+            return Value.incomplete("amount_overflow");
         }
     }
 }
