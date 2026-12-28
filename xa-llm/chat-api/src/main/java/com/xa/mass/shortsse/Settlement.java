@@ -10,25 +10,24 @@ import java.util.concurrent.TimeUnit;
 /** Application admission is local. Seats are per user, independent of keys and group changes. */
 final class Settlement {
     static final Set<String> REASONS=Set.of("settlement_unavailable","user_concurrency_exceeded",
-            "insufficient_credits","model_price_unavailable","metering_unavailable","interruption_cooldown");
+            "insufficient_credits","model_price_unavailable","metering_unavailable");
     private final UsageStore store;
     private final PlatformWallet accounts;
     private final ConcurrentHashMap<String,User> users=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Route,Cooldown> meters=new ConcurrentHashMap<>();
     private record Route(String model,String channel) {}
-    private static class Cooldown {
+    private static final class Cooldown {
         private int consecutive;
         private volatile long until;
-        synchronized void record(boolean bad) {
-            if (!bad) consecutive=0;
-            else if (++consecutive>=5) {
+        synchronized void missingMeter() {
+            if (++consecutive>=5) {
                 consecutive=0;
                 until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60);
             }
         }
         boolean blocked() { return until!=0 && until-System.nanoTime()>0; }
     }
-    private static final class User extends Cooldown { volatile int active; }
+    private static final class User { volatile int active; }
 
     Settlement(UsageStore store, PlatformWallet accounts) {
         this.store=store;
@@ -45,7 +44,6 @@ final class Settlement {
         synchronized (state) {
             if (state.active>=terms.userConcurrency()) throw new Failure(429,"user_concurrency_exceeded");
             if (paid) {
-                if (state.blocked()) throw new Failure(429,"interruption_cooldown");
                 var meter=meters.get(route);
                 if (meter!=null && meter.blocked()) throw new Failure(503,"metering_unavailable");
                 switch (accounts.admission(user)) {
@@ -80,10 +78,8 @@ final class Settlement {
                 var decision=UsagePricing.decision(call,price,terms,true,finalOutput);
                 if (paid) {
                     if (decision.debit().signum()>0) accounts.pending(owner,decision.debit());
-                    if (decision.status().equals("unbillable")) meters.computeIfAbsent(route,k->new Cooldown()).record(true);
+                    if (decision.status().equals("unbillable")) meters.computeIfAbsent(route,k->new Cooldown()).missingMeter();
                     else if (call.outcome()==CallObserver.Outcome.completed) meters.remove(route);
-                    if (call.outcome()==CallObserver.Outcome.completed) state.record(false);
-                    else if (call.outcome()==CallObserver.Outcome.interrupted && call.firstTextNanos()!=null) state.record(true);
                 }
                 store.complete(new UsageStore.Item(id,call,price,terms,decision,paid));
             } catch (RuntimeException failure) {

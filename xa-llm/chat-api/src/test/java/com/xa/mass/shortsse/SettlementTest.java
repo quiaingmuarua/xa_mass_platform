@@ -26,6 +26,50 @@ class SettlementTest {
                 UsagePricing.decision(sample.call(),sample.price(),PAID,true,true),true);
     }
 
+    @Test void interruptedOutputNeverPenalizesTheUserAndMeteringFaultsRemainRouteScoped() throws Exception {
+        var good = charge("meter");
+        try (var db = PgFixture.open(root)) {
+            var accounts = new PlatformWallet(db);
+            topup(accounts, "1");
+            try (var store = new UsageStore(db,ZoneId.of("UTC"),32,accounts)) {
+                var gate = store.settlement;
+                var text = tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
+                        .put("type","text_delta").put("text","test");
+                for (String reason : List.of("worker-disconnected","shutdown","cancelled","worker-disconnected","shutdown")) {
+                    var ticket = gate.admit("1001","model","channel",good.price(),PAID);
+                    var facts = new java.util.ArrayList<CallObserver.Finished>();
+                    var observation = new MessageObservation(new CallObserver() {
+                        @Override public void onFinished(Finished call) { facts.add(call); }
+                    },"1001");
+                    observation.submitted = true;
+                    observation.model = "model";
+                    observation.streaming = true;
+                    observation.flushedDelta(text);
+                    observation.failure(reason);
+                    observation.finish(502);
+                    var fact = facts.getFirst();
+                    assertThat(fact.outcome()).isEqualTo(CallObserver.Outcome.interrupted);
+                    assertThat(fact.firstTextNanos()).isNotNull();
+                    ticket.complete(UUID.randomUUID().toString(),fact,good.price(),PAID,false);
+                }
+                assertThat(gate.active("1001")).isZero();
+                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1");
+                for(int i=0;i<5;i++){
+                    var ticket = gate.admit("1001","model","channel",good.price(),PAID);
+                    ticket.complete(UsageStoreTest.callId("missing-"+i),good.call(),good.price(),PAID,false);
+                }
+                assertThatThrownBy(()->gate.admit("1001","model","channel",good.price(),PAID))
+                        .hasMessageContaining("metering_unavailable");
+                var other = gate.admit("1001","model","other",good.price(),PAID);
+                other.complete(good.id(),good.call(),good.price(),PAID,true);
+                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.9826");
+            }
+            try(var c=db.connection(); var query=c.createStatement()){
+                assertThat(UsageDatabase.number(query,"SELECT count(*) FROM llm.usage_calls WHERE outcome='interrupted' AND debited=0")).isEqualTo(5);
+            }
+        }
+    }
+
     @Test void sharedAdmissionPendingDebtAndRecovery() throws Exception {
         var sample=charge("first");
         try (var db=PgFixture.open(root)) {

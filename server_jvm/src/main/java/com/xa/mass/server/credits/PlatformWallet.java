@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
 /** One Platform Wallet per stable user. All applications share its USD Credits. Amounts inside this class are integer 10^-16 USD. */
@@ -17,7 +18,7 @@ public final class PlatformWallet {
     private final Map<String, Wallet> accounts = new ConcurrentHashMap<>();
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private static final class Wallet {
-        final Object control = new Object(); // serializes low-frequency operations only
+        final ReentrantLock control = new ReentrantLock(); // serializes low-frequency operations only
         BigDecimal posted = ZERO, pending = ZERO, reserved = ZERO;
         boolean uncertain;
         BigDecimal available() { return posted.subtract(pending).subtract(reserved); }
@@ -154,7 +155,8 @@ public final class PlatformWallet {
         if (amount.signum()==0 || amount.signum()<0 && !input.kind().equals("correction"))
             throw invalid("Invalid amount");
         var w=wallet(user);
-        synchronized (w.control) {
+        w.control.lock();
+        try {
             boolean allowed;
             synchronized (w) {
                 if (w.uncertain) throw unavailable(null);
@@ -204,25 +206,32 @@ public final class PlatformWallet {
                 }
                 return result;
             } catch (SQLException e) {
-                if (fresh[0]) synchronized (w) { w.uncertain=true; }
+                if (fresh[0] && allowed && e instanceof RuntimeDatabase.UnconfirmedCommit) {
+                    synchronized (w) { w.uncertain=true; }
+                }
                 if ("23505".equals(e.getSQLState()))
                     throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,"credits.adjust",null,null);
                 throw unavailable(e);
             } finally {
                 synchronized (w) { w.reserved=ZERO; }
             }
+        } finally {
+            w.control.unlock();
         }
     }
     /** Serialize determinate business purchases against manual adjustments. Model admission only
      * takes the wallet monitor briefly and subtracts the reservation while PG is busy. */
     public record Purchase<T>(T result, boolean insertedDebit) {}
+    /** Run the receipt and debit through RuntimeDatabase.inTransaction and propagate its
+     * outcome unchanged. A rejected purchase writes only the application's receipt. */
     @FunctionalInterface public interface PurchaseWork<T> {
         Purchase<T> execute(boolean funded) throws SQLException;
     }
     public <T> T prepay(String user, BigDecimal units, PurchaseWork<T> work) throws SQLException {
         if (units.signum()<=0 || units.scale()!=0) throw new IllegalArgumentException("Invalid purchase");
         var w=wallet(user);
-        synchronized (w.control) {
+        w.control.lock();
+        try {
             boolean funded;
             synchronized (w) {
                 if (w.uncertain || !database.admitting()) throw unavailable(null);
@@ -236,15 +245,14 @@ public final class PlatformWallet {
                     w.reserved=ZERO;
                 }
                 return result.result();
-            } catch (SQLException failure) {
-                String state=failure.getSQLState();
-                if (state==null || state.startsWith("08") || state.equals("40003")) {
-                    synchronized (w) { w.uncertain=true; }
-                }
+            } catch (RuntimeDatabase.UnconfirmedCommit failure) {
+                if (funded) synchronized (w) { w.uncertain=true; }
                 throw failure;
             } finally {
                 synchronized (w) { w.reserved=ZERO; }
             }
+        } finally {
+            w.control.unlock();
         }
     }
 

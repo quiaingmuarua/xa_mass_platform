@@ -308,17 +308,29 @@ A return is a manual adjustment and does not change original receipts.
 Amounts are integers in units of 10^-16 USD. Each application identifies the rows its transaction
 actually inserted and passes the corresponding positive debit totals by user to
 `PlatformWallet.debit`. The connection, commit and reconciliation belong to that application.
-Never save an absolute cached balance. Low frequency manual operations serialize per account.
-The critical section for an inference never waits on database I/O. A settlement transaction
+Never save an absolute cached balance. Manual adjustments and prepaid purchases share a
+per-user reentrant lock. Inference only locks the in-memory balance briefly and never
+waits for that lock across database I/O. A settlement transaction
 checks the current deployment and holds a shared lock on its run marker until completion.
 Startup claims that marker before reading balances. Uncertain commits must be reconciled before
 resuming charges. Account recovery reads account rows only. The exact invariant is opening
 funds plus applied adjustments less the sum of committed application debits.
 
+For adjustments and prepaid purchases, `RuntimeDatabase.inTransaction` distinguishes
+failures by when they occur. If acquiring the connection or running the SQL fails
+before COMMIT, the wallet releases its reservation. Retry with the original request ID.
+An acknowledged COMMIT still publishes its result if returning the connection fails.
+An ambiguous COMMIT raises `UnconfirmedCommit`. Preserve that exception across the
+application transaction boundary. A potentially changed wallet reports
+`reconciling=true` and withholds its available balance. Check the original receipt,
+verify the sole Runtime owner and reload committed balances on a controlled restart.
+Connection loss during COMMIT can also close Runtime admission under the existing
+ownership contract. Never regenerate a request ID to resolve an uncertain result.
+
 #### Batch Checks purchases
 
-For a finite Batch Checks Task, the Server reserves the operator's confirmation
-under the existing scoped Redis Task intent. Redis retains the opaque approval intent until Task cleanup. The application
+For a finite Batch Checks Task, Server stores the operator's approval intent in the
+deployment's Redis scope and removes it at Task cleanup. The application
 checks its identity and reads the PostgreSQL receipt on replay. A confirmed debit
 can continue approval with no further balance mutation. The user ID comes from the Task.
 The application revalidates the exact seed count and the Task's USD unit price.

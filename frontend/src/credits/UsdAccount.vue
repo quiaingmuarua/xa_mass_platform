@@ -54,7 +54,7 @@ async function load(cursor?: string) {
   }
 }
 function prepare() {
-  if (busy.value || pending.value) return;
+  if (busy.value || pending.value || balance.value?.reconciling) return;
   const value = amount.value.trim();
   if (
     !/^-?(0|[1-9]\d{0,17})(\.\d{1,6})?$/.test(value) ||
@@ -78,7 +78,7 @@ function prepare() {
 const submitted = ref(false);
 async function submit(check = false) {
   const input = pending.value;
-  if (!input || busy.value) return;
+  if (!input || busy.value || (!check && balance.value?.reconciling)) return;
   submitted.value = true;
   busy.value = true;
   error.value = "";
@@ -135,7 +135,7 @@ onMounted(() => load());
         可用余额 · USD<strong>{{ balance.availableUsd ?? "核对中" }}</strong>
       </div>
       <div>
-        已结算余额<b>{{ balance.settledUsd }}</b>
+        已结算余额<b>{{ balance.reconciling ? "核对中" : balance.settledUsd }}</b>
       </div>
       <div>
         待结算消费<b>{{ balance.pendingUsd }}</b>
@@ -146,7 +146,10 @@ onMounted(() => load());
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="manage && !pending" @submit.prevent="prepare">
+    <p v-if="balance?.reconciling" role="status">
+      钱包余额正在核对，调整和付费调用已暂停。请保留原请求编号，联系管理员核对记录。
+    </p>
+    <form v-if="manage && !pending && !balance?.reconciling" @submit.prevent="prepare">
       <label
         >调整类型<select v-model="kind">
           <option v-for="(title, key) in categories" :key="key" :value="key">
@@ -169,9 +172,12 @@ onMounted(() => load());
         {{ pending.reason }}
       </p>
       <p>请求编号 {{ pending.requestId }}</p>
-      <el-button type="primary" :disabled="busy" @click="submit()">{{
-        submitted ? "重试原操作" : "确认调整"
-      }}</el-button>
+      <el-button
+        type="primary"
+        :disabled="busy || balance?.reconciling"
+        @click="submit()"
+        >{{ submitted ? "重试原操作" : "确认调整" }}</el-button
+      >
       <el-button v-if="submitted" :disabled="busy" @click="submit(true)"
         >查询原结果</el-button
       >

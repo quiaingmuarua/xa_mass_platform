@@ -946,19 +946,27 @@ access to another user's wallet or another application's receipts.
 
 Groups default to observation only. To charge a group, verify the installed model references
 and channel multipliers, fund the members in Console, then choose **从平台钱包扣款**
-and confirm the affected people and Keys. The limit defaults to four concurrent calls per
+and confirm the affected people and Keys. The member reassignment dialog shows
+changes to wallet charging and the per-user concurrency limit even when the channels
+and multipliers stay the same. Changes apply to new calls. Already admitted calls
+retain their terms. In charging groups the limit defaults to four concurrent calls per
 user (1–1024), shared across personal credentials, Native, Desktop and Playground.
+Free calls in those groups share the same limit. Observation-only groups do not apply
+this billing limit.
 A zero multiplier permits free use without a positive balance. Paid admission checks the
 current balance locally before submission. Already admitted work can finish below zero.
 Missing prices block paid submission. An incomplete billable meter or unsuccessful delivery
 does not debit. Missing cache counters alone allow an estimate from the reported counters.
 A stream needs a final output count and native stop, along with the verified receipt and
-successfully written terminal. Five consecutive unmeterable deliveries on a route, or
-five interrupted outputs for one user, trigger a 60-second cooldown for that scope.
+successfully written terminal. A stream can be interrupted by a Worker disconnect,
+shutdown or failed delivery. Interruptions remain visible in Usage and do not suspend
+the member's other calls. Five completed paid deliveries without adequate metering
+on the same model and channel trigger a 60-second pause for that pair. A metered
+completion resets the count. Other models and channels remain available.
 
 `GET /api/v1/llm/credits` shows the member's own balance and policy. An insufficient balance
-returns 402, concurrency and cooldown return 429, unavailable prices, metering or settlement
-return 503. Inspect X-XA-Access-Reason. No rejected request switches channels or runs for free.
+returns 402. Exceeding the shared concurrency limit returns 429. Missing prices,
+unavailable metering or paused settlement return 503. Inspect X-XA-Access-Reason. No rejected request switches channels or runs for free.
 The Usage detail carries debitStatus and debitedUsd separately from consumptionUsd. Older calls
 remain legacy. Customer reports expose only the scoped application debits.
 

@@ -7711,7 +7711,7 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "User concurrency, interruption cooldown, session, input or upstream rate limit"
+            "description" : "User concurrency, session, input or upstream rate limit"
           },
           "503" : {
             "description" : "Unavailable settlement, metering, model price or execution"
@@ -11288,7 +11288,7 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "User concurrency, interruption cooldown, session, input or upstream rate limit"
+            "description" : "User concurrency, session, input or upstream rate limit"
           },
           "503" : {
             "description" : "Unavailable settlement, metering, model price or execution"

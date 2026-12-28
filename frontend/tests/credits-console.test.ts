@@ -20,13 +20,27 @@ async function flush() {
     await nextTick();
   }
 }
-async function mount(userId = "1000") {
+async function mount(userId = "1000", reconciling = false) {
   const mock = createConsoleMock(new MockUserDirectorySource());
   await consoleIdentity.login(devKey(userId));
   const host = document.createElement("div");
   document.body.append(host);
   app = createApp(UsdAccount, { userId: "1001" });
-  app.provide(usdSource, mock.usd).provide(consoleMockKey, mock);
+  app
+    .provide(usdSource, async (caller, id, path, input) => {
+      if (reconciling && !path) {
+        return {
+          currency: "USD",
+          availableUsd: null,
+          settledUsd: "12.50",
+          pendingUsd: "0",
+          reservedUsd: "0",
+          reconciling: true
+        };
+      }
+      return mock.usd(caller, id, path, input);
+    })
+    .provide(consoleMockKey, mock);
   for (const component of [ElAlert, ElButton, ElTable, ElTableColumn])
     app.use(component);
   app.mount(host);
@@ -59,6 +73,13 @@ it("preserves the original USD request after a response loss, including double c
     balance: 1000001,
     latestSequence: 1
   });
+});
+it("keeps receipts visible without offering a second adjustment against an uncertain balance", async () => {
+  const { host } = await mount("1000", true);
+  expect(host.textContent).toContain("调整和付费调用已暂停");
+  expect(host.textContent).toContain("人工调整记录");
+  expect(host.textContent).not.toContain("12.50");
+  expect(host.querySelector("form")).toBeNull();
 });
 it("operator sees the shared balance with no adjustment form", async () => {
   const { mock, host } = await mount("1001");
