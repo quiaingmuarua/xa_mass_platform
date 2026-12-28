@@ -63,6 +63,7 @@ public final class EnrollmentController {
 
     public record Availability(boolean enabled) {}
 
+    @ApiResponse(responseCode = "200", description = "Public enrollment availability")
     @GetMapping("/availability") @Capability("")
     @Operation(summary = "Is customer enrollment open for this Project?")
     public ResponseEntity<Availability> availability(@PathVariable String projectId) {

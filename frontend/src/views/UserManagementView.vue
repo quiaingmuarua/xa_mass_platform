@@ -521,8 +521,8 @@ function projectLabel(projectId: string) {
           </details>
           <label v-if="form.role === 'member'">
             <input
-              type="checkbox"
               v-model="form.projectIds"
+              type="checkbox"
               value="chat"
               :disabled="!editing"
             />

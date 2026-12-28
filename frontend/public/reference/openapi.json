@@ -203,6 +203,14 @@
         },
         "type" : "object"
       },
+      "Availability" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Bucket" : {
         "properties" : {
           "activeCustomers" : {
@@ -11854,6 +11862,16 @@
           }
         } ],
         "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Availability"
+                }
+              }
+            },
+            "description" : "Public enrollment availability"
+          },
           "400" : {
             "content" : {
               "*/*" : {

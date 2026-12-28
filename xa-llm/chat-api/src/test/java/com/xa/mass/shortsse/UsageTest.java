@@ -193,5 +193,7 @@ class UsageTest {
         var uncovered = page(user("9999", false, "chat.use"));
         assertThat(uncovered.coverage().missingUser()).isTrue();
         assertThat(uncovered.summary()).isNull();
+        assertThatThrownBy(() -> memory.checkFirstJoin("9999")).isInstanceOf(ServerException.class);
+        assertThatCode(() -> memory.checkFirstJoin("brandnew")).doesNotThrowAnyException();
     }
 }

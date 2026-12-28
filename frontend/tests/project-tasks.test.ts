@@ -140,6 +140,9 @@ it("Mock has a consistent directory and no service requests", async () => {
   expect(projects.map((project) => project.projectId)).toEqual(
     expect.arrayContaining(["messages", "batch-checks"])
   );
+  expect(projects.filter((p) => p.agentEnrollment).map((p) => p.projectId)).toEqual([
+    "chat"
+  ]);
   for (const project of projects) {
     const result = await source.tasks(project.projectId);
     expect(result.tasks.every((row) => row.task?.projectId === project.projectId)).toBe(

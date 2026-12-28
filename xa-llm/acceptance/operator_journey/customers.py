@@ -122,7 +122,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     click(view,"核对本次累计")
     view.get_by_text("逐次消费 · 核对本次累计",exact=True).wait_for()
     require(view.locator(".customers tbody tr").count()==len(expected), "Reconciled customer count changed")
-    require(all(path == "/api/v1/me" or path.startswith(CUSTOMERS)
+    require(all(path in ("/api/v1/me", "/api/v1/projects/chat/enrollments/availability") or path.startswith(CUSTOMERS)
                 for path in observed if path.startswith("/api/v1/")), "Agent loaded a privileged API")
     admin.request("/api/v1/users/agenta/access-key", method="DELETE")
     agent.request(CUSTOMERS, expected=401)

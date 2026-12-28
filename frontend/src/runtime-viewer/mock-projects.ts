@@ -118,6 +118,14 @@ const INITIAL_MOCK_PROJECTS: MockProjectEntry[] = [
     ],
     source: "module",
     exclusiveInputOwner: "message-campaigns"
+  },
+  {
+    projectId: "chat",
+    workerGroupIds: [],
+    poolBindings: [],
+    targetedBindings: [],
+    source: "module",
+    exclusiveInputOwner: "chat"
   }
 ];
 

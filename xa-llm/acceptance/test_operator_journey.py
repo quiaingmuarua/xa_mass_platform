@@ -112,7 +112,10 @@ class EvidenceTest(unittest.TestCase):
         self.event = dict(id="origin", model="fake-flash", account="pro-a", charged=1, result="completed")
 
     def test_missing_receipt_mismatched_identity_route_or_debit(self):
-        verify_success(self.row, self.row, self.event, **self.expected)
+        personal = {k: v for k, v in self.row.items() if k != "workerId"}
+        verify_success(self.row, personal, self.event, **self.expected)
+        with self.assertRaises(ValueError):
+            verify_success(self.row | dict(workerId="worker-two"), personal, self.event, **self.expected)
         for change in (
             dict(receiptVerified=False),
             dict(terminalWritten=False),
@@ -124,10 +127,10 @@ class EvidenceTest(unittest.TestCase):
             dict(consumer="bad", messageId="wrong"),
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                verify_success(self.row, self.row | change, self.event, **self.expected)
+                verify_success(self.row, personal | change, self.event, **self.expected)
         for change in (dict(id="other"), dict(charged=2), dict(account="pro-b"), dict(result="after_error")):
             with self.assertRaises(ValueError):
-                verify_success(self.row, self.row, self.event | change, **self.expected)
+                verify_success(self.row, personal, self.event | change, **self.expected)
 
     def test_duplicate_debit_or_orphan_execution(self):
         # Same HTTP failure can follow different supplier admissions.
