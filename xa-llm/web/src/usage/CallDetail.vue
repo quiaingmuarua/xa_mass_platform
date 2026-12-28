@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { meteringReasons, settlementReasons } from "./diagnostics";
 import { accessReasons } from "../shared/api";
 import { supplyKey, origin } from "../supply/summary";
 import { cacheInput, outputSpeed, speedLabel } from "./metrics";
@@ -62,10 +63,10 @@ defineEmits<{ close: [] }>();
 const reasons: Record<string, string> = {
   input: "输入格式或模型无效",
   ...accessReasons,
+  ...meteringReasons,
+  ...settlementReasons,
   model_access: "个人 Key、模型授权或客户端用途受限，旧记录未细分原因",
   input_limit: "超过输入上限",
-  input_budget: "输入预算不足",
-  session_limit: "会话额度不足",
   execution: "执行未完成，未能取得正常结果",
   binding: "等待绑定截止，本次未取得执行资源",
   interrupted: "传输中断，已收到的内容可能不完整",
@@ -113,6 +114,15 @@ const reasons: Record<string, string> = {
         }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
+      <router-link
+        v-if="
+          call.consumptionKeyId &&
+          (call.reason === 'key_paused' || call.reason === 'key_expired') &&
+          !global
+        "
+        to="/llm/keys"
+        >前往个人 API Key 管理</router-link
+      >
       <div v-if="call.outcome !== 'completed'" class="recovery">
         <template
           v-if="!call.submitted && !call.upstreamStatus && call.outcome === 'rejected'"
@@ -215,7 +225,14 @@ const reasons: Record<string, string> = {
         <small v-if="line.pricing === 'estimated'"
           >只按已报告字段估值。缺失的缓存信息保持未知。</small
         >
-        <small v-if="line.pricing === 'incomplete'"
+        <small v-if="line.debitStatus === 'unbillable'">
+          {{
+            call.reason && meteringReasons[call.reason]
+              ? meteringReasons[call.reason] + "。已保留报告的用量，本次未扣款。"
+              : "历史记录未提供详细计量原因。"
+          }}
+        </small>
+        <small v-else-if="line.pricing === 'incomplete'"
           >用量不完整或缺少适用单价，请核对上游回执和当前价格。</small
         >
       </section>

@@ -23,6 +23,14 @@ export function usagePreview(
       status: "ready",
       maxReadWaitMs: 0,
       maxConnectionWaitMs: 0,
+      settlement: {
+        status: "ready",
+        inFlight: 0,
+        waiting: 0,
+        maxOutstanding: 2048,
+        maxWaitMs: 5000
+      },
+      metering: { paused: 0, total: 0, truncated: false, routes: [] },
       pending: 0,
       dropped: 0,
       zone,
@@ -59,6 +67,7 @@ export function usagePreview(
   };
   const rows = result.recent.filter(
     (c) =>
+      (!p.has("streaming") || String(c.streaming) === p.get("streaming")) &&
       (!p.has("callId") || p.get("callId") === "preview-" + c.sequence) &&
       (!p.has("agentId") || agents.get(c.userId) === p.get("agentId")) &&
       (!p.has("customerKind") ||

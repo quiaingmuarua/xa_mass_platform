@@ -24,12 +24,15 @@ export function listState() {
     }
   });
 }
+export type TraceFilter =
+  | { host: string; instance: string }
+  | { model: string; requestedChannel: string; streaming: string };
 export const journeyKey: InjectionKey<{
   play: (target: Destination) => void;
   createFor: (intent: ConnectionIntent) => void;
   joinFor?: (goal?: ConnectionIntent, create?: boolean) => void;
-  traceFor: (host: string, instance: string) => void;
-  takeTrace: () => { host: string; instance: string } | undefined;
+  traceFor: (filter: TraceFilter) => void;
+  takeTrace: () => TraceFilter | undefined;
   enrollFor?: (group: string) => void;
   openGroups?: (start: GroupStart) => void;
   filters: ReturnType<typeof listState>;

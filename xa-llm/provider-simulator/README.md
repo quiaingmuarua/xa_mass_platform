@@ -115,6 +115,8 @@ admitted behavior even if the account is edited during delivery.
 | `unauthorized`, `rate_limit`, `before_error` | 401, 429, 503 | No |
 | `after_error` | Same 503 body as before_error | Yes |
 | `disconnect`, `timeout` | Drop or wait before the response | Yes |
+| `missing_final_usage` | Keep the streamed content and normal stop, omit the final output count | Yes |
+| `cache_read` | Report seven cache read tokens in the response or stream start | Yes |
 | `stream_drop`, `stream_error` | Stop after one delta, silently or with a native error | Yes |
 | `normal` | Disable fault injection | On admission |
 

@@ -140,6 +140,8 @@ class Writer:
             stop_sequence=None,
             usage=dict(input_tokens=call.input, output_tokens=0),
         )
+        if call.fault == "cache_read":
+            message["usage"]["cache_read_input_tokens"] = 7
         if not call.stream:
             self.wait(model.firstMs + (count - 1) * model.intervalMs)
             message.update(content=[content or dict(type="text", text="".join(parts))], stop_reason=reason)
@@ -172,7 +174,7 @@ class Writer:
             self.event(
                 "message_delta",
                 delta=dict(stop_reason=reason, stop_sequence=None),
-                usage=dict(output_tokens=call.output),
+                usage={} if call.fault == "missing_final_usage" else dict(output_tokens=call.output),
             )
             self.event("message_stop")
         call.result = "completed"

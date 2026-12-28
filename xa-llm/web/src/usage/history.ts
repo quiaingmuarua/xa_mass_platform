@@ -216,6 +216,31 @@ export const historySchema = z.object({
   nextCursor: z.string().nullish()
 });
 export const healthSchema = z.object({
+  metering: z
+    .object({
+      paused: count,
+      total: count,
+      truncated: z.boolean(),
+      routes: z
+        .array(
+          z.object({
+            model: z.string(),
+            channel: z.string(),
+            streaming: z.boolean(),
+            status: z.enum(["paused", "resumed", "observed"]),
+            reason: z.string(),
+            reasons: z.record(z.string(), count),
+            consecutive: count,
+            remainingMs: count,
+            ageMs: count,
+            host: z.string().nullish(),
+            instance: z.string().nullish(),
+            priceRevision: count
+          })
+        )
+        .max(20)
+    })
+    .optional(),
   maxReadWaitMs: count,
   maxConnectionWaitMs: count,
   settlement: z
@@ -223,7 +248,10 @@ export const healthSchema = z.object({
       status: z.string(),
       inFlight: count,
       waiting: count,
-      oldestMs: count.nullish()
+      oldestMs: count.nullish(),
+      maxOutstanding: count,
+      maxWaitMs: count,
+      reason: z.string().nullish()
     })
     .optional(),
   rollup: z.object({
@@ -244,6 +272,7 @@ export const healthSchema = z.object({
   bytes: count.nullish(),
   zone: z.string()
 });
+export type Health = z.infer<typeof healthSchema>;
 export type Report = z.infer<typeof reportSchema>;
 export type Line = z.infer<typeof line>;
 export type Page = z.infer<typeof historySchema>;

@@ -248,7 +248,10 @@ function create(preset: NonNullable<Start["preset"]>) {
                 <router-link :to="resourceLink('hosts', r.host)">查看 Host</router-link>
               </template>
               <div class="account-options">
-                <button class="llm-text" @click="journey.traceFor(r.host, r.id)">
+                <button
+                  class="llm-text"
+                  @click="journey.traceFor({ host: r.host, instance: r.id })"
+                >
                   查看全局调用
                 </button>
                 <button
