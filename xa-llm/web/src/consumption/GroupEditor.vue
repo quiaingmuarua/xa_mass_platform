@@ -72,6 +72,21 @@ const channels = Object.entries(directory.apiProviders).map(([id, provider]) => 
     (m) => !!directory.actualModels[m]?.modelProvider
   )
 }));
+const pricing = computed(() => {
+  const entries = channels.filter((c) => Object.hasOwn(draft.value.channels, c.id));
+  const paid = new Set(
+    entries
+      .filter((c) => Number(draft.value.channels[c.id].multiplier) > 0)
+      .flatMap(modelsFor)
+  );
+  const missing = [...paid].filter((m) => !rates(m));
+  return {
+    total: paid.size,
+    missing,
+    free: entries.filter((c) => Number(draft.value.channels[c.id].multiplier) === 0)
+      .length
+  };
+});
 const filtered = computed(() =>
   channels.filter((c) =>
     [c.id, c.name, ...c.models, ...c.models.map(titleOf)]
@@ -138,6 +153,11 @@ const unchanged = computed(
 async function check() {
   if (busy.value) return;
   error.value = "";
+  const limit = draft.value.userConcurrency ?? 4;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1024) {
+    error.value = "每用户并发须是 1 至 1024 的整数";
+    return;
+  }
   if (problem.value) {
     error.value = problem.value;
     return;
@@ -191,6 +211,14 @@ if (props.confirmOnly) check();
     <div class="editor-body">
       <template v-if="review">
         <h3>{{ draft.name }}</h3>
+        <p v-if="!removing">
+          {{
+            draft.chargeCredits
+              ? "从 Credits 账户扣款，每用户并发 " + draft.userConcurrency
+              : "仅统计消费价值"
+          }}
+          · {{ review.bound }} 位成员 · {{ review.boundKeys }} 把 Key
+        </p>
         <p v-if="removing">
           此组没有成员。删除后将移除分组及其授权配置，无法恢复。原有 API
           渠道和模型保留。
@@ -261,6 +289,37 @@ if (props.confirmOnly) check();
             placeholder="哪些场景需要使用这些渠道？"
             @keydown.enter.prevent
         /></label>
+        <fieldset class="billing-choice">
+          <legend>消费结算</legend>
+          <label
+            ><input v-model="draft.chargeCredits" type="checkbox" /> 从 Credits
+            账户扣款</label
+          >
+          <template v-if="draft.chargeCredits">
+            <label
+              >每用户最大并发
+              <input
+                v-model.number="draft.userConcurrency"
+                type="number"
+                min="1"
+                max="1024"
+                step="1"
+            /></label>
+            <small
+              >同一用户的所有 Key
+              共享并发。付费调用需要正余额，完整交付后按实际消耗扣款，可能产生负余额。</small
+            >
+            <small
+              >正倍率模型 {{ pricing.total }} 个 · 有参考价
+              {{ pricing.total - pricing.missing.length }} 个 · 零倍率渠道
+              {{ pricing.free }} 个</small
+            >
+            <p v-if="pricing.missing.length" class="llm-warning">
+              缺价的付费模型将无法调用 · {{ pricing.missing.join("、") }}
+            </p>
+          </template>
+          <small v-else>只统计消费价值，余额不受影响。</small>
+        </fieldset>
         <div class="picker">
           <div class="model-head">
             <strong>授权 API 渠道</strong
@@ -469,6 +528,25 @@ if (props.confirmOnly) check();
   </ElDialog>
 </template>
 <style scoped>
+.billing-choice {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 10px;
+  padding: 14px;
+}
+.billing-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.billing-choice input {
+  max-width: 92px;
+}
+.billing-choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
 .prices {
   display: grid;
   gap: 8px;

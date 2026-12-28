@@ -1,0 +1,117 @@
+<script setup lang="ts">
+import { onBeforeUnmount, shallowRef, watch } from "vue";
+import { ElPopover } from "element-plus";
+import "element-plus/es/components/popover/style/css";
+import { z } from "zod";
+import { useWorkspaceApi } from "./api";
+const props = defineProps<{ base: string; epoch: number; page: string }>();
+const amount = z.string().regex(/^-?\d+(\.\d{1,16})?$/);
+const schema = z.object({
+  balance: z.object({
+    availableUsd: amount.nullish(),
+    pendingUsd: amount,
+    settledUsd: amount,
+    reconciling: z.boolean()
+  }),
+  chargeCredits: z.boolean(),
+  maxConcurrentCalls: z.number(),
+  activeCalls: z.number(),
+  settlementStatus: z.string()
+});
+const value = shallowRef<z.infer<typeof schema>>();
+const { request } = useWorkspaceApi();
+let controller: AbortController | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+async function load() {
+  controller?.abort();
+  const current = new AbortController();
+  controller = current;
+  try {
+    const data = schema.parse(await request(props.base, current.signal, "/credits"));
+    if (!current.signal.aborted) value.value = data;
+  } catch {
+    if (!current.signal.aborted) value.value = undefined;
+  }
+}
+watch(
+  () => props.epoch,
+  () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 200);
+  }
+);
+watch(
+  () => props.page,
+  () => {
+    if (!value.value || props.page === "usage" || props.page === "keys") void load();
+  },
+  { immediate: true }
+);
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  controller?.abort();
+});
+function label(raw?: string | null) {
+  if (!raw) return "核对中";
+  const [whole, fraction = ""] = raw.split(".");
+  if (
+    whole.replace("-", "") === "0" &&
+    /[1-9]/.test(fraction) &&
+    /^0000/.test(fraction)
+  )
+    return raw.startsWith("-") ? "欠费" : "< $0.0001";
+  return "$" + whole + "." + fraction.padEnd(2, "0").slice(0, 4);
+}
+</script>
+<template>
+  <ElPopover v-if="value" trigger="click" width="300" placement="bottom-end">
+    <template #reference
+      ><button
+        class="llm-text credit-badge"
+        type="button"
+        :title="value.balance.availableUsd ?? '核对中'"
+      >
+        <span>可用余额</span> {{ label(value.balance.availableUsd) }}
+      </button></template
+    >
+    <div class="credits">
+      <strong>可用余额 · USD {{ value.balance.availableUsd ?? "核对中" }}</strong>
+      <span>已结算 ${{ value.balance.settledUsd }}</span>
+      <span>待结算消费 ${{ value.balance.pendingUsd }}</span>
+      <span v-if="value.chargeCredits"
+        >已启用扣款 · 所有 Key 共享 {{ value.activeCalls }} /
+        {{ value.maxConcurrentCalls }} 并发</span
+      >
+      <span v-else>当前用户组仅统计消费价值</span>
+      <span v-if="value.balance.reconciling || value.settlementStatus === 'paused'"
+        >结算核对中，付费调用暂停。</span
+      >
+      <span
+        v-else-if="
+          value.chargeCredits &&
+          (value.balance.availableUsd === '0' ||
+            value.balance.availableUsd?.startsWith('-'))
+        "
+        >余额不足，请联系平台管理员补充 Credits。</span
+      >
+      <button type="button" class="llm-text" @click="load">刷新余额</button>
+    </div>
+  </ElPopover>
+</template>
+<style scoped>
+.credit-badge {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.credits {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .credit-badge span {
+    display: none;
+  }
+}
+</style>

@@ -19,6 +19,7 @@ const totals = {
 const metrics = z.strictObject({
   ...totals,
   ...amounts,
+  debitedUsd: consumptionAmount,
   valued: count,
   free: count,
   estimated: count,
@@ -82,6 +83,8 @@ export const detailsSchema = z.strictObject({
     z.strictObject({
       ...person,
       ...amounts,
+      debitedUsd: consumptionAmount,
+      debitStatus: z.string().optional(),
       finishedAt: count,
       model: z.string().nullish(),
       consumptionPricing: z.enum(customerPricesKeys()),

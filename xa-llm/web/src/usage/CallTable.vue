@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Line } from "./history";
-import { usd, consumptionLabels, pricingLabels } from "./history";
+import { usd, debitLabels, consumptionLabels, pricingLabels } from "./history";
 import { number, duration, stamp, deliveredChannel, results, percent } from "./usage";
 import { outputSpeed, speedLabel, cacheInput } from "./metrics";
 defineProps<{ rows: Line[]; global: boolean; trace: boolean; expanded: boolean }>();
@@ -56,6 +56,10 @@ defineEmits<{ select: [row: Line] }>();
           <td data-label="实际消费">
             <b>{{ usd(s.consumptionUsd, true) }}</b>
             <small>{{ consumptionLabels[s.consumptionPricing] }}</small>
+            <small v-if="s.debitStatus && s.debitStatus !== 'legacy'"
+              >{{ debitLabels[s.debitStatus] }}
+              {{ s.debitStatus === "charged" ? usd(s.debitedUsd, true) : "" }}</small
+            >
             <small v-if="expanded"
               >标准 {{ usd(s.valueUsd, true) }} · {{ pricingLabels[s.pricing] }}</small
             >

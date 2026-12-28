@@ -196,6 +196,8 @@ export function createGroupAccess(
       name: draft.name.trim(),
       description: draft.description.trim(),
       enabled: draft.enabled,
+      chargeCredits: !!draft.chargeCredits,
+      userConcurrency: draft.userConcurrency ?? 4,
       revision: draft.revision + 1,
       channels: JSON.parse(JSON.stringify(draft.channels)),
       defaults: { ...draft.defaults }

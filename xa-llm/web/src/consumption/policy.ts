@@ -25,6 +25,8 @@ const groups = z.strictObject({
       name: z.string(),
       description: z.string(),
       enabled: z.boolean(),
+      chargeCredits: z.boolean().optional(),
+      userConcurrency: z.number().int().min(1).max(1024).optional(),
       revision,
       channels: z.record(
         id,

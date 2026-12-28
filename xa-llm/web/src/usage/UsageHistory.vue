@@ -566,7 +566,7 @@ onBeforeUnmount(() => {
           · {{ report.zone }}</span
         >
         <span
-          >USD · 按准入价格折算，不扣款 · 历史起始 {{ day(report.createdAt) }} ·
+          >USD · 消费价值与实际扣款分别统计 · 历史起始 {{ day(report.createdAt) }} ·
           {{ number(stats.requests) }} 次请求</span
         >
       </div>
@@ -593,6 +593,8 @@ onBeforeUnmount(() => {
       <template v-if="!trace">
         <section class="summary llm-panel">
           <div>
+            <small>实际扣款 · {{ stats.debitCount ?? 0 }} 笔</small>
+            <strong :title="stats.debitedUsd ?? ''">{{ usd(stats.debitedUsd) }}</strong>
             <small>实际消费价值</small>
             <strong :title="stats.consumptionUsd ?? ''">{{
               usd(stats.consumptionUsd)

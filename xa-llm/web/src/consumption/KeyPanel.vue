@@ -580,6 +580,10 @@ function revoke(key: PersonalKey) {
         "
         @submit.prevent="save"
       >
+        <small
+          >当前组 · {{ liveGroup?.name || "未分组" }}。同一账号的所有 Key 共享 Credits
+          余额及收费组并发。</small
+        >
         <label
           >名称<input
             v-model="name"

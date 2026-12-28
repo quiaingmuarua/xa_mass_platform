@@ -395,7 +395,7 @@ function projectLabel(projectId: string) {
               v-if="can(consoleIdentity.current.value, 'credits.manage')"
               :aria-label="`积分账户 ${row.userId}`"
               @click="openCredits(row.userId)"
-              >积分</el-button
+              >账户</el-button
             >
           </template></el-table-column
         >
@@ -410,11 +410,11 @@ function projectLabel(projectId: string) {
           aria-label="查询积分 userId"
           placeholder="按 userId 查询账户（包括目录外旧账户）"
         />
-        <el-button native-type="submit">查询积分账户</el-button>
+        <el-button native-type="submit">查询账户</el-button>
       </form>
       <el-drawer
         v-model="creditOpen"
-        title="用户积分账户"
+        title="Credits 与旧积分"
         size="min(100vw, 1000px)"
         destroy-on-close
         :close-on-click-modal="!creditUnsettled"

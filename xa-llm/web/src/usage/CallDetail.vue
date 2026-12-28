@@ -5,7 +5,13 @@ import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
 import PriceTable from "../shared/PriceTable.vue";
-import { type Line, usd, pricingLabels, consumptionLabels } from "./history";
+import {
+  type Line,
+  debitLabels,
+  usd,
+  pricingLabels,
+  consumptionLabels
+} from "./history";
 import { ElDrawer } from "element-plus";
 import CopyValue from "../shared/CopyValue.vue";
 import { usageTypeLabel } from "../shared/observations";
@@ -159,11 +165,13 @@ const reasons: Record<string, string> = {
           }}
           · {{ usd(line.consumptionUsd, true) }}
         </h3>
-        <p>
-          {{ consumptionLabels[line.consumptionPricing] }} ·
-          按准入时的价格折算，不产生扣款
-        </p>
+        <p>{{ consumptionLabels[line.consumptionPricing] }} · 按准入时的价格折算</p>
         <dl>
+          <dt>实际扣款</dt>
+          <dd>
+            {{ debitLabels[line.debitStatus ?? "legacy"] }} ·
+            {{ usd(line.debitedUsd, true) }}
+          </dd>
           <dt>官方标准价值</dt>
           <dd>{{ usd(line.valueUsd, true) }} · {{ pricingLabels[line.pricing] }}</dd>
           <dt>消费用户组</dt>
