@@ -34,7 +34,7 @@ final class MessageInputs {
         long before;
         do {
             before = used.get();
-            if (count > total - before) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+            if (count > total - before) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "input_budget");
         } while (!used.compareAndSet(before, before + count));
     }
 

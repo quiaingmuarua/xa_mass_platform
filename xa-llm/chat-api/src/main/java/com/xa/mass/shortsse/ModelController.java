@@ -198,7 +198,7 @@ public final class ModelController {
                                int limit, String after, String before, String maker) {
         response.setHeader("Cache-Control", "no-store");
         authorize(caller);
-        var scope = ConsumptionController.resolve(channel.consumption, caller, request, false);
+        var scope = ConsumptionController.resolve(channel.consumption, caller, request, false, null);
         if (limit < 1 || limit > 1000 || after != null && before != null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var entries = new ArrayList<ModelInfo>();

@@ -41,7 +41,7 @@ public final class ConsumptionController {
         this.reference = reference;
     }
 
-    static Scope resolve(Consumption consumption, TaskCaller caller, HttpServletRequest request, boolean playground) {
+    static Scope resolve(Consumption consumption, TaskCaller caller, HttpServletRequest request, boolean playground, MessageObservation call) {
         var selectors = Collections.list(request.getHeaders(SELECTOR));
         String id = (String) request.getAttribute(AccessKeyFilter.APPLICATION_KEY);
         if (playground) {
@@ -50,10 +50,11 @@ public final class ConsumptionController {
         } else if (!selectors.isEmpty()) throw new Failure(403, "unexpected_selector");
         if (consumption == null) throw new Failure(403, "key_required");
         if (id == null || request.getHeader("x-api-key") != null) throw new Failure(403, "key_required");
-        var scope = consumption.scope(caller.userId(), id);
-        if (!playground && request.getAttribute(AccessKeyFilter.APPLICATION_KEY_REVISION) instanceof Long revision
-                && revision != scope.key().secretRevision()) throw new Failure(401,"key_invalid");
-        return scope;
+        var revision = playground ? null : (Long) request.getAttribute(AccessKeyFilter.APPLICATION_KEY_REVISION);
+        return consumption.scope(caller.userId(), id, revision, call == null ? null : key -> {
+            call.keyId = key.keyId();
+            call.keyName = key.name();
+        });
     }
 
     private Consumption enabled() {

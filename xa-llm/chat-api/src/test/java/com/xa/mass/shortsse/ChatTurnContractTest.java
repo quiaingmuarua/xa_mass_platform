@@ -401,10 +401,19 @@ class ChatTurnContractTest {
             try (var a = inputs.new Admission(); var b = inputs.new Admission()) {
                 a.read(request);
                 b.read(other);
+                var concurrent = inputs.new Admission();
+                try (concurrent) {
+                    if (total==8) assertThatThrownBy(()->concurrent.read(other))
+                            .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                                    e->assertThat(e.getReason()).isEqualTo("input_budget"));
+                }
                 int expanded = total == 8 ? 7 : 9;
                 assertThatThrownBy(() -> a.resize(expanded))
                         .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
-                                e -> assertThat(e.getStatusCode().value()).isEqualTo(total == 8 ? 429 : 413));
+                                e -> {
+                                    assertThat(e.getStatusCode().value()).isEqualTo(total == 8 ? 429 : 413);
+                                    if (total==8) assertThat(e.getReason()).isEqualTo("input_budget");
+                                });
             }
             var whole = new org.springframework.mock.web.MockHttpServletRequest();
             whole.setContent(new byte[8]);

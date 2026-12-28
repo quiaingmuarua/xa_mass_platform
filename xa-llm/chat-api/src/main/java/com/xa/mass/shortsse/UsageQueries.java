@@ -151,7 +151,7 @@ public final class UsageQueries {
                 if (group != null && !Set.of("legacy","unassigned").contains(group)
                         && !UUID.fromString(group).toString().equals(group)) throw invalid();
             } catch (IllegalArgumentException malformed) { throw invalid(); }
-            if (access != UsageController.Visibility.RUNTIME && options.containsKey("worker")
+            if (!access.runtime() && options.containsKey("worker")
                     || access == UsageController.Visibility.PERSONAL
                     && !Collections.disjoint(options.keySet(), Set.of("host", "instance")))
                 throw new Failure(403,"usage_access_denied");
@@ -207,6 +207,12 @@ public final class UsageQueries {
             for (var entry : options.entrySet()) {
                 if (Set.of("scope","period","from","to").contains(entry.getKey())) continue;
                 if (daily) throw invalid();
+                if ("streaming".equals(entry.getKey())) {
+                    if (customers != null || !Set.of("true","false").contains(entry.getValue())) throw invalid();
+                    sql.append(" AND streaming=?");
+                    args.add(Boolean.valueOf(entry.getValue()));
+                    continue;
+                }
                 var col = FIELDS.get(entry.getKey());
                 if (customers != null && entry.getKey().equals("outcome")) col = CustomerUsage.OUTCOME;
                 if (col == null) throw invalid();

@@ -70,11 +70,85 @@ class SettlementTest {
         }
     }
 
+    @Test void exactDebitsAndReasonsSurviveRestartWithoutRestoringTemporaryPauses() throws Exception {
+        var terms = new Terms(UUID.randomUUID(),"price","Price",10000,true,2);
+        var one = new UsagePricing.Price(1,new UsagePricing.Rates("100","0","0","0"));
+        var two = new UsagePricing.Price(1,new UsagePricing.Rates("200","0","0","0"));
+        var now = System.currentTimeMillis();
+        try(var db=PgFixture.open(root)){
+            var accounts = new PlatformWallet(db);
+            topup(accounts,"100");
+            try(var c=db.connection(); var s=c.createStatement()) {
+                s.execute("""
+                    INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at)
+                        VALUES ('key-1001','1001',repeat('a',64),'A',1,'2026-01-01T00:00:00Z');
+                    INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES ('key-1001','1001',0)
+                    """);
+            }
+            try(var store=new UsageStore(db,ZoneId.of("UTC"),accounts)){
+                var gate=store.settlement;
+                var first=item("first","1001",now,1);
+                var ok=gate.admit("1001","model","channel",true,one,terms);
+                ok.complete(first.id(),first.call(),one,terms,true);
+                for (int i=0; i<5; i++) {
+                    var sample=item("incomplete-"+i,"1001",now,1);
+                    var ticket=gate.admit("1001","model","channel",true,one,terms);
+                    var live=ticket.complete(sample.id(),sample.call(),one,terms,false,null);
+                    assertThat(live.reason()).isEqualTo("missing_final_usage");
+                    assertThat(ticket.complete(sample.id(),sample.call(),one,terms,false,null)).isNull();
+                    assertThat(gate.metering.health().routes().getFirst().consecutive()).isEqualTo(i+1);
+                }
+                for(String user:List.of("1001","1002"))
+                    assertThatThrownBy(()->gate.admit(user,"model","channel",true,one,terms))
+                            .isInstanceOf(Metering.Paused.class);
+                assertThat(gate.active("1001")).isZero();
+                var freeTerms=new Terms(UUID.randomUUID(),"free","Free",0,true,2);
+                var free=gate.admit("1001","model","channel",true,UsagePricing.NONE,freeTerms);
+                var noCharge=item("free","1001",now,1);
+                free.complete(noCharge.id(),noCharge.call(),UsagePricing.NONE,freeTerms,true);
+                var other=item("other","1001",now,1);
+                gate.admit("1001","model","other",true,two,terms).complete(other.id(),other.call(),two,terms,true);
+                assertThat(store.health().metering().paused()).isOne();
+                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("97");
+            }
+        }
+        try(var db=PgFixture.open(root); var c=db.connection(); var s=c.createStatement();
+            var store=new UsageStore(db,ZoneId.of("UTC"),new PlatformWallet(db))) {
+            assertThat(store.health().metering().total()).isZero();
+            assertThat(store.balance("1001").settledUsd()).isEqualTo("97");
+            assertThat(UsageDatabase.number(s,"SELECT total_debited FROM llm.key_spend WHERE key_id='key-1001'"))
+                    .isEqualTo(30_000_000_000_000_000L);
+            assertThat(UsageDatabase.number(s,"""
+                SELECT count(*) FROM llm.usage_calls WHERE reason='missing_final_usage' AND outcome='completed'
+                AND debit_status='unbillable' AND debited=0 AND input=10000 AND output=2000
+                """)).isEqualTo(5);
+        }
+    }
+
+    @Test void distinctQueueAndOutstandingLimitsUseTheSameDiagnosticAsAdmission() throws Exception {
+        try(var db=PgFixture.open(root)) {
+            var accounts=new PlatformWallet(db);
+            for(int capacity:List.of(2,8192)) {
+                try(var store=new UsageStore(db,ZoneId.of("UTC"),capacity,accounts)){
+                    for(int i=0;i<Math.min(2048,capacity);i++) store.reserve();
+                    String reason = capacity==2 ? "writer_queue_capacity" : "settlement_capacity";
+                    assertThat(store.settlementHealth().reason()).isEqualTo(reason);
+                    assertThatThrownBy(store::reserve).hasMessageContaining(reason);
+                    assertThat(store.settlementHealth().maxOutstanding()).isEqualTo(2048);
+                    assertThat(store.settlementHealth().maxWaitMs()).isEqualTo(5000);
+                    store.halt();
+                    assertThat(store.settlementHealth().reason()).isEqualTo("settlement_unconfirmed");
+                }
+            }
+        }
+    }
+
     @Test void sharedAdmissionPendingDebtAndRecovery() throws Exception {
         var sample=charge("first");
         try (var db=PgFixture.open(root)) {
             var accounts=new PlatformWallet(db);
-            try (var store=new UsageStore(db,ZoneId.of("UTC"),2,accounts)) {
+            var clock=new java.util.concurrent.atomic.AtomicLong();
+            try (var store=new UsageStore(db,ZoneId.of("UTC"),2,accounts,clock::get)) {
                 var gate=store.settlement;
                 assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
                         .hasMessageContaining("insufficient_credits");
@@ -96,8 +170,13 @@ class SettlementTest {
                     assertThat(accounts.balance("1001").pendingUsd()).isEqualTo("0.0174");
                     assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
                             .hasMessageContaining("insufficient_credits");
+                    clock.set(5_000_000_000L);
+                    assertThat(store.settlementHealth().reason()).isEqualTo("settlement_overdue");
+                    assertThatThrownBy(store::reserve).hasMessageContaining("settlement_overdue");
+                    clock.set(0);
                     long deadline=System.nanoTime()+5_000_000_000L;
                     while (!store.settlementHealth().status().equals("paused") && System.nanoTime()<deadline) Thread.sleep(20);
+                    assertThat(store.settlementHealth().reason()).isEqualTo("writer_unavailable");
                     assertThat(store.settlementHealth().status()).isEqualTo("paused");
                     assertThat(store.settlementHealth().waiting()).isOne();
                     c.rollback();

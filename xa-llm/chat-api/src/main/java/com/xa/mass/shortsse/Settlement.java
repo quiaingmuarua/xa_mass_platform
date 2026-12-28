@@ -9,9 +9,20 @@ import com.xa.mass.shortsse.Metering.Route;
 
 /** Application admission is local. Seats are per user, independent of keys and group changes. */
 final class Settlement {
+    static final Set<String> UNAVAILABLE=Set.of("wallet_reconciling","key_spend_unavailable","runtime_not_admitting",
+            "usage_disabled","writer_unavailable","settlement_capacity","writer_queue_capacity",
+            "settlement_overdue","settlement_unconfirmed");
     static final Set<String> REASONS=Set.of("settlement_unavailable","user_concurrency_exceeded",
             "insufficient_credits","model_price_unavailable","metering_unavailable",
             "key_daily_limit_reached","key_total_limit_reached","key_concurrency_exceeded");
+    static String publicReason(String reason) {
+        if (reason==null || !UNAVAILABLE.contains(reason)) return reason;
+        return switch (reason) {
+            case "wallet_reconciling","key_spend_unavailable","usage_disabled" -> reason;
+            default -> "settlement_unavailable";
+        };
+    }
+
     private final UsageStore store;
     private final PlatformWallet accounts;
     private final ConcurrentHashMap<String,User> users=new ConcurrentHashMap<>();
@@ -35,7 +46,8 @@ final class Settlement {
             if (paid) {
                 metering.requireOpen(route);
                 switch (accounts.admission(user)) {
-                    case UNAVAILABLE -> throw new Failure(503,"settlement_unavailable");
+                    case RECONCILING -> throw new Failure(503,"wallet_reconciling");
+                    case RUNTIME_NOT_ADMITTING -> throw new Failure(503,"runtime_not_admitting");
                     case INSUFFICIENT -> throw new Failure(402,"insufficient_credits");
                     case READY -> store.reserve();
                 }

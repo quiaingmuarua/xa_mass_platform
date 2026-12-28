@@ -32,7 +32,7 @@ interface CallObserver {
 
     default Settlement.Ticket admit(String user, String model, String channel, boolean streaming, UsagePricing.Price price,
             com.xa.mass.worker.javase.Consumption.Terms terms) {
-        throw new com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure(503, "settlement_unavailable");
+        throw new com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure(503, "usage_disabled");
     }
     default UsagePricing.Price price(String maker, String model) { return UsagePricing.NONE; }
     default void finished(String id, Finished call, UsagePricing.Price price,

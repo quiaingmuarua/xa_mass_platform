@@ -29,28 +29,39 @@ public final class UsageStore implements AutoCloseable {
     private volatile boolean halted;
     private static final int MAX_OUTSTANDING=2048;
     private static final long MAX_WAIT=TimeUnit.SECONDS.toNanos(5);
-    public record SettlementHealth(String status,int inFlight,int waiting,Long oldestMs) {}
+    public record SettlementHealth(String status,int inFlight,int waiting,Long oldestMs,
+                                   int maxOutstanding,long maxWaitMs,String reason) {}
 
     PlatformWallet.Balance balance(String user) { return accounts.balance(user); }
 
     synchronized SettlementHealth settlementHealth() {
-        Long age=outstanding.isEmpty() ? null : TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-outstanding.firstEntry().getValue());
-        return new SettlementHealth(!canSettle() ? "paused" : "ready",reserved,outstanding.size(),age);
+        long now = time.getAsLong();
+        Long age = outstanding.isEmpty() ? null : TimeUnit.NANOSECONDS.toMillis(now-outstanding.firstEntry().getValue());
+        String reason = blocked(now);
+        return new SettlementHealth(reason==null ? "ready" : "paused",reserved,outstanding.size(),age,
+                MAX_OUTSTANDING,TimeUnit.NANOSECONDS.toMillis(MAX_WAIT),reason);
     }
-    private boolean canSettle() {
-        return accounts!=null && ready && !closing && !halted && !fault
-                && reserved+outstanding.size()<MAX_OUTSTANDING && queue.remainingCapacity()>reserved
-                && (outstanding.isEmpty() || System.nanoTime()-outstanding.firstEntry().getValue()<MAX_WAIT);
+
+    private String blocked(long now) {
+        if (halted) return "settlement_unconfirmed";
+        if (accounts==null || !ready || closing || fault) return "writer_unavailable";
+        if (!db.admitting()) return "runtime_not_admitting";
+        if (!outstanding.isEmpty() && now-outstanding.firstEntry().getValue()>=MAX_WAIT) return "settlement_overdue";
+        if (reserved+outstanding.size()>=MAX_OUTSTANDING) return "settlement_capacity";
+        if (queue.remainingCapacity()<=reserved) return "writer_queue_capacity";
+        return null;
     }
+
     synchronized void reserve() {
-        if (!canSettle()) throw new Failure(503,"settlement_unavailable");
+        String reason = blocked(time.getAsLong());
+        if (reason!=null) throw new Failure(503,reason);
         reserved++;
     }
     void halt() { halted=true; warn("Paid admissions paused until reconciliation"); }
     synchronized void complete(Item item) {
         if (!item.reserved()) { offer(item); return; }
         reserved--;
-        if (!ready || closing || outstanding.putIfAbsent(item.id(),System.nanoTime())!=null || !queue.offer(item)) {
+        if (!ready || closing || outstanding.putIfAbsent(item.id(),time.getAsLong())!=null || !queue.offer(item)) {
             halt();
             lost(item);
         }
@@ -64,9 +75,10 @@ public final class UsageStore implements AutoCloseable {
     public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
-                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs,SettlementHealth settlement) {}
+                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs,SettlementHealth settlement, Metering.MeteringHealth metering) {}
     private record Gap(Long from, Long to) {}
 
+    private final java.util.function.LongSupplier time;
     final ZoneId zone;
     final UsageRollup rollup;
     private final UsageDatabase db;
@@ -96,6 +108,12 @@ public final class UsageStore implements AutoCloseable {
     UsageStore(RuntimeDatabase database, ZoneId zone, int capacity) { this(database,zone,capacity,null); }
 
     UsageStore(RuntimeDatabase database, ZoneId zone, int capacity, PlatformWallet credits) {
+        this(database,zone,capacity,credits,System::nanoTime);
+    }
+
+    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity, PlatformWallet credits,
+               java.util.function.LongSupplier time) {
+        this.time=time;
         this.accounts=credits;
         settlement=new Settlement(this, credits);
         this.zone = zone;
@@ -125,7 +143,7 @@ public final class UsageStore implements AutoCloseable {
             @Override public void onStarted(String user, long time) { live.onStarted(user,time); }
             @Override public Price price(String maker, String model) { return reference.price(maker, model); }
             @Override public Settlement.Ticket admit(String user,String model,String channel,boolean streaming,Price price,Terms terms) {
-                if (accounts==null) throw new Failure(503,"settlement_unavailable");
+                if (accounts==null) throw new Failure(503,"writer_unavailable");
                 return settlement.admit(user,model,channel,streaming,price,terms);
             }
             @Override public void onFinished(Finished call) { live.onFinished(call); }
@@ -181,7 +199,7 @@ public final class UsageStore implements AutoCloseable {
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
                 pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health(),
-                maxReadWait.get(),maxConnectionWait.get(),settlementHealth());
+                maxReadWait.get(),maxConnectionWait.get(),settlementHealth(),settlement.metering.health());
     }
 
     private void flush(List<Item> batch) {

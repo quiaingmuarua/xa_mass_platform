@@ -53,10 +53,15 @@ class DesktopTest {
         var dynamic = new SupplyDefinitions.Catalog(directory,names,resources.models());
         when(access.catalog()).thenReturn(dynamic);
         when(definitions.presentation()).thenReturn(directory);
-        when(access.scope("alice","key")).thenReturn(new Consumption.Scope(
+        var scope=new Consumption.Scope(
                 new Consumption.PersonalKey("key","Test",1L,"",Map.of("maker","global"), Set.of()),
                 new com.xa.mass.worker.javase.ModelGroups.Group("team","Team","",true,1L,
-                        Map.of("global",new com.xa.mass.worker.javase.ModelGroups.Grant("selected",Set.of("flash","coding"))),Map.of()),dynamic));
+                        Map.of("global",new com.xa.mass.worker.javase.ModelGroups.Grant("selected",Set.of("flash","coding"))),Map.of()),dynamic);
+        when(access.scope(eq("alice"),eq("key"),isNull(),any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<Consumption.PersonalKey> verified=invocation.getArgument(3);
+            if (verified!=null) verified.accept(scope.key());
+            return scope;
+        });
         when(access.allowedModels("alice",directory)).thenReturn(Set.of("flash","coding"));
         request.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
     }

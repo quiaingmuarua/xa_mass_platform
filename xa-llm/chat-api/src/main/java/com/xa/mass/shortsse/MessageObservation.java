@@ -70,7 +70,6 @@ final class MessageObservation {
             case 400 -> fail(Outcome.rejected, "input");
             case 403 -> fail(Outcome.rejected, "model_access");
             case 413 -> fail(Outcome.rejected, "input_limit");
-            case 429 -> fail(Outcome.rejected, model == null ? "input_budget" : "session_limit");
             default -> fail(Outcome.unknown, "submission");
         }
     }

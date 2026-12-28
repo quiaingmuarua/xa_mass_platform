@@ -47,7 +47,7 @@ public final class KeySpend {
         if (key.maxConcurrency()!=null && active>=key.maxConcurrency()) throw new Failure(429,"key_concurrency_exceeded");
         Instant now = clock.instant();
         if (paid) {
-            if (total == null) throw new Failure(503,"settlement_unavailable");
+            if (total == null) throw new Failure(503,"key_spend_unavailable");
             if (revision != key.revision()) {
                 dailyLimit = units(key.dailyLimitUsd());
                 totalLimit = units(key.totalLimitUsd());

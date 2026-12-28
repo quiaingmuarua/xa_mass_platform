@@ -31,6 +31,8 @@ final class UsageDatabase {
         this.accounts=accounts;
     }
 
+    boolean admitting() { return database.admitting(); }
+
     Connection reader() throws SQLException {
         return database.connection();
     }
