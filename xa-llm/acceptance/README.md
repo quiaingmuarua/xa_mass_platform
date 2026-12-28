@@ -1553,6 +1553,15 @@ python -B -u xa-llm/acceptance/usage_proof.py \
   --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
 ```
 
+Verify rotation while paused, retained Key identity and limits, wallet and
+per-Key debits, and rejection at all three entry points after restart. Compare
+the simulator ledger before and after denials. Edit limits, pause, resume,
+rotate and open Key-filtered history in the member workspace. Compare credential
+rows and counters across backup and restore. Use `XA_CREDITS_STUDY=1` with
+`CreditWriterStudyTest` for the optional isolated completion study. It covers
+one vs. many Keys and reconciles the committed counters. It measures the Writer
+only and does not establish a Gateway throughput result.
+
 Two suppliers and two members exercise Native, Desktop and Playground on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
 The registered `flash` ID resolves through the unique official request name

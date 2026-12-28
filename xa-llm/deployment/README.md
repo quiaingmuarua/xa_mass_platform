@@ -414,6 +414,15 @@ remote resources the supplier retires the local instance on its own machine.
 
 ## Personal consumption
 
+V13 initializes [personal Key controls](../README.md#personal-api-keys) for
+existing and imported Keys. Inspect `spend.trackingSince` in the owner's list.
+Keep the reporting zone stable. A deliberate change rebuilds the new current
+day from retained debits since tracking began before service starts. Normal
+restart restores one compact row per Key. Missing active rows require a storage
+integrity check. Never fabricate a zero counter or rotate secrets as a repair.
+Restore the Key configuration, spend rows, Usage and platform wallet together.
+Check any withdrawals or rotations since the backup before reopening traffic.
+
 Keep the platform login for administration. To cut a single
 Runtime over to [personal API keys](../README.md#personal-api-keys), first
 configure global definitions, assign each actual model to

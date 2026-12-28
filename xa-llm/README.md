@@ -240,8 +240,10 @@ unset. The gateway rejects mixed credentials.
 | Operation under `/api/v1/llm` with platform login | Effect |
 | --- | --- |
 | GET `/consumption` | Own group name, enabled state, eligible channels with multipliers, and `prices` by authorized actual model ID. A missing reference has revision 0 and no rates. No other groups or supply details. |
-| GET / POST `/keys` | List saved assignments and lost makers or issue with `name`, `assignments` (maker to channel) and the current `authorization` from `/consumption`. Only issuance returns a secret. |
-| POST `/keys/{keyId}/configure` | Send current revision and name. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
+| GET / POST `/keys` | List saved assignments and lost makers or issue with `name`, `assignments` (maker to channel) and the current `authorization` from `/consumption`. Issuance returns the secret once. |
+| POST `/keys/{keyId}/configure` | Send the current revision and changed fields. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
+| POST `/keys/{keyId}/enabled` | Send `revision` and `enabled` to pause or resume. |
+| POST `/keys/{keyId}/reset` | Send `revision` to replace the secret. Save the new token immediately. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
 | POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. Only ordinary models are available here. |
 | GET `/consumption/groups` | Managers of Project `chat` read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
@@ -249,11 +251,45 @@ unset. The gateway rejects mixed credentials.
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
 | GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
 
-The store supports 128 groups. Each grants up to 100 channels with up to 100 models per channel. Each member has up to 32 active keys and each key selects up to 100 makers.
+The store supports 128 groups. Each grants up to 100 channels with up to 100 models per channel. Each member has up to 32 keys including paused or expired keys. Each key selects up to 100 makers.
+
+In **个人 API Key → 编辑 → 消费保护** set optional limits. The same fields
+work on creation. Omit unchanged fields when editing and send JSON `null`
+to clear a restriction. New keys start enabled with no additional limits.
+
+| Field | Meaning |
+| --- | --- |
+| `expiresAt` | Absolute ISO instant. Discovery and admission close at this server time. Extend an expired key to use it again. |
+| `maxConcurrency` | 1–1024 active calls across Native, Desktop and Playground. The shared charging group limit still applies. |
+| `dailyLimitUsd` | Nonnegative USD decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
+| `totalLimitUsd` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
+
+Limits use actual wallet debits, including pending settlement. Zero blocks new paid
+calls. Explicitly free and observation-only calls still require an enabled, unexpired
+key, a concurrency slot and current grants. Each call counts on its completion day.
+Already admitted work may take spending above either threshold. Pausing, expiry,
+rotation and tighter limits leave that work running. The delivery check still
+enforces permanent revocation and withdrawal of access.
+
+Use **重置密钥** if a secret is lost. Update clients with the one-time replacement.
+A bearer authenticated before rotation cannot enter execution after rotation.
+Playground selects the stable ID under the member's own login. Spend, assignments,
+in-flight work, expiry and paused state survive rotation. If delivery of the new
+secret is uncertain, reload the revision and `secretResetAt`. Rotate again
+explicitly only when necessary. The server cannot recover the plaintext.
+
+`X-XA-Access-Reason` distinguishes `key_paused` and `key_expired` (403),
+`key_daily_limit_reached` and `key_total_limit_reached` (402), and
+`key_concurrency_exceeded` (429). Check the affected Key before retrying.
+An invalid or replaced bearer returns 401. For `settlement_unavailable` (503)
+check wallet health and Key storage integrity. Use **查看消费明细** to inspect
+today's facts by Key ID. Select the last 15 minutes for an over-budget query.
+Earlier retained calls can predate tracking. Last use records admission in this
+Runtime only.
+
 To retire a token, choose **永久撤销** and check the name, ID and affected
 channels. The saved snapshot removes that credential, frees one slot and leaves
-other keys and retained Usage intact. Automatic expiry and rotation are not
-available. Editing a key keeps its secret. Clearing platform access suspends
+other keys and retained Usage intact. Editing a key keeps its secret. Clearing platform access suspends
 all remaining keys and reissuing login access restores only those keys.
 
 Revocation prevents new authentication, submission and private delivery
