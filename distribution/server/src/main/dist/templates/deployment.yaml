@@ -53,6 +53,18 @@ ingress:
   #   http2-max-concurrent-streams: 128
   # basic-groups: [example-workers]
   # basic-password-file: /etc/xa-mass/secrets/workers.htpasswd
+# Optional browser login for existing users. Enable each provider only after
+# registering the exact callback URL in DEPLOY.md. Secrets are private files.
+authentication:
+  public-origin: https://console.example.com
+  github:
+    enabled: false
+    client-id: replace-me
+    client-secret-file: /etc/xa-mass/secrets/github-client-secret
+  google:
+    enabled: false
+    client-id: replace-me
+    client-secret-file: /etc/xa-mass/secrets/google-client-secret
 applications:
   llm:
     enabled: true

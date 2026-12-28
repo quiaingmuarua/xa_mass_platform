@@ -187,7 +187,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(22L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(23L);
+        assertThat(CONTROLLERS.resolve("LoginController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("UsdCreditController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();

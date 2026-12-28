@@ -22,6 +22,22 @@ def configuration(**changes):
 
 
 class StagingIngressTest(unittest.TestCase):
+    def test_login_routes_are_exact_and_callbacks_do_not_log_args(self):
+        def admitted(method, path):
+            return any(re.fullmatch(operation_pattern(m, p), method + ":" + path)
+                       for m, p in ADMIN_OPERATIONS)
+        for name in ("github", "google"):
+            self.assertTrue(admitted("GET", f"/api/v1/auth/{name}/callback"))
+            self.assertTrue(admitted("POST", f"/api/v1/auth/{name}/start"))
+            self.assertFalse(admitted("POST", f"/api/v1/auth/{name}/callback"))
+            self.assertTrue(admitted("DELETE", f"/api/v1/me/identities/{name}"))
+        self.assertFalse(admitted("GET", "/api/v1/auth/other/callback"))
+        self.assertFalse(admitted("DELETE", "/api/v1/me/identities/other"))
+        log = next(line for line in render(configuration()).splitlines() if "log_format staging" in line)
+        self.assertIn("$uri ", log)
+        self.assertNotIn("$args", log)
+        self.assertNotIn("$request_uri", log)
+
     def test_management_provider_groups_are_explicit_and_disjoint(self):
         groups = ("chat-workers", "llm-host-managers")
         text = render(configuration(provider_groups=groups))

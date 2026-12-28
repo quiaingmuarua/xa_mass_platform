@@ -78,7 +78,7 @@ class Config:
         section(
             {"config": raw},
             "config",
-            "deployment runtime database redis ingress applications initialization acceptance",
+            "deployment runtime database redis ingress applications initialization acceptance authentication",
         )
         self.id = name(section(raw, "deployment", "id")["id"])
         rt = section(
@@ -294,6 +294,22 @@ class Config:
                 "endpoints": {
                     "runtime-websocket": {"public-uri": f"wss://{origin}/api/v1/worker-delivery/websocket"}
                 }
+            }
+        auth = section(raw, "authentication", "public-origin github google", False)
+        for provider in ("github", "google"):
+            client = section(auth, provider, "enabled client-id client-secret-file", False)
+            if not flag(client, "enabled"):
+                continue
+            need(self.tls and auth.get("public-origin") == mass["ingress"]["portal-origin"],
+                 "LOGIN_ORIGIN", "Use the exact HTTPS console origin for authentication.")
+            client_id = client.get("client-id")
+            need(isinstance(client_id, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,255}", client_id)
+                 and client.get("client-secret-file"), "LOGIN_CLIENT", "Supply the client id and private secret file.")
+            path = absolute(client["client-secret-file"])
+            need(secret(path).strip() and path.stat().st_size <= 4096, "LOGIN_SECRET", "Check the login secret file.")
+            self.credentials["login-" + provider] = path
+            mass.setdefault("authentication", {"public-origin": auth["public-origin"]})[provider] = {
+                "enabled": True, "client-id": client_id
             }
         if self.apps["llm"]:
             cfg = {

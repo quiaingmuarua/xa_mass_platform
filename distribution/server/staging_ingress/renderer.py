@@ -10,6 +10,11 @@ import re
 
 # Current Server/Scenario operations. These are method/path allowlists, not prefix grants.
 ADMIN_OPERATIONS = (
+    ("GET", "/api/v1/auth/providers"), ("GET", "/api/v1/auth/session"),
+    ("POST", "/api/v1/auth/{provider}/start"), ("GET", "/api/v1/auth/{provider}/callback"),
+    ("POST", "/api/v1/auth/logout"), ("POST", "/api/v1/auth/logout-all"),
+    ("GET", "/api/v1/me/identities"), ("POST", "/api/v1/me/identities/{provider}/confirm"),
+    ("DELETE", "/api/v1/me/identities/{provider}"), ("POST", "/api/v1/users/{userId}/enabled"),
     ("POST", "/api/v1/projects/{projectId}/enrollments/request"),
     ("GET", "/api/v1/projects/{projectId}/enrollments/availability"),
     ("POST", "/api/v1/projects/{projectId}/enrollments/status"),
@@ -161,7 +166,7 @@ _PATH = re.compile(r"/[A-Za-z0-9_./-]+\Z")
 def operation_pattern(method: str, path: str) -> str:
     parts = re.split(r"(\{[^}]+\})", path)
     return "^" + method + ":" + "".join(
-        _MAKER if part == "{modelProvider}" else _SEGMENT if part.startswith("{") else re.escape(part)
+        "(?:github|google)" if part == "{provider}" else _MAKER if part == "{modelProvider}" else _SEGMENT if part.startswith("{") else re.escape(part)
         for part in parts
     ) + "$"
 
@@ -442,7 +447,8 @@ http {{
 {cross_site}
     }}
     map $http_authorization $admin_access_key {{
-        default "";
+        "" "";
+        default "invalid";
         "~^Bearer xak_[A-Za-z0-9_-]{{8,128}}$" $http_authorization;
     }}
     map $http_authorization $messages_access_key {{
