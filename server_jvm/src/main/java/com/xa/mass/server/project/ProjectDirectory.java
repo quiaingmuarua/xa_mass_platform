@@ -573,7 +573,7 @@ public final class ProjectDirectory {
                 definition.projectId(),
                 List.copyOf(allGroups),
                 List.copyOf(resolvedPools),
-                List.copyOf(resolvedTargeted));
+                List.copyOf(resolvedTargeted), false);
     }
 
     private static void validatePropertyKeys(@Nullable ConfigurableEnvironment environment) {
@@ -696,8 +696,14 @@ public final class ProjectDirectory {
             String projectId,
             List<String> workerGroupIds,
             List<PoolBindingView> poolBindings,
-            List<TargetedBindingView> targetedBindings
+            List<TargetedBindingView> targetedBindings,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+            boolean agentEnrollment
     ) {
+        public ProjectView withAgentEnrollment() {
+            return new ProjectView(projectId, workerGroupIds, poolBindings, targetedBindings, true);
+        }
+
         public ProjectView {
             workerGroupIds = workerGroupIds == null ? List.of() : List.copyOf(workerGroupIds);
             poolBindings = poolBindings == null ? List.of() : List.copyOf(poolBindings);

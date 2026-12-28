@@ -47,7 +47,7 @@ class ProjectControllerTest {
         var controller = new ProjectController(
                 directory,
                 mock(ProjectTaskQueryService.class),
-                mock(ProjectWorkerGroupQueryService.class));
+                mock(ProjectWorkerGroupQueryService.class), mock(com.xa.mass.server.user.Enrollments.class));
         return MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new ApiExceptionHandler())
                 .addFilters(new RequestIdFilter())

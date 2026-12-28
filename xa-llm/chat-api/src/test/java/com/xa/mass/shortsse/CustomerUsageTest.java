@@ -246,6 +246,86 @@ class CustomerUsageTest {
         consumption.change(draft,true);
     }
 
+    @Test void existingAccountCannotBringPastOrPendingUsageToANewAgent() throws Exception {
+        try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
+             var c = new Consumption(db, d, () -> users); var store = new UsageStore(db, ZONE)) {
+            var service = new com.xa.mass.server.user.Enrollments(db, users, List.of(c));
+            var agent = users.authenticate(createAgent(users, "north", "North").accessKey());
+            users.create(ADMIN, new UserDirectory.User("alice","Alice","operator",List.of()));
+            var caller = users.authenticate(users.issueAccessKey(ADMIN,"alice").accessKey());
+            var live = new InMemoryCallObserver();
+            c.observeActivity(live::checkFirstJoin);
+            var request = service.request("chat", caller, "alice","Alice");
+            var option = service.offers("chat", agent).getFirst();
+            service.confirm("chat", agent, request.code(), option.id(), option.revision());
+            var observed = priced("one","alice",10000);
+            live.onStarted("alice", System.currentTimeMillis());
+            assertThatThrownBy(() -> service.request("chat",caller,"alice","Alice")).isInstanceOf(ServerException.class);
+            live.onFinished(observed.call());
+            assertThatThrownBy(() -> service.claim("chat",caller,request.code(),request.secret(),option.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(c.affiliations()).isEmpty();
+            new UsageDatabase(db).append(List.of(observed),System.currentTimeMillis(),null,null);
+            c.observeActivity(new InMemoryCallObserver()::checkFirstJoin);
+            assertThatThrownBy(() -> service.request("chat",caller,"alice","Alice")).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> service.claim("chat",caller,request.code(),request.secret(),option.revision()))
+                    .isInstanceOf(ServerException.class);
+            assertThat(users.allowed("alice","chat.use","chat")).isFalse();
+            assertThat(c.customerCounts()).isEmpty();
+            var q = new UsageQueries(store,users);
+            var reports = new CustomerUsage(store,q,users,Set::of);
+            assertThatThrownBy(() -> reports.history(agent, Map.of("user","alice"))).hasMessageContaining("customer_unavailable");
+            var manager = UsageTest.user("chief",false,"chat.use","projects.manage","projects.observe");
+            var filters = Map.of("scope","global","host","home","instance","p1");
+            var page = q.history(manager,filters);
+            var call = page.rows().getFirst().call();
+            assertThat(call.provider()).isEqualTo("home/p1");
+            assertThat(call.workerId()).isNull();
+            assertThat(call.taskId()).isNull();
+            assertThatThrownBy(() -> q.history(manager,Map.of("worker","worker"))).hasMessageContaining("usage_access_denied");
+            assertThatThrownBy(() -> q.history(UsageTest.user("alice",false,"chat.use"),Map.of("host","home")))
+                    .hasMessageContaining("usage_access_denied");
+            assertThat(q.history(ADMIN,Map.of("scope","global","customerKind","other")).rows()).hasSize(1);
+        }
+    }
+
+    @Test void unrelatedKeysDoNotInvalidateOffersAndWithdrawnAccountsCanLeaveAGrant() throws Exception {
+        try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
+             var c = new Consumption(db, d, () -> users)) {
+            setupVip(d, c);
+            createAgent(users, "north","North");
+            createAgent(users, "south","South");
+            var group = c.enrollmentGroups(ADMIN).getFirst();
+            c.enroll(ADMIN,"alice","Alice","vip",group.authorization(),null);
+            var first = c.agentPolicy("north", null, null);
+            c.agentPolicy("south",c.agentPolicy("south",null,null).revision(),List.of("vip"));
+            var maker = d.read().actualModels().get("model").modelProvider();
+            var key = c.issue("alice", null, Map.of("name","first","assignments",Map.of(maker,"direct"),
+                    "authorization",c.access("alice").authorization()));
+            c.revoke("alice",key.key().keyId(),Map.of("revision",1L));
+            c.agentPolicy("north",first.revision(),List.of("vip"));
+            assertThatThrownBy(() -> c.agentPolicy("north",first.revision(),List.of())).hasMessageContaining("revision_conflict");
+            users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","member",List.of()));
+            assertThat(c.options(true).counts()).containsEntry("vip",1);
+            assertThat(c.policy().members()).filteredOn(m -> m.id().equals("alice")).singleElement()
+                    .satisfies(m -> assertThat(m.eligibility()).isEqualTo("no_project"));
+            assertThatThrownBy(() -> changeVip(d,c,true)).hasMessageContaining("group_not_empty");
+            var edit = new HashMap<String,Object>();
+            edit.put("revision",c.policy().revision());
+            edit.put("definitionRevision",d.read().revision());
+            edit.put("userId","alice");
+            edit.put("groupId","vip");
+            assertThatThrownBy(() -> c.change(edit,false)).hasMessageContaining("group_denied");
+            edit.put("groupId","");
+            edit.put("confirmation",c.change(edit,false).confirmation());
+            c.change(edit,true);
+            assertThat(users.allowed("alice","chat.use","chat")).isFalse();
+            changeVip(d,c,true);
+            users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","member",List.of("chat")));
+            assertThat(c.groupedUsers()).doesNotContain("alice");
+        }
+    }
+
     @Test void aRecreatedGroupDoesNotInheritOffersAndARevokedDirectCustomerCannotBecomeASupplier() throws Exception {
         try (var db = PgFixture.open(root); var users = directory(db); var d = new SupplyDefinitions(db);
              var consumption = new Consumption(db, d, () -> users)) {

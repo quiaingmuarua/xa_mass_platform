@@ -17,6 +17,9 @@ final class InMemoryCallObserver implements CallObserver {
     private final ConcurrentHashMap<String, Account> users = new ConcurrentHashMap<>();
     private int pairs;
     private volatile boolean userLimit;
+    // Only authenticated directory IDs, one reference per additional active account.
+    // Reaching the reporting cap must not close enrollment for unrelated accounts.
+    private final java.util.Set<String> overflowUsers = ConcurrentHashMap.newKeySet();
     private final AtomicLong missedUsers = new AtomicLong();
     private final AtomicLong missedPairs = new AtomicLong();
     private final Account global = new Account();
@@ -33,12 +36,21 @@ final class InMemoryCallObserver implements CallObserver {
     record History(List<Entry> entries, long evicted) {}
     private final LinkedHashMap<Long, Entry> personal = new LinkedHashMap<>();
 
+    // Registration precedes delivery. Accounts outlive recent samples and uncommitted writer batches.
+    void checkFirstJoin(String user) {
+        if (users.containsKey(user) || overflowUsers.contains(user)) throw new com.xa.mass.server.error.ServerException(
+                com.xa.mass.server.error.ServerErrorCode.EXISTING_USAGE, "usage.checkFirstJoin", null, null);
+    }
+
     @Override public void onStarted(String userId, long timestamp) {
         global.total.start();
         Account account = users.get(userId);
         if (account == null && !userLimit) account = register(userId);
         if (account != null) account.total.start();
-        else missedUsers.incrementAndGet();
+        else {
+            overflowUsers.add(userId);
+            missedUsers.incrementAndGet();
+        }
     }
 
     private synchronized Account register(String userId) {

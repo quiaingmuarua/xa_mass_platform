@@ -61,6 +61,14 @@ public final class EnrollmentController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);
     }
 
+    public record Availability(boolean enabled) {}
+
+    @GetMapping("/availability") @Capability("")
+    @Operation(summary = "Is customer enrollment open for this Project?")
+    public ResponseEntity<Availability> availability(@PathVariable String projectId) {
+        return result(new Availability(enrollments.available(projectId)));
+    }
+
     @ApiResponse(responseCode ="200", description ="Current enrollment result")
     @PostMapping("/request") @Capability("")
     @Operation(summary ="Request enrollment for 15 minutes. Keep the one-time claim secret in this tab. Sign in to join with an existing account.")

@@ -114,7 +114,7 @@ public final class UsageQueries {
     final class Filter {
         final List<Object> args = new ArrayList<>();
         final String where;
-        final boolean details;
+        final UsageController.Visibility access;
         final boolean global;
         final Boundary boundary;
         final byte[] scope;
@@ -129,7 +129,7 @@ public final class UsageQueries {
         Filter(Connection db, TaskCaller caller, Map<String,String> params, CustomerUsage.Roster customers, View view) throws SQLException {
             daily=view==View.BASIC;
             source=daily ? "llm.usage_user_day" : "llm.usage_calls";
-            details = customers == null && caller.hasPermission("runtime.view");
+            access = customers == null ? UsageController.Visibility.of(caller) : UsageController.Visibility.PERSONAL;
             var options = new TreeMap<>(params);
             if (view!=View.HISTORY) options.remove("view");
             String cursor = options.remove("cursor");
@@ -150,9 +150,11 @@ public final class UsageQueries {
                 if (group != null && !Set.of("legacy","unassigned").contains(group)
                         && !UUID.fromString(group).toString().equals(group)) throw invalid();
             } catch (IllegalArgumentException malformed) { throw invalid(); }
-            if (!details && !Collections.disjoint(options.keySet(),Set.of("host","instance","worker")))
+            if (access != UsageController.Visibility.RUNTIME && options.containsKey("worker")
+                    || access == UsageController.Visibility.PERSONAL
+                    && !Collections.disjoint(options.keySet(), Set.of("host", "instance")))
                 throw new Failure(403,"usage_access_denied");
-            var key = new StringBuilder(caller.identityKey()).append('|').append(details);
+            var key = new StringBuilder(caller.identityKey()).append('|').append(access);
             if (customers != null) customers.bindScope(key);
             options.forEach((k,v) -> key.append('|').append(k).append(':').append(v.length()).append(':').append(v));
             scope = key.toString().getBytes(StandardCharsets.UTF_8);
@@ -339,7 +341,7 @@ public final class UsageQueries {
                 params.keySet().stream().allMatch(key->key.equals("outcome") || INDEXED.contains(key));
         return store.history(indexedHistory(params) || completed,db -> {
             var f = new Filter(db,caller,params,null,View.HISTORY);
-            var page = page(db,f,params,"*",(row,n) -> line(row,f.details,f.global,n));
+            var page = page(db,f,params,"*",(row,n) -> line(row,f.access,f.global,n));
             return new History(page.rows,f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to));
         });
     }

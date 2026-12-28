@@ -11,6 +11,7 @@ import re
 # Current Server/Scenario operations. These are method/path allowlists, not prefix grants.
 ADMIN_OPERATIONS = (
     ("POST", "/api/v1/projects/{projectId}/enrollments/request"),
+    ("GET", "/api/v1/projects/{projectId}/enrollments/availability"),
     ("POST", "/api/v1/projects/{projectId}/enrollments/status"),
     ("POST", "/api/v1/projects/{projectId}/enrollments/claim"),
     ("GET", "/api/v1/projects/{projectId}/enrollments/offers"),
@@ -83,6 +84,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/members"),
     ("GET", "/api/v1/llm/members/groups"),
     ("GET", "/api/v1/llm/agents"),
+    ("GET", "/api/v1/llm/agents/statistics"),
     ("GET", "/api/v1/llm/customers"),
     ("GET", "/api/v1/llm/customers/statistics"),
     ("GET", "/api/v1/llm/customers/history"),
@@ -91,6 +93,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/keys/{keyId}/configure"),
     ("GET", "/api/v1/llm/consumption"),
     ("GET", "/api/v1/llm/consumption/groups"),
+    ("GET", "/api/v1/llm/consumption/groups/options"),
     ("POST", "/api/v1/llm/consumption/groups/review"),
     ("POST", "/api/v1/llm/consumption/groups"),
     ("GET", "/api/v1/llm/supply/approvals"),

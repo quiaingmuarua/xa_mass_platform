@@ -29,6 +29,8 @@ class ConsumptionTest {
 
     private void configure(SupplyDefinitions defs) {
         when(users.containsUser("alice")).thenReturn(true);
+        when(users.findUser("alice")).thenReturn(new UserDirectory.UserView("alice","Alice","member",
+                List.of("chat"),true,List.of(),false,false));
         when(users.allowed("alice","chat.use","chat")).thenReturn(true);
         when(users.canSupply("supplier")).thenReturn(true);
         for (String id : List.of("one", "two"))

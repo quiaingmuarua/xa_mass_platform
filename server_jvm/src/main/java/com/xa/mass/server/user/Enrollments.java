@@ -42,6 +42,10 @@ public final class Enrollments {
     private record Request(String user, String name, boolean existing, long expires,
                            String agent, String offer, String version, boolean completed) {}
 
+    public boolean available(String id) {
+        return projects.containsKey(id) && users.enrollmentEnabled(id);
+    }
+
     private ProjectEnrollment project(String id) {
         var project = projects.get(id);
         if (project == null || !users.enrollmentEnabled(id)) throw missing();
@@ -55,11 +59,12 @@ public final class Enrollments {
     }
 
     public Started request(String id, @Nullable TaskCaller caller, String user, String name) {
-        project(id);
+        var project = project(id);
         requests.take();
         if (caller != null) {
             if (!caller.userId().equals(user)) throw denied();
             users.checkJoin(id, user);
+            project.checkExisting(user);
             name = users.findUser(user).displayName();
         } else if (name == null || name.isBlank() || name.length() > 80 || name.chars().anyMatch(Character::isISOControl)) {
             throw new ServerException(ServerErrorCode.INVALID_USER_REQUEST,"enrollments.request", null, null);
@@ -148,7 +153,7 @@ public final class Enrollments {
         var r = find(id, caller, code, secret);
         if (r.completed || r.agent == null || !r.version.equals(revision)) throw conflict();
         var offer = select(project.offers(r.agent), r.offer, r.version);
-        return project.activate(r.agent, r.user, offer, (write, publish) ->
+        return project.activate(r.agent, r.user, r.existing, offer, (write, publish) ->
             users.activate(id, r.agent, r.user, r.name, r.existing, c -> {
                 consume(c, id, code, r);
                 return write.execute(c);

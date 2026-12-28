@@ -36,8 +36,12 @@ import tools.jackson.databind.ObjectMapper;
 @Import({TaskRpcStreamConfiguration.class, ModelController.SupplySchema.class})
 public class ChatScenarioConfiguration {
     public static UserDirectory.EnrollmentPolicy enrollment(boolean enabled) {
+        return enrollment(enabled, enabled);
+    }
+
+    public static UserDirectory.EnrollmentPolicy enrollment(boolean enabled, boolean agentEnrollment) {
         return new UserDirectory.EnrollmentPolicy(ChatChannel.PROJECT,
-                "chat.use", "chat.members.create", "/llm/", enabled, Set.of(), Consumption::assignedCustomer);
+                "chat.use", "chat.members.create", "/llm/", enabled, agentEnrollment, Set.of(), Consumption::assignedCustomer);
     }
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
@@ -243,6 +247,7 @@ public class ChatScenarioConfiguration {
 
     @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper,
             java.util.Optional<UsageStore> store, ModelReference reference) {
+        if (consumption != null && usage != null) consumption.observeActivity(usage::checkFirstJoin);
         return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP :
                 store.<CallObserver>map(s -> s.observing(usage, reference)).orElse(usage));
     }

@@ -37,7 +37,7 @@ class LlmMemberDirectoryTest {
     private static final UserDirectory.EnrollmentPolicy ENABLED = presets(true);
     private static UserDirectory.EnrollmentPolicy presets(boolean enabled) {
         return new UserDirectory.EnrollmentPolicy("chat", "chat.use", "chat.members.create", "/llm/",
-                enabled, Set.of("reserved"), (connection, id, supply) -> id.equals("fixed"));
+                enabled, enabled, Set.of("reserved"), (connection, id, supply) -> id.equals("fixed"));
     }
     private static final List<String> CHAT = List.of("chat");
     private final ProjectDirectory projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(

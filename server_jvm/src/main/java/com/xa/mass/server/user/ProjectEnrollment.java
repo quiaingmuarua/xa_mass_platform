@@ -7,10 +7,12 @@ import java.util.List;
 public interface ProjectEnrollment {
     record Offer(String id, String name, int models, String revision) {}
     String projectId();
+    /** Existing applicants only. Do not disclose account history to anonymous callers. */
+    void checkExisting(String userId);
     List<Offer> offers(String agentId);
 
     /** Lock and validate the selected offer, call commit exactly once and publish only after commit. */
-    UserDirectory.IssuedAccessKey activate(String agentId, String userId, Offer offer, Commit commit);
+    UserDirectory.IssuedAccessKey activate(String agentId, String userId, boolean existing, Offer offer, Commit commit);
 
     @FunctionalInterface
     interface Commit {

@@ -45,6 +45,11 @@ The [earlier observations](observations/2026-12-17-members/summary.md) describe 
 
 ## Operator Journey
 
+Create delegated issuers and observers through the role API. Exercise
+customer approval with a separate agent login. The Usage proof additionally
+checks the service account trace under a Project-only administrator and the
+independence of the account roster from the monthly report.
+
 The [user group walkthrough](user-groups-walkthrough.md) records the isolated
 operator and member experience, including key-specific channels, dynamic
 model registration, enrollment, withdrawal and restart.

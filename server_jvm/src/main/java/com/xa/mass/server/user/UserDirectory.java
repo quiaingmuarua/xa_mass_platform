@@ -66,7 +66,7 @@ public final class UserDirectory implements AutoCloseable {
 
     /** An application declares the minimal permission set for enrollment. */
     public record EnrollmentPolicy(String project, String use, String delegate, String home,
-                                   boolean enabled, Set<String> reservedIds, MemberBinding binding) {
+                                   boolean enabled, boolean agentEnrollment, Set<String> reservedIds, MemberBinding binding) {
         public EnrollmentPolicy {
             reservedIds = Set.copyOf(reservedIds);
             Objects.requireNonNull(binding);
@@ -76,8 +76,6 @@ public final class UserDirectory implements AutoCloseable {
 
     private static final Role SUPPLIER = new Role("supplier", "供应商", List.of("workers.provide"), "own", "assigned", "/?view=supply");
     private static final Role AGENT = new Role("agent", "代理商", List.of("chat.customers.view","customers.create"),
-            "own", "assigned", "/llm/customers");
-    private static final Role READER = new Role("agent-reader", "客户只读", List.of("chat.customers.view"),
             "own", "assigned", "/llm/customers");
 
     private final @Nullable EnrollmentPolicy members;
@@ -308,7 +306,9 @@ public final class UserDirectory implements AutoCloseable {
             if (snapshot.users().containsKey(user.userId())) {
                 throw rejected("User already exists");
             }
-            user.projectIds().forEach(projects::require);
+            if (members != null && user.role().equals(members.member().id()) && user.projectIds().isEmpty())
+                throw rejected("New members require their application Project");
+            checkProjects(user, List.of());
             var next = new LinkedHashMap<>(snapshot.users());
             next.put(user.userId(), new Entry(user, null));
             return persist("create", next, nextSeed -> store.createUser(user, null, nextSeed))
@@ -333,7 +333,7 @@ public final class UserDirectory implements AutoCloseable {
                 if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role or scope");
                 checkAssignment(user.role());
             }
-            user.projectIds().forEach(projects::require);
+            checkProjects(user, existing.user().projectIds());
             var next = new LinkedHashMap<>(snapshot.users());
             next.put(userId, new Entry(user, existing.accessKeySha256()));
             return persist("update", next, nextSeed -> {
@@ -383,6 +383,15 @@ public final class UserDirectory implements AutoCloseable {
         });
     }
 
+    private void checkProjects(User user, List<String> previous) {
+        boolean agent = snapshot.roles().get(user.role()).permissions().contains("chat.customers.view");
+        for (String id : user.projectIds()) {
+            if (agent && previous.contains(id)) continue;
+            projects.require(id);
+            if (agent && !enrollmentEnabled(id)) throw rejected("Project does not support customer enrollment");
+        }
+    }
+
     private void checkAssignment(String id) {
         if (members != null && !members.enabled() && (snapshot.roles().get(id).permissions().contains(members.delegate())))
             throw rejected("Member creation is disabled");
@@ -391,12 +400,14 @@ public final class UserDirectory implements AutoCloseable {
     public boolean memberCreationEnabled() { return members != null && members.enabled(); }
 
     boolean enrollmentEnabled(String id) {
-        return memberCreationEnabled() && members.project().equals(id);
+        return memberCreationEnabled() && members.agentEnrollment() && members.project().equals(id);
     }
 
     void checkJoin(String id, String userId) {
         var user = applicationCaller(userId);
-        if (!enrollmentEnabled(id) || !user.hasPermission(members.use()) || user.canAccessProject(id)
+        if (user.canAccessProject(id))
+            throw new ServerException(ServerErrorCode.ALREADY_IN_PROJECT, "userDirectory.checkJoin", null, null);
+        if (!enrollmentEnabled(id) || !user.hasPermission(members.use())
                 || user.hasPermission("projects.manage") || user.hasPermission(members.delegate())
                 || user.hasPermission("workers.provide") || user.hasPermission("chat.customers.view"))
             throw rejected("Only an existing consumer outside this project can join");
@@ -637,10 +648,15 @@ public final class UserDirectory implements AutoCloseable {
                         "chat.members.create")) || role.permissions().contains("platform.manage")
                         && (!role.projectScope().equals("all") || !role.permissions().contains("users.manage")))
                     throw new IllegalArgumentException("Invalid platform permission combination");
-            } else if (Set.of(SUPPLIER.id(), AGENT.id(), READER.id()).contains(role.id())) {
-                if (!List.of(SUPPLIER, AGENT, READER).contains(role)) throw new IllegalArgumentException("Invalid protected preset");
+            } else if (Set.of(SUPPLIER.id(), AGENT.id()).contains(role.id())) {
+                if (!List.of(SUPPLIER, AGENT).contains(role)) throw new IllegalArgumentException("Invalid protected preset");
             } else if (members != null && role.id().equals(members.member().id())) {
                 if (!role.equals(members.member())) throw new IllegalArgumentException("Invalid enrollment target");
+            } else if (role.permissions().equals(List.of("chat.customers.view"))) {
+                // Persisted restricted roles never acquire enrollment by name.
+                if (!role.id().matches(ROLE_ID) || role.id().equals("service") || !role.taskScope().equals("own")
+                        || !role.projectScope().equals("assigned") || !role.home().equals("/llm/customers"))
+                    throw new IllegalArgumentException("Invalid customer observer scope");
             } else if (!role.equals(customRole(members, role.id(), role.label(), role.permissions(), role.home()))) {
                 throw new IllegalArgumentException("Invalid restricted role");
             }
@@ -699,7 +715,8 @@ public final class UserDirectory implements AutoCloseable {
         if (!permissions.contains("platform.use") && !permissions.contains("chat.customers.view")
                 && !permissions.contains("workers.provide")) {
             boolean model = members != null && permissions.contains(members.use());
-            if (!grants.equals(model ? List.of(members.project()) : List.of()))
+            if (!grants.equals(model ? List.of(members.project()) : List.of())
+                    && !(model && role.id().equals(members.member().id()) && grants.isEmpty()))
                 throw new IllegalArgumentException("Restricted permissions require their exact Projects");
         }
         if (grants.size() > 100 || grants.stream().anyMatch(String::isBlank) || grants.stream().distinct().count() != grants.size()) {

@@ -73,6 +73,7 @@ public class ServerBootConfiguration {
 
     // Validate persisted accounts even when new enrollment is disabled.
     @Bean UserDirectory.EnrollmentPolicy enrollmentPolicy(ChatConfiguration.@Nullable Settings settings) {
-        return ChatScenarioConfiguration.enrollment(settings != null && settings.memberCreationEnabled());
+        return ChatScenarioConfiguration.enrollment(settings != null && settings.memberCreationEnabled(),
+                settings != null && settings.consumption() != null && settings.consumption().enabled());
     }
 }

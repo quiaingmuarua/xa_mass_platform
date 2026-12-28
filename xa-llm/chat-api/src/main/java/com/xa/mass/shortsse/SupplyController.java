@@ -85,8 +85,10 @@ public final class SupplyController {
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
         if (request.getQueryString() != null && !("GET".equals(request.getMethod())
-                && "/api/v1/llm/supply/hosts".equals(request.getRequestURI())
-                && request.getQueryString().matches("workerId=[a-f0-9-]{36}")))
+                && ("/api/v1/llm/supply/hosts".equals(request.getRequestURI())
+                && request.getQueryString().matches("workerId=[a-f0-9-]{36}")
+                || "/api/v1/llm/consumption/groups/options".equals(request.getRequestURI())
+                && request.getQueryString().matches("includeDisabled=(true|false)"))))
             throw new Failure(400, "invalid_request");
     }
 

@@ -43,8 +43,11 @@ public final class ProjectController {
     private final ProjectTaskQueryService tasks;
     private final ProjectWorkerGroupQueryService groups;
 
+    private final com.xa.mass.server.user.Enrollments enrollments;
+
     public ProjectController(ProjectDirectory projects, ProjectTaskQueryService tasks,
-            ProjectWorkerGroupQueryService groups) {
+            ProjectWorkerGroupQueryService groups, com.xa.mass.server.user.Enrollments enrollments) {
+        this.enrollments = enrollments;
         this.projects = projects;
         this.tasks = tasks;
         this.groups = groups;
@@ -57,7 +60,8 @@ public final class ProjectController {
     public List<ProjectDirectory.ProjectView> list(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller) {
         return projects.projects().entrySet().stream()
                 .filter(entry -> caller.hasPermission("platform.use") || caller.canAccessProject(entry.getKey()))
-                .map(java.util.Map.Entry::getValue).toList();
+                .map(entry -> caller.managesPlatform() && enrollments.available(entry.getKey())
+                        ? entry.getValue().withAgentEnrollment() : entry.getValue()).toList();
     }
 
     @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)")
