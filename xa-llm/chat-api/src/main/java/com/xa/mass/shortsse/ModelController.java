@@ -238,7 +238,10 @@ public final class ModelController {
     @io.swagger.v3.oas.annotations.Hidden
     @ExceptionHandler(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure.class)
     org.springframework.http.ResponseEntity<DiscoveryError> denied(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure failure) {
-        return org.springframework.http.ResponseEntity.status(failure.status).header("Cache-Control", "no-store")
+        var result = org.springframework.http.ResponseEntity.status(failure.status).header("Cache-Control", "no-store");
+        if ("key_paused".equals(failure.reason) || "key_expired".equals(failure.reason))
+            result.header("X-XA-Access-Reason", failure.reason);
+        return result
                 .body(new DiscoveryError("error", Map.of("type", failure.status == 403 ? "permission_error" : failure.status == 404 ? "not_found_error" : "api_error",
                         "message", failure.status == 403 ? "Personal key required" : failure.status == 404 ? "Desktop unavailable" : "Consumption unavailable")));
     }

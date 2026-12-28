@@ -226,6 +226,8 @@ final class MessagesResponse {
 
     void deny(String reason) throws IOException {
         String detail = switch (reason) {
+            case "key_paused" -> "Resume the personal API key before use.";
+            case "key_expired" -> "The personal API key has expired.";
             case "key_required" -> "Use a valid personal API key as a Bearer token, or select one in Playground.";
             case "unexpected_selector" -> "Use the personal API key without a Playground key selector.";
             case "group_required" -> "Ask an administrator to assign your account to a model group.";

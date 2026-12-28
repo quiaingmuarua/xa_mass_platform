@@ -100,7 +100,7 @@ public final class UsageStore implements AutoCloseable {
         settlement=new Settlement(this, credits);
         this.zone = zone;
         queue = new ArrayBlockingQueue<>(capacity);
-        db = new UsageDatabase(database,credits);
+        db = new UsageDatabase(database,credits,zone);
         rollup = new UsageRollup(database,zone,this::pending);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {

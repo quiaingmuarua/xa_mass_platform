@@ -10,7 +10,8 @@ import java.util.concurrent.TimeUnit;
 /** Application admission is local. Seats are per user, independent of keys and group changes. */
 final class Settlement {
     static final Set<String> REASONS=Set.of("settlement_unavailable","user_concurrency_exceeded",
-            "insufficient_credits","model_price_unavailable","metering_unavailable");
+            "insufficient_credits","model_price_unavailable","metering_unavailable",
+            "key_daily_limit_reached","key_total_limit_reached","key_concurrency_exceeded");
     private final UsageStore store;
     private final PlatformWallet accounts;
     private final ConcurrentHashMap<String,User> users=new ConcurrentHashMap<>();
@@ -69,15 +70,21 @@ final class Settlement {
             this.paid=paid;
             this.owner=owner;
         }
+        void complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms, boolean finalOutput) {
+            complete(id, call, price, terms, finalOutput, null);
+        }
         synchronized void complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms,
-                                   boolean finalOutput) {
+                                   boolean finalOutput, com.xa.mass.worker.javase.Consumption.Selection key) {
             if (finished) return;
             finished=true;
             try {
                 if (!owner.equals(call.userId())) throw new IllegalStateException("Mismatched charge owner");
                 var decision=UsagePricing.decision(call,price,terms,true,finalOutput);
                 if (paid) {
-                    if (decision.debit().signum()>0) accounts.pending(owner,decision.debit());
+                    if (decision.debit().signum()>0) {
+                        accounts.pending(owner,decision.debit());
+                        if (key != null) key.debit(call.finishedAt(),decision.debit());
+                    }
                     if (decision.status().equals("unbillable")) meters.computeIfAbsent(route,k->new Cooldown()).missingMeter();
                     else if (call.outcome()==CallObserver.Outcome.completed) meters.remove(route);
                 }
