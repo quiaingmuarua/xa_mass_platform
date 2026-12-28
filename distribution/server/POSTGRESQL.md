@@ -261,7 +261,9 @@ row alongside the credentials. The Usage transaction updates only newly
 inserted billable calls, grouped by Key, alongside wallet debits. Deleting a
 Key removes only its active meter and credentials. Pending facts and wallet
 debits still commit. An active Key missing its meter fails the debit transaction.
-See [operation and recovery](../../xa-llm/deployment/README.md#personal-consumption).
+Restore the wallet, Key rows and Usage in the same database. Reconcile
+revocations and rotations since backup before opening traffic. Check each
+affected Key's tracking start and limits from its owner's workspace.
 
 ## Migration compatibility
 
