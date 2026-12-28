@@ -46,6 +46,11 @@ public final class Enrollments {
         return projects.containsKey(id) && users.enrollmentEnabled(id);
     }
 
+    public void invitationRequest(boolean activation) {
+        if (activation) requests.take();
+        else reads.take();
+    }
+
     private ProjectEnrollment project(String id) {
         var project = projects.get(id);
         if (project == null || !users.enrollmentEnabled(id)) throw missing();

@@ -159,7 +159,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     // Keep the control-plane order across JDBC and publication. A Java 21 monitor
     // here pins carriers while the pool hands a connection to another claimant.
-    private <T> T withPolicy(Supplier<T> action) {
+    <T> T withPolicy(Supplier<T> action) {
         return withConsumption(() -> definitions.withDefinitions(action));
     }
 
@@ -470,7 +470,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         return hash(JSON.toJson(List.of(agent, new TreeMap<>(granted), options)));
     }
 
-    private static String offerRevision(ModelGroups.Group group, SupplyDefinitions.Directory d) {
+    static String offerRevision(ModelGroups.Group group, SupplyDefinitions.Directory d) {
         var channels = new TreeMap<String,Object>();
         group.choices(d).forEach((channel, choice) -> channels.put(channel,
                 List.of(new TreeMap<>(choice.models()), choice.multiplier())));
@@ -514,7 +514,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         }
     }
 
-    private void checkFirstJoin(java.sql.Connection c, String user) throws java.sql.SQLException {
+    void checkFirstJoin(java.sql.Connection c, String user) throws java.sql.SQLException {
         var index = snapshot();
         if (ConsumptionRows.customer(c, user))
             throw new ServerException(ServerErrorCode.EXISTING_CUSTOMER, "offers.customer", null, null);
@@ -544,6 +544,29 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 return null;
             }, () -> current = publication);
         });
+    }
+
+    RuntimeDatabase database() { return database; }
+
+    ModelGroups invitationGroups() { return read().policy; }
+
+    SupplyDefinitions.Directory invitationDirectory() { return definitions.routing(); }
+
+    /** The caller holds the policy and definition locks through the application's single commit. */
+    void enrollInvited(com.xa.mass.server.user.BrowserLogin.Applicant applicant, String name, String agent,
+                       java.math.BigDecimal gift, com.xa.mass.server.credits.PlatformWallet wallets,
+                       String group, UserDirectory.InvitationWrite receipt) {
+        var state = read();
+        var user = applicant.userId();
+        var publication = new Snapshot(new State(4,state.revision+1,state.policy.assign(user,group),state.keys,state.remote),
+                current.tokens,current.providers,current.byOwner,current.meters);
+        applicant.enroll(name,agent,gift,wallets,(c,claims) -> {
+            if (applicant.existing()) checkFirstJoin(c,user);
+            registerCustomer(c,user);
+            ConsumptionRows.save(c,state,publication.state);
+            if (agent!=null) ConsumptionRows.assignCustomer(c,user,agent,agent);
+            receipt.insert(c,claims);
+        }, () -> current=publication);
     }
 
     public record EnrollmentGroup(String id, String name, int models, int channels, boolean recommended, String authorization) {}

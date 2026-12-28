@@ -544,7 +544,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     llm = site.read_bytes() if site.exists() else index
                     if site.exists():
                         require(llm != index and b"XA LLM" in llm, "Missing independent entry")
-                    deep = ("/llm/login", "/llm/playground", "/llm/guide", "/llm/members", "/llm/providers",
+                    deep = ("/llm/login", "/llm/invite", "/llm/playground", "/llm/guide", "/llm/members", "/llm/providers",
                             "/llm/usage", "/llm/configuration", "/llm/scheduling") if site.exists() else ()
                     for path in ("/llm", "/llm/", "/llm?view=configuration", "/llm?view=scheduling",
                                  "/llm?view=chat", "/chat", "/chat/", *deep):

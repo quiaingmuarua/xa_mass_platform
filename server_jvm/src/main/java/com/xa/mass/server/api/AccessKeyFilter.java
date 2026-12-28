@@ -35,6 +35,8 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     public static final String CALLER_ATTRIBUTE = "com.xa.mass.server.api.AccessKeyFilter.caller";
     private static final String SEGMENT = "[A-Za-z0-9_.:-]+";
     public static final List<Exemption> EXEMPTIONS = List.of(
+            new Exemption("POST", "/api/v1/projects/chat/invitations/preview"),
+            new Exemption("POST", "/api/v1/projects/chat/invitations/activate"),
             new Exemption("GET", "/api/v1/projects/{projectId}/enrollments/availability"),
             new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/request"),
             new Exemption("POST", "/api/v1/projects/{projectId}/enrollments/status"),

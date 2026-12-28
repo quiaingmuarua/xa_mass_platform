@@ -41,7 +41,7 @@ public class ConsoleFrontendConfiguration implements WebMvcConfigurer {
         for (String path : new String[]{"/docs", "/docs/"}) {
             registry.addViewController(path).setViewName("forward:/docs/index.html");
         }
-        for (String path : new String[]{"/llm", "/llm/", "/chat", "/chat/", "/llm/login", "/llm/playground",
+        for (String path : new String[]{"/llm", "/llm/", "/chat", "/chat/", "/llm/login", "/llm/invite", "/llm/playground",
                 "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members", "/llm/agents", "/llm/customers",
                 "/llm/providers", "/llm/scheduling", "/llm/configuration"}) {
             registry.addViewController(path).setViewName("forward:/llm/index.html");
