@@ -140,7 +140,7 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 | 数据 | 如何理解和读取 |
 | --- | --- |
 | 平台及应用业务记录 | PostgreSQL 17 保存账号、授权、可管理的 Project 和 Pool、补给策略、检查配置、模型、价格与消费明细。各业务 Owner 维护自己的 Schema、约束、事务和访问逻辑，平台统一迁移、备份和恢复。 |
-| 运行状态 | Redis 保存 Worker 登记、调度状态、当前 Task、Item、Result 及积分账本。每类状态由原有 Owner 按各自原子操作合同维护。 |
+| 运行状态 | Redis 保存 Worker 登记、调度状态、当前 Task、Item、Result 及批量检查的启动意图。每类状态由原有 Owner 按各自原子操作合同维护。 |
 | 进程内状态 | 管理变更提交后发布内存快照，供认证和调度读取。Matching 按活跃需求维护候选库存。重启恢复补给策略后，候选按现有机制重新建立。 |
 | 有限 Task 历史 | Server 把冻结后的任务归档到 PostgreSQL，核对发布成功后才允许释放对应的 Redis 数据。历史有效期内可通过 Storage API 读取，不能恢复执行。 |
 | RPC 结果 | 消费读取会取走当前 Result。写入刷新 HASH 的空闲期限，可选维护另行清理终态 Item。RPC 不生成有限 Task 历史。 |

@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue
 import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/message-box/style/css";
-import CreditAccountPanel from "@/credits/CreditAccountPanel.vue";
+import UsdAccount from "@/credits/UsdAccount.vue";
 import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
 import { can, scopedRole } from "@/access-policy";
@@ -393,7 +393,7 @@ function projectLabel(projectId: string) {
             </template>
             <el-button
               v-if="can(consoleIdentity.current.value, 'credits.manage')"
-              :aria-label="`积分账户 ${row.userId}`"
+              :aria-label="`USD 账户 ${row.userId}`"
               @click="openCredits(row.userId)"
               >账户</el-button
             >
@@ -407,21 +407,21 @@ function projectLabel(projectId: string) {
       >
         <el-input
           v-model="creditLookup"
-          aria-label="查询积分 userId"
-          placeholder="按 userId 查询账户（包括目录外旧账户）"
+          aria-label="查询余额 userId"
+          placeholder="按 userId 查询账户"
         />
         <el-button native-type="submit">查询账户</el-button>
       </form>
       <el-drawer
         v-model="creditOpen"
-        title="Credits 与旧积分"
+        title="Credits · USD"
         size="min(100vw, 1000px)"
         destroy-on-close
         :close-on-click-modal="!creditUnsettled"
         :close-on-press-escape="!creditUnsettled"
         :show-close="!creditUnsettled"
       >
-        <CreditAccountPanel
+        <UsdAccount
           v-if="creditOpen"
           :key="creditTarget"
           :user-id="creditTarget"

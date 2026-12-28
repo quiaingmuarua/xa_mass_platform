@@ -59,7 +59,7 @@ Worker returns years later.
 | Frozen finite Task archives | PostgreSQL · `history` | Server preserves raw rows, publishes a verified archive and rechecks publication before allowing Redis release. Pending rows stay private. |
 | Saved checks | PostgreSQL · `batch_checks` | Batch Checks saves the validated document and fingerprint. Activation checks live dependencies separately. |
 | Models, routes, approvals, groups, personal Key hashes, managed instances, per-call prices and Usage | PostgreSQL · `llm` | XA LLM owns its relations. The deployed reference supplies new estimates independently of authorization. A bounded writer appends completed calls asynchronously. |
-| Scores, leases, active Tasks, Items, Results, delivery queues, Group and Worker state, registration, Matching facts and indexes, cooldown and legacy Batch Checks point ledger | Redis · deployment scope | The existing Runtime Owners retain their atomic operations and lifecycle rules. Restart persistence does not transfer authority to SQL. |
+| Scores, leases, active Tasks, Items, Results, delivery queues, Group and Worker state, registration, Matching facts and indexes, cooldown and Batch Checks approval intents | Redis · deployment scope | The existing Runtime Owners retain their atomic operations and lifecycle rules. Restart persistence does not transfer authority to SQL. |
 | Pool candidates, live observations and published snapshots | Process memory | Matching maintains bounded stock. Each application rebuilds its own snapshots from committed records. |
 | Startup topology, connection settings, TLS and independent keys | Deployment | The deployer protects database credentials and the LLM master key separately. Seed files are explicit initialization inputs. |
 | Remote Host settings, upstream credentials and temporary inputs or exports | Supplier or operation that created them | Remote secrets stay with the supplier. Temporary data follows the producing operation's access and cleanup rules. |
@@ -308,27 +308,21 @@ Startup claims that marker before reading balances. Uncertain commits must be re
 resuming charges. Account recovery reads account rows only. The exact invariant is opening
 funds plus applied adjustments less the sum of committed application debits.
 
-#### Batch Checks legacy points
+#### Batch Checks purchases
 
-- `CreditService` and `CreditAccountStore` own integer account bookkeeping keyed by stable `userId` (`credits.view` = self read; `credits.manage` = cross-user read/adjust, including self). Admission checks the current `UserDirectory` snapshot before Redis I/O; orphan accounts remain admin-readable but cannot be adjusted.
-- **Endpoints** under `/api/v1/users/{userId}/credits`:
-  - `GET` → `{balance, latestSequence, updatedAtMillis, userPresent}` (missing key for a directory user reads as zero without creating a key).
-  - `GET /transactions` → immutable entries in descending sequence (default `limit=50`, max `100`, account-bound `nextCursor`; account and page reads are independent observations).
-  - `GET /adjustments/{requestId}` → `applied | rejected | not_observed` (`not_observed` is not proof an in-flight write failed).
-  - `POST /adjustments` → `{requestId (UUID, distinct from X-Request-Id), delta (nonzero safe integer; numeric strings/decimals rejected), reason (1..500 chars, stripped before fingerprinting)}`; balances stay within non-negative JavaScript safe integers.
-- **Storage, receipts & atomicity**:
-  - One Redis HASH `xa_mass:<scope>:server:credits:account:<userId>` holds `balance`, `sequence`, `updatedAtMillis`, `transaction:<seq>` JSON, `request:<UUID>` receipts, and `business:<source>:<taskId>` links to successful debit receipts.
-  - Writes (`adjust`/`debit`) execute in one single-key Lua script that preflights metadata, head transaction, receipt/business-link invariants and arithmetic before one final `HSET`. Reads use bounded `HMGET` with Java validation (corrupt touched records fail `503`, never zero-fill or repair).
-  - Receipt fingerprints cover `actorId + delta + normalizedReason` (plus business attribution for debits): same content replays the original outcome; different content or actor returns `409`. Insufficient-balance and integer-limit rejections also persist receipts (without incrementing sequence), so later credits cannot make an already-rejected `requestId` succeed; parameter/auth failures create no receipt.
-  - Business debits claim `business:<source>:<taskId>` only on success so one Task identity cannot be charged twice under different requests; failed attempts do not claim it. Receipts and history have no TTL, edit or delete API.
-- **Errors** (`18002..18007`): `400` invalid input, `403` denied, `404` missing target, `409` insufficient balance / safe-int limit / idempotency conflict, `503` unavailable/corrupt (reconcile by original `requestId` or retry the same content).
-- **Task billing hook (`TaskCreditService` & `FiniteTaskApprovalAdmission`)**:
-  - Persists immutable active and prior start snapshots in `xa_mass:<scope>:server:task-credit-start:<Task-ID digest>` before attempting the debit; the account receipt remains authoritative for financial outcome.
-  - Modules declaring an `exclusiveInputOwner` (e.g. [Batch Checks](../scenarios/batch-checks-jvm/README.md)) supply `FiniteTaskApprovalAdmission` at startup to validate and confirm payment under `OperationGuard.taskMutation` before Kernel approval. Reads never replay unknown debit/approval outcomes—explicit continuation with the original `requestId` reconciles the debit then attempts approval. Paid/unconfirmed starts block further imports; closure requires a known debit outcome and never refunds; final Task purge removes the start HASH while preserving account history.
-- **Task access & stats**:
-  - Effective `projectScope` and `taskScope` govern Task access. Assigned Project managers and ordinary users retain ownership checks. Unattributed Kernel observations require platform-wide management. Global Runtime Task preview requires `runtime.view`. Project-only observations exclude unassigned Projects and shared Group descriptors. Internal assembly paths may use a Project-scoped service caller (e.g. [Chat](../xa-llm/README.md)).
-  - Server stamps the immutable creator and `server.inputOwner`. Raw Tasks use `raw`. Services such as Messages, Batch Checks and Chat supply their own input owner. Public `metadata.userId` and `server.*` fields are rejected. Even an administrator can use raw append and Item Call only on raw-owned Tasks.
-  - `POST /api/v1/projects/{projectId}/tasks:stats` validates Project membership and access for 1..100 Task IDs before reading bounded Item Score `{total, countsByTag}` maps (independent read-time observations).
+For a finite Batch Checks Task, the Server reserves the operator's confirmation
+under the existing scoped Redis Task intent. The user ID comes from the Task.
+The application revalidates the exact seed count and the Task's USD unit price.
+The account reserves that amount only if it fits after all pending model charges.
+The application uses the same PostgreSQL transaction for its immutable decision in
+`batch_checks.task_charges` and the shared balance delta. Only a confirmed purchase
+can proceed to Kernel approval. A single Task can have several rejected attempts
+and at most one successful debit. An interrupted approval uses the existing intent
+and original receipt. Closing a Task does not refund a purchase. Retention removes
+the transient intent and leaves the PostgreSQL receipt intact.
+
+There is no conversion between historical points and USD. For a previous installation
+follow the [V12 cutover](../distribution/server/POSTGRESQL.md#batch-checks-cutover).
 
 ### Projects and explicit RPC Tasks
 

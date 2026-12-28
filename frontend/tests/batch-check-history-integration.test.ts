@@ -233,7 +233,7 @@ describe("Batch Checks archive integration & high-density workspace", () => {
     textarea.value = "+8613800000001\n+8613800000002";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("预估扣分：2 积分");
+      expect(document.body.textContent).toContain("预估扣款 0.000002 USD");
     });
 
     textarea.value = "bad-1\nbad-2\nbad-3";

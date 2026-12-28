@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 import { createApp, nextTick, type App } from "vue";
 import { ElAlert, ElButton, ElTable, ElTableColumn } from "element-plus";
-import CreditAccountPanel from "@/credits/CreditAccountPanel.vue";
-import { creditSourceKey } from "@/credits/source";
+import UsdAccount from "@/credits/UsdAccount.vue";
+import { usdSource } from "@/credits/usd";
 import { consoleIdentity } from "@/console-identity";
 import { consoleMockKey, createConsoleMock } from "@/console-mock";
 import { MockUserDirectorySource } from "@/user-directory-source";
@@ -25,60 +25,50 @@ async function mount(userId = "1000") {
   await consoleIdentity.login(devKey(userId));
   const host = document.createElement("div");
   document.body.append(host);
-  app = createApp(CreditAccountPanel, { userId: "1001" });
-  app.provide(creditSourceKey, mock.credits).provide(consoleMockKey, mock);
+  app = createApp(UsdAccount, { userId: "1001" });
+  app.provide(usdSource, mock.usd).provide(consoleMockKey, mock);
   for (const component of [ElAlert, ElButton, ElTable, ElTableColumn])
     app.use(component);
   app.mount(host);
   await flush();
   return { mock, host };
 }
-function fill(label: string, value: string) {
-  const input = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-function click(text: string) {
-  const button = [...document.querySelectorAll("button")].find(
-    (el) => el.textContent?.trim() === text
-  )!;
-  button.click();
-}
-it("keeps unknown intent on screen, disables new submissions and clears the form after reconciliation", async () => {
+it("preserves the original USD request after a response loss, including double click", async () => {
   const { mock, host } = await mount();
-  expect(host.querySelector('[data-testid="credit-balance"]')?.textContent).toBe("0");
-  fill("积分数额", "100");
-  fill("调账原因", "manual UI proof");
+  const [amount, reason] = host.querySelectorAll("input");
+  amount!.value = "1.000001";
+  reason!.value = "grant";
+  for (const i of [amount, reason])
+    i!.dispatchEvent(new Event("input", { bubbles: true }));
+  host
+    .querySelector("form")!
+    .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await flush();
   mock.credits.dropNextResponse(ADMIN);
-  const submit = () =>
-    host
-      .querySelector("form")!
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  submit();
-  submit();
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+  const confirm = button("确认调整");
+  confirm.click();
+  confirm.click();
   await flush();
-  expect(host.textContent).toContain("调账结果未确认");
-  expect(host.querySelector("fieldset")?.disabled).toBe(true);
-  expect((await mock.credits.account(ADMIN, "1001")).latestSequence).toBe(1);
-  click("核对结果");
+  expect(host.textContent).toContain("结果待核对");
+  button("查询原结果").click();
   await flush();
-  expect(host.querySelector('[data-testid="credit-balance"]')?.textContent).toBe("100");
-  expect(host.querySelector<HTMLInputElement>('[aria-label="积分数额"]')?.value).toBe(
-    ""
-  );
-  expect(host.textContent).toContain("manual UI proof");
-  expect(host.textContent).not.toContain("核对原调账请求");
+  expect(host.textContent).toContain("调整已入账");
+  expect(await mock.credits.account(ADMIN, "1001")).toMatchObject({
+    balance: 1000001,
+    latestSequence: 1
+  });
 });
-it("operator uses the same account panel with no adjustment form", async () => {
+it("operator sees the shared balance with no adjustment form", async () => {
   const { mock, host } = await mount("1001");
   await mock.credits.adjust(ADMIN, "1001", {
     requestId: crypto.randomUUID(),
-    delta: 70,
-    reason: "operator proof"
+    delta: 100,
+    reason: "test"
   });
-  click("刷新账户");
+  host.querySelector("button")!.click();
   await flush();
-  expect(host.querySelector('[data-testid="credit-balance"]')?.textContent).toBe("70");
+  expect(host.textContent).toContain("0.000100");
   expect(host.querySelector("form")).toBeNull();
-  expect(host.textContent).toContain("operator proof");
 });

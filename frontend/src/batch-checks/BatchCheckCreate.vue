@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usd, micros } from "./usd";
 import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ArrowLeft, UploadFilled } from "@element-plus/icons-vue";
 import { captureTaskCaller } from "@/console-identity";
@@ -170,14 +171,15 @@ const invalidSamples = computed(() =>
 const firstInvalid = computed(() => invalidSamples.value[0]);
 const estimatedCredits = computed(() => {
   const count = report.value?.seeds.length ?? 0;
-  const price = props.targetTask?.unitPrice ?? selectedCheck.value?.unitPrice;
-  return count > 0 && price ? count * price : undefined;
+  const price = props.targetTask?.unitPriceUsd ?? selectedCheck.value?.unitPriceUsd;
+  const total = count * micros(price ?? "");
+  return Number.isSafeInteger(total) && total > 0 ? usd(total) : undefined;
 });
 const valid = computed(
   () =>
     !!report.value?.seeds.length &&
     !!seedType.value &&
-    (!!props.targetTask || !!selectedCheck.value) &&
+    (!!props.targetTask || !!selectedCheck.value?.unitPriceUsd) &&
     !report.value.blocked &&
     !report.value.overLimit &&
     !reading.value &&
@@ -725,8 +727,8 @@ onBeforeUnmount(() => {
           <div class="checks-create-meta-strip__main">
             <span>
               单价
-              <strong>{{ selectedCheck?.unitPrice ?? "—" }}</strong>
-              积分／种子（启动时扣分）
+              <strong>{{ selectedCheck?.unitPriceUsd || "待设置单价" }}</strong>
+              USD／种子（启动时扣款）
             </span>
             <span>
               上限 {{ quantity(catalog.limits.seedsPerImport) }} 种子 /
@@ -917,7 +919,7 @@ onBeforeUnmount(() => {
           <p v-else class="checks-hint checks-estimate-line">
             校验通过。导入后核对实际执行项数量，再启动查询。
             <strong v-if="estimatedCredits !== undefined">
-              预估扣分：{{ quantity(estimatedCredits) }} 积分（以启动核对为准）
+              预估扣款 {{ estimatedCredits }} USD（以启动核对为准）
             </strong>
           </p>
         </template>

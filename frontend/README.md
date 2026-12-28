@@ -123,50 +123,17 @@ refresh or logout/login; it never retries a write or changes the caller.
 Open **我的账户** for personal USD Credits, or **用户管理 → 账户** for a directory user.
 The USD panel shows available and settled funds, unconfirmed spend and manual adjustments.
 Keep the request ID and use the original result lookup on an interrupted submission.
-The separate Batch Checks points panel remains in its original units during migration.
+Use **核对调整** and **确认调整** to fund a directory account. Never invent a new
+request ID after losing a reply. Use **查询原结果** first. Account data is scoped to
+the current login. Project permissions alone never grant cross-user access.
 
-### Batch Checks points
-
-`/?view=credits` displays the current user's balance, last change time and descending
-transaction pages (50 rows). User management provides per-user credit drawers and an
-explicit userId lookup for retained accounts outside the current directory. `credits.view`
-and `credits.manage` drive routes, navigation and controls; Project grants do not gate accounts.
-The same account panel handles personal/admin views. The admin's own profile restriction
-does not disable credit adjustments. Only current directory users can receive adjustments.
-
-The adjustment form sends a new UUID for each explicit intent, a signed integer delta and a
-required reason. It disables duplicate clicks. Confirmed success refreshes the balance and
-first page; confirmed business refusals are explicit errors. Transport loss, invalid success
-responses and 503 retain the original request/content. The panel offers receipt lookup and
-explicit same-content retry, never automatically creates a replacement request. A missing
-receipt stays unknown. Once unknown, a later 403 does not disprove the earlier possible commit.
-403 prompts refresh/relogin without fallback or automatic retry. Pending drawers cannot be
-closed accidentally; logout still clears local state and cancels reads. Late responses cannot
-enter another login or launch follow-up reads. A new login consults Server history and never
-resubmits a previous login's request.
-
-`MockCreditSource` shares the explicit application-lifetime Mock directory and resolves each
-call's declared user/role before account access. Its synchronous commit models atomic balance,
-ledger and receipt publication. Account data survives logout but resets on browser refresh.
-Admin Mock controls can drop one post-commit response to exercise query/retry. API mode has
-no Mock fallback. `credits.test.ts` covers integer limits, parallel debits, idempotency,
-pagination, current directory admission, lost responses and login/disposal races.
-
-Batch Checks alone adds startup precharge: configuration exposes per-seed `unitPrice`,
-creation fixes it, and the approval dialog reads authorized `/batch-checks/tasks/{id}/credits`
-for actual persisted quantities, owner, amount and balance. The common approve request
-carries an explicit UUID and quantity/amount confirmation. Unknown responses retain that
-request for read-only reconciliation and explicit continuation; a rejected attempt requires
-an explicit new confirmation. Closing the dialog preserves its pending local identity;
-logout clears local state and never replays a write. Reopening can recover Server intent.
-The current phase does not automatically return points on closure or execution failure.
-Account rows retain Batch Checks attribution and Task ID after Task deletion.
-
-Batch Checks Mock receives the same `MockCreditSource` used by account pages, with no
-implicit funding. Its guarded input/start flow preserves grouped quantities, fixed prices,
-current directory admission and lost-response semantics. `batch-check-credits.test.ts` proves
-owner charging, duplicate imports/starts, competing balance use, rejected receipts and
-explicit continuation. Existing business test fixtures explicitly top up their users.
+The Batch Checks editor takes `unitPriceUsd` as a decimal string. An empty migrated
+price means that creation is disabled. Set a positive price to at most six decimal
+places and activate the saved settings. Creating a Task fixes its price. Before
+approval the dialog loads the actual seed count, amount and account availability.
+The original attempt remains available when approval is interrupted.
+The mock Console and Batch Checks use one shared account per user and store integer
+micro-USD for the demonstration. Live balances can have up to 16 decimal places.
 
 ## Requirements and local run
 

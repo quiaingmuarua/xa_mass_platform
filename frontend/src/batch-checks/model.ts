@@ -1,3 +1,4 @@
+import { priceUsd } from "./usd";
 import { taskRetentionSchema } from "@/task-management/retention";
 import { z } from "zod";
 import type { TaskPolicySnapshot } from "./configuration";
@@ -89,7 +90,7 @@ export const taskSchema = z.object({
     .enum(["pre_review", "running-initial", "running_visible", "terminal"])
     .nullable(),
   checkId: z.string().optional(),
-  unitPrice: integer.positive().optional(),
+  unitPriceUsd: priceUsd.optional(),
   country: z.enum(["CN", "US", "GB"]).optional(),
   workerTarget: workerTargetSchema.optional(),
   salt: z.string().optional(),
@@ -180,7 +181,7 @@ export const catalogSchema = z.object({
     .array(
       z.object({
         checkId: z.string().min(1),
-        unitPrice: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        unitPriceUsd: priceUsd,
         label: z.string().min(1),
         workerGroupId: z.string().min(1),
         checkType: z.string().min(1),

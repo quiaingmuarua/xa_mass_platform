@@ -1,3 +1,4 @@
+import { usd, micros } from "./usd";
 import type { MockCreditSource } from "@/credits/mock-source";
 import {
   CheckStartUnconfirmed,
@@ -140,7 +141,7 @@ export const mockCatalog: Catalog = {
   checks: [
     ...["app-a", "app-b"].map((appId) => ({
       checkId: appId + "-registration",
-      unitPrice: 1,
+      unitPriceUsd: "0.000001",
       label: (appId === "app-a" ? "App A" : "App B") + " 模拟注册",
       workerGroupId: appId + "-sim",
       checkType: SIMULATED_CONTRACT,
@@ -181,7 +182,7 @@ export const mockCatalog: Catalog = {
       ["md5-prefix", "MD5 前缀命中（演示）", MD5_BATCH_CONTRACT, "string.md5.batch"]
     ].map(([checkId, label, checkType, event]) => ({
       checkId,
-      unitPrice: 1,
+      unitPriceUsd: "0.000001",
       label,
       checkType,
       workerGroupId: "demo-sim",
@@ -231,7 +232,7 @@ function task(taskId: string, changes: Partial<CheckTask> = {}): CheckTask {
     workerGroupId: "app-a-sim",
     managed: false,
     inputVersion: "5",
-    unitPrice: 1,
+    unitPriceUsd: "0.000001",
     seedsPerItem: 1,
     state: "terminal",
     checkId: "app-a-registration",
@@ -608,7 +609,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
   private async requireUncharged(caller: TaskCaller, id: string) {
     const observation = await this.startObservation(caller, id);
     if (observation && observation.receipt.status !== "rejected")
-      throw new TaskApiError(400, "启动扣分已受理，不能继续导入；请核对原启动操作");
+      throw new TaskApiError(400, "启动扣款已受理，不能继续导入；请核对原启动操作");
   }
   async loadCredits(
     caller: TaskCaller,
@@ -631,28 +632,36 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
         saved.receipt.status === "rejected" &&
         task.state === "pre_review"
       );
-    const unitPrice = useSaved ? saved.start.quote.unitPrice : task.unitPrice!;
+    const unitPriceUsd = useSaved ? saved.start.quote.unitPriceUsd : task.unitPriceUsd!;
     const seedCount = useSaved ? saved.start.quote.seedCount : quantity;
-    const amount = unitPrice * seedCount;
-    if (
-      !Number.isSafeInteger(unitPrice) ||
-      unitPrice <= 0 ||
-      !Number.isSafeInteger(amount)
-    )
-      throw new TaskApiError(400, "积分总额或固定单价无效");
+    const amount = micros(unitPriceUsd) * seedCount;
+    if (!Number.isSafeInteger(amount) || !(micros(unitPriceUsd) > 0))
+      throw new TaskApiError(400, "检查项目尚未设置 USD 单价或总额超出范围");
+    const tx = observed?.receipt.transaction;
     const receipt = observed?.receipt;
     return {
       taskId: id,
       userId: task.userId!,
-      unitPrice,
+      unitPriceUsd,
       seedCount,
-      amount,
-      balance: account.balance,
+      amountUsd: usd(amount),
+      balanceUsd: usd(account.balance),
       itemCount: useSaved ? saved.start.quote.itemCount : (task.totalCount ?? 0),
       requestId: observed?.start.confirmation.requestId ?? requestId ?? null,
       requestStatus: receipt?.status ?? "not_observed",
       rejectionCode: receipt?.status === "rejected" ? receipt.rejectionCode : null,
-      transaction: receipt?.transaction ?? null,
+      transaction: tx?.business
+        ? {
+            ...tx,
+            taskId: tx.business.taskId,
+            checkId: tx.business.checkId,
+            unitPriceUsd: usd(tx.business.unitPrice),
+            quantity: tx.business.quantity,
+            amountUsd: usd(-tx.delta),
+            balanceBeforeUsd: usd(tx.balanceBefore),
+            balanceAfterUsd: usd(tx.balanceAfter)
+          }
+        : null,
       status: !receipt
         ? "ready"
         : receipt.status === "rejected"
@@ -723,38 +732,40 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
       ...mockCatalog,
       checks: Object.entries(this.effectiveConfiguration.configuration.checks)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([checkId, { label, workerGroupId, checkType, execution, unitPrice }]) => {
-          const bindings = mockWorkerGroupBindings(workerGroupId);
-          const targetPool = bindings.targetPools.find(
-            (tp) => tp.functionName === execution.workerSelector.executorName
-          );
-          const selectorInput =
-            execution.workerSelector.input &&
-            typeof execution.workerSelector.input === "object" &&
-            !Array.isArray(execution.workerSelector.input)
-              ? (execution.workerSelector.input as Record<string, unknown>)
-              : {};
-          const targetDimensions = targetPool
-            ? targetPool.dimensions.map((dim) => {
-                const pinned = selectorInput[dim.name];
-                return {
-                  ...dim,
-                  ...(Array.isArray(pinned) && pinned.length
-                    ? { pinnedValues: pinned.map(String) }
-                    : {})
-                };
-              })
-            : [];
-          return {
-            checkId,
-            unitPrice,
-            label,
-            workerGroupId,
-            checkType,
-            execution,
-            targetDimensions
-          };
-        })
+        .map(
+          ([checkId, { label, workerGroupId, checkType, execution, unitPriceUsd }]) => {
+            const bindings = mockWorkerGroupBindings(workerGroupId);
+            const targetPool = bindings.targetPools.find(
+              (tp) => tp.functionName === execution.workerSelector.executorName
+            );
+            const selectorInput =
+              execution.workerSelector.input &&
+              typeof execution.workerSelector.input === "object" &&
+              !Array.isArray(execution.workerSelector.input)
+                ? (execution.workerSelector.input as Record<string, unknown>)
+                : {};
+            const targetDimensions = targetPool
+              ? targetPool.dimensions.map((dim) => {
+                  const pinned = selectorInput[dim.name];
+                  return {
+                    ...dim,
+                    ...(Array.isArray(pinned) && pinned.length
+                      ? { pinnedValues: pinned.map(String) }
+                      : {})
+                  };
+                })
+              : [];
+            return {
+              checkId,
+              unitPriceUsd,
+              label,
+              workerGroupId,
+              checkType,
+              execution,
+              targetDimensions
+            };
+          }
+        )
     });
   }
   async loadConfiguration(caller: TaskCaller): Promise<BatchCheckConfigurationView> {
@@ -980,7 +991,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
         ...(normalizedTarget ? { workerTarget: normalizedTarget } : {}),
         createdAtMillis: Date.now(),
         checkType: app.checkType,
-        unitPrice: app.unitPrice,
+        unitPriceUsd: app.unitPriceUsd,
         contractParameters: structuredClone(
           app.parameters ??
             this.effectiveConfiguration.configuration.common.typeDefaults[app.checkType]
@@ -1106,8 +1117,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
         expectedCount <= 0 ||
         !Number.isSafeInteger(confirmation.expectedSeedCount) ||
         confirmation.expectedSeedCount <= 0 ||
-        !Number.isSafeInteger(confirmation.expectedAmount) ||
-        confirmation.expectedAmount <= 0 ||
+        !(micros(confirmation.expectedAmountUsd) > 0) ||
         !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(confirmation.requestId)
       )
         throw new TaskApiError(400, "需要有效的启动费用确认");
@@ -1129,7 +1139,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
         if (
           start.quote.itemCount !== expectedCount ||
           start.quote.seedCount !== confirmation.expectedSeedCount ||
-          start.quote.amount !== confirmation.expectedAmount ||
+          start.quote.amountUsd !== confirmation.expectedAmountUsd ||
           (start.confirmation.requestId === confirmation.requestId &&
             start.actorUserId !== caller.userId)
         )
@@ -1143,7 +1153,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
         if (
           quote.itemCount !== expectedCount ||
           quote.seedCount !== confirmation.expectedSeedCount ||
-          quote.amount !== confirmation.expectedAmount
+          quote.amountUsd !== confirmation.expectedAmountUsd
         )
           throw new TaskApiError(409, "输入数量或费用已变化，请重新确认");
         start = {
@@ -1163,7 +1173,7 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
             source: "batch-checks",
             taskId: id,
             checkId: record.task.checkId!,
-            unitPrice: start.quote.unitPrice,
+            unitPrice: micros(start.quote.unitPriceUsd),
             quantity: start.quote.seedCount
           });
       } catch (error) {
@@ -1174,13 +1184,13 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
       if (["running_visible", "running-initial"].includes(record.task.state ?? ""))
         return;
       if (record.task.state !== "pre_review")
-        throw new TaskApiError(400, "任务已经结束，不会重新启动或重复扣分");
+        throw new TaskApiError(400, "任务已经结束，不会重新启动或重复扣款");
       record.task.state = "running_visible";
       record.task.reviewedAt = Date.now();
       this.recordActivity(
         id,
-        "扣分并启动",
-        `${start.quote.seedCount} 个种子，扣除 ${start.quote.amount} 积分`
+        "扣款并启动",
+        `${start.quote.seedCount} 个种子，扣除 ${start.quote.amountUsd} USD`
       );
     });
   }

@@ -107,7 +107,7 @@ async function loadCreditQuote(reconcile = false) {
         credits: Object.freeze({
           requestId: value.requestId,
           expectedSeedCount: value.seedCount,
-          expectedAmount: value.amount
+          expectedAmountUsd: value.amountUsd
         }),
         uncertain: true
       });
@@ -121,8 +121,8 @@ async function loadCreditQuote(reconcile = false) {
       startUncertain.value = false;
       error.value =
         value.status === "started"
-          ? "已核对：扣分及启动已完成，不会重复扣分。"
-          : "已核对：任务已结束，扣分记录仍保留。";
+          ? "已核对：扣款及启动已完成，不会重复扣款。"
+          : "已核对：任务已结束，扣款记录仍保留。";
       emit("reconciled", target.taskId);
     }
   } catch (cause) {
@@ -176,7 +176,7 @@ async function perform(action: "approve" | "close") {
           credits: Object.freeze({
             requestId: crypto.randomUUID(),
             expectedSeedCount: quote.seedCount,
-            expectedAmount: quote.amount
+            expectedAmountUsd: quote.amountUsd
           }),
           uncertain: false
         };
@@ -302,19 +302,19 @@ onBeforeUnmount(() => {
       <template v-if="displayAction === 'approve'">
         <p v-if="quoteBusy" role="status">正在核对费用…</p>
         <dl v-if="creditQuote" class="checks-credit-quote">
-          <dt>扣分账户</dt>
+          <dt>扣款账户</dt>
           <dd>{{ creditQuote.userId }}</dd>
           <dt>实际种子数</dt>
           <dd>{{ quantity(creditQuote.seedCount) }}</dd>
           <dt>固定单价</dt>
-          <dd>{{ creditQuote.unitPrice }} 积分／种子</dd>
+          <dd>{{ creditQuote.unitPriceUsd }} USD／种子</dd>
           <dt>本次总额</dt>
-          <dd>{{ quantity(creditQuote.amount) }} 积分</dd>
+          <dd>{{ creditQuote.amountUsd }} USD</dd>
           <dt>当前余额</dt>
-          <dd>{{ quantity(creditQuote.balance) }} 积分</dd>
+          <dd>{{ creditQuote.balanceUsd ?? "核对中" }} USD</dd>
         </dl>
         <p v-if="creditQuote?.status === 'charged'" role="status">
-          扣分已确认，继续原操作只会尝试启动，不会再次扣分。
+          扣款已确认，继续原操作只会尝试启动，不会再次扣款。
         </p>
         <p v-if="startUncertain" role="status">
           原操作未确认，请核对结果或使用原请求继续。
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
           启动请求：{{ startRequests.get(task.taskId)?.credits.requestId }}
         </p>
       </template>
-      <p v-else class="checks-hint">当前阶段中止不会自动返还积分。</p>
+      <p v-else class="checks-hint">当前阶段中止不会自动退款。</p>
       <p v-if="error" role="alert" class="checks-error">{{ error }}</p>
     </template>
     <template #footer>
@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
         :disabled="busy || quoteBusy || !creditQuote || startRejected"
         @click="simulateStartLoss"
       >
-        模拟扣分后响应丢失
+        模拟扣款后响应丢失
       </el-button>
       <el-button
         :disabled="
@@ -369,7 +369,7 @@ onBeforeUnmount(() => {
           displayAction === "approve"
             ? startUncertain || creditQuote?.status === "charged"
               ? "继续原操作"
-              : "确认扣分并启动"
+              : "确认扣款并启动"
             : task?.state === "pre_review"
               ? "确认取消任务"
               : "确认中止任务"

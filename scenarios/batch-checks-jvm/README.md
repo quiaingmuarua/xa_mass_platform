@@ -21,7 +21,7 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 | API | 内容 |
 | --- | --- |
 | `GET /api/v1/batch-checks/catalog` | 当前生效的 Project、checkTypes、含执行绑定及可选 TargetPool `targetDimensions` 的 checks、国家及单次种子导入限制 |
-| `GET /api/v1/batch-checks/tasks/{taskId}/credits` | 实际种子数量、固定单价、总额、所有者余额及原启动请求的扣分核对；可带 requestId |
+| `GET /api/v1/batch-checks/tasks/{taskId}/credits` | 实际种子数量、固定单价、总额、所有者余额及原启动请求的扣款核对；可带 requestId |
 | `GET /api/v1/batch-checks/configuration` | 已保存与当前进程生效配置及内容指纹、待生效提示及契约说明/示例 |
 | `PUT /api/v1/batch-checks/configuration` | `{expectedFingerprint, configuration}` 整份校验与原子文件替换；不直接改变进程生效态 |
 | `POST /api/v1/batch-checks/configuration:activate` | 按 `expectedFingerprint` 核对已保存配置，校验实时宿主依赖与 Matching 准入，更新 Project 的 Pool 与无池 Targeted 绑定后发布生效快照 |
@@ -32,9 +32,9 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 
 任务列表、基础详情、统计、批准、关闭、目录确认及原始结果/导出使用
 [共同 Server Task API](../../server_jvm/README.md#access-key-front-door)。Batch Checks 批准请求包含
-`expectedItemCount` 和 `credits:{requestId,expectedSeedCount,expectedAmount}`，先核对实际输入及
-[启动预扣积分](#启动预扣积分)，确认扣分后才进入共同批准操作。待审核核对正数，
-已批准的同次启动不重复扣分，终态不重开。
+`expectedItemCount` 和 `credits:{requestId,expectedSeedCount,expectedAmountUsd}`，先核对实际输入及
+[启动扣款](#启动扣款)，确认扣款后才进入共同批准操作。待审核核对正数，
+已批准的同次启动不重复扣款，终态不重开。
 前端组合共同详情、共同统计和业务结果，注册答案仍是内容解释，不从预览推算全量统计。
 
 例如，用户 `1001` 创建任务时携带其访问密钥；本地内置目录中它的公开开发密钥是
@@ -297,7 +297,7 @@ App A/B 注册使用原 60000 ms/10 次窗口和模拟参数；其余三项绑�
   },
   "checks": {"app-a-registration": {
     "label": "App A", "workerGroupId": "app-a-sim",
-    "checkType": "simulated-registration-v1", "unitPrice": 1,
+    "checkType": "simulated-registration-v1", "unitPriceUsd": "0.000001",
     "execution": {
       "eventCode": "extension.worker.app.registration.check",
       "refill": [{"poolName": "batch-check-target", "target": {}, "count": 100}],
@@ -463,11 +463,14 @@ summary 保存 Server/Host/Frontend 和观察器指纹、Java/系统信息以及
 阶段失败使基准失败。阶段耗时包含观察器开销，不等同于整个 Dispatch 或无观测器的延迟。
 低阈值的窗口恢复由 Boot 专用用例单独证明；不以这个基准声称严格配额或生产吞吐改善。
 
-## 启动预扣积分
+## 启动扣款
 
-每个 check 配置必填的正整数 `unitPrice`，内置检查初值为 1 积分／种子。
+每个 check 的 `unitPriceUsd` 是每个种子的 USD 十进制字符串，最多六位小数。
+示例配置为 "0.000001"。旧单价原样归档，迁移后为空。管理员须设置单价并生效才能新建任务。
+只有原有 Task 的运行状态及启动意图保存在 Redis。用户与 XA LLM 共用一个 USD 账户。
+启动时扣除待结算模型消费后，可用余额必须覆盖整笔报价。扣款和回执在同一 PostgreSQL 事务中提交。
 单价随首次 Task 创建写入 metadata，新单价生效后用于后续新建 Task；原创建请求
-仍返回原 Task 和原单价。创建、导入不扣分，不从前端传入价格或任务所有者。
+仍返回原 Task 和原单价。创建、导入不扣款，不从前端传入价格或任务所有者。
 
 启动前通过共同 Server 服务按页读取实际 Item 输入，检查 Item/Score 完整性，再由
 当前 Task 的业务契约解释每组种子。按受理组内数量相加，尾组据实计数；相同 Item
@@ -477,22 +480,22 @@ Item 数量乘分组上限推算费用。查询会保留去重 ID 集合，并�
 仍调用共同 `/api/v1/tasks/{taskId}/approve`，请求示例：
 
 ```json
-{"expectedItemCount":3,"credits":{"requestId":"c759709a-fc81-47b2-a24c-4b5ea7799939","expectedSeedCount":23,"expectedAmount":23}}
+{"expectedItemCount":3,"credits":{"requestId":"c759709a-fc81-47b2-a24c-4b5ea7799939","expectedSeedCount":23,"expectedAmountUsd":"0.000023"}}
 ```
 
 服务端重算金额，并将启动快照关联持久保存后，扣任务所有者的账户；管理员代为
-启动只改变记录的操作者。只有确认扣分成功才调用原批准 Owner。一个执行 Task
+启动只改变记录的操作者。只有确认扣款成功才调用原批准 Owner。一个执行 Task
 最多扣一次，调度重试、重复启动都不追加收费。余额不足保留拒绝回执，充值后
-须显式重新确认新请求。金额和乘法均受 JavaScript 安全整数上限约束。
+须显式重新确认新请求。单价和总额以百万分之一美元为单位检查安全整数上限。
 
 `credits` 查询先做相同的目录、Project 和任务所有权检查。待审核且尚未受理时
 按需报价；已受理后读取固定快照。`requestStatus` 为 applied/rejected/not_observed，
 其中 not_observed 不能当作失败。`status` 的 ready/rejected/debit_unconfirmed/charged/
-started/closed 区分输入报价、扣分结论及独立 Task 状态；charged 表示已扣分而尚待批准。
+started/closed 区分输入报价、扣款结论及独立 Task 状态；charged 表示已扣款而尚待批准。
 请求返回 503 或丢失响应时，先核对原 requestId 或显式继续原操作；不自动补交。
-未确认或已扣分的输入不能继续导入。关闭前先确认扣分结论，关闭后不会重开。
+未确认或已扣款的输入不能继续导入。关闭前先确认扣款结论，关闭后不会重开。
 
 本片不处理终止返还，也不按成功、不匹配或运行错误重新结算。没有冻结余额、
 逐条账务、退款接口、计费定时任务或 Kernel 计费机制。启动关联随 Task 最终清理，
-账户流水继续保留。源码及 ZIP 证明通过人工调账为具名 fixture 用户准备积分，
+应用回执继续保留。源码及 ZIP 证明通过人工调账为具名 fixture 用户准备 USD，
 产品与 Mock 的普通新账户仍从零余额开始。

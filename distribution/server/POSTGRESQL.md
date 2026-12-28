@@ -234,6 +234,23 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Batch Checks cutover
+
+V12 sets minimum Runtime contract 6. A dry run calls `db plan-points` against the
+bound Redis scope and PostgreSQL in read-only mode. A pre-review Batch Checks Task,
+an unconfirmed point debit or an invalid record blocks cutover. Reconcile the attempt
+on the previous version. Never delete the intent to force a migration.
+
+The installer saves a stopped scope backup. The migration repeats inspection under
+the deployment lock. Before confirming the new schema rank it archives complete old
+account fields in `platform.legacy_points` and preserves the previous Batch Checks
+configuration in `batch_checks.legacy_configuration`. The Runtime role cannot read
+these archives. A failed import needs the same unchanged source and recovery point.
+The original Redis ledger is left untouched. The new system does not read it at startup.
+Old points never add funds. Old tasks cannot start new purchases. Review and activate
+USD prices, then fund accounts explicitly. Back up `batch_checks.task_charges` with
+the shared account and model usage. No automatic conversion, refund or downgrade is available.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

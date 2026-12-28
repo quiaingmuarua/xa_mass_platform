@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onMounted, ref, shallowRef, watch } from "vue";
+import { inject, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { z } from "zod";
 import { captureTaskCaller, identityLabel } from "@/console-identity";
 import { can } from "@/access-policy";
@@ -14,6 +14,10 @@ import {
 const props = defineProps<{ userId: string }>();
 const emit = defineEmits<{ unsettled: [value: boolean] }>();
 const caller = captureTaskCaller();
+let disposed = false;
+onUnmounted(() => {
+  disposed = true;
+});
 const manage = can(caller, "credits.manage") && can(caller, "platform.manage");
 const send = inject(usdSource)!;
 const balance = shallowRef<z.infer<typeof balanceSchema>>();
@@ -34,6 +38,7 @@ async function read(cursor?: string) {
     send(caller, props.userId, ""),
     send(caller, props.userId, page)
   ]);
+  if (disposed) return;
   balance.value = balanceSchema.parse(value);
   history.value = adjustmentsSchema.parse(rows);
 }
@@ -86,7 +91,17 @@ async function submit(check = false) {
         check ? undefined : input
       )
     );
-    if (receipt.requestId !== input.requestId || receipt.userId !== props.userId)
+    if (disposed) return;
+    if (
+      receipt.requestId !== input.requestId ||
+      receipt.userId !== props.userId ||
+      receipt.actor !== caller.userId ||
+      receipt.kind !== input.kind ||
+      receipt.reason !== input.reason ||
+      receipt.reference !== input.reference ||
+      receipt.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") !==
+        input.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
+    )
       throw new Error();
     pending.value = undefined;
     submitted.value = false;
@@ -164,7 +179,8 @@ onMounted(() => load());
     </div>
     <strong>人工调整记录</strong>
     <p v-if="!history?.rows.length">
-      暂无调整记录。模型扣款请在 XA LLM 使用情况中核对。
+      暂无调整记录。模型消费请在 XA LLM
+      使用情况中核对，批量检查费用请查看任务的启动回执。
     </p>
     <div v-for="row in history?.rows" :key="row.requestId" class="entry">
       <span
