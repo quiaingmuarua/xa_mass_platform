@@ -225,7 +225,7 @@ class RuntimeDatabaseTest {
                   FROM platform.deployment
                 """)) {
                 assertThat(result.next()).isTrue();
-                assertThat(result.getInt(1)).isEqualTo(4);
+                assertThat(result.getInt(1)).isEqualTo(RuntimeDatabase.CONTRACT);
                 for (int i = 2;i <= 12;i++) assertThat(result.getInt(i)).as("migration column "+i)
                         .isEqualTo(switch (i) { case 2, 3, 6 -> 2; case 5 -> 0; default -> 1; });
             }

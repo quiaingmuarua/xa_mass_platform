@@ -1,0 +1,218 @@
+package com.xa.mass.server.credits;
+
+import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
+import java.math.BigDecimal;
+import java.sql.*;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Service;
+
+/** The single running deployment's USD balances. Amounts inside this class are integer 10^-16 USD. */
+@Service
+public final class UsdCredits {
+    private final RuntimeDatabase database;
+    private final Map<String, Wallet> accounts = new ConcurrentHashMap<>();
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+    private static final class Wallet {
+        final Object control = new Object(); // serializes low-frequency operations only
+        BigDecimal posted = ZERO, pending = ZERO, reserved = ZERO;
+        boolean uncertain;
+        BigDecimal available() { return posted.subtract(pending).subtract(reserved); }
+    }
+
+    public UsdCredits(RuntimeDatabase database) throws SQLException {
+        this.database = database;
+        database.inTransaction(c -> {
+            try (var s = c.createStatement()) {
+                s.setFetchSize(1000);
+                try (var r = s.executeQuery("SELECT user_id,balance FROM platform.credit_accounts WHERE balance<>0")) {
+                    while (r.next()) wallet(r.getString(1)).posted = r.getBigDecimal(2);
+                }
+            }
+            return null;
+        });
+    }
+    private Wallet wallet(String user) { return accounts.computeIfAbsent(user, ignored -> new Wallet()); }
+    public static String usd(BigDecimal units) { return units.movePointLeft(16).stripTrailingZeros().toPlainString(); }
+    public record Balance(String currency, String availableUsd, String settledUsd, String pendingUsd,
+                          String reservedUsd, boolean reconciling) {}
+    public Balance balance(String user) {
+        var w = wallet(user);
+        synchronized (w) {
+            return new Balance("USD", w.uncertain ? null : usd(w.available()), usd(w.posted),
+                    usd(w.pending), usd(w.reserved), w.uncertain);
+        }
+    }
+
+    public enum Admission { READY, INSUFFICIENT, UNAVAILABLE }
+    public Admission admission(String user) {
+        var w = wallet(user);
+        synchronized (w) {
+            if (w.uncertain || !database.admitting()) return Admission.UNAVAILABLE;
+            return w.available().signum() > 0 ? Admission.READY : Admission.INSUFFICIENT;
+        }
+    }
+
+    /** Called once at completion by the owner of the request, before releasing its seat. */
+    public void pending(String user, BigDecimal debit) {
+        if (debit.signum() <= 0 || debit.scale() != 0) throw new IllegalArgumentException("Expected positive units");
+        var w = wallet(user);
+        synchronized (w) { w.pending = w.pending.add(debit); }
+    }
+    /** The sole writer acknowledges the original batch once, including a reconciled lost COMMIT reply. */
+    public void confirmed(String user, BigDecimal debit) {
+        var w = wallet(user);
+        synchronized (w) {
+            if (debit.signum() <= 0 || w.pending.compareTo(debit) < 0) {
+                w.uncertain = true;
+                throw new IllegalStateException("Unmatched settlement");
+            }
+            w.pending = w.pending.subtract(debit);
+            w.posted = w.posted.subtract(debit);
+        }
+    }
+
+    /** Called in the application's transaction, only for newly inserted business receipts. */
+    public void debit(Connection c, Map<String, BigDecimal> debits) throws SQLException {
+        if (debits.isEmpty()) return;
+        if (c.getAutoCommit() || !database.admitting()) throw new SQLException("Settlement requires an active transaction");
+        var ordered = new TreeMap<>(debits);
+        if (ordered.values().stream().anyMatch(d -> d.signum() <= 0 || d.scale() != 0))
+            throw new SQLException("Invalid debit");
+        try (var q = c.prepareStatement("""
+                INSERT INTO platform.credit_accounts(user_id,balance,updated_at)
+                SELECT id,-amount,? FROM unnest(?::text[],?::numeric[]) AS t(id,amount) ORDER BY id
+                ON CONFLICT (user_id) DO UPDATE SET balance=platform.credit_accounts.balance+excluded.balance,
+                  updated_at=excluded.updated_at
+                """)) {
+            q.setLong(1, System.currentTimeMillis());
+            q.setArray(2, c.createArrayOf("text", ordered.keySet().toArray()));
+            q.setArray(3, c.createArrayOf("numeric", ordered.values().toArray()));
+            if (q.executeUpdate()!=ordered.size()) throw new SQLException("Incomplete account settlement");
+        }
+    }
+
+    public record Adjustment(String requestId, String kind, String amountUsd, String reason, String reference) {}
+    public record Receipt(String requestId,String userId,String actor,String kind,String amountUsd,String reason,
+                          String reference,String beforeUsd,String afterUsd,boolean applied,long createdAt) {}
+    public record History(List<Receipt> rows, String nextCursor) {}
+
+    private static Receipt receipt(ResultSet r) throws SQLException {
+        return new Receipt(r.getString("request_id"), r.getString("user_id"), r.getString("actor"), r.getString("kind"),
+                usd(r.getBigDecimal("delta")),r.getString("reason"),r.getString("reference"),usd(r.getBigDecimal("balance_before")),
+                usd(r.getBigDecimal("balance_after")),r.getBoolean("applied"),r.getLong("created_at"));
+    }
+    private static Receipt find(Connection c, UUID id) throws SQLException {
+        try (var q=c.prepareStatement("SELECT * FROM platform.credit_adjustments WHERE request_id=?")) {
+            q.setObject(1,id);
+            try (var r=q.executeQuery()) { return r.next() ? receipt(r) : null; }
+        }
+    }
+    public Receipt find(String user, String requestId) {
+        var id = UUID.fromString(CreditModels.requestId(requestId));
+        try (var c=database.connection()) {
+            var result = find(c,id);
+            if (result==null || !result.userId().equals(user))
+                throw new ServerException(ServerErrorCode.CREDIT_ACCOUNT_NOT_FOUND,"credits.receipt",null,null);
+            return result;
+        } catch (SQLException e) { throw unavailable(e); }
+    }
+    public History history(String user, String cursor, int limit) {
+        if (limit < 1 || limit > 100) throw CreditModels.invalid("Invalid limit");
+        try (var c=database.connection(); var q=c.prepareStatement("""
+                SELECT * FROM platform.credit_adjustments WHERE user_id=?
+                """ + (cursor==null ? "" : """
+                  AND (created_at,request_id) < (SELECT created_at,request_id FROM platform.credit_adjustments
+                        WHERE user_id=? AND request_id=?)
+                """) + " ORDER BY created_at DESC, request_id DESC LIMIT ?")) {
+            q.setString(1,user);
+            if (cursor!=null) {
+                q.setString(2,user);
+                q.setObject(3,UUID.fromString(CreditModels.requestId(cursor)));
+            }
+            q.setInt(cursor==null ? 2 : 4,limit+1);
+            var results=new ArrayList<Receipt>();
+            try (var r=q.executeQuery()) { while(r.next()) results.add(receipt(r)); }
+            boolean more=results.size()>limit;
+            if (more) results.removeLast();
+            return new History(results,more ? results.getLast().requestId() : null);
+        } catch (SQLException e) { throw unavailable(e); }
+    }
+
+    public Receipt adjust(String user, String actor, Adjustment input) {
+        var id=UUID.fromString(CreditModels.requestId(input.requestId()));
+        String ref=input.reference()==null ? "" : input.reference().strip();
+        if (input.kind()==null || !Set.of("topup","grant","return","correction").contains(input.kind())
+                || input.amountUsd()==null || !input.amountUsd().matches("-?(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?")
+                || input.reason()==null || input.reason().isBlank() || input.reason().length()>200 || ref.length()>128
+                || (input.reason()+ref).chars().anyMatch(Character::isISOControl))
+            throw CreditModels.invalid("Invalid adjustment");
+        var amount=new BigDecimal(input.amountUsd()).movePointRight(16).setScale(0);
+        if (amount.signum()==0 || amount.signum()<0 && !input.kind().equals("correction"))
+            throw CreditModels.invalid("Invalid amount");
+        var w=wallet(user);
+        synchronized (w.control) {
+            boolean allowed;
+            synchronized (w) {
+                if (w.uncertain) throw unavailable(null);
+                allowed=amount.signum()>0 || w.available().add(amount).signum()>=0;
+                if (allowed && amount.signum()<0) w.reserved=amount.negate();
+            }
+            boolean[] fresh={false};
+            try {
+                var result=database.inTransaction(c -> {
+                    database.requireOwner(c);
+                    var prior=find(c,id);
+                    if (prior!=null) {
+                        if (!prior.userId.equals(user) || !prior.actor.equals(actor) || !prior.kind.equals(input.kind())
+                                || !prior.amountUsd.equals(usd(amount)) || !prior.reference.equals(ref)
+                                || !prior.reason.equals(input.reason().strip()))
+                            throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,"credits.adjust",null,null);
+                        return prior;
+                    }
+                    BigDecimal after=ZERO;
+                    long now=System.currentTimeMillis();
+                    var delta=allowed ? amount : ZERO;
+                    try (var q=c.prepareStatement("""
+                            INSERT INTO platform.credit_accounts (user_id,balance,updated_at) VALUES (?,?,?)
+                            ON CONFLICT(user_id) DO UPDATE SET balance=platform.credit_accounts.balance+excluded.balance,
+                            updated_at=excluded.updated_at RETURNING balance
+                            """)) {
+                        q.setString(1,user);
+                        q.setBigDecimal(2,delta);
+                        q.setLong(3,now);
+                        try (var row=q.executeQuery()) { row.next(); after=row.getBigDecimal(1); }
+                    }
+                    try (var q=c.prepareStatement("""
+                            INSERT INTO platform.credit_adjustments
+                            (request_id,user_id,actor,kind,delta,reason,reference,balance_before,balance_after,applied,created_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING *
+                            """)) {
+                        q.setObject(1,id); q.setString(2,user); q.setString(3,actor); q.setString(4,input.kind());
+                        q.setBigDecimal(5,amount); q.setString(6,input.reason().strip()); q.setString(7,ref);
+                        q.setBigDecimal(8,after.subtract(delta)); q.setBigDecimal(9,after);
+                        q.setBoolean(10,allowed); q.setLong(11,now);
+                        try (var row=q.executeQuery()) { row.next(); fresh[0]=true; return receipt(row); }
+                    }
+                });
+                synchronized (w) {
+                    if (fresh[0] && allowed) w.posted=w.posted.add(amount);
+                    w.reserved=ZERO;
+                }
+                return result;
+            } catch (SQLException e) {
+                if (fresh[0]) synchronized (w) { w.uncertain=true; }
+                if ("23505".equals(e.getSQLState()))
+                    throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,"credits.adjust",null,null);
+                throw unavailable(e);
+            } finally {
+                synchronized (w) { w.reserved=ZERO; }
+            }
+        }
+    }
+    private static ServerException unavailable(SQLException e) {
+        return new ServerException(ServerErrorCode.CREDIT_UNAVAILABLE,"credits.account",null,e);
+    }
+}
