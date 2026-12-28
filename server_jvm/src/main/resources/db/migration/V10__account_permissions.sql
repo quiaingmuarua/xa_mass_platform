@@ -1,8 +1,8 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
-ALTER TABLE platform.users ADD COLUMN all_projects boolean NOT NULL DEFAULT false;
-CREATE TABLE platform.enrollments (
+ALTER TABLE platform.users ADD COLUMN IF NOT EXISTS all_projects boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS platform.enrollments (
     request_id text PRIMARY KEY,
     project_id text NOT NULL,
     user_id text NOT NULL,
@@ -13,20 +13,24 @@ CREATE TABLE platform.enrollments (
     agent_id text REFERENCES platform.users,
     offer text,
     grant_version text,
-    completed boolean NOT NULL DEFAULT false
+    completed boolean NOT NULL DEFAULT false,
+    -- Expiration and direct claim lookups have different leading keys.
+    CONSTRAINT enrollments_expiry UNIQUE (expires_at, request_id)
 );
-CREATE INDEX enrollments_expiry ON platform.enrollments(expires_at);
 
 -- Customer membership survives role, key and group changes, including direct customers with zero calls.
-CREATE TABLE llm.customers (
+CREATE TABLE IF NOT EXISTS llm.customers (
     user_id text PRIMARY KEY REFERENCES platform.users
 );
-CREATE UNIQUE INDEX user_group_identity ON llm.user_groups(group_identity);
-CREATE TABLE llm.agent_offers (
+-- Use the existing group PK for cascading deletes. Only the immutable UUID
+-- authorizes an offer, including when the same public ID is later reused.
+CREATE TABLE IF NOT EXISTS llm.agent_offers (
     agent_id text NOT NULL REFERENCES platform.users,
-    group_identity uuid NOT NULL REFERENCES llm.user_groups(group_identity) ON DELETE CASCADE,
+    group_id text NOT NULL REFERENCES llm.user_groups(id) ON DELETE CASCADE,
+    group_identity uuid NOT NULL,
     revision uuid NOT NULL DEFAULT gen_random_uuid(),
-    PRIMARY KEY (agent_id, group_identity)
+    PRIMARY KEY (agent_id, group_identity),
+    UNIQUE (group_id, agent_id)
 );
 
 -- A clean install seeds its directory after Flyway completes. Existing installations

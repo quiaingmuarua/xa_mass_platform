@@ -189,7 +189,9 @@ migrator login. The migration repeats this read-only inspection while holding
 the deployment lock. The installer saves its private `account-plan.json` at
 the recovery point. It contains account IDs, permission and resource evidence,
 login presence and proposed assignments. It excludes credential material and
-registration keys.
+registration keys. Only a successful V10 entry in Flyway history marks
+this migration as applied. If V10 objects exist without that entry, the
+preflight stops before adopting any unverified permissions or enrollments.
 
 Only explicit platform scope grants global management. V9 administrators
 retain it. Ordinary operators keep their business grants. Restricted members

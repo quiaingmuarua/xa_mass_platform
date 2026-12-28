@@ -12,7 +12,11 @@ final class AccountUpgrade {
     private AccountUpgrade() {}
 
     static boolean applied(Connection c) throws SQLException {
-        return exists(c,"platform.enrollments");
+        try (var sql = c.createStatement(); var rows = sql.executeQuery("""
+                SELECT 1 FROM platform.flyway_schema_history WHERE version='10' AND type='SQL' AND success
+                """)) {
+            return rows.next();
+        }
     }
 
     private static boolean exists(Connection c, String table) throws SQLException {
@@ -32,6 +36,15 @@ final class AccountUpgrade {
     }
 
     static void inspect(Connection c, Set<String> owners) throws SQLException {
+        // A same-name relation without a successful V10 is not trusted authorization data.
+        try (var sql = c.createStatement(); var rows = sql.executeQuery("""
+                SELECT 1 WHERE to_regclass('platform.enrollments') IS NOT NULL
+                    OR to_regclass('llm.customers') IS NOT NULL OR to_regclass('llm.agent_offers') IS NOT NULL
+                    OR EXISTS (SELECT FROM information_schema.columns
+                               WHERE table_schema='platform' AND table_name='users' AND column_name='all_projects')
+                """)) {
+            if (rows.next()) throw new SQLException("Unverified V10 account objects. Reconcile before upgrade.");
+        }
         var evidence = new TreeMap<String, Set<String>>();
         var projects = grants(c, "platform.user_projects", "project_id");
         var groups = grants(c, "platform.user_worker_groups", "worker_group_id");

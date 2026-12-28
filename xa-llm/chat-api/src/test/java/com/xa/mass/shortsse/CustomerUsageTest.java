@@ -258,6 +258,14 @@ class CustomerUsageTest {
             var request = service.request("chat", null, "alice", "Alice");
             service.confirm("chat", agent, request.code(), "vip", vip.revision());
             changeVip(d, consumption, true);
+            // A stale UUID would be filtered by the API even if the grant leaked on disk.
+            db.inTransaction(connection -> {
+                try (var sql = connection.createStatement();
+                     var rows = sql.executeQuery("SELECT 1 FROM llm.agent_offers WHERE agent_id='north'")) {
+                    assertThat(rows.next()).isFalse();
+                }
+                return null;
+            });
             changeVip(d, consumption, false);
             assertThat(service.offers("chat", agent)).extracting(o -> o.id()).containsExactly("");
             assertThatThrownBy(() -> service.claim("chat", null, request.code(), request.secret(), vip.revision()))

@@ -24,7 +24,10 @@ final class ConsumptionRows {
         for (var id:before) if (!after.contains(id))
             revision(update(c,"DELETE FROM llm.agent_offers WHERE agent_id=? AND group_identity=?", agent, id));
         for (var id:after) if (!before.contains(id))
-            revision(update(c,"INSERT INTO llm.agent_offers(agent_id,group_identity) VALUES (?,?)", agent, id));
+            revision(update(c, """
+                    INSERT INTO llm.agent_offers(agent_id,group_id,group_identity)
+                    SELECT ?,id,group_identity FROM llm.user_groups WHERE group_identity=?
+                    """, agent, id));
     }
 
     static boolean assignedCustomer(Connection db, String id, boolean toSupply) throws SQLException {

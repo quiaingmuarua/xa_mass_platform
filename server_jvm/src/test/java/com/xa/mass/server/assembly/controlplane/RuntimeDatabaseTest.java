@@ -200,8 +200,14 @@ class RuntimeDatabaseTest {
             assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered)).isInstanceOf(SQLException.class);
             assertThat(AccountUpgrade.applied(c)).isFalse();
             sql.executeUpdate("DELETE FROM platform.user_projects WHERE user_id='host2'");
+            sql.execute("CREATE TABLE platform.enrollments (request_id text)");
+            assertThat(AccountUpgrade.applied(c)).isFalse();
+            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("Unverified V10");
+            sql.execute("DROP TABLE platform.enrollments");
             AccountUpgrade.inspect(c, registered);
             AccountUpgrade.migrations(pool, registered).migrate();
+            assertThat(AccountUpgrade.applied(c)).isTrue();
             DatabaseCommand.grant(c);
             try(var result=sql.executeQuery("""
                 SELECT minimum_runtime_contract,
