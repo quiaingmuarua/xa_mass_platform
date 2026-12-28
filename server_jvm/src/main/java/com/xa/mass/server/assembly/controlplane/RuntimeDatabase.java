@@ -99,6 +99,15 @@ public final class RuntimeDatabase implements AutoCloseable {
         }
     }
 
+    // A JDBC close can return before PostgreSQL processes the disconnect. On a
+    // clean handoff, wait for the server to release this session's lock.
+    static void unlock(Connection connection) throws SQLException {
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT pg_advisory_unlock(" + LOCK + ")")) {
+            if (!rows.next() || !rows.getBoolean(1)) throw new SQLException("Deployment lock was not held");
+        }
+    }
+
     private void probe() {
         if (!admitting()) { fence(); return; }
         long start = System.nanoTime();
@@ -159,8 +168,8 @@ public final class RuntimeDatabase implements AutoCloseable {
         if (closed) return;
         closed = true;
         monitor.shutdownNow();
-        try (exclusive; pool) {
-            try {
+        try (exclusive) {
+            try (pool) {
                 if (!monitor.awaitTermination(5, TimeUnit.SECONDS) || lost) return;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -168,8 +177,9 @@ public final class RuntimeDatabase implements AutoCloseable {
             }
             try (var release = exclusive.prepareStatement("UPDATE platform.deployment SET run_id=NULL WHERE run_id=?")) {
                 release.setObject(1, run);
-                release.executeUpdate();
+                if (release.executeUpdate() != 1) throw new SQLException("Runtime ownership changed during shutdown");
             }
+            unlock(exclusive);
         }
     }
 

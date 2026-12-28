@@ -92,6 +92,7 @@ public final class DatabaseCommand {
                 if (action.equals("backup-scope") || action.equals("restore-scope")) {
                     com.xa.mass.server.assembly.redis.ScopeRecovery.run(config.deploymentId(),
                             new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"), args);
+                    RuntimeDatabase.unlock(connection);
                     return;
                 }
                 if (action.equals("release")) {
@@ -127,6 +128,7 @@ public final class DatabaseCommand {
                 if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
                     throw new SQLException("Unconfirmed or incompatible deployment schema");
             }
+            RuntimeDatabase.unlock(connection);
             System.out.println("Verified PostgreSQL 17 schema and deployment binding.");
         }
     }

@@ -232,6 +232,21 @@ class RuntimeDatabaseTest {
         }
     }
 
+    @Test void cleanHandoffDoesNotDependOnWhenPostgresNoticesTheDisconnectedSession() throws Exception {
+        var settings = PgFixture.initialize(directory, null, null, c -> {});
+        try (var first = settings.exclusiveConnection(); var next = settings.exclusiveConnection()) {
+            RuntimeDatabase.lock(first);
+            assertThatThrownBy(() -> RuntimeDatabase.lock(next))
+                    .hasMessage("Another XA Mass process owns the database");
+            RuntimeDatabase.unlock(first);
+            // Keep the previous session alive while the next owner takes the lock.
+            RuntimeDatabase.lock(next);
+            assertThatThrownBy(() -> RuntimeDatabase.lock(first))
+                    .hasMessage("Another XA Mass process owns the database");
+            RuntimeDatabase.unlock(next);
+        }
+    }
+
     @Test void acceptsOnlyValidatedCompatibleFutureMigrations() throws Exception {
         var settings = PgFixture.initialize(directory, null, null, c -> {});
         try (var pool = PgFixture.migrator(settings).pool(true); var c = pool.getConnection()) {
