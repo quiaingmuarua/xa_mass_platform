@@ -1556,7 +1556,11 @@ python -B -u xa-llm/acceptance/usage_proof.py \
 For a fresh installation, the same workload uses a private HTTPS proxy and
 an ephemeral issuer key for the test JVM. The browser intercepts authorization
 pages. The Server exchanges single-use codes at its fixed provider URLs using
-PKCE. Check GitHub and signed Google callbacks, explicit link confirmation,
+PKCE. Browser profiles, SDKs and the management driver share one loopback
+source address. The driver spaces its own API requests at one third of
+the configured ingress rate. This functional proof does not measure throughput.
+Check a failed provider lookup followed by manual key login, user refresh,
+GitHub and signed Google callbacks, explicit link confirmation,
 tab independence, rejected credentials, Session-only consumption and restart.
 The fixture does not contact public providers or establish public readiness.
 

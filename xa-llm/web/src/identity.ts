@@ -136,7 +136,7 @@ export function loginError(e: unknown) {
   if (e instanceof HttpOriginError) return e.message;
   if (e instanceof TaskApiError)
     return e.status === 401
-      ? "登录已失效，请重新登录。"
+      ? e.message
       : e.status === 403
         ? "当前账号没有 XA LLM 使用权限"
         : "暂时无法读取身份，请重试";

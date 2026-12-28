@@ -5,6 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 import tempfile
+import time
 import json
 import uuid
 from decimal import Decimal
@@ -91,6 +92,9 @@ def verify(args, root):
                                      legacy_supplier=bool(args.import_from))
 
         def http(path, body=None, **kw):
+            # Browser profiles, SDKs and management share the same loopback ingress budget.
+            # Pace only the synthetic control traffic. Never retry a rejected operation.
+            time.sleep(3 / gate.config.admin_requests_per_second)
             return api.http(run.url, path, body, **kw)
 
         def ready():

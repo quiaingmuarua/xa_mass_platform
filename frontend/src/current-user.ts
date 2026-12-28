@@ -101,7 +101,7 @@ export async function authenticate(accessKey: Login): Promise<AuthenticatedUser>
       response.status,
       response.status === 401
         ? typeof accessKey === "string"
-          ? "访问密钥无效或已被清除"
+          ? "访问密钥无效或已撤销"
           : "登录已失效"
         : "无法确认当前身份"
     );
