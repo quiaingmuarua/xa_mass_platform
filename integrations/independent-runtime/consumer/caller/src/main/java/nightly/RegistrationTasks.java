@@ -67,7 +67,7 @@ final class RegistrationTasks {
         var quote = client.batchChecks().quote(taskId);
         require(taskId.equals(quote.taskId()) && owner.equals(quote.userId()) && quote.unitPrice() == 1
                 && quote.itemCount() == receipt.itemCount() && quote.seedCount() == receipt.uniqueCount()
-                && quote.amount() == quote.unitPrice() * quote.seedCount() && quote.balance() >= quote.amount(),
+                && quote.amount() == quote.unitPrice() * quote.seedCount() && quote.balanceUsd().compareTo(java.math.BigDecimal.valueOf(quote.amount(),6))>=0,
                 "Unexpected quote or insufficient pre-funded credits");
         var approval = client.batchChecks().approve(taskId, receipt.itemCount(), task.debitId(), quote.seedCount(), quote.amount());
         require("applied".equals(approval.get("status")), "Expected a newly applied approval");
@@ -105,7 +105,7 @@ final class RegistrationTasks {
                 && PROJECT.equals(descriptor.get("projectId").getAsString()) && "CLOSE_WHEN_IDLE".equals(descriptor.get("idleDisposition").getAsString())
                 && owner.equals(meta.get("userId").getAsString()) && CHECK.equals(meta.get("checkId").getAsString())
                 && "registration-v1".equals(meta.get("checkType").getAsString()) && EVENT.equals(meta.get("eventCode").getAsString())
-                && "1".equals(meta.get("seedsPerItem").getAsString()) && "1".equals(meta.get("unitPrice").getAsString())
+                && "1".equals(meta.get("seedsPerItem").getAsString()) && "0.000001".equals(meta.get("unitPriceUsd").getAsString())
                 && JSON.toJsonTree(target).equals(JsonParser.parseString(meta.get("workerTarget").getAsString()))
                 && JSON.toJsonTree(Map.of("executorName", SELECTOR, "input", target)).equals(JsonParser.parseString(meta.get("workerSelector").getAsString()))
                 && JSON.toJsonTree(List.of(Map.of("poolName", CHECK, "target", target, "count", STOCK))).equals(descriptor.get("refill")),
@@ -185,7 +185,7 @@ final class RegistrationTasks {
         var settled = client.batchChecks().quote(task.id(), task.debitId());
         verifyDebit(task, settled);
         result.put("exports", exports);
-        result.put("creditsCharged", settled.amount());
+        result.put("creditsCharged", com.xa.mass.client.BatchChecks.usd(settled.amount()));
         result.put("ledgerSequence", settled.transaction().get("sequence"));
         return result;
     }
@@ -245,13 +245,13 @@ final class RegistrationTasks {
         require(task.id().equals(quote.taskId()) && task.debitId().equals(quote.requestId()) && owner.equals(quote.userId())
                 && "applied".equals(quote.requestStatus()) && quote.amount() == task.count(), "Original debit is unconfirmed");
         var tx = json(quote.transaction());
-        var business = tx.getAsJsonObject("business");
+        var business = tx;
         // The approval request resolves its own reserved ledger transaction. Their UUIDs are independent.
         require(owner.equals(tx.get("userId").getAsString()) && owner.equals(tx.get("actorUserId").getAsString())
-                && tx.get("sequence").getAsLong() > 0 && tx.get("delta").getAsLong() == -quote.amount()
-                && tx.get("balanceBefore").getAsLong() - quote.amount() == tx.get("balanceAfter").getAsLong()
+                && tx.get("sequence").getAsLong() > 0 && tx.get("amountUsd").getAsBigDecimal().compareTo(java.math.BigDecimal.valueOf(quote.amount(),6))==0
+                && tx.get("balanceBeforeUsd").getAsBigDecimal().subtract(tx.get("amountUsd").getAsBigDecimal()).compareTo(tx.get("balanceAfterUsd").getAsBigDecimal())==0
                 && task.id().equals(business.get("taskId").getAsString()) && CHECK.equals(business.get("checkId").getAsString())
-                && business.get("unitPrice").getAsLong() == 1 && business.get("quantity").getAsLong() == task.count(),
+                && "0.000001".equals(business.get("unitPriceUsd").getAsString()) && business.get("quantity").getAsLong() == task.count(),
                 "Unexpected ledger transaction for registration Task");
     }
 

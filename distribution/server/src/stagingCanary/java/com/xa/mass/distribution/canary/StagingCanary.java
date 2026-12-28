@@ -312,7 +312,7 @@ public final class StagingCanary {
             if (batch.containsKey("rawResultsVerified"))
                 summary.append(", ").append(batch.get("rawResultsVerified")).append(" raw results verified")
                         .append(" from ").append(batch.get("actualExecutors")).append(" executors");
-            if (batch.containsKey("creditsCharged")) summary.append(", ").append(batch.get("creditsCharged")).append(" credits charged");
+            if (batch.containsKey("creditsCharged")) summary.append(", ").append(batch.get("creditsCharged")).append(" USD charged");
         }
         return summary.append("\n\n<details><summary>Timings, counts and reconciliation IDs</summary>\n\n```json\n")
                 .append(json).append("\n```\n</details>\n").toString();

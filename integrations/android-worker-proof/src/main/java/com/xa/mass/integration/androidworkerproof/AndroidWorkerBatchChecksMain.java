@@ -57,8 +57,8 @@ public final class AndroidWorkerBatchChecksMain {
             AndroidWorkerProofAssertions.awaitConnected(runtime, options.endpointManagerId(), snapshot.workerId(), options.maximumWait());
             AndroidWorkerProofAssertions.awaitHot(runtime, snapshot.workerId(), options.maximumWait());
             runtime.requirePropertiesRelation(options.endpointManagerId(), snapshot.workerId());
-            request(admin, "POST", "/api/v1/users/1001/credits/adjustments",
-                    Map.of("requestId", UUID.randomUUID().toString(), "delta", 1000, "reason", "Android finite proof"), 200);
+            request(admin, "POST", "/api/v1/credits/accounts/1001/adjustments",
+                    Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountUsd", "0.001", "reason", "Android finite proof"), 200);
             var create = Map.of("requestId", options.proofId(), "checkId", CHECK);
             taskId = (String) request(user, "POST", "/api/v1/batch-checks/tasks", create, 201).get("taskId");
             require(taskId.equals(request(user, "POST", "/api/v1/batch-checks/tasks", create, 201).get("taskId")), "creation-replay");
@@ -68,9 +68,9 @@ public final class AndroidWorkerBatchChecksMain {
             require(number(repeated.get("addedCount")) == 0 && number(repeated.get("existingCount")) == seeds.size(), "import-replay");
             var quote = request(user, "GET", business(taskId) + "/credits", null, 200);
             require(number(quote.get("seedCount")) == seeds.size() && number(quote.get("itemCount")) == seeds.size()
-                    && number(quote.get("amount")) == seeds.size() && number(quote.get("unitPrice")) == 1, "actual-price");
+                    && usd(seeds.size()).equals(quote.get("amountUsd")) && usd(1).equals(quote.get("unitPriceUsd")), "actual-price");
             var approval = Map.of("expectedItemCount", seeds.size(), "credits",
-                    Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", seeds.size(), "expectedAmount", seeds.size()));
+                    Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", seeds.size(), "expectedAmountUsd", usd(seeds.size())));
             request(user, "POST", task(taskId) + "/approve", approval, 200);
             request(user, "POST", task(taskId) + "/approve", approval, 200);
             ProofWait.until(options.maximumWait(),
@@ -158,12 +158,10 @@ public final class AndroidWorkerBatchChecksMain {
             require(expectedSeeds.isEmpty(), "csv-complete");
             evidence.check("csv-" + filter, csv.size());
         }
-        var account = request(user, "GET", "/api/v1/users/1001/credits", null, 200);
-        require(number(account.get("balance")) == 1000 - seeds.size() && number(account.get("latestSequence")) == 2, "one-debit");
-        var transactions = rows(request(user, "GET", "/api/v1/users/1001/credits/transactions", null, 200).get("entries"));
-        var debits = transactions.stream().filter(row -> row.get("business") instanceof Map).toList();
-        require(debits.size() == 1 && number(debits.getFirst().get("delta")) == -seeds.size()
-                && taskId.equals(object(debits.getFirst().get("business")).get("taskId")), "debit-association");
+        var account = request(user, "GET", "/api/v1/credits/accounts/1001", null, 200);
+        require(usd(1000-seeds.size()).equals(account.get("availableUsd")), "one-debit");
+        var charge=object(request(user, "GET", business(taskId)+"/credits", null, 200).get("transaction"));
+        require(usd(seeds.size()).equals(charge.get("amountUsd")) && taskId.equals(charge.get("taskId")), "debit-association");
     }
     private String query() { return window ? "worker.device.available" : "worker.any"; }
     private void verifyFeedback() {
@@ -234,6 +232,7 @@ public final class AndroidWorkerBatchChecksMain {
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> rows(Object value) { return (List<Map<String,Object>>) value; }
     private static long number(Object value) { return ((Number) value).longValue(); }
     private static String task(String id) { return "/api/v1/tasks/" + id; }
+    private static String usd(long amount) {return java.math.BigDecimal.valueOf(amount,6).stripTrailingZeros().toPlainString();}
     private static String business(String id) { return "/api/v1/batch-checks/tasks/" + id; }
     private static String project(String id) { return "/api/v1/projects/batch-checks/tasks/" + id; }
     private static void require(boolean condition, String name) {
