@@ -488,7 +488,7 @@ def _prove_access_keys_before_restart(base_url: str, users_file: Path) -> str:
     status, payload, _ = _request("POST", f"{base_url}/api/v1/users", {
         "userId": "proofkey", "displayName": "Distribution key proof", "role": "operator", "projectIds": []
     })
-    if status != 200 or json.loads(payload).get("hasAccessKey") is not False:
+    if status != 200 or json.loads(payload).get("hasAccessKey") is not False or json.loads(payload).get("enabled") is not False:
         raise RuntimeError("Persisted user creation failed")
     status, payload, _ = _request("POST", f"{base_url}/api/v1/users/proofkey/access-key")
     access_key = json.loads(payload).get("accessKey") if status == 200 else None
@@ -504,7 +504,7 @@ def _prove_access_keys_before_restart(base_url: str, users_file: Path) -> str:
 
 
 def _prove_access_keys_after_restart(base_url: str, access_key: str) -> None:
-    """The persisted key survives restart, and clearing it rejects the next request."""
+    """A sole login survives restart and an attempted clear until explicitly disabled."""
     issued = {"Authorization": f"Bearer {access_key}"}
     status, payload, _ = _request("GET", f"{base_url}/api/v1/me", headers=issued)
     account = json.loads(payload) if status == 200 else {}
@@ -518,8 +518,15 @@ def _prove_access_keys_after_restart(base_url: str, access_key: str) -> None:
     if status != 403:
         raise RuntimeError("An ordinary login accessed the account directory")
     status, _, _ = _request("DELETE", f"{base_url}/api/v1/users/proofkey/access-key")
-    if status != 200:
-        raise RuntimeError("Access-key clearing failed")
+    if status != 409:
+        raise RuntimeError("Clearing the sole login did not require explicit disablement")
+    status, payload, _ = _request("GET", f"{base_url}/api/v1/me", headers=issued)
+    if status != 200 or json.loads(payload).get("userId") != "proofkey":
+        raise RuntimeError("Rejected credential removal changed the account")
+    status, payload, _ = _request("POST", f"{base_url}/api/v1/users/proofkey/enabled", {"enabled": False})
+    disabled = json.loads(payload) if status == 200 else {}
+    if disabled.get("enabled") is not False or disabled.get("hasAccessKey") is not False:
+        raise RuntimeError("Account suspension did not clear the login")
     status, _, _ = _request("GET", f"{base_url}/api/v1/me", headers=issued)
     if status != 401:
         raise RuntimeError("A cleared access key was still admitted")
