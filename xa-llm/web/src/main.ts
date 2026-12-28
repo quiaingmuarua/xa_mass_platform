@@ -28,7 +28,7 @@ async function start() {
       history.replaceState(history.state, "", url);
     }
   }
-  if (key) {
+  if (key && location.pathname !== "/llm/invite") {
     try {
       if ((await llmIdentity.login(key)) === "console") return;
     } catch (e) {

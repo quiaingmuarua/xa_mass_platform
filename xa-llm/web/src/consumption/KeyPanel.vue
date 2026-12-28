@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { reactive, computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { protection, protectionChange, statuses, amount, date } from "./protection";
@@ -51,7 +51,22 @@ const {
 } = useKeys(props.base);
 const router = useRouter();
 const journey = useJourney();
-const goal = props.intent;
+const welcome = !props.intent && router.currentRoute.value.query.welcome === "1";
+const initial = session.catalog.value?.playgroundModels[0];
+const goal: ConnectionIntent | undefined =
+  props.intent ??
+  (welcome
+    ? reactive<ConnectionIntent>(
+        initial
+          ? { destination: "playground", model: initial }
+          : {
+              destination: "guide",
+              client: "claude",
+              model: session.catalog.value?.models[0]
+            }
+      )
+    : undefined);
+
 const targetMaker = computed(() =>
   goal?.model
     ? session.catalog.value?.modelProviders?.[goal.model]
@@ -377,6 +392,35 @@ onMounted(() => {
   if (goal) {
     void run(async () => {
       await load();
+      let firstChannel = "";
+      if (welcome) {
+        void router.replace({ path: "/llm/keys" });
+        if (keys.value.length) return;
+        const models =
+          goal.destination === "playground"
+            ? session.catalog.value?.playgroundModels
+            : session.catalog.value?.models;
+        // Prefer a free trial route if both priced and free channels are offered.
+        const routes = (models ?? []).flatMap((model) =>
+          Object.entries(choices.value)
+            .filter(([, choice]) => choice.models[model])
+            .map(([id, choice]) => {
+              const rates = prices.value[model]?.rates;
+              const free =
+                /^0([.]0+)?$/.test(choice.multiplier) ||
+                (!!rates &&
+                  [rates.input, rates.output, rates.cacheRead, rates.cacheWrite].every(
+                    (v) => !!v && /^0([.]0+)?$/.test(v)
+                  ));
+              return { model, id, free };
+            })
+        );
+        const route = routes.find((r) => r.free) ?? routes[0];
+        if (route) {
+          goal.model = route.model;
+          firstChannel = route.id;
+        }
+      }
       const maker = targetMaker.value;
       if (
         (maker ? !routesByMaker.value.has(maker) : !routesByMaker.value.size) ||
@@ -396,11 +440,12 @@ onMounted(() => {
         const existing = selected.value[maker];
         selected.value = {
           [maker]:
-            options.length === 1
+            firstChannel ||
+            (options.length === 1
               ? options[0]
               : options.includes(existing)
                 ? existing
-                : ""
+                : "")
         };
       }
       name.value = (

@@ -1,3 +1,4 @@
+import type { Management } from "../shared/invitations";
 import { enrollmentPreview } from "./enrollments";
 import { can } from "@/access-policy";
 import { routeChanges, type GroupDraft } from "../consumption/groups";
@@ -27,6 +28,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   let reference: ReturnType<typeof indexSnapshot> | undefined;
   const { customers } = demo;
   const enrollments = enrollmentPreview(demo);
+  const invites = new Map<string, Management["invitation"]>();
   return async (_base, signal, suffix, body, caller) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
@@ -46,6 +48,79 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     const userId = subject.userId;
     const manager = can(subject, "projects.manage"),
       agent = can(subject, "chat.customers.view");
+    if (pathname === "/invitations" || pathname.startsWith("/invitations/")) {
+      if (!manager && !can(subject, "customers.create"))
+        throw new WorkspaceApiError("access_denied", 403);
+      const source = manager ? "direct" : userId;
+      const options = demo.keyGroups
+        .filter(
+          (g) =>
+            g.enabled &&
+            (manager ? !g.chargeCredits : demo.offers.get(userId)?.[g.groupIdentity])
+        )
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          authorization: g.groupIdentity,
+          models: [
+            ...new Set(
+              Object.values(demo.choicesFor("", g)).flatMap((c) =>
+                Object.keys(c.models)
+              )
+            )
+          ],
+          playground: true,
+          freePlayground: !g.chargeCredits,
+          chargeCredits: !!g.chargeCredits
+        }));
+      let link = invites.get(source);
+      if (body) {
+        const revision = link?.revision ?? 0;
+        if (body.revision !== revision)
+          throw new WorkspaceApiError("invitation_changed", 409);
+        const token = () =>
+          crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().slice(0, 11);
+        if (pathname === "/invitations") {
+          const group = options.find(
+            (o) => o.id === body.group && o.authorization === body.authorization
+          );
+          if (!group) throw new WorkspaceApiError("invitation_changed", 409);
+          link = {
+            revision: revision + 1,
+            token: link?.token ?? token(),
+            enabled: link?.enabled ?? true,
+            group: group.id,
+            giftUsd: manager ? "0" : String(body.giftUsd),
+            budgetUsd: body.budgetUsd == null ? null : String(body.budgetUsd),
+            maxEnrollments:
+              body.maxEnrollments == null ? null : Number(body.maxEnrollments),
+            enrolled: 0,
+            grantedUsd: "0",
+            status: "ready"
+          };
+        } else if (link) {
+          link = {
+            ...link,
+            revision: revision + 1,
+            ...(pathname.endsWith("rotate")
+              ? { token: token() }
+              : { enabled: !!body.enabled })
+          };
+        }
+        if (link) {
+          link.status = link.enabled ? "ready" : "paused";
+          invites.set(source, link);
+        }
+      }
+      return {
+        direct: manager,
+        availableUsd: manager ? null : "100",
+        configured: true,
+        reconciling: false,
+        options,
+        invitation: link
+      };
+    }
     const runtimeView = can(subject, "runtime.view");
     if (
       !manager &&

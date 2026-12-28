@@ -64,6 +64,11 @@ function fields(page: Page, query: LocationQuery) {
   return values;
 }
 export const siteRoutes: RouteRecordRaw[] = [
+  {
+    path: "/llm/invite",
+    name: "invite",
+    component: () => import("./login/Invitation.vue")
+  },
   { path: "/chat", alias: "/chat/", redirect: pagePaths.chat },
   {
     path: "/llm",
@@ -112,6 +117,7 @@ export function destination(value: unknown) {
     : pagePaths.models;
 }
 router.beforeEach((to) => {
+  if (to.name === "invite") return;
   if (!llmIdentity.current.value && to.name !== "login")
     return {
       path: pagePaths.login,

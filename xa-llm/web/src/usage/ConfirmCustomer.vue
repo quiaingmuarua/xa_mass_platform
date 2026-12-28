@@ -66,7 +66,7 @@ async function submit() {
 }
 </script>
 <template>
-  <button class="llm-button primary-action" @click="begin">开通客户</button>
+  <button class="llm-button" @click="begin">开通客户</button>
   <ElDialog
     v-model="open"
     title="开通客户"
