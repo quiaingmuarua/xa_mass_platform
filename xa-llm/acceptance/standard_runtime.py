@@ -253,6 +253,11 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     remote_management = getattr(args, "remote_management", False)
     high_concurrency = getattr(args, "high_concurrency", False)
     settings = configure(root, work, admin_key, remote_management, high_concurrency)
+    if getattr(args, "verify_credits", False):
+        seed = work / "users.json"
+        users = json.loads(seed.read_text(encoding="utf-8"))
+        users["roles"][0]["permissions"].extend(["credits.view", "credits.manage"])
+        seed.write_text(json.dumps(users), encoding="utf-8")
     if usage_baseline or getattr(args, "import_from", None):
         # The historical binary strictly rejects fields introduced after its release.
         path = work / "users.json"

@@ -125,6 +125,8 @@ function open(
           : (g?.name ?? ""),
     description: g?.description ?? "",
     enabled: action === "toggle" ? !g!.enabled : create || !!g?.enabled,
+    chargeCredits: !create && !!g?.chargeCredits,
+    userConcurrency: g?.userConcurrency ?? 4,
     recommended: !create && g?.id === recommended.value && action !== "toggle",
     channels: grants,
     defaults: g?.defaults ?? {}

@@ -59,6 +59,8 @@ export const reportSchema = z.object({
     valueUsd: money,
     estimatedUsd: money,
     consumptionUsd: consumption,
+    debitedUsd: consumption,
+    debitCount: count.optional(),
     consumptionEstimatedUsd: consumption,
     consumptionValued: count,
     consumptionEstimated: count,
@@ -172,6 +174,19 @@ const line = z.object({
   groupId: optional,
   groupName: optional,
   multiplier: multiplierSchema.nullish(),
+  debitedUsd: consumption,
+  chargeCredits: z.boolean().nullish(),
+  debitStatus: z
+    .enum([
+      "charged",
+      "observation_only",
+      "free",
+      "legacy",
+      "not_admitted",
+      "unbillable",
+      "not_completed"
+    ])
+    .optional(),
   consumptionPricing: z.enum([
     "priced",
     "estimated",
@@ -185,6 +200,15 @@ const line = z.object({
   pricing: z.enum(["priced", "estimated", "unpriced", "incomplete", "not_applicable"]),
   valueUsd: money
 });
+export const debitLabels = {
+  charged: "已扣款",
+  free: "免费",
+  observation_only: "仅统计",
+  legacy: "历史未启用扣款",
+  not_admitted: "未进入付费执行",
+  unbillable: "缺少计量依据，未扣款",
+  not_completed: "未完整交付，未扣款"
+};
 export const historySchema = z.object({
   snapshot: z.string(),
   rows: z.array(line).max(100),
@@ -194,6 +218,14 @@ export const historySchema = z.object({
 export const healthSchema = z.object({
   maxReadWaitMs: count,
   maxConnectionWaitMs: count,
+  settlement: z
+    .object({
+      status: z.string(),
+      inFlight: count,
+      waiting: count,
+      oldestMs: count.nullish()
+    })
+    .optional(),
   rollup: z.object({
     status: z.enum(["ready", "delayed", "building", "error"]),
     updatedAt: count.nullish(),

@@ -42,6 +42,28 @@ public final class UsagePricing {
         return new Charge(ConsumptionStatus.valueOf(standard.status.name()), amount);
     }
 
+    record Decision(Value standard, Charge consumption, String status, BigDecimal debit) {}
+
+    static Decision decision(CallObserver.Finished call, Price price, Terms terms, boolean admitted, boolean finalOutput) {
+        var value=value(call.outcome(), call.tokens(), price);
+        var cost=charge(value,terms);
+        String status;
+        if (terms==null || !call.submitted() || terms.chargeCredits() && !admitted) status="not_admitted";
+        else if (!terms.chargeCredits()) status="observation_only";
+        else if (call.outcome()!=Outcome.completed || !call.receiptVerified() || !call.terminalWritten()
+                || call.writeFailed() || Boolean.TRUE.equals(call.streaming()) && !call.nativeStop()) status="not_completed";
+        else if (terms.multiplierUnits()==0 || free(price)) status="free";
+        else if (!finalOutput || cost.amount()==null) status="unbillable";
+        else status=cost.amount().signum()==0 ? "free" : "charged";
+        return new Decision(value,cost,status,status.equals("charged") ? cost.amount() : BigDecimal.ZERO);
+    }
+
+    static boolean free(Price price) {
+        var r=price.rates();
+        return r!=null && r.input.equals("0.000000") && r.output.equals("0.000000")
+                && "0.000000".equals(r.cacheRead) && "0.000000".equals(r.cacheWrite);
+    }
+
     record Value(Status status, Long amount, Long input, Long output, Long read, Long write) {
         Value(Status status) { this(status, null, null, null, null, null); }
     }

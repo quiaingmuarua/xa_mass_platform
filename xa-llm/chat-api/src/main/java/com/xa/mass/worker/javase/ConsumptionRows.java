@@ -98,10 +98,10 @@ final class ConsumptionRows {
                                 List.of(r.getString(1),r.getString(2)),Set.of()),ModelGroups.multiplier(r.getLong(4)))));
         read(c,"SELECT group_id,maker,provider FROM llm.group_defaults",r ->
                 defaults.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),r.getString(3)));
-        read(c,"SELECT id,name,description,enabled,revision,group_identity FROM llm.user_groups",r ->
+        read(c,"SELECT id,name,description,enabled,revision,group_identity,charge_credits,user_concurrency FROM llm.user_groups",r ->
                 groups.put(r.getString(1),new ModelGroups.Group(r.getString(1),r.getString(2),r.getString(3),
                         r.getBoolean(4),r.getLong(5),grants.getOrDefault(r.getString(1),Map.of()),
-                        defaults.getOrDefault(r.getString(1),Map.of()),Objects.requireNonNull(r.getObject(6,UUID.class)))));
+                        defaults.getOrDefault(r.getString(1),Map.of()),Objects.requireNonNull(r.getObject(6,UUID.class)),r.getBoolean(7),r.getInt(8))));
         read(c,"SELECT user_id,group_id FROM llm.group_members",r -> members.put(r.getString(1),r.getString(2)));
         read(c,"SELECT key_id,maker,provider FROM llm.key_assignments",r -> {
             if (r.getString(3) == null)
@@ -142,10 +142,11 @@ final class ConsumptionRows {
                     return;
                 }
                 update(c,"""
-                        INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity)
-                        VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                        name=excluded.name,description=excluded.description,enabled=excluded.enabled,revision=excluded.revision
-                        """,id,g.name(),g.description(),g.enabled(),g.revision(),g.groupIdentity());
+                        INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity,charge_credits,user_concurrency)
+                        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                        name=excluded.name,description=excluded.description,enabled=excluded.enabled,revision=excluded.revision,
+                        charge_credits=excluded.charge_credits,user_concurrency=excluded.user_concurrency
+                        """,id,g.name(),g.description(),g.enabled(),g.revision(),g.groupIdentity(),g.chargeCredits(),g.userConcurrency());
                 update(c,"DELETE FROM llm.group_channels WHERE group_id=?",id);
                 for (var grant : g.channels().entrySet()) {
                     update(c,"INSERT INTO llm.group_channels(group_id,provider,scope,multiplier_units) VALUES(?,?,?,?)",

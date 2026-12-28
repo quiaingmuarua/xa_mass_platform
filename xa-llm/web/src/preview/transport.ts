@@ -354,6 +354,23 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       });
     }
 
+    if (pathname === "/credits" && !body) {
+      const group = demo.groups.groupFor(userId);
+      return {
+        balance: {
+          currency: "USD",
+          availableUsd: "0",
+          settledUsd: "0",
+          pendingUsd: "0",
+          reservedUsd: "0",
+          reconciling: false
+        },
+        chargeCredits: !!group?.chargeCredits,
+        maxConcurrentCalls: group?.userConcurrency ?? 4,
+        activeCalls: 0,
+        settlementStatus: "ready"
+      };
+    }
     // Usage
     if (pathname === "/supply/model-reference" && !body)
       return JSON.parse((await import("../reference/models.catalog?raw")).default);

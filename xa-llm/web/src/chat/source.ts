@@ -93,7 +93,14 @@ export async function readReply(
         : "请求被拒绝，请核对模型资格、客户端用途和个人 Key 的渠道分配。";
     throw new Error("HTTP 403 · " + hint);
   }
-  if (!response.ok) throw new Error("HTTP " + response.status);
+  if (!response.ok) {
+    const reason = response.headers.get("X-XA-Access-Reason");
+    const hint =
+      reason && Object.hasOwn(accessReasons, reason)
+        ? " · " + accessReasons[reason]
+        : "";
+    throw new Error("HTTP " + response.status + hint);
+  }
   if (
     !response.body ||
     response.headers.get("content-type")?.split(";")[0]?.trim() !== "text/event-stream"

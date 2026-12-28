@@ -33,6 +33,7 @@ class ScenarioArchitectureTest {
                                     || normalizedPath.contains("/assembly/controlplane/")
                                     || normalizedPath.endsWith("/user/UserDirectory.java")
                                     || normalizedPath.endsWith("/user/Enrollments.java")
+                                    || normalizedPath.endsWith("/credits/UsdCredits.java")
                                     || normalizedPath.endsWith("/user/PostgresUserDirectoryStore.java")
                                     || normalizedPath.endsWith("/project/PostgresProjectDirectoryStore.java")
                                     || normalizedPath.endsWith("/pool/PostgresPoolDirectoryStore.java"));

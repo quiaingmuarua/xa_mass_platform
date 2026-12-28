@@ -5,7 +5,7 @@ const user = consoleIdentity.requireCurrent();
 </script>
 <template>
   <section>
-    <h1>我的积分</h1>
+    <h1>我的账户</h1>
     <CreditAccountPanel :user-id="user.userId" />
   </section>
 </template>

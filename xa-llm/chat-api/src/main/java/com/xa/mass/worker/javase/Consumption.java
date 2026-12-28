@@ -36,7 +36,17 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         @Override public String toString() { return "Issued[redacted]"; }
     }
     public record EligibleChannel(String displayName, Map<String, String> models, String multiplier) {}
-    public record Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits) {}
+    public record Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits,
+                        boolean chargeCredits, int userConcurrency) {
+        public Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits) {
+            this(groupIdentity,groupId,groupName,multiplierUnits,false,4);
+        }
+    }
+    public record Billing(boolean chargeCredits, int userConcurrency) {}
+    public Billing billing(String user) {
+        var group=snapshot().state.policy.forUser(user);
+        return group==null || !group.enabled() ? new Billing(false,0) : new Billing(group.chargeCredits(), group.userConcurrency());
+    }
     public record Access(String groupName, boolean enabled, Map<String, EligibleChannel> channels,
                          Map<String,String> defaults, String authorization) {}
     public record Member(String id, String name, String groupId, int keys, String agentId, boolean customer, String eligibility) {}
@@ -701,7 +711,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             int available = member == null ? 0 : modelIds(following).size();
             // A new group's random identity is assigned by the server, never supplied by the reviewer.
             Object reviewed = before == null && member == null
-                    ? List.of(after.id(), after.name(), after.description(), after.enabled(), after.channels(), after.defaults())
+                    ? List.of(after.id(), after.name(), after.description(), after.enabled(), after.channels(), after.defaults(),
+                              after.chargeCredits(), after.userConcurrency())
                     : after;
             var confirmation = hash(JSON.toJson(Arrays.asList(state.revision, d.revision(), member, before, reviewed,
                     next.recommended(), affected, keys, available, priceKeys, reconfigureKeys)));
@@ -892,7 +903,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         public Terms requireActive() {
             var group = authorized(snapshot());
             if (group == null) throw new Failure(403, "channel_denied");
-            return new Terms(group.groupIdentity(), group.id(), group.name(), group.channels().get(channel).units());
+            return new Terms(group.groupIdentity(), group.id(), group.name(), group.channels().get(channel).units(),group.chargeCredits(),group.userConcurrency());
         }
 
         @Override public boolean accepts(TaskRpcStreamService.Grant grant) {

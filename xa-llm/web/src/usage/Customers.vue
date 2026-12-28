@@ -682,6 +682,9 @@ onBeforeUnmount(() => {
                 <td>{{ number(r.usage.tokens) }}</td>
                 <td :title="usd(r.usage.consumptionUsd, true)">
                   <b>{{ usd(r.usage.consumptionUsd) }}</b>
+                  <small v-if="r.usage.debitedUsd != null"
+                    >扣款 {{ usd(r.usage.debitedUsd, true) }}</small
+                  >
                   <small v-if="!r.usage.requests">无调用</small>
                   <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
                     >免费</small
@@ -746,7 +749,7 @@ onBeforeUnmount(() => {
               <th>缓存读取</th>
               <th>缓存写入</th>
               <th>模型输出</th>
-              <th>金额 · USD</th>
+              <th>消费价值 / 扣款 · USD</th>
               <th>计价</th>
               <th>结果</th>
             </tr>
@@ -764,7 +767,10 @@ onBeforeUnmount(() => {
               <td>{{ number(r.cacheRead) }}</td>
               <td>{{ number(r.cacheWrite) }}</td>
               <td>{{ number(r.output) }}</td>
-              <td>{{ usd(r.consumptionUsd, true) }}</td>
+              <td>
+                {{ usd(r.consumptionUsd, true)
+                }}<small>扣款 {{ usd(r.debitedUsd, true) }}</small>
+              </td>
               <td>{{ customerPrices[r.consumptionPricing] }}</td>
               <td :class="{ unassigned: r.outcome !== 'completed' }">
                 {{ customerOutcomes[r.outcome] }}

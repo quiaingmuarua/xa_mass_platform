@@ -12,6 +12,8 @@ export type ModelGroup = {
   name: string;
   description: string;
   enabled: boolean;
+  chargeCredits?: boolean;
+  userConcurrency?: number;
   revision: number;
   channels: Grants;
   defaults: Record<string, string>;

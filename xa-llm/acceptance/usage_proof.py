@@ -38,7 +38,9 @@ def restore_pricing(run, package, work):
     pg.sql("CREATE DATABASE " + target + " OWNER xa_mass_owner", "postgres")
     env["XA_MASS_DATABASE_URL"] += "_restore"
     subprocess.run([*command, "restore", backup], env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
-    for query in ("SELECT id,group_identity,revision FROM llm.user_groups ORDER BY id",
+    for query in ("SELECT id,group_identity,revision,charge_credits,user_concurrency FROM llm.user_groups ORDER BY id",
+                  "SELECT * FROM platform.credit_accounts ORDER BY user_id",
+                  "SELECT * FROM platform.credit_adjustments ORDER BY request_id",
                   "SELECT group_id,provider,multiplier_units FROM llm.group_channels ORDER BY 1,2",
                   "SELECT * FROM llm.customer_agents ORDER BY customer_user_id",
                   "SELECT user_id,role_id,access_key_sha256 FROM platform.users ORDER BY user_id",
@@ -56,7 +58,7 @@ def verify(args, root):
     work.mkdir()
     (work / "hosts").write_text("127.0.0.1 localhost\n")
     options = Namespace(gateway_fixture=Path("distribution/server").resolve(), redis_image=None,
-                        remote_management=True, managed=True, provider_affinity=True)
+                        remote_management=True, managed=True, provider_affinity=True, verify_credits=not args.import_from)
     if args.import_from:
         prior = Namespace(runtime_zip=args.import_from.resolve(),
                           candidate=local_receipt(args.import_from,root/"previous.json"))
@@ -178,7 +180,7 @@ def verify(args, root):
             print("PASS #345 cutover, eight unchanged historical prices, old Key and a newly valued call",flush=True)
             return
         for group, first_rate, second_rate in (("vip","0.3","0.6"), ("staff","0","0")):
-            policy(group=dict(id=group, name=group.upper(), revision=0, enabled=True,
+            policy(group=dict(id=group, name=group.upper(), revision=0, enabled=True, chargeCredits=True, userConcurrency=4,
                               description="", recommended=False, defaults={"general":"remote-a"},
                               channels={"remote-a":dict(scope="all", multiplier=first_rate),
                                         "remote-b":dict(scope="selected",models=["reasoning","flash"],
@@ -216,6 +218,24 @@ def verify(args, root):
         http(API+"/customers",key=previous_west,expected=401)
         require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
         page = ui.login(api.key, console=True)
+        console = ui.browser.new_context(viewport={"width":1536,"height":960},locale="zh-CN").new_page()
+        console.set_default_timeout(12000)
+        console.goto(run.url + "/")
+        console.get_by_label("访问密钥",exact=True).fill(api.key)
+        click(console,"进入控制台")
+        console.get_by_text("用户管理", exact=True).first.click()
+        console.get_by_label("查询积分 userId").fill("alice")
+        click(console,"查询账户")
+        wallet = console.locator(".usd-account")
+        wallet.get_by_label("金额 · USD").fill("10")
+        wallet.get_by_label("调整原因").fill("isolated acceptance")
+        click(wallet,"核对调整")
+        click(wallet,"确认调整")
+        wallet.get_by_text("调整已入账",exact=False).wait_for()
+        console.context.close()
+        account = "/api/v1/credits/accounts/alice"
+        require(http(account)["availableUsd"]=="10", "Unexpected opening balance")
+        http(account,key=east,expected=403)
         page.goto(run.url + "/llm/providers?tab=actual-models")
         page.get_by_label("价格状态").select_option("official")
         page.locator(".model-row").filter(has_text="官方请求名匹配").first.wait_for()
@@ -232,6 +252,7 @@ def verify(args, root):
         chief = http("/api/v1/users/chief/access-key", {})["accessKey"]
         witness.add_credentials({"projectAdmin": chief})
         require("runtime.view" not in http("/api/v1/me", key=chief)["role"]["permissions"], "Expected assigned scope")
+        http(account,key=chief,expected=403)
         options = http(API + "/consumption/groups/options", key=chief)
         require("members" not in options and any(g["id"] == "vip" for g in options["groups"]), "Wrong options")
         host, instance = first["call"]["provider"].split("/")
@@ -429,6 +450,15 @@ def verify(args, root):
                 by_group["totals"]["consumptionValued"]==8,"Missing group totals")
         actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)
         require(Decimal(by_group["totals"]["consumptionUsd"])==actual, "Group value differs from detail")
+        paid = [r for r in persisted if r["call"]["userId"] == "alice"]
+        debit = sum(Decimal(r["debitedUsd"]) for r in paid)
+        require(len(paid)==6 and debit>0 and all(r["debitStatus"]=="charged"
+                and r["debitedUsd"]==r["consumptionUsd"] for r in paid),"Incorrect member charges")
+        require(Decimal(http(API+"/credits",key=alice)["balance"]["availableUsd"])==10-debit
+                and Decimal(totals()["debitedUsd"])==debit and totals()["debitCount"]==6,
+                "Posted and available balances do not reconcile")
+        require(free["debitStatus"]=="free" and free["debitedUsd"]=="0","Accidental debit")
+        print("PASS Console topup, two personal keys, native, desktop and playground debits",flush=True)
         east_active = verify_scope(ui, gate, witness, api.key, east, west, persisted)
         upstream = sim.control()["recent"]
         require(len(upstream) == 9 and Counter((r["input"], r["output"]) for r in upstream)
@@ -462,6 +492,8 @@ def verify(args, root):
         for start, _ in children.values():
             start()
         require(totals() == expected, "History changed across restart")
+        require(Decimal(http(account)["availableUsd"])==10-debit and http(account)["pendingUsd"]=="0",
+                "Failed execution, restart or price change altered balance")
         http(API + "/customers", key=east, expected=401)
         require(http(API + "/customers/statistics", key=east_active)["totals"] == east_totals,
                 "Agent summary or access changed after restart")

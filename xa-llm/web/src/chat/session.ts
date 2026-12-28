@@ -66,6 +66,7 @@ export function createChatSession(source?: ChatSource) {
   const current = computed(
     () => conversations.value.find((c) => c.id === selected.value)!
   );
+  const creditEpoch = ref(0);
   const requests = new Map<string, AbortController>();
   let nextId = 0;
   let probe: AbortController | undefined;
@@ -202,6 +203,7 @@ export function createChatSession(source?: ChatSource) {
     } finally {
       turn.trace.elapsedMs = elapsed();
       requests.delete(turn.id);
+      creditEpoch.value++;
     }
   }
   function stop(turn: Turn) {
@@ -235,6 +237,7 @@ export function createChatSession(source?: ChatSource) {
   }
   return {
     conversations,
+    creditEpoch,
     catalog,
     catalogError,
     selected,

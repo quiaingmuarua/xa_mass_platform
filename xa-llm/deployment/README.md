@@ -35,6 +35,12 @@ Provider user authenticates each Worker. The Host key identifies a deployment.
 
 ## Usage storage
 
+Check [USD Credits](../README.md#usd-credits) separately from reporting freshness.
+Stop new paid work and verify no reserved or waiting settlements before taking a release
+recovery point. Confirm the deployed model reference and rates for each charging group.
+Never refill a balance from a daily report or resend an inference to repair a missing receipt.
+
+
 For Release Preview enable **applications.llm.refresh-model-reference** in
 deployment.yaml. A new release fetches the models.dev catalog once before
 Drain. The installer validates and filters it, writes a versioned file outside

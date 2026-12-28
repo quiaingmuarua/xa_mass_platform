@@ -55,10 +55,11 @@ Worker returns years later.
 | State | Authoritative location | Owner and consistency boundary |
 | --- | --- | --- |
 | Accounts, roles, Access Key hashes, grants, external Projects, dynamic Pool definitions, refill policies and deployment binding | PostgreSQL 17 · `platform` | Server validates changes, commits and publishes snapshots. Explicit initialization seeds accounts. Host Project bootstrap runs once. |
+| USD Credits and adjustments | PostgreSQL · `platform` | Server applies deltas in the same transaction as the charging application. The Runtime keeps only current balances and pending amounts. |
 | Frozen finite Task archives | PostgreSQL · `history` | Server preserves raw rows, publishes a verified archive and rechecks publication before allowing Redis release. Pending rows stay private. |
 | Saved checks | PostgreSQL · `batch_checks` | Batch Checks saves the validated document and fingerprint. Activation checks live dependencies separately. |
 | Models, routes, approvals, groups, personal Key hashes, managed instances, per-call prices and Usage | PostgreSQL · `llm` | XA LLM owns its relations. The deployed reference supplies new estimates independently of authorization. A bounded writer appends completed calls asynchronously. |
-| Scores, leases, active Tasks, Items, Results, delivery queues, Group and Worker state, registration, Matching facts and indexes, cooldown and credit ledger | Redis · deployment scope | The existing Runtime Owners retain their atomic operations and lifecycle rules. Restart persistence does not transfer authority to SQL. |
+| Scores, leases, active Tasks, Items, Results, delivery queues, Group and Worker state, registration, Matching facts and indexes, cooldown and legacy Batch Checks point ledger | Redis · deployment scope | The existing Runtime Owners retain their atomic operations and lifecycle rules. Restart persistence does not transfer authority to SQL. |
 | Pool candidates, live observations and published snapshots | Process memory | Matching maintains bounded stock. Each application rebuilds its own snapshots from committed records. |
 | Startup topology, connection settings, TLS and independent keys | Deployment | The deployer protects database credentials and the LLM master key separately. Seed files are explicit initialization inputs. |
 | Remote Host settings, upstream credentials and temporary inputs or exports | Supplier or operation that created them | Remote secrets stay with the supplier. Temporary data follows the producing operation's access and cleanup rules. |
@@ -282,6 +283,32 @@ Existing delegated member creation remains separate and requires
 See [account cutover](../distribution/server/POSTGRESQL.md#account-permission-cutover).
 
 ### User credit accounts
+
+USD Credits are service entitlements shared by stable user ID. A missing row starts at zero.
+`GET /api/v1/credits/accounts/{userId}` reads USD decimal strings, settled and pending amounts
+and current availability. Self reads require `credits.view`. Cross-user reads and writes require
+platform management and `credits.manage`. The XA LLM self projection requires a login with
+`chat.use` in chat. Customers and Project managers cannot inspect another user's shared funds
+through application scopes.
+
+POST `/adjustments` under the account with a canonical UUID requestId, kind (topup, grant,
+return or correction), amountUsd (at most six decimals), reason and optional reference.
+Only corrections allow a negative amount, subject to available balance. GET the same path
+with a requestId suffix to reconcile the outcome, or without a suffix for a descending page.
+Replay the original input after response loss. A rejected correction stays rejected.
+A return is a manual adjustment and does not change original receipts.
+
+Amounts are integers in units of 10^-16 USD. Each application identifies the rows its transaction
+actually inserted and passes the corresponding positive debit totals by user to
+`UsdCredits.debit`. The connection, commit and reconciliation belong to that application.
+Never save an absolute cached balance. Low frequency manual operations serialize per account.
+The critical section for an inference never waits on database I/O. A settlement transaction
+checks the current deployment and holds a shared lock on its run marker until completion.
+Startup claims that marker before reading balances. Uncertain commits must be reconciled before
+resuming charges. Account recovery reads account rows only. The exact invariant is opening
+funds plus applied adjustments less the sum of committed application debits.
+
+#### Batch Checks legacy points
 
 - `CreditService` and `CreditAccountStore` own integer account bookkeeping keyed by stable `userId` (`credits.view` = self read; `credits.manage` = cross-user read/adjust, including self). Admission checks the current `UserDirectory` snapshot before Redis I/O; orphan accounts remain admin-readable but cannot be adjusted.
 - **Endpoints** under `/api/v1/users/{userId}/credits`:

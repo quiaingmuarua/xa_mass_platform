@@ -188,7 +188,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(22L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(23L);
+        assertThat(CONTROLLERS.resolve("UsdCreditController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("PoolRefillController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("WorkerProviderSessionController.java")).isRegularFile();
@@ -752,6 +753,7 @@ class ServerArchitectureBoundaryTest {
         Path projectPackage = SERVER_PACKAGE.resolve("project");
         Path poolPackage = SERVER_PACKAGE.resolve("pool");
         Path taskHistory = TASK.resolve("history");
+        Path credits = SERVER_PACKAGE.resolve("credits/UsdCredits.java");
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
         assertThat(controlPlane).isDirectory();
         assertThat(readSources(controlPlane))
@@ -761,7 +763,7 @@ class ServerArchitectureBoundaryTest {
                         "com.xa.mass.matching", "TaskRuntime", "ScoreCore", "KernelPacerRuntime",
                         "WorkerDelivery", "MatchingComposition");
         // Only registered control-plane owners may reference RuntimeDatabase / DatabaseProperties.
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage, taskHistory,
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage, taskHistory, credits,
                 SERVER_PACKAGE.resolve("api/AccessKeyFilter.java")))
                 .doesNotContain("RuntimeDatabase")
                 .doesNotContain("DatabaseProperties");
@@ -773,7 +775,7 @@ class ServerArchitectureBoundaryTest {
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,
                 controlPlane,
-                taskHistory,
+                taskHistory, credits,
                 userPackage.resolve("PostgresUserDirectoryStore.java"), userPackage.resolve("UserDirectory.java"),
                 userPackage.resolve("Enrollments.java"),
                 projectPackage.resolve("PostgresProjectDirectoryStore.java"),

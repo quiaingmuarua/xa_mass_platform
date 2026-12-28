@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 /** Single deployment. A lost control session never elects a successor. */
 @Service
 public final class RuntimeDatabase implements AutoCloseable {
-    static final int CONTRACT = 4;
+    static final int CONTRACT = 5;
     static final int LOCK = 1480674643;
     private static final long VALID = Duration.ofSeconds(6).toNanos();
     private final HikariDataSource pool;
@@ -142,6 +142,15 @@ public final class RuntimeDatabase implements AutoCloseable {
     public Connection connection() throws SQLException {
         if (!admitting()) throw new SQLException("Runtime ownership expired");
         return pool.getConnection();
+    }
+
+    /** Commit or roll back before the next Runtime can claim this deployment and load balances. */
+    public void requireOwner(Connection c) throws SQLException {
+        if (!admitting() || c.getAutoCommit()) throw new SQLException("No active Runtime transaction");
+        try (var q=c.prepareStatement("SELECT run_id FROM platform.deployment WHERE singleton AND run_id=? FOR SHARE")) {
+            q.setObject(1,run);
+            try (var r=q.executeQuery()) { if (!r.next()) throw new SQLException("Stale Runtime transaction"); }
+        }
     }
 
     public <T> T inTransaction(SqlTransaction<T> work) throws SQLException {

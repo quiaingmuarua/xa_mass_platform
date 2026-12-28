@@ -164,7 +164,7 @@ final class UsageRollup implements AutoCloseable {
 
     private static final String INPUT = """
             SELECT seq,finished,user_id,outcome,input,output,cache_read,cache_write,pricing,amount,
-                   consumption_pricing,consumption_amount,multiplier_units,input_value,output_value,read_value,write_value
+                   consumption_pricing,consumption_amount,debited,multiplier_units,input_value,output_value,read_value,write_value
             FROM llm.usage_calls
             """;
 

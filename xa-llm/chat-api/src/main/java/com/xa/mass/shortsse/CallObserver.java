@@ -20,6 +20,10 @@ interface CallObserver {
                     String requestedApiProvider, String requestedApiProviderName, String actualApiProvider, Long appliedDefinitionRevision,
                     String entrypoint, String desktopModelProvider) {}
 
+    default Settlement.Ticket admit(String user, String model, String channel, UsagePricing.Price price,
+            com.xa.mass.worker.javase.Consumption.Terms terms) {
+        throw new com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure(503, "settlement_unavailable");
+    }
     default UsagePricing.Price price(String maker, String model) { return UsagePricing.NONE; }
     default void finished(String id, Finished call, UsagePricing.Price price,
                           com.xa.mass.worker.javase.Consumption.Terms terms) { onFinished(call); }

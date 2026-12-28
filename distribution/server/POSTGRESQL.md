@@ -225,6 +225,15 @@ partial restore into a live scope. Rehearse recovery with the matching prior
 binary and private configuration before reopening admissions. Recheck
 revocations, ownership, consumption and independent Worker reconnection.
 
+## USD account upgrade
+
+V11 advances the minimum Runtime contract to 5. Existing calls keep unknown historical
+debits and all groups start in observation mode. Back up platform.credit_accounts,
+platform.credit_adjustments, llm.usage_calls and their policy together with the database.
+Wait for paid batches to settle before a planned cutover. Verify the restored balances
+against the applied adjustments and committed application debits before opening admission.
+An older binary cannot enforce charging and must not replace the upgraded Runtime.
+
 ## Migration compatibility
 
 The SQLite and file cutover requires offline import. GCP currently runs Release

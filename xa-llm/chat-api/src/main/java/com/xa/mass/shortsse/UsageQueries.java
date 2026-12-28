@@ -22,7 +22,8 @@ public final class UsageQueries {
     public record Line(String callId, UsageController.RecentCall call, UsagePricing.Price price,
                        UsagePricing.Status pricing, String valueUsd,
                        String groupIdentity, String groupId, String groupName, String multiplier,
-                       UsagePricing.ConsumptionStatus consumptionPricing, String consumptionUsd) {}
+                       UsagePricing.ConsumptionStatus consumptionPricing, String consumptionUsd, Boolean chargeCredits,
+                       String debitStatus, String debitedUsd) {}
     public record History(List<Line> rows, String snapshot, String nextCursor, boolean gap) {}
     public record Portion(Long tokens, long samples, String valueUsd, String consumptionUsd) {}
     public record Totals(long requests, long completed, long failures, long interruptions, long activeUsers, long priced, long estimated,
@@ -33,7 +34,7 @@ public final class UsageQueries {
                          Double speedP50, long speedSamples,
                          String consumptionUsd, String consumptionEstimatedUsd, long consumptionValued,
                          long consumptionEstimated, long free, long consumptionUnpriced, long consumptionIncomplete,
-                         long legacy, String failedConsumptionUsd, long failedConsumptionValued) {}
+                         long legacy, String failedConsumptionUsd, long failedConsumptionValued,String debitedUsd,long debitCount) {}
     public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd,
                          String consumptionUsd, String groupId, Long activeCustomers) {}
     public record Report(String snapshot, long from, long to, String zone, long createdAt, boolean gap,
@@ -405,7 +406,7 @@ public final class UsageQueries {
                     usd(r.getBigDecimal("consumption"),16),usd(r.getBigDecimal("estimated_amount"),16),
                     r.getLong("valued"),r.getLong("actual_estimated"),r.getLong("free"),r.getLong("actual_unpriced"),
                     r.getLong("actual_incomplete"),r.getLong("legacy"),usd(r.getBigDecimal("failed_amount"),16),
-                    r.getLong("failed_actual"));
+                    r.getLong("failed_actual"),usd(r.getBigDecimal("debited"),16),r.getLong("debit_count"));
         }
     }
 

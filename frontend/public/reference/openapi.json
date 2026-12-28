@@ -37,6 +37,26 @@
         },
         "type" : "object"
       },
+      "Adjustment" : {
+        "properties" : {
+          "amountUsd" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Agent" : {
         "properties" : {
           "canEnroll" : {
@@ -207,6 +227,29 @@
         "properties" : {
           "enabled" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Balance" : {
+        "properties" : {
+          "availableUsd" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "pendingUsd" : {
+            "type" : "string"
+          },
+          "reconciling" : {
+            "type" : "boolean"
+          },
+          "reservedUsd" : {
+            "type" : "string"
+          },
+          "settledUsd" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -961,6 +1004,28 @@
         },
         "type" : "object"
       },
+      "Credits" : {
+        "properties" : {
+          "activeCalls" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "balance" : {
+            "$ref" : "#/components/schemas/Balance"
+          },
+          "chargeCredits" : {
+            "type" : "boolean"
+          },
+          "maxConcurrentCalls" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "settlementStatus" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CurrentUser" : {
         "properties" : {
           "displayName" : {
@@ -1207,6 +1272,12 @@
             "type" : "string"
           },
           "consumptionUsd" : {
+            "type" : "string"
+          },
+          "debitStatus" : {
+            "type" : "string"
+          },
+          "debitedUsd" : {
             "type" : "string"
           },
           "displayName" : {
@@ -1628,6 +1699,9 @@
             },
             "type" : "object"
           },
+          "chargeCredits" : {
+            "type" : "boolean"
+          },
           "defaults" : {
             "additionalProperties" : {
               "type" : "string"
@@ -1652,6 +1726,10 @@
           },
           "revision" : {
             "format" : "int64",
+            "type" : "integer"
+          },
+          "userConcurrency" : {
+            "format" : "int32",
             "type" : "integer"
           }
         },
@@ -1754,6 +1832,9 @@
           },
           "rollup" : {
             "$ref" : "#/components/schemas/RollupHealth"
+          },
+          "settlement" : {
+            "$ref" : "#/components/schemas/SettlementHealth"
           },
           "status" : {
             "type" : "string"
@@ -2036,11 +2117,20 @@
           "callId" : {
             "type" : "string"
           },
+          "chargeCredits" : {
+            "type" : "boolean"
+          },
           "consumptionPricing" : {
             "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
             "type" : "string"
           },
           "consumptionUsd" : {
+            "type" : "string"
+          },
+          "debitStatus" : {
+            "type" : "string"
+          },
+          "debitedUsd" : {
             "type" : "string"
           },
           "groupId" : {
@@ -2500,6 +2590,9 @@
             "type" : "integer"
           },
           "consumptionUsd" : {
+            "type" : "string"
+          },
+          "debitedUsd" : {
             "type" : "string"
           },
           "estimated" : {
@@ -3556,6 +3649,45 @@
         },
         "type" : "object"
       },
+      "Receipt" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "afterUsd" : {
+            "type" : "string"
+          },
+          "amountUsd" : {
+            "type" : "string"
+          },
+          "applied" : {
+            "type" : "boolean"
+          },
+          "beforeUsd" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RecentCall" : {
         "properties" : {
           "actualApiProvider" : {
@@ -4088,6 +4220,26 @@
           },
           "updatedAt" : {
             "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SettlementHealth" : {
+        "properties" : {
+          "inFlight" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "oldestMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "waiting" : {
+            "format" : "int32",
             "type" : "integer"
           }
         },
@@ -4870,6 +5022,13 @@
           "consumptionValued" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "debitCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "debitedUsd" : {
+            "type" : "string"
           },
           "estimated" : {
             "format" : "int64",
@@ -6240,6 +6399,367 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/credits/accounts/{userId}" : {
+      "get" : {
+        "operationId" : "read",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Balance"
+                }
+              }
+            },
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read available, settled and pending USD credits",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/credits/accounts/{userId}/adjustments" : {
+      "get" : {
+        "operationId" : "history",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 50,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/History"
+                }
+              }
+            },
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read manual USD adjustments, most recent first",
+        "tags" : [ "Development Users" ]
+      },
+      "post" : {
+        "operationId" : "adjust_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Adjustment"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Adjustment identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Apply a USD adjustment once by requestId. A rejected correction retains its original result.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/credits/accounts/{userId}/adjustments/{requestId}" : {
+      "get" : {
+        "operationId" : "receipt",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "requestId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description" : "Confirmed USD account response"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid adjustment or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user or adjustment"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Reconcile the original requestId before retrying"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Look up the immutable USD adjustment receipt. Absence does not prove rollback.",
+        "tags" : [ "Development Users" ]
+      }
+    },
     "/api/v1/llm/agents" : {
       "get" : {
         "operationId" : "list_4",
@@ -6992,6 +7512,48 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/credits" : {
+      "get" : {
+        "operationId" : "credits",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Credits"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read only the logged-in member's USD balance and XA LLM charging conditions",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/customers" : {
       "get" : {
         "description" : "Agent login or manager with access to chat. The server restricts agents to their own customers. Optional period or from/to within 62 report days, user and snapshot. Only admins can specify agentId or customerKind. Includes zero-use customers. search, activity (active/unused/unassigned), sort (consumption/tokens/completed/recent), page and limit (1-100). Use view=directory for a customer picker limited to names and IDs, search, ownership and paging.",
@@ -7278,6 +7840,9 @@
             },
             "description" : "Access key is missing or invalid"
           },
+          "402" : {
+            "description" : "Insufficient USD Credits before submission"
+          },
           "403" : {
             "content" : {
               "application/json" : {
@@ -7292,7 +7857,10 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "Session or input budget exhausted, or upstream rate limit"
+            "description" : "User concurrency, interruption cooldown, session, input or upstream rate limit"
+          },
+          "503" : {
+            "description" : "Unavailable settlement, metering, model price or execution"
           },
           "default" : {
             "description" : "Request or upstream error"
@@ -10582,7 +11150,7 @@
     "/api/v1/llm/usage/history" : {
       "get" : {
         "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
-        "operationId" : "history",
+        "operationId" : "history_1",
         "parameters" : [ {
           "description" : "Global only. Historical group UUID, legacy or unassigned",
           "in" : "query",
@@ -10849,6 +11417,9 @@
             },
             "description" : "Access key is missing or invalid"
           },
+          "402" : {
+            "description" : "Insufficient USD Credits before submission"
+          },
           "403" : {
             "content" : {
               "application/json" : {
@@ -10863,7 +11434,10 @@
             "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
-            "description" : "Session or input budget exhausted, or upstream rate limit"
+            "description" : "User concurrency, interruption cooldown, session, input or upstream rate limit"
+          },
+          "503" : {
+            "description" : "Unavailable settlement, metering, model price or execution"
           },
           "default" : {
             "description" : "Request or upstream error"

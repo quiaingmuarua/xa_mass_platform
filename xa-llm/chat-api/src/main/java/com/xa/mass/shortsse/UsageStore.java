@@ -4,6 +4,7 @@ import static com.xa.mass.shortsse.UsagePricing.*;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
+import com.xa.mass.server.credits.UsdCredits;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.ZoneId;
@@ -16,11 +17,54 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
 public final class UsageStore implements AutoCloseable {
-    record Item(String id, CallObserver.Finished call, Price price, Terms terms) {}
+    record Item(String id, CallObserver.Finished call, Price price, Terms terms, Decision decision, boolean reserved) {
+        Item(String id, CallObserver.Finished call, Price price, Terms terms) {
+            this(id,call,price,terms,UsagePricing.decision(call,price,terms,false,false),false);
+        }
+    }
+    private final UsdCredits accounts;
+    final Settlement settlement;
+    private int reserved;
+    private final java.util.LinkedHashMap<String, Long> outstanding = new java.util.LinkedHashMap<>();
+    private volatile boolean halted;
+    private static final int MAX_OUTSTANDING=2048;
+    private static final long MAX_WAIT=TimeUnit.SECONDS.toNanos(5);
+    public record SettlementHealth(String status,int inFlight,int waiting,Long oldestMs) {}
+
+    UsdCredits.Balance balance(String user) { return accounts.balance(user); }
+
+    synchronized SettlementHealth settlementHealth() {
+        Long age=outstanding.isEmpty() ? null : TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-outstanding.firstEntry().getValue());
+        return new SettlementHealth(!canSettle() ? "paused" : "ready",reserved,outstanding.size(),age);
+    }
+    private boolean canSettle() {
+        return accounts!=null && ready && !closing && !halted && !fault
+                && reserved+outstanding.size()<MAX_OUTSTANDING && queue.remainingCapacity()>reserved
+                && (outstanding.isEmpty() || System.nanoTime()-outstanding.firstEntry().getValue()<MAX_WAIT);
+    }
+    synchronized void reserve() {
+        if (!canSettle()) throw new Failure(503,"settlement_unavailable");
+        reserved++;
+    }
+    void halt() { halted=true; warn("Paid admissions paused until reconciliation"); }
+    synchronized void complete(Item item) {
+        if (!item.reserved()) { offer(item); return; }
+        reserved--;
+        if (!ready || closing || outstanding.putIfAbsent(item.id(),System.nanoTime())!=null || !queue.offer(item)) {
+            halt();
+            lost(item);
+        }
+    }
+    private void acknowledge(List<Item> items) {
+        for (var item:items) if (item.reserved) {
+            if (item.decision.debit().signum()>0) accounts.confirmed(item.call.userId(),item.decision.debit());
+            synchronized (this) { outstanding.remove(item.id()); }
+        }
+    }
     public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
-                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs) {}
+                         RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs,SettlementHealth settlement) {}
     private record Gap(Long from, Long to) {}
 
     final ZoneId zone;
@@ -45,10 +89,18 @@ public final class UsageStore implements AutoCloseable {
         this(database, zone, 8192);
     }
 
-    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity) {
+    public UsageStore(RuntimeDatabase database, ZoneId zone, UsdCredits credits) {
+        this(database,zone,8192,credits);
+    }
+
+    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity) { this(database,zone,capacity,null); }
+
+    UsageStore(RuntimeDatabase database, ZoneId zone, int capacity, UsdCredits credits) {
+        this.accounts=credits;
+        settlement=new Settlement(this, credits);
         this.zone = zone;
         queue = new ArrayBlockingQueue<>(capacity);
-        db = new UsageDatabase(database);
+        db = new UsageDatabase(database,credits);
         rollup = new UsageRollup(database,zone,this::pending);
         writer = Thread.ofPlatform().daemon(true).name("xa-llm-usage").unstarted(this::write);
         try {
@@ -72,6 +124,11 @@ public final class UsageStore implements AutoCloseable {
         return new CallObserver() {
             @Override public void onStarted(String user, long time) { live.onStarted(user,time); }
             @Override public Price price(String maker, String model) { return reference.price(maker, model); }
+            @Override public Settlement.Ticket admit(String user,String model,String channel,Price price,Terms terms) {
+                if (accounts==null) throw new Failure(503,"settlement_unavailable");
+                return settlement.admit(user,model,channel,price,terms);
+            }
+            @Override public void onFinished(Finished call) { live.onFinished(call); }
             @Override public void finished(String id, Finished call, Price price, Terms terms) {
                 try { offer(new Item(id,call,price,terms)); }
                 finally { live.onFinished(call); }
@@ -80,7 +137,7 @@ public final class UsageStore implements AutoCloseable {
     }
 
     private synchronized boolean enqueue(Object item) {
-        return ready && !closing && queue.offer(item);
+        return ready && !closing && queue.remainingCapacity()>reserved && queue.offer(item);
     }
 
     void offer(Item item) {
@@ -124,26 +181,35 @@ public final class UsageStore implements AutoCloseable {
         int pending = queue.size()+writing;
         return new Health(true,error ? "error" : pending > 1000 ? "delayed" : "ready",created,last,oldest,
                 pending,dropped.get(),g.from,g.to,bytes,zone.getId(),rollup.health(),
-                maxReadWait.get(),maxConnectionWait.get());
+                maxReadWait.get(),maxConnectionWait.get(),settlementHealth());
     }
 
     private void flush(List<Item> batch) {
         writing = batch.size();
-        for (int i=0; i<3; i++) {
+        boolean required=batch.stream().anyMatch(Item::reserved);
+        for (int i=0; ; i++) {
             try {
                 var g = gap;
                 long now = System.currentTimeMillis();
                 db.append(batch,now,g.from,g.to);
-                rollup.changed(batch.size());
                 last = now;
-                fault = false;
-                return;
+                break;
             } catch (SQLException | RuntimeException failure) {
                 fault = true;
-                if (Thread.currentThread().isInterrupted()) break;
+                if (i<2) continue;
+                if (!required) { batch.forEach(this::lost); return; }
+                // Never recycle a paid batch until its commit is known. Preserve the dirty marker on shutdown.
+                if (closing) throw new IllegalStateException("Unconfirmed settlement");
+                try { Thread.sleep(1000); }
+                catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Settlement interrupted",stop);
+                }
             }
         }
-        batch.forEach(this::lost);
+        acknowledge(batch);
+        fault=false;
+        rollup.changed(batch.size());
     }
 
     private void write() {
@@ -166,7 +232,7 @@ public final class UsageStore implements AutoCloseable {
                 if (entry == this) break;
             }
             var g = gap;
-            db.finish(last,g.from,g.to);
+            if (!halted && reserved==0 && outstanding.isEmpty()) db.finish(last,g.from,g.to);
         } catch (SQLException | RuntimeException | InterruptedException failure) {
             warn("Writer stopped without confirming a clean shutdown");
         } finally {

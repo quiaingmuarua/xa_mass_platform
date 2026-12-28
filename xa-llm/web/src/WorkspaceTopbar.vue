@@ -36,6 +36,7 @@ const emit = defineEmits<{
         >{{ group }} <span class="crumb">/</span></span
       >{{ title }}
     </h1>
+    <slot />
     <span v-if="preview" class="gateway-mock">模拟数据</span>
     <span class="gateway-spacer"></span>
     <button

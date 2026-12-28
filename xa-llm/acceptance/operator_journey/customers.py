@@ -12,7 +12,7 @@ from .client import BASE, ManagementClient
 AGENTS = BASE + "/agents"
 CUSTOMERS = BASE + "/customers"
 SAFE_LINE = {"userId", "displayName", "finishedAt", "model", "input", "output", "cacheRead",
-             "cacheWrite", "consumptionUsd", "consumptionPricing", "outcome"}
+             "cacheWrite", "consumptionUsd", "consumptionPricing", "outcome", "debitStatus", "debitedUsd"}
 
 
 def onboard(ui, gate, witness, admin_key):

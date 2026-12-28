@@ -44,13 +44,20 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
     }
 
     public record Group(String id, String name, String description, boolean enabled, long revision,
-                        Map<String, Grant> channels, Map<String, String> defaults, UUID groupIdentity) {
+                        Map<String, Grant> channels, Map<String, String> defaults, UUID groupIdentity,
+                        boolean chargeCredits, int userConcurrency) {
+        public Group(String id, String name, String description, boolean enabled, long revision,
+                     Map<String, Grant> channels, Map<String, String> defaults, UUID identity) {
+            this(id, name, description, enabled, revision, channels, defaults, identity, false, 4);
+        }
         public Group(String id, String name, String description, boolean enabled, long revision,
                      Map<String, Grant> channels, Map<String, String> defaults) {
             this(id, name, description, enabled, revision, channels, defaults, null);
         }
 
         public Group {
+            if (userConcurrency == 0 && !chargeCredits) userConcurrency=4;
+            if (userConcurrency < 1 || userConcurrency > 1024) throw invalid("userConcurrency");
             // Only legacy offline imports lack an identity. Re-verification must derive the same UUID.
             if (groupIdentity == null) groupIdentity = UUID.nameUUIDFromBytes(
                     ("xa-llm:legacy-group:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -145,7 +152,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
     }
 
     ModelGroups edit(Map<?, ?> input, Directory directory) {
-        fields(input, "id", "name", "description", "revision", "enabled", "channels", "defaults", "recommended");
+        fields(input, "id", "name", "description", "revision", "enabled", "channels", "defaults", "recommended", "chargeCredits", "userConcurrency");
         var id = text(input.get("id"));
         var prior = groups.get(id);
         if (!Long.valueOf(prior == null ? 0L : prior.revision).equals(input.get("revision")))
@@ -173,13 +180,18 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         });
         String name = text(input.get("name")).strip();
         var defaults = selections(input.get("defaults"));
+        Object charging = input.containsKey("chargeCredits") ? input.get("chargeCredits") : prior != null && prior.chargeCredits;
+        Object limit = input.containsKey("userConcurrency") ? input.get("userConcurrency") : prior == null ? 4L : (long)prior.userConcurrency;
+        if (!(charging instanceof Boolean paid) || !(limit instanceof Long n) || n < 1 || n > 1024)
+            throw invalid("billing");
         boolean unchangedAccess = prior != null && prior.enabled == enabled && prior.name.equals(name)
+                && prior.chargeCredits == paid && prior.userConcurrency == n
                 && prior.description.equals(description.strip()) && prior.defaults.equals(defaults)
                 && prior.channels.size() == channels.size()
                 && channels.entrySet().stream().allMatch(e -> e.getValue().sameAccess(prior.channels.get(e.getKey())));
         var group = new Group(id, name, description.strip(), enabled,
                 prior == null ? 1 : unchangedAccess ? prior.revision : prior.revision + 1, channels, defaults,
-                prior == null ? UUID.randomUUID() : prior.groupIdentity);
+                prior == null ? UUID.randomUUID() : prior.groupIdentity, paid, n.intValue());
         group.validate(directory);
         var next = new HashMap<>(groups);
         next.put(id, group);

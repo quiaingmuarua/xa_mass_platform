@@ -49,6 +49,7 @@ import "./shared/workspace.css";
 import { supplyKey, type Declaration } from "./supply/summary";
 import UsageView from "./usage/UsageWorkspace.vue";
 import WorkspaceSidebar from "./WorkspaceSidebar.vue";
+import CreditsBadge from "./shared/CreditsBadge.vue";
 import WorkspaceTopbar from "./WorkspaceTopbar.vue";
 
 const Providers = defineAsyncComponent(() => import("./resources/Resources.vue"));
@@ -375,7 +376,12 @@ if (!agent) void session.load();
         @reset-demo="resetDemo"
         @toggle-theme="theme.toggle"
         @logout="logout"
-      />
+        ><CreditsBadge
+          v-if="!agent && catalog?.consumptionEnabled"
+          :base="base"
+          :epoch="session.creditEpoch.value"
+          :page="view"
+      /></WorkspaceTopbar>
       <main
         ref="main"
         class="llm"

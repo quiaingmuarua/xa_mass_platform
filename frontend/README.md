@@ -120,6 +120,13 @@ refresh or logout/login; it never retries a write or changes the caller.
 
 ## User credit accounts
 
+Open **我的账户** for personal USD Credits, or **用户管理 → 账户** for a directory user.
+The USD panel shows available and settled funds, unconfirmed spend and manual adjustments.
+Keep the request ID and use the original result lookup on an interrupted submission.
+The separate Batch Checks points panel remains in its original units during migration.
+
+### Batch Checks points
+
 `/?view=credits` displays the current user's balance, last change time and descending
 transaction pages (50 rows). User management provides per-user credit drawers and an
 explicit userId lookup for retained accounts outside the current directory. `credits.view`

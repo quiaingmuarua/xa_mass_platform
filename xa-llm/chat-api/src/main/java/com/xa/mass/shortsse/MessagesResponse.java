@@ -246,6 +246,12 @@ final class MessagesResponse {
         error(403, detail);
     }
 
+    void billing(int status, String reason) throws IOException {
+        if (observation != null) observation.fail(CallObserver.Outcome.rejected,reason);
+        response.setHeader("X-XA-Access-Reason",reason);
+        error(status,reason);
+    }
+
     void oversize(int limit) throws IOException {
         if (observation != null) observation.rejected(413);
         error(413, "XA LLM Messages input exceeds " + limit + " bytes. Shorten the conversation or reduce attachments.");
