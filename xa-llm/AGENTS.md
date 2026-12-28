@@ -52,7 +52,7 @@ Release Preview 只走[一套升级与验收步骤](../distribution/server/READM
 - 普通 Messages 请求无需 Session ID。按合格就绪候选数加权选择，禁止为无标识请求合成会话。[亲和](README.md#session-provider-affinity)只在受信组内启用，同模型供给须具备一致的用途、数据权限和计费条件。首次有效交付建立偏好，临时借用不改写，工具执行期间不占 Worker。历史和工具归客户端，缓存归上游。分别核对偏好、缓存读写和实际费用。
 - [输入预算](README.md#messages-input-admission)按原始字节预约。独立检查解析、转义与交付的内存放大。仅向已核验的受信路由交付私有输入。正文不进 Redis，不把消费者认证转发给上游，模型密钥留在 Host。禁用模型替换和结果未知时的重放。
 
-- 正式执行统一使用[个人 API Key](README.md#personal-api-keys)。仅有目录的开发预览不能用于部署验收。Server 管理平台账号、角色与登录 Key，XA LLM 管理个人消费 Key 的哈希、用户组、成员归属及个人 Key 渠道选择，Host 持有上游凭据。每位用户最多属于一个组，组内可授予整渠道或固定型号子集。每把 Key 每个厂商至多一个渠道。默认值仅供预选，撤权后必须由本人重新选择。旧数据须离线核对迁移，仅保留能逐把证明消费范围和唯一渠道等价的旧 Key。平台业务数据由 PostgreSQL 持有，远端凭据由供给方保管。
+- 正式执行统一使用[个人 API Key](README.md#personal-api-keys)。仅有目录的开发预览不能用于部署验收。Server 管理平台账号启停、外部绑定、角色与登录凭据。账号资格使用 `enabled`，不能用 `hasAccessKey` 代替，XA LLM 管理个人消费 Key 的哈希、用户组、成员归属及个人 Key 渠道选择，Host 持有上游凭据。每位用户最多属于一个组，组内可授予整渠道或固定型号子集。每把 Key 每个厂商至多一个渠道。默认值仅供预选，撤权后必须由本人重新选择。旧数据须离线核对迁移，仅保留能逐把证明消费范围和唯一渠道等价的旧 Key。平台业务数据由 PostgreSQL 持有，远端凭据由供给方保管。
 - 实际模型与获准全局渠道同时约束领取。Session 只偏好合格实例。远程审批以核验过的供给账号、Host 和局部渠道为范围。发送私有输入前复核当前组是否仍允许原型号和原渠道，禁止在途改道或重放。原始调用记录保留当时去向。Worker 自报、旧库存或导入摘要均不能单独授权。
 
 - [Desktop 兼容入口](README.md#desktop-gateway-and-discovery)按厂商限定客户端名称，仅个人消费模式开放。发现与推理复用模型资格检查。按实际模型核对用途、渠道资格、亲和和执行，禁止跨厂商映射、Native 别名回退及未经验证的能力声明。改指须确认新旧目标和新建会话风险。
@@ -89,7 +89,7 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 
 [内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。每次安装的执行配置固定。受管实例必须先停接并排空到终态发送退出，才允许替换配置。空闲修改复用同一路径，繁忙时保持原服务。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
 
-[独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求 chat 项目管理权限，跨项目资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
+[独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题和登录方式。浏览器 Session 与当前标签页的访问密钥独立，切换身份时废弃旧请求结果。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求 chat 项目管理权限，跨项目资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
 
 [Server 用户目录](../server_jvm/README.md#capability-roles)持有账号、凭据哈希、单一角色及资源范围。业务准入核对有效权限、Project 和资源归属。平台账号统一在 Console 管理。`chat.members.create` 保留可信委托开通，不能补发他人凭据或读取客户账单。
 

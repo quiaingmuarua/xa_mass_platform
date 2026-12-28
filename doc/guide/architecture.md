@@ -42,7 +42,7 @@ Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规�
 独立消费应用（Independent Consumer）自己定义业务目标、资源需求、交付方式和验收依据。
 共用仓库、进程或登录体系不改变这项分工。[XA Android](../../xa-android/README.md)
 从发布 SDK 构建设备端应用。[XA LLM](../../xa-llm/README.md) 的 API 由 Boot 同进程装配，
-子站独立登录和导航，与 Console 共用构建、当前标签页密钥和主题。[成员开通](../../xa-llm/README.md#member-access)复用平台用户目录。资源提供者可独立部署 Java Worker Host。
+子站独立登录和导航，与 Console 共用构建、登录方式和主题。[成员开通](../../xa-llm/README.md#member-access)复用平台用户目录。资源提供者可独立部署 Java Worker Host。
 
 XA LLM 目前提供 Anthropic Messages 接口。用户组限定可用渠道和型号，个人 Key 在组内为每个厂商选择至多一条渠道。Gateway 将请求名称解析为实际模型 ID，核对用途和授权后提交一个 Item。Matching 按实际模型和已核验的全局渠道筛选候选，Pacer 组织派发，Kernel 精确领取。启用[亲和](../../xa-llm/README.md#session-provider-affinity)时可以优先复用合格实例，客户端执行工具期间不占用 Worker。
 

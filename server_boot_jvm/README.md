@@ -180,6 +180,13 @@ committed snapshot and checks the Chat response schemas.
 
 ## Pages and configuration
 
+[Browser login](../server_jvm/README.md#browser-login) defaults off.
+`xa.mass.authentication.public-origin` must match `xa.mass.ingress.portal-origin`.
+For `github` or `google` under `xa.mass.authentication`, set `enabled`, `client-id`
+and an absolute `client-secret-file`. Use the [packaged deployment configuration](../distribution/server/src/main/dist/DEPLOY.md#browser-login).
+The Runtime needs provider network access only for a new authorization.
+
+
 Boot forwards [XA LLM routes](../xa-llm/README.md#console-workspace), including
 `/llm`, `/llm/` and the old `/chat` entry, to `/llm/index.html`. It forwards `/messages`,
 `/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`

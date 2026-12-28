@@ -12,6 +12,7 @@ Status: current bounded-observation troubleshooting guide.
 | 服务不可用或未 Ready | 实际服务状态、启动日志、readiness；本地看启动终端 | 分清进程退出、依赖不可用和启动配置错误 | 按[部署](deploy.md)处理明确错误；保留版本、退出原因、依赖及错误码 |
 | 页面打不开或环境不对 | 管理入口、安装 commit、静态目录及 API／Mock 模式 | Mock 不代表真实 Server；随包文档属于该安装版本 | 对照环境记录与地址；提供请求路径、HTTP 状态及构建身份 |
 | 业务页面不可用 | 当前身份的 Catalog、Scenario enabled 和启动依赖日志 | 缺装配／配置与缺授权需分别处理 | 查[配置归属](configuration.md)，不伪造 Catalog；记录 profile、Project 与错误 |
+| 浏览器登录回到入口 | 账号启停、提供方开关、回调地址及浏览器登录实例 | 重启、主动退出或另一标签页切换账号会使旧请求失效 | 核对当前账号后重新登录。未关联的用户先用原登录方式绑定，禁止粘贴回调参数或 Cookie |
 | API 返回 401 | Console 登录、请求 Authorization、管理员目录中的密钥状态 | 缺失、格式错误或已清除的访问密钥不能准入 | 以有效密钥重新登录；脚本使用 Bearer，只报告状态不粘贴密钥 |
 | API 返回 403／看不到他人任务 | 当前用户、角色、Project 授权与 Task 所有者 | 登录成功不等于有该操作权限 | 读取当前授权后处理；记录操作与归属，不用更换 Task ID 绕过 |
 | Worker 无法接入／反复断开 | Host 日志、HTTPS/WSS endpoint、网关认证、Worker 详情“接入控制” | 区分凭据拒绝、冷却、连接故障与 Host 已停止 | 依下文核对冷却或显式恢复；保留原身份、错误码和时间 |
