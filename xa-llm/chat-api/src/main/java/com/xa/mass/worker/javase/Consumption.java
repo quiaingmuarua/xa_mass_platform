@@ -982,8 +982,14 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         private volatile Route actual;
         private final boolean codingOnly;
         private KeySpend held;
+        private final boolean bearer;
 
         public Selection(String owner, Scope scope, String model) {
+            this(owner,scope,model,true);
+        }
+
+        public Selection(String owner, Scope scope, String model, boolean bearer) {
+            this.bearer = bearer;
             this.owner = owner;
             this.model = model;
             key = scope.key;
@@ -1022,7 +1028,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             synchronized (meter) {
                 var current = snapshot();
                 var latest = owned(current.state,owner,key.keyId);
-                if (latest.secretRevision != key.secretRevision) throw new Failure(401,"key_invalid");
+                if (bearer && latest.secretRevision != key.secretRevision) throw new Failure(401,"key_invalid");
                 requireUsable(latest);
                 if (current.meters.get(key.keyId)!=meter || !expected.equals(requireActive(current)))
                     throw new Failure(403,"channel_changed");

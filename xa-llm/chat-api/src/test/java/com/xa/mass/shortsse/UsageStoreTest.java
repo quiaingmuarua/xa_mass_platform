@@ -49,10 +49,14 @@ class UsageStoreTest {
     }
 
     static UsageStore.Item item(String id, String user, long time, long seconds) {
+        return item(id,user,time,seconds,"key-"+user);
+    }
+
+    static UsageStore.Item item(String id, String user, long time, long seconds, String key) {
         return new UsageStore.Item(callId(id),new Finished(user,time-500,time,seconds*1_000_000_000L,seconds*100_000_000L,
                 "alias","model",true,128,"msg-"+id,"task",true,"worker","initial",
                 new ProviderAffinity.Provider("home","p1"),null,200,"up","up","local","subscription",
-                "end_turn",200,true,true,true,false,Outcome.completed,null,TOKENS,"key-"+user,"Key","lab",
+                "end_turn",200,true,true,true,false,Outcome.completed,null,TOKENS,key,"Key","lab",
                 "channel","Channel","channel",2L,"native",null),PRICE,terms("group-"+user,10000));
     }
 

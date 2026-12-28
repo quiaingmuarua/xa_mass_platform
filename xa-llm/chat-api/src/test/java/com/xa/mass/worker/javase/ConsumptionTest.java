@@ -643,6 +643,10 @@ class ConsumptionTest {
             assertThat(paused.key().enabled()).isFalse();
             assertThat(c.resolve(reset.token())).isNull();
             c.enable("alice",id,Map.of("revision",5L,"enabled",true));
+            // A platform login selected the stable id, never the old Secret.
+            var playground=c.new Selection("alice",scope,"flash",false);
+            playground.admit(terms,false,()->{});
+            playground.release();
             var next=c.new Selection("alice",c.scope("alice",id),"flash");
             assertThatThrownBy(()->next.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
             next.admit(terms,false,()->{});

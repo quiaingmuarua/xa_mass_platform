@@ -61,6 +61,7 @@ export function channelFor(
     : undefined;
 }
 export function assigned(key: PersonalKey) {
+  if (key.enabled === false || key.expired) return {};
   return key.effectiveAssignments ?? key.assignments;
 }
 export function forKey(models: GuideModel[], choices: Choices, key: PersonalKey) {
@@ -112,6 +113,12 @@ export function decide(
   if (selected) {
     const key = keys.find((k) => k.keyId === selected);
     if (!key) return unavailable("原 Key 已失效或撤销，请重新选择。");
+    if (key.enabled === false || key.expired)
+      return unavailable(
+        key.enabled === false
+          ? "个人 Key 已暂停，请恢复或重新选择。"
+          : "个人 Key 已过期，请延长有效期或重新选择。"
+      );
     const channel = channelFor(assigned(key), choices, model, maker);
     if (channel) return { state: "ready", keyId: selected, channel };
     const preferred = assigned(key)[maker];

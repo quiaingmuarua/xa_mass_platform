@@ -204,7 +204,7 @@ public final class MessagesController {
                     output.deny(denial);
                     return;
                 }
-                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
+                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), !playground);
                 if (playground &&
                         !java.util.Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(java.util.List.of(assignment.channel))) {
                     output.deny("channel_changed");

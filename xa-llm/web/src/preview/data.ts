@@ -474,6 +474,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
     busy.clear();
     retired.clear();
     personal.clear();
+    calls.clear();
+    used.clear();
     groups.reset();
     resetGuide();
     approvals = [];
@@ -493,6 +495,25 @@ export function createDemo({ prepared = true, official = false, strict = false }
     chat.controls.selectScenario("complete");
   }
   const personal = new Map<string, PersonalKey[]>();
+  const calls = new Map<string, number>();
+  const used = new Map<string, string>();
+  function viewKey(key: PersonalKey) {
+    return {
+      ...key,
+      enabled: key.enabled !== false,
+      expired: !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now(),
+      spend: {
+        trackingSince: key.createdAt,
+        reportingDay: new Date().toISOString().slice(0, 10),
+        reportingZone: "UTC",
+        dailyUsd: "0",
+        totalUsd: "0",
+        available: true,
+        activeCalls: calls.get(key.keyId) ?? 0,
+        lastUsedAt: used.get(key.keyId)
+      }
+    };
+  }
   const groups = createGroupAccess(data, personal);
   const { groupUsers, choicesFor } = groups;
   let approvals: Record<string, unknown>[] = [];
@@ -540,17 +561,32 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (path !== "/keys" && !path.startsWith("/keys/"))
       throw new SupplyFailure("channel_denied");
     const keys = personal.get(user) ?? [];
-    if (!body) return keys;
+    if (!body) return keys.map(viewKey);
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
     if (old && path.endsWith("/revoke")) {
       groups.keyChanged();
+      used.delete(old.keyId);
       personal.set(
         user,
         keys.filter((k) => k !== old)
       );
       return;
+    }
+    if (old && (path.endsWith("/enabled") || path.endsWith("/reset"))) {
+      old.revision++;
+      groups.keyChanged();
+      if (path.endsWith("/enabled")) {
+        old.enabled = body.enabled === true;
+        return { ...old };
+      }
+      old.secretRevision = (old.secretRevision ?? 1) + 1;
+      old.secretResetAt = new Date().toISOString();
+      return {
+        key: { ...old },
+        token: "xllm_preview" + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0")
+      };
     }
     const available = choicesFor(user);
     if (!old && keys.length >= 32) throw new SupplyFailure("key_limit");
@@ -561,14 +597,26 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (
       ((!old || body.assignments) && !Object.keys(assignments).length) ||
       Object.keys(assignments).length > 100 ||
-      !Object.entries(assignments).every(([maker, id]) =>
-        Object.values(available[id]?.models ?? {}).includes(maker)
-      )
+      ((!old || body.assignments) &&
+        !Object.entries(assignments).every(([maker, id]) =>
+          Object.values(available[id]?.models ?? {}).includes(maker)
+        ))
     )
       throw new SupplyFailure("channel_denied");
     const key = {
       keyId: old?.keyId ?? crypto.randomUUID(),
-      name: String(body.name),
+      name: String(body.name ?? old?.name),
+      enabled: old?.enabled ?? true,
+      secretRevision: old?.secretRevision ?? 1,
+      secretResetAt: old?.secretResetAt,
+      ...Object.fromEntries(
+        ["expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency"].map(
+          (field) => [
+            field,
+            Object.hasOwn(body, field) ? body[field] : old?.[field as keyof PersonalKey]
+          ]
+        )
+      ),
       createdAt: old?.createdAt ?? new Date().toISOString(),
       revision: (old?.revision ?? 0) + 1,
       ...(old?.unavailable && !body.assignments
@@ -645,9 +693,20 @@ export function createDemo({ prepared = true, official = false, strict = false }
           throw new Error("该 Key 无法使用此模型");
         if (expectedChannel && required !== expectedChannel)
           throw new Error("渠道已变更，请刷新后另开会话。");
+        if (key) {
+          if (key.enabled === false || viewKey(key).expired)
+            throw new Error("个人 Key 已暂停或过期");
+          const active = calls.get(key.keyId) ?? 0;
+          if (key.maxConcurrency && active >= key.maxConcurrency)
+            throw new Error("这把 Key 的并发已满");
+        }
         const actual = binding(data.value, model, 0, required);
         const scenario = chat.controls.scenario;
         let completed = false;
+        if (key) {
+          calls.set(key.keyId, (calls.get(key.keyId) ?? 0) + 1);
+          used.set(key.keyId, new Date(startedAt).toISOString());
+        }
         try {
           if (!actual) {
             trace.messageId = crypto.randomUUID();
@@ -659,6 +718,11 @@ export function createDemo({ prepared = true, official = false, strict = false }
           completed = true;
         } finally {
           if (run === epoch) {
+            if (key) {
+              const left = (calls.get(key.keyId) ?? 1) - 1;
+              if (left) calls.set(key.keyId, left);
+              else calls.delete(key.keyId);
+            }
             const finishedAt = Date.now();
             const outcome = completed
               ? "completed"
@@ -1257,6 +1321,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
     data.value = previous.data;
     groups.restore(previous.groups);
     personal.clear();
+    calls.clear();
+    used.clear();
     for (const [user, keys] of previous.personal) personal.set(user, keys);
     records.value = previous.records;
     customers.clear();

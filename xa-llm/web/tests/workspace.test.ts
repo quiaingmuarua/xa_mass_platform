@@ -1304,7 +1304,9 @@ describe("personal Key model groups in preview", () => {
     const calls = vi.spyOn(demo, "consumer");
     const { host, form, submit, click } = await openGroups(demo);
     expect(form.textContent).toContain("默认分组");
-    expect(form.querySelector("select, input[type=radio]")).toBeNull();
+    expect(
+      form.querySelector("select:not(.protection select), input[type=radio]")
+    ).toBeNull();
     expect(form.querySelector(".maker-grid")).toBeNull();
     expect(form.textContent).not.toContain("官方直连");
     expect(form.textContent).not.toContain("编码订阅");
@@ -1336,7 +1338,9 @@ describe("personal Key model groups in preview", () => {
     await vi.waitFor(() =>
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
-    expect(host.querySelector("#key-assignment select")).toBeNull();
+    expect(
+      host.querySelector("#key-assignment select:not(.protection select)")
+    ).toBeNull();
     expect(host.querySelector<HTMLDetailsElement>(".route-review")?.open).toBe(true);
     expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
   });
@@ -1498,7 +1502,9 @@ it.each([true, false])(
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
     expect(host.querySelector("#key-assignment .groups")).toBeNull();
-    expect(host.querySelector("#key-assignment select")).toBeNull();
+    expect(
+      host.querySelector("#key-assignment select:not(.protection select)")
+    ).toBeNull();
     host
       .querySelector("#key-assignment")!
       .dispatchEvent(new Event("submit", { cancelable: true }));
@@ -4694,7 +4700,15 @@ it("issues a key with explicit routes bound to the current authorization", async
     .dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
   expect(writes).toEqual([
-    { name: "Editor", assignments: { DeepSeek: "direct" }, authorization: "version" }
+    {
+      name: "Editor",
+      assignments: { DeepSeek: "direct" },
+      authorization: "version",
+      dailyLimitUsd: null,
+      totalLimitUsd: null,
+      maxConcurrency: null,
+      expiresAt: null
+    }
   ]);
   expect(host.textContent).toContain("Direct");
   expect(host.textContent).not.toContain("z".repeat(43));
