@@ -1,3 +1,4 @@
+import { shallowRef } from "vue";
 import { z } from "zod";
 
 export const accessKeyStorageKey =
@@ -18,7 +19,7 @@ export type Login = string | BrowserSession;
 let current: Login | null = null;
 export let available: BrowserSession | undefined;
 export let externalResult = "";
-export let activeProviders: Provider[] = [];
+export const activeProviders = shallowRef<Provider[] | null>([]);
 const mode = "xa-mass.browser-login";
 const binding = "xa-mass.link-intent";
 const destination = "xa-mass.login-return";
@@ -109,16 +110,25 @@ if (
     );
   }
 }
-export async function prepareBrowser() {
-  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
+// A failed read leaves provider availability unknown. An empty array means explicitly disabled.
+export async function refreshProviders() {
   try {
     const response = await fetch("/api/v1/auth/providers", {
       cache: "no-store",
       signal: AbortSignal.timeout(3000)
     });
-    if (!response.ok) return;
-    activeProviders = z.array(provider).parse(await response.json());
-    if (!activeProviders.length) return;
+    activeProviders.value = response.ok
+      ? z.array(provider).parse(await response.json())
+      : null;
+  } catch {
+    activeProviders.value = null;
+  }
+}
+export async function prepareBrowser() {
+  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
+  await refreshProviders();
+  if (!activeProviders.value?.length) return;
+  try {
     if ("BroadcastChannel" in window) {
       channel = new BroadcastChannel("xa-mass-login");
       channel.onmessage = () => void checkActive();
@@ -176,14 +186,21 @@ export async function startExternal(name: Provider, bind: boolean) {
 }
 
 export async function logoutBrowser(all = false) {
-  if (!current || (!all && typeof current === "string")) return true;
+  if (!current) {
+    if (all) throw new Error("请重新登录后再执行全部退出");
+    return true;
+  }
+  if (!all && typeof current === "string") return true;
   const captured = current;
   const response = await fetch("/api/v1/auth/logout" + (all ? "-all" : ""), {
     method: "POST",
-    headers: sessionAuthHeaders()
+    headers: sessionAuthHeaders(),
+    redirect: "error",
+    signal: AbortSignal.timeout(10000)
   });
-  if (!response.ok && response.status !== 401) throw new Error("未能确认退出，请重试");
-  channel?.postMessage("change");
+  // Only a confirmed revocation affects other tabs. A stale local session can still be discarded.
+  if (response.status === 204) channel?.postMessage("change");
+  else if (all || response.status !== 401) throw new Error("未能确认退出，请重试");
   if (current !== captured || typeof captured === "string") return false;
   available = undefined;
   return true;

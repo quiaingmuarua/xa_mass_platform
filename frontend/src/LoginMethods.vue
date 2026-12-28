@@ -41,7 +41,10 @@ const names = { github: "GitHub", google: "Google" };
 const linked = (name: Provider) =>
   methods.value?.identities.find((item) => item.provider === name);
 const providers = ["github", "google"] as const;
-async function run(action: () => Promise<void>) {
+async function run(
+  action: () => Promise<void>,
+  failure = "操作未确认，请重新打开登录方式核对。"
+) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
@@ -51,7 +54,7 @@ async function run(action: () => Promise<void>) {
     error.value =
       e instanceof Error && e.message === "conflict"
         ? "绑定存在冲突。请核对当前绑定，解除时需保留至少一种可用登录方式。"
-        : "操作未确认，请重新打开登录方式核对。原平台密钥登录仍可使用。";
+        : failure;
   } finally {
     busy.value = false;
   }
@@ -103,7 +106,7 @@ async function signOut() {
   await run(async () => {
     if (await logoutBrowser(true)) location.reload();
     else dialog.value?.close();
-  });
+  }, "未能确认已退出所有浏览器。请重新登录后再执行。");
 }
 onMounted(async () => {
   if (props.userId && (externalResult === "confirm" || notices[externalResult])) {
@@ -113,7 +116,13 @@ onMounted(async () => {
 });
 </script>
 <template>
-  <div v-if="!userId && (activeProviders.length || error)" class="login-choices">
+  <div
+    v-if="!userId && (activeProviders === null || activeProviders.length || error)"
+    class="login-choices"
+  >
+    <p v-if="activeProviders === null" role="alert">
+      暂时无法读取外部登录方式，请刷新重试。
+    </p>
     <button v-if="available" type="button" @click="continueBrowser">
       继续使用 {{ available.userId }}
     </button>
@@ -128,7 +137,7 @@ onMounted(async () => {
     </button>
     <p v-if="error" role="alert">{{ error }}</p>
   </div>
-  <template v-else-if="userId && activeProviders.length">
+  <template v-else-if="userId && activeProviders?.length">
     <button type="button" class="methods-trigger" @click="open">登录方式</button>
     <Teleport to="body"
       ><dialog ref="dialog" class="login-methods" aria-label="登录方式">

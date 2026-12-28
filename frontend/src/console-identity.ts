@@ -112,6 +112,13 @@ export function createConsoleIdentity(
     installRoles([]);
     if (wasLoggedIn) generation.value++;
   }
+  function forgetExpired() {
+    forget(
+      typeof accessKey === "string"
+        ? "访问密钥已失效，请重新登录。"
+        : "登录已失效，请重新登录。"
+    );
+  }
   async function load(force = false): Promise<boolean> {
     if (pending) return pending;
     if (ready.value && !force) return true;
@@ -127,18 +134,19 @@ export function createConsoleIdentity(
         return true;
       } catch (cause) {
         if (cause instanceof TaskApiError && cause.status === 401) {
-          if (observed === epoch) forget("访问密钥已失效，请重新登录。");
+          if (observed === epoch) forgetExpired();
           ready.value = true;
           return true;
         }
         if (observed === epoch)
           error.value = cause instanceof Error ? cause.message : "无法读取用户目录";
         return false;
-      } finally {
-        loading.value = false;
-        pending = undefined;
       }
-    })();
+    })().finally(() => {
+      // Even a first visit with no credentials must release the shared read.
+      loading.value = false;
+      pending = undefined;
+    });
     return pending;
   }
   async function write<T>(
@@ -161,7 +169,7 @@ export function createConsoleIdentity(
         cause instanceof TaskApiError &&
         cause.status === 401
       )
-        forget("访问密钥已失效，请重新登录。");
+        forgetExpired();
       throw cause;
     }
   }

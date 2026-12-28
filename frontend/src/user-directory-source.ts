@@ -89,7 +89,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       throw new TaskApiError(
         response.status,
         response.status === 401
-          ? "访问密钥无效或已被清除"
+          ? "登录已失效"
           : response.status === 403
             ? "当前用户没有用户管理权限"
             : response.status === 409

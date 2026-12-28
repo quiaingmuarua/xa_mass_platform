@@ -15,7 +15,13 @@ Open **登录方式** after signing in to bind or remove GitHub or Google.
 Explicit key tabs ignore the browser cookie. Other tabs pin their browser
 session instance on requests, recheck it on focus and receive logout notices.
 A stale page must sign in again or explicitly choose the current account.
-A key logout clears only that tab. Browser logout revokes that session.
+A key logout clears only that tab. Browser logout can clear an expired local
+session. **退出所有浏览器登录** requires HTTP 204 from the Server. If the login
+has expired, sign in again and explicitly repeat that operation. Other
+devices may still be signed in until the Server confirms revocation.
+**刷新用户** reloads both directory bindings and the enabled login providers.
+If the provider list is unavailable, retry the refresh before removing a key
+or restoring an externally linked user.
 Reloading after a Runtime restart requires a new browser login.
 [Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
 Only platform-wide managers with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.

@@ -181,9 +181,27 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
                      + name.lower() + "' AND user_id='alice'").strip() == "1", 5, "identity confirmation")
         click("关闭")
 
+    # Anonymous Console startup must not pin the first directory read. Simulate
+    # a single failed public lookup while the administrator signs in by key.
+    admin = context.new_page()
+    admin.route(run.url + "/api/v1/auth/providers", lambda route: route.fulfill(status=503, body=""), times=1)
+    admin.goto(run.url + "/")
+    admin.get_by_label("访问密钥", exact=True).fill(run.management.key)
+    click("进入控制台", admin)
+    admin.get_by_text("用户管理", exact=True).first.click()
+    admin.get_by_text("暂时无法核对外部登录方式", exact=False).first.wait_for()
+    clear = admin.get_by_role("button", name="清除访问密钥 alice", exact=True)
+    require(not clear.count(), "Unknown login methods exposed credential removal")
     link("GitHub")
     click("退出登录")
-    http("/api/v1/users/alice/access-key", method="DELETE")
+    with admin.expect_response(run.url + "/api/v1/users") as refreshed:
+        click("刷新用户", admin)
+    require(refreshed.value.status == 200, "User refresh did not read the directory")
+    clear.click()
+    with admin.expect_response(run.url + "/api/v1/users/alice/access-key") as removed:
+        click("清除", admin)
+    require(removed.value.status == 200 and removed.value.json()["enabled"],
+            "Clearing the platform credential disabled the linked account")
     http("/api/v1/me", key=alice, expected=401)
     headers = login("GitHub")
     page.reload()
@@ -201,11 +219,6 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
     sibling.wait_for_url(lambda url: "/llm/" in url)
     sibling.locator(".gateway").wait_for()
     require(credentials(sibling) == headers, "Session did not cross workbenches")
-    admin = context.new_page()
-    admin.add_init_script("""if(location.origin===%s)sessionStorage.setItem('xa-mass.console-access-key',%s)"""
-                          % (json.dumps(run.url), json.dumps(run.management.key)))
-    admin.goto(run.url + "/")
-    admin.get_by_text("用户管理", exact=True).first.wait_for()
     click("退出登录")
     sibling.wait_for_url("**/llm/login")
     require(fetch("/me", headers)["status"] == 401, "Logged out session still usable")
@@ -220,8 +233,9 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
     fixture.subject -= 1
     google = login("Google")
     require(fetch("/me", headers)["status"] == 401, "Re-login reused a stale instance")
-    admin.get_by_text("用户管理", exact=True).first.click()
-    admin.get_by_role("button", name="新增用户", exact=True).first.wait_for()
+    with admin.expect_response(run.url + "/api/v1/users") as refreshed:
+        click("刷新用户", admin)
+    require(refreshed.value.status == 200, "Browser identity replaced the administrator key tab")
     require(fetch("/me/identities/github", google, method="DELETE")["status"] == 200 and
             fetch("/me/identities/google", google, method="DELETE")["status"] == 409, "Lost final login method")
     print("PASS signed Google login, GitHub linking, no implicit registration, tab and credential isolation", flush=True)

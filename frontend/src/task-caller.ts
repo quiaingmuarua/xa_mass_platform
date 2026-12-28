@@ -45,7 +45,7 @@ export class TaskApiError extends Error {
       status === 403
         ? `${message}，请刷新页面或退出后重新登录。`
         : status === 401
-          ? `${message}，请使用有效访问密钥重新登录。`
+          ? `${message}，请重新登录。`
           : message
     );
   }

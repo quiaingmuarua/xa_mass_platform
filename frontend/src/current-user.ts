@@ -99,7 +99,11 @@ export async function authenticate(accessKey: Login): Promise<AuthenticatedUser>
   if (!response.ok)
     throw new TaskApiError(
       response.status,
-      response.status === 401 ? "访问密钥无效或已被清除" : "无法确认当前身份"
+      response.status === 401
+        ? typeof accessKey === "string"
+          ? "访问密钥无效或已被清除"
+          : "登录已失效"
+        : "无法确认当前身份"
     );
   const value = me.parse(await response.json());
   const { role, ...user } = value;

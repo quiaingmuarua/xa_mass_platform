@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { activeProviders } from "@/access-session";
+import { activeProviders, refreshProviders } from "@/access-session";
 import { runtimeViewerStoreKey } from "@/runtime-context";
 import { consoleMockKey } from "@/console-mock";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue";
@@ -225,8 +225,21 @@ async function issueKey(user: ConsoleUser) {
     if (active) keyBusy.value = "";
   }
 }
+const refreshing = ref(false);
+async function refreshUsers() {
+  if (refreshing.value) return;
+  refreshing.value = true;
+  try {
+    await Promise.all([
+      consoleIdentity.load(true),
+      mock ? undefined : refreshProviders()
+    ]);
+  } finally {
+    refreshing.value = false;
+  }
+}
 function alternative(user: ConsoleUser) {
-  return activeProviders.some((name) => user.loginProviders?.includes(name));
+  return activeProviders.value?.some((name) => user.loginProviders?.includes(name));
 }
 async function changeState(user: ConsoleUser) {
   if (keyBusy.value) return;
@@ -298,8 +311,8 @@ function projectLabel(projectId: string) {
         </div>
         <div>
           <el-button
-            :loading="consoleIdentity.loading.value"
-            @click="consoleIdentity.load(true)"
+            :loading="refreshing || consoleIdentity.loading.value"
+            @click="refreshUsers"
             >刷新用户</el-button
           ><el-button type="primary" @click="open()">新增用户</el-button>
         </div>
@@ -319,6 +332,13 @@ function projectLabel(projectId: string) {
         type="success"
         :closable="false"
         role="status"
+      />
+      <el-alert
+        v-if="!mock && activeProviders === null"
+        type="warning"
+        :closable="false"
+        role="alert"
+        title="暂时无法核对外部登录方式。请刷新用户后再清除密钥或恢复账号。"
       />
       <div v-if="directoryError" role="alert" class="user-management__error">
         {{ directoryError }}

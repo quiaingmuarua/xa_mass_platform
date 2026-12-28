@@ -125,7 +125,7 @@ it("independent API clients authenticate by key and read the shared Server direc
     ...entry,
     projectIds: [...entry.projectIds],
     enabled: true,
-    loginProviders: [],
+    loginProviders: [] as string[],
     hasAccessKey: true
   }));
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -182,6 +182,19 @@ it("independent API clients authenticate by key and read the shared Server direc
   expect(await first.load()).toBe(true);
   expect(first.current.value).toBeNull();
   await first.login(devKey("1000"));
+  // Another browser links the user after the initial anonymous route and manual login.
+  const target = users.find((entry) => entry.userId === "1001")!;
+  const links = () =>
+    first.users.find((entry) => entry.userId === target.userId)?.loginProviders;
+  target.loginProviders = ["github"];
+  expect(links()).toEqual([]);
+  fetcher.mockClear();
+  await Promise.all([first.load(true), first.load(true)]);
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/users"))).toHaveLength(1);
+  expect(links()).toEqual(["github"]);
+  target.loginProviders = [];
+  await first.load(true);
+  expect(links()).toEqual([]);
   const user = {
     userId: "userc",
     displayName: "C",
