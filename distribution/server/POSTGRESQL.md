@@ -248,8 +248,8 @@ configuration in `batch_checks.legacy_configuration`. The Runtime role cannot re
 these archives. A failed import needs the same unchanged source and recovery point.
 The original Redis ledger is left untouched. The new system does not read it at startup.
 Old points never add funds. Old tasks cannot start new purchases.
-For enabled Batch Checks the [target launcher](src/main/dist/DEPLOY.md#agent-handoff)
-lists affected checks before Drain. It rechecks the previous configuration after
+For enabled Batch Checks follow “Agent handoff” in the Runtime ZIP's DEPLOY.md.
+The target launcher lists affected checks before Drain. It rechecks the previous configuration after
 stop and activates the authorized prices through the API. A saved price survives
 an interrupted activation. Funding remains a separate operator decision. Back up `batch_checks.task_charges` with
 the shared account and model usage. No automatic conversion, refund or downgrade is available.
