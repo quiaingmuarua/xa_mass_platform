@@ -17,6 +17,14 @@ successful coding task require different evidence.
 | Does Desktop accept the route? | [Native Desktop](#desktop-gateway) for discovery, picker labels, credentials, direct TLS and application behavior. SDK and CLI success cannot establish these. |
 | Did the deployment work? | [Dated records](#public-deployment-evidence) for the exact Runtime, Hosts and tested scope. Use [Hourly](#quality-and-cost) for scheduled task outcomes and usage. |
 
+[Member calls](member_calls.py) provides the Native and Playground requests used
+by the [installed HTTPS proof](deployment_calls.py) and the target Runtime ZIP.
+[Operator Journey](operator_journey/evidence.py) shares the caller, channel
+and completion verdict. The CI fixture additionally checks the controlled
+upstream, token reports, spend and visibility. Keep those assertions here.
+The target launcher supplies approved parameters and reconciles committed
+calls across interruptions. No browser, simulator or source checkout is required.
+
 Install the selected runner's dependencies only when needed. The general set is
 `xa-llm/acceptance/requirements.txt`. SDK proofs disable automatic retries.
 Check `anthropicSdk`, original artifact identities, independent Worker

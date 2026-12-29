@@ -161,9 +161,9 @@ account, group, registration or configuration differences before maintenance.
   entries against the authority for this deployment. Fill only approved prices
   and set acceptance.authorized to true only for the exact two approved calls.
   Do not put passwords, keys or executable instructions in the file.
-- On an existing deployment with automated checks, inspect the disabled dedicated
-  account, the observation-only group and the approved supplier before the switch.
-  Review [member setup](examples/xa-llm/README.md#prepare-an-acceptance-member).
+- The dry run checks the dedicated account, observation-only group and approved
+  external supply on a running installation with the current account contract.
+  For missing prerequisites see [member setup](examples/xa-llm/README.md#prepare-an-acceptance-member).
   External Host JARs remain on their own machines. A Host version marked
   not_observed requires separate evidence if a Host update is in scope.
 
@@ -207,7 +207,11 @@ Playground request. The console does not need a remote browser. The installer
 checks the committed records, revokes the temporary personal Key, removes the
 temporary membership and disables the login. Expect acceptance.verified true,
 two distinct callIds and cleanup done. A group in observation mode does not debit
-Credits, but the selected upstream can still cost money.
+Credits, but the selected upstream can still cost money. Successful delivery
+requires the intended identity, model, channel, execution receipt, terminal
+result and committed record without a debit. Missing optional usage data on
+this observation-only check does not block service. Release Proof verifies
+pricing and metering on controlled inputs.
 
 **Manual verification** applies to sites without that configured pair. Follow the
 [XA LLM checklist](examples/xa-llm/README.md) for restricted access and member calls.
@@ -236,7 +240,10 @@ Manager. It cannot verify a remote JAR.
 For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. If manual, revoke the temporary key and confirm the rejection. Then restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
 
 A completed deployment reports ACCEPTED and traffic open (loopback on private installs).
-Check installedVersionBinding and continuity. Keep the operation ID and recovery point.
+Check installedVersionBinding and continuity. During a restart upgrade,
+continuity reports the database binding and migration history. verifiedUsageId
+appears only if a previous acceptance call was available and verified again.
+Keep the operation ID and recovery point.
 A repeat returns NO_CHANGE with the same PID and no new calls or backup. In manual mode
 revoke the temporary Key and check that discovery rejects it. Verify public reachability
 separately. Scheduled monitoring does not gate installation.
@@ -261,6 +268,21 @@ Use acceptance.cleanup and remaining to check temporary privileges. If protected
 files were lost on reboot, verify the dedicated account and any surviving Key
 before taking action. Never replace another user's credentials. An ordinary diagnostic
 error during NO_CHANGE keeps the established admission state.
+
+For a recorded HTTP 4xx or 5xx in acceptance.calls, inspect the original
+attempt and resolve the cause with the service owner. Even a 504 can follow
+upstream execution. The original authority is spent. Keep traffic restricted.
+Only when cleanup is done and no request is unresolved can the owner separately
+authorize a new manual pair. Use the same dedicated member, unchanged group,
+models and channel, one new personal Key, Native JSON and streaming Playground.
+After recording the Message IDs, revoke that Key, remove the membership and
+disable the login again. Confirm the existing calls without an inputs file.
+
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls NATIVE_ID PLAYGROUND_ID
+
+This checks only the new committed evidence after cleanup. It preserves the
+original failure and records confirmedMessages. An ambiguous send, mismatched
+receipt or unfinished cleanup does not allow this exception.
 
 
 Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates an in-progress operation or pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.

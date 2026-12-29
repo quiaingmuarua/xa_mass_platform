@@ -457,16 +457,21 @@ A Host name alone grants no authority.
 
 For automatic verification follow the bundled [Agent handoff](src/main/dist/DEPLOY.md#agent-handoff).
 A root-only input authorizes one exact Native and one streaming Playground call.
-The target identifies old and new releases, checks standing fleet coverage,
-compares a stopped business snapshot and checks the live Batch Checks prices.
+The target identifies old and new releases, checks standing fleet coverage and
+compares database binding and applied migration history with the recovery point.
+The application checks an existing accepted call when available. Batch Checks
+owns its V12 conversion and the effective catalog check.
 Before the member calls it waits for all previously connected, approved chat
 Workers. Without a strict manifest it records existing offline identities
 separately and rechecks only missing connections during reconnect.
-The dry run asks for decisions without hashing the full account directory.
-Only the stopped baseline and the post-start comparison hash business rows.
-For the authorized pair, reuse the committed rows already verified against the
-actual HTTPS response. Read by call ID again only on resume, after restart or
-for explicit diagnostics. The CI harness compares live and durable Usage projections.
+The same [member calls](../../xa-llm/acceptance/member_calls.py) drive CI and
+on-host verification. The target supplies its HTTPS transport, operation state
+and authorized identity. Reuse committed receipts in the current operation.
+Read by call ID again only on resume, after restart or for explicit diagnostics.
+[Forward Upgrade](#forward-upgrade-proof) owns application data comparisons,
+pricing and live vs durable Usage parity on controlled data. The installer
+does not enumerate business tables. An application feature that leaves
+infrastructure, migration and core availability unchanged needs no installer change.
 The member must be dedicated, initially disabled and unassigned. The tool
 restores that state and checks both revoked credentials. Response loss is
 resolved from committed Usage under the exact Message or private temporary Key.

@@ -330,13 +330,13 @@ at Production. The latest nightly journey covers the current checkout only.
 
 ## Upgrades and recovery
 
-On managed upgrades from V9 or later the installer reads a stopped baseline
-using the existing migrator. It hashes stable rows inside PostgreSQL and
-checks counts, identities and the latest indexed Usage anchor after restart.
-Compare only columns present on both sides. The V10 account transformation
-and V12 price changes have their own checks. The operation retains digests,
-not raw credentials. The anchor detects loss of that fact. Full backup and
-migration verification still own recovery of older records.
+The installer reuses the stopped backup manifest. It checks the original
+deployment ID, Redis scope, migration rank and applied history prefix against
+the running target. XA LLM can additionally confirm the identity of a previous
+accepted call using its indexed history API. The V10 account conversion and
+V12 price cutover have their own prerequisites. Application migration proofs
+and restore rehearsals verify business data. The deployment report covers
+the listed checks only and cannot establish row-by-row preservation.
 
 Use the migrator with the intended deployment identity and scope. Record the release, schema, database identity, Redis scope, access changes, external key version and the corresponding Worker and ingress settings. Close admissions and stop the previous process for a cutover. Check that the current run marker was cleared.
 

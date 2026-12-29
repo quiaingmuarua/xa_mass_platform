@@ -33,6 +33,10 @@ Candidate stock belongs to failure diagnostics. Idle services can have an empty
 pool. Normal deployment makes no candidate-pool requests. Only missing,
 unattempted calls can run. Existing send intents use committed Usage. A completed
 installation reuses the two receipt IDs and leaves the temporary member disabled.
+[Member calls](../acceptance/member_calls.py) is shared with CI. The installed
+client owns temporary authorization and receipt recovery. Supply checks read
+the actual Host inventory. See [recovery](../../distribution/server/src/main/dist/DEPLOY.md#recover)
+for independently approved evidence after a confirmed HTTP failure.
 The catalog alone cannot serve requests. Configure [personal consumption](#personal-consumption),
 [qualified channels](#qualified-channels) and the intended supply. Configure
 [remote management](#remote-instance-management) only where needed. The

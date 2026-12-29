@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import argparse
 import hashlib
 import json
@@ -16,6 +18,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from deployment_proof import exercise, unpack, write
+from verify_upgrade import verify_history
 
 
 def identity(archive, expected):
@@ -274,6 +277,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert proposed["code"] == "CONFIRM_CALLS", proposed["code"]
     accepted, _ = cli("--accept-calls", proposed["actual"]["confirmation"])
     assert accepted["traffic"] == "open"
+    old_calls = json.loads((d/"etc/deployment.json").read_bytes())["acceptance"]["callIds"]
     print("PASS previous ZIP, two Java Hosts and real TLS receipts", flush=True)
 
     for user, role, projects in (
@@ -400,11 +404,16 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         active = http("llm/keys", login)
         assert active[0]["keyId"] == kept["key"]["keyId"] and active[0]["maxConcurrency"] == 2
         assert http("llm/v1/models", kept["token"])["data"]
-        customer = next(row for row in http("llm/consumption/groups")["members"] if row["id"] == "customer")
+        policy = http("llm/consumption/groups")
+        customer = next(row for row in policy["members"] if row["id"] == "customer")
+        grants = {g["id"]: (g["enabled"], g["channels"], g["defaults"], g["chargeCredits"]) for g in policy["groups"]}
+        identities = {u["userId"]: (u["role"],u["enabled"],u["hasAccessKey"],sorted(u["projectIds"]),
+                     sorted(u["workerGroupIds"])) for u in http("users")}
+        definitions = http("llm/supply/definitions")
+        approvals = http("llm/supply/approvals")["approvals"]
         assert customer["agentId"] == "reseller"
         original = http(route + "/credits?requestId=" + debit, tester)
         assert original["transaction"] and original["balanceUsd"] == "0.999999"
-        from decimal import Decimal
 
         (row,) = original_usage()
         debit_amount = Decimal(row["debitedUsd"])
@@ -412,7 +421,8 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert Decimal(active[0]["spend"]["totalUsd"]) == debit_amount
         assert Decimal(http("credits/accounts/customer")["settledUsd"]) + debit_amount == 1
         return (
-            customer,
+            customer, identities, grants, definitions["actualModels"], definitions["apiProviders"],
+            sorted(json.dumps(a, sort_keys=True) for a in approvals),
             row,
             active[0]["totalLimitUsd"],
             active[0]["dailyLimitUsd"],
@@ -472,39 +482,20 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert result["acceptance"]["cleanup"] == "done" and len(result["acceptance"]["callIds"]) == 2
     # The installed CLI checks actual HTTP delivery and the committed receipt.
     # Parity of both Usage views is a distribution regression, exercised only here.
-    fields = (
-        "messageId",
-        "userId",
-        "consumptionKeyId",
-        "entrypoint",
-        "outcome",
-        "model",
-        "provider",
-        "workerId",
-        "requestedApiProvider",
-        "actualApiProvider",
-        "appliedDefinitionRevision",
-        "tokens",
-        "startedAt",
-        "finishedAt",
-        "receiptVerified",
-        "terminalWritten",
-        "writeFailed",
-    )
     for entry, receipt in result["acceptance"]["calls"].items():
         page = http("llm/usage?scope=global&messageId=" + receipt["messageId"])
         live, = [row for row in page["recent"] if row["messageId"] == receipt["messageId"]]
         stored, = http("llm/usage/history?scope=global&callId=" + receipt["callId"])["rows"]
         assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == entry
-        assert all(live[field] == stored["call"][field] for field in fields)
+        verify_history(live, stored)
+        assert stored["debitStatus"]=="observation_only" and Decimal(stored.get("debitedUsd") or "0") == 0
     hosts = result["externalHosts"]
     assert hosts["verifiedManagers"] == 2
     assert hosts["before"]["connected"] == hosts["verified"]["connected"] == 16
     assert hosts["before"]["hosts"] == hosts["verified"]["hosts"]
-    assert (
-        not result["continuity"]["changed"]
-        and result["continuity"]["before"] == result["continuity"]["after"]
-    )
+    assert result["continuity"]["databaseBinding"] == "verified"
+    assert result["continuity"]["migrationHistory"] == "preserved"
+    assert result["continuity"]["verifiedUsageId"] == old_calls[0]
     assert business_state() == before
     assert not next(u for u in http("users") if u["userId"] == "smoke")["enabled"]
     assert http("me", login, source="127.0.0.2")["userId"] == "customer"

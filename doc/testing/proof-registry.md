@@ -420,7 +420,10 @@ resolves the immutable source tag and checks release ID, commits, ZIP hashes and
 producer attempt. A previous install exercises enabled and revoked identities,
 customer assignment, spent Key, wallet, Task charge and registered Workers.
 A fresh working directory and clean environment use the new ZIP, dry run,
-approved inputs, real HTTPS and local services. Independent assertions cover
+approved inputs, real HTTPS and local services. The installed client reuses
+the [CI member calls](../../xa-llm/acceptance/member_calls.py) and Operator Journey's
+delivery checks. The original simulator, browser and origin ledger remain in CI.
+Independent assertions cover
 the protected old assets, two new origin responses, field parity between
 live and persisted Usage for the two calls, cleanup, one recovery
 point, unchanged PID on repetition and no duplicate debit. The job emits

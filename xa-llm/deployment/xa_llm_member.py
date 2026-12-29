@@ -1,6 +1,6 @@
 """Dedicated, explicitly authorized member journey through the installed HTTPS ingress."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 import http.client
 import json
@@ -8,12 +8,27 @@ from pathlib import Path
 import re
 import uuid
 
-from .business import api
-from .common import Problem, atomic, canonical, digest, need, secret, wait_for
-from .verify import history, pending
+from deployment.common import api, pending, Problem, atomic, canonical, digest, need, secret, wait_for
+from member_calls import send, verify_delivery
+from verify_upgrade import verify_execution
+from xa_llm_probe import history
 
 
 GROUPS = "llm/consumption/groups"
+FAILED_CALL = (
+    "Reconcile the original failure first. Never replay. After cleanup and separate approval, "
+    "use --accept-calls NATIVE_ID PLAYGROUND_ID for two already committed calls. See DEPLOY.md Recover."
+)
+
+
+def can_confirm(state):
+    calls = list(state.get("calls", {}).values())
+    return (
+        state.get("cleanup") == "done"
+        and not state.get("verified")
+        and any(c["status"] == "failed" and 400 <= c.get("httpStatus", 0) < 600 for c in calls)
+        and all(c["status"] in ("failed", "verified") for c in calls)
+    )
 
 
 def one(rows, field, value):
@@ -99,35 +114,36 @@ def assign(svc, uid, group, policy):
     api(svc, GROUPS, dict(**request, confirmation=review["confirmation"]))
 
 
-def verify_row(line, request, selection, state, activated_at):
+def verify_row(line, request, selection, state, activated_at, *, mid=None):
     row = line["call"]
     since = int(datetime.fromisoformat(activated_at.replace("Z", "+00:00")).timestamp() * 1000)
+    model = request["model"]
+    try:
+        verify_delivery(
+            row,
+            mid=mid or row["messageId"],
+            user=selection["userId"],
+            key=state["keyId"],
+            model=model,
+            channel=selection["channel"],
+        )
+        verify_execution(
+            row,
+            entry=request["entrypoint"],
+            maker=state["makers"][model],
+            channel=selection["channel"],
+            upstream=state["upstream"][model],
+            since=since,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise Problem("CALL_MISMATCH", "Reconcile the original execution receipt. Never resend.") from error
     need(
-        row["userId"] == selection["userId"]
-        and row["consumptionKeyId"] == state["keyId"]
-        and row["entrypoint"] == request["entrypoint"]
-        and row["model"] == request["model"]
-        and row["requestedApiProvider"] == row["actualApiProvider"] == selection["channel"]
-        and row["upstreamRequestModel"] == state["upstream"][request["model"]]
-        and row["appliedDefinitionRevision"] == state["definitionRevision"]
-        and row["modelProvider"] == state["makers"][request["model"]]
-        and line["pricing"] in ("priced", "estimated", "unpriced", "incomplete")
-        and (line["pricing"] in ("priced", "estimated")) == (line.get("valueUsd") is not None)
-        and row["provider"]
-        and row["workerId"]
-        and row["upstreamModel"]
-        and since <= row["startedAt"] <= row["finishedAt"]
-        and row["outcome"] == "completed"
-        and row["gatewayStatus"] == row["upstreamStatus"] == 200
-        and row["writeFailed"] is False
-        and all(row[k] is True for k in ("submitted", "receiptVerified", "terminalWritten"))
+        row["appliedDefinitionRevision"] == state["definitionRevision"]
         and row["streaming"] is (request["entrypoint"] == "playground")
-        and (not row["streaming"] or row["nativeStop"] is True)
-        and all(type(row["tokens"].get(k)) is int and row["tokens"][k] >= 0 for k in ("input", "output"))
         and line["debitStatus"] == "observation_only"
         and Decimal(line.get("debitedUsd") or "0") == 0,
         "CALL_MISMATCH",
-        "Reconcile the recorded delivery, model, channel and wallet. Do not replay.",
+        "Reconcile the recorded definition, delivery and wallet. Do not replay.",
     )
     return str(uuid.UUID(line["callId"]))
 
@@ -141,24 +157,29 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
         calls[entry] = dict(status="sent_or_unknown")
         save()
         native = entry == "native"
-        auth = {"Authorization": "Bearer " + (personal if native else login)}
-        if not native:
-            auth.update(
-                {"X-XA-Expected-Channel": selection["channel"], "X-XA-Consumption-Key-Id": state["keyId"]}
-            )
         response = {}
-        try:
-            code, body = svc.request(
-                "/api/v1/llm/" + ("v1/messages" if native else "playground/messages"),
-                headers=auth,
+
+        def read(path, body, *, key, stream, extra=None):
+            return svc.request(
+                "/api/v1/llm" + path,
+                headers={"Authorization": "Bearer " + key, **(extra or {})},
                 response_headers=response,
                 timeout=90,
-                observation=dict(
-                    model=request["model"],
-                    stream=not native,
-                    max_tokens=32,
-                    messages=[dict(role="user", content="Reply OK.")],
-                ),
+                observation=body,
+            )
+
+        try:
+            code, body = send(
+                read,
+                entry,
+                request["model"],
+                channel=selection["channel"],
+                login=login,
+                personal=personal,
+                key_id=state["keyId"],
+                stream=not native,
+                max_tokens=32,
+                prompt="Reply OK.",
             )
             if response.get("message") and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", response["message"]):
                 calls[entry]["messageId"] = response["message"]
@@ -168,7 +189,11 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
                 save()
                 raise Problem(
                     "CALL_RESPONSE",
-                    "Check the original response and Usage. Never resend this request.",
+                    (
+                        FAILED_CALL
+                        if 400 <= code < 600
+                        else "Check the original response and Usage. Never resend."
+                    ),
                     actual={"entrypoint": entry, "httpStatus": code},
                 )
             delivered = bool(calls[entry].get("messageId"))
@@ -215,7 +240,7 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
         "Check the original message identity.",
     )
     try:
-        call_id = verify_row(line, request, selection, state, activated_at)
+        call_id = verify_row(line, request, selection, state, activated_at, mid=mid)
     except Problem:
         intent.update(status="failed", messageId=message)
         save()
@@ -437,7 +462,51 @@ class MemberJourney:
         key_path.unlink(missing_ok=True)
         if self.root.exists():
             self.root.rmdir()
-        self.mark(cleanup="done", remaining=[])
+        self.mark(
+            cleanup="done",
+            remaining=[],
+            cleanedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        )
+
+    def confirm_existing(self, read, fleet, messages):
+        """Read separately authorized evidence after a failed HTTP delivery. Never issue credentials or calls."""
+        s = self.state
+        need(
+            can_confirm(s) and len(set(messages)) == len(messages) == 2,
+            "INPUT_CONFLICT",
+            "Only a cleaned HTTP failure accepts two explicit Message IDs.",
+        )
+        user, _, _, grant = inspect_member(self.svc, self.selection)
+        need(user and grant == s["grant"], "MEMBER_DRIFT", "Restore the approved member and group first.")
+        ids, received = [], {}
+        key = None
+        for request, mid in zip(self.selection["requests"], messages):
+            page = read("/llm/usage/history?scope=global&messageId=" + mid)
+            need(
+                len(page["rows"]) == 1 and not page.get("nextCursor"),
+                "CALL_AMBIGUOUS",
+                "Check the two committed Message IDs. Do not issue new requests.",
+            )
+            line = page["rows"][0]
+            key = key or line["call"]["consumptionKeyId"]
+            need(
+                key and key != s["keyId"] and line["groupId"] == self.selection["group"],
+                "CALL_MISMATCH",
+                "Use the same dedicated member, group and one separately authorized Key.",
+            )
+            cid = verify_row(line, request, self.selection, dict(s, keyId=key), s["cleanedAt"], mid=mid)
+            ids.append(cid)
+            received[cid] = line
+        proof = dict(
+            callIds=ids,
+            historySha256=history(read, ids, received),
+            inventory=fleet,
+            journeySha256=digest(canonical(messages)),
+            llmChecks=self.svc.cfg.checks,
+            confirmedMessages=messages,
+        )
+        self.mark(verified=proof)
+        return proof
 
     def run(self, read, fleet):
         s, op = self.state, self.op
@@ -455,7 +524,7 @@ class MemberJourney:
             need(
                 not s["calls"],
                 "ACCEPTANCE_STOPPED",
-                "Reconcile this operation's original calls. Credentials were cleaned. Do not replay.",
+                FAILED_CALL if can_confirm(s) else "Reconcile the mismatched receipt. Do not replay.",
             )
             # No model request was attempted and the original disabled state was proved.
             s.clear()

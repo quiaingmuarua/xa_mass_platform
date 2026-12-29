@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from archives import require
+from member_calls import verify_delivery
 
 STAGES = {
     "deployment": "标准 ZIP 部署与管理员登录",
@@ -141,24 +142,8 @@ COST = {"fake-flash": 1, "fake-pro": 3, "fake-reasoning": 5}
 def verify_success(row, personal, event, *, mid, native, user, key, model, channel, account, worker):
     upstream = model.replace("lab-", "fake-")
     for view in (row, personal):
-        require(
-            view["messageId"] == mid and view["userId"] == user and view["consumptionKeyId"] == key,
-            "Wrong caller",
-        )
-        require(
-            view["requestedModel"] == model == view["model"]
-            and view["requestedApiProvider"] == channel == view["actualApiProvider"],
-            "Wrong model or route",
-        )
-        require(
-            view["outcome"] == "completed"
-            and view["submitted"]
-            and view["upstreamStatus"] == view["gatewayStatus"] == 200
-            and view["receiptVerified"]
-            and view["terminalWritten"]
-            and not view["writeFailed"],
-            "Unverified delivery",
-        )
+        verify_delivery(view, mid=mid, user=user, key=key, model=model, channel=channel)
+        require(view["requestedModel"] == model, "Wrong requested model")
     require(
         event["id"] == native
         and event["account"] == account

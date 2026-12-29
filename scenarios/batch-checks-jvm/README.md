@@ -273,6 +273,10 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 
 ## 模块内配置存储
 
+跨 V12 时，[Batch Checks 升级代码](deployment/batch_checks_upgrade.py)读取受影响的检查项，
+接收本次明确批准的 USD 单价，按原配置指纹经正式 API 保存、激活并核对有效目录。
+不从旧积分推算新价格，不发放 Credits。正常版本切换无需重复提供价格。
+
 `BatchCheckConfigurationStore` 管理 PostgreSQL 中唯一的配置行。Server 提供事务边界。
 保存和读取仅发生在启动和显式管理操作，任务执行使用已激活的内存快照。
 Task、Item、Result、调度和请求幂等仍由 Redis 原 Owner 管理。

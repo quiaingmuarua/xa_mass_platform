@@ -242,6 +242,10 @@ inputs separate from environment defaults. Never replace an uncertain call or
 fund a wallet to make an upgrade pass. Owners changing existing installations
 ship any required decisions, actions, effective-state checks and retry proof
 with the change. Keep scheduled monitoring independent of initial admission.
+Reuse the application's existing acceptance cases for necessary on-host checks.
+Keep feature correctness and data conversion coverage in development and Release
+Proof. Only changes to infrastructure, upgrade prerequisites or core service
+availability should require a change to the general deployment tool.
 
 For an authorized Release Preview upgrade, identify the core tasks a real member
 and operator must complete. Check effective settings before switching and verify

@@ -10,9 +10,12 @@ import uuid
 
 import xa_mass_db as db
 from . import business, database
-from .acceptance import MemberJourney, inspect_member
+import batch_checks_upgrade
+import xa_llm_member
+import xa_llm_probe
 from .common import (
     Problem,
+    api,
     absolute,
     atomic,
     canonical,
@@ -28,7 +31,7 @@ from .common import (
     wait_for,
 )
 from .host import Services, ctl, directory, ready, service_state
-from .verify import chat_workers, check_installed, verify, verify_login_providers
+from .verify import check_installed, verify, verify_login_providers
 
 
 def now():
@@ -157,6 +160,7 @@ class Pipeline:
                     channel=selection.get("channel"), group=selection.get("group"), requests=requests,
                     inventory=(accepted or {}).get("inventory"),
                     calls=attempted, keyId=state.get("keyId"),
+                    confirmedMessages=(accepted or {}).get("confirmedMessages"),
                     temporaryMember=selection.get("userId"),
                     remaining=state.get("remaining", []),
                     callIds=(accepted or {}).get("callIds", []))
@@ -488,11 +492,14 @@ class Pipeline:
             return self.report(**op["lastResult"])
         state = op.get("memberJourney") or {}
         calls = state.get("calls", {})
-        if any(v["status"] == "failed" for v in calls.values()) and state.get("cleanup") == "done":
+        if not state.get("verified") and state.get("cleanup") == "done" and any(
+            v["status"] == "failed" for v in calls.values()
+        ):
             return self.report(
                 "blocked",
                 code="ACCEPTANCE_STOPPED",
-                nextAction="Inspect the original failed call. Do not send a replacement.",
+                nextAction=(xa_llm_member.FAILED_CALL if xa_llm_member.can_confirm(state) else
+                            "Inspect the original mismatched receipt. Do not replay."),
             )
         if any(v["status"] == "sent_or_unknown" for v in calls.values()):
             code = "RECONCILE_CALLS"
@@ -549,8 +556,6 @@ class Pipeline:
                 check_installed(svc, self.previous["acceptance"])
             if read_only and details:
                 verify_login_providers(svc,existing=True)
-                if self.db.get("validatedRank", 0) >= 9:
-                    self.detail["observedAssets"] = business.assets(self.db["validatedRank"], counts_only=True)
                 self.detail["observedWorkers"] = business.standing(svc, getattr(c, "standing", {}))
                 observed = dict(self.previous)
                 verify(svc, observed, self.previous["acceptance"])
@@ -572,9 +577,9 @@ class Pipeline:
             self.plan = dict(ready=True, requiredInputs=[], resume=True)
         elif dry_run or not read_only:
             if self.previous and self.action == "migrate" and self.db["minimumRuntimeContract"] < 6 and c.apps["batch-checks"]:
-                batch = business.batch_snapshot(c)
+                batch = batch_checks_upgrade.snapshot()
             if auto and self.previous and self.db["running"] and self.db.get("validatedRank", 0) >= 10:
-                _, _, _, grant = inspect_member(svc, business.requests(c))
+                _, _, _, grant = xa_llm_member.inspect_member(svc, xa_llm_probe.requests(c))
             self.plan = business.plan(c, self.previous, inputs, auto, batch, grant=grant)
             for needed, action in ((self.action == "migrate", "database_migration"),
                                    (self.runtime_change, "runtime_restart"), (self.gateway_change, "ingress_reload")):
@@ -584,22 +589,23 @@ class Pipeline:
                 if grant and ("remote-supply" in c.checks or c.inventory):
                     chat = {}
                     def read(route, observation=None):
-                        return business.api(svc, route.lstrip("/"), observation)
-                    chat_workers(read,c,chat)
+                        return api(svc, route.lstrip("/"), observation)
+                    xa_llm_probe.chat_workers(read, c, chat)
                     self.detail["observedChatWorkers"] = chat
                 workers = business.standing(svc, policy["workers"])
                 self.detail["observedWorkers"] = workers
             need(read_only or self.plan["ready"], "DECISIONS_REQUIRED",
                  "Complete inputTemplate in a private JSON file. No service was stopped.")
         if accept_calls:
-            need(not inputs or "acceptance" not in inputs, "INPUT_CONFLICT", "Do not change automated call selection.")
+            if inputs and "acceptance" in inputs:
+                state = (self.op or {}).get("memberJourney", {})
+                need(xa_llm_member.can_confirm(state) and len(accept_calls) == 2,
+                     "INPUT_CONFLICT", "Do not replace an outstanding or verified automatic call.")
             need(not read_only and self.op and self.op.get("activatedAt") and c.apps["llm"],
                  "CALL_SELECTION", "Run deploy without --accept-calls first. Confirm calls only for a pending activation.")
         if read_only:
             if self.op:
                 return self.handoff()
-            if details and self.previous and self.db.get("validatedRank", 0) >= 9:
-                self.detail["observedAssets"] = business.assets(self.db["validatedRank"], counts_only=True)
             state = "prepared" if dry_run else "installed" if self.previous else "uninstalled"
             if not dry_run:
                 hint = "Run deploy --dry-run from the verified target before starting a new operation."
@@ -620,15 +626,19 @@ class Pipeline:
             directory(folder)
         directory(c.evidence, 0o700)
         if not self.op:
+            prior_call = None
+            if self.previous and self.db["running"] and c.apps.get("llm") and self.runtime_change:
+                prior_call = xa_llm_probe.previous_call(svc, self.previous)
             self.op = {
                 **self.desired,
+                "priorCall": prior_call,
                 "policy": policy,
                 "standingBefore": workers,
                 "chatBefore": chat,
                 **({"memberGrant":grant} if grant else {}),
                 "sourceVersion": (self.previous or {}).get("target",{}).get("tag"),
                 **({"inputs": inputs, "inputSha256": digest(canonical(inputs))} if inputs else {}),
-                **({"batchShape": business.shape(batch)} if batch else {}),
+                **({"batchShape": batch_checks_upgrade.shape(batch)} if batch else {}),
                 "kind": self.kind,
                 "fingerprint": self.fingerprint,
                 "operationId": uuid.uuid4().hex,
@@ -670,13 +680,8 @@ class Pipeline:
                 self.step("Backup")
             if self.previous and op["restart"]:
                 self.recovery()
-            if self.previous and op["restart"] and self.db.get("validatedRank", 0) >= 9 and "before" not in op:
-                if "batchShape" in op:
-                    need(digest(canonical(business.batch_snapshot(c))) == inputs["batchChecks"]["configurationSha256"],
-                         "BATCH_DRIFT", "Batch configuration changed after preflight. Keep the recovery point.")
-                op["sourceRank"] = self.db["validatedRank"]
-                op["before"] = business.assets(op["sourceRank"])
-                self.save()
+                if self.action == "migrate" and not self.resume_migration:
+                    batch_checks_upgrade.confirm_source(op)
             self.step("Database")
             if op["restart"]:
                 self.db = database.initialize(c, self.action, op.get("previousProviderGroups"))
@@ -716,16 +721,15 @@ class Pipeline:
         op["ingressApplied"] = True
         self.step("Verify")
         verify_login_providers(svc)
-        if "before" in op and "continuity" not in op:
-            op["continuity"] = business.compare_assets(op)
-            self.save()
-        business.apply_prices(svc, op, self.save)
+        if "sourceDatabase" in op and "continuity" not in op:
+            op["continuity"] = database.continuity(op["sourceDatabase"], self.db)
+        batch_checks_upgrade.apply_prices(svc, op, self.save)
         if policy["workers"]:
             op["standingAfter"] = business.standing(svc, policy["workers"], op.get("standingBefore") or None, wait=True)
             self.save()
         options = dict(accept_calls=accept_calls)
         if inputs and inputs.get("acceptance"):
-            options["journey"] = MemberJourney(svc, op, self.save)
+            options["journey"] = xa_llm_member.MemberJourney(svc, op, self.save)
         evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if reuse else None),
                           **options)
         op["acceptance"] = evidence
@@ -832,5 +836,6 @@ class Pipeline:
             "RECOVERY_DRIFT",
             "Do not reuse an unverified recovery point.",
         )
+        op["sourceDatabase"] = database.checkpoint(point["database"])
         op["recoveryPoint"] = str(target)
         self.save()

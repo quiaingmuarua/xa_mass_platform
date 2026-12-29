@@ -8,8 +8,19 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from deployment import acceptance, business
+ROOT = Path(__file__).resolve().parents[5]
+sys.path[:0] = [
+    str(ROOT / p)
+    for p in (
+        "distribution/server",
+        "xa-llm/deployment",
+        "xa-llm/acceptance",
+        "scenarios/batch-checks-jvm/deployment",
+    )
+]
+from deployment import business, database
+import xa_llm_member as acceptance
+import batch_checks_upgrade as batch
 from deployment.common import Problem, canonical, digest
 
 
@@ -79,7 +90,7 @@ class Decisions(unittest.TestCase):
 
     def test_save_response_loss_and_live_activation(self):
         old = dict(common={}, checks={"x": {"unitPriceUsd": "", "label": "fixed"}})
-        op = dict(batchShape=business.shape(old), inputs={"batchChecks": {"pricesUsd": {"x": "0.000001"}}})
+        op = dict(batchShape=batch.shape(old), inputs={"batchChecks": {"pricesUsd": {"x": "0.000001"}}})
         view = {"saved": {"configuration": old, "fingerprint": "old"}, "effective": {"fingerprint": "old"}}
         actions = []
 
@@ -97,18 +108,20 @@ class Decisions(unittest.TestCase):
                 view["effective"] = view["saved"]
             return view
 
-        with patch.object(business, "api", api):
+        with patch.object(batch, "api", api):
             with self.assertRaises(TimeoutError):
-                business.apply_prices(None, op, Mock())
-            business.apply_prices(None, op, Mock())
-            business.apply_prices(None, op, Mock())
+                batch.apply_prices(None, op, Mock())
+            batch.apply_prices(None, op, Mock())
+            batch.apply_prices(None, op, Mock())
         self.assertEqual(actions, ["save", "activate"])
         self.assertEqual(view["saved"]["configuration"]["checks"]["x"]["label"], "fixed")
         self.assertEqual(op["priceFingerprint"], "new")
-        self.assertEqual(business.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="0.000001")]}),
-                         {"x": "0.000001"})
+        self.assertEqual(
+            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="0.000001")]}),
+            {"x": "0.000001"},
+        )
         with self.assertRaisesRegex(Problem, "BATCH_EFFECTIVE"):
-            business.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="1")]})
+            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="1")]})
 
     def test_send_intent_survives_client_death_and_no_receipt_never_replays(self):
         state = {"keyId": "123", "calls": {}}
@@ -146,7 +159,7 @@ class Decisions(unittest.TestCase):
                 acceptance.call(*args)
         self.assertEqual(1, svc.request.call_count)
 
-    def test_resume_exact_completed_receipt_and_reject_wrong_identity(self):
+    def receipt(self):
         selection = self.inputs["acceptance"]
         state = dict(
             keyId="id",
@@ -185,6 +198,12 @@ class Decisions(unittest.TestCase):
         line = dict(
             callId=str(uuid4()), debitStatus="observation_only", debitedUsd="0", pricing="unpriced", call=row
         )
+        return state, line
+
+    def test_resume_exact_completed_receipt_and_reject_wrong_identity(self):
+        selection = self.inputs["acceptance"]
+        state, line = self.receipt()
+        row = line["call"]
         request = selection["requests"][0]
         since = "1970-01-01T00:00:00Z"
         for change in (
@@ -196,6 +215,12 @@ class Decisions(unittest.TestCase):
         ):
             with self.assertRaisesRegex(Problem, "CALL_MISMATCH"):
                 acceptance.verify_row(dict(line, call=dict(row, **change)), request, selection, state, since)
+        # Observation-only delivery may lack metering. A debit is never authorized.
+        partial = dict(line, pricing="incomplete", call=dict(row, tokens={"input": 1}))
+        self.assertEqual(line["callId"], acceptance.verify_row(partial, request, selection, state, since))
+        for delta in (dict(debitedUsd="0.000001"), dict(debitStatus="charged")):
+            with self.assertRaisesRegex(Problem, "CALL_MISMATCH"):
+                acceptance.verify_row(dict(partial, **delta), request, selection, state, since)
         with patch.object(acceptance, "api", return_value={"rows": [line]}) as api:
             for _ in range(2):
                 self.assertEqual(
@@ -213,18 +238,26 @@ class Decisions(unittest.TestCase):
 
         svc.request.side_effect = reply
         with patch.object(acceptance, "api", return_value={"rows": [line]}) as query:
-            acceptance.call(svc, selection, state, request, since, Mock(), "login", "personal", received=received)
+            acceptance.call(
+                svc, selection, state, request, since, Mock(), "login", "personal", received=received
+            )
         query.assert_called_once_with(svc, "llm/usage/history?scope=global&limit=10&messageId=mid")
         self.assertEqual(received, {line["callId"]: line})
         self.assertEqual(state["calls"]["native"]["evidence"], "live_and_committed")
 
-    def test_detail_counts_have_no_secret_hashing_or_usage_scan(self):
-        with patch.object(business.database,"sql",return_value="{}") as sql:
-            business.assets(15,counts_only=True)
-        query = sql.call_args.args[0]
-        self.assertIn("count(*)",query)
-        self.assertNotIn("sha256(",query)
-        self.assertNotIn("usage_calls",query)
+    def test_recovery_point_checks_only_original_binding_and_applied_migration_prefix(self):
+        old = dict(deployment="preview", scope="test_trial", validatedRank=2, history=[[1, "a"], [2, "b"]])
+        cp = database.checkpoint(old)
+        new = dict(old, validatedRank=3, history=old["history"] + [[3, "c"]])
+        self.assertEqual("preserved", database.continuity(cp, new)["migrationHistory"])
+        for delta in [
+            dict(scope="test_other"),
+            dict(deployment="other"),
+            dict(history=[[1, "changed"], [2, "b"]]),
+            dict(validatedRank=1),
+        ]:
+            with self.assertRaisesRegex(Problem, "DATABASE_DRIFT"):
+                database.continuity(cp, dict(new, **delta))
 
     def test_cleanup_resumes_without_login_even_after_the_last_secret_is_gone(self):
         proof = dict(callIds=["one", "two"], historySha256="accepted", inventory={})
@@ -284,13 +317,13 @@ class Decisions(unittest.TestCase):
 
     def test_only_prior_process_receipts_need_a_fresh_read(self):
         read = Mock()
-        records = [{"callId":"first","tokens":1}, {"callId":"second","tokens":2}]
+        records = [{"callId": "first", "tokens": 1}, {"callId": "second", "tokens": 2}]
         ids = [r["callId"] for r in records]
         expected = digest(canonical(records))
-        self.assertEqual(expected, acceptance.history(read, ids, dict(zip(ids,records))))
+        self.assertEqual(expected, acceptance.history(read, ids, dict(zip(ids, records))))
         read.assert_not_called()
         read.return_value = dict(rows=[records[0]])
-        self.assertEqual(expected, acceptance.history(read, ids, {"second":records[1]}))
+        self.assertEqual(expected, acceptance.history(read, ids, {"second": records[1]}))
         read.assert_called_once_with("/llm/usage/history?scope=global&callId=first")
 
     def test_definitive_http_failure_stops_and_cleans_owned_authority(self):
@@ -298,6 +331,7 @@ class Decisions(unittest.TestCase):
         svc = Mock()
         svc.request.return_value = (403, "")
         journey = acceptance.MemberJourney(svc, op, Mock())
+        journey.state["keyId"] = "dedicated"
         with (
             patch.object(journey, "prepare", return_value=("login", "personal")),
             patch.object(journey, "cleanup") as cleanup,
@@ -307,6 +341,64 @@ class Decisions(unittest.TestCase):
             cleanup.assert_called_once()
         self.assertEqual(journey.state["calls"]["native"]["status"], "failed")
         self.assertEqual(1, svc.request.call_count)
+
+    def test_only_confirm_existing_pair_after_clean_http_failure(self):
+        state, line = self.receipt()
+        state["upstream"]["pro"] = "out"
+        state["makers"]["pro"] = "general"
+        state.update(cleanup="done", grant="group", cleanedAt="1970-01-01T00:00:00Z")
+        op = dict(operationId=uuid4().hex, inputs=self.inputs, memberJourney=state)
+        journey = acceptance.MemberJourney(Mock(), op, Mock())
+        mids = ["native-ok", "play-ok"]
+        rows = [
+            dict(
+                line,
+                groupId="lab",
+                callId=str(uuid4()),
+                call=dict(
+                    line["call"],
+                    entrypoint=entry,
+                    model=model,
+                    streaming=stream,
+                    nativeStop=stream,
+                    consumptionKeyId="other",
+                    messageId=mid,
+                ),
+            )
+            for entry, model, stream, mid in (
+                ("native", "flash", False, mids[0]),
+                ("playground", "pro", True, mids[1]),
+            )
+        ]
+        read = Mock(side_effect=lambda route: {"rows": [rows[mids.index(route.split("=")[-1])]]})
+        with patch.object(
+            acceptance, "inspect_member", return_value=({"enabled": False}, None, None, "group")
+        ):
+            with self.assertRaisesRegex(Problem, "INPUT_CONFLICT"):
+                journey.confirm_existing(read, {}, mids)
+            read.assert_not_called()
+            state["calls"]["native"].update(status="failed", httpStatus=504)
+            self.assertFalse(acceptance.can_confirm(dict(state, cleanup="pending")))
+            self.assertFalse(
+                acceptance.can_confirm(
+                    dict(state, calls=dict(state["calls"], playground={"status": "sent_or_unknown"}))
+                )
+            )
+            for change in (
+                dict(startedAt=-1),
+                dict(userId="outsider"),
+                dict(consumptionKeyId="stray"),
+                dict(actualApiProvider="different"),
+                dict(messageId="wrong"),
+            ):
+                with patch.dict(rows[1]["call"], change), self.assertRaisesRegex(Problem, "CALL_MISMATCH"):
+                    journey.confirm_existing(read, {}, mids)
+            proof = journey.confirm_existing(read, {}, mids)
+            self.assertEqual([r["callId"] for r in rows], proof["callIds"])
+            self.assertEqual(mids, proof["confirmedMessages"])
+            self.assertEqual(504, state["calls"]["native"]["httpStatus"])
+            self.assertFalse(acceptance.can_confirm(state))
+            journey.svc.request.assert_not_called()
 
     def test_worker_sample_at_limit_cannot_prove_complete_inventory(self):
         rows = [

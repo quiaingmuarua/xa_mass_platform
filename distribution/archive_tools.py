@@ -25,8 +25,9 @@ def _runtime_require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-DEPLOYMENT_TOOLS = {"tools/xa_mass_db.py", "tools/verify_upgrade.py", "tools/xa_llm_reference.py"} | {
-    f"tools/deployment/{name}.py" for name in ("cli", "common", "config", "database", "host", "pipeline", "verify", "business", "acceptance")
+DEPLOYMENT_TOOLS = {"tools/xa_mass_db.py", "tools/verify_upgrade.py", "tools/xa_llm_reference.py",
+                    "tools/member_calls.py", "tools/xa_llm_member.py", "tools/xa_llm_probe.py", "tools/batch_checks_upgrade.py"} | {
+    f"tools/deployment/{name}.py" for name in ("cli", "common", "config", "database", "host", "pipeline", "verify", "business")
 }
 DEPLOYMENT_FILES = DEPLOYMENT_TOOLS | {"tools/POSTGRESQL.md", "xa-mass", "DEPLOY.md", "templates/deployment.yaml"}
 

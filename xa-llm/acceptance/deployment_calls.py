@@ -8,6 +8,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from member_calls import send
 from remote_hosts import install
 from simulator_proof import Simulator
 from candidate_host import stop_process
@@ -146,16 +147,10 @@ http {{
         ),
         key=alice,
     )["token"]
-    body = dict(model="flash", stream=True, max_tokens=16, messages=[dict(role="user", content="proof")])
-    native = read("/v1/messages", body, key=personal, stream=True)
+    options = dict(channel="remote-a", login=alice, personal=personal, stream=True, max_tokens=16, prompt="proof")
+    native = send(read, "native", "flash", key_id=None, **options)
     (call,) = read("/usage?messageId=" + native, key=alice)["recent"]
-    play = read(
-        "/playground/messages",
-        body,
-        key=alice,
-        stream=True,
-        extra={"X-XA-Expected-Channel": "remote-a", "X-XA-Consumption-Key-Id": call["consumptionKeyId"]},
-    )
+    play = send(read, "playground", "flash", key_id=call["consumptionKeyId"], **options)
     assert native and play and native != play
     read("/keys/" + call["consumptionKeyId"] + "/revoke", dict(revision=1), key=alice, expected=204)
     return native, play

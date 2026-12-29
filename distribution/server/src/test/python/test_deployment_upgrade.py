@@ -9,11 +9,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+ROOT = Path(__file__).resolve().parents[5]
+sys.path[:0] = [str(ROOT / p) for p in ("distribution/server", "xa-llm/deployment", "xa-llm/acceptance",
+                                       "scenarios/batch-checks-jvm/deployment")]
 from deployment import database
 from deployment.common import Problem, atomic, read_json
 from deployment import pipeline as flow
-from deployment.verify import inventory, history, select_calls, confirm_calls
+from xa_llm_probe import inventory, history, select_calls, confirm_calls
 from deployment.common import digest
 
 
@@ -707,7 +709,7 @@ class FleetTest(unittest.TestCase):
         }
 
     def test_smoke_route_alone_cannot_hide_a_new_disconnect(self):
-        from deployment import verify
+        import xa_llm_probe as verify
         # This site has no strict manifest. Keep the old offline exception,
         # and do not repeatedly request all 205 identities during reconnect.
         self.rows.pop(0)
@@ -743,7 +745,7 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_connection_with_a_future_hold_does_not_authorize_the_smoke_call(self):
-        from deployment import verify
+        import xa_llm_probe as verify
         checks = []
         selection = dict(channel="qwen", requests=[dict(model="model")])
 

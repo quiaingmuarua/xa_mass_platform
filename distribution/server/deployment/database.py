@@ -9,7 +9,7 @@ import zipfile
 import zlib
 
 import xa_mass_db as db
-from .common import ENV, Problem, absolute, atomic, execute, need, private, read_json, secret
+from .common import ENV, Problem, absolute, atomic, canonical, digest, execute, need, private, read_json, secret
 
 
 def redis(config, fresh):
@@ -103,6 +103,21 @@ def inspect(config, prior_database=None):
         raise Problem(
             "DATABASE_UNVERIFIED", "Check database identity, scope, migration status, roles and connectivity."
         ) from None
+
+
+def checkpoint(state):
+    """Use the existing stopped backup manifest, without reading any business table."""
+    return dict(deployment=state["deployment"], scope=state["scope"], rank=state["validatedRank"],
+                count=len(state["history"]), historySha256=digest(canonical(state["history"])))
+
+
+def continuity(source, current):
+    need(source["deployment"] == current["deployment"] and source["scope"] == current["scope"]
+         and current["validatedRank"] >= source["rank"]
+         and digest(canonical(current["history"][:source["count"]])) == source["historySha256"],
+         "DATABASE_DRIFT", "Compare the deployment, Redis scope and migration history with the recovery point.")
+    return dict(databaseBinding="verified",sourceRank=source["rank"],targetRank=current["validatedRank"],
+                migrationHistory="preserved")
 
 
 def packaged_migrations(jar):
