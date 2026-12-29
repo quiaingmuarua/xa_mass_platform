@@ -21,6 +21,19 @@ class ReleasePromotionTest(unittest.TestCase):
         self.jobs = [dict(name=name, status="completed", conclusion="success")
                      for name in sorted(release.REQUIRED_JOBS)]
 
+    def test_checked_in_version_and_upgrade_source(self):
+        release.release_contract(release.metadata()["version"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "distribution").mkdir()
+            path = root / "distribution/release.json"
+            for baseline in ("v5.10.0", "v5.11.0", "v5.9", "5.9.0", "v5.9.0\n", None):
+                path.write_text(json.dumps(dict(version="5.10.0", upgradeFrom=baseline)))
+                with self.assertRaises(ValueError):
+                    release.metadata(root)
+            path.write_text(json.dumps(dict(version="5.10.0", upgradeFrom="v5.9.0")))
+            self.assertEqual("5.10.0", release.metadata(root)["version"])
+
     def test_complete_manual_proof_is_accepted(self):
         release.validate_run(self.run, self.jobs, self.commit, self.repository)
 
@@ -408,15 +421,15 @@ class ReleasePromotionTest(unittest.TestCase):
                 self.assertTrue(expected.startswith(prefix))
                 self.assertEqual(expected, release.release_contract(version))
 
-    def test_preflight_checks_workflow_version_and_reports_missing_manual_proof(self):
-        with patch.object(release, "distribution_workflow_version", return_value="4.11.0"), \
+    def test_preflight_checks_release_version_and_reports_missing_manual_proof(self):
+        with patch.object(release, "metadata", return_value={"version": "4.11.0"}), \
              patch.object(release, "api", return_value={"status": "identical"}), \
              patch.object(release, "find_run", side_effect=ValueError("No complete manual Proof exists for release SHA")):
             summary = release.check_preflight(self.repository, "v4.11.0", self.commit)
             self.assertFalse(summary["readyToTag"])
             self.assertIsNone(summary["manualProofRunId"])
-        with patch.object(release, "distribution_workflow_version", return_value="4.10.0"):
-            with self.assertRaisesRegex(ValueError, "XA_MASS_DISTRIBUTION_VERSION"):
+        with patch.object(release, "metadata", return_value={"version": "4.10.0"}):
+            with self.assertRaisesRegex(ValueError, "distribution/release.json version"):
                 release.check_preflight(self.repository, "v4.11.0", self.commit)
 
     def test_missing_minor_contract_fails_before_github_without_major_fallback(self):

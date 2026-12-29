@@ -760,6 +760,12 @@ and SHA256 before launching its own environment. A consumer-only rerun uses
 the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
 describes how standalone manual scenarios obtain their inputs.
 
+Read [release coordinates](distribution/release.json) once in Select proof lanes.
+Its fast checks cover the version, release notes contract and publication states,
+including a version-only PR. [Release operations](distribution/server/README.md#release-operations)
+uses the same coordinates for a complete manual Proof. Dispatches for a pinned
+commit are independent of later pushes to main.
+
 The [Release validator](.github/scripts/prepare_release.py) selects the latest
 manual Proof CI run in the same repository for the release SHA. Its current
 attempt must include Chat Provider, Chat Release Consumer, both candidate archive producers,
@@ -768,7 +774,7 @@ attempt must have completed successfully. After a partial rerun the validator
 traces each producer and the independent Chat release consumer to their original attempts.
 The [tag workflow](.github/workflows/release-server-runtime.yml) prepares a
 Draft Release with those exact Runtime, Worker SDK, Worker Simulator and LLM Worker Host ZIPs,
-the two fixed Provider image archives and a SHA256 sidecar for each asset. Publication follows
+the two fixed Provider image archives, the release receipt and a SHA256 sidecar for each asset. Publication follows
 consumer acceptance. A remote-provider Host needs only the Host ZIP, checksum, private configuration
 and Java 21. The Qwen reference installation additionally consumes both images.
 

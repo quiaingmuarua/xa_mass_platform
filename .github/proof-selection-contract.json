@@ -394,6 +394,21 @@
       "reason": "Cross-platform ADB/process choreography preserves Java-owned Emulator verdicts."
     },
     {
+      "path": "distribution/release.json",
+      "lanes": [],
+      "reason": "Select proof lanes checks version-only changes with the release contracts before filtering."
+    },
+    {
+      "path": "distribution/release_metadata.py",
+      "lanes": ["runtime_distribution"],
+      "reason": "The version reader supplies archive coordinates to every distribution consumer."
+    },
+    {
+      "path": ".github/scripts/release.py",
+      "lanes": ["runtime_distribution"],
+      "reason": "Exercise the release state reader and its digest contract with packaged archives."
+    },
+    {
       "path": ".github/scripts/prepare_release.py",
       "lanes": [
         "runtime_distribution"

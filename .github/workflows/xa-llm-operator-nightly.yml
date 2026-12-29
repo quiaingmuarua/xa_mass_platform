@@ -41,7 +41,7 @@ jobs:
       - name: Build standard Runtime for this checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          version=$(python -c 'import yaml; print(yaml.safe_load(open(".github/workflows/proof-ci.yml"))["env"]["XA_MASS_DISTRIBUTION_VERSION"])')
+          version=$(python distribution/release_metadata.py)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           ./gradlew --no-daemon :distribution:server:distZip "-PxaMassVersion=$version"

@@ -81,7 +81,7 @@ sudo apt-get install -y nginx openssl redis-server iproute2 fonts-noto-cjk
 python -m pip install -r xa-llm/acceptance/requirements.txt
 export PLAYWRIGHT_BROWSERS_PATH="$PWD/build/journey-chromium"
 python -m playwright install --with-deps --only-shell chromium
-version=$(python -c 'import yaml; print(yaml.safe_load(open(".github/workflows/proof-ci.yml"))["env"]["XA_MASS_DISTRIBUTION_VERSION"])')
+version=$(python distribution/release_metadata.py)
 ./gradlew :distribution:server:distZip "-PxaMassVersion=$version"
 export RUNTIME_ZIP="$PWD/distribution/server/build/distributions/xa-mass-server-runtime-$version.zip"
 sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \

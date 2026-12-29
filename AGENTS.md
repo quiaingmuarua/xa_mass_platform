@@ -220,6 +220,14 @@ Release contract and actual operation records; external capacity work starts fro
 the dated [public acceptance closeout](doc/guide/capabilities.md#external-public-closeout).
 Closed investigations do not require repeating historical failed loads.
 
+Treat release and deployment as independently resumable operations. Start from
+[release status](distribution/server/README.md#release-operations) with the requested
+version and any pinned commit or run. An operator can choose parameters within
+explicit authority. Prior conversation, a vanished client directory and process
+memory cannot establish publication, an authorized charge or a completed call.
+Use existing receipts and report uncertain effects before retrying. The normal
+handoff must work from a fresh session.
+
 For releases carrying the [standard installer](distribution/server/src/main/dist/DEPLOY.md),
 use the verified target ZIP and its bundled `xa-mass deploy`. Treat the active
 operation, database binding, live services and admission checks as handoff evidence.
