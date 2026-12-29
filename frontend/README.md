@@ -29,8 +29,15 @@ devices may still be signed in until the Server confirms revocation.
 If the provider list is unavailable, retry the refresh before removing a key
 or restoring an externally linked user.
 Reloading after a Runtime restart requires a new browser login.
-[Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
-Only platform-wide managers with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.
+[Console identity](src/console-identity.ts) uses `/api/v1/me` for the current
+caller, permissions and Project scope. Login works with the management directory offline.
+Only platform-wide managers with `users.manage` can fetch the [directory](src/user-directory-source.ts)
+from `/api/v1/users` and `/api/v1/roles`. Open **用户管理** to load it or use
+**刷新用户** to refresh account and role details. Grant lists and owner pickers
+share a pending or completed read for this login. A failed read leaves dependent
+edits unavailable. Worker and Batch Checks views can display stable IDs while
+names load. Changing the login discards the directory and any pending reads.
+A directory refresh cannot overwrite a confirmed edit or grant the caller new permissions.
 Server owns the user directory. Its built-in development
 directory includes `1000` (管理员), `1001` (用户 A) and `1002` (用户 B) with public keys
 `xak_dev_<userId>` for local runs only. Admin manages users at `/?view=users`: userId,
@@ -546,8 +553,11 @@ the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
 **API 渠道** holds channel definitions and remote approvals. **用户与授权**
 groups the user group, membership and enrollment views. A delegated creator only sees the enrollment actions they hold.
-Only personal mode enables groups and remote approvals. Membership administration
-requires a platform administrator with chat access, `runtime.view` and `users.manage`.
+Only personal mode enables groups and remote approvals. Membership management
+requires `chat.use`, access to `chat` and `projects.manage` on that Project. These
+managers can inspect a call's Host and Provider Instance. Raw Worker and internal
+Task IDs require `runtime.view`. Platform account administration remains separate.
+Agents see customer data only for customers assigned to them.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **模型服务 → 内置供给** groups accounts by service. Only a managed
@@ -598,6 +608,9 @@ credential and adjust the subset before saving. A new account starts disabled.
 Open `/llm/?preview=consumer` for a member without personal keys. Try
 `deepseek-pro`, confirm the channel and save the one-time demo token. The
 original model and credential should be selected without sending a prompt.
+To trace one client, open **个人 API Key → 查看消费明细**. Keep the Key
+selected while switching between history, analysis and recent calls. Clear
+the Key to return to all of your calls. See the [query scope](../xa-llm/README.md#historical-usage-and-standard-value).
 Open **使用情况** after the first delivery. The main row includes the result,
 route, duration and value. Expand token and speed details on demand.
 

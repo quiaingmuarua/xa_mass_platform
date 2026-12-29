@@ -37,7 +37,7 @@ export type { AuthenticatedUser } from "./current-user";
 export interface UserDirectorySource {
   /** Resolves the key's directory record; a rejected key is a 401 TaskApiError. */
   authenticate(accessKey: Login): Promise<AuthenticatedUser>;
-  load(accessKey: Login): Promise<UserDirectory>;
+  load(accessKey: Login, signal?: AbortSignal): Promise<UserDirectory>;
   providerGroups(caller: TaskCaller): Promise<readonly string[]>;
   replaceWorkerGroups(
     caller: TaskCaller,
@@ -79,8 +79,10 @@ const issued = z.object({ userId, accessKey: z.string().refine(isAccessKey) }).s
 export class ApiUserDirectorySource implements UserDirectorySource {
   private async request(path: string, options: RequestInit) {
     const response = await fetch("/api/v1/" + path, {
-      signal: AbortSignal.timeout(10000),
-      ...options
+      ...options,
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(10000)])
+        : AbortSignal.timeout(10000)
     });
     if (!response.ok) {
       if (response.status === 403) await HttpOriginError.checkDenied(response);
@@ -100,11 +102,11 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     return response.json();
   }
   authenticate = authenticate;
-  async load(accessKey: Login): Promise<UserDirectory> {
+  async load(accessKey: Login, signal?: AbortSignal): Promise<UserDirectory> {
     const headers = loginHeaders(accessKey);
     const [roles, users] = await Promise.all([
-      this.request("roles", { headers }),
-      this.request("users", { headers })
+      this.request("roles", { headers, signal }),
+      this.request("users", { headers, signal })
     ]);
     const definitions = z.array(role).parse(roles);
     const ids = new Set(definitions.map((entry) => entry.id));

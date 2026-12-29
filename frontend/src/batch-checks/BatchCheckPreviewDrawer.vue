@@ -17,7 +17,12 @@ import "element-plus/es/components/tabs/style/css";
 import "element-plus/es/components/tab-pane/style/css";
 import { canAccessTask, canUseConsole } from "@/access-policy";
 import TaskRetentionNotice from "@/components/TaskRetentionNotice.vue";
-import { captureTaskCaller, consoleIdentity, identityLabel } from "@/console-identity";
+import {
+  captureTaskCaller,
+  consoleIdentity,
+  identityLabel,
+  useDirectoryNames
+} from "@/console-identity";
 import { TaskApiError } from "@/task-caller";
 import { matchesRuntime } from "@/task-history/navigation";
 import type { HistoryEntry, TaskHistorySource } from "@/task-history/source";
@@ -91,6 +96,9 @@ const isOpen = computed(() => !!props.taskId || !!props.historyId);
 const archiveOnlyMode = computed(() => !props.taskId && !!props.historyId);
 
 const detail = shallowRef<CheckDetail>();
+useDirectoryNames(
+  () => !!detail.value?.task.userId && detail.value.task.userId !== identity.userId
+);
 const historyEntry = shallowRef<HistoryEntry>();
 const configuration = computed(() =>
   detail.value

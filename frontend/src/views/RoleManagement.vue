@@ -109,8 +109,8 @@ async function save() {
     <div>
       <el-button
         :icon="Refresh"
-        :loading="consoleIdentity.loading.value"
-        @click="consoleIdentity.load(true)"
+        :loading="consoleIdentity.directoryLoading.value"
+        @click="consoleIdentity.loadDirectory(true)"
         >刷新</el-button
       >
       <el-button :icon="Plus" type="primary" @click="show()">新增角色</el-button>
@@ -122,12 +122,6 @@ async function save() {
     :title="notice"
     :closable="false"
     role="status"
-  />
-  <el-alert
-    v-if="consoleIdentity.error.value"
-    type="error"
-    :title="consoleIdentity.error.value"
-    :closable="false"
   />
   <el-table :data="rows" aria-label="角色列表" row-key="id" @row-click="show">
     <el-table-column label="角色名称" min-width="188"

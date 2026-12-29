@@ -45,7 +45,7 @@ def approve_and_exercise(root, jar, stack, http, admin, *, browser_check=True):
             page.get_by_role("button", name="新增用户").click()
             page.get_by_label("userId", exact=True).fill("operator2")
             page.get_by_label("用户名称").fill("Operator")
-            page.locator(".el-select__wrapper").filter(has=page.get_by_role("combobox", name="用户角色")).click()
+            page.get_by_role("combobox", name="用户角色", exact=True).press("ArrowDown")
             page.get_by_role("option", name="operator").first.click()
             page.get_by_role("button", name="保存用户").click()
             page.get_by_role("button", name="签发访问密钥 operator2").wait_for(timeout=10000)

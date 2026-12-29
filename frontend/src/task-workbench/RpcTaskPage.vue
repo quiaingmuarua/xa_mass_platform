@@ -70,12 +70,14 @@ const routeTask = computed(() =>
 const user = computed(() => consoleIdentity.requireCurrent());
 const isAdmin = computed(() => can(user.value, "platform.manage"));
 const ownerOptions = computed(() =>
-  consoleIdentity.users
-    .filter((entry) => entry.allProjects || entry.projectIds.includes(projectId))
-    .map((entry) => ({
-      userId: entry.userId,
-      label: `${entry.displayName} (${entry.userId}${entry.allProjects ? " · 管理员" : ""})`
-    }))
+  !consoleIdentity.directoryReady.value
+    ? []
+    : consoleIdentity.users
+        .filter((entry) => entry.allProjects || entry.projectIds.includes(projectId))
+        .map((entry) => ({
+          userId: entry.userId,
+          label: `${entry.displayName} (${entry.userId}${entry.allProjects ? " · 管理员" : ""})`
+        }))
 );
 function setOwnerUserId(value: unknown) {
   draft.ownerUserId = typeof value === "string" ? value : "";
@@ -903,6 +905,13 @@ function scroll(event: { scrollTop: number }) {
                       :disabled="createFrozen || !isAdmin"
                       :placeholder="`默认当前管理员（${user.userId}）`"
                       aria-label="RPC 归属用户 ID"
+                      :loading="consoleIdentity.directoryLoading.value"
+                      :no-data-text="
+                        consoleIdentity.directoryError.value || '没有获准的用户'
+                      "
+                      @visible-change="
+                        (open: boolean) => open && consoleIdentity.loadDirectory()
+                      "
                       @update:model-value="setOwnerUserId"
                     >
                       <el-option

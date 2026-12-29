@@ -1,5 +1,5 @@
 import { sameAccess } from "./current-user";
-import { computed, shallowRef } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import {
   requireCaller,
   TaskApiError,
@@ -53,7 +53,7 @@ export function createConsoleIdentity(
   const error = shallowRef("");
   let accessKey: Login | null = null;
   let pending: Promise<boolean> | undefined;
-  // Advanced by login, logout and local writes; a late directory read from an older state is discarded.
+  // Login, logout and confirmed edits invalidate a pending identity refresh.
   let epoch = 0;
   try {
     const restored = storage?.getItem(accessKeyStorageKey) ?? null;
@@ -82,6 +82,24 @@ export function createConsoleIdentity(
     installRoles(snapshot.roles);
     users.value = Object.freeze(snapshot.users.map((user) => freezeUser(user)));
   }
+  const directoryReady = shallowRef(false);
+  const directoryError = shallowRef("");
+  const directoryRead = shallowRef<{
+    controller: AbortController;
+    result: Promise<boolean>;
+  }>();
+  function cancelDirectoryRead() {
+    directoryRead.value?.controller.abort();
+    directoryRead.value = undefined;
+  }
+  function resetDirectory() {
+    cancelDirectoryRead();
+    directoryReady.value = false;
+    directoryError.value = "";
+    const current = selected.value;
+    users.value = Object.freeze(current ? [current] : []);
+    installRoles(current?.access ? [current.access] : []);
+  }
   // A changed authority invalidates callers captured by the previous view.
   async function admit(key: Login, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
@@ -91,14 +109,11 @@ export function createConsoleIdentity(
       forget("角色或权限已变更，请重新登录。");
       return false;
     }
-    const snapshot = !admitted.role.permissions.includes("users.manage")
-      ? { roles: [admitted.role], users: [admitted.user] }
-      : await source.load(key);
-    if (observed !== epoch) return false;
-    applyDirectory(snapshot);
     remember(key, admitted.user.userId);
-    if (replaceLogin || !current)
+    if (replaceLogin || !current) {
       selected.value = freezeUser(admitted.user, admitted.role);
+      resetDirectory();
+    }
     return true;
   }
   function forget(reason = "") {
@@ -107,9 +122,7 @@ export function createConsoleIdentity(
     remember(null);
     const wasLoggedIn = selected.value !== null;
     selected.value = null;
-    users.value = Object.freeze([]);
-    // A revoked or logged-out login tears down every view that captured it.
-    installRoles([]);
+    resetDirectory();
     if (wasLoggedIn) generation.value++;
   }
   function forgetExpired() {
@@ -149,6 +162,51 @@ export function createConsoleIdentity(
     });
     return pending;
   }
+  function loadDirectory(force = false): Promise<boolean> {
+    const current = selected.value;
+    const key = accessKey;
+    if (
+      !key ||
+      !canUseConsole(current, "platform.manage") ||
+      !canUseConsole(current, "users.manage")
+    )
+      return Promise.resolve(false);
+    if (directoryRead.value) return directoryRead.value.result;
+    if (directoryReady.value && !force) return Promise.resolve(true);
+    const controller = new AbortController();
+    directoryError.value = "";
+    const result = source
+      .load(key, controller.signal)
+      .then((snapshot) => {
+        if (controller.signal.aborted || selected.value !== current) return false;
+        applyDirectory(snapshot);
+        directoryReady.value = true;
+        return true;
+      })
+      .catch(async (cause) => {
+        if (controller.signal.aborted || selected.value !== current) return false;
+        if (cause instanceof TaskApiError && cause.status === 401) {
+          forgetExpired();
+          return false;
+        }
+        if (cause instanceof TaskApiError && cause.status === 403) {
+          await load(true);
+          if (controller.signal.aborted || selected.value !== current) return false;
+        }
+        resetDirectory();
+        directoryError.value =
+          cause instanceof TaskApiError
+            ? cause.message
+            : "暂时无法读取用户和角色，请重试。";
+        return false;
+      })
+      .finally(() => {
+        if (directoryRead.value?.controller === controller)
+          directoryRead.value = undefined;
+      });
+    directoryRead.value = { controller, result };
+    return result;
+  }
   async function write<T>(
     send: (caller: TaskCaller) => Promise<T>,
     publish: (result: T) => void
@@ -157,11 +215,15 @@ export function createConsoleIdentity(
     if (!current || !accessKey || !canUseConsole(current, "users.manage"))
       throw new Error("当前用户没有用户管理权限");
     const caller = requireCaller(
-      withAccessKey({ userId: current.userId, role: current.role }, accessKey)
+      withAccessKey(
+        { userId: current.userId, role: current.role, access: current.access },
+        accessKey
+      )
     );
     try {
       const result = await send(caller);
-      if (selected.value === current) publish(result);
+      if (selected.value !== current) throw new Error("登录身份已变化，请核对原操作。");
+      publish(result);
       return result;
     } catch (cause) {
       if (
@@ -174,6 +236,7 @@ export function createConsoleIdentity(
     }
   }
   function replaceLocal(saved: ConsoleUser) {
+    cancelDirectoryRead();
     epoch++;
     users.value = Object.freeze([
       ...users.value.filter((entry) => entry.userId !== saved.userId),
@@ -188,6 +251,10 @@ export function createConsoleIdentity(
     loading: computed(() => loading.value),
     error: computed(() => error.value),
     load,
+    loadDirectory,
+    directoryReady: computed(() => directoryReady.value),
+    directoryLoading: computed(() => !!directoryRead.value),
+    directoryError: computed(() => directoryError.value),
     get canRestore() {
       return accessKey !== null;
     },
@@ -195,6 +262,7 @@ export function createConsoleIdentity(
       return write(
         (caller) => source.createRole(caller, input),
         (saved) => {
+          cancelDirectoryRead();
           epoch++;
           installRoles([
             ...Object.values(roles).filter((r) => r.id !== saved.id),
@@ -311,12 +379,28 @@ export const consoleIdentity = createConsoleIdentity(
   [],
   consoleUserSource
 );
-export function identityLabel(userId?: string) {
-  return (
-    consoleIdentity.users.find((entry) => entry.userId === userId)?.displayName ??
-    userId ??
-    "未提供"
+/** Read only when other names are visible. Rendering and selection always work by ID. */
+export function useDirectoryNames(visible: () => boolean) {
+  watch(
+    () =>
+      !consoleIdentity.directoryReady.value &&
+      !consoleIdentity.directoryError.value &&
+      canUseConsole(consoleIdentity.current.value, "users.manage") &&
+      visible(),
+    (shown) => {
+      if (shown) void consoleIdentity.loadDirectory();
+    },
+    { immediate: true }
   );
+}
+export const directoryNames = computed(
+  () =>
+    new Map(
+      consoleIdentity.users.map(({ userId, displayName }) => [userId, displayName])
+    )
+);
+export function identityLabel(userId?: string) {
+  return (userId && directoryNames.value.get(userId)) ?? userId ?? "未提供";
 }
 export function captureTaskCaller(): TaskCaller {
   return consoleIdentity.requireCaller();

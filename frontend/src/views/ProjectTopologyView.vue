@@ -263,7 +263,10 @@ async function refresh() {
   }
 }
 
-onMounted(refresh);
+onMounted(() => {
+  void refresh();
+  if (isAdmin.value) void consoleIdentity.loadDirectory();
+});
 onBeforeUnmount(() => {
   disposed = true;
   activeRequest?.abort();
@@ -503,7 +506,22 @@ onBeforeUnmount(() => {
             <span class="pt-card__label">操作员访问授权</span>
             <router-link class="pt-link" to="/?view=users">管理授权</router-link>
           </div>
-          <div v-if="grantedOperators(project.projectId).length > 0" class="pt-chips">
+          <span v-if="!consoleIdentity.directoryReady.value" class="pt-muted">
+            <template v-if="consoleIdentity.directoryLoading.value"
+              >正在读取授权名单…</template
+            >
+            <template v-else
+              >暂时无法读取授权名单。<el-button
+                link
+                @click="consoleIdentity.loadDirectory(true)"
+                >重试</el-button
+              ></template
+            >
+          </span>
+          <div
+            v-else-if="grantedOperators(project.projectId).length > 0"
+            class="pt-chips"
+          >
             <el-tag
               v-for="op in grantedOperators(project.projectId)"
               :key="op.userId"

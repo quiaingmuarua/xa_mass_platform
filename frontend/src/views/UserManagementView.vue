@@ -150,7 +150,7 @@ async function loadProjects() {
 }
 onMounted(() => {
   void loadProjects();
-  void consoleIdentity.load(true);
+  void consoleIdentity.loadDirectory();
 });
 onBeforeUnmount(() => {
   active = false;
@@ -205,7 +205,8 @@ async function issueKey(user: ConsoleUser) {
     if (!user.enabled)
       await ElMessageBox.confirm(
         "启用后保留的个人 API Key 也会按当前授权恢复使用。",
-        "启用并签发平台密钥"
+        "启用并签发平台密钥",
+        { confirmButtonText: "启用并签发", cancelButtonText: "取消" }
       );
     if (user.hasAccessKey)
       await ElMessageBox.confirm(
@@ -231,7 +232,7 @@ async function refreshUsers() {
   refreshing.value = true;
   try {
     await Promise.all([
-      consoleIdentity.load(true),
+      consoleIdentity.loadDirectory(true),
       mock ? undefined : refreshProviders()
     ]);
   } finally {
@@ -301,7 +302,18 @@ function projectLabel(projectId: string) {
         Worker 授权
       </button>
     </div>
-    <RoleManagement v-if="tab === 'roles'" />
+    <div v-if="!consoleIdentity.directoryReady.value" class="user-management__heading">
+      <p v-if="consoleIdentity.directoryLoading.value" role="status">
+        正在读取用户和角色…
+      </p>
+      <template v-else>
+        <p role="alert">
+          {{ consoleIdentity.directoryError.value || "没有可用的管理目录" }}
+        </p>
+        <el-button @click="refreshUsers">刷新用户</el-button>
+      </template>
+    </div>
+    <RoleManagement v-else-if="tab === 'roles'" />
     <WorkerGrants v-else-if="tab === 'workers' && platform" :initial-user="target" />
     <template v-else>
       <header class="user-management__heading">
@@ -311,7 +323,7 @@ function projectLabel(projectId: string) {
         </div>
         <div>
           <el-button
-            :loading="refreshing || consoleIdentity.loading.value"
+            :loading="refreshing || consoleIdentity.directoryLoading.value"
             @click="refreshUsers"
             >刷新用户</el-button
           ><el-button type="primary" @click="open()">新增用户</el-button>
@@ -344,13 +356,6 @@ function projectLabel(projectId: string) {
         {{ directoryError }}
         <el-button @click="loadProjects">重试 Project 目录</el-button>
       </div>
-      <el-alert
-        v-if="consoleIdentity.error.value"
-        :title="consoleIdentity.error.value"
-        type="error"
-        :closable="false"
-        role="alert"
-      />
       <el-table :data="consoleIdentity.users" row-key="userId" aria-label="用户列表">
         <el-table-column prop="userId" label="userId" min-width="100" />
         <el-table-column prop="displayName" label="名称" min-width="130" />

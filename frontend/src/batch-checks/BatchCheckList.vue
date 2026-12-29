@@ -5,7 +5,7 @@ import { ElTable, ElTableColumn, type TableInstance } from "element-plus";
 import "element-plus/es/components/table/style/css";
 import "element-plus/es/components/table-column/style/css";
 import { taskScope } from "@/access-policy";
-import { consoleIdentity, identityLabel } from "@/console-identity";
+import { consoleIdentity, identityLabel, useDirectoryNames } from "@/console-identity";
 import type { TaskHistorySource } from "@/task-history/source";
 import { normalizeTaskUserId } from "@/task-user-id";
 import { copyText } from "@/task-workbench/helpers";
@@ -150,6 +150,13 @@ const filtered = computed(() =>
     : baseFiltered.value.filter((task) => taskStage(task) === filters.state)
 );
 
+useDirectoryNames(
+  () =>
+    allTasks &&
+    filtered.value.some(
+      (row) => row.userId && row.userId !== consoleIdentity.current.value?.userId
+    )
+);
 function rememberScroll({
   scrollTop,
   scrollLeft
