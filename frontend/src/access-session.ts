@@ -124,6 +124,26 @@ export async function refreshProviders() {
     activeProviders.value = null;
   }
 }
+// Only the tab that started invited enrollment carries the link across the provider redirect.
+const inviteReturn = "xa-mass.invite-return";
+export function takeInvitation() {
+  const fragment = location.hash.slice(1);
+  if (fragment) history.replaceState(history.state, "", location.pathname);
+  const savedToken = saved(inviteReturn);
+  saved(inviteReturn, null);
+  return fragment || (externalResult ? savedToken : null);
+}
+export async function invitedSession(user: string) {
+  const login = await checkBrowser();
+  if (!login || login.userId !== user) throw new Error("请重新登录");
+  available = login;
+  saved(accessKeyStorageKey, null);
+  saved(mode, login.instance);
+  finishLink();
+  channel?.postMessage("change");
+  return login;
+}
+
 export async function prepareBrowser() {
   if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock") return;
   await refreshProviders();
@@ -136,10 +156,16 @@ export async function prepareBrowser() {
     window.addEventListener("focus", () => void checkActive());
     window.addEventListener("pageshow", () => void checkActive());
     available = await checkBrowser();
-    if (externalResult === "signed" && available && saved(binding) === "login") {
+    if (
+      externalResult === "signed" &&
+      available &&
+      (saved(binding) === "login" ||
+        (location.pathname === "/llm/invite" && saved(inviteReturn)))
+    ) {
       saved(accessKeyStorageKey, null);
       saved(mode, available.instance);
-      finishLink();
+      if (location.pathname === "/llm/invite") saved(binding, null);
+      else finishLink();
       channel?.postMessage("change");
     }
   } catch {
@@ -159,19 +185,29 @@ export function continueBrowser() {
     location.reload();
   }
 }
-export async function startExternal(name: Provider, bind: boolean) {
+export async function startExternal(
+  name: Provider,
+  bind: boolean,
+  invitation?: string
+) {
   if (bind && !current) throw new Error();
-  const intent = bind ? crypto.randomUUID() : "login";
+  if (invitation && saved(inviteReturn, invitation) !== invitation) throw new Error();
+  const intent = bind || invitation ? crypto.randomUUID() : "login";
   if (saved(binding, intent) !== intent) throw new Error();
   saved(destination, location.href);
   const response = await fetch("/api/v1/auth/" + name + "/start", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(bind ? { ...sessionAuthHeaders(), ...bindingHeaders() } : {})
+      ...(bind
+        ? { ...sessionAuthHeaders(), ...bindingHeaders() }
+        : invitation
+          ? bindingHeaders()
+          : {})
     },
     body: JSON.stringify({
-      purpose: bind ? "bind" : "login",
+      purpose: bind ? "bind" : invitation ? "invite" : "login",
+      invitation,
       workspace: location.pathname.startsWith("/llm/") ? "llm" : "console"
     })
   });

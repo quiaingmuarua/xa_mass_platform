@@ -169,7 +169,7 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
         failures.append("Missing or invalid activation checks for XA LLM supply")
         return {"passed": False}
     scripts = {}
-    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
+    pages = ("/", "/llm/", "/llm/login", "/llm/invite", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
              "/llm/agents", "/llm/customers", "/llm/providers?tab=model-groups", "/llm/providers?tab=consumer-grants",
              "/llm/providers?tab=api-providers",
              "/llm/providers?tab=overview", "/llm/providers?tab=instances",

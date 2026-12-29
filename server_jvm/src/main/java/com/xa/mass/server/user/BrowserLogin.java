@@ -15,7 +15,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Service;
 import static com.xa.mass.server.user.BrowserSessions.random;
 
-/** Two separate flows: sign in to an existing account, or propose a link for explicit confirmation. */
+/** Existing sign-in, explicit identity linking, and a tab-bound proposal for invited enrollment. */
 @Service
 public final class BrowserLogin {
     private static final String COOKIE = "__Host-xa-mass-session";
@@ -30,7 +30,10 @@ public final class BrowserLogin {
     private final java.util.function.LongSupplier now;
     private final LinkedHashMap<String, Flow> pending = new LinkedHashMap<>();
 
-    public record Start(String purpose, String workspace) {}
+    public record Start(String purpose, String workspace, String invitation) {
+        public Start(String purpose, String workspace) { this(purpose,workspace,null); }
+        @Override public String toString() { return "LoginStart"; }
+    }
     public record Location(String url) {}
     public record Session(String userId, String provider, String instance, String csrf, long expiresAt) {
         @Override public String toString() { return "Session"; }
@@ -38,7 +41,7 @@ public final class BrowserLogin {
     public record Link(String provider, String displayLabel, long linkedAt) {}
     public record Methods(boolean hasAccessKey, List<Link> identities, Link pending) {}
     private record Flow(String provider, String state, String verifier, String nonce, String destination,
-                        String userId, String credential, String intent, long limit, UserDirectory.Identity proposal) {
+                        String userId, String credential, String intent, long limit, String invitation, UserDirectory.Identity proposal) {
         @Override public String toString() { return "Authorization"; }
     }
 
@@ -91,13 +94,18 @@ public final class BrowserLogin {
         var client = providers.get(provider);
         var caller = (TaskCaller) request.getAttribute(AccessKeyFilter.CALLER_ATTRIBUTE);
         boolean bind = "bind".equals(start.purpose());
+        boolean invite = "invite".equals(start.purpose());
         if (client == null || !origin(request) || bind != (caller != null)
-                || !bind && !"login".equals(start.purpose())) throw invalid();
+                || !bind && !invite && !"login".equals(start.purpose())
+                || invite && (!"llm".equals(start.workspace()) || !users.enrollmentEnabled("chat")
+                || start.invitation()==null || !start.invitation().matches("[a-zA-Z0-9_-]{43}"))) throw invalid();
         String destination = "llm".equals(start.workspace()) ? "/llm/" : "/";
         String intent = request.getHeader("X-XA-Binding");
-        if (bind && (intent == null || !intent.matches("[a-zA-Z0-9_-]{32,100}"))) throw invalid();
-        var flow = new Flow(provider, random(), random(), random(), destination, bind ? caller.userId() : null,
-                bind ? credential(request) : null, bind ? intent : null, now.getAsLong() + TIMEOUT.toNanos(), null);
+        if ((bind || invite) && (intent == null || !intent.matches("[a-zA-Z0-9_-]{32,100}"))) throw invalid();
+        var flow = new Flow(provider, random(), random(), random(), invite ? "/llm/invite" : destination,
+                bind ? caller.userId() : null, bind ? credential(request) : invite ? browser(request) : null,
+                bind || invite ? intent : null, now.getAsLong() + TIMEOUT.toNanos(),
+                invite ? UserDirectory.hash(start.invitation()) : null,null);
         String handle = random();
         synchronized (pending) {
             pending.remove(cookie(request, FLOW));
@@ -125,16 +133,19 @@ public final class BrowserLogin {
         try {
             var verified = oauth.exchange(provider, providers.get(provider), code, flow.verifier(), flow.nonce());
             if (expired(flow)) return result + "invalid";
-            if (flow.userId() != null) {
+            boolean invite = flow.invitation() != null;
+            if (invite && !flow.credential().equals(browser(request))) return result+"invalid";
+            var issued = flow.userId()==null ? users.login(verified, cookie(request, COOKIE)) : null;
+            if (flow.userId() != null || invite && issued == null) {
+                String id = invite ? users.availableMemberId() : flow.userId();
                 synchronized (pending) {
                     clean();
                     if (pending.size() >= 4096) return result + "busy";
-                    pending.put(handle, new Flow(provider, null, null, null, flow.destination(), flow.userId(),
-                            flow.credential(), flow.intent(), flow.limit(), verified));
+                    pending.put(handle, new Flow(provider, null, null, null, flow.destination(), id,
+                            flow.credential(), flow.intent(), flow.limit(),flow.invitation(),verified));
                 }
-                return result + "confirm";
+                return result + (invite ? "invited" : "confirm");
             }
-            var issued = users.login(verified, cookie(request, COOKIE));
             if (issued == null) return result + "unlinked";
             setCookie(response, COOKIE, issued.token(), BrowserSessions.TTL);
             setCookie(response, FLOW, "", Duration.ZERO);
@@ -176,12 +187,78 @@ public final class BrowserLogin {
         return methods(request, caller);
     }
 
+    private static String browser(HttpServletRequest request) {
+        return UserDirectory.hash(java.util.Objects.toString(cookie(request,COOKIE),""));
+    }
+
+    /** Only this Server can construct the proof. Neither an external subject nor the new account ID
+     * can be picked by a request. The browser proof is checked again under the directory lock. */
+    public final class Applicant {
+        private final HttpServletRequest request;
+        private final String userId;
+        private final Flow flow;
+        private Applicant(HttpServletRequest request,String id,Flow flow) {
+            this.request=request;
+            userId=id;
+            this.flow=flow;
+        }
+        public String userId() { return userId; }
+        public boolean existing() { return flow==null; }
+        public String displayName() {
+            return existing() ? users.findUser(userId).displayName() : flow.proposal().displayLabel();
+        }
+        private void revalidate() {
+            if (existing()) {
+                var key = request.getHeader("Authorization");
+                var caller = key == null ? authenticate(request) : users.authenticate(key.substring(7));
+                if (!userId.equals(caller.userId())) throw invalid();
+            } else synchronized (pending) {
+                if (current(request)!=flow || !flow.credential().equals(browser(request))) throw invalid();
+            }
+        }
+        public void enroll(String name,String sponsor,java.math.BigDecimal gift,
+                           com.xa.mass.server.credits.PlatformWallet wallets,
+                           UserDirectory.InvitationWrite membership,Runnable publish) {
+            users.invite("chat",userId,name,existing() ? null : flow.proposal(),this::revalidate,
+                    sponsor,gift,wallets,membership,publish);
+        }
+        /** Login is a separate, recoverable step. Only the original, still-linked identity can sign in. */
+        public boolean finish(HttpServletResponse response) {
+            if (existing()) return true;
+            synchronized (pending) {
+                if (!pending.remove(cookie(request,FLOW),flow)) return false;
+            }
+            setCookie(response,FLOW,"",Duration.ZERO);
+            try {
+                var session = users.loginInvited(userId,flow.proposal(),cookie(request,COOKIE));
+                if (session == null) return false;
+                setCookie(response,COOKIE,session.token(),BrowserSessions.TTL);
+                return true;
+            } catch (IllegalStateException | ServerException unavailable) {
+                return false;
+            }
+        }
+    }
+
+    public Applicant applicant(HttpServletRequest request,String invitation) {
+        var caller=(TaskCaller) request.getAttribute(AccessKeyFilter.CALLER_ATTRIBUTE);
+        if (caller!=null) return new Applicant(request,caller.userId(),null);
+        if (!origin(request) || invitation==null) throw invalid();
+        synchronized (pending) {
+            var flow=current(request);
+            if (flow==null || flow.proposal()==null || !UserDirectory.hash(invitation).equals(flow.invitation())
+                    || !single(request,"X-XA-Binding",flow.intent()) || !flow.credential().equals(browser(request)))
+                throw invalid();
+            return new Applicant(request,flow.userId(),flow);
+        }
+    }
+
     private static Link link(UserDirectory.Identity identity) {
         return new Link(identity.provider(), identity.displayLabel(), identity.linkedAt());
     }
 
     private boolean matches(Flow flow, TaskCaller caller, HttpServletRequest request) {
-        return flow != null && flow.proposal() != null && caller.userId().equals(flow.userId())
+        return flow != null && flow.invitation()==null && flow.proposal() != null && caller.userId().equals(flow.userId())
                 && flow.credential().equals(credential(request)) && single(request, "X-XA-Binding", flow.intent());
     }
 

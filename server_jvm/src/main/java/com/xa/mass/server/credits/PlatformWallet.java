@@ -257,6 +257,72 @@ public final class PlatformWallet {
         }
     }
 
+    /** Internal, low-frequency transfer. The business owner inserts its unique receipt in
+     * work. Nothing is posted on rollback. Never hold the admission monitor across JDBC. */
+    public boolean transfer(String payer, String recipient, BigDecimal units,
+                            boolean creatingRecipient, RuntimeDatabase.SqlTransaction<Void> work) throws SQLException {
+        if (payer.equals(recipient) || units.signum() <= 0 || units.scale() != 0)
+            throw new IllegalArgumentException("Invalid transfer");
+        var from = wallet(payer);
+        // A new ID is private to the directory write lock. Rejected invitations must not
+        // accumulate new zero-balance accounts in the live map.
+        var to = wallet(recipient);
+        boolean published = false;
+        var first = payer.compareTo(recipient) < 0 ? from : to;
+        var second = first == from ? to : from;
+        first.control.lock();
+        second.control.lock();
+        try {
+            synchronized (to) {
+                if (to.uncertain) throw unavailable(null);
+            }
+            synchronized (from) {
+                if (from.uncertain || !database.admitting()) throw unavailable(null);
+                if (from.available().compareTo(units) < 0) return false;
+                from.reserved = units;
+            }
+            try {
+                database.publishTransaction(c -> {
+                    work.execute(c);
+                    try (var q = c.prepareStatement("""
+                            INSERT INTO platform.credit_accounts(user_id,balance,updated_at)
+                            SELECT id,delta,? FROM (VALUES (?::text,?::numeric),(?::text,?::numeric)) AS t(id,delta)
+                            ORDER BY id ON CONFLICT(user_id) DO UPDATE SET
+                            balance=platform.credit_accounts.balance+excluded.balance,updated_at=excluded.updated_at
+                            """)) {
+                        q.setLong(1,System.currentTimeMillis());
+                        q.setString(2,payer);
+                        q.setBigDecimal(3,units.negate());
+                        q.setString(4,recipient);
+                        q.setBigDecimal(5,units);
+                        if (q.executeUpdate()!=2) throw new SQLException("Incomplete wallet transfer");
+                    }
+                    return null;
+                });
+                synchronized (from) {
+                    from.posted = from.posted.subtract(units);
+                    from.reserved = ZERO;
+                }
+                synchronized (to) { to.posted = to.posted.add(units); }
+                published = true;
+                return true;
+            } catch (RuntimeDatabase.UnconfirmedCommit failure) {
+                synchronized (from) { from.uncertain = true; }
+                synchronized (to) { to.uncertain = true; }
+                throw failure;
+            } finally {
+                synchronized (from) { from.reserved = ZERO; }
+            }
+        } finally {
+            if (creatingRecipient && !published) synchronized (to) {
+                if (!to.uncertain && to.posted.signum()==0 && to.pending.signum()==0 && to.reserved.signum()==0)
+                    accounts.remove(recipient,to);
+            }
+            second.control.unlock();
+            first.control.unlock();
+        }
+    }
+
     public BigDecimal postedIn(Connection c,String user) throws SQLException {
         try (var q=c.prepareStatement("SELECT balance FROM platform.credit_accounts WHERE user_id=?")) {
             q.setString(1,user);

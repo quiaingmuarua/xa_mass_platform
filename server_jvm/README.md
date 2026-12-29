@@ -205,10 +205,11 @@ closed Group remains visible and removable. Rotation preserves assignments.
 Browser sessions and programmatic keys resolve the same platform user. The
 directory publishes `enabled` independently of `hasAccessKey`. The only durable
 external identity is a unique GitHub numeric ID or Google subject per provider,
-linked to an existing user. Display labels are informational. There is no
+linked to a stable user, including a member created at invitation confirmation.
+Display labels are informational. There is no
 email lookup, automatic registration, claim-based permission grant or token store.
 
-A same-origin POST starts login or linking. The Server holds at most 4,096
+A same-origin POST starts login, linking or an invitation proposal. The Server holds at most 4,096
 single-use flows for ten minutes, binding the provider, state, S256 challenge
 and verifier, browser cookie and intent. Google ID tokens require a matching
 signature, issuer, audience, authorized party, time and nonce. GitHub identity
@@ -285,6 +286,24 @@ The `platform.roles` transaction publishes before the effective
 snapshot changes. Back up the directory before adding custom roles. Restoring
 a binary that accepts only fixed roles also requires the matching backup.
 
+### Invited membership
+
+[XA LLM invitations](../xa-llm/README.md#invited-customers) use the existing
+browser authorization with purpose `invite`, a link token and a tab-bound
+`X-XA-Binding`. The unlinked callback keeps a verified identity for the
+remaining login-flow lifetime. Ordinary login still returns unlinked.
+Only the matching browser, tab and invitation may confirm. An already linked
+identity signs in as its original user. An explicit key or session must
+authenticate as supplied and is rechecked inside the directory write lock.
+
+The Server chooses a new member ID, enables the account, links the provider
+and grants chat in the same transaction as application membership and any
+transfer. No platform key is issued. An existing consumer keeps their other
+grants, identity and account. A lost response can be checked with the original
+request ID after login. Session establishment follows commit. If it fails,
+sign in normally with the verified identity. The older request-code flow
+below remains available for assisted onboarding without gifts.
+
 ### Project enrollment
 
 The anonymous `GET /api/v1/projects/{projectId}/enrollments/availability` returns
@@ -320,6 +339,19 @@ Only [chat](../xa-llm/README.md#customer-operations) implements it.
 Existing delegated member creation remains separate and requires
 `chat.members.create`. It confers no access to the customer's ledger.
 See [account cutover](../distribution/server/POSTGRESQL.md#account-permission-cutover).
+
+### Invitation transfers
+
+Only trusted application code can move an exact amount between two distinct
+wallets with a unique business receipt. The directory takes its write lock
+after the application policy and definition locks. Wallet controls follow in
+stable user ID order. Reserve from available funds, insert the account and
+application evidence and apply equal and opposite deltas under the same
+Runtime owner and PostgreSQL commit. No new per-inference work is involved.
+Zero gifts use the same publication boundary without wallet locks.
+A rollback releases the reservation. An ambiguous directory commit fences
+admission until the existing owner recovery procedure reloads durable state.
+Inspect the original receipt before taking further action.
 
 ### User credit accounts
 

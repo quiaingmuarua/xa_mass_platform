@@ -1,3 +1,4 @@
+import { bindingHeaders } from "@/access-session";
 import { inject, type InjectionKey } from "vue";
 import { callerHeaders, HttpOriginError, type TaskCaller } from "@/task-caller";
 import { captureTaskCaller, expireLogin, llmIdentity, recheckLogin } from "../identity";
@@ -31,6 +32,18 @@ export const accessReasons: Record<string, string> = {
 };
 
 export const apiErrors: Record<string, string> = {
+  invalid_invitation: "邀请链接已失效，请联系邀请人获取新链接。",
+  invitation_disabled: "当前环境未开放邀请注册，请联系管理员。",
+  invitation_changed: "邀请条件或授权已更新，请重新核对方案。",
+  invitation_unavailable: "暂时无法核对邀请，请稍后刷新。",
+  invalid_amount: "赠送金额和预算须为非负美元金额，最多六位小数。",
+  invalid_name: "请填写有效的显示名称。",
+  invalid_limit: "开户人数上限须为正整数。",
+  already_enrolled: "此身份已领取过注册赠送，请使用原账号登录或联系邀请人。",
+  gift_unavailable: "当前无法完成注册赠送，请联系邀请人。",
+  full: "邀请名额已用完，请联系邀请人。",
+  paused: "当前邀请已暂停。",
+  "18004": "当前无法完成注册赠送，请联系邀请人。",
   agent_unavailable: "代理商不存在或已停用，请刷新后重新选择。",
   customer_unavailable: "当前范围内没有该客户，请返回客户列表核对。",
   usage_disabled: "当前部署未启用持久化消费，请联系管理员核对配置。",
@@ -157,7 +170,12 @@ export async function workspaceRequest(
   body?: Record<string, unknown>,
   caller?: TaskCaller
 ): Promise<unknown> {
-  const enrollment = suffix.startsWith("/enrollments/");
+  const invitation = suffix.startsWith("/invitations/");
+  const enrollment =
+    suffix.startsWith("/enrollments/") ||
+    (invitation &&
+      suffix !== "/invitations/enabled" &&
+      suffix !== "/invitations/rotate");
   const url = enrollment
     ? base.replace(/\/llm$/, "/projects/chat") + suffix
     : base + suffix;
@@ -168,7 +186,11 @@ export async function workspaceRequest(
     method: body ? "POST" : "GET",
     signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
     headers: {
-      ...(auth ? callerHeaders(auth) : {}),
+      ...(auth
+        ? callerHeaders(auth)
+        : invitation && enrollment
+          ? bindingHeaders()
+          : {}),
       ...(body ? { "Content-Type": "application/json" } : {})
     },
     redirect: "error",

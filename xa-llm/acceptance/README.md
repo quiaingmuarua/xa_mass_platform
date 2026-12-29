@@ -1553,6 +1553,14 @@ python -B -u xa-llm/acceptance/usage_proof.py \
   --host-jar xa-llm/worker-host/build/libs/llm-worker.jar
 ```
 
+Fresh installs also exercise [invited signup](../README.md#invited-customers)
+with the signed Google and GitHub fixtures, first Key, Playground, agent scope,
+duplicate claims, concurrent budget exhaustion, rollback, restart and restore.
+Append `--invitations-only` to the command above for the isolated signup check.
+Its controlled rate and two output tokens give a $0.20 debit. The full workload
+keeps its own reference and compares actual amounts. Neither registers a public
+client or calls a paid provider.
+
 For a fresh installation, the same workload uses a private HTTPS proxy and
 an ephemeral issuer key for the test JVM. The browser intercepts authorization
 pages. The Server exchanges single-use codes at its fixed provider URLs using

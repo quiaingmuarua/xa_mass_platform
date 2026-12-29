@@ -410,7 +410,7 @@ public final class UserDirectory implements AutoCloseable {
 
     public boolean memberCreationEnabled() { return members != null && members.enabled(); }
 
-    boolean enrollmentEnabled(String id) {
+    public boolean enrollmentEnabled(String id) {
         return memberCreationEnabled() && members.agentEnrollment() && members.project().equals(id);
     }
 
@@ -458,6 +458,64 @@ public final class UserDirectory implements AutoCloseable {
                 publish.run();
             });
             return new IssuedAccessKey(userId, null);
+        });
+    }
+
+    /** The application supplies its membership write, the Server supplies verified identity markers.
+     * Raw provider subjects never leave the directory. */
+    @FunctionalInterface
+    public interface InvitationWrite {
+        void insert(java.sql.Connection connection, Map<String,String> claims) throws java.sql.SQLException;
+    }
+
+    String availableMemberId() {
+        String id;
+        do {
+            id = Long.toString(RANDOM.nextLong(2821109907456L,101559956668416L),36);
+        } while (snapshot.users().containsKey(id) || members.reservedIds().contains(id));
+        return id;
+    }
+
+    void invite(String project, String id, String name, @Nullable Identity identity, Runnable revalidate,
+                @Nullable String sponsor, java.math.BigDecimal gift, com.xa.mass.server.credits.PlatformWallet wallets,
+                InvitationWrite membership, Runnable publish) {
+        write(() -> {
+            revalidate.run();
+            if (!enrollmentEnabled(project)) throw rejected("Enrollment disabled");
+            projects.require(project);
+            if (sponsor != null) requireActiveSponsor(sponsor,project);
+            else if (gift.signum()!=0) throw rejected("Direct invitation cannot transfer funds");
+            if (!(store instanceof PostgresUserDirectoryStore db))
+                throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE,"userDirectory.invite",null,null);
+            Entry joined;
+            if (identity != null) {
+                if (!loginProviders.contains(identity.provider()) || snapshot.external().containsKey(identity.key())
+                        || snapshot.users().containsKey(id) || members.reservedIds().contains(id))
+                    throw conflict("Invitation identity changed");
+                var user = normalize(new User(id,name,members.member().id(),List.of(project)));
+                joined = new Entry(user,null,true,List.of(identity));
+            } else {
+                checkJoin(project,id);
+                var old = snapshot.users().get(id);
+                var user = old.user();
+                var grants = new ArrayList<>(user.projectIds());
+                grants.add(project);
+                joined = old.withUser(normalize(new User(id,user.displayName(),user.role(),grants,
+                        user.workerGroupIds(),user.allProjects())));
+            }
+            var claims = new LinkedHashMap<String,String>();
+            if (gift.signum()>0) for (var link : joined.identities())
+                claims.put(link.provider(),hash("invitation:"+project+":"+link.provider()+":"+link.subject()));
+            var next = new LinkedHashMap<>(snapshot.users());
+            next.put(id, joined);
+            persist("invite",next, seed -> {
+                db.invite(joined.user(),identity,sponsor,gift,wallets,c -> {
+                    membership.insert(c,Map.copyOf(claims));
+                    return null;
+                });
+                publish.run();
+            });
+            return null;
         });
     }
 
@@ -547,9 +605,13 @@ public final class UserDirectory implements AutoCloseable {
 
     // Rare login writes share the account publication lock. No network calls while holding it.
     BrowserSessions.Issued login(Identity identity, String previous) {
+        return loginInvited(null,identity,previous);
+    }
+
+    BrowserSessions.Issued loginInvited(@Nullable String expected, Identity identity, String previous) {
         return write(() -> {
             var id = snapshot.external().get(identity.key());
-            if (id == null || !loginProviders.contains(identity.provider())) return null;
+            if (id == null || expected != null && !expected.equals(id) || !loginProviders.contains(identity.provider())) return null;
             applicationCaller(id);
             return sessions.issue(id, identity.provider(), previous);
         });

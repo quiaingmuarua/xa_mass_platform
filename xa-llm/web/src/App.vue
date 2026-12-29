@@ -16,7 +16,10 @@ onMounted(() => theme.apply());
   <ElConfigProvider :locale="zhCn">
     <p v-if="!config.ok">服务地址配置无效</p>
     <router-view v-else v-slot="{ Component, route }">
-      <component :is="Component" v-if="route.name === 'login'" />
+      <component
+        :is="Component"
+        v-if="route.name === 'login' || route.name === 'invite'"
+      />
       <ChatSessionProvider
         v-else-if="llmIdentity.current.value"
         :key="llmIdentity.current.value.userId"

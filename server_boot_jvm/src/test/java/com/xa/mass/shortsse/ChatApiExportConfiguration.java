@@ -21,6 +21,10 @@ public class ChatApiExportConfiguration {
         return new UsageHistoryController(null, null, null, null);
     }
 
+    @Bean InvitationController invitationDocumentation() {
+        return new InvitationController(null,null,null);
+    }
+
     @Bean AgentController agentDocumentation() {
         return new AgentController(null, null, null);
     }

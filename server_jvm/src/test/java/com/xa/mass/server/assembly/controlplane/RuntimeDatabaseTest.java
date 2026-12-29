@@ -42,6 +42,8 @@ class RuntimeDatabaseTest {
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
                         AND a.provider IS NULL AND d.minimum_runtime_contract=8
+                        AND NOT EXISTS (SELECT FROM llm.invitations)
+                        AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id
                         JOIN llm.key_assignments a ON a.key_id=k.id CROSS JOIN platform.deployment d
                     WHERE k.id='old' AND a.maker='maker'

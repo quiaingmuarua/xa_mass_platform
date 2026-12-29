@@ -29,6 +29,7 @@ import {
 } from "./customers";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity } from "../identity";
+import ManageInvitation from "./ManageInvitation.vue";
 import ConfirmCustomer from "./ConfirmCustomer.vue";
 import CustomerOverview from "./CustomerOverview.vue";
 
@@ -431,6 +432,14 @@ onBeforeUnmount(() => {
         }}
       </div>
       <div class="head-actions">
+        <ManageInvitation
+          v-if="
+            admin ||
+            canUseConsole(llmIdentity.current.value ?? null, 'customers.create')
+          "
+          :base="base"
+          :direct="admin"
+        />
         <ConfirmCustomer
           v-if="
             !admin &&

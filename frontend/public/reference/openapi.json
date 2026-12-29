@@ -1811,6 +1811,281 @@
         },
         "type" : "object"
       },
+      "InvitationActivated" : {
+        "properties" : {
+          "receipt" : {
+            "$ref" : "#/components/schemas/InvitationReceipt"
+          },
+          "signedIn" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationActivation" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "token" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationLink" : {
+        "properties" : {
+          "budgetUsd" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "enrolled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "grantedUsd" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "maxEnrollments" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationLookup" : {
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationManagement" : {
+        "properties" : {
+          "availableUsd" : {
+            "type" : "string"
+          },
+          "configured" : {
+            "type" : "boolean"
+          },
+          "direct" : {
+            "type" : "boolean"
+          },
+          "invitation" : {
+            "$ref" : "#/components/schemas/InvitationLink"
+          },
+          "options" : {
+            "items" : {
+              "$ref" : "#/components/schemas/InvitationOption"
+            },
+            "type" : "array"
+          },
+          "reconciling" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationOption" : {
+        "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
+          "chargeCredits" : {
+            "type" : "boolean"
+          },
+          "freePlayground" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "playground" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationPreview" : {
+        "properties" : {
+          "chargeCredits" : {
+            "type" : "boolean"
+          },
+          "direct" : {
+            "type" : "boolean"
+          },
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "playground" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sponsor" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationReceipt" : {
+        "properties" : {
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationRequestId" : {
+        "properties" : {
+          "requestId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationReview" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "existing" : {
+            "type" : "boolean"
+          },
+          "invitation" : {
+            "$ref" : "#/components/schemas/InvitationPreview"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationRotation" : {
+        "properties" : {
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationSettings" : {
+        "properties" : {
+          "authorization" : {
+            "type" : "string"
+          },
+          "budgetUsd" : {
+            "type" : "string"
+          },
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "maxEnrollments" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationSummary" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "enrolled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "giftUsd" : {
+            "type" : "string"
+          },
+          "grantedUsd" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationToggle" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Issued" : {
         "properties" : {
           "key" : {
@@ -2962,6 +3237,9 @@
               "$ref" : "#/components/schemas/Grantable"
             },
             "type" : "array"
+          },
+          "invitation" : {
+            "$ref" : "#/components/schemas/InvitationSummary"
           },
           "revision" : {
             "type" : "string"
@@ -4382,6 +4660,9 @@
       },
       "Start" : {
         "properties" : {
+          "invitation" : {
+            "type" : "string"
+          },
           "purpose" : {
             "type" : "string"
           },
@@ -8368,6 +8649,210 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Discover authorized Desktop names for one model provider",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/invitations" : {
+      "get" : {
+        "operationId" : "invitations",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationManagement"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Read my invitation, eligible offers and available funding. Project managers manage direct enrollment.",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "operationId" : "saveInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationSettings"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationManagement"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Create or edit my invitation. Use revision zero to create. Shared wallet USD amounts are decimal strings.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/invitations/enabled" : {
+      "post" : {
+        "operationId" : "toggleInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationToggle"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationManagement"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Pause or resume my invitation without changing totals",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/invitations/rotate" : {
+      "post" : {
+        "operationId" : "rotateInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationRotation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationManagement"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Replace my invitation link. The previous link immediately stops working.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13075,6 +13560,118 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/projects/chat/invitations/activate" : {
+      "post" : {
+        "operationId" : "activateInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationActivation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationActivated"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Confirm the reviewed revision as an existing user or with the verified invitation flow and X-XA-Binding",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/projects/chat/invitations/preview" : {
+      "post" : {
+        "operationId" : "previewInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationLookup"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationReview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "InvitationReview an invitation. Only the verified applicant sees their own identity.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/projects/chat/invitations/status" : {
+      "post" : {
+        "operationId" : "invitationStatus",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationRequestId"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationReceipt"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Read my original invitation receipt after a lost response. Sign in first.",
         "tags" : [ "Tasks" ]
       }
     },

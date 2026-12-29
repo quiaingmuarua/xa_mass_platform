@@ -17,6 +17,14 @@ const search = ref(""),
   failure = ref(""),
   monthly = ref("");
 const offers = z.strictObject({
+  invitation: z
+    .strictObject({
+      enabled: z.boolean(),
+      enrolled: z.number().int(),
+      giftUsd: z.string(),
+      grantedUsd: z.string()
+    })
+    .nullish(),
   revision: z.string(),
   groups: z.array(
     z.strictObject({ id: z.string(), name: z.string(), selected: z.boolean() })
@@ -257,7 +265,16 @@ onBeforeUnmount(() => {
     >
       <div v-if="target" class="editor">
         <strong>{{ agentName(target) }} · XA LLM</strong>
-        <p>仅展示已启用的用户组。代理商也能开通未分组客户，客户入组后才能使用模型。</p>
+        <p v-if="policy?.invitation">
+          邀请开关{{ policy.invitation.enabled ? "已开启" : "已暂停" }} · 已开户
+          {{ policy.invitation.enrolled }} 人 · 每人赠送 ${{
+            policy.invitation.giftUsd
+          }}
+          · 累计赠送 ${{ policy.invitation.grantedUsd }}
+        </p>
+        <p>
+          邀请链接仅能选择已获准的有效组。撤销后重新授权需要代理商重新确认邀请方案。人工开户仍可暂不分组。
+        </p>
         <label v-for="group in policy?.groups" :key="group.id">
           <input v-model="chosen" type="checkbox" :value="group.id" />{{ group.name }}
         </label>

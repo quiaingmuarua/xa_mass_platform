@@ -9,6 +9,12 @@ The workbenches share [browser login](../server_jvm/README.md#browser-login)
 and support explicit platform keys in independent tabs. Server resolves each caller against the directory
 and checks Project grants and Task ownership across task entrypoints.
 
+The public [invitation landing page](../xa-llm/README.md#invited-customers)
+under /llm/invite handles first-time members before the ordinary workspace
+grant check. Keep the opaque fragment out of router return URLs. The same
+tab retains the invitation only across the provider redirect. Confirm the
+reviewed terms explicitly and use the existing Key editor after success.
+
 ## Access-key login and access
 
 Open **登录方式** after signing in to bind or remove GitHub or Google.

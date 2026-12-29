@@ -235,6 +235,14 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper, consumption);
     }
 
+    @Bean InvitationController invitationController(UserDirectory directory, ModelReference reference,
+            com.xa.mass.server.user.BrowserLogin login, com.xa.mass.server.user.Enrollments enrollments,
+            com.xa.mass.server.credits.PlatformWallet wallets) {
+        var service = new com.xa.mass.worker.javase.Invitations(consumption,directory,wallets,
+                (maker,id) -> UsagePricing.free(reference.price(maker,id)),!login.providers().isEmpty());
+        return new InvitationController(service,login,enrollments);
+    }
+
     @Bean AgentController agentController(UserDirectory directory, java.util.Optional<UsageStore> store) {
         return new AgentController(directory, consumption,store.orElse(null));
     }
