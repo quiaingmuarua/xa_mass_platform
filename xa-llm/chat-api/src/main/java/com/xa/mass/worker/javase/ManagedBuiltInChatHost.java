@@ -50,7 +50,61 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                            boolean credentialConfigured, boolean enabled, int installedWorkers,
                            int activeExecutions, String state, boolean verifying, QuotaSettings quota,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                           String restriction) {}
+                           String restriction,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           VideoStatus video) {}
+    public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt) {}
+
+    private volatile java.util.function.BiFunction<String,Boolean,VideoStatus> videoStatus =
+            (id, stopped) -> new VideoStatus(stopped, 0, 0, 0, null);
+    public void observeVideo(java.util.function.BiFunction<String,Boolean,VideoStatus> observation) {
+        videoStatus = Objects.requireNonNull(observation);
+    }
+
+    public String hostKey() { return host; }
+
+    /** Only local, enabled, trusted instances can be selected. Rechecked again at private delivery. */
+    public boolean videoEnabled(String id, String definition, String model, boolean create) {
+        var current = saved;
+        if (!available || !strict || current == null || !database.admitting()) return false;
+        var instance = current.providers.get(id);
+        if (instance == null || !current.enabled(id) ||
+                create && Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))) return false;
+        var provider = instance.upstream();
+        return provider.channel.video() && definition.equals(provider.channel.definitionId)
+                && provider.models().contains(model) && consumption.trusted(provider);
+    }
+
+    public Set<String> videoInstances(String definition, String model) {
+        checkStore();
+        var active = new TreeSet<String>();
+        for (var id : saved.providers.keySet()) if (videoEnabled(id, definition, model, true)) active.add(id);
+        return Set.copyOf(active);
+    }
+
+    private void checkVideoDrained(String id) {
+        var channel = saved.providers.get(id).upstream().channel;
+        if (!channel.video()) return;
+        try {
+            // A create intent precedes dispatch. An unresolved intent without a confirmed account fences
+            // retirement for its channel. The instance is already disabled and drained before this check.
+            boolean busy = database.inTransaction(c -> {
+                try (var q = c.prepareStatement("""
+                    SELECT 1 FROM llm.video_tasks WHERE channel=? AND
+                    state IN ('submitting','uncertain','queued','running') AND
+                    (host IS NULL OR (host=? AND instance=?)) LIMIT 1
+                    """)) {
+                    q.setString(1, channel.definitionId);
+                    q.setString(2, host);
+                    q.setString(3, id);
+                    try (var r = q.executeQuery()) { return r.next(); }
+                }
+            });
+            if (busy) throw new Failure(409, "video_unfinished");
+        } catch (java.sql.SQLException error) {
+            throw new Failure(503, "storage_unavailable");
+        }
+    }
     public record View(String hostKey, long revision, boolean available, String capturedAt,
                        Map<String, Channel> apiProviders, Map<String, Instance> providers,
                        boolean officialEnabled, Map<String, String> quotaPresets,
@@ -134,7 +188,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         int total = 0;
         for (var e : specs.entrySet()) {
             var p = e.getValue();
-            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled", "quota", "quotaBinding");
+            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled", "quota", "quotaBinding", "stopVideo");
             if (!p.containsKey("apiProvider") || !(p.get("enabled") instanceof Boolean)) throw invalid("instance");
             var prior = saved == null ? null : saved.providers.get(e.getKey());
             var config = prior != null && saved.specs.get(e.getKey()).equals(p)
@@ -239,7 +293,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             if (restriction == null && enabled && running.accepting() == 0) restriction = blocked.get(id);
             instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
                     instance.credentialConfigured(), enabled, running.accepting(), running.active(), state,
-                    verifying.contains(id), p.quota(), restriction));
+                    verifying.contains(id), p.quota(), restriction, c.video()
+                    ? videoStatus.apply(id, Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))) : null));
         });
         var presets = new TreeMap<>(QuotaSettings.TARGETS);
         for (var channel : current.channels.values()) {
@@ -332,6 +387,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 fields(input, "revision", "confirmation");
                 if (!id.equals(input.get("confirmation"))) throw invalid("confirmation");
                 if (saved.enabled(id) || route.active() != 0 || route.accepting() != 0) throw new Failure(409, "busy");
+                checkVideoDrained(id);
                 var retired = new TreeSet<>(saved.retired);
                 retired.add(id);
                 var specs = new LinkedHashMap<>(saved.specs);
@@ -340,6 +396,21 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 blocked.remove(id);
                 publishQuotas();
                 return view();
+            }
+            if (op == Operation.CONFIGURE && saved.providers.get(id).upstream().channel.video()) {
+                // A replacement credential may address a different upstream account. Never rebind old IDs.
+                if (input.containsKey("apiKey")) throw new Failure(409, "video_account_immutable");
+                if (input.containsKey("stopVideo")) {
+                    fields(input, "revision", "stopVideo");
+                    if (!(input.get("stopVideo") instanceof Boolean stopped)) throw invalid("stopVideo");
+                    var spec = new LinkedHashMap<>(prior);
+                    if (stopped) spec.put("stopVideo", true);
+                    else spec.remove("stopVideo");
+                    var specs = new LinkedHashMap<>(saved.specs);
+                    specs.put(id, Map.copyOf(spec));
+                    save(snapshot(revision + 1, saved.channels, specs), null);
+                    return view();
+                }
             }
             if (strict && op == Operation.CONFIGURE) {
                 var keys = input.keySet();
@@ -527,10 +598,12 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         try {
             String body = new Gson().toJson(Map.of("model", model, "messages",
                     List.of(Map.of("role", "user", "content", "Reply OK")), "max_tokens", 8));
-            var request = p.upstream().request(Map.of("messagesBody", body, "headers",
+            boolean video = p.upstream().channel.video();
+            var request = video ? SeedanceHandler.probe(p.upstream(), model)
+                    : p.upstream().request(Map.of("messagesBody", body, "headers",
                     Map.of("anthropic-version", "2023-06-01")), "");
             upstream = request.tag(String.class);
-            var call = client.newCall(request);
+            var call = (video ? ManagedOrigin.singleGet(client, 15) : client).newCall(request);
             call.timeout().timeout(15, TimeUnit.SECONDS);
             try (var response = call.execute()) {
                 status = response.code();
@@ -538,7 +611,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     var source = response.body().source();
                     if (!source.request(65537)) {
                         var message = object(response.body().string());
-                        if ("message".equals(message.get("type")) && message.get("content") instanceof List<?>
+                        if (video) {
+                            if (message.get("items") instanceof List<?> && message.get("total") instanceof Number
+                                    && response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json"))
+                                result = "verified";
+                        } else if ("message".equals(message.get("type")) && message.get("content") instanceof List<?>
                                 && message.get("stop_reason") instanceof String stop && !stop.isBlank()
                                 && response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {
                             result = "verified";

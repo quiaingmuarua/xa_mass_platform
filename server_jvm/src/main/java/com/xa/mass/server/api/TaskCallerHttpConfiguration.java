@@ -107,6 +107,7 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                 if (!template.equals("/api/v1/auth/logout"))
                     operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
                 if (!AccessKeyFilter.isPrepare(template) && !template.startsWith("/api/v1/worker-provider/")
+                        && !template.startsWith("/api/v1/llm/ark/")
                         && !template.startsWith("/api/v1/llm/v1/") && !template.startsWith("/api/v1/llm/desktop/"))
                     operation.addSecurityItem(new SecurityRequirement().addList("browserSession"));
                 if (!operation.getResponses().containsKey("403"))

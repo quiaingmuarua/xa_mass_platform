@@ -303,7 +303,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private static final java.util.regex.Pattern DESKTOP = java.util.regex.Pattern.compile(
             "/api/v1/llm/desktop/[a-zA-Z0-9_-]{1,64}/v1/(models|messages)");
 
+    public static final String VIDEO_TASKS = "/api/v1/llm/ark/v3/contents/generations/tasks";
+    private static final java.util.regex.Pattern VIDEO_ID = java.util.regex.Pattern.compile(VIDEO_TASKS + "/cgt-[0-9a-f]{32}");
+
     public boolean admits(String method, String path) {
+        if (path.equals(VIDEO_TASKS)) return method.equals("GET") || method.equals("POST");
+        if (VIDEO_ID.matcher(path).matches()) return method.equals("GET") || method.equals("DELETE");
         if (method.equals("GET") && path.equals("/api/v1/llm/v1/models")
                 || method.equals("POST") && path.equals("/api/v1/llm/v1/messages")) return true;
         var match = DESKTOP.matcher(path);
@@ -573,8 +578,10 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             throw new ServerException(ServerErrorCode.EXISTING_CUSTOMER, "offers.customer", null, null);
         if (index.state.policy.forUser(user) != null || !index.keysOf(user).isEmpty())
             throw new ServerException(ServerErrorCode.EXISTING_GRANT, "offers.customer", null, null);
-        try (var q = c.prepareStatement("SELECT 1 FROM llm.usage_calls WHERE user_id=? LIMIT 1")) {
+        try (var q = c.prepareStatement("SELECT 1 FROM llm.usage_calls WHERE user_id=? "
+                + "UNION ALL SELECT 1 FROM llm.video_tasks WHERE user_id=? AND state <> 'rejected' LIMIT 1")) {
             q.setString(1, user);
+            q.setString(2, user);
             try (var rows = q.executeQuery()) {
                 if (rows.next()) throw new ServerException(ServerErrorCode.EXISTING_USAGE, "offers.history", null, null);
             }
@@ -931,7 +938,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     private void validateReview(String id, ChannelReview r) {
         var target = definitions.routing().apiProviders().get(id);
-        if (!id.equals(r.definitionId()) || target == null || !r.endpointDigest().matches("[a-f0-9]{64}")
+        if (!id.equals(r.definitionId()) || target == null || target.video() || !r.endpointDigest().matches("[a-f0-9]{64}")
                 || !r.addressMode().equals(target.addressMode()) || !r.authentication().equals(target.authentication())
                 || target.endpoint() != null && !r.endpointDigest().equals(ChannelReview.endpointDigest(java.net.URI.create(target.endpoint())))
                 || !compatible(target, r.definitionRevision(), r.modelMapping())
@@ -1030,7 +1037,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     @Override public String property() { return PROPERTY; }
 
-    private record Route(String value, long version, Set<String> models, Approval approval)
+    private record Route(String value, long version, Set<String> models, Approval approval,
+                         String videoHost, String videoInstance)
             implements TaskRpcStreamService.Grant {}
 
     @Override public TaskRpcStreamService.Grant qualify(boolean local, String providerUser, Map<String, String> facts) {
@@ -1040,7 +1048,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         try {
             var target = definitions.routing().apiProviders().get(id);
             long version = Long.parseLong(facts.get("llm.definitionRevision"));
-            if (target == null || version <= 0 || version > target.definitionRevision()) return null;
+            if (target == null || version <= 0 || version > target.definitionRevision() || target.video() && !local)
+                return null;
             Approval approval = null;
             if (!local) {
                 approval = index.providers.get(List.of(providerUser, text(facts.get("llm.hostKey")),
@@ -1054,8 +1063,26 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             if (!local && (approval.review == null || version != approval.review.definitionRevision()
                     || !fingerprint.equals(approval.review.fingerprint())
                     || !approval.review.modelMapping().keySet().containsAll(models))) return null;
-            return new Route(id, version, Set.copyOf(models), approval);
+            return new Route(id, version, Set.copyOf(models), approval,
+                    target.video() ? text(facts.get("llm.hostKey")) : null,
+                    target.video() ? text(facts.get("llm.providerId")) : null);
         } catch (Failure | IllegalArgumentException invalid) { return null; }
+    }
+
+    /** The grant is signed off by the qualified built-in route, not by the upstream response. */
+    public static TaskRpcStreamService.Guard videoRoute(String channel, String model, String host,
+            Set<String> instances, java.util.function.Predicate<String> live, Selection creation,
+            java.util.function.Consumer<String> delivered) {
+        return new TaskRpcStreamService.Guard() {
+            @Override public boolean accepts(TaskRpcStreamService.Grant grant) {
+                return grant instanceof Route r && host.equals(r.videoHost) && r.videoInstance != null
+                        && instances.contains(r.videoInstance) && channel.equals(r.value) && r.models.contains(model)
+                        && live.test(r.videoInstance) && (creation == null || creation.accepts(r));
+            }
+            @Override public void delivered(TaskRpcStreamService.Grant grant) {
+                delivered.accept(((Route) grant).videoInstance);
+            }
+        };
     }
 
     public final class Selection implements TaskRpcStreamService.Guard {

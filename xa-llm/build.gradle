@@ -6,8 +6,8 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
 
 sourceSets {
-    main.java.setSrcDirs(['chat-api/src/main/java', 'worker-host/src/provider/java'])
-    test.java.setSrcDirs(['chat-api/src/test/java'])
+    main.java.setSrcDirs(['chat-api/src/main/java', 'video-api/src/main/java', 'worker-host/src/provider/java'])
+    test.java.setSrcDirs(['chat-api/src/test/java', 'video-api/src/test/java'])
 }
 tasks.named('processResources') {
     from('web/src/reference') { include 'models.catalog', 'LICENSE.models.dev' }

@@ -45,7 +45,7 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
                 || port == 0 || port > 65535 || uri.toASCIIString().length() > 2048
                 || uri.getRawUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || !uri.getRawAuthority().equals(host + (port < 0 ? "" : ":" + port))
-                || !uri.getRawPath().endsWith("/v1/messages"))
+                || !uri.getRawPath().endsWith("/v1/messages") && (local || !ApiProviderConfig.videoEndpoint(uri)))
             throw ProviderConfig.invalid("endpoint");
         var url = HttpUrl.get(uri.toASCIIString());
         if (!url.encodedPath().equals(uri.getRawPath())

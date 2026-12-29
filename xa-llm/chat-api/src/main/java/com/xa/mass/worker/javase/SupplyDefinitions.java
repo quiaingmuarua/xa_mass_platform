@@ -15,8 +15,12 @@ import com.xa.mass.kernel.assignment.WorkerQuery;
 public final class SupplyDefinitions implements AutoCloseable {
     public enum Kind { MAKER, MODEL, CHANNEL }
     public record Maker(String displayName) {}
-    public record ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases) {
-        public ActualModel { aliases = List.copyOf(aliases); }
+    public record ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases, String kind) {
+        public ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases) {
+            this(displayName, modelProvider, codingOnly, aliases, "chat");
+        }
+        public boolean video() { return "video".equals(kind); }
+        public ActualModel { aliases = List.copyOf(aliases); if (kind == null) kind = "chat"; }
     }
 
     /** Published with the directory in one volatile write. Never serialized. */
@@ -36,13 +40,18 @@ public final class SupplyDefinitions implements AutoCloseable {
                 model.validateQuery(validateQuery);
                 models.add(model);
             });
-            if (!d.defaultModel().isEmpty() && !d.actualModels().containsKey(d.defaultModel())) throw invalid("defaultModel");
+            if (!d.defaultModel().isEmpty() && (!d.actualModels().containsKey(d.defaultModel()) || d.actualModels().get(d.defaultModel()).video())) throw invalid("defaultModel");
             return new Catalog(d, Map.copyOf(names), List.copyOf(models));
         }
     }
     public record ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
-                              Map<String, String> modelMapping, long definitionRevision) {
-        public ApiProvider { modelMapping = Map.copyOf(modelMapping); }
+                              Map<String, String> modelMapping, long definitionRevision, String protocol) {
+        public ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
+                           Map<String,String> modelMapping, long definitionRevision) {
+            this(displayName,addressMode,endpoint,authentication,modelMapping,definitionRevision,"anthropic_messages");
+        }
+        public boolean video() { return "seedance".equals(protocol); }
+        public ApiProvider { modelMapping = Map.copyOf(modelMapping); if (protocol == null) protocol = "anthropic_messages"; }
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }
     /** An ordered namespace per maker. Client labels never participate in supply qualification. */
@@ -102,7 +111,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                 throw invalid("desktopMappings");
             mapping.models.forEach((alias, id) -> {
                 var model = directory.actualModels.get(id);
-                if (!MessagesModelToken.validName(alias) || model == null || !maker.equals(model.modelProvider))
+                if (!MessagesModelToken.validName(alias) || model == null || model.video() || !maker.equals(model.modelProvider))
                     throw invalid("desktopModel");
             });
         });
@@ -115,15 +124,23 @@ public final class SupplyDefinitions implements AutoCloseable {
                     model.modelProvider == null || !directory.modelProviders.containsKey(model.modelProvider))
                 throw invalid("actualModel");
             if (model.displayName != null) label(model.displayName);
+            if (!Set.of("chat","video").contains(model.kind) || model.video() && model.codingOnly) throw invalid("kind");
         });
         directory.apiProviders.forEach((id, channel) -> {
             if (!ApiProviderConfig.validId(id) || channel.definitionRevision < 1 ||
                     !directory.actualModels.keySet().containsAll(channel.modelMapping.keySet()))
                 throw invalid("apiProvider");
             label(channel.displayName);
+            if (!Set.of("anthropic_messages","seedance").contains(channel.protocol)
+                    || channel.modelMapping.keySet().stream().anyMatch(model ->
+                    directory.actualModels.get(model).video() != channel.video())) throw invalid("protocol");
+            if (channel.video() && (!"fixed".equals(channel.addressMode) || !"bearer".equals(channel.authentication)))
+                throw invalid("video channel");
             ApiProviderConfig.mapping(Map.of("modelMapping", channel.modelMapping));
             if ("fixed".equals(channel.addressMode)) {
-                ManagedOrigin.validate(ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint)));
+                var uri = ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint));
+                if (ApiProviderConfig.videoEndpoint(uri) != channel.video()) throw invalid("protocol");
+                ManagedOrigin.validate(uri);
             } else if (!"host".equals(channel.addressMode) || channel.endpoint != null) {
                 throw invalid("addressMode");
             }
@@ -225,7 +242,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                     makers.put(id, new Maker(label(input.get("displayName"))));
                 }
                 case MODEL -> {
-                    fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel");
+                    fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel", "kind");
                     if (current.makersLocked && exists && models.get(id).modelProvider != null
                             && !models.get(id).modelProvider.equals(input.get("modelProvider")))
                         throw new Failure(409, "model_provider_locked");
@@ -234,7 +251,9 @@ public final class SupplyDefinitions implements AutoCloseable {
                             || !(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
                             || aliases.size() > 100) throw invalid("model");
                     models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
-                            text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList()));
+                            text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList(),
+                            text(input.getOrDefault("kind", exists ? prior.kind : "chat"))));
+                    if (exists && !prior.kind.equals(models.get(id).kind)) throw new Failure(409, "model_kind_locked");
                     if (input.containsKey("defaultModel")) {
                         if (!(input.get("defaultModel") instanceof Boolean selected)) throw invalid("defaultModel");
                         if (selected) preferred = id;
@@ -243,19 +262,21 @@ public final class SupplyDefinitions implements AutoCloseable {
                 }
                 case CHANNEL -> {
                     fields(input, "revision", "operation", "id", "displayName", "addressMode",
-                            "endpoint", "authentication", "modelMapping");
+                            "endpoint", "authentication", "modelMapping", "protocol");
                     var mode = text(input.get("addressMode"));
                     var auth = text(input.get("authentication"));
                     String endpoint = input.containsKey("endpoint") ? text(input.get("endpoint")) : null;
                     if (mode.equals("fixed") && endpoint == null) throw invalid("endpoint");
                     var mapping = ApiProviderConfig.mapping(input);
                     var old = channels.get(id);
+                    String protocol = text(input.getOrDefault("protocol", old == null ? "anthropic_messages" : old.protocol));
+                    if (old != null && !protocol.equals(old.protocol)) throw new Failure(409, "fixed_target");
                     if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
                             || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
                     if (old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
                         throw new Failure(409, "append_only");
                     long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
-                    channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
+                    channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision, protocol));
                 }
             }
             return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,

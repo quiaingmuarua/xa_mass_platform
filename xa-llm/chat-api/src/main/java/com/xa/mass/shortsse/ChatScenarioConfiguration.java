@@ -56,6 +56,9 @@ public class ChatScenarioConfiguration {
     private Consumption consumption;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VideoPilot video = VideoPilot.OFF;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ChatResources.Rotation rotation = new ChatResources.Rotation(false, Duration.ofHours(6));
 
     private final ChatResources resources;
@@ -161,6 +164,12 @@ public class ChatScenarioConfiguration {
         var tasks = rotations.bind(TaskCaller.forProjectService(project), resources.channelId(), request,
                 rotation.enabled(), rotation.interval());
         var channel = new ChatChannel(tasks, project, resources, affinity, consumption);
+        if (video.enabled()) {
+            if (!affinity || consumption == null || !resources.usageEnabled())
+                throw new IllegalArgumentException("Video needs personal consumption, usage and host/provider TARGET dimensions");
+            targets.normalizeQuery(group, VideoExchange.selector("model", "channel", "host", Set.of("account")));
+        }
+        channel.video = video;
         if (remoteManagement) {
             var control = new TaskRpcPrepareRequest(ChatChannel.PROJECT, HostManagement.GROUP, null,
                     Map.of(), List.of());
@@ -263,6 +272,15 @@ public class ChatScenarioConfiguration {
     @Bean UsageHistoryController usageHistoryController(java.util.Optional<UsageStore> store,
             ModelReference reference, UserDirectory users) {
         return new UsageHistoryController(store.orElse(null),reference,users,consumption);
+    }
+
+    @Bean VideoController videoController(ChatChannel channel, TaskRpcStreamService streams,
+            java.util.Optional<com.xa.mass.server.assembly.controlplane.RuntimeDatabase> database,
+            java.util.Optional<ManagedBuiltInChatHost> host, java.util.Optional<UsageStore> store) {
+        if (!video.enabled()) return new VideoController(null);
+        if (database.isEmpty() || host.isEmpty() || store.isEmpty())
+            throw new IllegalArgumentException("Video pilot requires PostgreSQL, managed built-in supply and usage");
+        return new VideoController(new VideoTasks(channel, streams, host.get(), database.get(), store.get().settlement));
     }
 
     @Bean UsageController usageController(ChatChannel channel) {

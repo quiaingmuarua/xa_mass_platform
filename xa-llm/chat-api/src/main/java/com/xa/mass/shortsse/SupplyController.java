@@ -67,7 +67,7 @@ public final class SupplyController {
         @Override public String toString() { return "CreateInstance[redacted]"; }
     }
     public record ConfigureInstance(long revision, String usageType, List<String> models, Integer maxParallel,
-                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota,
+                                    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota, Boolean stopVideo,
                                     @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String confirmation) {
         @Override public String toString() { return "ConfigureInstance[redacted]"; }
     }
@@ -140,9 +140,11 @@ public final class SupplyController {
     private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.";
     public record DefineMaker(long revision, String operation, String id, String displayName) {}
     public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider,
-                              Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel) {}
+                              Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel,
+                              @Schema(allowableValues = {"chat","video"}) String kind) {}
     public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
-                                String endpoint, String authentication, Map<String,String> modelMapping, String confirmation) {
+                                String endpoint, String authentication, Map<String,String> modelMapping, String confirmation,
+                                @Schema(allowableValues = {"anthropic_messages","seedance"}) String protocol) {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
     public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,

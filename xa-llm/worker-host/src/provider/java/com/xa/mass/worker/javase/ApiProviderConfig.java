@@ -48,7 +48,9 @@ public final class ApiProviderConfig {
         if (!validTransport || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
-                || !endpoint.getRawPath().endsWith("/v1/messages")) throw invalid("endpoint must use /v1/messages");
+                || !endpoint.getRawPath().endsWith("/v1/messages") && !(videoEndpoint(endpoint)
+                && !hostAddress && definitionId != null && "bearer".equals(authentication)))
+            throw invalid("unsupported channel endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
@@ -57,6 +59,13 @@ public final class ApiProviderConfig {
         modelMapping = Map.copyOf(mapping);
         review = definitionId == null ? null : ChannelReview.capture(this);
     }
+
+    static boolean videoEndpoint(URI endpoint) {
+        return "https".equals(endpoint.getScheme()) &&
+                "/api/v3/contents/generations/tasks".equals(endpoint.getRawPath());
+    }
+
+    boolean video() { return videoEndpoint(endpoint); }
 
     static ApiProviderConfig inline(List<String> models, URI endpoint, String authentication) {
         var mapping = new LinkedHashMap<String, String>();
@@ -82,6 +91,7 @@ public final class ApiProviderConfig {
                     if (!"host".equals(spec.get("addressMode"))) throw invalid("addressMode");
                 } else fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
                 var endpoint = endpoint(spec);
+                if (videoEndpoint(endpoint) && !managed) throw invalid("video requires the managed built-in Host");
                 if (hostAddress && !managed && !"https".equals(endpoint.getScheme())
                         && !("http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
                         && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath())))

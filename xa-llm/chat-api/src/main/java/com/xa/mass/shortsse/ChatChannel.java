@@ -17,6 +17,7 @@ final class ChatChannel implements org.springframework.context.SmartLifecycle {
     private final ServiceTaskRotation.Channel tasks;
     ServiceTaskRotation.Channel management;
     final ChatResources resources;
+    VideoPilot video = VideoPilot.OFF;
     final boolean providerAffinity;
     final TaskCaller service;
     final Consumption consumption;
