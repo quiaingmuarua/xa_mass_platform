@@ -32,6 +32,8 @@ final class VideoLookup implements AutoCloseable {
         final ReentrantLock lock = new ReentrantLock();
         volatile Long lastSuccess;
         volatile int largestBatch;
+        volatile long ignoredResults;
+        void ignored(int count) { ignoredResults += count; } // Only written under this account's lock.
         long resumeAt;
     }
 
@@ -67,7 +69,8 @@ final class VideoLookup implements AutoCloseable {
             if (task.origin() != null && id.equals(task.origin().instance())) unknown++;
         var account = accounts.get(id);
         return new ManagedBuiltInChatHost.VideoStatus(stopped, queued, running, unknown,
-                account == null ? null : account.lastSuccess, account == null ? 0 : account.largestBatch);
+                account == null ? null : account.lastSuccess, account == null ? 0 : account.largestBatch,
+                account == null ? 0 : account.ignoredResults);
     }
 
     private void tick() {
@@ -118,7 +121,7 @@ final class VideoLookup implements AutoCloseable {
             return;
         }
         Map<String,SeedanceProtocol.Status> results = reply.success()
-                ? SeedanceProtocol.results(reply.body(), true, Set.copyOf(ids)) : Map.of();
+                ? SeedanceProtocol.results(reply.body(), true, Set.copyOf(ids), account::ignored) : Map.of();
         account.largestBatch = Math.max(account.largestBatch, results.size());
         // Process all valid batch results first. A single missing item must not starve its peers.
         for (var task : tasks) {
@@ -145,7 +148,8 @@ final class VideoLookup implements AutoCloseable {
             defer(account, Math.max(10, reply.retryAfter()));
             return null;
         }
-        return SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream())).get(task.upstream());
+        return SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream()), account::ignored)
+                .get(task.upstream());
     }
 
     private void apply(Account account, Task task, SeedanceProtocol.Status result) {

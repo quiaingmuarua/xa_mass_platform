@@ -201,7 +201,8 @@ def measure(args, sdk, run, admin, alice, key, origin, submit, model):
                 singleReads=len(origin.singles),
                 batchSizes=dict(Counter(len(ids) for _, ids in origin.batches)),
                 singleReadEquivalent=sum(len(ids) for _, ids in origin.batches),
-                changedRows=int(
+                # PostgreSQL publishes relation stats asynchronously. This sample can lag verified facts.
+                observedTableUpdates=int(
                     run.postgres.sql(
                         "SELECT coalesce(sum(n_tup_upd),0) FROM pg_stat_all_tables WHERE schemaname='llm' AND relname='video_tasks'"
                     ).strip()

@@ -70,7 +70,9 @@ class SeedanceProtocolTest {
             "usage":{"completion_tokens":0,"total_tokens":200}},
             {"id":"y","status":"running"},{"id":"y","status":"failed"}]}
             """;
-        var rows = SeedanceProtocol.results(incoming,true,Set.of("x","y","z"));
+        var ignored = new java.util.concurrent.atomic.AtomicInteger();
+        var rows = SeedanceProtocol.results(incoming,true,Set.of("x","y","z"),ignored::addAndGet);
+        assertThat(ignored.get()).isEqualTo(3);
         assertThat(rows).containsOnlyKeys("x");
         assertThat(rows.get("x").links()).containsOnlyKeys("video_url");
         assertThat(rows.get("x").details()).isEmpty();
@@ -79,6 +81,6 @@ class SeedanceProtocolTest {
         assertThat(rows.get("x").toString()).doesNotContain("signed","secret");
         assertThat(SeedanceProtocol.results("""
             {"id":"y","status":"failed","error":{"code":"Secret","message":"customer text"}}
-            """,false,Set.of("y")).get("y").error()).isEqualTo("video_generation_failed");
+            """,false,Set.of("y"),ignored::addAndGet).get("y").error()).isEqualTo("video_generation_failed");
     }
 }

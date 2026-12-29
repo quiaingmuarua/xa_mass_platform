@@ -128,7 +128,8 @@ final class SeedanceProtocol {
     }
 
     /** Missing and ambiguous identities need a separate, exact read. Never assume list order or ownership. */
-    static Map<String, Status> results(String body, boolean batch, Set<String> expected) {
+    static Map<String, Status> results(String body, boolean batch, Set<String> expected,
+                                       java.util.function.IntConsumer ignored) {
         var data = object(body);
         var rows = batch ? data.get("items") : List.of(data);
         if (!(rows instanceof List<?> items)) throw new Failure(502, "video_response");
@@ -155,6 +156,8 @@ final class SeedanceProtocol {
                     details(fields), integer(usage.get("completion_tokens")), integer(usage.get("total_tokens")),
                     error, Map.copyOf(links)));
         }
+        // Retain only a count. A foreign task ID or link must never become diagnostic content.
+        if (items.size() != results.size()) ignored.accept(items.size() - results.size());
         return results;
     }
 

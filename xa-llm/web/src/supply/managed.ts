@@ -88,7 +88,8 @@ const instance = z.strictObject({
       running: z.number().int().nonnegative(),
       uncertain: z.number().int().nonnegative(),
       checkedAt: z.number().int().nullish(),
-      largestBatch: z.number().int().min(0).max(20).optional()
+      largestBatch: z.number().int().min(0).max(20).optional(),
+      ignoredResults: z.number().int().nonnegative().optional()
     })
     .optional(),
   verifying: z.boolean(),

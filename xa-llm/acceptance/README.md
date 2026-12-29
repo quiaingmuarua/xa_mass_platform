@@ -54,8 +54,8 @@ Supply `--browser` with [Playwright](requirements-browser.txt) and its Chromium
 to exercise member discovery, SDK examples, account-scoped navigation and
 owner-only media. The isolated proof includes disconnects after acceptance,
 terminal deletion, queued cancellation on a simulated official endpoint,
-wrong-Key rejection, stopped supply, partial and foreign batch responses,
-revocation and restart. It sends a near-8-MiB synthetic Base64 field to check
+wrong-Key rejection, stopped and disabled supply, throttled lookups, incomplete
+batches, unrelated task identities, revocation and restart. It sends a near-8-MiB synthetic Base64 field to check
 private delivery and rejects a larger one before the provider. This checks
 the encoded request size, not the supplier's image decoder. It never needs
 external credentials.
@@ -76,7 +76,14 @@ shared slots. Rejections never reached the origin. Reducing contention with
 videos, 83 completed chats and 14 list reads covering 252 IDs. With 10
 accounts, 112 shared slots, 16 scheduled creates/s and four submitters,
 1,000/1,000 completed, 171 chats succeeded and 203 list reads covered
-3,428 IDs. This was a local mixed-supply check, with no claim about
+3,428 IDs. With the shared simulator at the latter settings, the repeat
+completed 1,000 videos alongside 174 successful chats. The 206 list reads
+covered 3,475 IDs with no single reads. The synthetic backlog drained in
+8.59 seconds after completion was enabled. `observedTableUpdates` samples
+asynchronous PostgreSQL statistics, which can lag committed writes.
+Completion is checked against actual task rows and token totals.
+
+This was a local mixed-supply check, with no claim about
 production throughput or isolation. The account counts, concurrency and
 offered rates differ across those runs.
 

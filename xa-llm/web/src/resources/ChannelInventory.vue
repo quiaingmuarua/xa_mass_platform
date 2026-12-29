@@ -231,7 +231,14 @@ function create(preset: NonNullable<Start["preset"]>) {
                 >
                 <small>{{ r.models.join("、") }}</small>
                 <small v-if="r.installed?.video"
-                  >Seedance · {{ r.installed.video.stopped ? "已停止接单 · " : "" }}
+                  >Seedance ·
+                  {{
+                    !r.installed.enabled
+                      ? "已停用 · "
+                      : r.installed.video.stopped
+                        ? "已停止接单 · "
+                        : ""
+                  }}
                   {{ r.installed.video.queued }} 排队 ·
                   {{ r.installed.video.running }} 生成中 ·
                   {{ r.installed.video.uncertain }} 待核对

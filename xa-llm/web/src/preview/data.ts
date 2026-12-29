@@ -919,7 +919,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
                     queued: 0,
                     running: 0,
                     uncertain: 0,
-                    largestBatch: 0
+                    largestBatch: 0,
+                    ignoredResults: 0
                   }
                 }
               : {}),

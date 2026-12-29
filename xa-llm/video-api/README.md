@@ -97,7 +97,11 @@ binding. Remote video Hosts are outside this pilot.
    The media endpoint independently checks the signed-in owner.
 5. Use **接单与并发 → 停止接收新视频任务** to drain a supplier while preserving
    lookup. Disable a compromised account to stop new access, including
-   lookups. Unfinished or uncertain submissions prevent retirement. Video
+   lookups. During disablement the operator sees outstanding work as awaiting
+   confirmation. Confirmed history keeps its original states. Instance details
+   count ignored response rows (unrequested, ambiguous or invalid) for the
+   current Runtime without disclosing their identifiers, text or links.
+   Unfinished or uncertain submissions prevent retirement. Video
    credentials cannot be replaced in place because changing the upstream
    account could invalidate all its task IDs. Add a replacement instance.
    Retiring an account prevents link renewal even for an older successful result.

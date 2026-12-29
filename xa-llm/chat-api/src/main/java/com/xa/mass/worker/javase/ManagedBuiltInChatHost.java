@@ -53,10 +53,17 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                            String restriction,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            VideoStatus video) {}
-    public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt, int largestBatch) {}
+    public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt,
+                              int largestBatch, long ignoredResults) {
+        // Disabling credentials also stops lookups. Preserve the last known states in the task ledger.
+        VideoStatus visible(boolean enabled) {
+            return enabled || queued + running == 0 ? this :
+                    new VideoStatus(stopped, 0, 0, uncertain + queued + running, checkedAt, largestBatch, ignoredResults);
+        }
+    }
 
     private volatile java.util.function.BiFunction<String,Boolean,VideoStatus> videoStatus =
-            (id, stopped) -> new VideoStatus(stopped, 0, 0, 0, null, 0);
+            (id, stopped) -> new VideoStatus(stopped, 0, 0, 0, null, 0, 0);
     public void observeVideo(java.util.function.BiFunction<String,Boolean,VideoStatus> observation) {
         videoStatus = Objects.requireNonNull(observation);
     }
@@ -301,7 +308,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
                     instance.credentialConfigured(), enabled, running.accepting(), running.active(), state,
                     verifying.contains(id), p.quota(), restriction, c.video()
-                    ? videoStatus.apply(id, Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))) : null));
+                    ? videoStatus.apply(id, Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))).visible(enabled) : null));
         });
         var presets = new TreeMap<>(QuotaSettings.TARGETS);
         for (var channel : current.channels.values()) {

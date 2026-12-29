@@ -6034,6 +6034,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "ignoredResults" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "largestBatch" : {
             "format" : "int32",
             "type" : "integer"

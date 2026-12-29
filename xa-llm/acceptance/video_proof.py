@@ -48,6 +48,7 @@ class Origin:
         self.bad_route = False
         self.partial = False
         self.next_failure = None
+        self.throttle_batch = False
 
     def handler(self):
         from simulator.server import Handler as SimulatorHandler
@@ -96,6 +97,13 @@ class Origin:
                 ids = parse_qs(parsed.query).get("filter.task_ids", [])
                 if ids:
                     state.batches.append((account, ids))
+                    if len(ids) == 2 and state.throttle_batch:
+                        state.throttle_batch = False
+                        self.send_response(429)
+                        self.send_header("Retry-After", "60")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                 elif parsed.path != native:
                     (state.deletes if self.command == "DELETE" else state.singles).append(
                         parsed.path.split("/")[-1]
@@ -120,13 +128,13 @@ class Origin:
                     if state.partial and len(items) > 1:
                         items.pop()
                         state.partial = False
-                    items.append(
-                        dict(
-                            id="cgt-unrelated",
-                            status="succeeded",
-                            content=dict(video_url="https://unrelated.example.com/secret"),
+                        items.append(
+                            dict(
+                                id="cgt-unrelated",
+                                status="succeeded",
+                                content=dict(video_url="https://unrelated.example.com/secret"),
+                            )
                         )
-                    )
                 for item in reply.get("items", [reply]):
                     if "content" in item:
                         item["content"]["video_url"] += "?signed=temporary"
@@ -330,6 +338,7 @@ def exercise(args, root, runtime, live=None):
                 ],
             )
 
+        origin.throttle_batch = True
         supplier_count = len(origin.creates)
         denied(413, lambda: with_frame(8 * 1024 * 1024 - 512))
         require(len(origin.creates) == supplier_count, "Oversized video reached supplier")
@@ -342,7 +351,14 @@ def exercise(args, root, runtime, live=None):
         change.edit("/instances/primary/configure", stopVideo=True)
         denied(503, lambda: submit(tasks))
         require(len(origin.creates) == 2, "Stopped account received create")
+        stopped = admin.request(SUPPLY)["providers"]["primary"]["video"]
+        require(stopped["stopped"] and stopped["queued"] == 2, "Stopping new submissions hid active tasks")
+        require(
+            not origin.throttle_batch and not origin.singles, "Throttled batch triggered individual reads"
+        )
         change.edit("/instances/primary/disable", draining=True)
+        disabled = admin.request(SUPPLY)["providers"]["primary"]["video"]
+        require(disabled["uncertain"] == 2 and not disabled["queued"], "Disabled account still appears live")
         admin.request(
             SUPPLY + "/instances/primary/retire",
             dict(confirmation="primary", revision=admin.request(SUPPLY)["revision"]),
@@ -380,6 +396,8 @@ def exercise(args, root, runtime, live=None):
             "background confirmation despite revocation",
         )
         require(origin.singles and not origin.partial, "Missing item was not reconciled")
+        stats = admin.request(SUPPLY)["providers"]["primary"]["video"]
+        require(stats["ignoredResults"] == 1 and not stats["uncertain"], "Unexpected task was not isolated")
         require(balances(run) == "0|0|0", "Video contaminated the wallet, Key debits or chat usage")
         done = tasks.get(task_id=ticket)
         require(
