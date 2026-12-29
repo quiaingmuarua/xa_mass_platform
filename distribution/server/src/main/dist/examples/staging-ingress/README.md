@@ -110,7 +110,12 @@ application provisioning is a separate Host concern; this example installs no Wo
 
 ## Admission and limits
 
-Personal Bearer tokens (`xllm_`) pass only to model discovery and external Messages.
+Personal Bearer tokens (`xllm_`) pass only to model discovery, external Messages
+and the exact video routes. Under `/api/v1/llm/ark/v3/contents/generations/tasks`
+the collection allows POST and GET. A single task allows GET and DELETE. The
+video body limit at ingress is 8 MiB with a separate Runtime budget. The
+workspace reads `/api/v1/llm/usage/videos` and its owner-only `/{id}/media`
+operation using platform authentication. See [video pilot](../xa-llm/README.md#video-pilot).
 Key management, grants, remote approvals and Playground use platform login.
 The Runtime enforces [personal mode](../xa-llm/README.md#verify-member-access).
 Personal mode also accepts GET `/api/v1/llm/desktop/{modelProvider}/v1/models`

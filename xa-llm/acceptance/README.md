@@ -37,6 +37,61 @@ Redis and PostgreSQL start, then releases both immediately before launching
 Java. On early exit the proof reports the exit code and the last recognized
 exception class. Raw Runtime logs stay in the private test directory.
 
+## Seedance video
+
+[video_proof.py](video_proof.py) uses the real Ark Python client and the
+normal ZIP, private PostgreSQL 17, Redis, TLS ingress and managed built-in
+Workers. The isolated TLS fixture shares the [Provider Simulator video engine](../provider-simulator/README.md#seedance-video) with the local SDK console. Install [SDK dependencies](requirements-sdk.txt), [Ark](requirements-video.txt)
+and the [Preview dependencies](../../distribution/server/requirements-preview.txt).
+Run from the repository root on the same Linux fixture as the managed Host checks.
+
+```bash
+sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
+  python -B xa-llm/acceptance/video_proof.py --runtime-zip "$ZIP"
+```
+
+Supply `--browser` with [Playwright](requirements-browser.txt) and its Chromium
+to exercise member discovery, SDK examples, account-scoped navigation and
+owner-only media. The isolated proof includes disconnects after acceptance,
+terminal deletion, queued cancellation on a simulated official endpoint,
+wrong-Key rejection, stopped supply, partial and foreign batch responses,
+revocation and restart. It never needs external credentials.
+
+For a separate controlled study add `--scale 100 --accounts 1 --stock 112
+--submitters 2 --rate 4` or `--scale 1000 --accounts 10 --stock 112
+--submitters 4 --rate 16`. The script creates 100 chat replicas, one video
+account with two replicas, and one replica for each additional account.
+The stock option configures shared refill. A separate video target covers
+the pilot replicas. At less than 32 shared candidates the balance is set as
+a text target. All generation calls reach an isolated synthetic HTTPS server.
+
+The 2026-12-29 local study used a 5-second item lifetime. At 16 scheduled
+creates/s, four submitters and two video replicas, 80/100 were dispatched with
+32 shared slots, 81/100 with 1 shared plus 31 text slots, and 98/100 with 112
+shared slots. Rejections never reached the origin. Reducing contention with
+112 shared slots, 4 scheduled creates/s and two submitters gave 100/100
+videos, 83 completed chats and 14 list reads covering 252 IDs. With 10
+accounts, 112 shared slots, 16 scheduled creates/s and four submitters,
+1,000/1,000 completed, 171 chats succeeded and 203 list reads covered
+3,428 IDs. This was a local mixed-supply check, with no claim about
+production throughput or isolation. The account counts, concurrency and
+offered rates differ across those runs.
+
+Real supply is a separate manual operation. Never use a CI secret or enable
+live mode in CI. With explicit approval for that provider, set only its
+environment variable, use the verified ZIP and supply a new private
+`--evidence` directory. The local harness requires PostgreSQL 17, Redis,
+Nginx and loopback listener access. Omit `unshare -n` for the authorized
+live caller. Use `--live-ark` with `ARK_API_KEY` for one 4-second 480p Fast
+generation, or `--live-krill fast` with `KRILL_API_KEY` for one 5-second Fast
+generation. `--live-krill multimodal` uses Pillow to produce synthetic frames
+and creates three separate tasks with restart. The optional `--public-dns`
+uses public DNS over HTTPS for the approved test and download hostnames when
+the local resolver returns synthetic addresses. Hostnames and TLS checks
+stay enabled. A local receipt contains status, opaque gateway ID, token
+counts and download digest. Consult it before any new operation. No supplier
+or customer key, input, signed URL or generated file is published in CI.
+
 ## Streaming capacity
 
 [Local experiments](capacity/README.md) use release binaries for capacity and source builds

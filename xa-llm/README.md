@@ -1,6 +1,7 @@
 # XA LLM · Model resource scheduling
 
-XA LLM provides an Anthropic Messages Gateway over shared model resources.
+XA LLM serves Anthropic Messages and the opt-in [Seedance video API](video-api/README.md)
+over shared model resources.
 Clients choose a model. XA LLM checks access and expresses the request's
 requirements and optional Provider preference. XA Mass selects and claims
 one eligible Worker. The client keeps its history and runs its tools.
@@ -10,6 +11,7 @@ one eligible Worker. The client keeps its history and runs its tools.
 | Goal | Entry |
 | --- | --- |
 | Understand demand, definitions and distributed supply | [Business architecture](#business-architecture) |
+| Use the Ark SDK for video | [Native video and task ownership](video-api/README.md) |
 | Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session) or [Desktop discovery](#desktop-gateway-and-discovery) |
 | Find my models, copy client settings or send a test turn | [XA LLM workspace](#console-workspace) at `/llm` |
 | Supply an existing model | [Built-in Host](#built-in-host) in the Runtime, [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
@@ -232,7 +234,8 @@ rechecks that choice and model use before private delivery.
 
 In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
-model discovery and Messages on the Native or enabled Desktop paths. Use [browser login](../server_jvm/README.md#browser-login) or the platform
+model discovery, Messages on Native or enabled Desktop paths, and the
+[opt-in video task operations](video-api/README.md). Use [browser login](../server_jvm/README.md#browser-login) or the platform
 `xak_` key for the workspace. Keep supplier credentials on the Host. The SDK
 example below reads the personal `xllm_` token from `XA_MASS_API_KEY`. Leave other SDK credentials
 unset. The gateway rejects mixed credentials.

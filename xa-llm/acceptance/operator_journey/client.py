@@ -103,9 +103,9 @@ class SupplyChanges:
     def __init__(self, request):
         self.request = request
 
-    def define(self, kind, name, **body):
+    def define(self, collection, name, **body):
         return self.request(
-            DEFS + "/" + kind,
+            DEFS + "/" + collection,
             dict(revision=self.request(DEFS)["revision"], operation="create", id=name, **body),
             expected=201,
         )

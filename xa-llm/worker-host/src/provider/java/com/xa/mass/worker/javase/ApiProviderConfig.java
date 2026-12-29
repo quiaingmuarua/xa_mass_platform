@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A Host-local Messages route. Credentials and capacity belong to individual instances. */
+/** A Host-local route. Credentials and capacity belong to individual instances. */
 public final class ApiProviderConfig {
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Set<String> TYPES = Set.of("subscription", "pay-as-you-go", "self-hosted");
@@ -50,7 +50,7 @@ public final class ApiProviderConfig {
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages") && !(videoEndpoint(endpoint)
                 && !hostAddress && definitionId != null && "bearer".equals(authentication)))
-            throw invalid("unsupported channel endpoint");
+            throw invalid("use /v1/messages for chat or a managed fixed HTTPS Seedance task endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;

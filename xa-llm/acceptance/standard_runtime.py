@@ -409,7 +409,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             official = getattr(args, "official_quota", False)
             magpie = getattr(args, "magpie", False)
             managed = official or magpie or getattr(args, "managed", False)
-            if built_in or managed:
+            public_video = getattr(args, "public_video", False)
+            if (built_in or managed) and not public_video:
                 trust = work / "origins.p12"
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
