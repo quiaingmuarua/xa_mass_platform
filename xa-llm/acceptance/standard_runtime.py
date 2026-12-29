@@ -189,6 +189,13 @@ class StandardRuntime:
         for project, identity in (("messages", "example-messages"), ("batch-checks", "example-md5-prefix")):
             catalog = self.management.http(self.url, f"/api/v1/{project}/catalog")
             require(identity in json.dumps(catalog), "Missing shared business configuration for " + project)
+        # Exercise the exact online activation route through the packaged gateway.
+        path = "/api/v1/batch-checks/configuration"
+        current = self.management.http(self.url, path)
+        fingerprint = current["saved"]["fingerprint"]
+        require(current["effective"]["fingerprint"] == fingerprint, "Unexpected pending Batch Checks configuration")
+        activated = self.management.http(self.url, path + ":activate", {"expectedFingerprint": fingerprint})
+        require(activated["effective"]["fingerprint"] == fingerprint, "Batch Checks activation readback differs")
         for group, projects, pools in (("example-workers", {"messages", "batch-checks"}, {"any", "messaging"}),
                                        ("chat-workers", {"chat"}, {"chat-model-target"})):
             binding = self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/bindings")

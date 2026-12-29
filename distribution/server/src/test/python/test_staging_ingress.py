@@ -114,6 +114,17 @@ class StagingIngressTest(unittest.TestCase):
         self.assertNotIn(("POST", "/api/v1/llm/consumption/grants/{userId}"), ADMIN_OPERATIONS)
         self.assertIn(("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"), ADMIN_OPERATIONS)
 
+    def test_only_explicit_batch_activation_is_routed(self):
+        path = "/api/v1/batch-checks/configuration:activate"
+        rules = [re.compile(operation_pattern(*op)) for op in ADMIN_OPERATIONS]
+        def allowed(method, uri):
+            return any(rule.fullmatch(method + ":" + uri) for rule in rules)
+        self.assertTrue(allowed("POST", path))
+        for method in ("GET", "PUT", "DELETE"):
+            self.assertFalse(allowed(method, path))
+        for suffix in ("/", "/now", "All"):
+            self.assertFalse(allowed("POST", path + suffix))
+
     def test_history_and_price_routes_are_explicit(self):
         for tail in ("usage/statistics", "usage/history", "usage/storage", "supply/model-reference"):
             path = "/api/v1/llm/" + tail
