@@ -5,12 +5,17 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
 import uuid
 
 import xa_mass_db as db
-from . import database
+from . import business, database
+import batch_checks_upgrade
+import xa_llm_member
+import xa_llm_probe
 from .common import (
     Problem,
+    api,
     absolute,
     atomic,
     canonical,
@@ -26,7 +31,7 @@ from .common import (
     wait_for,
 )
 from .host import Services, ctl, directory, ready, service_state
-from .verify import verify, verify_login_providers
+from .verify import check_installed, verify, verify_login_providers
 
 
 def now():
@@ -85,6 +90,12 @@ class Pipeline:
         self.db = None
         self.account_plan = None
         self.live = None
+        self.started = time.monotonic()
+        self.lap = self.started
+        self.durations = {}
+        self.plan = {}
+        self.detail = {}
+        self.running_target = None
 
     def report(self, status, **fields):
         current = self.op or self.previous or {}
@@ -97,14 +108,62 @@ class Pipeline:
             installedVersion=(self.previous or {}).get("target", {}).get("tag"),
             stage=self.stage,
             status=status,
+            elapsedMs=round((time.monotonic() - self.started) * 1000),
+            phaseMs=self.durations,
+            operationPhaseMs=current.get("phaseMs", {}),
+            sourceVersion=current.get("sourceVersion") or ((self.previous or {}).get("target", {}).get("tag") if self.op else None),
+            runningVersion=(self.running_target or {}).get("tag"),
+            runningCommit=(self.running_target or {}).get("commit"),
+            databaseRunning=(self.db or {}).get("running"),
+            databaseScope=self.cfg.scope,
+            businessChecks=getattr(self.cfg,"checks",[]),
+            authorizationSha256=current.get("inputSha256"),
+            previousWorkers=current.get("standingBefore"),
+            externalHosts=dict(action="preserve",versionEvidence="not_observed",
+                verifiedManagers=current.get("verifiedManagers"),
+                before=current.get("chatBefore"), verified=current.get("chatAfter")),
+            evidenceSource="active_operation" if self.op else "last_installation" if current else "none",
+            applications=self.cfg.apps,
+            installedCommit=(self.previous or {}).get("target", {}).get("commit"),
+            targetCommit=self.cfg.identity.get("commit"),
+            targetPayload=self.cfg.identity.get("payload"),
+            minimumRuntimeContract=(self.db or {}).get("minimumRuntimeContract"),
+            incomplete=bool(self.op),
+            sourceOperationId=current.get("source") if self.op else current.get("operationId"),
+            installedVersionBinding=(self.previous or {}).get("installedVersionBinding"),
+            recordedAt=current.get("completedAt", current.get("createdAt")),
+            continuity=current.get("continuity"),
+            standingWorkers=current.get("standingAfter", current.get("standingBefore")),
+            pricesUsd=current.get("effectivePricesUsd"),
+            acceptance=self.acceptance_report(current),
+            **self.plan,
+            **self.detail,
+            completedChanges=current.get("changes", []),
             changes=self.changes,
             recoveryPoint=current.get("recoveryPoint"),
             traffic=self.traffic(),
             databaseRank=(self.db or {}).get("validatedRank"),
             **({"accountPreflight": self.account_plan} if self.account_plan is not None else {}),
-            runtimePid=int((self.live or {}).get("MainPID", 0)),
+            runtimePid=int(self.live["MainPID"]) if self.live else None,
             **fields,
         )
+
+    @staticmethod
+    def acceptance_report(current):
+        state = current.get("memberJourney") or {}
+        accepted = current.get("acceptance") or state.get("verified")
+        selection = (current.get("inputs") or {}).get("acceptance", {})
+        attempted = state.get("calls", {})
+        requests = [dict(r, state=attempted.get(r["entrypoint"], {}).get("status", "not_sent"))
+                    for r in selection.get("requests", [])]
+        return dict(verified=bool(accepted), cleanup=state.get("cleanup"),
+                    channel=selection.get("channel"), group=selection.get("group"), requests=requests,
+                    inventory=(accepted or {}).get("inventory"),
+                    calls=attempted, keyId=state.get("keyId"),
+                    confirmedMessages=(accepted or {}).get("confirmedMessages"),
+                    temporaryMember=selection.get("userId"),
+                    remaining=state.get("remaining", []),
+                    callIds=(accepted or {}).get("callIds", []))
 
     def traffic(self):
         if not self.cfg.tls:
@@ -112,9 +171,15 @@ class Pipeline:
         return "open" if self.services.gate.is_file() else "restricted"
 
     def save(self):
+        self.op["changes"] = list(dict.fromkeys(self.op.get("changes",[]) + self.changes))
         atomic(self.cfg.op, self.op)
 
     def step(self, name):
+        mark = time.monotonic()
+        self.durations[self.stage] = self.durations.get(self.stage, 0) + round((mark - self.lap) * 1000)
+        phases = self.op.setdefault("phaseMs", {})
+        phases[self.stage] = phases.get(self.stage, 0) + round((mark - self.lap) * 1000)
+        self.lap = mark
         self.stage = name
         self.op["stage"] = name
         self.op.pop("lastResult", None)
@@ -128,7 +193,7 @@ class Pipeline:
             self.save()
             audit(self.cfg, self.op, fields["code"])
 
-    def probe(self):
+    def probe(self, read_only=False):
         c, svc = self.cfg, self.services
 
         def record_at(path):
@@ -171,6 +236,18 @@ class Pipeline:
                 "OPERATION_DRIFT",
                 "Check the complete operation record and original target.",
             )
+            if read_only:
+                self.detail["unfinishedStage"] = self.op["stage"]
+                active = service_state("xa-mass-deploy.service")["ActiveState"] == "active"
+                self.detail["deployerActive"] = active
+                if active:
+                    # A running owner may be between stop, migration and start.
+                    # Never diagnose a transient database/PID mismatch as drift.
+                    self.stage = self.op["stage"]
+                    return self.report(
+                        "in_progress", code="DEPLOYMENT_RUNNING", ready=False, retryable=True,
+                        nextAction="Wait for xa-mass-deploy.service, then read status. Do not start another deploy.",
+                    )
         # Only an interrupted, stopped upgrade may finish an unconfirmed
         # Flyway suffix. Its source must still be the verified recovery point.
         self.resume_migration = bool(
@@ -313,6 +390,7 @@ class Pipeline:
                 "RUNNING_JAR",
                 "Check the systemd unit and the actual running JAR.",
             )
+            self.running_target = c.identity if c.current.resolve() == c.release else self.previous["target"]
         if web and web["ActiveState"] == "active":
             need(web["FragmentPath"] == str(svc.webunit), "INGRESS_DRIFT", "Check the installed ingress unit.")
         prior = (self.previous or {}).get("ports", {})
@@ -405,9 +483,59 @@ class Pipeline:
                 "Keep release bytes and state in distinct absolute paths.",
             )
 
-    def run(self, read_only=False, dry_run=False, *, accept_calls=None):
+    def handoff(self):
+        """Describe an existing operation without preparing fresh inputs or triggering a request."""
+        c, op = self.cfg, self.op
+        self.stage = op["stage"]
+        self.plan["ready"] = False
+        if op.get("lastResult"):
+            return self.report(**op["lastResult"])
+        state = op.get("memberJourney") or {}
+        calls = state.get("calls", {})
+        if not state.get("verified") and state.get("cleanup") == "done" and any(
+            v["status"] == "failed" for v in calls.values()
+        ):
+            return self.report(
+                "blocked",
+                code="ACCEPTANCE_STOPPED",
+                nextAction=(xa_llm_member.FAILED_CALL if xa_llm_member.can_confirm(state) else
+                            "Inspect the original mismatched receipt. Do not replay."),
+            )
+        if any(v["status"] == "sent_or_unknown" for v in calls.values()):
+            code = "RECONCILE_CALLS"
+            hint = (
+                "Resume this operation. The installer checks the original receipt before any remaining "
+                "authorized call. Never replay a sent or uncertain request."
+            )
+        elif state.get("cleanup") == "pending" or state.get("verified") and state.get("cleanup") != "done":
+            code = "RESUME_CLEANUP"
+            hint = (
+                "Resume the original operation to finish temporary member cleanup. Do not issue credentials."
+            )
+        else:
+            code = "RESUME_DEPLOYMENT"
+            hint = "Resume the original operation with this package and configuration. Reuse its saved decisions."
+        self.plan["ready"] = True
+        return self.report(
+            "pending_acceptance" if self.stage in ("Verify", "Complete") else "prepared",
+            code=code,
+            retryable=True,
+            nextAction=hint,
+            nextCommand=[
+                str(c.root / "xa-mass"),
+                "deploy",
+                "--version",
+                c.identity["tag"],
+                "--config",
+                str(c.input_path),
+            ],
+        )
+
+    def run(self, read_only=False, dry_run=False, *, accept_calls=None, details=False):
         c, svc = self.cfg, self.services
-        self.probe()
+        running = self.probe(read_only)
+        if running is not None:
+            return running
         self.prepare()
         if ((dry_run or not read_only) and self.action == "migrate" and self.previous
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 4
@@ -417,31 +545,74 @@ class Pipeline:
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 6
                 and "V12__batch_credits.sql" in self.schema):
             database.command(c,"plan-points")
+        if self.previous and self.same and not self.runtime_change and not self.op and self.live["ActiveState"] == "active":
+            need(self.healthy, "INSTALLED_HEALTH", "Inspect the running service and ingress. No admission change.",
+                 retryable=True)
         if self.healthy:
             self.check_reference(self.previous)
             self.stage = "Verify"
-            try:
-                verify(svc, self.previous, self.previous["acceptance"])
-            except Exception:
-                if not read_only:
-                    svc.admission(False)
-                raise
-            # A discrepancy on the login page must not close already accepted business traffic.
-            verify_login_providers(svc, existing=True)
+            # Diagnostics on an accepted service must never change admission.
+            if not details:
+                check_installed(svc, self.previous["acceptance"])
+            if read_only and details:
+                verify_login_providers(svc,existing=True)
+                self.detail["observedWorkers"] = business.standing(svc, getattr(c, "standing", {}))
+                observed = dict(self.previous)
+                verify(svc, observed, self.previous["acceptance"])
+                self.detail["observedChatWorkers"] = observed.get("chatAfter")
             self.stage = "Complete"
             return self.report("completed", code="NO_CHANGE")
+        inputs = business.decisions(getattr(c, "inputs", None))
+        policy = business.policies(c)
+        reuse = self.same or bool(self.previous and not self.runtime_change
+                                  and self.previous.get("inventory") == self.desired["inventory"])
+        auto = bool(policy["member"] and not reuse)
+        workers = {}
+        chat = None
+        grant = None
+        batch = None
+        if self.op:
+            business.check_decisions(self.op, inputs, c)
+            inputs = self.op.get("inputs")
+            self.plan = dict(ready=True, requiredInputs=[], resume=True)
+        elif dry_run or not read_only:
+            if self.previous and self.action == "migrate" and self.db["minimumRuntimeContract"] < 6 and c.apps["batch-checks"]:
+                batch = batch_checks_upgrade.snapshot()
+            if auto and self.previous and self.db["running"] and self.db.get("validatedRank", 0) >= 10:
+                _, _, _, grant = xa_llm_member.inspect_member(svc, xa_llm_probe.requests(c))
+            self.plan = business.plan(c, self.previous, inputs, auto, batch, grant=grant)
+            for needed, action in ((self.action == "migrate", "database_migration"),
+                                   (self.runtime_change, "runtime_restart"), (self.gateway_change, "ingress_reload")):
+                if needed:
+                    self.plan["plannedChanges"].append(action)
+            if self.previous and self.db["running"]:
+                if grant and ("remote-supply" in c.checks or c.inventory):
+                    chat = {}
+                    def read(route, observation=None):
+                        return api(svc, route.lstrip("/"), observation)
+                    xa_llm_probe.chat_workers(read, c, chat)
+                    self.detail["observedChatWorkers"] = chat
+                workers = business.standing(svc, policy["workers"])
+                self.detail["observedWorkers"] = workers
+            need(read_only or self.plan["ready"], "DECISIONS_REQUIRED",
+                 "Complete inputTemplate in a private JSON file. No service was stopped.")
         if accept_calls:
+            if inputs and "acceptance" in inputs:
+                state = (self.op or {}).get("memberJourney", {})
+                need(xa_llm_member.can_confirm(state) and len(accept_calls) == 2,
+                     "INPUT_CONFLICT", "Do not replace an outstanding or verified automatic call.")
             need(not read_only and self.op and self.op.get("activatedAt") and c.apps["llm"],
                  "CALL_SELECTION", "Run deploy without --accept-calls first. Confirm calls only for a pending activation.")
         if read_only:
-            if self.op and self.op.get("lastResult") and not dry_run:
-                self.stage = self.op["stage"]
-                return self.report(**self.op["lastResult"])
-            state = (
-                "pending_acceptance"
-                if self.op and self.op["stage"] in ("Verify", "Complete")
-                else "prepared" if dry_run else "installed" if self.previous else "uninstalled"
-            )
+            if self.op:
+                return self.handoff()
+            state = "prepared" if dry_run else "installed" if self.previous else "uninstalled"
+            if not dry_run:
+                hint = "Run deploy --dry-run from the verified target before starting a new operation."
+            elif self.plan["ready"]:
+                hint = "Run deploy with this version, configuration and any reviewed inputs."
+            else:
+                hint = "Review requiredInputs. Supply only the completed inputTemplate as a private --inputs file."
             return self.report(
                 state,
                 code="PLAN",
@@ -449,14 +620,25 @@ class Pipeline:
                 databaseAction=self.action,
                 runtimeChange=self.runtime_change,
                 ingressChange=self.gateway_change,
-                unfinishedStage=self.op and self.op["stage"],
+                nextAction=hint,
             )
         for folder in (c.home, c.etc):
             directory(folder)
         directory(c.evidence, 0o700)
         if not self.op:
+            prior_call = None
+            if self.previous and self.db["running"] and c.apps.get("llm") and self.runtime_change:
+                prior_call = xa_llm_probe.previous_call(svc, self.previous)
             self.op = {
                 **self.desired,
+                "priorCall": prior_call,
+                "policy": policy,
+                "standingBefore": workers,
+                "chatBefore": chat,
+                **({"memberGrant":grant} if grant else {}),
+                "sourceVersion": (self.previous or {}).get("target",{}).get("tag"),
+                **({"inputs": inputs, "inputSha256": digest(canonical(inputs))} if inputs else {}),
+                **({"batchShape": batch_checks_upgrade.shape(batch)} if batch else {}),
                 "kind": self.kind,
                 "fingerprint": self.fingerprint,
                 "operationId": uuid.uuid4().hex,
@@ -489,6 +671,8 @@ class Pipeline:
             svc.restrict((self.previous or {}).get("listener"))
         if self.live["ActiveState"] == "active" and op["restart"] and not op.get("startIntent"):
             svc.stop()
+            self.running_target = None
+            self.live = service_state(svc.name)
             self.changes.append("runtime-stopped")
             self.db = database.inspect(c)
         if not op.get("startIntent"):
@@ -496,6 +680,8 @@ class Pipeline:
                 self.step("Backup")
             if self.previous and op["restart"]:
                 self.recovery()
+                if self.action == "migrate" and not self.resume_migration:
+                    batch_checks_upgrade.confirm_source(op)
             self.step("Database")
             if op["restart"]:
                 self.db = database.initialize(c, self.action, op.get("previousProviderGroups"))
@@ -525,6 +711,7 @@ class Pipeline:
         need(wait_for(lambda: ready(c.port), 90), "NOT_READY", "Inspect the Runtime journal.", status="failed")
         self.live = service_state(svc.name)
         need(match_runner(self.live, c.release, c.identity["jar"]), "RUNNING_JAR", "Verify running binary.")
+        self.running_target = c.identity
         self.db = database.inspect(c)
         need(self.db and self.db["running"], "RUNTIME_OWNERSHIP", "Verify the deployment lock.")
         if not op.get("activatedAt"):
@@ -534,8 +721,17 @@ class Pipeline:
         op["ingressApplied"] = True
         self.step("Verify")
         verify_login_providers(svc)
-        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None),
-                          accept_calls=accept_calls)
+        if "sourceDatabase" in op and "continuity" not in op:
+            op["continuity"] = database.continuity(op["sourceDatabase"], self.db)
+        batch_checks_upgrade.apply_prices(svc, op, self.save)
+        if policy["workers"]:
+            op["standingAfter"] = business.standing(svc, policy["workers"], op.get("standingBefore") or None, wait=True)
+            self.save()
+        options = dict(accept_calls=accept_calls)
+        if inputs and inputs.get("acceptance"):
+            options["journey"] = xa_llm_member.MemberJourney(svc, op, self.save)
+        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if reuse else None),
+                          **options)
         op["acceptance"] = evidence
         if c.restart_proof and not evidence.get("restartVerified"):
             invocation = self.live.get("InvocationID")
@@ -558,7 +754,9 @@ class Pipeline:
     def complete(self, evidence):
         self.step("Complete")
         c = self.cfg
-        record = {**self.op, "runtimePid": int(self.live["MainPID"]), "acceptance": evidence}
+        record = {**self.op, "runtimePid": int(self.live["MainPID"]), "acceptance": evidence,
+                  "completedAt": now(), "installedVersionBinding": dict(version=c.identity["tag"][1:],
+                  gitCommit=c.identity.get("commit"),tag=c.identity["tag"],payload=c.identity.get("payload"))}
         atomic(c.receipt, c.identity)
         atomic(c.state, record)
         if c.tls:
@@ -567,6 +765,7 @@ class Pipeline:
         c.op.unlink()
         sync_dir(c.etc)
         self.previous = record
+        self.op = None
         return self.report("completed", code="ACCEPTED")
 
     def recovery(self):
@@ -637,5 +836,6 @@ class Pipeline:
             "RECOVERY_DRIFT",
             "Do not reuse an unverified recovery point.",
         )
+        op["sourceDatabase"] = database.checkpoint(point["database"])
         op["recoveryPoint"] = str(target)
         self.save()

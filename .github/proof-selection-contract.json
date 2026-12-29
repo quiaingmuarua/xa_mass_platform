@@ -822,8 +822,29 @@
       "reason": "The canonical external deployment examples ship in Runtime ZIP and are consumed by the existing Android proof."
     },
     {
+      "path": "xa-llm/acceptance/member_calls.py",
+      "lanes": ["chat_provider", "forward_upgrade", "runtime_distribution"],
+      "reason": "The installed member journey shares its request and receipt checks with CI."
+    },
+    {
+      "path": "xa-llm/deployment/xa_llm_member.py",
+      "lanes": ["chat_provider", "forward_upgrade", "runtime_distribution"],
+      "reason": "The target package manages the authorized member and call intents across interruption."
+    },
+    {
+      "path": "scenarios/batch-checks-jvm/deployment/batch_checks_upgrade.py",
+      "lanes": ["jvm_contracts", "product_coexistence", "forward_upgrade", "runtime_distribution"],
+      "reason": "The Batch Checks owner supplies the packaged V12 price cutover and live catalog check."
+    },
+    {
+      "path": ".github/scripts/forward_inputs.py",
+      "lanes": ["forward_upgrade"],
+      "reason": "The immutable release resolver feeds a real isolated forward upgrade."
+    },
+    {
       "path": ".github/workflows/proof-ci.yml",
       "lanes": [
+        "forward_upgrade",
         "chat_provider",
         "jvm_contracts",
         "redis_owner",

@@ -19,6 +19,7 @@ CODES = {
     "prepared": 0,
     "installed": 0,
     "uninstalled": 0,
+    "in_progress": 2,
     "pending_acceptance": 2,
     "blocked": 3,
     "failed": 4,
@@ -50,9 +51,10 @@ def handle(root, options):
         config = Config(root, identity, options.config)
         os.environ.clear()
         os.environ.update(config.env())
+        config.inputs = getattr(options, "inputs", None)
         pipeline = Pipeline(config)
         return pipeline.run(options.dry_run or options.command == "status", options.dry_run,
-                            accept_calls=options.accept_calls)
+                            accept_calls=options.accept_calls, details=getattr(options, "details", False))
     except Problem as error:
         fields = error.fields
     except (
@@ -114,14 +116,20 @@ def main(root, argv):
     for name in ("deploy", "status"):
         p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument("--config", type=Path, required=True)
+        if name == "status":
+            p.add_argument("--details", action="store_true", help="Recheck fleet and accepted history without writing.")
         if name == "deploy":
             p.add_argument("--version", required=True)
             p.add_argument("--dry-run", action="store_true")
+            p.add_argument("--inputs", type=Path, help="Private JSON decisions scoped to this upgrade.")
             p.add_argument("--accept-calls", nargs="+", metavar="ID",
                            help="Confirm the proposed pair code or select Native and Playground Message IDs, in order.")
             p.add_argument("--internal-result", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
+        if getattr(args, "inputs", None):
+            args.inputs = args.inputs.absolute()
+            need(not args.accept_calls, "INPUT_CONFLICT", "Use operation inputs or manual call confirmation.")
         if args.accept_calls:
             need(not args.dry_run and (
                 len(args.accept_calls) == 1 and re.fullmatch(r"[0-9a-f]{16}", args.accept_calls[0])
@@ -183,6 +191,7 @@ def main(root, argv):
                 "--version",
                 args.version,
                 *(["--accept-calls", *args.accept_calls] if args.accept_calls else []),
+                *(["--inputs", str(args.inputs)] if args.inputs else []),
                 "--internal-result",
                 report,
             ],

@@ -8,13 +8,13 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from playwright.sync_api import sync_playwright
+from member_calls import send
 from remote_hosts import install
 from simulator_proof import Simulator
 from candidate_host import stop_process
 
 
-def approve_and_exercise(root, jar, stack, http, admin):
+def approve_and_exercise(root, jar, stack, http, admin, *, browser_check=True):
     def api_request(url, route, body=None, method=None, key=None, **kwargs):
         assert route.startswith("/api/v1/")
         if method == "POST" and body is None:
@@ -24,31 +24,33 @@ def approve_and_exercise(root, jar, stack, http, admin):
     def read(path, body=None, **kw):
         return api_request("", "/api/v1/llm" + path, body, **kw)
 
-    key = subprocess.check_output(["openssl", "pkey", "-in", root / "key.pem", "-pubout", "-outform", "DER"])
-    pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            args=[
-                "--ignore-certificate-errors-spki-list=" + pin,
-                "--host-resolver-rules=MAP console.example.com 127.0.0.1",
-                "--no-proxy-server",
-            ]
-        )
-        page = browser.new_page()
-        page.goto("https://console.example.com:18443/")
-        page.get_by_label("访问密钥", exact=True).fill(admin)
-        page.get_by_role("button", name="进入控制台").click()
-        page.get_by_text("用户管理", exact=True).first.click()
-        page.get_by_role("button", name="新增用户").wait_for(timeout=10000)
-        page.get_by_role("button", name="新增用户").click()
-        page.get_by_label("userId", exact=True).fill("operator2")
-        page.get_by_label("用户名称").fill("Operator")
-        page.locator(".el-select__wrapper").filter(has=page.get_by_role("combobox", name="用户角色")).click()
-        page.get_by_role("option", name="operator").first.click()
-        page.get_by_role("button", name="保存用户").click()
-        page.get_by_role("button", name="签发访问密钥 operator2").wait_for(timeout=10000)
-        browser.close()
-    print("PASS browser console login on the installed Release", flush=True)
+    if browser_check:
+        from playwright.sync_api import sync_playwright
+        key = subprocess.check_output(["openssl", "pkey", "-in", root / "key.pem", "-pubout", "-outform", "DER"])
+        pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                args=[
+                    "--ignore-certificate-errors-spki-list=" + pin,
+                    "--host-resolver-rules=MAP console.example.com 127.0.0.1",
+                    "--no-proxy-server",
+                ]
+            )
+            page = browser.new_page()
+            page.goto("https://console.example.com:18443/")
+            page.get_by_label("访问密钥", exact=True).fill(admin)
+            page.get_by_role("button", name="进入控制台").click()
+            page.get_by_text("用户管理", exact=True).first.click()
+            page.get_by_role("button", name="新增用户").wait_for(timeout=10000)
+            page.get_by_role("button", name="新增用户").click()
+            page.get_by_label("userId", exact=True).fill("operator2")
+            page.get_by_label("用户名称").fill("Operator")
+            page.locator(".el-select__wrapper").filter(has=page.get_by_role("combobox", name="用户角色")).click()
+            page.get_by_role("option", name="operator").first.click()
+            page.get_by_role("button", name="保存用户").click()
+            page.get_by_role("button", name="签发访问密钥 operator2").wait_for(timeout=10000)
+            browser.close()
+        print("PASS browser console login on the installed Release", flush=True)
 
     work = root / "suppliers"
     work.mkdir(mode=0o700)
@@ -77,7 +79,8 @@ def approve_and_exercise(root, jar, stack, http, admin):
 error_log {work}/error.log;
 events {{}}
 http {{
-    access_log off;
+    log_format receipt '$status';
+    access_log {work}/responses.log receipt;
     server {{
         listen 127.0.0.1:18444 ssl;
         ssl_certificate {root}/cert.pem;
@@ -144,16 +147,10 @@ http {{
         ),
         key=alice,
     )["token"]
-    body = dict(model="flash", stream=True, max_tokens=16, messages=[dict(role="user", content="proof")])
-    native = read("/v1/messages", body, key=personal, stream=True)
+    options = dict(channel="remote-a", login=alice, personal=personal, stream=True, max_tokens=16, prompt="proof")
+    native = send(read, "native", "flash", key_id=None, **options)
     (call,) = read("/usage?messageId=" + native, key=alice)["recent"]
-    play = read(
-        "/playground/messages",
-        body,
-        key=alice,
-        stream=True,
-        extra={"X-XA-Expected-Channel": "remote-a", "X-XA-Consumption-Key-Id": call["consumptionKeyId"]},
-    )
+    play = send(read, "playground", "flash", key_id=call["consumptionKeyId"], **options)
     assert native and play and native != play
     read("/keys/" + call["consumptionKeyId"] + "/revoke", dict(revision=1), key=alice, expected=204)
     return native, play

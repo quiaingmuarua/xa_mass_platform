@@ -68,6 +68,8 @@ class ConsumerProofGateTest(unittest.TestCase):
         self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_DISTRIBUTIONS_RESULT="skipped"))
         self.assertNotEqual(0, self.run_gate(manual=True, ANDROID_EMULATOR_RESULT="failure"))
         self.assertNotEqual(0, self.run_gate(manual=True, INDEPENDENT_CONSUMER_RESULT="skipped"))
+        self.assertNotEqual(0, self.run_gate(manual=True, FORWARD_UPGRADE_RESULT="skipped"))
+        self.assertNotEqual(0, self.run_gate(FORWARD_UPGRADE_SELECTED="true",FORWARD_UPGRADE_RESULT="failure"))
         self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_PREVIEW_RESULT="skipped"))
 
     def test_product_selection_and_complete_manual_proof_require_success(self):

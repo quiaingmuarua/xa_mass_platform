@@ -24,6 +24,7 @@ EXPECTED_FILTERS = {
     "android_emulator",
     "frontend",
     "runtime_distribution",
+    "forward_upgrade",
     "independent_consumer",
     "chat_provider",
     "llm_capacity_checks",

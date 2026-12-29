@@ -77,29 +77,45 @@ def verify_assets(repo, release, version, commit, expected=None):
         files.add(manifest)
     wanted = files | {name + ".sha256" for name in files}
     require(set(assets) <= wanted, "Unexpected release assets")
-    if set(assets) != wanted:
-        require(not published, "Published release is incomplete")
-        return False
+    complete = set(assets) == wanted
+    require(complete or not published, "Published release is incomplete")
+    # A partial upload may also contain a conflicting file. Verify what exists
+    # before spending another run on the original tag workflow.
     require(all(item["state"] == "uploaded" and item["size"] > 0 for item in assets.values()),
             "Asset upload incomplete")
     if historical:
         # Previous immutable releases have no extra receipt. Check the original sidecars.
         hashes = {name: asset_hash(repo, release, assets[name]) for name in files}
     else:
-        if expected is None:
-            expected = json.loads(download(repo, release, manifest))
+        require(isinstance(expected, dict), "Missing release receipt")
         require((expected["schemaVersion"], expected["repository"], expected["version"], expected["gitCommit"])
                 == (1, repo, version, commit) and set(expected["files"]) == files - {manifest},
                 "Release receipt identity mismatch")
+        if published:
+            require(all(type(expected.get(k)) is int and expected[k] > 0
+                        for k in ("proofRunId", "proofAttempt", "runtimeAttempt")),
+                    "Published Proof coordinates missing or invalid")
+            upgrade = expected.get("upgrade", {})
+            source = upgrade.get("source", {})
+            require(type(source.get("releaseId")) is int and source["releaseId"] > 0
+                    and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", source.get("version", ""))
+                    and tuple(map(int, source["version"].split("."))) < tuple(map(int, version.split(".")))
+                    and re.fullmatch("[0-9a-f]{40}", source.get("commit", ""))
+                    and re.fullmatch("[0-9a-f]{64}", source.get("sha256", "")),
+                    "Published upgrade source missing or invalid")
+            runtime = expected["files"][f"xa-mass-server-runtime-{version}.zip"]
+            promotion.validate_upgrade(upgrade, source, dict(version=version, commit=commit, sha256=runtime),
+                                       expected["runtimeAttempt"])
         hashes = {**expected["files"], manifest: sha(receipt_bytes(expected))}
     for name, value in hashes.items():
         require(re.fullmatch("[a-f0-9]{64}", value), "Missing asset SHA-256")
-        if not historical:
+        if not historical and name in assets:
             require(asset_hash(repo, release, assets[name]) == value, f"Digest mismatch: {name}")
         sidecar = name + ".sha256"
-        require(asset_hash(repo, release, assets[sidecar]) == sha(f"{value}  {name}\n".encode()),
-                f"Checksum mismatch: {name}")
-    return True
+        if sidecar in assets:
+            require(asset_hash(repo, release, assets[sidecar]) == sha(f"{value}  {name}\n".encode()),
+                    f"Checksum mismatch: {name}")
+    return complete
 
 
 def runs(repo, workflow, query):
@@ -127,7 +143,15 @@ def inspect(opts):
         opts.commit = selected["head_sha"]
     require(not tagged or not opts.commit or tagged == opts.commit, "Tag points to another commit")
     if release and not release["draft"]:
-        require(verify_assets(repo, release, version, tagged), "Unverified publication")
+        manifest = receipt_name(version)
+        receipt = None
+        if any(asset["name"] == manifest for asset in release["assets"]):
+            receipt = json.loads(download(repo, release, manifest))
+        require(verify_assets(repo, release, version, tagged, receipt), "Unverified publication")
+        if receipt:
+            report.update(proofRunId=receipt["proofRunId"], proofAttempt=receipt["proofAttempt"],
+                          upgradeFrom="v" + receipt["upgrade"]["source"]["version"],
+                          upgrade=receipt["upgrade"])
         return result("published" if opts.command == "status" else "no_change", commit=tagged,
                       url=release["html_url"], assetsVerified=len(release["assets"]))
 
@@ -174,7 +198,9 @@ def inspect(opts):
             return result("draft_incomplete" if release else "tag_created", "wait_for_tag_workflow",
                           draftRunId=builder["id"] if builder else None)
     run, _ = promotion.find_run(repo, commit, run_id=proof["id"])
-    _, receipt = promotion.verified_release(repo, run, version, commit)
+    _, receipt = promotion.verified_release(repo, run, version, commit, source_tag=meta["upgradeFrom"])
+    run["upgrade_from"] = meta["upgradeFrom"]
+    report["upgrade"] = receipt["upgrade"]
     if not tagged:
         return result("candidate_verified", "create_tag")
     if release:
@@ -187,6 +213,7 @@ def inspect(opts):
 
 
 def execute(opts):
+    opts.version = opts.version.removeprefix("v")
     require(re.fullmatch(r"[\w.-]+/[\w.-]+", opts.repository), "Expected owner/repository")
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", opts.version), "Expected major.minor.patch")
     repo, tag = opts.repository, "v" + opts.version
@@ -237,7 +264,7 @@ def execute(opts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("status", "prepare", "publish"))
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", required=True, help="Release number or tag, e.g. 5.5.0 or v5.5.0")
     parser.add_argument("--repository", default=DEFAULT_REPO)
     parser.add_argument("--commit")
     parser.add_argument("--run-id", type=int)

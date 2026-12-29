@@ -273,6 +273,10 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 
 ## 模块内配置存储
 
+跨 V12 时，[Batch Checks 升级代码](deployment/batch_checks_upgrade.py)读取受影响的检查项，
+接收本次明确批准的 USD 单价，按原配置指纹经正式 API 保存、激活并核对有效目录。
+不从旧积分推算新价格，不发放 Credits。正常版本切换无需重复提供价格。
+
 `BatchCheckConfigurationStore` 管理 PostgreSQL 中唯一的配置行。Server 提供事务边界。
 保存和读取仅发生在启动和显式管理操作，任务执行使用已激活的内存快照。
 Task、Item、Result、调度和请求幂等仍由 Redis 原 Owner 管理。
@@ -321,6 +325,8 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 并发编辑冲突返回 409。同内容保存不推进修订。A→B→A 后指纹仍为 A。
 非法配置返回 400。数据库故障或提交结果不确定返回 503，请重新读取确认。
 已激活快照保持独立，运行时配置丢失不会自动重建。
+从旧积分环境跨 V12 升级且启用 Batch Checks 时，[随包工具](../../distribution/server/src/main/dist/DEPLOY.md#agent-handoff)在停机前列出存量检查项。按本次批准的美元单价填写 `batchChecks.pricesUsd`。工具只替换价格，按原指纹保存，激活后核对已保存文档、生效指纹和实际目录。保存已完成时接着激活，已生效时跳过写入。钱包发放和任务批准各自需要明确授权。
+
 同一部署只允许一个 Runtime 管理配置。数据损坏时按[数据库恢复流程](../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)处理。
 `checkTypes` 给出静态注册类型、种子类型、说明、参数/输入/结果示例。`restartRequired=true` 表示已保存指纹与当前生效指纹不同，可显式激活。旧 `poolGroups` 字段拒绝，窗口变更说明归 Group 生效绑定视图。
 

@@ -1,7 +1,7 @@
 # XA Mass single-host deployment
 
 **Existing installation** — From the verified target package, use the site's
-original configuration and go to [Install or upgrade](#install-or-upgrade).
+original configuration and start at [Agent handoff](#agent-handoff).
 **New installation** — Prepare the dependencies below and create one initial
 administrator. For XA LLM, [choose the supply mode](examples/xa-llm/README.md#choose-the-supply-mode)
 before copying the [template](templates/deployment.yaml).
@@ -110,34 +110,74 @@ When crossing V12, run the dry run with the previous Runtime online.
 Finish or close pending Batch Checks Tasks there. Resolve any unconfirmed charge by
 its original request ID. Take a stopped recovery point including the bound Redis scope.
 The installer checks the old point ledger and archives it without converting points to USD.
-After migration, set and activate the intended USD prices in Batch Checks, then fund
-the Task owners via the Console. Confirm that the quote uses the expected USD amount
-before approving. Do not start an older binary after this migration.
+For enabled Batch Checks enter each approved positive USD unit price as a decimal
+string in the proposed input. Use at most six fractional digits. The installer applies
+only those fields, checks the configuration fingerprint and confirms the live catalog.
+It does not fund any wallet. Funding and approving a Task each require separate authority.
+Do not start an older binary after this migration.
 
 V14 marks legacy accounts with an existing platform key as enabled and
 leaves accounts without one disabled. It creates empty external identity
 bindings. Check recovery access before maintenance. A pre-V14 executable
 cannot enforce independent account status and cannot reopen this database.
 
-## Install or upgrade
+## Agent handoff
 
-**Before draining an existing XA LLM site**, confirm access to the
-[ordinary member and authorized channel](examples/xa-llm/README.md#prepare-an-acceptance-member)
-and to the restricted HTTPS console. The deployer's administrator key
-cannot supply the two member calls. Compare the existing external Hosts
-with the release notes. A Runtime upgrade does not install remote JARs.
-When a Host update is necessary use the "Upgrade an installed Host" card
-in the standalone Host ZIP, one machine at a time.
-
-Set the exact target tag from the verified package and run as administrator.
+Use the verified target directory and the **existing absolute configuration path**.
+The commands below run on the target Linux host as root. Replace CONFIG once.
+The target owns the operation even if the SSH client disconnects.
 
     VERSION=$(python3 -c 'import json; print("v" + json.load(open("manifest.json"))["version"])')
     CONFIG=/etc/xa-mass/deployment.yaml
-    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --dry-run
-    ./xa-mass deploy --version "$VERSION" --config "$CONFIG"
     ./xa-mass status --config "$CONFIG"
 
-Use the actual configuration path on the host in all three commands. On an existing installation run the dry run before stopping anything. Expect an update, the intended database action and the existing service identity. An unexpected first install or takeover is a reason to check the configuration path.
+1. Compare deploymentId, installedVersion, runningVersion and targetVersion.
+   A new target can show an older installed version. Check incomplete and operationId first.
+2. **incomplete is true**. Read stage, code, nextAction, acceptance.requests
+   and recoveryPoint. DEPLOYMENT_RUNNING means wait for the original service.
+   RECONCILE_CALLS, RESUME_CLEANUP and RESUME_DEPLOYMENT include nextCommand,
+   an argument list for the original operation. Review the approved scope and
+   [resume the recorded operation](#recover). If blocked, resolve the stated
+   conflict first. Do not create a second input or repeat member calls.
+3. **NO_CHANGE on the intended version**. Check traffic and installedVersionBinding.
+   This invocation is finished. Old business receipts are evidence of installation.
+   Use status --details only when a fresh fleet or receipt investigation is needed.
+4. **New operation**. Continue below. Stop for a different deployment, an unexpected
+   install or takeover, or missing business authority. No history or checkout is required.
+
+## Install or upgrade
+
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --dry-run
+
+Check kind, databaseAction, plannedChanges, requiredInputs and ready. A read-only
+dry run can exit successfully while still waiting for decisions. Resolve known
+account, group, registration or configuration differences before maintenance.
+
+- If ready is true and no decision is requested, run the command below.
+- If ready is false, copy **only inputTemplate** to a new root-owned 0600 JSON
+  file outside the package. Keep the deployment, source operation, target version,
+  payload digest, approved group and model definition digest, business
+  identities and request limits intact. Review all
+  entries against the authority for this deployment. Fill only approved prices
+  and set acceptance.authorized to true only for the exact two approved calls.
+  Do not put passwords, keys or executable instructions in the file.
+- The dry run checks the dedicated account, observation-only group and approved
+  external supply on a running installation with the current account contract.
+  For missing prerequisites see [member setup](examples/xa-llm/README.md#prepare-an-acceptance-member).
+  External Host JARs remain on their own machines. A Host version marked
+  not_observed requires separate evidence if a Host update is in scope.
+
+Run **one** command according to the plan.
+
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG"
+
+When the plan requested inputs, use this form with the path of the reviewed file.
+
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --inputs /run/xa-upgrade.json
+
+The installer stores accepted decisions under one operation ID. Remove the private
+input after the operation takes ownership. Never use an old input to authorize a
+later upgrade. The database backup and receipts remain on the host.
 
 For a v5.0.0 PostgreSQL deployment the installer reads the previous Provider groups from the installed runtime.yaml. Keep this file intact. See tools/POSTGRESQL.md for the one-time V5 and V6 conversion. You can turn off acceptance.verify-after-restart after the first PostgreSQL cutover. No new admin seed or legacy import is required.
 
@@ -160,7 +200,24 @@ For an upgrade run these commands from the newly verified package with your exis
 
 Until the requested checks pass, the console is limited to loopback and configured trusted source networks. Keep 127.0.0.2 free for the admission probe. Reach the configured hostname over a trusted local tunnel with its original TLS name. Worker endpoints keep their own authentication. The normal member origin returns 503 during maintenance.
 
-Follow the [XA LLM checklist](examples/xa-llm/README.md) for restricted access, Host diagnostics and member calls. Only with authorization, complete one Native call and one streaming Playground call using the same ordinary member and personal Key after activation. No deploy command issues inference. Keep the member's grants in place for verification.
+**Automatic member verification** runs only with the configured acceptance.member
+and acceptance.llm and this operation's authorization. The target uses the real
+HTTPS entry for member login, discovery, one Native request and one streaming
+Playground request. The console does not need a remote browser. The installer
+checks the committed records, revokes the temporary personal Key, removes the
+temporary membership and disables the login. Expect acceptance.verified true,
+two distinct callIds and cleanup done. A group in observation mode does not debit
+Credits, but the selected upstream can still cost money. Successful delivery
+requires the intended identity, model, channel, execution receipt, terminal
+result and committed record without a debit. Missing optional usage data on
+this observation-only check does not block service. Release Proof verifies
+pricing and metering on controlled inputs.
+
+**Manual verification** applies to sites without that configured pair. Follow the
+[XA LLM checklist](examples/xa-llm/README.md) for restricted access and member calls.
+Only with authorization, complete one Native call and one streaming Playground call
+using the same ordinary member and personal Key after activation. Keep the member's
+grants in place for verification. In this mode deploy only reads existing calls.
 
 Run deploy again. It checks up to 100 recent completed calls, live receipts and committed Usage. If `CONFIRM_CALLS` describes the intended pair, replace CODE with `actual.confirmation` and run
 
@@ -172,15 +229,66 @@ Only existing file-based automation needs `calls.json`. Use mode 0600 in `accept
 
     {"operationId":"CURRENT_OPERATION_ID","native":"NATIVE_MESSAGE_ID","playground":"PLAYGROUND_MESSAGE_ID"}
 
-For Worker shortfalls compare the per-Host counts in `actual.hosts` with the reviewed inventory. When remote management is required the tool additionally reads a live DESCRIBE page from each registered Manager. Independently check every intended Host.
+For Worker shortfalls compare actual.hosts with the reviewed inventory. Check
+externalHosts and standingWorkers for observed counts and sample coverage.
+Automatic upgrades wait for approved chat Workers connected before maintenance.
+Without a strict inventory, an already offline registration remains a separate
+exception. A successful test call alone cannot certify recovery on another Host.
+The management check reads the live provider inventory from each registered
+Manager. It cannot verify a remote JAR.
 
-For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. Revoke the temporary key, confirm the rejection, restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
+For the first PG transition enable `acceptance.verify-after-restart` before starting deployment. The first accepted pair returns `RESTART_VERIFICATION_REQUIRED` with traffic still restricted. If manual, revoke the temporary key and confirm the rejection. Then restart the configured Runtime unit once with systemctl, wait for the original fleet, then run the same deploy command. It requires a different systemd invocation and PG run identity and compares the stored calls and inventory to the saved digests. No inference is issued. After verification, deploy opens normal traffic. With the option off, acceptance opens traffic directly.
 
-After completion, run status and repeat the unchanged deploy. Expect completed, NO_CHANGE, the same runtimePid and no new calls or backup. Verify public access separately. Retain the operation record and recovery point. Revoke any temporary acceptance Key and check that discovery rejects it.
+A completed deployment reports ACCEPTED and traffic open (loopback on private installs).
+Check installedVersionBinding and continuity. During a restart upgrade,
+continuity reports the database binding and migration history. verifiedUsageId
+appears only if a previous acceptance call was available and verified again.
+Keep the operation ID and recovery point.
+A repeat returns NO_CHANGE with the same PID and no new calls or backup. In manual mode
+revoke the temporary Key and check that discovery rejects it. Verify public reachability
+separately. Scheduled monitoring does not gate installation.
 
 ## Recover
 
-Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
+    ./xa-mass status --config "$CONFIG"
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG"
+
+Check deployerActive before resuming. During verification, not_sent describes
+an unused request, sent_or_unknown requires receipt reconciliation, and verified
+means the installer already accepted the call. Use the returned nextCommand
+only in the stated environment. Never substitute another personal Key when
+resuming a pending request or reconciling an unknown result.
+
+An active operation recovers its approved decisions on the target. If no operation
+exists yet, use the dry run first. Never infer permission from the previous version.
+The launcher reconciles existing services and skips confirmed work. A sent_or_unknown
+call is resolved by the original Message ID or dedicated Key and entrypoint.
+No unique receipt means wait or investigate the original call, never resend it.
+A failed delivery or unexpected credential requires explicit reconciliation.
+Use acceptance.cleanup and remaining to check temporary privileges. If protected
+files were lost on reboot, verify the dedicated account and any surviving Key
+before taking action. Never replace another user's credentials. An ordinary diagnostic
+error during NO_CHANGE keeps the established admission state.
+
+**Failed automatic verification only.** The ordinary manual instructions
+under Accept do not apply here. For a recorded HTTP 4xx or 5xx in
+acceptance.calls, inspect the original
+attempt and resolve the cause with the service owner. Even a 504 can follow
+upstream execution. The original authority is spent. Keep traffic restricted.
+Only when cleanup is done and no request is unresolved can the owner separately
+authorize a new manual pair. Use the same dedicated member, unchanged group,
+models and channel, one new personal Key, Native JSON and streaming Playground.
+After recording the Message IDs, revoke that Key, remove the membership and
+disable the login again. Confirm the existing calls without an inputs file.
+
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls NATIVE_ID PLAYGROUND_ID
+
+This checks only the new committed evidence after cleanup. It preserves the
+original failure and records acceptance.confirmedMessages. An ambiguous send, mismatched
+receipt or unfinished cleanup does not allow this exception.
+
+
+Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates an in-progress operation or pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
 
 For a legacy deployment stop writes and follow the explicit offline import and verification procedure in the packaged PostgreSQL guide first. Supply initialization.import-manifest and initialization.confirmation from that reviewed operation. Use clean installation paths and stop conflicting legacy units. No deploy command performs legacy conversion. Keep source recovery copies private and inaccessible to the Runtime.
 

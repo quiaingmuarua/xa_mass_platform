@@ -34,6 +34,27 @@ class ReleasePromotionTest(unittest.TestCase):
             path.write_text(json.dumps(dict(version="5.10.0", upgradeFrom="v5.9.0")))
             self.assertEqual("5.10.0", release.metadata(root)["version"])
 
+    def test_forward_upgrade_is_bound_to_exact_releases_attempt_and_effects(self):
+        run = dict(id=7, runtime_producer_attempt=1, upgrade_attempt=2)
+        source = dict(version="5.4.0", releaseId=42, commit="a"*40, sha256="b"*64)
+        target = dict(version="5.5.0", commit="d"*40, sha256="e"*64)
+        receipt = dict(schemaVersion=1, source=source, target=target, producerAttempt=1,
+                       passed=True, cleanup=True, noChange=True, assetContinuity=True,
+                       calls=2, recoveryPoints=1, seconds=60)
+        change = {}
+        def download(*args):
+            self.assertEqual(args[:7], ("run","download","7","--repo",self.repository,"--name","forward-upgrade-2"))
+            (Path(args[-1]) / "forward.json").write_text(json.dumps({**receipt, **change}))
+        with patch.object(release,"gh",side_effect=download),patch.object(release,"baseline",return_value=source):
+            evidence = release.forward_evidence(self.repository,run,"v5.4.0",target)
+            self.assertEqual(source,evidence["source"])
+            self.assertNotIn("seconds",evidence)
+            for change in [dict(producerAttempt=2),dict(source=dict(source,releaseId=9)),
+                           dict(target=dict(target,sha256="0"*64)),dict(coverage=True,cleanup=False),
+                           dict(assetContinuity=False),dict(noChange=False),dict(calls=3),dict(recoveryPoints=2)]:
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError,"Forward upgrade"):
+                    release.forward_evidence(self.repository,run,"v5.4.0",target)
+
     def test_complete_manual_proof_is_accepted(self):
         release.validate_run(self.run, self.jobs, self.commit, self.repository)
 
@@ -149,6 +170,10 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "xa-llm-check-1"):
                 release.find_run(self.repository, self.commit)
         artifacts.append(dict(name="xa-llm-check-1", expired=False))
+        with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
+            with self.assertRaisesRegex(ValueError, "forward-upgrade-1"):
+                release.find_run(self.repository, self.commit)
+        artifacts.append(dict(name="forward-upgrade-1", expired=False))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])

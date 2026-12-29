@@ -235,6 +235,18 @@ Reconcile uncertain state before retrying. Keep the original recovery point
 and never infer permission to issue a paid call, release or environment change.
 Finish legacy operations with their own reviewed release contract.
 
+A replacement operator must be able to resume from the verified package,
+target records and current authorization. Start at [Agent handoff](distribution/server/src/main/dist/DEPLOY.md#agent-handoff).
+Check the active operation before creating decisions. Keep single-use business
+inputs separate from environment defaults. Never replace an uncertain call or
+fund a wallet to make an upgrade pass. Owners changing existing installations
+ship any required decisions, actions, effective-state checks and retry proof
+with the change. Keep scheduled monitoring independent of initial admission.
+Reuse the application's existing acceptance cases for necessary on-host checks.
+Keep feature correctness and data conversion coverage in development and Release
+Proof. Only changes to infrastructure, upgrade prerequisites or core service
+availability should require a change to the general deployment tool.
+
 For an authorized Release Preview upgrade, identify the core tasks a real member
 and operator must complete. Check effective settings before switching and verify
 those tasks on the installed build. A disabled or hidden required feature, or a

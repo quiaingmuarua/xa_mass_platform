@@ -290,6 +290,8 @@ frontend:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 runtime_distribution:
+  - 'xa-llm/acceptance/member_calls.py'
+  - 'scenarios/batch-checks-jvm/deployment/**'
   - 'xa-llm/deployment/**'
   - '!distribution/server/src/stagingCanary/**'
   - '!distribution/server/src/stagingCanaryTest/**'
@@ -447,6 +449,7 @@ llm_capacity_checks:
   - '.github/workflows/xa-llm-streaming-performance.yml'
   - '!**/*.md'
 chat_provider:
+  - 'xa-llm/acceptance/member_calls.py'
   - '.github/workflows/xa-llm-operator-nightly.yml'
   - 'xa-llm/acceptance/operator_journey/**'
   - 'xa-llm/acceptance/run_operator_journey.py'
@@ -615,4 +618,17 @@ product_coexistence:
   - '.github/workflows/proof-ci.yml'
   - '.github/actions/setup-jvm/**'
   - '.github/proof-paths.yml'
+  - '!**/*.md'
+
+forward_upgrade:
+  - 'xa-llm/acceptance/member_calls.py'
+  - 'distribution/server/verify_upgrade.py'
+  - 'scenarios/batch-checks-jvm/deployment/**'
+  - 'xa-llm/deployment/xa_llm_*.py'
+  - 'distribution/server/forward_upgrade.py'
+  - 'distribution/server/deployment/**'
+  - 'distribution/server/deployment_proof.py'
+  - '.github/scripts/forward_inputs.py'
+  - 'xa-llm/acceptance/deployment_calls.py'
+  - '.github/workflows/proof-ci.yml'
   - '!**/*.md'

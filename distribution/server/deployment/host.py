@@ -4,6 +4,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import ssl
@@ -307,7 +308,7 @@ WantedBy=multi-user.target
     def fingerprints(self):
         return {str(p): digest(v) for p, v in self.units.items()}
 
-    def request(self, url, *, headers=None, response_headers=None, source="127.0.0.1", observation=None):
+    def request(self, url, *, headers=None, response_headers=None, source="127.0.0.1", observation=None, method=None, timeout=5):
         path = url.removeprefix(self.public)
         need(
             path.startswith("/") and not path.startswith("//"), "REQUEST_PATH", "Use local verification routes."
@@ -318,6 +319,7 @@ WantedBy=multi-user.target
             else http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         )
         try:
+            conn.timeout = timeout
             conn.connect()
             if self.context:
                 need(
@@ -329,13 +331,16 @@ WantedBy=multi-user.target
                 conn.request("GET", path, headers=headers or {})
             else:
                 conn.request(
-                    "POST",
+                    method or "POST",
                     path,
                     body=canonical(observation),
                     headers={**headers, "Content-Type": "application/json"},
                 )
             response = conn.getresponse()
             if response_headers is not None:
+                mid = response.getheader("X-XA-Message-Id", "")
+                if re.fullmatch("[a-zA-Z0-9_.:-]{1,128}", mid):
+                    response_headers["message"] = mid
                 response_headers["cache-control"] = response.getheader("Cache-Control", "")
                 response_headers["revision"] = response.getheader("X-XA-Ingress-Revision", "")
             return response.status, response.read(16 * 1024 * 1024).decode()

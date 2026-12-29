@@ -9,11 +9,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+ROOT = Path(__file__).resolve().parents[5]
+sys.path[:0] = [str(ROOT / p) for p in ("distribution/server", "xa-llm/deployment", "xa-llm/acceptance",
+                                       "scenarios/batch-checks-jvm/deployment")]
 from deployment import database
 from deployment.common import Problem, atomic, read_json
 from deployment import pipeline as flow
-from deployment.verify import inventory, history, select_calls, confirm_calls
+from xa_llm_probe import inventory, history, select_calls, confirm_calls
 from deployment.common import digest
 
 
@@ -193,6 +195,7 @@ class InterruptedDeployment(unittest.TestCase):
         home = root / "installed"
         cfg = SimpleNamespace(
             id="demo",
+            input_path=root / "deployment.yaml",
             home=home,
             root=root / "package",
             etc=root / "etc",
@@ -218,6 +221,7 @@ class InterruptedDeployment(unittest.TestCase):
         )
         seed = root / "seed"
         atomic(seed, b"admin")
+        cfg.admin = seed
         cfg.bootstrap = {"administrator-seed": str(seed)}
         cfg.root.mkdir()
         flags = dict(db=False, live=False, open=False, web=False)
@@ -238,7 +242,9 @@ class InterruptedDeployment(unittest.TestCase):
             def __init__(self, c):
                 self.cfg = c
 
-            def request(self, path):
+            def request(self, path, **kwargs):
+                if path == "/api/v1/me" and "headers" in kwargs:
+                    return flags.get("me", (200, '{"role":{"permissions":["platform.manage"]}}'))
                 if path != "/api/v1/auth/providers":
                     raise AssertionError("Expected an unauthenticated login provider check")
                 return flags.get("providers", (200, "[]"))
@@ -278,6 +284,8 @@ class InterruptedDeployment(unittest.TestCase):
                 raise AssertionError("Unexpected stop")
 
         def state(unit):
+            if unit == "xa-mass-deploy.service":
+                return dict(ActiveState="active" if flags.get("deploying") else "inactive")
             live = flags["live" if unit == "runtime" else "web"]
             return dict(
                 ActiveState="active" if live else "inactive",
@@ -508,6 +516,68 @@ class InterruptedDeployment(unittest.TestCase):
                 self.assertEqual(calls.count("start"), 1)
                 self.assertEqual(calls.count("install"), 1)
 
+    def test_fresh_operator_sees_one_actual_stage_and_never_gets_a_second_call_command(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            with patch.object(flow, "verify", side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    flow.Pipeline(cfg).run()
+            before = list(calls)
+            op = read_json(cfg.op)
+            op["memberJourney"] = dict(calls={"native": {"status": "sent_or_unknown"}}, cleanup="required")
+            op["inputs"] = dict(
+                acceptance=dict(
+                    userId="smoke",
+                    group="lab",
+                    channel="test",
+                    requests=[
+                        dict(entrypoint=entry, model=entry, maximumCalls=1)
+                        for entry in ("native", "playground")
+                    ],
+                )
+            )
+            op["inputSha256"] = digest(flow.canonical(op["inputs"]))
+            atomic(cfg.op, op)
+            flags["deploying"] = True
+            with patch.object(database,"inspect",side_effect=AssertionError("No transitional PG probe")):
+                active = flow.Pipeline(cfg).run(True)
+            self.assertEqual(active["status"], "in_progress")
+            self.assertIsNone(active["runtimePid"])
+            self.assertEqual(active["code"], "DEPLOYMENT_RUNNING")
+            self.assertFalse(active["ready"])
+            self.assertNotIn("nextCommand", active)
+            flags["deploying"] = False
+            for dry in (True, False):
+                resume = flow.Pipeline(cfg).run(True, dry)
+                self.assertEqual(
+                    ("Verify", "Verify", "RECONCILE_CALLS", False),
+                    tuple(resume[k] for k in ("stage", "unfinishedStage", "code", "deployerActive")),
+                )
+                self.assertEqual(
+                    [
+                        str(cfg.root / "xa-mass"),
+                        "deploy",
+                        "--version",
+                        "v1.2.3",
+                        "--config",
+                        str(cfg.input_path),
+                    ],
+                    resume["nextCommand"],
+                )
+                self.assertEqual(
+                    ["sent_or_unknown", "not_sent"], [r["state"] for r in resume["acceptance"]["requests"]]
+                )
+            op["memberJourney"] = dict(calls={}, cleanup="pending", verified={"callIds": ["first", "second"]})
+            atomic(cfg.op, op)
+            self.assertEqual(flow.Pipeline(cfg).run(True)["code"], "RESUME_CLEANUP")
+            op["lastResult"] = Problem("CALL_AMBIGUOUS", "Inspect the original records.").fields
+            atomic(cfg.op, op)
+            blocked = flow.Pipeline(cfg).run(True)
+            self.assertEqual(blocked["code"], "CALL_AMBIGUOUS")
+            self.assertNotIn("nextCommand", blocked)
+            self.assertEqual(before, calls)
+            self.assertEqual(op, read_json(cfg.op))
+
     def test_login_mismatch_blocks_activation_then_same_operation_can_recover(self):
         with ExitStack() as stack:
             cfg, flags, calls = self.fixture(stack)
@@ -568,11 +638,14 @@ class InterruptedDeployment(unittest.TestCase):
             flow.Pipeline(cfg).run()
             with patch.object(flow, "verify", side_effect=Problem("MISSING", "Check receipt")):
                 with self.assertRaises(Problem):
-                    flow.Pipeline(cfg).run(True)
+                    flow.Pipeline(cfg).run(True, details=True)
                 self.assertTrue(flags["open"])
-                with self.assertRaises(Problem):
+                self.assertEqual("NO_CHANGE", flow.Pipeline(cfg).run()["code"])
+                flags["me"] = (503, "")
+                with self.assertRaisesRegex(Problem, "HEALTH_UNAVAILABLE"):
                     flow.Pipeline(cfg).run()
-                self.assertFalse(flags["open"])
+                self.assertTrue(flags["open"])
+                self.assertFalse(cfg.op.exists())
             atomic(cfg.op, dict(read_json(cfg.state), fingerprint="other"))
             with self.assertRaisesRegex(Problem, "UNFINISHED_DEPLOYMENT"):
                 flow.Pipeline(cfg).run()
@@ -634,6 +707,61 @@ class FleetTest(unittest.TestCase):
                 i: "recovery" if self.recovered and i == "former" else "hot-score-overdue" for i in ids
             }
         }
+
+    def test_smoke_route_alone_cannot_hide_a_new_disconnect(self):
+        import xa_llm_probe as verify
+        # This site has no strict manifest. Keep the old offline exception,
+        # and do not repeatedly request all 205 identities during reconnect.
+        self.rows.pop(0)
+        offline = {"worker0"}
+        reads = []
+
+        def read(path, ids):
+            if "network-observe" in path:
+                reads.append(list(ids))
+                return {"statesByWorkerId": {
+                    w: "disconnected" if w in offline else "connected" for w in ids
+                }}
+            return self.read(path, ids)
+
+        before = {}
+        inventory(read, None, self.reviewed, snapshot=before)
+        self.assertEqual(before["connected"], 204)
+        offline.add("worker7")
+        with patch.object(verify, "wait_for", lambda poll, timeout: poll()):
+            with self.assertRaisesRegex(Problem, "BUSINESS_EVIDENCE") as blocked:
+                inventory(read, None, self.reviewed, baseline=before, reconnect=True)
+            self.assertEqual(blocked.exception.fields["actual"]["missingConnections"], 1)
+        self.assertEqual(reads[-1], ["worker7"])
+
+        def reconnect(poll, timeout):
+            offline.remove("worker7")
+            return poll()
+
+        after = {}
+        with patch.object(verify, "wait_for", reconnect):
+            inventory(read, None, self.reviewed, baseline=before, snapshot=after, reconnect=True)
+        self.assertEqual(reads[-1], ["worker7"])
+        self.assertEqual(before, after)
+
+    def test_connection_with_a_future_hold_does_not_authorize_the_smoke_call(self):
+        import xa_llm_probe as verify
+        checks = []
+        selection = dict(channel="qwen", requests=[dict(model="model")])
+
+        def read(path, ids):
+            if "scheduling-observe" in path and not checks:
+                return dict(statesByWorkerId=dict.fromkeys(ids, "held-hot"))
+            return self.read(path, ids)
+
+        def wait(poll, seconds):
+            self.assertFalse(poll())
+            checks.append(True)
+            return poll()
+
+        with patch.object(verify, "wait_for", wait):
+            inventory(read, self.expected, self.reviewed, selection=selection, reconnect=True)
+        self.assertTrue(checks)
 
     def test_full_sample_and_bounded_batches(self):
         result = inventory(self.read, self.expected, self.reviewed)

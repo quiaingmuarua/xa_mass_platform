@@ -98,6 +98,27 @@ review changes before using a new private inventory.
 
 ## Prepare an acceptance member
 
+**Automated upgrade.** Use the two commented sections under acceptance in
+[the template](../../templates/deployment.yaml). Reserve a direct member with
+only chat, disabled, no login or linked providers, no personal Keys and no
+group. Use a separate enabled observation-only group that grants both exact
+models on the selected global channel. When creation is explicitly allowed
+set create-if-missing to true and review createMember in the input. An account
+created by deploy stays disabled after cleanup. Keep the existing account
+for the next upgrade. No administrator, supplier or third-party account is
+a substitute. Follow the [target launcher](../../DEPLOY.md#agent-handoff).
+A channel substitution or an extra call requires a new decision.
+
+For other WebSocket groups declare worker-groups as a map of group name to
+minimum connected and hot Workers (1 to 1000). The optional private
+worker-group-inventory-file maps those group names to lists of lowercase
+SHA-256 digests of the exact UTF-8 Worker IDs. The installer checks membership
+and observes the IDs in batches of 100. At the 1000 preview limit, matched
+proves coverage of the reviewed IDs only. Additional registrations beyond
+the sample are unknown. Keep chat-workers in the strict inventory above.
+
+**Manual verification.** The steps below apply when no automated member is configured.
+
 On an existing site complete this check **before maintenance**. On a new site
 use the restricted console after initialization. Use the console HTTPS name
 even from the Runtime host. The platform rejects direct HTTP management
@@ -149,7 +170,7 @@ and retain certificate verification.
    from 接入指南 at `POST /api/v1/llm/v1/messages` and one streaming Playground
    request in a fresh conversation. Use the same personal Key and the authorized
    channels. After an interruption inspect 使用情况 first. Never resend an
-   uncertain request. The deployment tool only reads existing calls.
+   uncertain request. Manual verification only reads existing calls.
 4. Rerun the original deploy command. For `CONFIRM_CALLS` compare the two
    entrypoints, models and UTC start times against 使用情况. Append
    `--accept-calls CODE` using the returned confirmation only for the intended

@@ -401,7 +401,8 @@ Install and Configure prepare verified bytes and only the required database chan
 Start checks the actual command, readiness and database ownership. Verify checks the
 enabled capabilities. Page checks send the reproducible ZIP modification date
 as `If-Modified-Since` and require fresh HTML with `200` and `no-store`.
-Complete records the deployment and tests public access. For browser acceptance,
+Verify also reads the Console and enabled XA LLM entry scripts over the installed gateway.
+Complete records the deployment and tests the local public gate. For separate browser acceptance,
 keep the previous release open on `/` and, when enabled, `/llm/keys`.
 Refresh normally without clearing the cache. Confirm that the application
 or its login page appears and that the entry modules load successfully.
@@ -450,10 +451,40 @@ controls. Compare each intended Host's inventory and current Worker IDs with the
 [standing fleet](#hourly-staging-canary). A managed provider needs an enabled,
 installed instance with a configured credential. Remote supply needs approved
 channel evidence and a matching connected Worker. Remote management additionally
-needs a live targeted observation for each registered Manager. Check approval and management separately.
+needs registered Managers and an authenticated DESCRIBE of their live provider inventory.
+Check approval and management separately.
 A Host name alone grants no authority.
 
-Use an explicitly authorized ordinary member. Issue a temporary personal key,
+For automatic verification follow the bundled [Agent handoff](src/main/dist/DEPLOY.md#agent-handoff).
+A root-only input authorizes one exact Native and one streaming Playground call.
+The target identifies old and new releases, checks standing fleet coverage and
+compares database binding and applied migration history with the recovery point.
+The application checks an existing accepted call when available. Batch Checks
+owns its V12 conversion and the effective catalog check.
+Before the member calls it waits for all previously connected, approved chat
+Workers. Without a strict manifest it records existing offline identities
+separately and rechecks only missing connections during reconnect.
+The same [member calls](../../xa-llm/acceptance/member_calls.py) drive CI and
+on-host verification. The target supplies its HTTPS transport, operation state
+and authorized identity. Reuse committed receipts in the current operation.
+Read by call ID again only on resume, after restart or for explicit diagnostics.
+[Forward Upgrade](#forward-upgrade-proof) owns application data comparisons,
+pricing and live vs durable Usage parity on controlled data. The installer
+does not enumerate business tables. An application feature that leaves
+infrastructure, migration and core availability unchanged needs no installer change.
+The member must be dedicated, initially disabled and unassigned. The tool
+restores that state and checks both revoked credentials. Response loss is
+resolved from committed Usage under the exact Message or private temporary Key.
+A call with an unresolved send intent never runs again automatically.
+An interrupted operation reports the actual recorded stage. A running installer
+indicates that the operator should wait. A stopped operation with outstanding
+calls returns RECONCILE_CALLS and the original command arguments. A recorded
+failure takes precedence over a general suggestion to resume.
+Read `status --details` for an explicit historical and fleet check. A normal
+NO_CHANGE reads login and storage health without touching admission, accounts,
+model requests or recovery points.
+
+For manual verification use an explicitly authorized ordinary member. Issue a temporary personal key,
 check its Native discovery against the group's grants, then complete one Native
 call and one streaming Playground call. Rerun deploy while both live receipts
 remain available. Verify looks for one pair in the latest 100 completed calls
@@ -565,6 +596,13 @@ workflow. Never copy that credential to a Runtime host.
 python3 .github/scripts/release.py publish --version "$VERSION" --wait 3600
 ```
 
+Both `5.5.0` and `v5.5.0` select the same version. When crossing shell
+boundaries, pass the exact tag from the reviewed release directly. A fresh
+`status` after publication returns the original Proof run, attempt and upgrade
+source from the verified public receipt. Releases without a receipt retain
+their original sidecar checks. A partial Draft with mismatched existing bytes
+stops before restarting the upload job. Preserve the conflicting evidence.
+
 Omit `--wait` to return when waiting on a remote operation. Exit 0 indicates a
 verified Draft or publication, 2 indicates pending work and 3 a conflict.
 Use `--repository OWNER/REPO` for a different authorized repository. Retain
@@ -576,9 +614,35 @@ run. An uncertain GitHub response requires a status read before any retry.
 Resume a partial Draft with the same command, preserving all matching assets.
 Never move an existing tag to a different commit.
 
-The immutable assets include the six tested archives, a machine-readable
+Full Proof includes the [previous-release upgrade](#forward-upgrade-proof).
+Promotion requires its receipt, the exact published baseline, the same candidate
+producer attempt and the exercised deployment results. The immutable assets include the six tested archives, a machine-readable
 `xa-mass-release-VERSION.json` receipt and checksums for each. The receipt
 binds the source, producer attempts, full Proof and archive hashes. Verify
 the returned publication from any client with `status`. Published releases
 through v5.4.0 retain their original six archives and checksum pairs. An
 installation or a standing-fleet check is a separate operation.
+
+### Forward upgrade proof
+
+Use the [Proof CI job](../../.github/workflows/proof-ci.yml) on a disposable
+Linux systemd host. The source archive and its compatible Host come from the
+immutable release in `distribution/release.json`. The target comes from the
+candidate producer. The job runs on affected changes and every full manual
+Proof. Promotion uses only a matching receipt in that run.
+
+For a selected source run the same job commands locally from a checkout.
+Add `--from-tag v5.4.0` to `.github/scripts/forward_inputs.py` for that baseline.
+Keep the networked acquisition step separate. Run
+[forward_upgrade.py](forward_upgrade.py) under `sudo unshare -n` with the
+downloaded source manifest, both ZIPs and hashes, old Host JAR, target commit,
+producer attempt and output path as shown in the job. Use `--cut-after-native`
+to interrupt the owned test deployer between initial delivery and local confirmation.
+The optional `--handoff DIR` expects an absent path on the isolated proof host.
+It creates target.json for an independent operator and waits up to 30 minutes
+for the harness owner to signal completion with DIR/done. Give that operator
+only namespace access, target coordinates, checksum, configuration path and
+explicit authority for the synthetic pair. The proof checks original identities,
+billing, actual requests and a repeated run before removing its fixture.
+A separate v5.3.0 price investigation uses `--legacy-prices`. None of these
+tests need a production credential, real upstream or SSH connection.

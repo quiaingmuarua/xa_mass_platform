@@ -190,3 +190,36 @@ def install(root, target, identity):
         "INSTALLATION_DRIFT",
         "Keep the existing version and inspect the mismatch.",
     )
+
+
+def api(svc, route, body=None, *, method=None, token=None, expected=(200,), headers=None, timeout=10):
+    path = "/api/v1/" + route
+    auth = {"Authorization": "Bearer " + (token or secret(svc.cfg.admin)), **(headers or {})}
+    code, raw = svc.request(path, headers=auth, observation=body, method=method, timeout=timeout)
+    if code not in expected:
+        raise Problem(
+            "BUSINESS_API",
+            "Check " + path.split("?")[0] + " and the current operation before retrying.",
+            actual={"httpStatus": code},
+            status="pending_acceptance",
+            retryable=True,
+        )
+    if code in (204, 401, 403):
+        return None
+    return json.loads(raw)
+
+
+def pending(reason, *, actual=None, expected=None):
+    raise Problem("BUSINESS_EVIDENCE", reason, status="pending_acceptance", retryable=True,
+                  actual=actual, expected=expected)
+
+
+def observe(read, path, ids):
+    result = {}
+    for start in range(0, len(ids), 100):
+        batch = ids[start : start + 100]
+        states = read("/runtime-view" + path, batch)["statesByWorkerId"]
+        if set(states) != set(batch):
+            pending("Incomplete Worker observation. Check connectivity and scheduling.")
+        result.update(states)
+    return result

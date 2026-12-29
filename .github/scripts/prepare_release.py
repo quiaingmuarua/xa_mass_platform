@@ -17,11 +17,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from distribution.release_metadata import metadata
+from forward_inputs import baseline
 from distribution.archive_tools import verify_runtime, verify_sdk, verify_simulator
 sys.path.insert(0, str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as chat
 REQUIRED_JOBS = {
-    "Select proof lanes", "Docs Contract", "JVM Contracts", "Redis Owner",
+    "Forward Upgrade", "Select proof lanes", "Docs Contract", "JVM Contracts", "Redis Owner",
     "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
@@ -187,7 +188,9 @@ def find_run(repository: str, commit: str, *, run_id: int | None = None) -> tupl
     require_artifact(artifacts, f"xa-mass-llm-worker-host-{chat_attempt}")
     require_artifact(artifacts, f"xa-llm-check-{chat_attempt}")
     require_artifact(artifacts, f"distribution-candidate-{attempt}")
-    return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
+    upgrade_attempt = candidate_artifact_attempt(repository, run, jobs, "Forward Upgrade")
+    require_artifact(artifacts, f"forward-upgrade-{upgrade_attempt}")
+    return dict(run, upgrade_attempt=upgrade_attempt, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
                 chat_consumer_attempt=consumer_attempt, preview_producer_attempt=preview_attempt,
                 proof_job_count=len(jobs)), runtime_artifacts
 
@@ -264,7 +267,26 @@ def standalone_host_release(version):
     return tuple(map(int, version.split("."))) >= (4, 19, 0)
 
 
-def verified_release(repository, run, version, commit):
+def validate_upgrade(proof, source, target, producer_attempt):
+    require(isinstance(proof, dict) and proof.get("schemaVersion") == 1
+            and proof.get("source") == source and proof.get("target") == target
+            and proof.get("producerAttempt") == producer_attempt
+            and all(proof.get(field) is True for field in ("passed", "cleanup", "noChange", "assetContinuity"))
+            and proof.get("calls") == 2 and proof.get("recoveryPoints") == 1,
+            "Forward upgrade evidence does not match source, target or exercised behavior")
+
+
+def forward_evidence(repository, run, source_tag, target):
+    with tempfile.TemporaryDirectory(prefix="upgrade-evidence-") as tmp:
+        gh("run", "download", str(run["id"]), "--repo", repository, "--name",
+           f"forward-upgrade-{run['upgrade_attempt']}", "--dir", tmp)
+        proof = json.loads((Path(tmp) / "forward.json").read_bytes())
+    validate_upgrade(proof, baseline(repository, source_tag), target, run["runtime_producer_attempt"])
+    return {key: proof[key] for key in ("source", "target", "schemaVersion", "producerAttempt", "calls",
+                                       "recoveryPoints", "assetContinuity", "cleanup", "noChange", "passed")}
+
+
+def verified_release(repository, run, version, commit, *, source_tag=None):
     """Reconstruct the expected public file set from the verified producers only."""
     candidate = candidate_receipt(repository, run)
     evidence = chat_evidence(repository, run, version, commit, candidate)
@@ -273,7 +295,9 @@ def verified_release(repository, run, version, commit):
         sha = candidate["simulatorSha256"] if key == "simulator" else candidate["archives"][key]["sha256"]
         require(re.fullmatch("[a-f0-9]{64}", sha), f"Invalid {component} candidate digest")
         files[f"xa-mass-{component}-{version}.zip"] = sha
-    receipt = dict(schemaVersion=1, repository=repository, version=version, gitCommit=commit,
+    upgrade = forward_evidence(repository, run, source_tag or metadata(ROOT)["upgradeFrom"],
+                               dict(version=version, commit=commit, sha256=candidate["archives"]["runtime"]["sha256"]))
+    receipt = dict(upgrade=upgrade, schemaVersion=1, repository=repository, version=version, gitCommit=commit,
                    proofRunId=run["id"], proofAttempt=run["run_attempt"],
                    runtimeAttempt=run["runtime_producer_attempt"], serverJarSha256=candidate["serverJarSha256"],
                    files=files)
@@ -289,7 +313,8 @@ def receipt_bytes(receipt):
 
 
 def notes(contract, run, commit):
-    return contract + f"\nVerified full Proof: {run['html_url']}\n\nCommit: `{commit}`\n"
+    upgrade = ("\nForward upgrade verified from " + run["upgrade_from"] + ".\n" if "upgrade_from" in run else "")
+    return contract + upgrade + f"\nVerified full Proof: {run['html_url']}\n\nCommit: `{commit}`\n"
 
 
 def verify_candidate_files(paths, receipt):
@@ -353,6 +378,7 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     if standalone_host_release(version):
         require(metadata(ROOT)["version"] == version, "Tag differs from distribution/release.json")
         evidence, receipt = verified_release(repository, run, version, commit)
+        run["upgrade_from"] = "v" + receipt["upgrade"]["source"]["version"]
         verify_candidate_files(archives, receipt)
         archives.extend(promote_host(repository, run, version, commit, output, evidence))
         record = output / receipt_name(version)

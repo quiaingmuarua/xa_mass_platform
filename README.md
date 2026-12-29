@@ -220,8 +220,10 @@ delivery truth.
 For a standard Linux installation, verify and extract the target Runtime ZIP.
 Use its [DEPLOY.md](distribution/server/src/main/dist/DEPLOY.md) and
 `./xa-mass deploy --version "$VERSION" --config /etc/xa-mass/deployment.yaml`.
-The same command installs, upgrades and reconciles interrupted work. Check
-`status` for restricted traffic and outstanding acceptance. A new binary
+Start with the [handoff steps](distribution/server/src/main/dist/DEPLOY.md#agent-handoff).
+Inspect `status` and the dry run before a new operation. Supply the returned
+decision template via `--inputs` only for authorized changes. Resume unfinished
+work with the original package and configuration. The target retains its receipts. A new binary
 does not authorize a cloud deployment or a billable model request.
 
 Use [Boot](server_boot_jvm/README.md) for main, profiles and page/Scenario assembly;

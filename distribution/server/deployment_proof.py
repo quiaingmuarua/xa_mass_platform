@@ -268,7 +268,7 @@ def restore(pg, package, point):
         pg.name = original
 
 
-def exercise(archive, *, repeats=10, host=None, scale=False):
+def exercise(archive, *, repeats=10, host=None, scale=False, forward=None):
     assert os.getuid() == 0 and not os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
     run("ip", "link", "set", "lo", "up")
     with ExitStack() as stack:
@@ -368,7 +368,7 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
                 conn.request(
                     method or ("GET" if data is None else "POST"),
                     "/api/v1/" + path,
-                    body=None if data is None else json.dumps(data),
+                    body=data if isinstance(data, bytes) else None if data is None else json.dumps(data),
                     headers={
                         "Authorization": "Bearer " + key,
                         "Content-Type": "application/json",
@@ -404,6 +404,9 @@ def exercise(archive, *, repeats=10, host=None, scale=False):
             "admin-keepalive-requests": 2000,
         }
         write(conf, json.dumps(config))
+        if forward:
+            from forward_upgrade import upgrade
+            return upgrade(forward, stack, d, pg, package, host, admin, config, conf, cli, http, pid)
         assert cli("--dry-run")[0]["kind"] == "install" and not (d / "etc").exists()
         args = [command, "deploy", "--config", conf, "--version", "v" + info["version"]]
         with subprocess.Popen(args, env=env, cwd=d, stdout=subprocess.DEVNULL) as client:

@@ -92,6 +92,20 @@ initialization:
   # batch-seed: /etc/xa-mass/inputs/batch-checks-configuration.json
 acceptance:
   verify-after-restart: false
+  # For automatic member checks, configure both sections. Each operation
+  # still needs separate explicit authorization from its dry-run template.
+  # member:
+  #   user-id: smoke
+  #   group: lab
+  #   create-if-missing: false
+  # llm:
+  #   channel: remote-a
+  #   native-model: flash
+  #   playground-model: pro
+  # worker-groups:
+  #   persistent-workers: 1000
+  #   staging-java-workers: 200
+  # worker-group-inventory-file: /etc/xa-mass/inputs/standing-workers.json
   # worker-inventory-file: /etc/xa-mass/inputs/expected-workers.json
   administrator-key-file: /etc/xa-mass/bootstrap/administrator.key
   evidence-directory: /var/lib/xa-mass/acceptance

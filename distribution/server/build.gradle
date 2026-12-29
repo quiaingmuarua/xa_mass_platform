@@ -195,6 +195,14 @@ tasks.register('stageRuntime', Sync) {
         rename { 'xa_llm_reference.py' }
         into 'tools'
     }
+    from(rootProject.file('xa-llm/acceptance/member_calls.py')) { into 'tools' }
+    from(rootProject.file('xa-llm/deployment')) {
+        include 'xa_llm_probe.py', 'xa_llm_member.py'
+        into 'tools'
+    }
+    from(rootProject.file('scenarios/batch-checks-jvm/deployment/batch_checks_upgrade.py')) {
+        into 'tools'
+    }
     from('deployment') {
         include '*.py'
         into 'tools/deployment'

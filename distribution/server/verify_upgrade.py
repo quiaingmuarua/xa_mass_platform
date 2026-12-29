@@ -86,6 +86,34 @@ def _one(rows, **expected):
     return matches[0]
 
 
+def verify_history(row, line):
+    """Full parity of both views and metering evidence for controlled acceptance."""
+    actual = line["call"]
+    for field in ("messageId","entrypoint","outcome","userId","consumptionKeyId","model","workerId",
+                  "provider","requestedApiProvider","actualApiProvider","appliedDefinitionRevision",
+                  "startedAt","finishedAt","tokens","receiptVerified","terminalWritten","writeFailed"):
+        if row[field] != actual[field]:
+            raise ValueError("Live and persisted evidence differ")
+    usage = actual["tokens"]
+    if (any(type(usage.get(k)) is not int or usage[k] < 0 for k in ("input","output"))
+            or line["pricing"] not in ("priced","estimated","unpriced","incomplete")
+            or (line["pricing"] in ("priced","estimated")) != (line.get("valueUsd") is not None)):
+        raise ValueError("Incomplete historical evidence")
+
+
+def verify_execution(row, *, entry, maker, channel, upstream, since):
+    """Check execution coordinates reported by an administrator view."""
+    if (not channel or row["entrypoint"] != entry or row["modelProvider"] != maker
+            or row["actualApiProvider"] != channel
+            or type(row["appliedDefinitionRevision"]) is not int or row["appliedDefinitionRevision"] < 1
+            or row["upstreamRequestModel"] != upstream or not row["upstreamModel"]
+            or not since <= row["startedAt"] <= row["finishedAt"]
+            or not row["workerId"] or not row["provider"]
+            or entry == "playground" and row["streaming"] is not True
+            or row["streaming"] is True and row["nativeStop"] is not True):
+        raise ValueError("Incomplete or mismatched execution")
+
+
 def _journey(calls, reads, fetch, activated_at, *, persistent=False):
     """Check two user-provided Message IDs using only administrator reads. Never copy the rows."""
     definitions = reads["/llm/supply/definitions"]
@@ -111,17 +139,7 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
             if len(records) != 1 or stored.get("nextCursor"):
                 raise ValueError("Expected exactly one historical call")
             line = records[0]
-            actual = line["call"]
-            for field in ("messageId","entrypoint","outcome","userId","consumptionKeyId","model","workerId",
-                          "provider","requestedApiProvider","actualApiProvider","appliedDefinitionRevision",
-                          "startedAt","finishedAt","tokens","receiptVerified","terminalWritten","writeFailed"):
-                if row[field] != actual[field]:
-                    raise ValueError("Live and persisted evidence differ")
-            usage = actual["tokens"]
-            if (any(type(usage.get(k)) is not int or usage[k] < 0 for k in ("input","output"))
-                    or line["pricing"] not in ("priced","estimated","unpriced","incomplete")
-                    or (line["pricing"] in ("priced","estimated")) != (line.get("valueUsd") is not None)):
-                raise ValueError("Incomplete historical evidence")
+            verify_history(row, line)
             identities.append(str(UUID(line["callId"])))
         user, key = row["userId"], row["consumptionKeyId"]
         if not user or not key or owner and owner != (user, key):
@@ -145,16 +163,12 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
                 or grant["scope"] == "selected" and model not in grant["models"]):
             raise ValueError("Key selection differs from authorized channel")
         upstream = definitions["apiProviders"][channel]["modelMapping"][model]
-        if (not channel or row["modelProvider"] != maker
-                or row["actualApiProvider"] != channel
-                or type(row["appliedDefinitionRevision"]) is not int or row["appliedDefinitionRevision"] < 1
-                or row["upstreamRequestModel"] != upstream or not row["upstreamModel"]
-                or not since <= row["startedAt"] <= row["finishedAt"] <= page["snapshotAt"]
-                or not row["workerId"] or not row["provider"] or row["writeFailed"] is not False
-                or entry == "playground" and row["streaming"] is not True
-                or row["streaming"] is True and row["nativeStop"] is not True
-                or any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
-            raise ValueError("Incomplete or mismatched delivery")
+        if (row["writeFailed"] is not False or
+                any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
+            raise ValueError("Incomplete delivery")
+        verify_execution(row, entry=entry, maker=maker, channel=channel, upstream=upstream, since=since)
+        if row["finishedAt"] > page["snapshotAt"]:
+            raise ValueError("Delivery is outside the observed snapshot")
     return {"verifiedCalls": ["native", "playground"],
             **({"callIds":identities} if persistent else {}),
             "journeySha256": hashlib.sha256(json.dumps(calls).encode()).hexdigest()}
