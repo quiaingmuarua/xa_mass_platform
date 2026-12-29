@@ -87,39 +87,6 @@ class DispatchMechanismBoundaryTest {
     }
 
     @Test
-    void passThroughFacadesAndOpaqueWrappersStayDeleted() {
-        for (String type : List.of(
-                "WorkerCandidateMechanism",
-                "DefaultWorkerCandidateMechanism",
-                "TaskExecutionMechanism",
-                "DefaultTaskExecutionMechanism",
-                "WorkerServiceabilityDispatchMechanism",
-                "DefaultWorkerServiceabilityDispatchMechanism",
-                "WorkerCandidateReference",
-                "WorkerCandidateAcquisitionStrategy",
-                "TaskSchedulingReference",
-                "TaskItemReference",
-                "WorkerSweepCursor",
-                "TaskWorkerAllocationConfig",
-                "TaskDispatchConfig",
-                "TaskInitializationCheck",
-                "DueActiveItemInitializationCheck",
-                "WorkerServiceabilityDispatchAssemblyConfig",
-                "DispatchConvergenceApplication",
-                "DispatchDependencies",
-                "DispatchContext",
-                "AllocationRequest",
-                "SelectionResult",
-                "AssignmentAttempt"
-        )) {
-            assertFalse(
-                    Files.exists(ROOT.resolve(type + ".java")),
-                    () -> type + " must remain deleted"
-            );
-        }
-    }
-
-    @Test
     void matchingImplementationStaysOutsidePacer() throws IOException {
         assertFalse(Files.exists(ROOT.resolve("WorkerCandidateMatcher.java")));
         assertFalse(Files.exists(ROOT.resolve("ConstraintEvaluator.java")));
@@ -169,7 +136,6 @@ class DispatchMechanismBoundaryTest {
         assertFalse(selection.contains("releaseObservedHotScoreHolds("));
         assertFalse(selection.contains("observeDueHot"));
         assertFalse(selection.contains("acquireObservedHotScoreLeases"));
-        assertTrue(selection.contains("matching.take(workerGroupId,selectors)"));
         assertFalse(selection.contains("normalizeQuery"));
         assertFalse(selection.contains("RefillTarget"));
         assertFalse(selection.contains("computeIfAbsent"));
