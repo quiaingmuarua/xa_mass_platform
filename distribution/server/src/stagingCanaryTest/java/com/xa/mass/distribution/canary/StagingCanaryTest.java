@@ -32,6 +32,9 @@ class StagingCanaryTest {
     private static final String OWNER = "canary";
     private static final String TASK = "rpc-known";
     private static final String NUMBER = "+8613800000001";
+    private static final String READER = "fixture-observer-secret";
+    private static final Map<String,String> INVENTORY = Map.of(
+            StagingCanary.sha256("cn-worker"), "CN/wifi", StagingCanary.sha256("us-worker"), "US/5g");
     private static final String KEY = "secret-fixture-key";
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
     private static final StagingCanary.Config CONFIG = new StagingCanary.Config(PROJECT, OWNER,
@@ -82,15 +85,21 @@ class StagingCanaryTest {
 
     @Test void cohortRequiresBothDimensionsAndLiveNegativeWitness() {
         var workers = List.of(worker("yes","US","5g"), worker("one","US","wifi"), worker("two","CN","5g"));
+        var snapshot = Map.of(StagingCanary.sha256("yes"),"US/5g",
+                StagingCanary.sha256("one"),"other",StagingCanary.sha256("two"),"other");
+        var profiles = StagingCanary.bindCohorts(workers, snapshot);
+        assertThrows(VerdictFailure.class, () -> StagingCanary.bindCohorts(workers, INVENTORY));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.bindCohorts(
+                List.of(worker("yes","CN","5g"), workers.get(1), workers.get(2)), snapshot));
         var target = new RegistrationCanary.Target("US","5g");
-        var cohort = RegistrationCanary.cohort(new StagingCanary.Fleet(workers,Set.of("yes","one"),Map.of()),target);
+        var cohort = RegistrationCanary.cohort(new StagingCanary.Fleet(profiles,Set.of("yes","one"),Map.of()),target);
         assertEquals(Set.of("yes"), cohort.allowed());
         assertEquals(Set.of("one","two"), cohort.decoys());
         for (String only : List.of("yes","two"))
-            assertThrows(VerdictFailure.class, () -> RegistrationCanary.cohort(new StagingCanary.Fleet(workers,Set.of(only),Map.of()),target));
+            assertThrows(VerdictFailure.class, () -> RegistrationCanary.cohort(new StagingCanary.Fleet(profiles,Set.of(only),Map.of()),target));
     }
     private static Map<?,?> worker(String id, String country, String network) {
-        return Map.of("workerId",id,"workerGroupId",StagingCanary.GROUP,
+        return Map.of("workerId",id,"workerGroupId",StagingCanary.GROUP,"endpointManagerId","test-endpoint",
                 "workerProperties", Map.of("country",country,"networkType",network));
     }
 
@@ -118,7 +127,7 @@ class StagingCanaryTest {
                     "metadata", metadata);
             server.server.createContext("/api/v1/projects/batch-checks/tasks/" + id,
                     exchange -> Endpoint.reply(exchange, 200, Map.of("task", frozen)));
-            var fleet = new StagingCanary.Fleet(List.of(worker("a", "US", "5g"), worker("b", "CN", "wifi")),
+            var fleet = new StagingCanary.Fleet(Map.of("a","US/5g","b","CN/wifi"),
                     Set.of("a", "b"), Map.of());
             var canary = new StagingCanary();
             var failure = assertThrows(VerdictFailure.class,
@@ -221,8 +230,10 @@ class StagingCanaryTest {
         var sentSelectors = new ArrayList<Map<?,?>>();
         var sentEvents = new ArrayList<String>();
         var previewGroups = new ArrayList<String>();
-        try (var server = new Endpoint("none"); var client = new RuntimeClient(server.uri(), KEY)) {
+        try (var server = new Endpoint("none"); var client = new RuntimeClient(server.uri(), KEY);
+             var observer = new RuntimeClient(server.uri(), READER)) {
             server.server.createContext("/api/v1/runtime-view/worker-groups/" + StagingCanary.GROUP + "/workers:preview", exchange -> {
+                assertEquals("Bearer " + READER, exchange.getRequestHeaders().getFirst("Authorization"));
                 previewGroups.add(StagingCanary.GROUP);
                 Endpoint.reply(exchange, 200, Map.of("sampledCount", 2, "unreadableCount", 0, "workers", List.of(
                         worker("allowed-w", rpcTarget.country(), rpcTarget.network()),
@@ -230,7 +241,10 @@ class StagingCanaryTest {
             });
             server.server.createContext("/api/v1/runtime-view/worker-groups/" + StagingCanary.GROUP + "/workers:scheduling-observe", exchange ->
                     Endpoint.reply(exchange, 200, Map.of("statesByWorkerId", Map.of("allowed-w", "held-hot", "decoy-w", "held-hot"))));
+            server.server.createContext("/api/v1/runtime-view/endpoint-managers/test-endpoint/workers:network-observe", exchange ->
+                    Endpoint.reply(exchange, 200, Map.of("statesByWorkerId", Map.of("allowed-w", "connected", "decoy-w", "connected"))));
             server.server.createContext("/api/v1/tasks/" + TASK + "/items:call", exchange -> {
+                assertEquals("Bearer " + KEY, exchange.getRequestHeaders().getFirst("Authorization"));
                 server.submissions++;
                 var body = object(JSON.fromJson(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8), Object.class));
                 var reply = new LinkedHashMap<String,Object>();
@@ -252,9 +266,12 @@ class StagingCanaryTest {
                 Endpoint.reply(exchange, 200, reply);
             });
             var canary = new StagingCanary();
-            var failure = assertThrows(VerdictFailure.class, () -> canary.run(client, TASK, batchDomainConfig,
+            var failure = assertThrows(VerdictFailure.class, () -> canary.run(client, observer,
+                    Map.of(StagingCanary.sha256("allowed-w"),rpcTarget.country()+"/"+rpcTarget.network(),
+                            StagingCanary.sha256("decoy-w"),batchTarget.country()+"/"+batchTarget.network()),
+                    TASK, batchDomainConfig,
                     new StagingCanary.Options(1, 2, 2, 0, 2), NOW));
-            assertEquals("Executor outside independently observed target cohort", failure.getMessage());
+            assertEquals("Executor outside reviewed target cohort", failure.getMessage());
             assertEquals("rpc-round-2", canary.report.get("phase"));
             assertEquals("rpc-round-1", canary.report.get("lastCompletedPhase"));
             assertEquals(List.of(StagingCanary.GROUP), previewGroups);
@@ -279,26 +296,30 @@ class StagingCanaryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"operator-permission", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
+    @ValueSource(strings = {"observer-owner", "observer-grant", "observer-extra", "operator-view",
+            "worker-replaced", "disconnected", "network-missing", "operator-permission", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
     void refusesToSubmitOnAnyFleetOrOwnershipMismatch(String fault) throws Exception {
-        try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY)) {
+        try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY);
+             var observer = new RuntimeClient(server.uri(), READER)) {
             var canary = new StagingCanary();
-            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,1,1,1,2),NOW));
+            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,observer,INVENTORY,TASK,CONFIG,new StagingCanary.Options(1,1,1,1,2),NOW));
             canary.fail(failure);
             assertEquals(false,canary.report.get("passed"));
             assertEquals(0,server.submissions);
             assertTrue(server.unexpected.isEmpty(), server.unexpected.toString());
             if (fault.equals("forbidden")) assertEquals(403, canary.report.get("httpStatus"));
             assertFalse(JSON.toJson(canary.report).contains(KEY));
+            assertFalse(JSON.toJson(canary.report).contains(READER));
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"lost-rpc", "unobserved-rpc"})
     void uncertainRpcPreservesOriginalIdsWithoutReplayOrBatchCreation(String fault) throws Exception {
-        try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY)) {
+        try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY);
+             var observer = new RuntimeClient(server.uri(), READER)) {
             var canary = new StagingCanary();
-            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,2,3,1,2),NOW));
+            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,observer,INVENTORY,TASK,CONFIG,new StagingCanary.Options(1,2,3,1,2),NOW));
             canary.fail(failure);
             assertEquals(1,server.submissions);
             assertEquals(true,canary.report.get("outcomeUnconfirmed"));
@@ -308,6 +329,7 @@ class StagingCanaryTest {
             assertEquals(server.received,object(canary.checks.get("rpc")).get("messageIds"));
             assertTrue(server.unexpected.isEmpty(),server.unexpected.toString());
             assertFalse(JSON.toJson(canary.report).contains(KEY));
+            assertFalse(JSON.toJson(canary.report).contains(READER));
         }
     }
 
@@ -330,14 +352,22 @@ class StagingCanaryTest {
             String path = exchange.getRequestURI().getPath();
             int status = 200;
             Object response;
-            if (!("Bearer " + KEY).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+            var auth = exchange.getRequestHeaders().getFirst("Authorization");
+            if (path.equals("/api/v1/me") && ("Bearer " + READER).equals(auth)) {
+                response = Map.of("userId",fault.equals("observer-owner") ? OWNER : "reader", "displayName","Reader",
+                        "role",Map.of("id","fleet-reader","taskScope","own","projectScope","assigned",
+                                "permissions",fault.equals("observer-extra") ? List.of("runtime.view","console.view","platform.manage")
+                                        : List.of("runtime.view","console.view")),
+                        "projectIds",fault.equals("observer-grant") ? List.of(PROJECT) : List.of());
+            } else if (!("Bearer " + (path.startsWith("/api/v1/runtime-view/") ? READER : KEY)).equals(auth)) {
                 unexpected.add("credential");
                 status = 401;
                 response = Map.of();
             } else if (path.equals("/api/v1/me")) {
                 response = Map.of("userId",fault.equals("operator-id")?"other":OWNER, "displayName","User",
                         "role",Map.of("id","restricted","permissions",fault.equals("operator-permission")
-                                ? List.of("platform.use") : List.of("platform.use","batch-checks.tasks"),
+                                ? List.of("platform.use") : fault.equals("operator-view")
+                                ? List.of("platform.use","batch-checks.tasks","runtime.view") : List.of("platform.use","batch-checks.tasks"),
                                 "taskScope",fault.equals("task-scope")?"all":"own","projectScope",fault.equals("project-scope")?"all":"assigned"),
                         "projectIds",fault.equals("grant")?List.of("batch-checks"):List.of(PROJECT,"batch-checks"));
             } else if (path.endsWith("/workers:preview")) {
@@ -345,8 +375,11 @@ class StagingCanaryTest {
                     response = Map.of("sampledCount",1,"unreadableCount",0,"workers",List.of(Map.of("workerId","persistent-worker")));
                 } else {
                     response = Map.of("sampledCount",2,"unreadableCount",0,"workers",List.of(
-                            worker("cn-worker","CN","wifi"), worker("us-worker","US","5g")));
+                            redacted(fault.equals("worker-replaced") ? "new-worker" : "cn-worker"), redacted("us-worker")));
                 }
+            } else if (path.endsWith("/workers:network-observe")) {
+                response = Map.of("statesByWorkerId", fault.equals("network-missing") ? Map.of()
+                        : Map.of("cn-worker", fault.equals("disconnected") ? "disconnected" : "connected", "us-worker","connected"));
             } else if (path.endsWith("/workers:scheduling-observe")) {
                 String state = fault.equals("fleet") ? "recovery" : "held-hot";
                 if (path.contains(StagingCanary.PERSISTENT_GROUP)) {
@@ -384,6 +417,10 @@ class StagingCanaryTest {
                 status = 404;
             }
             reply(exchange, status, response);
+        }
+        static Map<?,?> redacted(String id) {
+            return Map.of("workerId",id,"workerGroupId",StagingCanary.GROUP,"endpointManagerId","test-endpoint",
+                    "workerProperties", Map.of());
         }
         static void reply(HttpExchange exchange, int status, Object response) throws IOException {
             byte[] bytes = JSON.toJson(response).getBytes(StandardCharsets.UTF_8);

@@ -5,6 +5,7 @@ import com.xa.mass.client.Rpc;
 import com.xa.mass.client.RuntimeApiException;
 import com.xa.mass.client.RuntimeClient;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -24,7 +25,7 @@ import java.util.stream.Collectors;
 
 import static com.xa.mass.distribution.canary.CanaryData.*;
 
-/** Calls an already provisioned staging deployment with a single operator credential. */
+/** Calls an already provisioned staging deployment with separate observation and task credentials. */
 public final class StagingCanary {
     static final String GROUP = "staging-java-workers";
     static final String PERSISTENT_GROUP = "persistent-workers";
@@ -61,9 +62,14 @@ public final class StagingCanary {
             String url = System.getenv("RUNTIME_API_URL");
             String taskId = System.getenv("STAGING_CANARY_RPC_TASK_ID");
             require(url != null && taskId != null && !taskId.isBlank(), "Runtime URL and pre-provisioned RPC task ID are required");
-            try (var client = new RuntimeClient(URI.create(url), System.getenv("STAGING_CANARY_ACCESS_KEY"))) {
+            String roster = System.getenv("STAGING_CANARY_COHORTS");
+            require(roster != null && !roster.isBlank(), "Missing reviewed staging Worker cohorts");
+            var cohorts = object(JSON.fromJson(roster, Map.class));
+            canary.report.put("cohortsSha256", sha256(roster));
+            try (var client = new RuntimeClient(URI.create(url), System.getenv("STAGING_CANARY_ACCESS_KEY"));
+                 var observer = new RuntimeClient(URI.create(url), System.getenv("STAGING_CANARY_OBSERVER_KEY"))) {
                 canary.report.put("runtimeUrl", url);
-                canary.run(client, taskId, config, Options.from(options), Instant.now());
+                canary.run(client, observer, cohorts, taskId, config, Options.from(options), Instant.now());
             }
         } catch (Exception failure) {
             canary.fail(failure);
@@ -123,7 +129,8 @@ public final class StagingCanary {
         }
     }
 
-    void run(RuntimeClient client, String rpcId, Config config, Options opts, Instant now) throws Exception {
+    void run(RuntimeClient client, RuntimeClient observer, Map<?,?> cohorts,
+             String rpcId, Config config, Options opts, Instant now) throws Exception {
         String tag = TAG.format(now);
         report.put("runTag", tag);
         phase("identity");
@@ -131,10 +138,18 @@ public final class StagingCanary {
         report.put("caller", Map.of("userId", me.userId(), "role", me.roleId(), "projectIds", me.projectIds(),
                 "taskScope", me.taskScope(), "projectScope", me.projectScope()));
         require(me.permissions().containsAll(List.of("platform.use", "batch-checks.tasks"))
-                        && !me.permissions().contains("platform.manage") && me.userId().equals(config.rpcOwner())
+                        && !me.permissions().contains("platform.manage") && !me.permissions().contains("runtime.view")
+                        && me.userId().equals(config.rpcOwner())
                         && me.taskScope().equals("own") && me.projectScope().equals("assigned")
                         && me.projectIds().containsAll(List.of(config.rpcProject(), "batch-checks")),
                 "Expected the configured operator, own/assigned scopes and both project grants");
+        Identity reader = observer.me();
+        require(!me.userId().equals(reader.userId()) && !reader.workerProvider()
+                        && reader.projectIds().isEmpty() && reader.workerGroupIds().isEmpty()
+                        && reader.taskScope().equals("own") && reader.projectScope().equals("assigned")
+                        && Set.copyOf(reader.permissions()).equals(Set.of("runtime.view", "console.view")),
+                "Expected a separate read-only fleet observer without grants");
+        report.put("observerUserId", reader.userId());
         complete();
 
         phase("fleet");
@@ -144,13 +159,14 @@ public final class StagingCanary {
         fleet.put("minPersistentHot", opts.minPersistent());
         fleet.put("minStagingJavaHot", opts.minStaging());
         if (opts.minPersistent() > 0) {
-            Fleet persistent = observe(client, PERSISTENT_GROUP);
+            Fleet persistent = observe(observer, PERSISTENT_GROUP, Map.of());
             fleet.put(PERSISTENT_GROUP, persistent.counts());
             require(persistent.hot().size() >= opts.minPersistent(), "persistent-workers activeHot below configured minimum");
         }
-        Fleet staging = observe(client, GROUP);
+        Fleet staging = observe(observer, GROUP, cohorts);
+        fleet.put("targetEvidence", "reviewed-cohorts-live-identities");
         fleet.put(GROUP, staging.counts());
-        require(staging.hot().size() >= opts.minStaging(), "staging-java-workers activeHot below configured minimum");
+        require(staging.hot().size() >= opts.minStaging(), "staging-java-workers connected and activeHot below configured minimum");
         fleet.put("passed", true);
         complete();
 
@@ -248,32 +264,75 @@ public final class StagingCanary {
         return string(payload, "workerId");
     }
 
-    record Fleet(List<?> workers, Set<String> hot, Map<String,Long> counts) {}
+    record Fleet(Map<String,String> cohortById, Set<String> hot, Map<String,Long> counts) {}
 
-    private static Fleet observe(RuntimeClient client, String group) {
+    static String sha256(String value) {
+        return HexFormat.of().formatHex(digest("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    // Runtime View intentionally hides arbitrary Worker properties from read-only accounts.
+    // Join by exact ID and reject drift before any RPC submission or charge.
+    static Map<String,String> bindCohorts(List<?> workers, Map<?,?> cohorts) {
+        require(!workers.isEmpty() && workers.size() == cohorts.size(), "Staging Worker inventory size changed");
+        var bound = new LinkedHashMap<String,String>();
+        for (var row : workers) {
+            var worker = object(row);
+            require(GROUP.equals(worker.get("workerGroupId")), "Worker from wrong Group in target sample");
+            String id = string(worker, "workerId");
+            var label = cohorts.get(sha256(id));
+            require(label instanceof String && Set.of("CN/wifi","US/5g","other").contains(label),
+                    "Staging Worker absent or misconfigured");
+            require(bound.put(id, (String) label) == null, "Duplicate staging Worker");
+            if (worker.get("workerProperties") instanceof Map<?,?> properties
+                    && (properties.containsKey("country") || properties.containsKey("networkType"))) {
+                String actual = string(properties, "country") + "/" + string(properties, "networkType");
+                require(label.equals(Set.of("CN/wifi","US/5g").contains(actual) ? actual : "other"),
+                        "Staging Worker properties disagree with reviewed cohort");
+            }
+        }
+        return bound;
+    }
+
+    private static Fleet observe(RuntimeClient client, String group, Map<?,?> cohorts) {
         var preview = client.operations().runtimeWorkerPreview(group, 1000);
         var workers = rows(preview.get("workers"));
         var ids = new ArrayList<String>();
         var hot = new HashSet<String>();
         for (var worker : workers) ids.add(string(object(worker), "workerId"));
         require(new HashSet<>(ids).size() == ids.size(), "Duplicate Worker in fleet sample");
+        boolean staging = GROUP.equals(group);
+        var bound = staging ? bindCohorts(workers, cohorts) : Map.<String,String>of();
         var counts = new LinkedHashMap<String,Long>();
         counts.put("total", number(preview, "sampledCount"));
         counts.put("unreadable", number(preview, "unreadableCount"));
+        String endpoint = null;
+        if (staging) {
+            require(counts.get("total") == ids.size() && counts.get("unreadable") == 0, "Incomplete staging preview");
+            endpoint = string(object(workers.getFirst()), "endpointManagerId");
+            for (var worker : workers)
+                require(endpoint.equals(object(worker).get("endpointManagerId")), "Mixed staging endpoint managers");
+            counts.put("connected", 0L);
+        }
         for (String label : List.of("activeHot", "paused", "recovery", "cold", "missing")) counts.put(label, 0L);
         for (int start = 0; start < ids.size(); start += 100) {
             var batch = ids.subList(start, Math.min(start + 100, ids.size()));
             var states = object(client.operations().observeScheduling(group, batch).get("statesByWorkerId"));
+            var network = staging ? object(client.operations().observeNetwork(endpoint, batch, Duration.ofSeconds(10))
+                    .get("statesByWorkerId")) : Map.of();
+            if (staging) require(network.keySet().equals(Set.copyOf(batch)), "Incomplete staging network observation");
             for (String id : batch) {
+                boolean connected = !staging || "connected".equals(network.get(id));
+                if (staging && connected) counts.merge("connected", 1L, Long::sum);
                 String state = String.valueOf(states.get(id));
                 if (Set.of("held-hot", "hot-score-overdue").contains(state)) {
-                    hot.add(id);
+                    if (connected) hot.add(id);
                     state = "activeHot";
                 } else if (!Set.of("paused", "recovery", "cold").contains(state)) state = "missing";
                 counts.merge(state, 1L, Long::sum);
             }
         }
-        return new Fleet(workers, hot, counts);
+        if (staging) counts.put("connectedHot", (long) hot.size());
+        return new Fleet(bound, hot, counts);
     }
 
     void phase(String phase) { report.put("phase", phase); }
@@ -287,6 +346,8 @@ public final class StagingCanary {
         if (report.containsKey("failure"))
             summary.append("\nStopped during `").append(report.get("phase")).append("`: ").append(report.get("failure")).append("\n");
         if (checks.get("fleet") instanceof Map<?,?> fleet) {
+            summary.append("\nTarget evidence: reviewed cohorts, live Worker IDs, network and scheduling. ")
+                    .append("Re-sample after any profile change.\n");
             for (var entry : fleet.entrySet()) {
                 if (entry.getValue() instanceof Map<?,?> counts)
                     summary.append("\n- ").append(entry.getKey()).append(": ").append(counts.get("activeHot"))

@@ -67,17 +67,11 @@ final class RegistrationCanary {
     static Cohort cohort(StagingCanary.Fleet fleet, Target target) {
         var allowed = new HashSet<String>();
         var decoys = new HashSet<String>();
-        for (Object row : fleet.workers()) {
-            var worker = object(row);
-            require(GROUP.equals(worker.get("workerGroupId")), "Worker from wrong Group in target sample");
-            String id = string(worker, "workerId");
-            if (!(worker.get("workerProperties") instanceof Map<?,?> properties)) continue;
-            if (properties.get("country") instanceof String country && !country.isBlank()
-                    && properties.get("networkType") instanceof String network && !network.isBlank()) {
-                if (country.equals(target.country()) && network.equals(target.network())) allowed.add(id);
-                else decoys.add(id);
-            }
-        }
+        String label = target.country() + "/" + target.network();
+        fleet.cohortById().forEach((id, profile) -> {
+            if (label.equals(profile)) allowed.add(id);
+            else decoys.add(id);
+        });
         require(allowed.stream().anyMatch(fleet.hot()::contains), "No hot Worker satisfies both target dimensions");
         require(decoys.stream().anyMatch(fleet.hot()::contains), "No hot out-of-target Worker");
         return new Cohort(allowed, decoys);
@@ -257,7 +251,7 @@ final class RegistrationCanary {
     static boolean verifyResult(Map<?,?> content, String seed, Set<String> allowed, String salt, String domain) {
         String worker = string(content,"workerId");
         require(GROUP.equals(content.get("workerGroupId")) && seed.equals(content.get("number")), "Registration input or Group mismatch");
-        require(allowed.contains(worker), "Executor outside independently observed target cohort");
+        require(allowed.contains(worker), "Executor outside reviewed target cohort");
         long prefix = ByteBuffer.wrap(framedHash(domain + "/outcome", worker, salt, seed)).getLong();
         boolean matched = Long.remainderUnsigned(prefix, 1000) < 500;
         require(Boolean.valueOf(matched).equals(content.get("registered")) && number(content,"simulatedDelayMillis") == 0,

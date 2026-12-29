@@ -481,7 +481,11 @@ save and activate the check. The canary reads the effective Catalog before using
 
 The hourly job in [Public Runtime Acceptance](../../.github/workflows/independent-runtime-nightly.yml)
 runs one Java 21 caller through the Runtime SDK with the pre-funded `canary`
-operator in `release-preview-load`. Its [configuration](staging-canary.properties)
+operator (`STAGING_CANARY_ACCESS_KEY`) and a separate read-only fleet account
+(`STAGING_CANARY_OBSERVER_KEY`) in `release-preview-load`. Only the operator owns
+RPC, creates Tasks and approves charges. Give the observer `runtime.view` (also
+implies `console.view`) with no Project or WorkerGroup grants. Do not pass an
+administrator credential to the job. Its [configuration](staging-canary.properties)
 locks the RPC channel to the explicit non-exclusive `staging-rpc` Project,
 `staging-java-workers` Group, restricted `staging-batch-target` TargetPool,
 `extension.worker.app.registration.check` event and `worker.staging.batch-target`
@@ -500,16 +504,29 @@ and consecutive slots in each 2-hour UTC pair swap them so both paths cover
 both targets. Passing `--min-persistent-hot 0` skips observing
 `persistent-workers`. Each run also creates a fresh finite Batch Checks Task.
 For every raw Result on both RPC and Batch Checks, the reported executing Worker
-must belong to `staging-java-workers` and match both target dimensions in the
-pre-task Runtime View sample. That sample records the observed properties at
-read time. The Canary configuration selects `app-checks/v1` for the installed
+must appear in the live `staging-java-workers` sample and in the reviewed target
+cohort. Before submission, the observer compares the entire set of Worker IDs
+and checks the configured minimum of connected, active-hot Java Workers.
+The canary requires live positive and negative witnesses for each target.
+
+The observer cannot read private country/network properties. On setup or any
+profile change, the operator must review the complete Group preview on the
+trusted Runtime host. Capture all 200 records for Preview with no unreadable
+rows or missing dimensions. Rebuild the `STAGING_CANARY_COHORTS` environment
+variable as a JSON object keyed by lowercase SHA-256 of each UTF-8 Worker ID.
+Use the exact `country/networkType` pairs `CN/wifi` and `US/5g`, and `other` for
+every other verified pair. Compare the first run with a fresh privileged read.
+The hourly report includes the snapshot digest. It detects missing or replaced
+IDs, but cannot detect a changed private profile under the same ID.
+
+The Canary configuration selects `app-checks/v1` for the installed
 4.4.2 Worker's registration outcome. The 4.10 Runtime derives phone Item IDs and
 Task salts in `batch-checks/v1`.
 
 Run `./gradlew :runtime_client_jvm:test :distribution:server:stagingCanaryTest`
 to check the SDK and Canary contracts locally. To exercise the workflow entry
-against a local Runtime, set `RUNTIME_API_URL`, `STAGING_CANARY_ACCESS_KEY` and
-`STAGING_CANARY_RPC_TASK_ID` for that environment and pass a local `--config`
+against a local Runtime, set `RUNTIME_API_URL`, both credentials, the reviewed
+cohorts and `STAGING_CANARY_RPC_TASK_ID` for that environment and pass a local `--config`
 matching its existing channel and installed Worker kit.
 
 ## Finite Task history

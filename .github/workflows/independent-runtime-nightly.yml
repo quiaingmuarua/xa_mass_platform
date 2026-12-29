@@ -69,6 +69,8 @@ jobs:
           INSTALLED_RELEASE_TAG: ${{ vars.INSTALLED_RELEASE_TAG }}
           INSTALLED_RELEASE_COMMIT: ${{ vars.INSTALLED_RELEASE_COMMIT }}
           STAGING_CANARY_RPC_TASK_ID: ${{ vars.STAGING_CANARY_RPC_TASK_ID }}
+          STAGING_CANARY_COHORTS: ${{ vars.STAGING_CANARY_COHORTS }}
+          STAGING_CANARY_OBSERVER_KEY: ${{ secrets.STAGING_CANARY_OBSERVER_KEY }}
           STAGING_CANARY_ACCESS_KEY: ${{ secrets.STAGING_CANARY_ACCESS_KEY }}
         run: >-
           java -cp 'distribution/server/build/staging-canary-client/lib/*'
