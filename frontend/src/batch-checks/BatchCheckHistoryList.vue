@@ -6,7 +6,12 @@ import { ElTable, ElTableColumn } from "element-plus";
 import "element-plus/es/components/table/style/css";
 import "element-plus/es/components/table-column/style/css";
 import { taskScope } from "@/access-policy";
-import { captureTaskCaller, consoleIdentity, identityLabel } from "@/console-identity";
+import {
+  captureTaskCaller,
+  consoleIdentity,
+  identityLabel,
+  useDirectoryNames
+} from "@/console-identity";
 import { TaskApiError } from "@/task-caller";
 import type { HistoryEntry, TaskHistorySource } from "@/task-history/source";
 import { normalizeTaskUserId } from "@/task-user-id";
@@ -91,6 +96,13 @@ const filteredRows = computed(() => {
   });
 });
 
+useDirectoryNames(
+  () =>
+    allTasks &&
+    filteredRows.value.some(
+      (row) => (row.task.userId ?? row.entry.task.metadata.userId) !== identity.userId
+    )
+);
 async function load() {
   const token = ++generation;
   busy.value = true;

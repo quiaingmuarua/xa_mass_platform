@@ -15,7 +15,9 @@ import { remoteDirectory, filterHosts } from "@/llm/resources/hostDirectory";
 import { demoKey } from "@/llm/preview/key";
 import { catalogOf, createDemo, type Demo } from "@/llm/preview/data";
 import { createPreviewTransport } from "@/llm/preview/transport";
-import { apiTransportKey } from "@/llm/shared/api";
+import { apiTransportKey, workspaceRequest } from "@/llm/shared/api";
+import ManageInvitation from "@/llm/usage/ManageInvitation.vue";
+import { operation } from "./http-operations";
 import { previewModeKey } from "@/llm/shared/context";
 import { indexSnapshot } from "@/llm/reference/catalog";
 import rawCatalog from "@/llm/reference/models.catalog?raw";
@@ -364,9 +366,26 @@ describe("XA LLM model observations", () => {
 
 let release: (() => void) | undefined;
 afterEach(() => {
-  release?.();
-  release = undefined;
-  vi.restoreAllMocks();
+  try {
+    if (vi.isMockFunction(globalThis.fetch)) {
+      for (const [url, init] of vi.mocked(globalThis.fetch).mock.calls) {
+        const path = new URL(
+          url instanceof Request ? url.url : String(url),
+          location.origin
+        ).pathname;
+        if (
+          path.startsWith("/api/v1/llm/") ||
+          path.startsWith("/api/v1/projects/chat/")
+        ) {
+          operation(url, init);
+        }
+      }
+    }
+  } finally {
+    release?.();
+    release = undefined;
+    vi.restoreAllMocks();
+  }
 });
 async function mount(
   view: string,
@@ -1134,6 +1153,282 @@ it("shows an entry refusal instead of an empty personal Key inventory", async ()
   expect(panel.querySelector('[role="alert"]')).toBeNull();
 });
 
+function byLabel(root: ParentNode, label: string) {
+  return [...root.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label
+  )!;
+}
+
+it("manages invitations through application routes and previews on the chat Project", async () => {
+  const base = "https://workspace.test/api/v1/llm";
+  vi.spyOn(llmIdentity, "requireCaller").mockReturnValue({
+    userId: "alice",
+    role: "admin",
+    accessKey: "xak_usagetest"
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  let revision = 0;
+  const api = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const body = init?.body && JSON.parse(String(init.body));
+    if (body) revision++;
+    return Response.json({
+      direct: true,
+      configured: true,
+      reconciling: false,
+      options: [
+        {
+          id: "group",
+          name: "Team",
+          authorization: "approved",
+          freePlayground: true,
+          models: ["small"],
+          playground: true,
+          chargeCredits: false
+        }
+      ],
+      invitation: revision
+        ? {
+            group: "group",
+            revision,
+            enabled: body.enabled !== false,
+            enrolled: 0,
+            giftUsd: "0",
+            grantedUsd: "0",
+            status: body.enabled === false ? "paused" : "ready",
+            token: String(revision).repeat(43)
+          }
+        : null
+    });
+  });
+  const host = document.createElement("div");
+  const app = createApp(ManageInvitation, { base, direct: true });
+  app.mount(host);
+  release = () => app.unmount();
+  byLabel(host, "直营邀请").click();
+  await vi.waitFor(() => expect(byLabel(host, "创建并启用")).toBeTruthy());
+  byLabel(host, "创建并启用").form!.dispatchEvent(
+    new Event("submit", { cancelable: true })
+  );
+  await vi.waitFor(() => expect(byLabel(host, "暂停邀请")).toBeTruthy());
+  byLabel(host, "暂停邀请").click();
+  await vi.waitFor(() => expect(byLabel(host, "恢复邀请")).toBeTruthy());
+  byLabel(host, "更换链接").click();
+  await vi.waitFor(() => expect(host.textContent).toContain("3".repeat(43)));
+  await workspaceRequest(base, new AbortController().signal, "/invitations/preview", {
+    token: "sample"
+  });
+  expect(api.mock.calls.map(([url, init]) => operation(url, init))).toEqual([
+    "GET /api/v1/llm/invitations",
+    "POST /api/v1/llm/invitations",
+    "POST /api/v1/llm/invitations/enabled",
+    "POST /api/v1/llm/invitations/rotate",
+    "POST /api/v1/projects/chat/invitations/preview"
+  ]);
+});
+
+async function memberSettings() {
+  const id = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d";
+  const secret = "xllm_" + "m".repeat(43);
+  const config = {
+    keyId: id,
+    name: "Agent A",
+    revision: 2,
+    enabled: true,
+    createdAt: "2026-10-01T12:00:00Z",
+    assignments: { ExampleMaker: "direct" },
+    unavailable: ["other"]
+  };
+  const spend = {
+    reportingDay: "2026-12-29",
+    reportingZone: "Asia/Shanghai",
+    dailyUsd: "2.45",
+    totalUsd: "20",
+    activeCalls: 1,
+    available: true
+  };
+  const access = {
+    enabled: true,
+    groupName: "Team",
+    channels: {
+      direct: {
+        displayName: "Direct",
+        multiplier: "1",
+        models: { small: "ExampleMaker" }
+      }
+    },
+    prices: {},
+    defaults: {},
+    authorization: "reviewed"
+  };
+  const api = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    const path = new URL(String(url)).pathname.replace("/api/v1/llm", "");
+    if (path === "/credits")
+      return Response.json({
+        balance: {
+          availableUsd: "80",
+          pendingUsd: "0",
+          settledUsd: "80",
+          reconciling: false
+        },
+        chargeCredits: true,
+        maxConcurrentCalls: 4,
+        activeCalls: 1,
+        settlementStatus: "ready"
+      });
+    if (path === "/keys")
+      return Response.json([
+        { ...config, effectiveAssignments: config.assignments, spend }
+      ]);
+    if (path === "/consumption") return Response.json(access);
+    const body = JSON.parse(String(init?.body));
+    if (body.revision !== config.revision)
+      return Response.json({ code: "revision_conflict" }, { status: 409 });
+    Object.assign(config, body, { revision: config.revision + 1 });
+    return Response.json(
+      path.endsWith("/reset") ? { key: config, token: secret } : config
+    );
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { host, router } = await mount(
+    "/keys",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "member"
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector("article")?.textContent).toContain("Agent A")
+  );
+  expect(host.textContent).toContain("$80.00");
+  const start = api.mock.calls.length;
+  const operations = () =>
+    api.mock.calls
+      .slice(start)
+      .map(([url, init]) => [
+        init?.method ?? "GET",
+        new URL(String(url)).pathname.replace("/api/v1/llm", ""),
+        init?.body ? JSON.parse(String(init.body)) : undefined
+      ]);
+  async function edit(name: string) {
+    byLabel(host, "编辑").click();
+    const input = await vi.waitFor(() => {
+      const field = host.querySelector<HTMLInputElement>(
+        'input[placeholder="例如 My Coding Key"]'
+      );
+      expect(field).toBeTruthy();
+      return field!;
+    });
+    input.value = name;
+    input.dispatchEvent(new Event("input"));
+    await nextTick();
+    return input.form!;
+  }
+  return { host, router, api, id, access, config, operations, secret, edit };
+}
+
+it("edits Key settings, pauses and rotates using only the target revision and retains spend", async () => {
+  const { host, id, access, operations, secret, edit } = await memberSettings();
+  const base = "/keys/" + id;
+  const form = await edit("Build Agent");
+  access.authorization = "unrelated-change";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() =>
+    expect(host.querySelector("article")?.textContent).toContain("Build Agent")
+  );
+  const change = await edit("Build Agent");
+  const daily = [...change.querySelectorAll("label")]
+    .find((l) => l.textContent?.includes("每日消费上限"))!
+    .querySelector("input")!;
+  daily.value = "10";
+  daily.dispatchEvent(new Event("input"));
+  await nextTick();
+  change.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() =>
+    expect(host.querySelector("article")?.textContent).toContain("$10")
+  );
+  byLabel(host, "暂停使用").click();
+  await vi.waitFor(() => expect(byLabel(host, "恢复使用")).toBeTruthy());
+  byLabel(host, "恢复使用").click();
+  await vi.waitFor(() => expect(byLabel(host, "暂停使用")).toBeTruthy());
+  byLabel(host, "重置密钥").click();
+  await vi.waitFor(() => expect(byLabel(host, "显示")).toBeTruthy());
+  expect(host.textContent).not.toContain(secret);
+  byLabel(host, "显示").click();
+  await nextTick();
+  expect(host.textContent).toContain(secret);
+  byLabel(host, "我已保存").click();
+  await nextTick();
+  expect(host.textContent).not.toContain(secret);
+  expect(host.querySelector("article")?.textContent).toMatch(/\$2\.45.*\$20/);
+  expect(operations()).toEqual([
+    ["POST", base + "/configure", { revision: 2, name: "Build Agent" }],
+    ["POST", base + "/configure", { revision: 3, dailyLimitUsd: "10" }],
+    ["POST", base + "/enabled", { revision: 4, enabled: false }],
+    ["POST", base + "/enabled", { revision: 5, enabled: true }],
+    ["POST", base + "/reset", { revision: 6 }]
+  ]);
+});
+
+it("delivers the new secret even when its follow-up Key read fails", async () => {
+  const { host, config, access, api, secret, operations } = await memberSettings();
+  let created = false;
+  api.mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/consumption")) return Response.json(access);
+    if (init?.method === "POST") {
+      created = true;
+      return Response.json({
+        token: secret,
+        key: {
+          ...config,
+          keyId: "60963813-3671-4300-9c9a-49b4ba80c008",
+          revision: 1,
+          name: "New"
+        }
+      });
+    }
+    return created ? new Response(null, { status: 503 }) : Response.json([config]);
+  });
+  byLabel(host, "创建 Key").click();
+  await vi.waitFor(() =>
+    expect(host.querySelector('input[placeholder="例如 My Coding Key"]')).toBeTruthy()
+  );
+  const field = host.querySelector<HTMLInputElement>(
+    'input[placeholder="例如 My Coding Key"]'
+  )!;
+  field.value = "New";
+  field.dispatchEvent(new Event("input"));
+  await nextTick();
+  field.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(host.textContent).toContain("已保存。最新消费"));
+  byLabel(host, "显示").click();
+  await nextTick();
+  expect(host.textContent).toContain(secret);
+  expect(operations().filter(([m]) => m === "POST")).toHaveLength(1);
+});
+
+it("reads the changed Key after a conflict and never replays a lost reset", async () => {
+  const { host, config, api, operations, edit } = await memberSettings();
+  const form = await edit("Local");
+  config.revision++;
+  config.name = "Remote";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(host.textContent).toContain("配置已变化"));
+  expect(host.querySelector("article")?.textContent).toContain("Remote");
+  byLabel(host, "取消").click();
+  await nextTick();
+  api.mockRejectedValueOnce(new Error("lost response"));
+  byLabel(host, "重置密钥").click();
+  await vi.waitFor(() => expect(host.textContent).toContain("重置结果未确认"));
+  expect(operations().map(([m, p]) => [m, p.split("/").at(-1)])).toEqual([
+    ["POST", "configure"],
+    ["GET", "keys"],
+    ["POST", "reset"],
+    ["GET", "keys"]
+  ]);
+  expect(host.textContent).not.toContain("请立即保存");
+});
+
 describe("personal Key model groups in preview", () => {
   async function openGroups(demo: Demo) {
     vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
@@ -1749,6 +2044,174 @@ it("shows a new member key once without replacing the issuer or fetching the dir
   await router.push("/llm/members");
   expect(host.textContent).not.toContain(key);
   expect(host.querySelector(".members form")).not.toBeNull();
+});
+
+it("retires a Key withdrawn in another tab and links to its original history", async () => {
+  const { host, config, api, edit, operations } = await memberSettings();
+  const form = await edit("Retired");
+  api.mockResolvedValueOnce(Response.json({ code: "key_required" }, { status: 403 }));
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  const link = await vi.waitFor(() => {
+    expect(host.querySelector("article")).toBeNull();
+    const history = [...host.querySelectorAll("a")].find(
+      (link) => link.textContent?.trim() === "查看历史消费"
+    );
+    expect(history).toBeDefined();
+    return history!;
+  });
+  expect(link.getAttribute("href")).toContain(config.keyId);
+  expect(operations()).toHaveLength(1);
+});
+
+it("keeps one member Key across history, analysis, recent calls and navigation", async () => {
+  const a = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d",
+    b = "606b9646-bbbc-42ff-9707-78181bfb73f8";
+  const rows = sampleCalls(models)
+    .slice(0, 4)
+    .map((row, i) => ({
+      ...row,
+      userId: i === 3 ? "bob" : "alice",
+      consumptionKeyId: i === 2 ? b : a,
+      consumptionKeyName: ["Agent A", "Agent A", "Editor B", "Other account"][i],
+      ...(i === 1
+        ? { outcome: "rejected" as const, reason: "key_paused", gatewayStatus: 403 }
+        : {})
+    }));
+  const requests: URL[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const u = new URL(String(url));
+    requests.push(u);
+    const path = u.pathname.replace("/api/v1/llm", "");
+    const q = u.searchParams;
+    if (path === "/usage")
+      return Response.json(previewUsage(q, false, models, rows, "alice", false));
+    const response = usagePreview(path, q, "alice", false, false, models, rows);
+    if ("rows" in response && response.rows)
+      for (const line of response.rows) {
+        if (line.call.outcome === "completed")
+          Object.assign(line, {
+            debitStatus: "charged",
+            debitedUsd: line.call.consumptionKeyId === a ? "20" : "80"
+          });
+      }
+    return Response.json(response);
+  });
+  const { host, router } = await mount("/usage?key=" + a, false);
+  const button = (name: string) =>
+    [...host.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === name
+    )!;
+  const details = () =>
+    host.querySelector('table[aria-label="使用明细"] tbody')?.textContent;
+  const onlyA = async () =>
+    vi.waitFor(() => {
+      expect(details()).toContain("Agent A");
+      expect(details()).not.toMatch(/Editor B|Other account/);
+    });
+  await onlyA();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].searchParams.get("period")).toBe("today");
+  expect(details()).toContain("20");
+  button("昨天").click();
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.period).toBe("yesterday")
+  );
+  button("本次运行与近期样本").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("consumptionKeyId")).toBe(a)
+  );
+  await onlyA();
+  expect(host.textContent).toContain("账号运行累计（全部 Key）");
+  expect(host.textContent).toContain("筛选后 2 次");
+  expect(host.textContent).toContain("拒绝");
+  button("返回历史统计").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("period")).toBe("yesterday")
+  );
+  await onlyA();
+  button("按模型或渠道分析").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("view")).toBe("analysis")
+  );
+  expect(requests.at(-1)?.searchParams.get("key")).toBe(a);
+  button("返回消费明细").click();
+  await onlyA();
+  expect(requests.filter((r) => r.pathname.endsWith("/statistics"))).toHaveLength(1);
+  const input = host.querySelector<HTMLInputElement>(
+    'input[placeholder="Key ID，非密钥"]'
+  )!;
+  input.value = b;
+  input.dispatchEvent(new Event("input"));
+  await nextTick();
+  input.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(b));
+  await vi.waitFor(() => expect(details()).toContain("Editor B"));
+  expect(details()).not.toContain("Agent A");
+  router.back();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(a));
+  await onlyA();
+  router.forward();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(b));
+  await vi.waitFor(() => expect(details()).toContain("Editor B"));
+  button("清除 Key").click();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBeUndefined());
+  await vi.waitFor(() => expect(details()).toContain("Agent A"));
+  expect(details()).toContain("Editor B");
+  expect(details()).not.toContain("Other account");
+  expect(requests.every((r) => r.searchParams.get("scope") === "me")).toBe(true);
+});
+
+it("keeps history-only filters while changing the recent sample and clearing an exact lookup", async () => {
+  const key = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d";
+  const calls = sampleCalls(models).map((row) => ({ ...row, consumptionKeyId: key }));
+  const params: URLSearchParams[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const { pathname, searchParams: q } = new URL(String(url));
+    params.push(q);
+    const path = pathname.replace("/api/v1/llm", "");
+    return Response.json(
+      path === "/usage"
+        ? previewUsage(q, false, models, calls, "alice", false)
+        : usagePreview(path, q, "alice", false, false, models, calls)
+    );
+  });
+  const { host, router } = await mount(
+    "/usage?key=" +
+      key +
+      "&streaming=false&period=custom&from=2026-10-01&to=2026-10-04",
+    false
+  );
+  const click = (name: string) =>
+    [...host.querySelectorAll("button")]
+      .find((btn) => btn.textContent?.trim() === name)!
+      .click();
+  await vi.waitFor(() => expect(params.at(-1)?.get("streaming")).toBe("false"));
+  click("本次运行与近期样本");
+  await vi.waitFor(() => expect(host.textContent).toContain("返回历史明细后恢复"));
+  const outcome = host.querySelector<HTMLSelectElement>('[aria-label="筛选结果"]')!;
+  outcome.value = "rejected";
+  outcome.dispatchEvent(new Event("change"));
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.outcome).toBe("rejected")
+  );
+  expect(params.at(-1)?.has("streaming")).toBe(false);
+  click("返回历史统计");
+  await vi.waitFor(() =>
+    expect(Object.fromEntries(params.at(-1)!)).toMatchObject({
+      key,
+      from: "2026-10-01",
+      to: "2026-10-05",
+      streaming: "false",
+      outcome: "rejected"
+    })
+  );
+  await router.push("/llm/usage?key=" + key + "&messageId=exact-request");
+  await vi.waitFor(() => expect(params.at(-1)?.get("messageId")).toBe("exact-request"));
+  click("今天");
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.messageId).toBeUndefined()
+  );
+  expect(params.at(-1)?.get("key")).toBe(key);
 });
 
 it("loads latest history independently, reconciles on demand and keeps evidence out of member detail", async () => {

@@ -9,7 +9,7 @@ import { routeAllowed } from "@/router/access";
 import { developmentRoles, developmentUsers } from "@/development-users";
 import { callerHeaders, selectTaskUser } from "@/task-caller";
 import { captureTaskCaller } from "@/console-identity";
-import { ADMIN, OPERATOR_A, devKey } from "./identity-fixture";
+import { OPERATOR_A, devKey } from "./identity-fixture";
 
 afterEach(() => consoleIdentity.logout());
 function memoryStorage() {
@@ -138,11 +138,11 @@ describe("console access-key login and role policy", () => {
     expect(callerHeaders(captured)).toEqual(callerHeaders(OPERATOR_A));
     expect(JSON.stringify(captured)).not.toContain("xak_");
     expect({ ...captured }).toEqual({ userId: "1001", role: "operator" });
-    expect(selectTaskUser(OPERATOR_A)).toBe("1001");
-    expect(selectTaskUser(OPERATOR_A, "1001")).toBe("1001");
-    expect(() => selectTaskUser(OPERATOR_A, "1002")).toThrow();
-    expect(selectTaskUser(ADMIN)).toBeUndefined();
-    expect(selectTaskUser(ADMIN, "1002")).toBe("1002");
+    expect(selectTaskUser(captured)).toBe("1001");
+    expect(selectTaskUser(captured, "1001")).toBe("1001");
+    expect(() => selectTaskUser(captured, "1002")).toThrow();
+    expect(selectTaskUser(identity.requireCaller())).toBeUndefined();
+    expect(selectTaskUser(identity.requireCaller(), "1002")).toBe("1002");
   });
   it("issues keys once, replaces and clears them, and keeps Mock users across logout", async () => {
     const storage = memoryStorage();

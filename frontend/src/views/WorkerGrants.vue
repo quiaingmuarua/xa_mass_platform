@@ -66,7 +66,7 @@ async function load(refresh = false) {
   ready.value = false;
   error.value = "";
   try {
-    if (refresh && !(await identity.load(true))) throw new Error("用户目录刷新失败");
+    if (!(await identity.loadDirectory(refresh))) throw new Error("用户目录刷新失败");
     openGroups.value = await identity.providerGroups();
     ready.value = true;
   } catch (e) {

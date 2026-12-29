@@ -21,7 +21,7 @@ import JsonBlock from "@/components/JsonBlock.vue";
 import MetricCard from "@/components/MetricCard.vue";
 import WorkerDirectDebug from "@/components/WorkerDirectDebug.vue";
 import WorkerConnectionControl from "@/components/WorkerConnectionControl.vue";
-import { consoleIdentity } from "@/console-identity";
+import { consoleIdentity, directoryNames, useDirectoryNames } from "@/console-identity";
 import { consoleMockKey } from "@/console-mock";
 import { createWorkerGroupBindingsLoader } from "@/runtime-viewer/worker-group-bindings";
 import { createWorkerGroupManagementSource } from "@/runtime-viewer/worker-group-management";
@@ -81,13 +81,10 @@ const activeWorkers = computed(() => store.activeSample?.workers ?? []);
 const showProvider = computed(
   () => platform.value && can(consoleIdentity.current.value, "runtime.view")
 );
-const providerNames = computed(
-  () =>
-    new Map(
-      showProvider.value && can(consoleIdentity.current.value, "users.manage")
-        ? consoleIdentity.users.map((u) => [u.userId, u.displayName] as const)
-        : []
-    )
+const providerNames = computed(() =>
+  showProvider.value && can(consoleIdentity.current.value, "users.manage")
+    ? directoryNames.value
+    : new Map<string, string>()
 );
 const selectedOwner = ref("");
 const copyStatus = ref("");
@@ -113,6 +110,7 @@ const options = computed(() =>
 const confirmedCount = computed(
   () => options.value.filter((o) => o.count && !o.value.startsWith(":")).length
 );
+useDirectoryNames(() => confirmedCount.value > 0);
 const unknownCount = computed(
   () => options.value.find((o) => o.value === ":unknown")?.count ?? 0
 );
@@ -642,6 +640,9 @@ function metricValue(value: number, observed: number): string {
                 filterable
                 aria-label="供给用户"
                 data-testid="provider-user-filter"
+                @visible-change="
+                  (open: boolean) => open && consoleIdentity.loadDirectory()
+                "
                 @change="selectOwner"
               >
                 <el-option

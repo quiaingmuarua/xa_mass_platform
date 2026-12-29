@@ -94,7 +94,7 @@ class ConsumptionTest {
         return pg().database.inTransaction(c -> {
             var rows = new java.util.TreeMap<String,String>();
             for (String table : List.of("user_groups","group_channels","group_channel_models","group_defaults",
-                    "personal_keys","key_assignments","group_members")) {
+                    "personal_keys","key_assignments","key_spend","group_members")) {
                 try (var s = c.createStatement(); var r = s.executeQuery("SELECT xmin,ctid,"+
                         (table.equals("group_channels") ? "provider" : "''")+" FROM llm."+table)) {
                     while (r.next()) rows.put(table+r.getString(3)+r.getString(2),r.getString(1));
@@ -586,6 +586,40 @@ class ConsumptionTest {
                 for (String owner : members.keySet())
                     assertThat(restored.keyAccess(owner)).filteredOn(k -> !k.effectiveAssignments().isEmpty())
                             .hasSize(2).allMatch(k -> k.effectiveAssignments().equals(Map.of("one","gateway")));
+            }
+        }
+    }
+
+    @Test void aPersonalEditWritesOnlyItsRowAndAStaleWithdrawalCannotDeleteANewerKey() throws Exception {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            var a = issue(c,Map.of("name","Agent"));
+            var b = issue(c,Map.of("name","Other"));
+            var id = a.key().keyId();
+            var before = writtenRows();
+            var edited = c.issue("alice",id,Map.of("revision",1L,"name","Build")).key();
+            var after = writtenRows();
+            assertThat(after).hasSameSizeAs(before);
+            after.entrySet().removeAll(before.entrySet());
+            assertThat(after.keySet()).singleElement().asString().startsWith("personal_keys");
+            assertThat(c.keys("alice")).containsExactlyInAnyOrder(edited,b.key());
+            assertThat(c.resolve(a.token()).keyId()).isEqualTo(id);
+
+            // A competing change to this specific row must roll back the settings write too.
+            pg().database.inTransaction(db -> LlmRows.update(db,
+                    "UPDATE llm.personal_keys SET revision=revision+1 WHERE id=?",id));
+            var revision = c.policy().revision();
+            assertThatThrownBy(() -> c.revoke("alice",id,Map.of("revision",edited.revision())))
+                    .hasMessageContaining("save_failed");
+            assertThat(c.resolve(a.token()).keyId()).isEqualTo(id);
+            try (var restored = open(defs)) {
+                assertThat(restored.policy().revision()).isEqualTo(revision);
+                assertThat(restored.keys("alice")).hasSize(2);
+                restored.revoke("alice",id,Map.of("revision",edited.revision()+1));
+                assertThat(restored.resolve(a.token())).isNull();
+                assertThat(restored.keys("alice")).containsExactly(b.key());
+                assertThat(restored.resolve(b.token()).keyId()).isEqualTo(b.key().keyId());
             }
         }
     }

@@ -53,6 +53,11 @@ contracts and architecture guards.
 | Group window scope | Project Task admission and Pool Group enablement are independent. A/B/C real Host fixtures change each scope separately, check the allowed intersection, paired activation and directed-event feedback. No Project stock, quota or pool-consumption accounting is claimed. |
 | Batch Checks configuration | PostgreSQL configuration ownership, checkId-keyed checks, content-fingerprint comparison, one-time initialization, transaction rollback and readback after uncertain saves. Named check types/seed types, parameter replacement and immutable Task snapshot interpretation. Shared Groups merge Scenario requirements; host declarations separately select feedback events. Configured seed grouping preserves ordered group replay identity, Item counts and per-seed answers/CSV; real batch carrier/MD5 witnesses, malformed-group exclusion and archive readback retain separate evidence. Runtime identities and execution state remain in Redis; this is not a historical Task store. |
 
+[Candidate selection](../../kernel_pacer_jvm/src/test/java/com/xa/mass/kernel/pacer/dispatch/WorkerCandidateSelectionPolicyTest.java)
+checks the original selectors, one Matching take, opaque Worker/Score pairs and
+batched address lookup. The [dispatch boundary](../../kernel_pacer_jvm/src/test/java/com/xa/mass/kernel/pacer/dispatch/DispatchMechanismBoundaryTest.java)
+checks Owner dependencies and Score opacity independently.
+
 **Evidence:** [Matching proof](../../worker_matching_jvm/README.md#cost-failure-and-proof),
 [Pacer assembly](../../kernel_pacer_jvm/doc/application-assembly.md#proof-boundary),
 [Server observations](../../server_jvm/README.md#worker-allocation-observations),
@@ -354,6 +359,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## frontend
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
+- [Console directory](../../frontend/tests/user-directory-source.test.ts) checks login independent
+  of directory availability, shared reads, refresh, failed permissions and stale results.
+- [Workspace requests](../../xa-llm/web/tests/workspace.test.ts) exercise the chosen Key across
+  history, analysis, recent calls and browser navigation. They check the write and read
+  counts for common edits, assignment review, one-time credentials and uncertain writes.
+  [HTTP operations](../../xa-llm/web/tests/http-operations.ts) match methods and paths actually
+  sent by those tests against OpenAPI, including Credits, invitations and Key lifecycle.
+  [Schema and protocol checks](../../xa-llm/web/tests/openapi-contract.test.ts) cover additional
+  contracts. The recorded requests cover the journeys executed in the suite.
 - [Entry recovery](../../frontend/tests/entry-recovery.test.ts) covers missing modules,
   slow startup and a failed lazy import with mounted work. [Boot composition](../../server_boot_jvm/README.md#build-and-verification)
   exercises conditional requests to built pages and cache headers on their bundles.

@@ -8,7 +8,11 @@ defineEmits<{ select: [row: Line] }>();
 </script>
 <template>
   <div class="call-list">
-    <table class="calls" :class="{ 'route-table': trace }">
+    <table
+      class="calls"
+      :aria-label="trace ? '调用追踪明细' : '使用明细'"
+      :class="{ 'route-table': trace }"
+    >
       <thead>
         <tr>
           <th>完成时间</th>

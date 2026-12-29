@@ -93,7 +93,7 @@ it("a stale directory read cannot remove a just-confirmed user", async () => {
   const identity = createConsoleIdentity(undefined, [], source);
   await identity.login(devKey("1000"));
   hold = true;
-  const read = identity.load(true);
+  const read = identity.loadDirectory(true);
   await identity.saveUser({
     userId: "userc",
     displayName: "C",
@@ -182,6 +182,11 @@ it("independent API clients authenticate by key and read the shared Server direc
   expect(await first.load()).toBe(true);
   expect(first.current.value).toBeNull();
   await first.login(devKey("1000"));
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me"]);
+  await Promise.all([first.loadDirectory(), first.loadDirectory()]);
+  await first.loadDirectory();
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/roles"))).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/users"))).toHaveLength(1);
   // Another browser links the user after the initial anonymous route and manual login.
   const target = users.find((entry) => entry.userId === "1001")!;
   const links = () =>
@@ -189,11 +194,11 @@ it("independent API clients authenticate by key and read the shared Server direc
   target.loginProviders = ["github"];
   expect(links()).toEqual([]);
   fetcher.mockClear();
-  await Promise.all([first.load(true), first.load(true)]);
+  await Promise.all([first.loadDirectory(true), first.loadDirectory(true)]);
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/users"))).toHaveLength(1);
   expect(links()).toEqual(["github"]);
   target.loginProviders = [];
-  await first.load(true);
+  await first.loadDirectory(true);
   expect(links()).toEqual([]);
   const user = {
     userId: "userc",
@@ -353,6 +358,7 @@ it("preserves a later login on a late 401 and keeps 403 and 409 local to the ope
   const pending = identity.createRole(newRole);
   identity.logout();
   await identity.login(devKey("1000"));
+  await identity.loadDirectory();
   const current = identity.requireCurrent();
   const generation = identity.generation.value;
   reject(new TaskApiError(401, "old key"));
@@ -426,4 +432,91 @@ it("adds and assigns a read-only role without granting Task access", async () =>
       home: "/runtime/workers"
     })
   ).rejects.toThrow();
+});
+
+it.each(["/users", "/roles"])(
+  "keeps login and task access usable during a %s failure",
+  async (failed) => {
+    const admin = developmentUsers[0]!;
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/me"))
+        return Response.json({
+          userId: admin.userId,
+          displayName: admin.displayName,
+          role: developmentRoles[0],
+          projectIds: []
+        });
+      if (url.endsWith(failed)) return new Response(null, { status: 503 });
+      return Response.json(url.endsWith("/roles") ? developmentRoles : []);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const identity = createConsoleIdentity(undefined, [], new ApiUserDirectorySource());
+    await identity.login(devKey("1000"));
+    const account = identity.requireCurrent();
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(await identity.loadDirectory()).toBe(false);
+    expect(identity.directoryReady.value).toBe(false);
+    expect(identity.directoryError.value).toContain("503");
+    expect(identity.error.value).toBe("");
+    expect(identity.requireCurrent()).toBe(account);
+    expect(identity.requireCaller().userId).toBe(account.userId);
+    expect(consoleHome(account)).toBe("/runtime/workers");
+  }
+);
+
+it("ignores an old administrator directory after login changes and refuses project-only access", async () => {
+  const source = new MockUserDirectorySource();
+  let resolve!: (value: UserDirectory) => void;
+  const initial = source.snapshot();
+  const read = vi.spyOn(source, "load").mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      })
+  );
+  const identity = createConsoleIdentity(undefined, [], source);
+  await identity.login(devKey("1000"));
+  const first = identity.loadDirectory();
+  expect(identity.directoryLoading.value).toBe(true);
+  expect(identity.requireCaller().userId).toBe("1000");
+  await identity.login(devKey("1001"));
+  resolve(initial);
+  expect(await first).toBe(false);
+  expect(await identity.loadDirectory()).toBe(false);
+  expect(identity.users.map((u) => u.userId)).toEqual(["1001"]);
+  const role = {
+    ...developmentRoles[0]!,
+    projectScope: "assigned" as const,
+    permissions: [
+      "chat.use",
+      "projects.manage"
+    ] as (typeof developmentRoles)[number]["permissions"]
+  };
+  vi.spyOn(source, "authenticate").mockResolvedValue({
+    user: { ...developmentUsers[0]!, allProjects: false, projectIds: ["chat"] },
+    role
+  });
+  await identity.login(devKey("1000"));
+  expect(await identity.loadDirectory()).toBe(false);
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("rechecks denied directory access once and revokes an expired login", async () => {
+  const source = new MockUserDirectorySource();
+  const auth = vi.spyOn(source, "authenticate");
+  const identity = createConsoleIdentity(undefined, [], source);
+  await identity.login(devKey("1000"));
+  await identity.loadDirectory();
+  const read = vi
+    .spyOn(source, "load")
+    .mockRejectedValueOnce(new TaskApiError(403, "denied"));
+  expect(await identity.loadDirectory(true)).toBe(false);
+  expect(read).toHaveBeenCalledOnce();
+  expect(auth).toHaveBeenCalledTimes(3);
+  expect(identity.current.value?.userId).toBe("1000");
+  expect(identity.users).toHaveLength(1);
+  read.mockRejectedValueOnce(new TaskApiError(401, "expired"));
+  expect(await identity.loadDirectory(true)).toBe(false);
+  expect(identity.current.value).toBeNull();
+  expect(identity.users).toHaveLength(0);
 });

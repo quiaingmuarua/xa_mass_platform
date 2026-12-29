@@ -257,6 +257,21 @@ In **个人 API Key → 编辑 → 消费保护** set optional limits. The same 
 work on creation. Omit unchanged fields when editing and send JSON `null`
 to clear a restriction. New keys start enabled with no additional limits.
 
+Renaming a key, changing limits or toggling it uses the key revision and the
+confirmed write response. Its existing spend and active calls remain visible.
+Changing destinations or creating a key also rechecks the current model grant.
+Save the one-time secret immediately, even if a subsequent read fails.
+If a reset is uncertain, refresh and check the revision and reset time before
+explicitly requesting another reset. An earlier secret cannot be retrieved.
+
+[Consumption](chat-api/src/main/java/com/xa/mass/worker/javase/Consumption.java)
+prepares the immutable snapshot and publishes it after PostgreSQL confirms the
+transaction. A single edit writes the known key and any changed assignments,
+keeps the live spend object and reuses the approval index. Only credential
+changes need a new authentication index. Approval changes reuse the key indexes.
+Copying a map still costs work proportional to its size. Group-wide changes
+continue to validate the affected configuration together.
+
 | Field | Meaning |
 | --- | --- |
 | `expiresAt` | Absolute ISO instant. Discovery and admission close at this server time. Extend an expired key to use it again. |
@@ -1112,6 +1127,17 @@ and upstream status before attributing a 403 to the Host.
 The workspace opens durable history by default. **本次运行与近期样本**
 selects the separate process-local endpoint below. Both observe the same
 Messages finish, including rejections observed before a Message ID exists.
+
+**个人 API Key → 查看消费明细** opens today's details for that stable Key ID.
+Changing the Key or clearing it updates the URL. History and analysis use `key`.
+Recent calls use `consumptionKeyId`, cover the current Runtime sample and disappear
+on restart. With a Key selected, the collapsed account totals still cover all
+keys. Recent reads keep the model, requested channel, entrypoint and result.
+Returning to history restores its dates, maker, actual channel, streaming and
+pricing filters. Exact Call ID lookup stays in history. Changing to global scope
+clears personal filters. Run **按模型或渠道分析** explicitly. If the candidate
+budget is exceeded, narrow the window with **近 15 分钟** and keep the Key.
+
 The append-only call table stores the rate snapshot for each call. Older price
 records remain available for database compatibility. Operators do not fill in
 prices. A release changes estimates for future calls only.
