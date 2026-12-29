@@ -49,6 +49,12 @@ For XA LLM managed supply, set `xa.mass.scenarios.llm.encryption.key-file` to an
 
 ## Offline import
 
+The importer maps legacy business users to `member` after separating
+Worker suppliers. Each source account needs a declared role. Resolve
+duplicate presets or a legacy model member with a Project other than `chat`
+before conversion. Only the historic `llm-member` identity supplies that
+legacy customer fact. General platform membership grants no customer relationship.
+
 Stop admissions, drain in-flight calls, the Usage writer and history publication, stop the previous process, and checkpoint the sources. Keep a private recovery point. Work on verified copies. Treat SQLite WAL and journal sidecars as part of the source until checkpointed. Check which user directory and built-in supply were actually active. Do not combine overlapping sources. Use absolute paths in a private JSON manifest. Explicit nulls mean the source was absent.
 
 ```json

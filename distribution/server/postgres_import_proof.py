@@ -141,8 +141,19 @@ def prove(jar, importer):
             users.write_text(json.dumps(original))
             run("plan-import", reject=True)
             original["users"][index]["projectIds"] = []
-        users.write_text(json.dumps(original))
         print("PASS active and withdrawn mixed suppliers blocked before import")
+        customer = next(user for user in original["users"] if user["userId"] == "1002")
+        customer.update(role="llm-member", projectIds=["chat"])
+        users.write_text(json.dumps(original))
+        run("plan-import", reject=True)
+        original["roles"].append(dict(id="llm-member", label="Customer", permissions=["chat.use"],
+                                      taskScope="own", projectScope="assigned", home="/llm/"))
+        customer["projectIds"] = ["messages"]
+        users.write_text(json.dumps(original))
+        run("plan-import", reject=True)
+        customer["projectIds"] = ["chat"]
+        users.write_text(json.dumps(original))
+        print("PASS undeclared and mixed legacy member grants blocked before import")
         confirmation = run("plan-import")["confirmation"]
         run("import",confirmation)
         run("verify",confirmation)
@@ -151,6 +162,8 @@ def prove(jar, importer):
         assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="10"
         assert pg.sql("SELECT user_id,role_id,all_projects FROM platform.users ORDER BY 1").splitlines() == [
             "1000|admin|t", "1001|member|f", "1002|member|f", "prov1|supplier|f", "prov2|supplier|f"]
+        assert pg.sql("SELECT user_id FROM llm.customers").strip()=="1002"
+        assert pg.sql("SELECT project_id FROM platform.user_projects WHERE user_id='1002'").strip()=="chat"
         assert pg.sql("SELECT count(*) FROM llm.customer_agents").strip()=="0"
         assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="prov1|chat-workers"
         assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [

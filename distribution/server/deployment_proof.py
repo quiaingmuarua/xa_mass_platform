@@ -516,7 +516,8 @@ def exercise(archive, *, repeats=10, host=None, scale=False, forward=None):
         info["version"] = version
         before = pid()
         minimum = int(pg.sql("select minimum_runtime_contract from platform.deployment"))
-        pg.sql("update platform.deployment set minimum_runtime_contract=10")
+        # The additive fixture keeps the tested contract. Raise its floor above this binary for the refusal.
+        pg.sql(f"update platform.deployment set minimum_runtime_contract={minimum + 1}")
         assert cli(code=3)[0]["code"] == "INCOMPATIBLE_RUNTIME" and before == pid()
         pg.sql(f"update platform.deployment set minimum_runtime_contract={minimum}")
         assert cli()[0]["status"] == "completed" and before != pid()
