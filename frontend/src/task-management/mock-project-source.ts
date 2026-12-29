@@ -3,6 +3,7 @@ import { MOCK_TASK_PREVIEW, MOCK_WORKER_GROUPS } from "@/runtime-viewer/mock-dat
 import { mockWorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
 import type { RefillTarget } from "@/runtime-viewer/types";
 import type { MockUserDirectorySource } from "@/user-directory-source";
+import { can, canAccessProject } from "@/access-policy";
 import { compareTaskIds, taskUserScore } from "@/task-user-id";
 
 function mockRpcTaskId(project: string, user: string, group: string): string {
@@ -107,21 +108,18 @@ export function createMockProjectSource(
     ...group,
     matching: mockWorkerGroupBindings(group.workerGroupId).matching
   }));
-  const liveProjects = (): Project[] =>
-    MOCK_PROJECTS.map((p) => ({
-      projectId: p.projectId,
-      ...(p.projectId === "chat" ? { agentEnrollment: true } : {}),
-      workerGroupIds: [...p.workerGroupIds],
-      poolBindings: p.poolBindings.map((b) => ({
-        poolName: b.poolName,
-        allPoolGroups: b.allPoolGroups,
-        workerGroupIds: [...b.workerGroupIds]
-      })),
-      targetedBindings: p.targetedBindings.map((b) => ({
-        workerGroupIds: [...b.workerGroupIds],
-        functions: [...b.functions]
-      }))
-    }));
+  function projectReader() {
+    const actor = directory.resolveCaller(caller);
+    const platform = can(actor, "platform.use");
+    if (!platform && !can(actor, "projects.observe"))
+      throw new ProjectRequestError(403, 12013);
+    const observeAll = platform && can(actor, "runtime.view");
+    return {
+      platform,
+      manage: can(actor, "platform.manage"),
+      visible: (id: string) => observeAll || canAccessProject(actor, id)
+    };
+  }
   const baseTime = Date.parse(MOCK_TASK_PREVIEW.generatedAt);
 
   const finitePreviewOverrides: Record<
@@ -304,8 +302,18 @@ export function createMockProjectSource(
 
   return {
     async list() {
-      directory.resolveCaller(caller);
-      return liveProjects();
+      const reader = projectReader();
+      return structuredClone(
+        MOCK_PROJECTS.filter((p) => reader.visible(p.projectId)).map(
+          ({ projectId, workerGroupIds, poolBindings, targetedBindings }): Project => ({
+            projectId,
+            workerGroupIds,
+            poolBindings,
+            targetedBindings,
+            ...(reader.manage && projectId === "chat" ? { agentEnrollment: true } : {})
+          })
+        )
+      );
     },
     async tasks(project, _signal, userId) {
       const actor = directory.resolveCaller(caller, project);
@@ -387,10 +395,11 @@ export function createMockProjectSource(
       };
     },
     async groups(project) {
-      directory.resolveCaller(caller);
-      requireProject(project);
+      const reader = projectReader();
+      if (!reader.visible(project)) throw new ProjectRequestError(403, 12013);
+      const declaration = MOCK_PROJECTS.find((entry) => entry.projectId === project);
+      if (!declaration) throw new ProjectRequestError(400, 12001);
       const known = [...groups, ...agentGroups];
-      const declaration = liveProjects().find((entry) => entry.projectId === project)!;
       const ids = declaration.workerGroupIds;
       const allowsPool = (groupId: string, poolName: string) =>
         (declaration.poolBindings ?? []).some(
@@ -410,7 +419,8 @@ export function createMockProjectSource(
             matching: { pools: [], functions: [] }
           };
           return {
-            ...base,
+            workerGroupId,
+            workerGroup: reader.platform ? base.workerGroup : null,
             matching: {
               pools: base.matching.pools.filter((pool) =>
                 allowsPool(workerGroupId, pool)

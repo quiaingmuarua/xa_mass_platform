@@ -5,6 +5,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerGroupView;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,11 +26,15 @@ public final class ProjectWorkerGroupQueryService {
         this.matching = matching;
     }
 
-    public List<ProjectWorkerGroup> list(String projectId) {
+    public List<ProjectWorkerGroup> list(TaskCaller caller, String projectId) {
+        caller.requireProjectDefinition(projectId);
         var project = projects.require(projectId);
         var ids = project.workerGroupIds();
         try {
-            var result = new ArrayList<ProjectWorkerGroup>();
+            if (!caller.hasPermission("platform.use"))
+                return ids.stream().map(id -> view(project, id, null)).toList();
+
+            var result = new ArrayList<ProjectWorkerGroup>(ids.size());
             for (int offset = 0; offset < ids.size(); offset += 100) {
                 var batch = ids.subList(offset, Math.min(offset + 100, ids.size()));
                 var descriptors = workers.getWorkerGroupDescriptors(batch);

@@ -1,6 +1,6 @@
 import { consoleIdentity } from "@/console-identity";
 import { ref, reactive, watch } from "vue";
-import { ProjectRequestError } from "./projects";
+import { projectAccessDenied, ProjectRequestError } from "./projects";
 import type {
   Project,
   ProjectGroup,
@@ -52,12 +52,16 @@ export function createProjectWorkspace(source: ProjectSource) {
       state.stale = false;
     } catch (error) {
       if (sequences.get(key) !== sequence || controller.signal.aborted) return;
+      if (projectAccessDenied(error)) {
+        state.value = undefined;
+        state.readAt = undefined;
+      }
       state.error = error instanceof Error ? error.message : "读取失败";
       state.missing =
         error instanceof ProjectRequestError &&
         error.status === 400 &&
         error.code === 12002;
-      state.stale = true;
+      state.stale = state.value !== undefined;
     } finally {
       if (sequences.get(key) === sequence) {
         state.loading = false;
@@ -119,7 +123,13 @@ export function createProjectWorkspace(source: ProjectSource) {
     consoleIdentity.current,
     () => {
       dispose();
+      Object.assign(directory, snapshot(), {
+        value: undefined,
+        readAt: undefined,
+        error: undefined
+      });
       Object.keys(windows).forEach((key) => delete windows[key]);
+      Object.keys(groups).forEach((key) => delete groups[key]);
       clearDetail();
     },
     { flush: "sync" }

@@ -8,6 +8,7 @@ import {
 } from "./current-user";
 import {
   scopedRole,
+  type ProjectAccessSubject,
   type RoleDefinition,
   type Permission,
   isRole,
@@ -300,7 +301,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
     declared: TaskCaller,
     projectId?: string,
     permission?: Permission
-  ): TaskCaller {
+  ): TaskCaller & ProjectAccessSubject {
     const caller = requireCaller(declared);
     const user = this.users.find((user) => user.userId === caller.userId);
     const definition = this.roles.find((role) => role.id === user?.role);
@@ -315,7 +316,12 @@ export class MockUserDirectorySource implements UserDirectorySource {
       throw new TaskApiError(403, "当前用户未获授权访问此 Project");
     if (permission && !role.permissions.includes(permission))
       throw new TaskApiError(403, "当前用户没有此操作权限");
-    return Object.freeze({ userId: user.userId, role: user.role, access: role });
+    return Object.freeze({
+      userId: user.userId,
+      role: user.role,
+      projectIds: user.projectIds,
+      access: role
+    });
   }
   async authenticate(accessKey: Login): Promise<AuthenticatedUser> {
     if (typeof accessKey !== "string")

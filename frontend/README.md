@@ -69,6 +69,13 @@ configure their own applications and cannot read cross-Project fleet data
 or change shared resources. Ordinary users can create and operate their own
 Messages and Batch Checks Tasks in authorized Projects. Model use still
 requires its application grants and a personal Key.
+
+The Console uses the [Server's Project discovery scope](../server_jvm/README.md#capability-roles)
+for the directory and bound Groups. Mock resolves the same scope from the current
+shared directory on each read. A denied Project read clears the affected
+snapshot. A transient failure can retain the last successful result as stale.
+Changing logins clears Project and Group snapshots and discards late responses.
+
 Route metadata, navigation and
 operation controls consume the same permission policy; Catalog availability is a
 separate prerequisite. The Batch Checks configuration view declares its permission
@@ -1261,7 +1268,18 @@ state never edits Mock Network/Score observations or simulates scheduling.
 
 ## Runtime Tasks
 
-`/runtime/tasks` requires `console.view`, `platform.use` and `runtime.view`. It combines Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the current Server directory snapshot (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console uses the last session choice if it still appears in the directory, otherwise the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. With an empty directory, the Project-scoped Task tabs have no work to display. The global tab remains available.
+`/runtime/tasks` requires `console.view`, `platform.use` and `runtime.view`. It combines
+Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and
+cross-Project Runtime scheduling observation (`tab=global`, also reached from legacy
+`view=global`). Those observation permissions expose the full Project directory
+through `GET /api/v1/projects`. Project Task reads still require grants and ownership.
+Manual refresh reads the current 100-Task Redis batch without pagination or polling.
+
+A single Project renders as a read-only label. Multiple Projects use a selector.
+Without a `project` query the console selects the last session choice if still
+visible, otherwise the first directory entry. An explicit ID missing from the
+current directory stays unavailable until the user chooses another Project or
+switches to `tab=global`. An empty directory leaves the global tab available.
 
 The workbench reads `/api/v1/projects/{projectId}/worker-groups` for the selected Project.
 For each bound Group, Server filters Matching's Pools and functions through the current

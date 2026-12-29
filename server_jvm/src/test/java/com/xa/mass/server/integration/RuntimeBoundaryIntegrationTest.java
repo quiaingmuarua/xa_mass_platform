@@ -819,11 +819,25 @@ class RuntimeBoundaryIntegrationTest {
         var issued = send("POST", "/api/v1/users/" + user + "/access-key", null);
         assertThat(issued.statusCode()).isEqualTo(200);
         String key = JSON.readTree(issued.body()).get("accessKey").asText();
+        var visible = sendWithKey(key, "GET", "/api/v1/projects", null);
+        assertThat(visible.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(visible.body()).valueStream().map(row -> row.get("projectId").asText()).toList())
+                .containsExactly(project);
+        assertThat(sendWithKey(key, "GET", projectPath, null).statusCode()).isEqualTo(200);
         String task = executeRawFiniteTask(project, group, "workerId", key);
 
         // Remove the independent user-grant blocker so the refusal must come from this Task.
         assertThat(send("PUT", "/api/v1/users/" + user, Jsons.toJson(Map.of("displayName", user,
                 "role", "operator", "projectIds", List.of()))).statusCode()).isEqualTo(200);
+        // Removing a grant changes the next admission without revoking this login or changing Task attribution.
+        var revoked = sendWithKey(key, "GET", "/api/v1/projects", null);
+        assertThat(revoked.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(revoked.body())).isEqualTo(JSON.createArrayNode());
+        for (var suffix : List.of("", "/worker-groups", "/tasks", "/tasks/" + task)) {
+            var denied = sendWithKey(key, "GET", projectPath + suffix, null);
+            assertThat(denied.statusCode()).as("revoked GET %s", suffix).isEqualTo(403);
+            assertThat(JSON.readTree(denied.body()).get("code").asInt()).isEqualTo(12013);
+        }
         var blocked = send("DELETE", projectPath, null);
         assertThat(blocked.statusCode()).isEqualTo(409);
         assertThat(JSON.readTree(blocked.body()).get("code").asInt()).isEqualTo(18015);
@@ -860,7 +874,10 @@ class RuntimeBoundaryIntegrationTest {
                 Jsons.toJson(Map.of("eventCodes", List.of(event)))).statusCode()).isEqualTo(200);
         var available = sendWithKey(key, "GET", "/api/v1/projects/" + project + "/worker-groups", null);
         assertThat(available.statusCode()).isEqualTo(200);
-        assertThat(available.body()).contains(group);
+        var registered = JSON.readTree(available.body()).valueStream()
+                .filter(row -> group.equals(row.get("workerGroupId").asText())).findFirst().orElseThrow();
+        assertThat(registered.at("/workerGroup/eventCodes").valueStream().map(code -> code.asText()).toList())
+                .contains(event);
         var host = new AtomicReference<JavaWorker>();
         var handler = WorkerEventDefinition.extension("raw.boundary", WorkerEventParameterResolvers.jsonMap(),
                 input -> host.get().snapshot().workerId() + "\n原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input)));

@@ -8,6 +8,8 @@ import com.xa.mass.kernel.score.TaskScoreBandCore.TaskScoreState;
 import com.xa.mass.kernel.score.TaskScoreBandCore.TaskScoreBand;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.task.directory.TaskDirectory;
 import com.xa.mass.server.task.directory.TaskAttribution;
 import com.xa.mass.server.task.directory.TaskUserId;
@@ -18,7 +20,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ProjectTaskQueryServiceTest {
-    private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
+    private static final TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
     private final ProjectDirectory projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
             ProjectDefinition.targeted("p", List.of("g"), null))), List.of());
     private final TaskResourceCatalog tasks = mock(TaskResourceCatalog.class);
@@ -30,6 +32,19 @@ class ProjectTaskQueryServiceTest {
     private TaskDescriptor task(String id, String project, long time, String user) {
         return new TaskDescriptor(id, "g", TaskIdleDisposition.CLOSE_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
                 List.of(), null, new TaskAttribution(project, time, user).stamp(user == null ? Map.of() : Map.of("userId", user)));
+    }
+
+    @Test void crossProjectDiscoveryDoesNotGrantAnyProjectTaskRead() {
+        var observer = TaskCaller.fromDirectory(new UserDirectory.User("ops1", "Ops", "ops", List.of()),
+                new UserDirectory.Role("ops", "Ops", List.of("platform.use", "runtime.view"), "own", "assigned", "/"));
+        observer.requireProjectDefinition("p");
+        assertThatThrownBy(() -> service.list(observer, "p", 1, null)).isInstanceOfSatisfying(ServerException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
+        assertThatThrownBy(() -> service.get(observer, "p", "mine")).isInstanceOfSatisfying(ServerException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
+        assertThatThrownBy(() -> service.stats(observer, "p", List.of("mine"))).isInstanceOfSatisfying(ServerException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
+        verifyNoInteractions(directory, scores, tasks);
     }
 
     @Test void sortsOnlyTheSelectedBatchAndSkipsRemovedTasksWithoutRefilling() {

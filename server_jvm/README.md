@@ -119,8 +119,8 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 | Operation | Admission | State effect | Failure boundary | Reference |
 | --- | --- | --- | --- | --- |
-| Project directory / lookup / create / edit / delete | `platform.use` discovery or `projects.observe` within assigned Projects. Platform managers write non-exclusive control-plane Projects in PostgreSQL. | Reads use the in-memory snapshot. Create and edit validate bindings against Matching. Delete checks explicit user grants and the Project's Redis Task directory. Writes commit PostgreSQL before publishing the snapshot. | Delete returns `204` when removed or already absent. Explicit grants return `409/18014`, retained directory entries `409/18015`, and read-only or conflicting writes `409/18012`. Invalid requests return `400/18011` and storage failures return `503`. | [Projects](#projects-and-explicit-rpc-tasks) |
-| Project Group capabilities | Current Project bindings | Point-read bound Group descriptors in batches of 100 and filter Matching capabilities to the Project scope | Missing descriptor is null. An inconsistent descriptor identity or a failed read returns `503`. Reads are separate observations. | [Projects](#projects-and-explicit-rpc-tasks) |
+| Project directory / lookup / create / edit / delete | [Project discovery scope](#capability-roles) for reads. Platform managers write non-exclusive control-plane Projects in PostgreSQL. | Reads use the in-memory snapshot. Create and edit validate bindings against Matching. Delete checks explicit user grants and the Project's Redis Task directory. Writes commit PostgreSQL before publishing the snapshot. | Delete returns `204` when removed or already absent. Explicit grants return `409/18014`, retained directory entries `409/18015`, and read-only or conflicting writes `409/18012`. Invalid requests return `400/18011` and storage failures return `503`. | [Projects](#projects-and-explicit-rpc-tasks) |
+| Project Group capabilities | [Project discovery scope](#capability-roles) and current Project bindings | Filter Matching capabilities to the Project. Only `platform.use` callers trigger descriptor reads, in batches of up to 100 bound Groups. | A hidden or missing descriptor is null. An inconsistent descriptor identity or a failed required read returns `503`. Reads are separate observations. | [Projects](#projects-and-explicit-rpc-tasks) |
 | Project Task list / detail | Configured Project; `limit=1..1000` | Read bounded Project/user Task batch or known Task attribution + Score | Ownership checks precede reads; missing projections stay null; corruption fails | [Task directory](#task-attribution-and-directory) |
 | Task create | Business `requestId`, caller, declared Project & registered Group, valid supply | Create finite `CLOSE_WHEN_IDLE` descriptor + creation correlation | Validate before writes; unknown commit retains generated ID | [TaskCreationService](src/main/java/com/xa/mass/server/task/TaskCreationService.java) |
 | RPC channel create / reuse | Administrator only; declared Project, registered Group, optional `ownerUserId` & single-Pool (or empty `[]`) `refill` | Server mints `rpc-<32-hex>` per active `(project, ownerUserId, group, poolKey)` slot (`TaskRpcChannelRegistry`), creates & approves `PARK_WHEN_IDLE` Task; identical config returns existing `taskId` | Non-admin `403/12013`; mixed-pool `refill` `400`; conflicting active slot `400/12006`; `503` retains reserved slot | [Projects](#projects-and-explicit-rpc-tasks) |
@@ -253,11 +253,25 @@ Worker supply, customer agency and business access.
 
 MVC requires at least one permission declared on the matched operation.
 `platform.use` admits ordinary platform operations without a declaration.
-It never bypasses declared permissions. Project membership and Task ownership
-are checked independently. Project observers receive their Projects and
-authorized Matching bindings without shared Group descriptors. Raw fleet
-views require `runtime.view`, which spans Projects. A Project administrator
-uses application-owned observations within their assigned Projects.
+It never bypasses declared permissions. Raw fleet views require `runtime.view`,
+which spans Projects. A Project administrator uses application-owned
+observations within their assigned Projects.
+
+`GET /api/v1/projects`, its single-Project lookup and its `worker-groups`
+lookup require `platform.use` or `projects.observe`. The directory preserves
+the order of the caller's visible Projects. Ordinary callers see assigned
+Projects only, even when using `platform.use`. Platform managers and callers
+with both `platform.use` and `runtime.view` see all definitions. Only platform
+managers receive the directory's `agentEnrollment` indication. Access to
+definitions grants no Task or management rights. Project membership and
+Task ownership are checked independently.
+
+Both point reads reject out-of-scope IDs with `403/12013` before looking up
+the Project or its resources. An in-scope ID absent from the directory
+returns `400/12001`. Observers without `platform.use` receive the authorized
+Matching bindings with `workerGroup: null` and skip the shared descriptor read.
+Clients that previously enumerated unrelated Projects using `platform.use`
+alone must restrict discovery to their grants. Upgrades add no observation grants.
 
 `xa.mass.users.role-permission-grants-json` can add a limited list of existing
 application or observation permissions to platform users. Startup rejects

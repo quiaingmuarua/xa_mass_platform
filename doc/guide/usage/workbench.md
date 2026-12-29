@@ -2,7 +2,9 @@
 
 Status: current generic Task and direct-call user guide.
 
-控制台的任务工作台（`/runtime/tasks`）和 Worker 观察页都要求 `runtime.view` 权限。提交任务时，Server 按调用者身份、Project 授权及 Task 归属校验请求。Project 声明了独占输入时，从对应业务入口提交，例如 [Batch Checks](batch-checks.md)。
+控制台的任务工作台（`/runtime/tasks`）需要 `console.view`、`platform.use` 和 `runtime.view`。只获运行观测权限的账号可在 Worker 观察页查看资源。运维账号能看到跨项目的配置，读写项目任务仍须通过 Project 授权和 Task 归属检查。Project 声明了独占输入时，从对应业务入口提交，例如 [Batch Checks](batch-checks.md)。
+
+普通平台账号通过 `GET /api/v1/projects` 查询自己获授权的项目。升级后如果目录变短，或旧项目链接返回 `403`，先用原登录凭据核对 `GET /api/v1/me` 的权限和 Project 范围。重新签发密钥不会增加项目授权。[项目可见范围](../../../server_jvm/README.md#capability-roles)
 
 ## 选择执行方式
 
@@ -27,7 +29,7 @@ Group catalog 的事件声明不是已加载 Handler 的证据；可通过
 `platform.worker.events.snapshot` 查看实际 Worker 进程的安装结果。
 Project 绑定控制准入，不会创建 Task、Pool 或 Worker。
 
-管理员可在 `/runtime/projects` 查看拓扑。可在此创建 Project，或编辑、删除由控制面管理且没有独占输入 Owner 的 Project。Pool 绑定可以选取该 Pool 的全部 Group（`allPoolGroups`），也可以限定 Group。收紧绑定后，已有 Task 保留，后续提交的 Item 按新绑定检查。删除前先撤销显式用户授权，等待该 Project 的热 Task 目录清空，再输入完整 Project ID 确认删除。[Server 的 Project 契约](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks)
+全平台管理员可在 `/runtime/projects` 查看拓扑、创建 Project，或编辑、删除由控制面管理且没有独占输入 Owner 的 Project。Pool 绑定可以选取该 Pool 的全部 Group（`allPoolGroups`），也可以限定 Group。收紧绑定后，已有 Task 保留，后续提交的 Item 按新绑定检查。删除前先撤销显式用户授权，等待该 Project 的热 Task 目录清空，再输入完整 Project ID 确认删除。[Server 的 Project 契约](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks)
 
 ## 有限任务的 Runtime 与 Storage
 

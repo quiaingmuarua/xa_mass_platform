@@ -53,15 +53,20 @@ public final class ProjectController {
         this.groups = groups;
     }
 
-    @Operation(summary = "Read the current in-memory Project directory without Runtime or PostgreSQL reads")
+    @Operation(summary = "List visible Projects from the in-memory directory",
+            description = "Requires platform.use or projects.observe. Returns assigned Projects in directory order. "
+                    + "Platform managers and callers with both platform.use and runtime.view see all Projects. "
+                    + "Only platform managers receive agentEnrollment. Visibility does not grant Task access.")
     @Capability({"platform.use","projects.observe"})
     @GetMapping
     @ApiResponse(responseCode = "200", description = "Configured Project directory")
     public List<ProjectDirectory.ProjectView> list(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller) {
-        return projects.projects().entrySet().stream()
-                .filter(entry -> caller.hasPermission("platform.use") || caller.canAccessProject(entry.getKey()))
-                .map(entry -> caller.managesPlatform() && enrollments.available(entry.getKey())
-                        ? entry.getValue().withAgentEnrollment() : entry.getValue()).toList();
+        var visible = caller.projectDirectoryFilter();
+        boolean manage = caller.managesPlatform();
+        return projects.projects().values().stream()
+                .filter(project -> visible.test(project.projectId()))
+                .map(project -> manage && enrollments.available(project.projectId())
+                        ? project.withAgentEnrollment() : project).toList();
     }
 
     @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires PostgreSQL)")
@@ -121,25 +126,27 @@ public final class ProjectController {
         return tasks.get(caller, projectId, taskId);
     }
 
-    @Operation(summary = "Read bound Groups and the Matching Pools and functions authorized for this Project")
+    @Operation(summary = "Read bound Groups and the Matching Pools and functions authorized for this Project",
+            description = "Uses the same visibility as GET /api/v1/projects. Out-of-scope IDs return 403 before lookup. "
+                    + "Only platform.use callers receive registered Group descriptors. Project observers without "
+                    + "platform.use receive workerGroup=null and Project-scoped Matching capabilities.")
     @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}/worker-groups")
     @ApiResponse(responseCode = "200", description = "Group descriptors, when registered, and Project-authorized Matching capabilities")
     public List<ProjectWorkerGroupQueryService.ProjectWorkerGroup> groups(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId) {
-        if (caller.hasPermission("platform.use")) return groups.list(projectId);
-        caller.require("projects.observe", projectId);
-        return groups.list(projectId).stream().map(g ->
-                new ProjectWorkerGroupQueryService.ProjectWorkerGroup(g.workerGroupId(), null, g.matching())).toList();
+        return groups.list(caller, projectId);
     }
 
-    @Operation(summary = "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups")
+    @Operation(summary = "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups",
+            description = "Uses the same visibility as GET /api/v1/projects. Out-of-scope IDs return 403 before lookup, "
+                    + "including unknown IDs. An in-scope ID without a configured Project returns 400.")
     @Capability({"platform.use","projects.observe"})
     @GetMapping("/{projectId}")
     @ApiResponse(responseCode = "200", description = "Configured Project",
             content = @Content(schema = @Schema(
                     implementation = ProjectDirectory.ProjectView.class)))
     public ProjectDirectory.ProjectView get(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId) {
-        if (!caller.hasPermission("platform.use")) caller.require("projects.observe",projectId);
+        caller.requireProjectDefinition(projectId);
         return projects.require(projectId);
     }
 

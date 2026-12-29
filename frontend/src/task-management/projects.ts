@@ -27,6 +27,12 @@ export class ProjectRequestError extends TaskApiError {
   }
 }
 
+export function projectAccessDenied(error: unknown) {
+  return (
+    error instanceof TaskApiError && (error.status === 401 || error.status === 403)
+  );
+}
+
 export const projectPoolBindingSchema = z
   .object({
     poolName: z.string().min(1),

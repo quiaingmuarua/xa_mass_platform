@@ -694,7 +694,7 @@ function scroll(event: { scrollTop: number }) {
         </el-alert>
         <el-alert
           v-if="list?.error"
-          :title="'读取失败，保留已有快照：' + list.error"
+          :title="(list.stale ? '读取失败，保留已有快照：' : '') + list.error"
           type="error"
           :closable="false"
         />
@@ -1155,7 +1155,7 @@ function scroll(event: { scrollTop: number }) {
         />
         <el-alert
           v-if="state.error && !state.missing"
-          :title="'读取失败，保留已有快照：' + state.error"
+          :title="(state.stale ? '读取失败，保留已有快照：' : '') + state.error"
           type="error"
           :closable="false"
         />
