@@ -3,7 +3,13 @@
 Use the verified Runtime ZIP, its DEPLOY.md and the existing host configuration.
 The forward-upgrade baseline is v5.4.0. Retain the PG 17 deployment binding,
 Redis scope, all original secrets, Host identities and recovery points.
-No new schema migration is required for this change.
+
+Upgrading from v5.4.0 applies PostgreSQL migration V16 and raises the minimum
+Runtime contract to 9. Keep the stopped recovery point. Do not start v5.4.0
+against the migrated database. See tools/POSTGRESQL.md in the verified package.
+
+Existing models and channels keep their chat defaults. V16 adds storage for the
+optional Seedance video pilot. Leave video generation out of upgrade acceptance.
 
 - Run the target launcher with deploy --dry-run. Read the proposed changes,
   operating baseline and any required inputs before entering maintenance.
