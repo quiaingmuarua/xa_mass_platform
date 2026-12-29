@@ -254,7 +254,26 @@ def verify_login_providers(svc, *, existing=False):
                       expected=expected, actual=sorted(providers), status=state, retryable=True)
 
 
-def verify(svc, activation, accepted=None, *, accept_calls=None):
+def check_installed(svc, receipt):
+    """Live health only. An accepted deployment retains its own business evidence."""
+    verify_login_providers(svc, existing=True)
+    cfg = svc.cfg
+    headers = {"Authorization": "Bearer " + secret(cfg.admin)}
+
+    def get(route):
+        status, body = svc.request("/api/v1" + route, headers=headers)
+        need(status == 200, "HEALTH_UNAVAILABLE", "Check the accepted service at " + route, retryable=True)
+        return json.loads(body)
+
+    need("platform.manage" in get("/me")["role"]["permissions"], "ADMIN_ACCESS", "Check administrator access.")
+    if cfg.apps.get("llm"):
+        need(get("/llm/usage/storage")["status"] == "ready", "USAGE_UNAVAILABLE",
+             "Check XA LLM storage. Retain the previous acceptance.", retryable=True)
+        need(len(set(receipt["callIds"])) == 2 and receipt["historySha256"], "INVALID_ACCEPTANCE",
+             "Reconcile the installation record without repeating model calls.")
+
+
+def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
     cfg = svc.cfg
     key = secret(cfg.admin)
     headers = {"Authorization": "Bearer " + key}
@@ -277,13 +296,14 @@ def verify(svc, activation, accepted=None, *, accept_calls=None):
         read(route)
     if cfg.apps["batch-checks"]:
         data = read("/batch-checks/configuration")
-        if not (
-            read("/batch-checks/catalog").get("checks")
-            and data["effective"]["fingerprint"]
-            and data["saved"]["fingerprint"]
-            and read("/projects/batch-checks")
-        ):
-            pending("Check the saved and effective Batch Checks catalog and its Project.")
+        from .business import check_catalog
+        prices = check_catalog(data, read("/batch-checks/catalog"))
+        if activation.get("pricesVerified") and activation["pricesVerified"] != data["effective"]["fingerprint"]:
+            pending("Applied Batch Checks prices changed before admission.")
+        if not read("/projects/batch-checks"):
+            pending("Check the Batch Checks Project.")
+        if not accepted:
+            activation["effectivePricesUsd"] = prices
     if cfg.apps["messages"]:
         if not read("/messages/catalog").get("applications") or not read("/projects/messages"):
             pending("Check the configured Messages applications and Project.")
@@ -331,6 +351,9 @@ def verify(svc, activation, accepted=None, *, accept_calls=None):
         ):
             pending("Historical Usage or Worker identities changed since activation.")
         return accepted
+
+    if journey is not None:
+        return journey.run(read, fleet)
 
     calls, proposal = select_calls(read, activation, users, cfg.evidence / "calls.json", accept_calls)
     if not all(

@@ -218,6 +218,7 @@ class InterruptedDeployment(unittest.TestCase):
         )
         seed = root / "seed"
         atomic(seed, b"admin")
+        cfg.admin = seed
         cfg.bootstrap = {"administrator-seed": str(seed)}
         cfg.root.mkdir()
         flags = dict(db=False, live=False, open=False, web=False)
@@ -238,7 +239,9 @@ class InterruptedDeployment(unittest.TestCase):
             def __init__(self, c):
                 self.cfg = c
 
-            def request(self, path):
+            def request(self, path, **kwargs):
+                if path == "/api/v1/me" and "headers" in kwargs:
+                    return flags.get("me", (200, '{"role":{"permissions":["platform.manage"]}}'))
                 if path != "/api/v1/auth/providers":
                     raise AssertionError("Expected an unauthenticated login provider check")
                 return flags.get("providers", (200, "[]"))
@@ -568,11 +571,14 @@ class InterruptedDeployment(unittest.TestCase):
             flow.Pipeline(cfg).run()
             with patch.object(flow, "verify", side_effect=Problem("MISSING", "Check receipt")):
                 with self.assertRaises(Problem):
-                    flow.Pipeline(cfg).run(True)
+                    flow.Pipeline(cfg).run(True, details=True)
                 self.assertTrue(flags["open"])
-                with self.assertRaises(Problem):
+                self.assertEqual("NO_CHANGE", flow.Pipeline(cfg).run()["code"])
+                flags["me"] = (503, "")
+                with self.assertRaisesRegex(Problem, "HEALTH_UNAVAILABLE"):
                     flow.Pipeline(cfg).run()
-                self.assertFalse(flags["open"])
+                self.assertTrue(flags["open"])
+                self.assertFalse(cfg.op.exists())
             atomic(cfg.op, dict(read_json(cfg.state), fingerprint="other"))
             with self.assertRaisesRegex(Problem, "UNFINISHED_DEPLOYMENT"):
                 flow.Pipeline(cfg).run()

@@ -158,9 +158,25 @@ class Config:
         accept = section(
             raw,
             "acceptance",
-            "administrator-key-file evidence-directory verify-after-restart worker-inventory-file",
+            "administrator-key-file evidence-directory verify-after-restart worker-inventory-file "
+            "worker-groups member llm",
         )
         self.restart_proof = flag(accept, "verify-after-restart")
+        self.standing = accept.get("worker-groups", {})
+        need(isinstance(self.standing, dict), "WORKER_GROUPS", "Provide {group: minimumConnectedHot}.")
+        for group, minimum in self.standing.items():
+            need(name(group) != "chat-workers" and type(minimum) is int and 1 <= minimum <= 1000,
+                 "WORKER_GROUPS", "Use separate standing groups and minima between 1 and 1000.")
+        self.member = section(accept, "member", "user-id group create-if-missing", False)
+        if self.member:
+            flag(self.member, "create-if-missing")
+        self.models = section(accept, "llm", "channel native-model playground-model", False)
+        if self.member or self.models:
+            need(self.member and self.models and re.fullmatch("[1-9a-z][0-9a-z]{3,8}", self.member["user-id"])
+                 and name(self.member["group"]) and name(self.models["channel"])
+                 and all(isinstance(self.models[k], str) and re.fullmatch(r"[A-Za-z0-9_./:-]{1,128}", self.models[k])
+                         for k in ("native-model", "playground-model")),
+                 "ACCEPTANCE_MEMBER", "Specify the dedicated member, group, channel and both exact model IDs.")
         self.inventory = None
         if "worker-inventory-file" in accept:
             self.inventory = read_json(private(absolute(accept["worker-inventory-file"])))
@@ -276,7 +292,7 @@ class Config:
             "Declare additional Provider groups separately from XA LLM supply.",
         )
         need(
-            not (self.restart_proof or self.inventory) or self.apps["llm"],
+            not (self.restart_proof or self.inventory or self.member) or self.apps["llm"],
             "LLM_REQUIREMENTS",
             "LLM acceptance requires the application.",
         )
