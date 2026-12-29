@@ -39,6 +39,7 @@ const props = defineProps<{
   call: Call;
   line?: Line;
   global: boolean;
+  admin?: boolean;
   trace: boolean;
   preview: boolean;
 }>();
@@ -112,7 +113,7 @@ const reasons: Record<string, string> = {
             ? "执行超时"
             : (reasons[call.reason] ?? "失败原因未确认")
         }}</span
-        ><span>HTTP {{ call.gatewayStatus }}</span>
+        ><span>网关 HTTP {{ call.gatewayStatus }}</span>
       </header>
       <router-link
         v-if="
@@ -138,6 +139,10 @@ const reasons: Record<string, string> = {
             >核对个人 Key 与渠道</router-link
           >
         </template>
+        <template v-else-if="call.upstreamStatus === 404">
+          上游 HTTP
+          404。请核对渠道的请求地址、上游请求名和账号可用型号。仅凭此状态无法判断是哪一项有误。重发前请先核对消耗。
+        </template>
         <template v-else-if="call.upstreamStatus"
           >已收到上游响应（HTTP
           {{
@@ -150,6 +155,38 @@ const reasons: Record<string, string> = {
         <strong>{{ call.model || "未确定实际模型" }}</strong>
         <span v-if="deliveredChannel(call)">{{ deliveredChannel(call) }}</span>
         <span>耗时 {{ duration(call.durationMs) }}</span>
+      </div>
+      <details
+        v-if="!trace"
+        class="recorded-models"
+        :open="call.outcome !== 'completed' && !!call.upstreamStatus"
+      >
+        <summary>模型名称对照与停止原因</summary>
+        <dl>
+          <template v-for="(title, key) in names" :key="key">
+            <dt>{{ title }}</dt>
+            <dd>
+              {{ call[key] ?? "—" }}
+              <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
+            </dd>
+          </template>
+          <dt>停止原因</dt>
+          <dd>{{ call.stopReason ?? "—" }}</dd>
+        </dl>
+      </details>
+      <div v-if="admin && (call.model || call.actualApiProvider)" class="current-links">
+        <router-link
+          v-if="call.model"
+          :to="resourceLink('actual-models', undefined, call.model)"
+        >
+          查看当前模型定义
+        </router-link>
+        <router-link
+          v-if="call.actualApiProvider"
+          :to="resourceLink('api-providers', undefined, call.actualApiProvider)"
+        >
+          核对当前渠道映射
+        </router-link>
       </div>
       <dl class="identifier">
         <template v-if="line">
@@ -525,26 +562,13 @@ const reasons: Record<string, string> = {
           总输入 = 普通输入 + 缓存读取 + 缓存写入。缓存读取率按读取 Token
           占总输入的比例计算。— 表示未报告或不适用。
         </p>
-        <details>
-          <summary>模型名称对照与停止原因</summary>
-          <dl>
-            <template v-for="(title, key) in names" :key="key">
-              <dt>{{ title }}</dt>
-              <dd>
-                {{ call[key] ?? "—" }}
-                <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
-              </dd>
-            </template>
-            <dt>停止原因</dt>
-            <dd>{{ call.stopReason ?? "—" }}</dd>
-          </dl>
-        </details>
       </template>
     </div>
   </ElDrawer>
 </template>
 <style scoped>
 .recovery {
+  margin: 12px 0;
   padding: 12px 14px;
   background: var(--rv-warning-soft);
   border-radius: 9px;
@@ -554,6 +578,11 @@ const reasons: Record<string, string> = {
   display: inline-block;
   margin-right: 12px;
 }
+.current-links,
+.recorded-models {
+  margin-top: 12px;
+}
+.current-links,
 .delivery-facts {
   display: flex;
   align-items: baseline;

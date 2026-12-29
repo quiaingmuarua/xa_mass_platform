@@ -777,6 +777,7 @@ onBeforeUnmount(() => active?.abort());
       <CallDetail
         v-if="focused"
         :call="focused"
+        :admin="admin"
         :global="global"
         :trace="trace"
         :preview="isPreview"

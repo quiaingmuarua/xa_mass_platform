@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { authenticate } from "@/current-user";
 import { HttpOriginError } from "@/task-caller";
 import { createChatSession } from "@/llm/chat/session";
-import { chatApi } from "@/llm/chat/source";
+import { chatApi, readReply } from "@/llm/chat/source";
 import { llmIdentity, loginError } from "@/llm/identity";
 import { workspaceRequest } from "@/llm/shared/api";
 import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
@@ -11,6 +11,20 @@ afterEach(() => vi.unstubAllGlobals());
 import type { Diagnostics } from "@/llm/chat/source";
 const model = "google/models/gemini-flash-latest";
 const request = [{ role: "user" as const, content: "第一问" }];
+it("keeps the message identity and safe recovery guidance on HTTP 404", async () => {
+  const trace: Diagnostics = {};
+  const response = new Response("private upstream content", {
+    status: 404,
+    headers: { "x-xa-message-id": "msg-missing" }
+  });
+  const text = vi.fn();
+  await expect(readReply(response, trace, text)).rejects.toThrow(
+    /HTTP 404.*上游请求名/
+  );
+  expect(trace).toMatchObject({ status: 404, messageId: "msg-missing" });
+  expect(text).not.toHaveBeenCalled();
+  expect(response.bodyUsed).toBe(false);
+});
 const event = (name: string, data: unknown) =>
   "event: " + name + "\r\ndata: " + JSON.stringify(data) + "\r\n\r\n";
 

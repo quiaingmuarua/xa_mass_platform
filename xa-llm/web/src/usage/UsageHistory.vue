@@ -967,6 +967,7 @@ onBeforeUnmount(() => {
       v-if="focused"
       :call="focused.call"
       :line="focused"
+      :admin="admin"
       :global="global"
       :trace="trace"
       :preview="preview"
