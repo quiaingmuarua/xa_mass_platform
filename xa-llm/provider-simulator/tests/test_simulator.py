@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent / "acceptance"))
 from simulator.accounts import Call, Problem, Simulation
 from simulator.server import Server
+from simulator.video import PATH as VIDEO
 import export_simulator_quota as exporter
 
 FLASH = "fake-flash"
@@ -82,6 +83,29 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(self.windows()["7d"][0], 476)
         self.assertEqual(self.sim.state()["stats"]["charged"], 24)
 
+    def test_video_progress_uses_existing_clock_and_keeps_terminal_results(self):
+        video = self.sim.videos
+
+        def request(method, path=VIDEO):
+            return video.request(
+                A, method, path, dict(model="fake-seedance", content=["demo"]), "http://local"
+            )
+
+        path = VIDEO + "/" + request("POST")["id"]
+        second = VIDEO + "/" + request("POST")["id"]
+        request("DELETE", second)
+        self.assertEqual(request("GET", path)["status"], "queued")
+        self.sec = 2
+        self.assertEqual(request("GET", path)["status"], "running")
+        self.sec = 6
+        self.assertEqual(request("GET", path)["status"], "succeeded")
+        self.sim.control("video", dict(account=A, mode="failed"))
+        self.assertEqual(request("GET", second)["status"], "cancelled")
+        self.assertEqual(request("GET", path)["status"], "succeeded")
+        self.assertEqual(request("GET", VIDEO + "/" + request("POST")["id"])["status"], "failed")
+        self.sim.control("reset", {})
+        self.assertEqual(self.sim.state()["videos"]["count"], 0)
+
     def test_history_is_bounded_independently_of_totals(self):
         for _ in range(510):
             self.spend("unlimited")
@@ -113,7 +137,7 @@ class HTTPTest(unittest.TestCase):
     def connection(self):
         return http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=4)
 
-    def query(self, path, body=None, who=A, headers=None):
+    def query(self, path, body=None, who=A, headers=None, method=None):
         conn = self.connection()
         try:
             auth = {"Authorization": "Bearer sk-fake-" + who} if who else {}
@@ -121,7 +145,10 @@ class HTTPTest(unittest.TestCase):
                 auth.update({"Content-Type": "application/json", "Origin": self.server.origin})
             auth.update(headers or {})
             conn.request(
-                "POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None, auth
+                method or ("POST" if body is not None else "GET"),
+                path,
+                json.dumps(body) if body is not None else None,
+                auth,
             )
             result = conn.getresponse()
             return result.status, result.read()
@@ -145,6 +172,38 @@ class HTTPTest(unittest.TestCase):
 
     def call(self, who=A, **kwargs):
         return self.query("/v1/messages", self.body(**kwargs), who)
+
+    def test_video_account_scope_and_controls(self):
+        body = dict(model="fake-seedance", content=[dict(type="text", text=MARKER)])
+        self.assertEqual(self.query(VIDEO, body, who=None)[0], 401)
+        self.assertEqual(self.query(VIDEO, body, who="free")[0], 403)
+        self.assertEqual(self.query(VIDEO, dict(body, callback_url="https://example.com"))[0], 400)
+        self.control("video", account=A, mode="queued")
+        code, payload = self.query(VIDEO, body)
+        self.assertEqual(code, 200)
+        task = json.loads(payload)["id"]
+        path = VIDEO + "/" + task
+        self.assertEqual(self.read(path)["status"], "queued")
+        self.assertNotIn(MARKER, repr(self.server.sim.videos.tasks))
+        self.assertNotIn(MARKER, str(self.read()))
+        self.assertEqual(self.query(path, who=B)[0], 404)
+        self.assertEqual(self.query(path, who=B, method="DELETE")[0], 404)
+        search = VIDEO + "?filter.task_ids=" + task + "&filter.task_ids=unknown"
+        self.assertEqual(self.read(search, who=B)["total"], 0)
+        self.control("video", account=A, mode="running")
+        self.assertEqual(self.read(search)["items"][0]["status"], "running")
+        self.assertEqual(self.query(path, method="DELETE")[0], 400)
+        self.control("video", account=A, mode="succeeded")
+        result = self.read(path)
+        self.assertGreater(result["usage"]["total_tokens"], 0)
+        url = result["content"]["video_url"]
+        self.assertEqual(url, self.server.origin + "/demo.mp4")
+        code, media = self.query("/demo.mp4", who=None)
+        self.assertEqual((code, media[4:8]), (200, b"ftyp"))
+        self.assertEqual(self.query(path, method="DELETE")[0], 200)
+        self.assertEqual(self.query(path)[0], 404)
+        self.assertEqual(self.read()["videos"]["count"], 0)
+        self.assertEqual(self.read()["stats"].get("executed", 0), 0)
 
     def test_model_access_and_key_headers(self):
         self.assertEqual(self.query("/v1/models", who=None, headers={"x-api-key": "sk-fake-pro-a"})[0], 200)

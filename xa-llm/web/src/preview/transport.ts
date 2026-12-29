@@ -429,6 +429,52 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       });
     }
 
+    if (pathname === "/usage/videos" && !body) {
+      const query = new URLSearchParams(queryString);
+      const global = query.get("scope") === "global";
+      const model = "doubao-seedance-2-0-fast-260128";
+      const demoKeys = demo.consumer(userId, "/keys") as {
+        keyId: string;
+        assignments: Record<string, string>;
+      }[];
+      const candidates = demoKeys.filter(
+        (key) => key.assignments.ByteDance === "video"
+      );
+      const items = candidates
+        .map((key, index) => ({
+          id: "cgt-" + key.keyId.replaceAll("-", ""),
+          keyId: key.keyId,
+          model,
+          channel: "video",
+          status: "succeeded",
+          createdAt: Math.floor(Date.now() / 1000) - 90 - index,
+          updatedAt: Math.floor(Date.now() / 1000) - 30 - index,
+          completionTokens: 50638,
+          totalTokens: 50638,
+          details: { duration: 5, resolution: "480p", ratio: "16:9" },
+          ...(global
+            ? { userId, host: demo.managed().hostKey, instance: "video-01" }
+            : {})
+        }))
+        .filter((row) =>
+          [
+            ["model", model],
+            ["status", row.status],
+            ["key", row.keyId],
+            ["host", row.host],
+            ["instance", row.instance]
+          ].every(([name, v]) => !query.has(name!) || query.get(name!) === v)
+        );
+      return {
+        total: items.length,
+        items: items.slice(
+          ((Number(query.get("page")) || 1) - 1) * 25,
+          (Number(query.get("page")) || 1) * 25
+        )
+      };
+    }
+    if (pathname.startsWith("/usage/videos/") && pathname.endsWith("/media") && !body)
+      return {};
     if (pathname === "/credits" && !body) {
       const group = demo.groups.groupFor(userId);
       return {

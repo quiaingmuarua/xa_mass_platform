@@ -1,6 +1,6 @@
 # XA LLM Provider Simulator
 
-Run a synthetic Anthropic Messages endpoint and a [local console](http://127.0.0.1:18090/)
+Run synthetic Anthropic Messages and Seedance endpoints with a [local console](http://127.0.0.1:18090/)
 from the repository root with Python 3.10 or later. Only the standard library
 is needed. No Runtime, Redis, model, real credential or package installation
 is required.
@@ -69,6 +69,49 @@ every applicable limit and deducts once under the same lock. Insufficient
 units return 429 without a partial debit. The server waits and writes
 outside the lock. It never contacts another provider.
 
+## Seedance video
+
+Use the **same process** with the Ark Python SDK. Install the optional
+[client dependency](../acceptance/requirements-video.txt) for this example.
+The simulator itself still uses only the standard library.
+
+~~~python
+from time import sleep
+from volcenginesdkarkruntime import Ark
+
+with Ark(base_url="http://127.0.0.1:18090/api/v3", api_key="sk-fake-pro-a") as sdk:
+    tasks = sdk.content_generation.tasks
+    job = tasks.create(model="fake-seedance", content=[{"type": "text", "text": "Demo"}])
+    for _ in range(12):
+        item = tasks.get(task_id=job.id)
+        if item.status == "succeeded":
+            print(item.content.video_url)
+            break
+        if item.status not in ("queued", "running"):
+            raise RuntimeError(item.status)
+        sleep(1)
+~~~
+
+POST and GET `/api/v3/contents/generations/tasks` create and list account-owned
+tasks. GET and DELETE the same path plus `/{id}` to inspect or cancel a queued
+task, or remove a terminal result. Running tasks cannot be deleted. Repeated
+`filter.task_ids` select a batch. Free, exhausted and invalid test accounts
+have no video access. Only use the fake credentials on loopback.
+
+In the **Seedance 视频** panel choose an account, change the simulated outcome
+or create a sample. Normal tasks are queued for two seconds and running
+until six seconds on the existing experiment clock. The simulator projects
+state on read with no active Worker or timer per video. Terminal results
+are stable. Success returns synthetic usage and a fixed silent `/demo.mp4`.
+Only safe options are retained, never prompts or media. The current process
+keeps up to 4,096 tasks, reclaiming old terminal records first. Experiment
+reset clears them. The panel reports the latest matching task among the last
+20 submitted. Chat quotas and counters remain separate.
+
+The [gateway proof](../acceptance/README.md#seedance-video) runs this same
+task implementation behind isolated TLS with extra transport faults. Do
+not point managed production supply at loopback or relax its HTTPS policy.
+
 ## Protocol and controls
 
 POST `/v1/messages` accepts UTF-8 JSON with a Content-Length up to 2 MiB,
@@ -98,6 +141,7 @@ local Origin and Host. Use the account suffix such as `pro-a`.
 
 | Path under `/control/` | Body fields and effect |
 | --- | --- |
+| `video` | account, mode (normal, queued, running, succeeded, failed, expired) |
 | `window` | `account`, `window` (5h, 1d, 7d), integer `remaining` |
 | `balance`, `recharge` | `account`, integer `amount` to set or add |
 | `restore`, `defaults` | `account` to refill limits or restore its preset and behavior. Counters survive both. |

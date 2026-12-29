@@ -65,7 +65,9 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                 }
                 if (uri.contains(";") || uri.contains("%") || uri.contains("//") || uri.contains("/.")
                         || !java.util.Set.of("GET", "POST", "PUT", "PATCH").contains(request.getMethod())
-                        && !("DELETE".equals(request.getMethod()) && uri.startsWith("/api/v1/me/identities/")))
+                        && !("DELETE".equals(request.getMethod()) && (uri.startsWith("/api/v1/me/identities/")
+                                || request.getAttribute(AccessKeyFilter.APPLICATION_KEY) != null
+                                && uri.matches("/api/v1/llm/ark/v3/contents/generations/tasks/cgt-[0-9a-f]{32}"))))
                     throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "api.admission", null, null);
                 if (java.util.Arrays.stream(grant.value()).noneMatch(p ->
                         p.isEmpty() || (p.equals("platform.manage") ? caller.managesPlatform() : caller.hasPermission(p))))
@@ -107,6 +109,7 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                 if (!template.equals("/api/v1/auth/logout"))
                     operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
                 if (!AccessKeyFilter.isPrepare(template) && !template.startsWith("/api/v1/worker-provider/")
+                        && !template.startsWith("/api/v1/llm/ark/")
                         && !template.startsWith("/api/v1/llm/v1/") && !template.startsWith("/api/v1/llm/desktop/"))
                     operation.addSecurityItem(new SecurityRequirement().addList("browserSession"));
                 if (!operation.getResponses().containsKey("403"))

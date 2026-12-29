@@ -7,6 +7,9 @@ from threading import Lock
 from time import monotonic_ns
 from uuid import uuid4
 
+from . import Problem
+from .video import Videos
+
 
 @dataclass(frozen=True)
 class Model:
@@ -29,12 +32,6 @@ FAULTS = set(PRE) | STREAM_ONLY | {"normal", "after_error", "disconnect", "timeo
 MAX_ACTIVE = 64
 MAX_RECENT = 500
 MAX_ADVANCE = 24 * 365 * 100
-
-
-class Problem(Exception):
-    def __init__(self, status, code):
-        super().__init__(code)
-        self.status, self.code = status, code
 
 
 def integer(value, low, high):
@@ -162,6 +159,9 @@ class Simulation:
 
     def _reset(self):
         self.start, self.epoch, self.hours = self.clock(), self.utc(), 0
+        self.videos = Videos(
+            lambda: self._now()[0] / 1_000_000, lambda: self.epoch.timestamp() + self._now()[0] / 1_000_000
+        )
         self.accounts = presets()
         self.usage_reads = 0
         self.stats = Counter()
@@ -204,6 +204,7 @@ class Simulation:
                 models={m: dict(vars(defaults), stats=dict(self.per_model[m])) for m, defaults in MODELS.items()},
                 usageReads=self.usage_reads,
                 recent=list(self.recent),
+                videos=self.videos.observe(),
                 capacity=MAX_ACTIVE,
                 retention=MAX_RECENT,
             )
@@ -277,6 +278,9 @@ class Simulation:
             a = self.accounts[name]
             a.refresh(self._now()[0])
             fields = body.keys() - {"account"}
+            if action == "video" and fields == {"mode"}:
+                self.videos.configure(name, body["mode"])
+                return
             if action == "window" and fields == {"window", "remaining"}:
                 key = body["window"]
                 if not isinstance(key, str) or key not in a.windows:

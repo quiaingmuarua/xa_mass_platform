@@ -553,6 +553,13 @@ and restores both stopped and online snapshots without clearing the run marker.
 
 ## chat_provider
 
+The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
+uses the official Ark Python SDK against the candidate ZIP and an isolated
+HTTPS supplier. It covers stable Key ownership, exact account qualification,
+private delivery, status recovery, batch isolation, cancellation, deletion
+and non-debiting video usage. Browser and capacity checks are selectable
+locally. Real generation requires separate authorization and is outside CI.
+
 [Local Supplier proof](../../distribution/server/supplier_proof.py) uses staged Preview artifacts,
 PostgreSQL 17, a dedicated Redis URL in `XA_MASS_REDIS_URL`, Nginx TLS, two Supplier
 accounts and the loopback model. Run `python distribution/server/supplier_proof.py`

@@ -12,9 +12,11 @@ final class BuiltInChatHost {
         boolean eligible = consumption == null || consumption.trusted(p.upstream());
         if (!eligible)
             throw new ManagedBuiltInChatHost.Failure(409, "channel_unqualified");
-        var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
+        var definition = p.upstream().channel.video()
+                ? new SeedanceHandler(p.upstream(), http).definition()
+                : new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls()).definition();
         String prefix = host + "/" + id;
         return BuiltInWorkers.streaming("xa-llm/" + prefix, group, p.count(),
-                ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition());
+                ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), definition);
     }
 }

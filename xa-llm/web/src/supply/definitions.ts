@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { validId, validModel, validMapping, type Declaration } from "./summary";
-import { validEndpoint, type ChannelDraft } from "./draft";
+import { validEndpoint, videoAddress, type ChannelDraft } from "./draft";
 import {
   managementSchema,
   supplyRequest,
@@ -21,6 +21,7 @@ const label = z
 const channel = z
   .strictObject({
     displayName: label,
+    protocol: z.enum(["anthropic_messages", "seedance"]).optional(),
     addressMode: z.enum(["host", "fixed"]),
     authentication: z.enum(["none", "bearer", "x-api-key"]),
     endpoint: z.string().nullish(),
@@ -28,11 +29,16 @@ const channel = z
     modelMapping: z.record(model, model).refine(validMapping)
   })
   .refine((c) =>
-    c.addressMode === "host"
-      ? c.endpoint == null
-      : !!c.endpoint?.startsWith("https:") &&
-        validEndpoint(c.endpoint) &&
-        c.authentication !== "none"
+    c.protocol === "seedance"
+      ? c.addressMode === "fixed" &&
+        c.authentication === "bearer" &&
+        !!c.endpoint &&
+        videoAddress(c.endpoint) === c.endpoint
+      : c.addressMode === "host"
+        ? c.endpoint == null
+        : !!c.endpoint?.startsWith("https:") &&
+          validEndpoint(c.endpoint) &&
+          c.authentication !== "none"
   );
 const desktop = z.strictObject({
   enabled: z.boolean(),
@@ -53,6 +59,7 @@ export const directorySchema = z
       z.strictObject({
         displayName: label.nullish(),
         modelProvider: id.nullish(),
+        kind: z.enum(["chat", "video"]).optional(),
         codingOnly: z.boolean().optional(),
         aliases: z.array(model).optional()
       })
@@ -75,7 +82,11 @@ export const directorySchema = z
         (m) => !m.modelProvider || Object.hasOwn(d.modelProviders, m.modelProvider)
       ) &&
       Object.values(d.apiProviders).every((c) =>
-        Object.keys(c.modelMapping).every((k) => Object.hasOwn(d.actualModels, k))
+        Object.keys(c.modelMapping).every(
+          (k) =>
+            Object.hasOwn(d.actualModels, k) &&
+            (d.actualModels[k]?.kind === "video") === (c.protocol === "seedance")
+        )
       )
   );
 export type Directory = z.infer<typeof directorySchema>;
@@ -283,7 +294,8 @@ export async function registerModels(
   },
   coding: boolean,
   signal: AbortSignal,
-  saved: (directory: Directory, label: string) => void
+  saved: (directory: Directory, label: string) => void,
+  video = false
 ) {
   let revision = catalog.revision;
   function record(next: Directory, label: string) {
@@ -304,6 +316,7 @@ export async function registerModels(
         m.id,
         {
           modelProvider: m.maker,
+          ...(video ? { kind: "video" } : {}),
           ...(m.displayName ? { displayName: m.displayName } : {})
         },
         revision,

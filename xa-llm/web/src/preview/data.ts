@@ -39,6 +39,7 @@ export interface Channel {
   mapping: Record<string, string>;
 }
 export interface Instance {
+  stopVideo?: boolean;
   // An older offline summary can disagree with the current Host.
   settings?: QuotaSettings;
   cooldownUntil?: number;
@@ -292,6 +293,36 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
       route.definitionRevision = 1;
     }
   }
+  if (strict && prepared) {
+    const model = "doubao-seedance-2-0-fast-260128";
+    models.push(listing(model, "ByteDance"));
+    directory.modelProviders.ByteDance = { displayName: "ByteDance" };
+    directory.actualModels[model] = {
+      displayName: "Seedance 2.0 Fast",
+      modelProvider: "ByteDance",
+      kind: "video"
+    };
+    const endpoint = "https://video.example.com/api/v3/contents/generations/tasks";
+    directory.apiProviders.video = {
+      displayName: "Seedance 内测",
+      addressMode: "fixed",
+      authentication: "bearer",
+      protocol: "seedance",
+      endpoint,
+      definitionRevision: 1,
+      modelMapping: { [model]: model }
+    };
+    channels.push({
+      host: local,
+      id: "video",
+      mapping: { [model]: model },
+      auth: "bearer",
+      endpoint,
+      definitionId: "video",
+      definitionRevision: 1
+    });
+    supply(local, "video-01", "video", [model], 2, "pay-as-you-go");
+  }
   if (fleet) {
     // The original two remote Hosts have seven accounts. Add 193 across 28
     // Hosts with repeated local IDs, and keep the normal observation limit.
@@ -344,7 +375,12 @@ export function workerId(p: Instance, ordinal: number) {
 export function catalogOf(data: Declarations, manager: boolean) {
   const active = data.models;
   const models = active.map((m) => m.id),
-    playgroundModels = active.filter((m) => !m.coding).map((m) => m.id);
+    videoModels = active
+      .filter((m) => data.directory.actualModels[m.id]?.kind === "video")
+      .map((m) => m.id),
+    playgroundModels = active
+      .filter((m) => !m.coding && !videoModels.includes(m.id))
+      .map((m) => m.id);
   return {
     models,
     defaultModel: data.defaultModel,
@@ -357,6 +393,7 @@ export function catalogOf(data: Declarations, manager: boolean) {
       ])
     ),
     playgroundModels,
+    ...(videoModels.length ? { videoEnabled: true, videoModels } : {}),
     aliases: Object.fromEntries(
       active.filter((m) => m.aliases.length).map((m) => [m.id, m.aliases])
     ),
@@ -873,6 +910,20 @@ export function createDemo({ prepared = true, official = false, strict = false }
             verifying: false,
             state: p.draining ? "draining" : p.disabled ? "disabled" : "enabled",
             installedWorkers: p.disabled ? 0 : p.count,
+            ...(state.directory.apiProviders[
+              apiProviders[p.channel]?.definitionId ?? ""
+            ]?.protocol === "seedance"
+              ? {
+                  video: {
+                    stopped: !!p.stopVideo,
+                    queued: 0,
+                    running: 0,
+                    uncertain: 0,
+                    largestBatch: 0,
+                    ignoredResults: 0
+                  }
+                }
+              : {}),
             activeExecutions: busy.has(p.id) ? 1 : 0
           }
         ])
@@ -995,6 +1046,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
         p.disabled = action === "disable";
         p.draining = p.disabled && busy.has(id);
       } else if (!edit.quotaOnly) {
+        if (typeof body.stopVideo === "boolean") p.stopVideo = body.stopVideo;
         if (body.maxParallel) p.count = Number(body.maxParallel);
         if (body.models) p.models = body.models as string[];
         if (Object.hasOwn(body, "usageType")) p.usage = String(body.usageType ?? "");
@@ -1049,6 +1101,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
         (prior?.maker && prior.maker !== maker)
       )
         throw new SupplyFailure("model_provider_locked");
+      if (prior && d.actualModels[id].kind === "video") values.kind = "video";
       const m = prior ? { ...prior } : listing(id, maker, coding);
       m.maker = maker;
       if (typeof values.codingOnly === "boolean") m.coding = values.codingOnly;

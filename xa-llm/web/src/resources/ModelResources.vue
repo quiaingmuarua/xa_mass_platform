@@ -428,12 +428,21 @@ function toggle(key: string) {
                   "
                   class="llm-text"
                   :aria-label="
-                    (managed?.requireQualifiedChannels ? '调整并发 ' : '编辑账号 ') +
-                    p.id
+                    (live?.video
+                      ? '接单与并发 '
+                      : managed?.requireQualifiedChannels
+                        ? '调整并发 '
+                        : '编辑账号 ') + p.id
                   "
                   @click="$emit('manage', { action: 'configure', id: p.id })"
                 >
-                  {{ managed?.requireQualifiedChannels ? "调整并发" : "编辑" }}
+                  {{
+                    live?.video
+                      ? "接单与并发"
+                      : managed?.requireQualifiedChannels
+                        ? "调整并发"
+                        : "编辑"
+                  }}
                 </button>
                 <router-link
                   v-else

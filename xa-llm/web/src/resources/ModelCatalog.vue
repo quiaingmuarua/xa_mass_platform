@@ -113,6 +113,7 @@ const models = computed(() => {
           ? props.catalog.modelProviders?.[id]
           : undefined),
       allowed: grants.has(id),
+      video: props.catalog.videoModels?.includes(id),
       playground: playground.has(id),
       channel: target(id),
       offer:
@@ -120,12 +121,20 @@ const models = computed(() => {
         (channelsByModel.value.get(id)?.length === 1
           ? channelsByModel.value.get(id)?.[0]
           : undefined),
-      codingOnly: item?.codingOnly ?? !playground.has(id)
+      codingOnly:
+        !props.catalog.videoModels?.includes(id) &&
+        (item?.codingOnly ?? !playground.has(id))
     };
   });
 });
 const groups = computed<Record<string, typeof models.value>>(() => ({
   全部模型: models.value,
+  ...(models.value.some((m) => m.video)
+    ? {
+        对话: models.value.filter((m) => !m.video),
+        视频: models.value.filter((m) => m.video)
+      }
+    : {}),
   ...(props.observe && !props.catalog.consumptionEnabled
     ? { 本人已授权: models.value.filter((m) => m.allowed) }
     : {}),
@@ -155,7 +164,7 @@ const makers = computed(() => [
 const detail = computed(() => models.value.find((m) => m.id === route.query.model));
 const quotes = computed(() => {
   const model = detail.value;
-  if (!model?.allowed) return [];
+  if (!model?.allowed || model.video) return [];
   return Object.entries(choices.value).filter(
     ([id, c]) =>
       (!key.value || model.channel === id) && Object.hasOwn(c.models, model.id)
@@ -177,7 +186,13 @@ function tone(name: string | undefined) {
 </script>
 <template>
   <section class="endpoint">
-    <div class="llm-inline"><Connection /><b>API 入口</b></div>
+    <div class="llm-inline"><Connection /><b>对话 API 入口</b></div>
+    <router-link
+      v-if="catalog.videoModels?.length"
+      class="llm-text"
+      :to="{ path: '/llm/guide', query: { model: catalog.videoModels[0] } }"
+      >视频 API 入口</router-link
+    >
     <div class="endpoint-url">
       <span>Base URL</span><code>{{ base }}</code
       ><CopyValue label="Base URL" :value="base" />
@@ -259,9 +274,9 @@ function tone(name: string | undefined) {
         </div>
         <div class="model-identity">
           <div class="model-name">
-            <router-link :to="{ path: '/llm/', query: { model: m.id } }">{{
-              catalog.modelDisplayNames?.[m.id] || m.id
-            }}</router-link
+            <router-link
+              :to="{ path: m.video ? '/llm/guide' : '/llm/', query: { model: m.id } }"
+              >{{ catalog.modelDisplayNames?.[m.id] || m.id }}</router-link
             ><CopyValue label="模型 ID" :value="m.id" />
           </div>
           <code
@@ -279,12 +294,13 @@ function tone(name: string | undefined) {
               ><CopyValue :value="alias" label="别名"
             /></span>
           </div>
-          <small v-if="m.offer && choices[m.offer]">
+          <small v-if="m.video">Seedance · 文生视频与多模态参考 · 内测只记录用量</small>
+          <small v-else-if="m.offer && choices[m.offer]">
             {{ choices[m.offer].displayName }} ·
             {{ multiplierLabel(choices[m.offer].multiplier) }}
           </small>
           <router-link
-            v-if="catalog.consumptionEnabled && m.allowed"
+            v-if="!m.video && catalog.consumptionEnabled && m.allowed"
             class="model-price"
             :aria-label="'查看 ' + m.id + ' 的渠道价格'"
             :to="{ path: '/llm/', query: { model: m.id } }"
@@ -299,7 +315,7 @@ function tone(name: string | undefined) {
         </div>
         <div class="model-bottom">
           <span class="usage-mode">{{
-            !m.allowed ? "未授权" : m.codingOnly ? "仅编码" : "通用"
+            !m.allowed ? "未授权" : m.video ? "视频" : m.codingOnly ? "仅编码" : "通用"
           }}</span>
           <router-link
             v-if="!m.allowed && observe"
@@ -317,9 +333,23 @@ function tone(name: string | undefined) {
                 }
               }"
               ><Reading />{{
-                m.codingOnly ? "使用 Claude Code" : "接入应用"
+                m.video
+                  ? "视频接入指南"
+                  : m.codingOnly
+                    ? "使用 Claude Code"
+                    : "接入应用"
               }}</router-link
             >
+            <button
+              v-if="m.video && catalog.videoEnabled && !m.channel"
+              class="llm-button primary-action"
+              :disabled="busy || !!error"
+              @click="
+                journey.createFor({ model: m.id, destination: 'guide', client: 'http' })
+              "
+            >
+              创建 Key
+            </button>
             <button
               v-if="m.playground"
               class="llm-button primary-action"

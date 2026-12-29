@@ -32,6 +32,7 @@ export function useWorkspaceJourney(options: {
   // Only an explicit click in this login carries the admin's global query.
   // A bookmark, reload or shared link always starts with personal history.
   let accountTrace: TraceFilter | undefined;
+  let videoTrace: { host: string; instance: string } | undefined;
   function traceFor(filter: TraceFilter) {
     accountTrace = filter;
     void router
@@ -129,6 +130,17 @@ export function useWorkspaceJourney(options: {
     play,
     filters,
     traceFor,
+    videoFor(host, instance) {
+      videoTrace = { host, instance };
+      void router.push({ path: "/llm/usage", query: { kind: "video" } }).then((f) => {
+        if (f) videoTrace = undefined;
+      });
+    },
+    takeVideo() {
+      const v = videoTrace;
+      videoTrace = undefined;
+      return v;
+    },
     takeTrace() {
       const account = accountTrace;
       accountTrace = undefined;

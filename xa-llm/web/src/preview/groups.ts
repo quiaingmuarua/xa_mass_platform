@@ -21,7 +21,7 @@ const initialUsers = [
   { id: "guide", name: "多渠道接入" }
 ];
 
-function seed(prepared: boolean): SavedGroup[] {
+function seed(prepared: boolean, video: boolean): SavedGroup[] {
   const flash = "deepseek-flash",
     pro = "deepseek-pro";
   const route = (channel: string, ...models: string[]) => ({ channel, models });
@@ -51,6 +51,9 @@ function seed(prepared: boolean): SavedGroup[] {
   return [
     group("default", "默认分组", {
       DeepSeek: route("direct", flash, pro),
+      ...(video
+        ? { ByteDance: route("video", "doubao-seedance-2-0-fast-260128") }
+        : {}),
       Anthropic: route("aggregator", "claude-haiku-4.5", "claude-haiku-5-5"),
       Google: route("aggregator", "gemini-3.1-flash-lite"),
       Qwen: route("local-qwen", "qwen3-1.7b", "qwen3-0.6b", "qwen-coder")
@@ -79,7 +82,9 @@ export function createGroupAccess(
       { id: "viewer", name: "资源观察员" }
     );
   const prepared = Object.hasOwn(data.value.directory.apiProviders, "opencode-go");
-  const directory = shallowRef(seed(prepared));
+  const directory = shallowRef(
+    seed(prepared, !!data.value.directory.apiProviders.video)
+  );
   const recommended = shallowRef("default");
   const members = shallowRef(new Map(groupUsers.map((u) => [u.id, "default"])));
   let version = 0;
@@ -95,7 +100,7 @@ export function createGroupAccess(
   }
   function reset() {
     members.value = new Map(groupUsers.map((u) => [u.id, "default"]));
-    directory.value = seed(prepared);
+    directory.value = seed(prepared, !!data.value.directory.apiProviders.video);
     recommended.value = "default";
     version++;
   }

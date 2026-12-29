@@ -41,7 +41,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=8
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=9 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

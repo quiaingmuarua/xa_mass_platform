@@ -38,7 +38,7 @@ public class ChatConfiguration {
                     @DefaultValue("true") boolean usageEnabled, @DefaultValue Usage usage,
                     @DefaultValue("false") boolean memberCreationEnabled, Encryption encryption, ManagedSupply managedSupply,
                     Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
-                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled, Path referenceFile) {
+                    @DefaultValue SupplyPolicy supplyPolicy, boolean remoteManagementEnabled, Path referenceFile, Video video) {
         Settings {
             // The bare Preview may publish a catalog with no executable supply.
             if (consumption != null && consumption.enabled() || managedSupply != null && managedSupply.enabled()
@@ -52,6 +52,15 @@ public class ChatConfiguration {
                     throw new IllegalArgumentException("Managed supply requires an independent master key");
             }
         }
+    }
+
+    record Video(java.util.Set<String> users, @DefaultValue("32") int maxPending,
+                 @DefaultValue("4194304") int maxRequestBytes) {}
+
+    @Bean com.xa.mass.shortsse.VideoPilot videoPilot(Settings settings) {
+        var config = settings.video();
+        return config == null ? com.xa.mass.shortsse.VideoPilot.OFF :
+                new com.xa.mass.shortsse.VideoPilot(config.users(), config.maxPending(), config.maxRequestBytes());
     }
 
     record Encryption(Path keyFile) {}

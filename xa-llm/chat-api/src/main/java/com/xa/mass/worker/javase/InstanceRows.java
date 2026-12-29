@@ -87,6 +87,7 @@ final class InstanceRows {
             spec.put("models",List.copyOf(models.getOrDefault(id,List.of())));
             spec.put("maxParallel",r.getLong("capacity"));
             spec.put("enabled",r.getBoolean("enabled"));
+            if (r.getBoolean("stop_video")) spec.put("stopVideo",true);
             if (r.getString("usage_type")!=null) spec.put("usageType",r.getString("usage_type"));
             if (r.getString("quota")!=null) spec.put("quota",object(r.getString("quota")));
             if (r.getString("quota_binding")!=null) spec.put("quotaBinding",r.getString("quota_binding"));
@@ -125,11 +126,11 @@ final class InstanceRows {
         changed(prior.specs(),next.specs(),(id,spec) -> {
             var old = prior.specs().getOrDefault(id,Map.of());
             update(c,"""
-                    INSERT INTO llm.provider_instances VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(host,id) DO UPDATE SET
+                    INSERT INTO llm.provider_instances VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(host,id) DO UPDATE SET
                     channel=excluded.channel,capacity=excluded.capacity,enabled=excluded.enabled,usage_type=excluded.usage_type,
-                    quota=excluded.quota,quota_binding=excluded.quota_binding
+                    quota=excluded.quota,quota_binding=excluded.quota_binding,stop_video=excluded.stop_video
                     """,host,id,spec.get("apiProvider"),spec.get("maxParallel"),spec.get("enabled"),spec.get("usageType"),
-                    spec.containsKey("quota") ? JSON.toJson(spec.get("quota")) : null,spec.get("quotaBinding"));
+                    spec.containsKey("quota") ? JSON.toJson(spec.get("quota")) : null,spec.get("quotaBinding"),Boolean.TRUE.equals(spec.get("stopVideo")));
             if (!Objects.equals(spec.get("models"),old.get("models"))) {
                 update(c,"DELETE FROM llm.instance_models WHERE host=? AND instance=?",host,id);
                 int ordinal=0;

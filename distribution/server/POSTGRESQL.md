@@ -256,6 +256,16 @@ the shared account and model usage. No automatic conversion, refund or downgrade
 
 ## Invitation enrollment and external identities
 
+V16 raises the minimum Runtime contract to 9. Existing models and API channels
+retain their chat defaults. It adds the persistent stop-new-video flag and
+one XA LLM task table for ownership, upstream correlation and confirmed
+status and usage. Keep that table with the original instance configuration,
+master key and account directory when restoring. Its indexes are created on
+the empty table in the same Flyway transaction. No existing writer can access
+it, and PostgreSQL disallows concurrent index creation inside this transaction.
+A restored unresolved create must be reconciled with its supplier. Never repeat
+a creation on the basis of a restored snapshot.
+
 V15 adds one invitation per source and immutable successful enrollment receipts
 in llm. No existing account, grant or customer is backfilled. Minimum Runtime
 contract 8 is unchanged. Earlier programs cannot offer invited signup.

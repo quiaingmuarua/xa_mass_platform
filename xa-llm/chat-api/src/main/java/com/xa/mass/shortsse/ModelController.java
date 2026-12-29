@@ -41,7 +41,9 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean requireQualifiedChannels,
-                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases) {}
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> videoModels,
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean videoEnabled) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -125,10 +127,15 @@ public final class ModelController {
         var live = channel.consumption == null ? null : channel.consumption.catalog();
         var allowed = live == null || caller.allowed("projects.manage", ChatChannel.PROJECT) ? null
                 : channel.consumption.allowedModels(caller.userId(), live.directory());
+        boolean video = channel.video.users().contains(caller.userId());
         var visible = (live == null ? channel.resources.models() : live.models()).stream()
-                .filter(m -> allowed == null || allowed.contains(m.modelId())).toList();
+                 .filter(m -> allowed == null || allowed.contains(m.modelId())
+                        && (video || !live.directory().actualModels().get(m.modelId()).video())).toList();
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
-        var playground = visible.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList();
+        var videos = live == null ? List.<String>of() : models.stream().filter(id ->
+                live.directory().actualModels().get(id).video()).toList();
+        var playground = visible.stream().filter(m -> !m.codingOnly() && !videos.contains(m.modelId()))
+                .map(ChatResources.Model::modelId).toList();
         var preferred = live == null ? channel.resources.defaultModel() : live.directory().defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
         var providers = new LinkedHashMap<String, String>();
@@ -157,8 +164,8 @@ public final class ModelController {
         }
         boolean create = directory.canCreateMember(caller);
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
-                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
-                create, channel.consumption != null, channel.consumption != null, desktopAliases);
+                playground.stream().findFirst().orElseGet(() -> models.stream().filter(id -> !videos.contains(id)).findFirst().orElse("")), aliases, providers, modelNames, providerNames,
+                create, channel.consumption != null, channel.consumption != null, desktopAliases, videos, video);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",

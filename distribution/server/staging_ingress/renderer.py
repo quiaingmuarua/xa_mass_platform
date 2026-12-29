@@ -87,6 +87,12 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/messages/catalog"), ("POST", "/api/v1/messages/tasks"),
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
+    ("GET", "/api/v1/llm/ark/v3/contents/generations/tasks"),
+    ("POST", "/api/v1/llm/ark/v3/contents/generations/tasks"),
+    ("GET", "/api/v1/llm/ark/v3/contents/generations/tasks/{id}"),
+    ("DELETE", "/api/v1/llm/ark/v3/contents/generations/tasks/{id}"),
+    ("GET", "/api/v1/llm/usage/videos"),
+    ("GET", "/api/v1/llm/usage/videos/{id}/media"),
     ("POST", "/api/v1/llm/v1/messages"),
     ("POST", "/api/v1/llm/desktop/{modelProvider}/v1/messages"),
     ("GET", "/api/v1/llm/desktop/{modelProvider}/v1/models"),
@@ -500,6 +506,19 @@ http {{
             client_max_body_size 32m;
             error_page 413 = @messages_too_large;
             {_proxy(config.runtime_port, authorization="$messages_access_key")}
+        }}
+        location ~ "^/api/v1/llm/ark/v3/contents/generations/tasks(?:/{_SEGMENT})?$" {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            client_max_body_size 8m;
+            proxy_request_buffering off;
+            error_page 413 = @video_too_large;
+            {_proxy(config.runtime_port, authorization="$messages_access_key")}
+        }}
+        location @video_too_large {{
+            default_type application/json;
+            add_header Cache-Control no-store always;
+            add_header x-should-retry false always;
+            return 413 '{{"error":{{"code":"input_limit","message":"Video input exceeds 8388608 bytes at ingress."}}}}';
         }}
         location = /api/v1/llm/playground/messages {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;

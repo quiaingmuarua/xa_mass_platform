@@ -31,7 +31,7 @@ def main():
                 Path(out.name).replace(path)
             print(
                 f"XA LLM Provider Simulator\nConsole   {server.origin}/\nAPI Base  {server.origin}"
-                "\n/v1/models   /v1/messages   /v1/usage\nSynthetic accounts only. Ctrl+C to stop.",
+                f"\n/v1/models   /v1/messages   /v1/usage\nArk Base  {server.origin}/api/v3\nSynthetic accounts only. Ctrl+C to stop.",
                 flush=True,
             )
             server.serve_forever(poll_interval=0.2)

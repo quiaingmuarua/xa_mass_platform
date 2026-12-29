@@ -36,6 +36,16 @@ final class Settlement {
 
     int active(String id) { var user=users.get(id); return user==null ? 0 : user.active; }
 
+    /** Video occupies the same user slots for submission only. No price, wallet ticket or chat Usage. */
+    Runnable reserveVideo(String user, Terms terms) {
+        var state = users.computeIfAbsent(user, k -> new User());
+        synchronized (state) {
+            if (state.active >= terms.userConcurrency()) throw new Failure(429, "user_concurrency_exceeded");
+            state.active++;
+        }
+        return () -> { synchronized (state) { state.active--; } };
+    }
+
     Ticket admit(String user, String model, String channel, boolean streaming, UsagePricing.Price price, Terms terms) {
         boolean paid=terms.multiplierUnits()!=0 && !UsagePricing.free(price);
         if (paid && price.rates()==null) throw new Failure(503,"model_price_unavailable");

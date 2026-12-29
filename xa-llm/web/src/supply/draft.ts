@@ -4,6 +4,7 @@ import { capacity, validId, validMapping, type Declaration } from "./summary";
 
 export type Mode = "built-in" | "remote";
 export type ChannelDraft = {
+  protocol?: "seedance" | "anthropic_messages";
   customId?: boolean;
   id: string;
   endpoint: string;
@@ -82,6 +83,19 @@ export function messagesAddress(input: string, complete = false, local = false) 
   if (/\/(?:chat\/completions|responses|models|messages|completions)$/i.test(base))
     return "";
   return base + (base.endsWith("/v1") ? "/messages" : "/v1/messages");
+}
+export function videoAddress(value: string) {
+  const raw = value.trim().replace(/\/+$/, "");
+  if (
+    !/^https:\/\/[a-z0-9.-]+(?::443)?(?:\/api\/v3(?:\/contents\/generations\/tasks)?)?$/i.test(
+      raw
+    )
+  )
+    return "";
+  const url = address(raw);
+  if (!url || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname))
+    return "";
+  return raw.split("/").slice(0, 3).join("/") + "/api/v3/contents/generations/tasks";
 }
 export function validEndpoint(value: string) {
   const url = address(value);

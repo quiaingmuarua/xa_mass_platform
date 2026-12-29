@@ -137,7 +137,15 @@ final class MessagesProvider {
                 .header("Accept", "application/json").build();
     }
 
+    Request.Builder videoRequest() {
+        if (!channel.video() || key == null) throw new IllegalStateException("Not a video channel");
+        return new Request.Builder().url(endpoint)
+                .tag(java.util.concurrent.atomic.AtomicBoolean.class, new java.util.concurrent.atomic.AtomicBoolean())
+                .header("Authorization", "Bearer " + key).header("Accept", "application/json");
+    }
+
     Request request(Map<String, Object> input, String streamId) throws IOException {
+        if (channel.video()) throw new IOException("Not a Messages channel");
         if (!(input.get("messagesBody") instanceof String body)
                 || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");
         MessagesModelToken token;

@@ -10,6 +10,7 @@ import sys
 
 from .accounts import MAX_ACTIVE, Call, Problem, Simulation, presets
 from .messages import Deadline, Writer, encode, validate
+from .video import PATH as VIDEO
 
 
 ASSETS = {
@@ -99,7 +100,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def start_response(self, status, content_type, length=None):
         self.send_response(status)
-        self.send_header("Content-Type", content_type + "; charset=utf-8")
+        self.send_header(
+            "Content-Type", content_type if content_type == "video/mp4" else content_type + "; charset=utf-8"
+        )
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -160,7 +163,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [origin[7:]]:
             raise Problem(403, "invalid_host")
         path = self.path
+        if path.partition("?")[0] == VIDEO or path.startswith(VIDEO + "/"):
+            account = self.identity()
+            if account in ("free", "exhausted"):
+                raise Problem(403, "video_not_granted")
+            body = self.read(8 * 1024 * 1024)[0] if self.command == "POST" else None
+            return self.json(200, sim.videos.request(account, self.command, path, body, origin))
+        if self.command == "DELETE":
+            raise Problem(404, "not_found")
         if self.command == "GET":
+            if path == "/demo.mp4":
+                raw = (WEB / "demo.mp4").read_bytes()
+                self.start_response(200, "video/mp4", len(raw))
+                self.wfile.write(raw)
+                return
             if path in ASSETS:
                 filename, mime = ASSETS[path]
                 raw = (WEB / filename).read_bytes()
@@ -187,7 +203,8 @@ class Handler(BaseHTTPRequestHandler):
                     for m in models
                 ]
                 return self.json(
-                    200, dict(object="list", data=rows, has_more=False, first_id=models[0], last_id=models[-1])
+                    200,
+                    dict(object="list", data=rows, has_more=False, first_id=models[0], last_id=models[-1]),
                 )
         elif path.startswith("/control/"):
             if (
@@ -222,7 +239,10 @@ class Handler(BaseHTTPRequestHandler):
                 }.get(error.status, "invalid_request_error")
                 # Consumers cannot distinguish pre- and post-charge 503s by the error body.
                 message = "Service unavailable" if error.status == 503 else error.code
-                self.json(error.status, dict(type="error", error=dict(type=kind, message=message)))
+                if self.path.startswith(VIDEO):
+                    self.json(error.status, dict(error=dict(code=error.code, message=message)))
+                else:
+                    self.json(error.status, dict(type="error", error=dict(type=kind, message=message)))
                 if self.command == "POST" and not self.body_read:
                     # A close with unread input can reset a Windows client before it gets the error.
                     self.connection.shutdown(socket.SHUT_WR)
@@ -238,3 +258,4 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.sim.finish(self.call)
 
     do_POST = do_GET
+    do_DELETE = do_GET
