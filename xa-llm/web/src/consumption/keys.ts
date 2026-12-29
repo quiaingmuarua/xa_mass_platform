@@ -105,10 +105,14 @@ function newSnapshot() {
   let pending: Promise<void> | undefined;
   let reader: AbortSignal | undefined;
   let generation = 0;
-  function clear() {
+  function publishKeys(list: PersonalKey[]) {
+    // A read started before the confirmed edit must not replace it.
     generation++;
     pending = undefined;
-    keys.value = [];
+    keys.value = list;
+  }
+  function clear() {
+    publishKeys([]);
     choices.value = {};
     prices.value = {};
     membership.value = undefined;
@@ -150,6 +154,7 @@ function newSnapshot() {
     defaults,
     authorization,
     load,
+    publishKeys,
     clear
   };
 }
@@ -169,7 +174,10 @@ export function useKeys(base: string) {
     busy = ref(false);
   onBeforeUnmount(() => abort.abort());
   async function request(path: string, body?: Record<string, unknown>) {
-    return api.request(base, abort.signal, path, body);
+    abort.signal.throwIfAborted();
+    const result = await api.request(base, abort.signal, path, body);
+    abort.signal.throwIfAborted();
+    return result;
   }
   function load() {
     return data.load((path) => api.request(base, abort.signal, path), abort.signal);
@@ -199,6 +207,7 @@ export function useKeys(base: string) {
   });
   return {
     groupGap,
+    publishKeys: data.publishKeys,
     keys,
     choices,
     prices: data.prices,

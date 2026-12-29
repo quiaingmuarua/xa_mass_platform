@@ -7,8 +7,7 @@ import {
 } from "@/llm/usage/customers";
 import { agentDirectory, agentMonth } from "@/llm/shared/agents";
 import { indexSnapshot } from "@/llm/reference/catalog";
-import fs from "node:fs";
-import path from "node:path";
+import { openapi, operation, type OpenApiSchema } from "./http-operations";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { accessSchema, issued, personal } from "@/llm/consumption/keys";
@@ -20,33 +19,6 @@ import { approvals } from "@/llm/supply/approvals";
 import { directorySchema } from "@/llm/supply/definitions";
 import { magpieReading, managementSchema, quotaSettings } from "@/llm/supply/managed";
 import { channel, provider } from "@/llm/supply/summary";
-
-interface OpenApiSchema {
-  $ref?: string;
-  type?: string;
-  properties?: Record<string, OpenApiSchema>;
-  additionalProperties?: boolean | OpenApiSchema;
-  items?: OpenApiSchema;
-  enum?: unknown[];
-  required?: string[];
-  nullable?: boolean;
-  oneOf?: OpenApiSchema[];
-  anyOf?: OpenApiSchema[];
-}
-
-interface OpenApiDocument {
-  paths: Record<string, Record<string, unknown>>;
-  components: {
-    schemas: Record<string, OpenApiSchema>;
-  };
-}
-
-const repoRoot = fs.existsSync(path.resolve(process.cwd(), "xa-llm/web/src"))
-  ? process.cwd()
-  : path.resolve(process.cwd(), "..");
-const srcRoot = path.join(repoRoot, "xa-llm/web/src");
-const openapiPath = path.join(repoRoot, "frontend/public/reference/openapi.json");
-const openapi = JSON.parse(fs.readFileSync(openapiPath, "utf8")) as OpenApiDocument;
 
 function resolveSchema(schema: OpenApiSchema): OpenApiSchema {
   if (!schema.$ref) return schema;
@@ -160,51 +132,32 @@ function validateAgainstOpenApi(
   }
 }
 
-function walkSourceFiles(dir: string, acc: string[] = []): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walkSourceFiles(full, acc);
-    else if (/\.(ts|vue)$/.test(entry.name)) acc.push(full);
-  }
-  return acc;
-}
-
-function matchesOpenApiPath(literalPath: string): boolean {
-  if (Object.hasOwn(openapi.paths, literalPath)) return true;
-  const segments = literalPath.split("/");
-  return Object.keys(openapi.paths).some((template) => {
-    const tpl = template.split("/");
-    if (tpl.length !== segments.length) return false;
-    return tpl.every(
-      (part, i) => (part.startsWith("{") && part.endsWith("}")) || part === segments[i]
-    );
-  });
-}
-
 function zodObjectKeys(schema: z.ZodObject<z.ZodRawShape>): string[] {
   return Object.keys(schema.shape).sort();
 }
 
 describe("xa-llm/web OpenAPI contract proof", () => {
-  it("declares every /api/v1/llm endpoint consumed by xa-llm/web in openapi.json", () => {
+  it("rejects wrong verbs and extraneous path segments on concrete requests", () => {
+    const id = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d";
+    const url = "/api/v1/llm/keys/" + id + "/reset";
+    expect(operation(url + "?sample=1", { method: "POST" })).toBe(
+      "POST /api/v1/llm/keys/{keyId}/reset"
+    );
+    expect(() => operation(url)).toThrow(/Missing workspace operation/);
+    expect(() => operation(url + "/extra", { method: "POST" })).toThrow(
+      /Missing workspace operation/
+    );
+  });
+
+  it("preserves explicit contracts for protocols and operations outside observed workspace requests", () => {
     const consumed: Array<[string, "get" | "post"]> = [
       ["/api/v1/llm/catalog", "get"],
       ["/api/v1/llm/configuration", "get"],
-      ["/api/v1/llm/consumption", "get"],
-      ["/api/v1/llm/consumption/groups", "get"],
       ["/api/v1/llm/consumption/groups/options", "get"],
-      ["/api/v1/llm/agents/statistics", "get"],
-      ["/api/v1/llm/consumption/groups", "post"],
-      ["/api/v1/llm/consumption/groups/review", "post"],
       ["/api/v1/llm/desktop/{modelProvider}/v1/messages", "post"],
       ["/api/v1/llm/desktop/{modelProvider}/v1/models", "get"],
-      ["/api/v1/llm/keys", "get"],
-      ["/api/v1/llm/keys", "post"],
-      ["/api/v1/llm/keys/{keyId}/configure", "post"],
       ["/api/v1/llm/keys/{keyId}/revoke", "post"],
-      ["/api/v1/llm/members", "post"],
       ["/api/v1/llm/members/groups", "get"],
-      ["/api/v1/llm/agents", "get"],
       ["/api/v1/llm/agents/{id}/offers", "get"],
       ["/api/v1/llm/agents/{id}/offers", "post"],
       ["/api/v1/projects/{projectId}/enrollments/request", "post"],
@@ -217,38 +170,24 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/customers/statistics", "get"],
       ["/api/v1/llm/customers/export", "get"],
       ["/api/v1/llm/playground/messages", "post"],
-      ["/api/v1/llm/supply", "get"],
-      ["/api/v1/llm/supply/approvals", "get"],
       ["/api/v1/llm/supply/approvals", "post"],
       ["/api/v1/llm/supply/approvals/remove", "post"],
       ["/api/v1/llm/supply/channels", "post"],
-      ["/api/v1/llm/supply/channels/reference", "post"],
       ["/api/v1/llm/supply/channels/{id}/adopt", "post"],
       ["/api/v1/llm/supply/channels/{id}/link", "post"],
       ["/api/v1/llm/supply/cooldowns", "post"],
       ["/api/v1/llm/supply/cooldowns/observe", "post"],
-      ["/api/v1/llm/supply/definitions", "get"],
-      ["/api/v1/llm/supply/definitions/channels", "post"],
-      ["/api/v1/llm/supply/definitions/channels/review", "post"],
       ["/api/v1/llm/supply/channels/{id}/remove", "post"],
-      ["/api/v1/llm/supply/definitions/desktop/{modelProvider}", "post"],
       ["/api/v1/llm/supply/definitions/model-providers", "post"],
       ["/api/v1/llm/supply/definitions/models", "post"],
-      ["/api/v1/llm/supply/hosts", "get"],
       ["/api/v1/llm/supply/hosts/instances", "post"],
       ["/api/v1/llm/supply/hosts/observe", "post"],
-      ["/api/v1/llm/supply/instances", "post"],
       ["/api/v1/llm/supply/instances/{id}/configure", "post"],
       ["/api/v1/llm/supply/instances/{id}/disable", "post"],
       ["/api/v1/llm/supply/instances/{id}/enable", "post"],
       ["/api/v1/llm/supply/instances/{id}/retire", "post"],
       ["/api/v1/llm/supply/instances/{id}/verify", "post"],
       ["/api/v1/llm/supply/magpie/discover", "post"],
-      ["/api/v1/llm/usage", "get"],
-      ["/api/v1/llm/usage/history", "get"],
-      ["/api/v1/llm/usage/statistics", "get"],
-      ["/api/v1/llm/usage/storage", "get"],
-      ["/api/v1/llm/supply/model-reference", "get"],
       ["/api/v1/llm/v1/messages", "post"],
       ["/api/v1/llm/v1/models", "get"]
     ];
@@ -257,35 +196,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       .filter(([p, method]) => !openapi.paths[p]?.[method])
       .map(([p, method]) => `${method.toUpperCase()} ${p}`);
 
-    expect(
-      missing,
-      "Every consumed xa-llm HTTP endpoint must exist in frontend/public/reference/openapi.json."
-    ).toEqual([]);
-  });
-
-  it("ensures literal workspaceRequest/supplyRequest paths in xa-llm/web/src exist in openapi.json", () => {
-    const unknown: string[] = [];
-    for (const file of walkSourceFiles(srcRoot)) {
-      const rel = path.relative(srcRoot, file).replace(/\\/g, "/");
-      const content = fs.readFileSync(file, "utf8");
-      for (const m of content.matchAll(
-        /\b(workspaceRequest|supplyRequest)\s*\([^)]*?,\s*["'](\/[^"'?$]+)["']\s*[,)]/g
-      )) {
-        const fn = m[1];
-        const suffix = m[2];
-        const fullPath =
-          fn === "supplyRequest"
-            ? `/api/v1/llm/supply${suffix}`
-            : `/api/v1/llm${suffix}`;
-        if (!matchesOpenApiPath(fullPath)) {
-          unknown.push(`${rel}: ${fn}(..., "${suffix}") -> ${fullPath}`);
-        }
-      }
-    }
-    expect(
-      unknown,
-      "All literal workspaceRequest/supplyRequest paths must correspond to an OpenAPI /api/v1/llm/* route."
-    ).toEqual([]);
+    expect(missing, "Missing a pinned protocol or independent operation.").toEqual([]);
   });
 
   it("keeps frontend Zod schemas bidirectionally aligned with OpenAPI component schemas", () => {

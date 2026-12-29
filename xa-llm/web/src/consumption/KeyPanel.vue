@@ -9,6 +9,8 @@ import CopyValue from "../shared/CopyValue.vue";
 import PriceTable from "../shared/PriceTable.vue";
 import { multiplierLabel } from "../shared/pricing";
 import "../shared/consumer-panel.css";
+import { z } from "zod";
+import { WorkspaceApiError } from "../shared/api";
 import { useJourney } from "../shared/journey";
 import { label as identityLabel } from "../supply/onboarding";
 import {
@@ -37,6 +39,7 @@ const props = defineProps<{
 }>();
 const {
   keys,
+  publishKeys,
   choices,
   prices,
   error,
@@ -158,10 +161,14 @@ const missing = computed(() =>
 const groupCount = computed(
   () => new Set(Object.values(choices.value).flatMap((c) => Object.keys(c.models))).size
 );
+function sameRoutes(a: Record<string, string>, b: Record<string, string>) {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([maker, channel]) => b[maker] === channel)
+  );
+}
 const changed = computed(
-  () =>
-    !!prior.value &&
-    JSON.stringify(prior.value.assignments) !== JSON.stringify(selected.value)
+  () => !!prior.value && !sameRoutes(prior.value.assignments, selected.value)
 );
 const lost = computed(() =>
   prior.value
@@ -275,6 +282,58 @@ function edit(key?: PersonalKey) {
   editing.value = true;
   error.value = "";
 }
+async function reloadKeys() {
+  publishKeys(z.array(personal).parse(await request("/keys")));
+}
+
+// POST returns configuration. Only GET also carries the spend, eligibility
+// and server-clock observations. Keep those on ordinary confirmed edits.
+function publish(saved: PersonalKey, original?: PersonalKey, rerouted = false) {
+  if (!original) {
+    publishKeys([saved, ...keys.value]);
+    return;
+  }
+  publishKeys(
+    keys.value.map((k) =>
+      k.keyId !== original.keyId
+        ? k
+        : {
+            ...saved,
+            spend: k.spend,
+            expired: k.expired,
+            effectiveAssignments: rerouted ? {} : k.effectiveAssignments
+          }
+    )
+  );
+}
+async function writeKey<T>(
+  path: string,
+  body: Record<string, unknown>,
+  parse: (value: unknown) => T
+) {
+  try {
+    return parse(await request(path, body));
+  } catch (e) {
+    const conflict =
+      e instanceof WorkspaceApiError &&
+      (e.code === "revision_conflict" || e.status === 409);
+    if (!conflict && e instanceof WorkspaceApiError && e.status && e.status < 500)
+      throw e;
+    const refreshed = await reloadKeys().then(
+      () => true,
+      () => false
+    );
+    error.value =
+      (conflict
+        ? "配置已变化，请关闭后重新核对。"
+        : path.endsWith("/reset")
+          ? "重置结果未确认。请核对修订和最近重置时间。若未保存新密钥，请核对后再次主动重置。"
+          : "保存结果未确认，请核对后再操作。请勿重复签发。") +
+      (refreshed ? "已重新读取个人 Key。" : "暂时无法读取最新状态，请刷新。");
+    return undefined;
+  }
+}
+
 function save() {
   if (!valid.value || busy.value) return;
   const pendingName = name.value.trim();
@@ -302,47 +361,68 @@ function save() {
       return;
   }
   void run(async () => {
-    const current = targetMaker.value;
-    await Promise.all([load(), goal && session.load(true, true)]);
-    if (
-      reviewedVersion !== authorization.value ||
-      pendingName !== name.value.trim() ||
-      JSON.stringify(assignments) !== JSON.stringify(selected.value) ||
-      session.availability.value !== "enabled" ||
-      !valid.value ||
-      current !== targetMaker.value ||
-      (!key && keys.value.length >= 32)
-    ) {
-      reviewedVersion = authorization.value;
-      error.value = "模型或渠道资格已变化，或已达 Key 上限。请核对分配后再签发。";
-      return;
+    const routing = !key || changed.value;
+    if (routing) {
+      const current = targetMaker.value;
+      await Promise.all([load(), goal && session.load(true, true)]);
+      if (
+        reviewedVersion !== authorization.value ||
+        pendingName !== name.value.trim() ||
+        !sameRoutes(assignments, selected.value) ||
+        session.availability.value !== "enabled" ||
+        !valid.value ||
+        current !== targetMaker.value ||
+        (!key && keys.value.length >= 32)
+      ) {
+        reviewedVersion = authorization.value;
+        error.value = "模型或渠道资格已变化，或已达 Key 上限。请核对分配后再签发。";
+        return;
+      }
     }
-    let changes;
+    let limitsPatch;
     try {
-      changes = protectionChange(limits.value);
+      limitsPatch = protectionChange(limits.value);
     } catch (e) {
       error.value = (e as Error).message;
       return;
     }
-    const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
-      name: pendingName,
-      ...changes,
-      ...(!key || changed.value ? { assignments, authorization: reviewedVersion } : {}),
-      ...(key ? { revision: key.revision } : {})
-    });
-    if (key)
-      keys.value = keys.value.map((k) =>
-        k.keyId === key.keyId ? personal.parse(value) : k
+    const fields: Record<string, unknown> = { name: pendingName, ...limitsPatch };
+    if (key) {
+      for (const field of Object.keys(fields)) {
+        if ((key[field as keyof PersonalKey] ?? null) === fields[field])
+          delete fields[field];
+      }
+      if (!routing && !Object.keys(fields).length) {
+        editing.value = false;
+        return;
+      }
+      fields.revision = key.revision;
+    }
+    if (routing) Object.assign(fields, { assignments, authorization: reviewedVersion });
+    if (key) {
+      const saved = await writeKey(
+        "/keys/" + key.keyId + "/configure",
+        fields,
+        personal.parse
       );
-    else {
-      const fresh = issued.parse(value);
+      if (!saved) return;
+      publish(saved, key, routing);
+    } else {
+      const fresh = await writeKey("/keys", fields, issued.parse);
+      if (!fresh) return;
       delivered.value = fresh.key;
       visible.value = false;
       secret.value = fresh.token;
-      keys.value = [fresh.key, ...keys.value];
+      publish(fresh.key);
     }
     editing.value = false;
-    await load();
+    if (routing || "expiresAt" in fields) {
+      try {
+        await reloadKeys();
+      } catch {
+        error.value = "已保存。最新消费或使用资格暂时无法读取，请刷新核对。";
+      }
+    }
   });
 }
 function lifecycle(key: PersonalKey, reset = false) {
@@ -358,28 +438,28 @@ function lifecycle(key: PersonalKey, reset = false) {
   void run(async () => {
     const path = "/keys/" + key.keyId;
     if (reset) {
-      try {
-        const result = issued.parse(
-          await request(path + "/reset", { revision: key.revision })
-        );
-        secret.value = result.token;
-        visible.value = false;
-        preferred.value = [];
-        delivered.value = result.key;
-      } catch {
-        error.value =
-          "重置结果未确认。请刷新核对修订和最近重置时间。若未保存新密钥，请核对后再次主动重置。";
-        return;
-      }
+      const result = await writeKey(
+        path + "/reset",
+        { revision: key.revision },
+        issued.parse
+      );
+      if (!result) return;
+      secret.value = result.token;
+      visible.value = false;
+      preferred.value = [];
+      delivered.value = result.key;
+      publish(result.key, key);
     } else {
-      personal.parse(
-        await request(path + "/enabled", {
+      const saved = await writeKey(
+        path + "/enabled",
+        {
           revision: key.revision,
           enabled: key.enabled === false
-        })
+        },
+        personal.parse
       );
+      if (saved) publish(saved, key);
     }
-    await load();
   });
 }
 function refresh() {
@@ -500,8 +580,15 @@ function revoke(key: PersonalKey) {
   )
     return;
   void run(async () => {
-    await request("/keys/" + key.keyId + "/revoke", { revision: key.revision });
-    keys.value = keys.value.filter((k) => k.keyId !== key.keyId);
+    if (
+      !(await writeKey(
+        "/keys/" + key.keyId + "/revoke",
+        { revision: key.revision },
+        () => true
+      ))
+    )
+      return;
+    publishKeys(keys.value.filter((k) => k.keyId !== key.keyId));
     clear();
     for (const c of session.conversations.value)
       if (c.keyId === key.keyId) {
@@ -516,9 +603,7 @@ function revoke(key: PersonalKey) {
     <header>
       <div>
         <h2>我的消费 Key</h2>
-        <p v-if="error">分组和授权信息尚未确认</p>
-        <p v-else-if="busy">正在核对分组和授权…</p>
-        <p v-else>
+        <p v-if="!error && !busy">
           所属分组 · {{ groupTitle }} · {{ groupCount }} 个授权型号。各 Key
           共享平台钱包，可独立设置渠道和限制。
         </p>
