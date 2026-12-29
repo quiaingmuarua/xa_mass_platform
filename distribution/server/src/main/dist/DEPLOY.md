@@ -256,7 +256,8 @@ separately. Scheduled monitoring does not gate installation.
 Check deployerActive before resuming. During verification, not_sent describes
 an unused request, sent_or_unknown requires receipt reconciliation, and verified
 means the installer already accepted the call. Use the returned nextCommand
-only in the stated environment. Never substitute a second personal Key.
+only in the stated environment. Never substitute another personal Key when
+resuming a pending request or reconciling an unknown result.
 
 An active operation recovers its approved decisions on the target. If no operation
 exists yet, use the dry run first. Never infer permission from the previous version.
@@ -269,7 +270,9 @@ files were lost on reboot, verify the dedicated account and any surviving Key
 before taking action. Never replace another user's credentials. An ordinary diagnostic
 error during NO_CHANGE keeps the established admission state.
 
-For a recorded HTTP 4xx or 5xx in acceptance.calls, inspect the original
+**Failed automatic verification only.** The ordinary manual instructions
+under Accept do not apply here. For a recorded HTTP 4xx or 5xx in
+acceptance.calls, inspect the original
 attempt and resolve the cause with the service owner. Even a 504 can follow
 upstream execution. The original authority is spent. Keep traffic restricted.
 Only when cleanup is done and no request is unresolved can the owner separately
@@ -281,7 +284,7 @@ disable the login again. Confirm the existing calls without an inputs file.
     ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls NATIVE_ID PLAYGROUND_ID
 
 This checks only the new committed evidence after cleanup. It preserves the
-original failure and records confirmedMessages. An ambiguous send, mismatched
+original failure and records acceptance.confirmedMessages. An ambiguous send, mismatched
 receipt or unfinished cleanup does not allow this exception.
 
 
