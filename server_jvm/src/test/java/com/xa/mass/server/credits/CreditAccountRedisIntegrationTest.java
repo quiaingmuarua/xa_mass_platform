@@ -160,7 +160,7 @@ class CreditAccountRedisIntegrationTest {
         var replacement = users.issueAccessKey(admin, "1001");
         assertThatThrownBy(() -> users.authenticate("xak_dev_1001")).isInstanceOf(ServerException.class);
         assertThat(new CreditService(users, store).account(users.authenticate(replacement.accessKey()), "1001").balance()).isEqualTo(100);
-        users.create(admin, new UserDirectory.User("tempuser", "Temporary", "operator", List.of()));
+        users.create(admin, new UserDirectory.User("tempuser", "Temporary", "member", List.of()));
         var service = new CreditService(users, store);
         service.adjust(admin, "tempuser", input(7));
         users.close();

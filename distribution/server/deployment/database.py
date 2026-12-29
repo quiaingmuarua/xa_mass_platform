@@ -176,6 +176,17 @@ def command(config, action, *args, previous_groups=None):
     env = config.env()
     if action in ("migrate", "plan-accounts", "plan-points", "backup-scope"):
         env["XA_MASS_REDIS_URL"] = secret(config.redis)
+    if action in ("migrate", "plan-accounts") and config.contract >= 10:
+        try:
+            previous = json.loads(config.runtime.read_bytes())["xa"]["mass"].get("users", {})
+            desired = json.loads(config.settings)["xa"]["mass"].get("users", {})
+            env["XA_MASS_PREVIOUS_ROLE_GRANTS"] = previous.get("role-permission-grants-json", "{}")
+            env["XA_MASS_TARGET_MEMBER_GRANTS"] = desired.get("member-permission-grants-json", "{}")
+            need(isinstance(env["XA_MASS_PREVIOUS_ROLE_GRANTS"], str)
+                 and isinstance(env["XA_MASS_TARGET_MEMBER_GRANTS"], str),
+                 "MEMBER_GRANTS_FORMAT", "Use JSON strings for permission settings.")
+        except (AttributeError, KeyError, TypeError, OSError, ValueError) as exc:
+            raise Problem("MEMBER_SOURCE_UNKNOWN", "Verify the previous runtime.yaml and target member grants.") from exc
     if previous_groups is not None:
         env["XA_MASS_PREVIOUS_PROVIDER_GROUPS"] = json.dumps(previous_groups)
     result = execute(
@@ -200,11 +211,12 @@ def command(config, action, *args, previous_groups=None):
             if "accountTotals" in entry:
                 summary = dict(counts=entry["accountTotals"], conflicts=entry["conflicts"])
             elif entry.get("to") == "SPLIT" or "missingOwner" in entry or "conflictingRole" in entry:
-                conflicts.append({k: entry[k] for k in ("user", "from", "evidence", "missingOwner", "conflictingRole") if k in entry})
+                conflicts.append({k: entry[k] for k in ("user", "from", "evidence", "missingOwner", "conflictingRole", "requiredMemberGrants") if k in entry})
         need(summary is not None and summary["conflicts"] == len(conflicts), "ACCOUNT_PREFLIGHT_UNAVAILABLE",
              "Verify the bound PG and Redis scope and permissions for the read-only account check.")
         need(not conflicts, "ACCOUNT_CONFLICT",
-             "Keep each registered supplier ID. Separate business access and reconcile conflicts before maintenance.",
+             "Review each requiredMemberGrants entry in users.member-permission-grants-json. "
+             "Keep supplier identities separate and reconcile incompatible roles before maintenance.",
              actual=dict(**summary, accounts=conflicts))
         need(result.returncode == 0, "ACCOUNT_PREFLIGHT_UNAVAILABLE", "Check the bound PG and Redis scope.")
         return summary

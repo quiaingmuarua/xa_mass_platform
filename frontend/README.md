@@ -56,11 +56,17 @@ currently logged-in user's profile is read-only to avoid changing an active call
 its independent credit account can still be adjusted by an administrator.
 [Role policy](src/access-policy.ts) applies the Server-provided labels, permissions,
 Task scope, Project scope and home route. In **用户管理 → 角色管理** a platform administrator
-can inspect effective permissions, add a [capability role](../server_jvm/README.md#capability-roles)
-and assign it from the user form. Observation grants **cross-Project** resource
-visibility. Model users have only Project chat, pure observers have none and
-all custom roles disable Worker supply. Role and platform scope changes invalidate previous keys and browser sessions. The editor shows the resulting effective
-permissions and any available Project or WorkerGroup controls.
+can inspect templates, add a [capability role](../server_jvm/README.md#capability-roles)
+and assign it from the user form. The four common choices are `admin`, `member`,
+`agent` and `supplier`. Restricted definitions remain under **高级**.
+Choose zero or more Projects for **普通成员**. The editor distinguishes the
+draft Project selection from the saved account's `effectivePermissions` and
+enabled state. Changes take effect from the confirmed Server response.
+Adding or removing a Project preserves login methods. Role and platform scope
+changes invalidate previous keys and browser sessions. Withdrawing `chat`
+stops new model use while preserving personal Keys and past usage.
+Only the Mock projects member permissions locally. Its versioned demo state
+starts afresh when moving from the previous directory format.
 
 One account has one role. The administrator preset starts with assigned
 scope. Only an explicit `allProjects` grants platform-wide scope. An empty

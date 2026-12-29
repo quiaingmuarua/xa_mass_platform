@@ -80,15 +80,15 @@ class BatchChecksIntegrationTest {
             assertThat((Map<String,Object>) Jsons.parseObject(openApi).get("paths"))
                     .containsKey("/api/v1/batch-checks/tasks/{taskId}/credits");
             String createdBody = Jsons.toJson(Map.of("requestId", "credit-task", "checkId", "md5-prefix"));
-            var created = world.postAs("/api/v1/batch-checks/tasks", createdBody, "application/json", "1001", "operator");
+            var created = world.postAs("/api/v1/batch-checks/tasks", createdBody, "application/json", "1001", "member");
             assertThat(created.statusCode()).isEqualTo(201);
             String id = (String) Jsons.parseObject(created.body()).get("taskId");
             String seeds = IntStream.range(0, 23).mapToObj(i -> "seed-" + i).collect(java.util.stream.Collectors.joining("\n"));
-            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "operator").statusCode()).isEqualTo(200);
-            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "operator").statusCode()).isEqualTo(200);
+            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "member").statusCode()).isEqualTo(200);
+            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seeds, "text/plain", "1001", "member").statusCode()).isEqualTo(200);
             var quote = world.get("/api/v1/batch-checks/tasks/" + id + "/credits");
             assertThat(quote).containsEntry("itemCount", 3L).containsEntry("seedCount", 23L).containsEntry("amountUsd", "0.000023").containsEntry("userId", "1001");
-            assertThat(world.http.send(world.request("/api/v1/batch-checks/tasks/" + id + "/credits", "1002", "operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+            assertThat(world.http.send(world.request("/api/v1/batch-checks/tasks/" + id + "/credits", "1002", "member").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             assertThat(world.post("/api/v1/tasks", Jsons.toJson(Map.of("requestId", "raw-bypass", "projectId", "batch-checks", "workerGroupId", "demo-sim", "refill", List.of())), "application/json").statusCode()).isEqualTo(403);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", "{\"expectedItemCount\":3}", "application/json").statusCode()).isEqualTo(400);
             var confirmation = world.confirmation(id, "proof", "admin");
@@ -110,14 +110,14 @@ class BatchChecksIntegrationTest {
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.0001");
             assertThat(world.post("/api/v1/tasks/" + id + "/close", "", "application/json").statusCode()).isEqualTo(503);
             assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import",
-                    "extra", "text/plain", "1001","operator").statusCode()).isEqualTo(400);
+                    "extra", "text/plain", "1001","member").statusCode()).isEqualTo(400);
             var other = new LinkedHashMap<>(confirmation);
             other.put("requestId", UUID.randomUUID().toString());
             assertThat(world.post(approve, Jsons.toJson(Map.of("expectedItemCount",3,"credits",other)),
                     "application/json").statusCode()).isEqualTo(503);
             org.mockito.Mockito.clearInvocations(payments);
             assertThat(world.http.send(world.request("/api/v1/batch-checks/tasks/" + id + "/credits",
-                    "1002","operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                    "1002","member").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             org.mockito.Mockito.verifyNoInteractions(payments);
             world.loseDebitResponse.set(true);
             assertThat(world.post("/api/v1/tasks/" + id + "/approve", body, "application/json").statusCode()).isEqualTo(503);
@@ -125,7 +125,7 @@ class BatchChecksIntegrationTest {
             assertThat(world.get("/api/v1/projects/batch-checks/tasks/" + id)).containsEntry("scoreBand", "pre_review");
             world.restart();
             assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits?requestId=" + confirmation.get("requestId"))).containsEntry("status", "charged");
-            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", "new-seed", "text/plain", "1001", "operator").statusCode()).isEqualTo(400);
+            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + id + "/seeds:import", "new-seed", "text/plain", "1001", "member").statusCode()).isEqualTo(400);
             var restored = world.context.getBean(com.xa.mass.scenario.batchchecks.BatchChargeStore.class);
             org.mockito.Mockito.clearInvocations(restored);
             world.loseApprovalResponse.set(true);
@@ -144,16 +144,16 @@ class BatchChecksIntegrationTest {
             assertThat(world.putConfiguration(Map.of("expectedFingerprint", saved.get("fingerprint"), "configuration", config)).statusCode()).isEqualTo(200);
             world.restart();
             assertThat(world.get("/api/v1/batch-checks/tasks/" + id + "/credits")).containsEntry("unitPriceUsd", "0.000001").containsEntry("amountUsd", "0.000023");
-            var fresh = world.postAs("/api/v1/batch-checks/tasks", createdBody.replace("credit-task", "second-credit-task"), "application/json", "1001", "operator");
+            var fresh = world.postAs("/api/v1/batch-checks/tasks", createdBody.replace("credit-task", "second-credit-task"), "application/json", "1001", "member");
             String second = (String) Jsons.parseObject(fresh.body()).get("taskId");
             String many = IntStream.range(0, 40).mapToObj(i -> "seed-" + i).collect(java.util.stream.Collectors.joining("\n"));
-            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + second + "/seeds:import", many, "text/plain", "1001", "operator").statusCode()).isEqualTo(200);
-            var next = world.confirmation(second, "1001", "operator");
+            assertThat(world.postAs("/api/v1/batch-checks/tasks/" + second + "/seeds:import", many, "text/plain", "1001", "member").statusCode()).isEqualTo(200);
+            var next = world.confirmation(second, "1001", "member");
             String nextBody = Jsons.toJson(Map.of("expectedItemCount", 4, "credits", next));
-            assertThat(world.postAs("/api/v1/tasks/" + second + "/approve", nextBody, "application/json", "1001", "operator").statusCode()).isEqualTo(409);
+            assertThat(world.postAs("/api/v1/tasks/" + second + "/approve", nextBody, "application/json", "1001", "member").statusCode()).isEqualTo(409);
             world.fund("1001", 10);
-            assertThat(world.postAs("/api/v1/tasks/" + second + "/approve", nextBody, "application/json", "1001", "operator").statusCode()).isEqualTo(409);
-            assertThat(world.approveAs(second, 4, "1001", "operator").statusCode()).isEqualTo(200);
+            assertThat(world.postAs("/api/v1/tasks/" + second + "/approve", nextBody, "application/json", "1001", "member").statusCode()).isEqualTo(409);
+            assertThat(world.approveAs(second, 4, "1001", "member").statusCode()).isEqualTo(200);
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000007");
             world.context.getBean(com.xa.mass.server.task.retention.TaskRetentionService.class).maintain(id, System.currentTimeMillis() + Duration.ofDays(8).toMillis());
             assertThat(world.get("/api/v1/credits/accounts/1001")).containsEntry("availableUsd", "0.000007");
@@ -762,27 +762,27 @@ class BatchChecksIntegrationTest {
             String directory = "/api/v1/projects/batch-checks/tasks";
 
             var body = new LinkedHashMap<String, Object>(Map.of("requestId", "personal", "checkId", "app-a-registration", "country", "CN"));
-            var response = world.postAs(route, Jsons.toJson(body), "application/json", "1002", "operator");
+            var response = world.postAs(route, Jsons.toJson(body), "application/json", "1002", "member");
             assertThat(response.statusCode()).isEqualTo(201);
             String target = (String) Jsons.parseObject(response.body()).get("taskId");
             for (int i = 0; i < 101; i++) {
                 body.put("requestId", "other-" + i);
-                assertThat(world.postAs(route, Jsons.toJson(body), "application/json", "1001", "operator").statusCode()).isEqualTo(201);
+                assertThat(world.postAs(route, Jsons.toJson(body), "application/json", "1001", "member").statusCode()).isEqualTo(201);
             }
             var project = world.get(directory);
             assertThat(project).containsEntry("truncated", true);
             assertThat((List<?>) project.get("tasks")).hasSize(100).allSatisfy(row ->
                     assertThat(((Map<?, ?>) ((Map<?, ?>) ((Map<?, ?>) row).get("task")).get("metadata")).get("userId")).isEqualTo("1001"));
-            var own = world.http.send(world.request(directory, "1002", "operator").build(), HttpResponse.BodyHandlers.ofString());
+            var own = world.http.send(world.request(directory, "1002", "member").build(), HttpResponse.BodyHandlers.ofString());
             assertThat(own.statusCode()).isEqualTo(200);
             var parsed = Jsons.parseObject(own.body());
             assertThat(parsed).containsEntry("truncated", false);
             assertThat((List<?>) parsed.get("tasks")).singleElement().satisfies(row ->
                     assertThat(((Map<?, ?>) row).get("taskId")).isEqualTo(target));
             assertThat(world.get(directory + "?userId=1002")).isEqualTo(parsed);
-            assertThat(world.http.send(world.request(directory + "?userId=1001", "1002", "operator").build(),
+            assertThat(world.http.send(world.request(directory + "?userId=1001", "1002", "member").build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
-            assertThat(world.http.send(world.request(directory + "?userId=0001", "1002", "operator").build(),
+            assertThat(world.http.send(world.request(directory + "?userId=0001", "1002", "member").build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
             assertThat(task(world.detail(target))).containsEntry("userId", "1002");
         }
@@ -800,42 +800,42 @@ class BatchChecksIntegrationTest {
 
             var body = new LinkedHashMap<String, Object>(Map.of("requestId", "callerb", "checkId", "app-a-registration", "country", "CN"));
             String a = "testa", b = "testb";
-            var response = world.postAs(route, Jsons.toJson(body), "application/json", a, "operator");
+            var response = world.postAs(route, Jsons.toJson(body), "application/json", a, "member");
             assertThat(response.statusCode()).isEqualTo(201);
             String first = (String) Jsons.parseObject(response.body()).get("taskId");
             body.put("requestId", "caller-b");
-            response = world.postAs(route, Jsons.toJson(body), "application/json", b, "operator");
+            response = world.postAs(route, Jsons.toJson(body), "application/json", b, "member");
             assertThat(response.statusCode()).isEqualTo(201);
             String second = (String) Jsons.parseObject(response.body()).get("taskId");
             for (String user : List.of(a, b)) {
-                var listing = world.http.send(world.request(directory, user, "operator").build(), HttpResponse.BodyHandlers.ofString());
+                var listing = world.http.send(world.request(directory, user, "member").build(), HttpResponse.BodyHandlers.ofString());
                 assertThat(listing.statusCode()).isEqualTo(200);
                 assertThat((List<?>) Jsons.parseObject(listing.body()).get("tasks")).singleElement()
                         .satisfies(row -> assertThat(((Map<?, ?>) ((Map<?, ?>) ((Map<?, ?>) row).get("task")).get("metadata")).get("userId")).isEqualTo(user));
             }
             assertThat((List<?>) world.get(directory).get("tasks")).hasSize(2);
-            assertThat(world.http.send(world.request(directory + "/" + first, b, "operator").build(), HttpResponse.BodyHandlers.ofString())
+            assertThat(world.http.send(world.request(directory + "/" + first, b, "member").build(), HttpResponse.BodyHandlers.ofString())
                     .statusCode()).isEqualTo(403);
             for (String suffix : List.of("/seeds:import", "/results:export"))
-                assertThat(world.postAs(route + "/" + first + suffix, "1", suffix.equals("/seeds:import") ? "text/plain" : "application/json", b, "operator")
+                assertThat(world.postAs(route + "/" + first + suffix, "1", suffix.equals("/seeds:import") ? "text/plain" : "application/json", b, "member")
                         .statusCode()).isEqualTo(403);
             for (String suffix : List.of("/approve", "/close", "/directory:ensure", "/results:export"))
-                assertThat(world.postAs("/api/v1/tasks/" + first + suffix, "{\"expectedItemCount\":1}", "application/json", b, "operator").statusCode()).isEqualTo(403);
+                assertThat(world.postAs("/api/v1/tasks/" + first + suffix, "{\"expectedItemCount\":1}", "application/json", b, "member").statusCode()).isEqualTo(403);
             for (String suffix : List.of("/results:load", "/items:states"))
-                assertThat(world.postAs("/api/v1/tasks/" + first + suffix, "[\"m\"]", "application/json", b, "operator").statusCode()).isEqualTo(403);
-            assertThat(world.postAs(directory + ":stats", Jsons.toJson(List.of(first, second)), "application/json", b, "operator").statusCode()).isEqualTo(403);
-            assertThat(world.http.send(world.request(route + "/" + first + "/results", b, "operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                assertThat(world.postAs("/api/v1/tasks/" + first + suffix, "[\"m\"]", "application/json", b, "member").statusCode()).isEqualTo(403);
+            assertThat(world.postAs(directory + ":stats", Jsons.toJson(List.of(first, second)), "application/json", b, "member").statusCode()).isEqualTo(403);
+            assertThat(world.http.send(world.request(route + "/" + first + "/results", b, "member").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             assertThat(task(world.detail(first))).containsEntry("totalCount", 0L).containsEntry("state", "pre_review");
             String config = "/api/v1/batch-checks/configuration";
-            assertThat(world.http.send(world.request(config, a, "operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
-            assertThat(world.http.send(world.request(config, a, "operator").header("Content-Type", "application/json")
+            assertThat(world.http.send(world.request(config, a, "member").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+            assertThat(world.http.send(world.request(config, a, "member").header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             world.restart();
             assertThat(task(world.detail(first))).containsEntry("userId", a);
-            assertThat(world.postAs(route + "/" + first + "/seeds:import", "8613800000001", "text/plain", a, "operator").statusCode()).isEqualTo(200);
-            assertThat(world.approveAs(first, 1, a, "operator").statusCode()).isEqualTo(200);
-            assertThat(world.postAs("/api/v1/tasks/" + first + "/close", "", "application/json", a, "operator").statusCode()).isEqualTo(200);
-            assertThat(world.postAs(route + "/" + first + "/results:export", "", "application/json", a, "operator").statusCode()).isEqualTo(200);
+            assertThat(world.postAs(route + "/" + first + "/seeds:import", "8613800000001", "text/plain", a, "member").statusCode()).isEqualTo(200);
+            assertThat(world.approveAs(first, 1, a, "member").statusCode()).isEqualTo(200);
+            assertThat(world.postAs("/api/v1/tasks/" + first + "/close", "", "application/json", a, "member").statusCode()).isEqualTo(200);
+            assertThat(world.postAs(route + "/" + first + "/results:export", "", "application/json", a, "member").statusCode()).isEqualTo(200);
             assertThat(world.post("/api/v1/tasks/" + second + "/close", "", "application/json").statusCode()).isEqualTo(200);
         }
     }
@@ -849,29 +849,29 @@ class BatchChecksIntegrationTest {
             for (var entry : inputs.entrySet()) {
                 String project = entry.getKey(), route = "/api/v1/" + project + "/tasks", directory = "/api/v1/projects/" + project + "/tasks";
                 String body = Jsons.toJson(entry.getValue());
-                var created = world.postAs(route, body, "application/json", "1001", "operator");
+                var created = world.postAs(route, body, "application/json", "1001", "member");
                 assertThat(created.statusCode()).as(project).isEqualTo(201);
                 String id = (String) Jsons.parseObject(created.body()).get("taskId");
                 var original = world.context.getBean(com.xa.mass.kernel.task.TaskResourceCatalog.class)
                         .loadTaskAllocationDescriptors(List.of(id)).get(id);
-                world.updateUser("1001", "operator", List.of());
+                world.updateUser("1001", "member", List.of());
                 for (String path : List.of(directory, directory + "/" + id, route + "/" + id + "/results"))
-                    assertThat(world.http.send(world.request(path, "1001", "operator").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
-                assertThat(world.postAs(route, body, "application/json", "1001", "operator").statusCode()).isEqualTo(403);
+                    assertThat(world.http.send(world.request(path, "1001", "member").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                assertThat(world.postAs(route, body, "application/json", "1001", "member").statusCode()).isEqualTo(403);
                 String suffix = project.equals("messages") ? "/recipients:import" : "/seeds:import";
-                assertThat(world.postAs(route + "/" + id + suffix, "invalid input", "text/plain", "1001", "operator").statusCode()).isEqualTo(403);
+                assertThat(world.postAs(route + "/" + id + suffix, "invalid input", "text/plain", "1001", "member").statusCode()).isEqualTo(403);
                 for (String action : List.of("/approve", "/close", "/directory:ensure", "/results:export"))
-                    assertThat(world.postAs("/api/v1/tasks/" + id + action, "{\"expectedItemCount\":1}", "application/json", "1001", "operator").statusCode()).isEqualTo(403);
+                    assertThat(world.postAs("/api/v1/tasks/" + id + action, "{\"expectedItemCount\":1}", "application/json", "1001", "member").statusCode()).isEqualTo(403);
                 for (String action : List.of("/items:states", "/results:load"))
-                    assertThat(world.postAs("/api/v1/tasks/" + id + action, "[\"m\"]", "application/json", "1001", "operator").statusCode()).isEqualTo(403);
-                assertThat(world.postAs(directory + ":stats", Jsons.toJson(List.of(id)), "application/json", "1001", "operator").statusCode()).isEqualTo(403);
+                    assertThat(world.postAs("/api/v1/tasks/" + id + action, "[\"m\"]", "application/json", "1001", "member").statusCode()).isEqualTo(403);
+                assertThat(world.postAs(directory + ":stats", Jsons.toJson(List.of(id)), "application/json", "1001", "member").statusCode()).isEqualTo(403);
                 world.rebind("1001", "admin", List.of());
                 // Empty scope does not grant platform or Project rights. The next request sees an explicit grant.
                 assertThat(world.postAs(route, body, "application/json", "1001", "admin").statusCode()).isEqualTo(403);
                 world.updateUser("1001", "admin", List.of(project));
                 assertThat(Jsons.parseObject(world.postAs(route, body, "application/json", "1001", "admin").body())).containsEntry("taskId", id);
-                world.rebind("1001", "operator", List.of("messages", "batch-checks"));
-                assertThat(Jsons.parseObject(world.postAs(route, body, "application/json", "1001", "operator").body())).containsEntry("taskId", id);
+                world.rebind("1001", "member", List.of("messages", "batch-checks"));
+                assertThat(Jsons.parseObject(world.postAs(route, body, "application/json", "1001", "member").body())).containsEntry("taskId", id);
                 assertThat(world.context.getBean(com.xa.mass.kernel.task.TaskResourceCatalog.class).loadTaskAllocationDescriptors(List.of(id)).get(id)).isEqualTo(original);
                 assertThat(world.http.send(world.request(directory, "missing", "admin").build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
             }

@@ -453,7 +453,7 @@ class ChatTurnContractTest {
         org.mockito.Mockito.verify(tasks).observe();
         org.mockito.Mockito.verifyNoMoreInteractions(tasks);
         assertThatThrownBy(() -> catalog.configuration(owner, "supply", configResponse)).isInstanceOf(ServerException.class);
-        for (String role : List.of("llm-admin", "operator", "admin")) {
+        for (String role : List.of("llm-admin", "member", "admin")) {
             var caller = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
                     new com.xa.mass.server.user.UserDirectory.User("reader", "Test", role, List.of("chat")),
                     new com.xa.mass.server.user.UserDirectory.Role(role, "Test", role.equals("admin")
@@ -479,8 +479,8 @@ class ChatTurnContractTest {
 
     private static com.xa.mass.server.task.access.TaskCaller caller(String id, List<String> permissions, List<String> projects) {
         return com.xa.mass.server.task.access.TaskCaller.fromDirectory(
-                new com.xa.mass.server.user.UserDirectory.User(id, id, "operator", projects),
-                new com.xa.mass.server.user.UserDirectory.Role("operator", "Operator", permissions, "own", "assigned", "/chat"));
+                new com.xa.mass.server.user.UserDirectory.User(id, id, "member", projects),
+                new com.xa.mass.server.user.UserDirectory.Role("member", "Operator", permissions, "own", "assigned", "/chat"));
     }
 
     @Test void disabledUsageRefusesChargingBeforeExecutionAndKeepsInternalCausesPrivate() throws Exception {

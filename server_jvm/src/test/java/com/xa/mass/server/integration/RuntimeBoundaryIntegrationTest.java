@@ -724,7 +724,7 @@ class RuntimeBoundaryIntegrationTest {
             change.put("cooldownUntilMillis", until);
             change.put("reason", "Runtime Boundary fixture");
             String frozen = Jsons.toJson(change);
-            var operator = com.xa.mass.server.testing.TaskCallers.caller("1001", "operator", "boundary");
+            var operator = com.xa.mass.server.testing.TaskCallers.caller("1001", "member", "boundary");
             assertThat(send(operator, "GET", controlPath, null).statusCode()).isEqualTo(403);
             assertThat(send(operator, "PUT", controlPath, frozen).statusCode()).isEqualTo(403);
             var applied = send("PUT", controlPath, frozen);
@@ -815,7 +815,7 @@ class RuntimeBoundaryIntegrationTest {
         assertThat(binding.get("workerGroupIds").valueStream().map(id -> id.asText()).toList()).containsExactly(group);
 
         assertThat(send("POST", "/api/v1/users", Jsons.toJson(Map.of("userId", user, "displayName", user,
-                "role", "operator", "projectIds", List.of(project)))).statusCode()).isEqualTo(200);
+                "role", "member", "projectIds", List.of(project)))).statusCode()).isEqualTo(200);
         var issued = send("POST", "/api/v1/users/" + user + "/access-key", null);
         assertThat(issued.statusCode()).isEqualTo(200);
         String key = JSON.readTree(issued.body()).get("accessKey").asText();
@@ -828,11 +828,15 @@ class RuntimeBoundaryIntegrationTest {
 
         // Remove the independent user-grant blocker so the refusal must come from this Task.
         assertThat(send("PUT", "/api/v1/users/" + user, Jsons.toJson(Map.of("displayName", user,
-                "role", "operator", "projectIds", List.of()))).statusCode()).isEqualTo(200);
+                "role", "member", "projectIds", List.of()))).statusCode()).isEqualTo(200);
         // Removing a grant changes the next admission without revoking this login or changing Task attribution.
-        var revoked = sendWithKey(key, "GET", "/api/v1/projects", null);
+        var revoked = sendWithKey(key, "GET", "/api/v1/me", null);
         assertThat(revoked.statusCode()).isEqualTo(200);
-        assertThat(JSON.readTree(revoked.body())).isEqualTo(JSON.createArrayNode());
+        var identity = JSON.readTree(revoked.body());
+        assertThat(identity.get("userId").asText()).isEqualTo(user);
+        assertThat(identity.get("projectIds")).isEqualTo(JSON.createArrayNode());
+        assertThat(identity.at("/role/permissions")).isEqualTo(JSON.createArrayNode());
+        assertThat(sendWithKey(key, "GET", "/api/v1/projects", null).statusCode()).isEqualTo(403);
         for (var suffix : List.of("", "/worker-groups", "/tasks", "/tasks/" + task)) {
             var denied = sendWithKey(key, "GET", projectPath + suffix, null);
             assertThat(denied.statusCode()).as("revoked GET %s", suffix).isEqualTo(403);
@@ -2069,7 +2073,7 @@ class RuntimeBoundaryIntegrationTest {
         var ids = new LinkedHashMap<String, String>();
         for (String user : List.of("alice", "bobby")) {
             // Operator cannot create RPC channels directly.
-            assertThat(send(com.xa.mass.server.testing.TaskCallers.caller(user, "operator", "boundary"), "POST", "/api/v1/tasks/rpc",
+            assertThat(send(com.xa.mass.server.testing.TaskCallers.caller(user, "member", "boundary"), "POST", "/api/v1/tasks/rpc",
                     Jsons.toJson(Map.of("projectId", "boundary", "workerGroupId", group))).statusCode()).isEqualTo(403);
             // Admin provisions an isolated channel owned by the operator.
             var response = send("POST", "/api/v1/tasks/rpc",
@@ -2087,7 +2091,7 @@ class RuntimeBoundaryIntegrationTest {
             for (var entry : ids.entrySet()) {
                 String user = entry.getKey(), id = entry.getValue();
                 var original = com.xa.mass.server.task.directory.TaskAttribution.require(taskCatalog.loadTaskAllocationDescriptors(List.of(id)).get(id).metadata());
-                var response = send(com.xa.mass.server.testing.TaskCallers.caller(user, "operator", "boundary"), "POST", "/api/v1/tasks/" + id + "/items:call", Jsons.toJson(Map.of(
+                var response = send(com.xa.mass.server.testing.TaskCallers.caller(user, "member", "boundary"), "POST", "/api/v1/tasks/" + id + "/items:call", Jsons.toJson(Map.of(
                         "items", List.of(Map.of("messageId", "same-id", "eventCode", TEST_EVENT_CODE,
                                 "payload", Map.of("value", user), "workerSelector", Map.of("executorName", "workerId", "input", prepared.workerId()))),
                         "waitTimeoutMillis", 10_000)));

@@ -42,14 +42,18 @@ public final class UserController {
     @Capability("")
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/me")
-    @Operation(summary = "Read the authenticated user's role, Projects and Worker Provider qualification")
+    @Operation(summary = "Read the authenticated user's effective permissions, Projects and Worker Provider qualification",
+            description = "The ordinary member role follows assigned Projects. An empty assignment provides no "
+                    + "business permissions. A chat-only member receives only chat.use.")
     public ResponseEntity<UserDirectory.CurrentUser> me(@Parameter(hidden = true) TaskCaller caller) {
         return snapshot(directory.current(caller));
     }
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/users")
-    @Operation(summary = "Read directory users; access-key presence only, never key material")
+    @Operation(summary = "Read account scopes and projected permissions",
+            description = "effectivePermissions includes the Project and deployment grants for this user. "
+                    + "Disabled users cannot log in. Only access-key presence is returned.")
     public ResponseEntity<List<UserDirectory.UserView>> users(@Parameter(hidden = true) TaskCaller caller) {
         caller.requirePlatformManagement();
         caller.requirePermission("users.manage");
@@ -58,7 +62,9 @@ public final class UserController {
 
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/roles")
-    @Operation(summary = "Read effective roles with users.manage")
+    @Operation(summary = "Read role templates with users.manage",
+            description = "Use /me for admitted access and /users for the permissions of each account. "
+                    + "An ordinary member can have zero or more Projects. The retired operator ID is reserved.")
     public ResponseEntity<List<UserDirectory.Role>> roles(@Parameter(hidden = true) TaskCaller caller) {
         caller.requirePlatformManagement();
         caller.requirePermission("users.manage");

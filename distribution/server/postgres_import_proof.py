@@ -46,6 +46,10 @@ def prove(jar, importer):
         # Reconstruct the pre-V10 role definitions and separate the active and
         # withdrawn suppliers from the consumer who has a personal credential.
         original["roles"] = original["roles"][:2]
+        original["roles"][1]["id"] = "operator"
+        for user in original["users"]:
+            if user["role"] == "member":
+                user["role"] = "operator"
         for role in original["roles"]:
             role["permissions"] = [p for p in role["permissions"] if p not in
                                    ("platform.use", "platform.manage", "projects.manage", "projects.observe")]
@@ -144,9 +148,9 @@ def prove(jar, importer):
         run("verify",confirmation)
         assert pg.sql("SELECT group_identity IS NOT NULL, multiplier_units FROM llm.user_groups g "
                       "JOIN llm.group_channels a ON g.id=a.group_id").strip()=="t|10000"
-        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="9"
+        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="10"
         assert pg.sql("SELECT user_id,role_id,all_projects FROM platform.users ORDER BY 1").splitlines() == [
-            "1000|admin|t", "1001|operator|f", "1002|operator|f", "prov1|supplier|f", "prov2|supplier|f"]
+            "1000|admin|t", "1001|member|f", "1002|member|f", "prov1|supplier|f", "prov2|supplier|f"]
         assert pg.sql("SELECT count(*) FROM llm.customer_agents").strip()=="0"
         assert pg.sql("SELECT user_id,worker_group_id FROM platform.user_worker_groups").strip()=="prov1|chat-workers"
         assert pg.sql("SELECT user_id, review IS NOT NULL FROM llm.remote_approvals ORDER BY 1").splitlines() == [

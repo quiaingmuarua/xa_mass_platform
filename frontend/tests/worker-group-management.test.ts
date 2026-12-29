@@ -160,7 +160,7 @@ it("lists groups, keeps startup config references informational, blocks active-w
 it("calls real REST management endpoints and supports pagination merge in api mode", async () => {
   const source = new MockWorkerGroupManagementSource();
   const operatorCaller = withAccessKey(
-    { userId: "op-1", role: "operator" as const },
+    { userId: "op-1", role: "member" as const },
     "xak_test_operator_1234"
   );
   await expect(source.list(operatorCaller)).rejects.toThrow("仅管理员");

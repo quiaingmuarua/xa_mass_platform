@@ -18,6 +18,38 @@ def section(obj, name, allowed, required=True):
     return data
 
 
+def user_grants(host):
+    users = section(host, "users", "role-permission-grants-json member-permission-grants-json")
+
+    def unique(entries):
+        value = dict(entries)
+        need(len(entries) == len(value), "DUPLICATE_GRANT", "Declare each permission target once.")
+        return value
+
+    for field, raw in users.items():
+        try:
+            grants = json.loads(raw, object_pairs_hook=unique)
+        except (TypeError, ValueError):
+            grants = None
+        need(isinstance(grants, dict), "MEMBER_GRANTS_FORMAT", f"Supply users.{field} as a JSON object string.")
+        for target, permissions in grants.items():
+            member = field == "member-permission-grants-json"
+            if member:
+                need(re.fullmatch("[1-9a-z][0-9a-z]{3,8}", target),
+                     "MEMBER_TARGET", "Use an exact existing member ID.")
+                allowed = {"runtime.view", "batch-checks.configuration", "batch-checks.diagnostics"}
+            else:
+                need(target == "admin", "ROLE_TARGET",
+                     "Retain only admin in role-permission-grants-json. Remove operator from the target overlay "
+                     "and repeat --dry-run for the required member IDs. Preserve the installed runtime.yaml.")
+                allowed = {"chat.use", "runtime.view", "console.view", "messages.use", "batch-checks.tasks",
+                           "batch-checks.configuration", "batch-checks.diagnostics"}
+            need(isinstance(permissions, list) and (permissions or not member)
+                 and all(isinstance(p, str) and p in allowed for p in permissions)
+                 and len(set(permissions)) == len(permissions),
+                 "INVALID_GRANTS", f"Check the unique allowed permissions in users.{field}.")
+
+
 def flag(data, field, default=False):
     value = data.get(field, default)
     need(type(value) is bool, "CONFIG_TYPE", "Use true or false for " + field)
@@ -324,7 +356,7 @@ class Config:
                 section(host, "scenarios", "messages batch-checks llm")
             need(b"\x24{" not in canonical(host), "PLACEHOLDER", "Use literal host topology parameters.")
             if "users" in host:
-                section(host, "users", "role-permission-grants-json")
+                user_grants(host)
             if "task-retention" in host:
                 section(
                     host,

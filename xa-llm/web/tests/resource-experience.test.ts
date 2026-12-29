@@ -287,7 +287,7 @@ it("applies only a current unauthorized configuration read to the captured login
   try {
     const api = observationSource(
       { mode: "api", apiBaseUrl: "/api" },
-      { userId: "me01", role: "operator", accessKey: "xak_fixture_43" }
+      { userId: "me01", role: "member", accessKey: "xak_fixture_43" }
     );
     for (const status of [403, 401]) {
       fetcher.mockResolvedValueOnce(new Response(null, { status }));

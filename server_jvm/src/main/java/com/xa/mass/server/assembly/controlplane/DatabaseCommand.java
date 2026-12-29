@@ -59,6 +59,8 @@ public final class DatabaseCommand {
                     var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
                             new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"));
                     AccountUpgrade.inspect(connection, owners, true);
+                } else {
+                    com.xa.mass.server.user.MemberUpgrade.inspect(connection, env, true, policy);
                 }
                 connection.rollback();
                 return;
@@ -117,6 +119,8 @@ public final class DatabaseCommand {
                                 new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"));
                         AccountUpgrade.inspect(connection,owners);
                         flyway = AccountUpgrade.migrations(pool,owners);
+                    } else {
+                        com.xa.mass.server.user.MemberUpgrade.inspect(connection, env, false, policy);
                     }
                     boolean points=pointsPending(connection);
                     if (points) com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),

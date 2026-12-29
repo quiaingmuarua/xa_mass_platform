@@ -36,7 +36,7 @@ from integrations.worker_proof_support.processes import start_process, stop_proc
 # Administrator 1000 receives a fresh private key in this proof's users file; the public
 # development key of the same user must be rejected through the gateway.
 ADMIN_KEY = "xak_" + secrets.token_urlsafe(32)
-# Kit rounds run as a separate operator granted only the proof Project, never as the administrator.
+# Kit rounds run as a separate member granted only the proof Project, never as the administrator.
 # Server user IDs are 4..9 lowercase alphanumerics (TaskUserId).
 PROOF_PROJECT = "staging-runtime-proof"
 EXTERNAL_USER = "external"
@@ -127,7 +127,7 @@ def _ready(runtime_port: int) -> bool:
 
 
 def _users_file(directory: Path) -> Path:
-    """Built-in roles and users with private keys: administrator 1000 and the external operator."""
+    """Built-in roles and users with private keys: administrator 1000 and the external member."""
     source = Path(__file__).resolve().parents[2] / "server_jvm/src/main/resources/users/development-directory.json"
     document = json.loads(source.read_text(encoding="utf-8"))
     for user in document["users"]:
@@ -136,9 +136,9 @@ def _users_file(directory: Path) -> Path:
             user["accessKeySha256"] = hashlib.sha256(ADMIN_KEY.encode("utf-8")).hexdigest()
     # The only live non-admin in this private diagnostic checks fleet readiness
     # and disconnection. Keep these global reads out of the normal user preset.
-    diagnostic = next(role for role in document["roles"] if role["id"] == "operator")
-    diagnostic["permissions"] = ["platform.use", "runtime.view"]
-    document["users"].append({"userId": EXTERNAL_USER, "displayName": "External user", "role": "operator",
+    diagnostic = next(role for role in document["roles"] if role["id"] == "member")
+    diagnostic["permissions"] = ["platform.use"]
+    document["users"].append({"userId": EXTERNAL_USER, "displayName": "External user", "role": "member",
                               "projectIds": [PROOF_PROJECT],
                               "accessKeySha256": hashlib.sha256(EXTERNAL_KEY.encode("utf-8")).hexdigest()})
     path = directory / "users.json"
@@ -158,6 +158,7 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
             "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
             "--spring.web.resources.static-locations=" + (runtime_root / "frontend/dist").as_uri() + "/",
             f"--xa.mass.redis.url={redis_url}", f"--xa.mass.redis.scope={scope}",
+            "--xa.mass.users.member-permission-grants-json=" + json.dumps({EXTERNAL_USER: ["runtime.view"]}),
             f"--xa.mass.project-assembly.projects[0].project-id={PROOF_PROJECT}",
             "--xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=any",
             "--xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups=true",
@@ -560,6 +561,6 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
                "totalCheckedItems": sum(row["items"] for row in witnesses), "idleSeconds": 65,
                "revokedHostDisconnected": True, "remainingHostExecutedAfterReconnect": True,
                "claims": "Packaged Runtime and the published Worker Simulator kit over verified TLS gateway; the kit's "
-                         "finite-round command as a Project-scoped operator; Any finite execution and raw export"}
+                         "finite-round command as a Project-scoped member; Any finite execution and raw export"}
     (proof_root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary

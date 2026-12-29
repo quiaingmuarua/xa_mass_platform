@@ -1403,6 +1403,9 @@ ingress allowlist for the [application routes](../README.md#native-messages-gate
 With XA LLM enabled, explicitly set
 `xa.mass.scenarios.llm.member-creation-enabled: true` to allow
 [member onboarding](../README.md#member-access). The default is false.
+The platform creates the `member` preset independently of this switch.
+The switch controls onboarding. A new customer gets only `chat` and retains
+the same platform identity when further Projects are added.
 Check the permitted groups before enrollment. A delegated creator can leave
 the member unassigned or assign their own enabled user group. Commercial
 conditions and destinations remain subject to the member's personal key.

@@ -5,7 +5,7 @@ import json
 import re
 
 from deployment.common import Problem, api, canonical, digest, need, observe, pending, private, read_json, wait_for
-from verify_upgrade import verify_llm
+from verify_upgrade import ordinary_member, verify_llm
 
 
 def requests(cfg):
@@ -255,10 +255,7 @@ SELECT_CALLS = (
 def discover_calls(read, activation, users):
     """Propose one unambiguous pair. The normal live and historical verifier still decides eligibility."""
     since = round(datetime.fromisoformat(activation["activatedAt"].replace("Z", "+00:00")).timestamp() * 1000)
-    grants = {r["id"]: set(r["permissions"]) for r in read("/roles")}
-    members = {u["userId"] for u in users if u["enabled"] and "chat" in u["projectIds"]
-               and "chat.use" in grants[u["role"]] and not grants[u["role"]].intersection(
-                   {"platform.manage", "projects.manage", "chat.members.create", "workers.provide", "chat.customers.view"})}
+    members = {u["userId"] for u in users if ordinary_member(u)}
     page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")
     groups = {}
     counts = {"native": 0, "playground": 0}

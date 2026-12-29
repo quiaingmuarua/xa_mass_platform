@@ -49,24 +49,23 @@ class LlmMemberDirectoryTest {
     }
 
     @Test
-    void upgradesOnceAndPublishesOnlyOneCredential() throws Exception {
+    void keepsTheSamePlatformPresetsAndPublishesOnlyOneCredential() throws Exception {
         var file = Files.write(temp.resolve("seed.json"), SEED.getContentAsByteArray());
         var backup = Files.readAllBytes(file);
         String newKey;
         try (var db = PgFixture.open(temp.resolve("control-plane.sqlite"), file)) {
             try (var old = open(file, db, false)) {
                 assertThat(old.roles()).hasSize(4);
-                assertThat(old.authenticate(devKey("1001")).role()).isEqualTo("operator");
+                assertThat(old.authenticate(devKey("1001")).role()).isEqualTo("member");
             }
             Files.delete(file);
             try (var users = open(file, db, true)) {
-                assertThat(users.roles()).hasSize(5);
+                assertThat(users.roles()).hasSize(4);
                 var admin = users.authenticate(devKey("1000"));
                 users.createRole(admin, new UserDirectory.NewRole("member-issuer","委托开户",List.of("chat.use","chat.members.create"),null));
                 users.create(admin, new UserDirectory.User("owner", "Owner", "member-issuer", CHAT));
                 var owner = users.authenticate(users.issueAccessKey(admin, "owner").accessKey());
-                for (var bad : List.of(new UserDirectory.User("test1","X","member",List.of()),
-                        new UserDirectory.User("test1","X","member",CHAT,List.of("supply")),
+                for (var bad : List.of(new UserDirectory.User("test1","X","member",CHAT,List.of("supply")),
                         new UserDirectory.User("test1","X","member-issuer",List.of("chat","messages"))))
                     assertThatThrownBy(() -> users.create(admin, bad)).isInstanceOf(ServerException.class);
                 assertThatThrownBy(() -> users.createMember(owner, "reserved", "Alice",connection -> null, () -> {}))
@@ -99,7 +98,7 @@ class LlmMemberDirectoryTest {
                 assertThatThrownBy(() -> users.createMember(owner, "alice", "Duplicate",connection -> null, () -> {})).isInstanceOf(ServerException.class);
             }
             try (var reopened = open(file, db, true)) {
-                assertThat(reopened.roles()).hasSize(6);
+                assertThat(reopened.roles()).hasSize(5);
                 assertThat(reopened.authenticate(newKey).userId()).isEqualTo("alice");
             }
             try (var users = open(file, db, false)) {
@@ -140,12 +139,12 @@ class LlmMemberDirectoryTest {
         var file = Files.write(temp.resolve("seed.json"), SEED.getContentAsByteArray());
         try (var db = PgFixture.open(temp.resolve("agent-db"),file)) {
             try (var prior = open(file,db,true)) {
-                assertThat(prior.roles()).hasSize(5);
+                assertThat(prior.roles()).hasSize(4);
             }
             String active;
             try (var users = open(file,db,true)) {
                 var admin = users.authenticate(devKey("1000"));
-                assertThat(users.roles()).hasSize(5);
+                assertThat(users.roles()).hasSize(4);
                 users.create(admin,new UserDirectory.User("alpha","Partner A","agent",List.of("chat")));
                 var first = users.issueAccessKey(admin,"alpha");
                 var agent = users.authenticate(first.accessKey());
@@ -184,7 +183,7 @@ class LlmMemberDirectoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
         var file = Files.write(temp.resolve("users.json"), SEED.getContentAsByteArray());
         try (var db = PgFixture.open(file,file); var users = open(file,db,true)) {
-            assertThat(users.roles()).hasSize(5);
+            assertThat(users.roles()).hasSize(4);
             assertThatThrownBy(() -> new UserDirectory(projects, new PostgresUserDirectoryStore(db,JSON),
                     Map.of("member",List.of("users.manage")),ENABLED)).isInstanceOf(IllegalArgumentException.class);
             db.inTransaction(c -> {
@@ -260,11 +259,11 @@ class LlmMemberDirectoryTest {
                     .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
                     .addFilters(new AccessKeyFilter(users,JSON)).build();
             String auth = "Bearer " + devKey("1000");
-            for (String field : List.of("roles", "permissions", "workerGroupIds")) {
+            for (String field : List.of("roles", "permissions", "effectivePermissions", "workerGroupIds")) {
                 var input = new java.util.HashMap<String, Object>();
                 input.put("userId", "extra");
                 input.put("displayName", "Extra");
-                input.put("role", "operator");
+                input.put("role", "member");
                 input.put("projectIds", List.of());
                 input.put(field, List.of("admin"));
                 mvc.perform(post("/api/v1/users").header("Authorization", auth).contentType("application/json")

@@ -125,11 +125,29 @@ public final class LegacyImport {
         var accounts = new ArrayList<UserDirectory.SeedUser>();
         var legacy = Map.of("llm-agent","agent-reader","llm-admin","member-issuer","llm-member","member");
         boolean old = source.roles().stream().noneMatch(r -> r.permissions().contains("platform.use"));
+        boolean hasOperator = source.roles().stream().anyMatch(r -> r.id().equals("operator"));
         for (var role : source.roles()) {
             var id = role.id();
+            if (hasOperator && Set.of("llm-member", "member").contains(id)) {
+                if (!role.permissions().equals(List.of("chat.use")) || !role.taskScope().equals("own")
+                        || !role.projectScope().equals("assigned"))
+                    throw new SQLException("Reconcile incompatible legacy membership");
+                continue;
+            }
             var permissions = new LinkedHashSet<>(role.permissions());
             if (old && Set.of("admin","operator").contains(id)) permissions.add("platform.use");
             if (old && id.equals("admin")) permissions.addAll(List.of("platform.manage","projects.manage","projects.observe"));
+            if (id.equals("operator")) {
+                if (source.roles().stream().anyMatch(r -> Set.of("member", "llm-member").contains(r.id()))
+                        && !permissions.contains("chat.use")) {
+                    if (source.users().stream().anyMatch(u -> u.role().equals("operator") && u.projectIds().contains("chat")))
+                        throw new SQLException("Cannot expand a legacy operator's chat access");
+                    permissions.add("chat.use");
+                }
+                roles.add(new UserDirectory.Role("member", "普通成员", List.copyOf(permissions),
+                        role.taskScope(), role.projectScope(), "/?view=home"));
+                continue;
+            }
             var label = switch (id) {
                 case "llm-agent" -> "客户只读";
                 case "llm-member" -> "项目成员";
@@ -150,6 +168,7 @@ public final class LegacyImport {
                         || user.allProjects()) throw new SQLException("Split mixed supplier and business account");
                 role = "supplier";
             }
+            if (role.equals("operator")) role = "member";
             if (user.role().equals("llm-member")) customers.add(id);
             if (user.role().equals("llm-agent") && grants.isEmpty()) grants = List.of("chat");
             accounts.add(new UserDirectory.SeedUser(id, user.displayName(), role, grants, user.accessKeySha256(),

@@ -12,8 +12,8 @@ import static org.assertj.core.api.Assertions.*;
 
 class TaskCallerTest {
     private final com.xa.mass.server.user.UserDirectory directory = com.xa.mass.server.testing.TaskCallers.directory(
-            new com.xa.mass.server.user.UserDirectory.User("outside1", "Outside", "operator", List.of("messages")),
-            new com.xa.mass.server.user.UserDirectory.User("1001", "A", "operator", List.of("messages")));
+            new com.xa.mass.server.user.UserDirectory.User("outside1", "Outside", "member", List.of("messages")),
+            new com.xa.mass.server.user.UserDirectory.User("1001", "A", "member", List.of("messages")));
     private TaskRuntime.TaskDescriptor task(String project, String owner, String input) {
         return new TaskRuntime.TaskDescriptor("t", "g", TaskRuntime.TaskIdleDisposition.CLOSE_WHEN_IDLE,
                 Map.of("priority", "0", "maxRetryTimes", "3"), List.of(), null,
@@ -31,12 +31,12 @@ class TaskCallerTest {
                 .isInstanceOfSatisfying(ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
     }
     @Test void ownershipAndInputAuthorityAreIndependentAndServiceAccessIsProjectBounded() {
-        var own = com.xa.mass.server.testing.TaskCallers.caller("1001", "operator", "messages", "example");
+        var own = com.xa.mass.server.testing.TaskCallers.caller("1001", "member", "messages", "example");
         var descriptor = task("messages", "1001", "messages");
         own.requireTask(descriptor);
         assertThatThrownBy(() -> own.requireInput(descriptor, TaskCaller.RAW_INPUT))
                 .isInstanceOfSatisfying(ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_OPERATION_NOT_SUPPORTED));
-        assertThatThrownBy(() -> com.xa.mass.server.testing.TaskCallers.caller("1002", "operator", "messages", "example").requireTask(descriptor))
+        assertThatThrownBy(() -> com.xa.mass.server.testing.TaskCallers.caller("1002", "member", "messages", "example").requireTask(descriptor))
                 .isInstanceOfSatisfying(ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         assertThatThrownBy(() -> own.selectUser("1002")).isInstanceOf(ServerException.class);
         com.xa.mass.server.testing.TaskCallers.caller("1000", "admin").requireTask(descriptor);

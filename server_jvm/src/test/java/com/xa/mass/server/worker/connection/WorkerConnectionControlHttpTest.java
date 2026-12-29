@@ -29,7 +29,7 @@ class WorkerConnectionControlHttpTest {
     @BeforeEach void setup() {
         users = com.xa.mass.server.testing.TaskCallers.directory(
                 new UserDirectory.User("admin", "Admin", "admin", List.of()),
-                new UserDirectory.User("operator", "Operator", "operator", List.of()));
+                new UserDirectory.User("operator", "Member", "member", List.of("messages")));
         var endpoints = new WorkerEndpointDirectory(Map.of("adapter", new WorkerEndpointDirectory.Endpoint(
                 WorkerTransportType.WEBSOCKET, URI.create("ws://localhost/worker"))), Map.of(WorkerTransportType.WEBSOCKET, "adapter"));
         var service = new WorkerConnectionControlService(catalog, endpoints, adapters, store, new OperationGuard());

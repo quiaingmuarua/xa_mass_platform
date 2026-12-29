@@ -1,20 +1,26 @@
 import { z } from "zod";
 import {
   authenticate,
+  permission,
   role,
   roleId,
   userId,
   type AuthenticatedUser
 } from "./current-user";
 import {
-  scopedRole,
+  customerManagementPreset,
   type ProjectAccessSubject,
   type RoleDefinition,
   type Permission,
   isRole,
   type NewRole
 } from "@/access-policy";
-import { loginHeaders, isAccessKey, type Login } from "@/access-session";
+import {
+  demoStoragePrefix,
+  loginHeaders,
+  isAccessKey,
+  type Login
+} from "@/access-session";
 import {
   developmentAccessKey,
   developmentRoles,
@@ -66,6 +72,7 @@ const user = z
     userId,
     displayName: z.string().min(1).max(80),
     role: roleId,
+    effectivePermissions: z.array(permission),
     projectIds: z.array(z.string().min(1)).max(100),
     workerGroupIds: z.array(z.string().min(1)).max(100).optional(),
     workerProvider: z.boolean().default(false),
@@ -111,7 +118,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     ]);
     const definitions = z.array(role).parse(roles);
     const ids = new Set(definitions.map((entry) => entry.id));
-    if (ids.size !== definitions.length || !ids.has("admin") || !ids.has("operator"))
+    if (ids.size !== definitions.length || !ids.has("admin") || !ids.has("member"))
       throw new Error("角色目录不完整");
     const entries = z.array(user).parse(users);
     if (entries.some((entry) => !ids.has(entry.role)))
@@ -221,6 +228,68 @@ function randomAccessKey() {
   );
 }
 
+// Mock simulates project grants. Production consumes the Server snapshot directly.
+type MemberExtra =
+  | "runtime.view"
+  | "batch-checks.configuration"
+  | "batch-checks.diagnostics";
+function mockAccess(
+  role: RoleDefinition,
+  user: ConsoleUser,
+  extra: readonly MemberExtra[]
+): RoleDefinition {
+  if (role.id === "member") {
+    const ids = user.projectIds;
+    const platform = ids.some((id) => id !== "chat");
+    const permissions = role.permissions.filter((permission) => {
+      switch (permission) {
+        case "chat.use":
+          return ids.includes("chat");
+        case "messages.use":
+          return ids.includes("messages");
+        case "batch-checks.tasks":
+          return ids.includes("batch-checks");
+        case "console.view":
+        case "platform.use":
+        case "credits.view":
+          return platform;
+        default:
+          return false;
+      }
+    });
+    if (platform)
+      permissions.push(
+        ...extra.filter((p) => p === "runtime.view" || ids.includes("batch-checks"))
+      );
+    let home = "/?view=home";
+    if (permissions.includes("console.view")) {
+      if (permissions.includes("batch-checks.tasks")) home = "/batch-checks";
+      else if (permissions.includes("messages.use")) home = "/messages";
+      else if (permissions.includes("runtime.view")) home = "/runtime/workers";
+    } else if (permissions.includes("chat.use")) home = "/llm/";
+    return { ...role, permissions, home, taskScope: "own", projectScope: "assigned" };
+  }
+  if (role.projectScope !== "all" || user.allProjects) return role;
+  const local: Permission[] = [
+    "console.view",
+    "projects.manage",
+    "projects.observe",
+    "chat.use",
+    "chat.members.create",
+    "messages.use",
+    "batch-checks.tasks",
+    "batch-checks.configuration",
+    "batch-checks.diagnostics"
+  ];
+  return {
+    ...role,
+    projectScope: "assigned",
+    taskScope: "own",
+    home: "/?view=projects",
+    permissions: role.permissions.filter((p) => local.includes(p))
+  };
+}
+
 /** One tab-scoped directory for both demo applications. Isolated tests can omit the cache. */
 export class MockUserDirectorySource implements UserDirectorySource {
   private users: ConsoleUser[];
@@ -233,9 +302,10 @@ export class MockUserDirectorySource implements UserDirectorySource {
   constructor(
     initialUsers = developmentUsers,
     roles = developmentRoles,
-    private readonly cache?: Storage
+    private readonly cache?: Storage,
+    private readonly memberGrants: Readonly<Record<string, readonly MemberExtra[]>> = {}
   ) {
-    const saved = cache?.getItem("xa-mass.demo.v1.directory");
+    const saved = cache?.getItem(demoStoragePrefix + "directory");
     if (saved) {
       const data = JSON.parse(saved) as UserDirectory & { digests: [string, string][] };
       roles = data.roles;
@@ -251,7 +321,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
   }
   private persist() {
     this.cache?.setItem(
-      "xa-mass.demo.v1.directory",
+      demoStoragePrefix + "directory",
       JSON.stringify({ ...this.snapshot(), digests: [...this.keys] })
     );
   }
@@ -259,7 +329,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
   // active credential digest and cannot authenticate against the HTTP API.
   sessionReference(key: string | null, user?: string) {
     if (!this.cache) return key;
-    const slot = "xa-mass.demo.v1.session";
+    const slot = demoStoragePrefix + "session";
     const current = this.cache.getItem(slot);
     if (key && user && current) {
       const session = JSON.parse(current);
@@ -283,8 +353,14 @@ export class MockUserDirectorySource implements UserDirectorySource {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
     return Array.from(new Uint8Array(bytes)).join("-");
   }
+  private access(user: ConsoleUser) {
+    const role = this.roles.find((r) => r.id === user.role);
+    if (!role) throw new TaskApiError(403, "用户角色未声明");
+    return mockAccess(role, user, this.memberGrants[user.userId] ?? []);
+  }
   private freeze(entry: ConsoleUser): ConsoleUser {
     return Object.freeze({
+      effectivePermissions: Object.freeze([...this.access(entry).permissions]),
       userId: entry.userId,
       displayName: entry.displayName,
       role: entry.role,
@@ -304,10 +380,9 @@ export class MockUserDirectorySource implements UserDirectorySource {
   ): TaskCaller & ProjectAccessSubject {
     const caller = requireCaller(declared);
     const user = this.users.find((user) => user.userId === caller.userId);
-    const definition = this.roles.find((role) => role.id === user?.role);
-    const role = definition && scopedRole(definition, !!user?.allProjects);
-    if (!user || !role || user.role !== caller.role)
-      throw new TaskApiError(403, "用户不存在或角色已在用户目录中变化");
+    if (!user?.enabled || user.role !== caller.role)
+      throw new TaskApiError(403, "用户已停用、不存在或角色已变更");
+    const role = this.access(user);
     if (
       projectId &&
       role.projectScope === "assigned" &&
@@ -331,7 +406,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       : this.cache
         ? await this.digest(accessKey)
         : accessKey;
-    const session = this.cache?.getItem("xa-mass.demo.v1.session");
+    const session = this.cache?.getItem(demoStoragePrefix + "session");
     const active = session ? JSON.parse(session) : undefined;
     const userId = [...this.keys].find(
       ([id, value]) =>
@@ -343,12 +418,11 @@ export class MockUserDirectorySource implements UserDirectorySource {
           : value === digest)
     )?.[0];
     const user = this.users.find((entry) => entry.userId === userId);
-    const role = this.roles.find((entry) => entry.id === user?.role);
-    if (!isAccessKey(accessKey) || !user || !role)
+    if (!isAccessKey(accessKey) || !user)
       throw new TaskApiError(401, "访问密钥无效或已被清除");
     return {
       user: { ...user, projectIds: [...user.projectIds] },
-      role: scopedRole(role, !!user.allProjects)
+      role: this.access(user)
     };
   }
   /** Mock-internal read used by other Mock sources and fixtures; the API equivalent requires a key. */
@@ -425,11 +499,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       !current.hasAccessKey ||
       current.allProjects ||
       current.projectIds.includes("chat") ||
-      this.roles
-        .find((r) => r.id === current.role)
-        ?.permissions.some(
-          (p) => p === "projects.manage" || p === "chat.members.create"
-        ) ||
+      current.role !== "member" ||
       !this.roles.find((r) => r.id === current.role)?.permissions.includes("chat.use")
     )
       throw new TaskApiError(403, "无法加入当前项目");
@@ -482,7 +552,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
     if (!definition) throw new Error("未声明的角色");
     this.resolveCaller(caller, undefined, "platform.manage");
     if (
-      definition.permissions.includes("chat.customers.view") &&
+      customerManagementPreset(definition) &&
       input.projectIds.some((id) => id !== "chat" && !prior?.projectIds.includes(id))
     )
       throw new Error("该项目未开放代理开户");
@@ -495,22 +565,17 @@ export class MockUserDirectorySource implements UserDirectorySource {
     )
       throw new Error("角色授权范围不正确");
     if (
-      !definition.permissions.includes("platform.use") &&
-      !definition.permissions.includes("chat.customers.view")
+      !["admin", "member"].includes(definition.id) &&
+      !customerManagementPreset(definition)
     ) {
       const expected = definition.permissions.includes("chat.use") ? ["chat"] : [];
-      if (
-        !(prior && definition.id === "member" && !input.projectIds.length) &&
-        JSON.stringify(input.projectIds) !== JSON.stringify(expected)
-      )
+      if (JSON.stringify(input.projectIds) !== JSON.stringify(expected))
         throw new Error("角色授权范围不正确");
     }
     if (
       prior &&
-      this.roles
-        .find((r) => r.id === prior.role)
-        ?.permissions.includes("chat.customers.view") !==
-        definition.permissions.includes("chat.customers.view")
+      customerManagementPreset(this.roles.find((r) => r.id === prior.role)) !==
+        customerManagementPreset(definition)
     )
       throw new Error("请使用独立账号管理客户");
     if (

@@ -260,7 +260,7 @@ it("rechecks current grants after denial without resending the write or logging 
   const me = (projectIds: string[]) =>
     Response.json({
       role: {
-        id: "operator",
+        id: "member",
         label: "Member",
         permissions: ["chat.use"],
         projectScope: "assigned",

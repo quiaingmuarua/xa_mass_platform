@@ -113,8 +113,8 @@ class TaskInputWorkflowTest {
                     TaskScoreBandCore.TaskScoreBand.PRE_REVIEW, 0L, 0));
             return new TaskRuntime.TaskCreationResult(TaskRuntime.TaskCreationStatus.CREATED);
         });
-        var alice = com.xa.mass.server.testing.TaskCallers.caller("alice", "operator", "p");
-        var bobby = com.xa.mass.server.testing.TaskCallers.caller("bobby", "operator", "p");
+        var alice = com.xa.mass.server.testing.TaskCallers.caller("alice", "member", "p");
+        var bobby = com.xa.mass.server.testing.TaskCallers.caller("bobby", "member", "p");
         var request = new TaskCreateRequest("same-request", "p", "g", 50, 3, List.of(), "name", Map.of("label", "one"));
         String first = creator().create(alice, request).taskId();
         assertThat(creator().create(com.xa.mass.server.testing.TaskCallers.caller("alice", "admin"), request).taskId()).isEqualTo(first);

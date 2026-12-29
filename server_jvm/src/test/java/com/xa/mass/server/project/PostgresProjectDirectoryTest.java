@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 class PostgresProjectDirectoryTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TaskCaller ADMIN = TaskCallers.caller("1000", "admin");
-    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "operator");
+    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "member");
 
     @TempDir Path temp;
 
@@ -102,10 +102,10 @@ class PostgresProjectDirectoryTest {
             assertThat(updated.allowsTargetedFunction("g1", "worker.phone")).isTrue();
 
             // Newly created Project is immediately grantable in UserDirectory without restart
-            var users = new UserDirectory(MAPPER,directory,db,"",null,
+            var users = new UserDirectory(MAPPER,directory,db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"));
             var granted = users.update(ADMIN, "1001", new UserDirectory.UpdateUser(
-                    "用户 A", "operator", List.of("batch-checks", "new-explorer")));
+                    "用户 A", "member", List.of("batch-checks", "new-explorer")));
             assertThat(granted.projectIds()).containsExactly("batch-checks", "new-explorer");
         }
 

@@ -561,15 +561,11 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         activity = Objects.requireNonNull(check);
     }
 
-    @Override public void checkExisting(String user) {
-        try {
-            database.inTransaction(c -> {
-                checkFirstJoin(c, user);
-                return null;
-            });
-        } catch (java.sql.SQLException e) {
-            throw new ServerException(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE, "offers.history", null, e);
-        }
+    @Override public RuntimeDatabase.SqlTransaction<Void> checkExisting(String user) {
+        return c -> {
+            checkFirstJoin(c, user);
+            return null;
+        };
     }
 
     void checkFirstJoin(java.sql.Connection c, String user) throws java.sql.SQLException {

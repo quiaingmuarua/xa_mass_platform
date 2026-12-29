@@ -23,6 +23,30 @@ export type Permission =
   | "reference.view"
   | "demo.control";
 
+export const permissionLabels: Record<Permission, string> = {
+  "chat.customers.view": "查看所属客户消费",
+  "chat.use": "使用模型",
+  "chat.members.create": "开通成员",
+  "runtime.view": "运行观测",
+  "console.view": "Console 入口",
+  "platform.use": "平台业务",
+  "platform.manage": "全平台管理",
+  "projects.manage": "项目管理",
+  "projects.observe": "项目观测",
+  "workers.provide": "向授权 WorkerGroup 提供执行资源",
+  "customers.create": "开通获授权项目的客户",
+  "users.manage": "用户管理",
+  "credits.manage": "平台钱包管理",
+  "credits.view": "查看 USD 余额",
+  "tasks.retention.manage": "任务留存",
+  "messages.use": "消息任务",
+  "batch-checks.tasks": "批量检查",
+  "batch-checks.configuration": "检查配置",
+  "batch-checks.diagnostics": "检查诊断",
+  "reference.view": "查看参考",
+  "demo.control": "演示控制"
+};
+
 export interface RoleDefinition {
   readonly id: RoleId;
   readonly label: string;
@@ -30,6 +54,19 @@ export interface RoleDefinition {
   readonly taskScope: "all" | "own";
   readonly projectScope: "all" | "assigned";
   readonly home: string;
+}
+
+// The account editor keeps the agent and legacy customer-reader categories separate
+// from business accounts. Operation checks use can() and the relevant Project.
+export function customerManagementPreset(role?: RoleDefinition): boolean {
+  return (
+    role?.id === "agent" ||
+    (role?.taskScope === "own" &&
+      role.projectScope === "assigned" &&
+      role.home === "/llm/customers" &&
+      role.permissions.length === 1 &&
+      role.permissions[0] === "chat.customers.view")
+  );
 }
 
 export type RoleId = string;
@@ -51,6 +88,8 @@ export interface AccessSubject {
   readonly userId: string;
   readonly role: RoleId;
   readonly allProjects?: boolean;
+  /** Saved account permissions. Logins rely on /me. */
+  readonly effectivePermissions?: readonly Permission[];
   /** Directory-admitted Mock operation snapshot; never sent as HTTP authority. */
   readonly access?: RoleDefinition;
 }
@@ -118,41 +157,24 @@ export function isRole(value: unknown): value is RoleId {
   return (
     typeof value === "string" &&
     /^[a-z][a-z0-9-]{2,47}$/.test(value) &&
-    value !== "service"
+    value !== "service" &&
+    value !== "operator"
   );
 }
-// Only role templates from the directory need scoping. /me is already the admitted snapshot.
-export function scopedRole(role: RoleDefinition, allProjects: boolean): RoleDefinition {
-  if (role.projectScope !== "all" || allProjects) return role;
-  const local: Permission[] = [
-    "console.view",
-    "projects.manage",
-    "projects.observe",
-    "chat.use",
-    "chat.members.create",
-    "messages.use",
-    "batch-checks.tasks",
-    "batch-checks.configuration",
-    "batch-checks.diagnostics"
-  ];
-  return {
-    ...role,
-    projectScope: "assigned",
-    taskScope: "own",
-    home: "/?view=projects",
-    permissions: role.permissions.filter((p) => local.includes(p))
-  };
-}
 export function can(subject: AccessSubject | null, permission: Permission): boolean {
+  if (!subject || !isRole(subject.role)) return false;
+  if (subject.access)
+    return (
+      subject.access.id === subject.role &&
+      subject.access.permissions.includes(permission)
+    );
+  if (subject.effectivePermissions)
+    return subject.effectivePermissions.includes(permission);
+  const template = roles[subject.role];
   return (
-    !!subject &&
-    isRole(subject.role) &&
-    (!subject.access || subject.access.id === subject.role) &&
-    !!(
-      subject.access ??
-      (roles[subject.role] &&
-        scopedRole(roles[subject.role], subject.allProjects !== false))
-    )?.permissions.includes(permission)
+    !!template &&
+    !(template.projectScope === "all" && subject.allProjects === false) &&
+    template.permissions.includes(permission)
   );
 }
 export function taskScope(subject: AccessSubject): "all" | "own" {

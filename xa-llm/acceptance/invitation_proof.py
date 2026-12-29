@@ -14,7 +14,7 @@ ACCOUNTS = "/api/v1/credits/accounts/"
 
 
 def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
-    def user(uid, role="operator"):
+    def user(uid, role="member"):
         http("/api/v1/users", dict(userId=uid, displayName=uid.title(), role=role,
                                    projectIds=["chat"] if role == "agent" else ["messages"]))
         return http("/api/v1/users/"+uid+"/access-key", {})["accessKey"]

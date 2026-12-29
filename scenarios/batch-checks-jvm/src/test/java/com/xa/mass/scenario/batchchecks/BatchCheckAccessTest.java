@@ -14,7 +14,7 @@ class BatchCheckAccessTest {
         var store = mock(BatchCheckConfigurationStore.class);
         var activator = mock(BatchCheckScenarioConfiguration.BatchCheckConfigurationActivator.class);
         var controller = new BatchCheckController(tasks, store, org.mockito.Mockito.mock(BatchCheckCredits.class), activator);
-        var operator = com.xa.mass.server.testing.TaskCallers.caller("outside1", "operator", "batch-checks");
+        var operator = com.xa.mass.server.testing.TaskCallers.caller("outside1", "member", "batch-checks");
         assertThatThrownBy(() -> controller.configuration(operator)).isInstanceOfSatisfying(ServerException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         assertThatThrownBy(() -> controller.saveConfiguration(operator, Map.of())).isInstanceOf(ServerException.class);

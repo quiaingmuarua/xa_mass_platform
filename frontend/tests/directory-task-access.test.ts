@@ -90,6 +90,10 @@ describe.each(["messages", "batch-checks"] as const)(
         A.userId
       );
       await expect(create(A)).rejects.toMatchObject({ status: 403 });
+      await expect(create({ ...A, role: "admin" })).rejects.toMatchObject({
+        status: 403
+      });
+      await directory.issueKey(ADMIN, A.userId);
       expect(await create({ ...A, role: "admin" })).toEqual(first);
       await directory.save(
         ADMIN,
@@ -99,6 +103,7 @@ describe.each(["messages", "batch-checks"] as const)(
       await expect(create({ ...A, role: "admin" })).rejects.toMatchObject({
         status: 403
       });
+      await directory.issueKey(ADMIN, A.userId);
       expect((await source.loadTask(A, first.taskId)).task.userId).toBe(A.userId);
       await expect(create({ userId: "missing", role: "admin" })).rejects.toMatchObject({
         status: 403

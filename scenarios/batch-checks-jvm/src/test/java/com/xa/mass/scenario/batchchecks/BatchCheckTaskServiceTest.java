@@ -96,14 +96,14 @@ class BatchCheckTaskServiceTest {
         assertThatThrownBy(() -> BatchCheckSpecification.parse(CALLER, other)).isInstanceOf(IllegalArgumentException.class);
     }
     @Test void creatorComesOnlyFromCallerAndRemainsInTheCreationFingerprint() {
-        var first = BatchCheckSpecification.parse(com.xa.mass.server.testing.TaskCallers.caller("  callera  ", "operator", "batch-checks"), request());
+        var first = BatchCheckSpecification.parse(com.xa.mass.server.testing.TaskCallers.caller("  callera  ", "member", "batch-checks"), request());
         var same = BatchCheckSpecification.parse(com.xa.mass.server.testing.TaskCallers.caller("callera", "admin"), request());
-        var other = BatchCheckSpecification.parse(com.xa.mass.server.testing.TaskCallers.caller("callerb", "operator", "batch-checks"), request());
+        var other = BatchCheckSpecification.parse(com.xa.mass.server.testing.TaskCallers.caller("callerb", "member", "batch-checks"), request());
         assertThat(first.fingerprint()).isEqualTo(same.fingerprint()).isNotEqualTo(other.fingerprint());
         assertThat(first.salt(LocalDate.of(2026, 10, 13))).isEqualTo(other.salt(LocalDate.of(2026, 10, 13)));
         try (var service = service()) {
-            service.create(com.xa.mass.server.testing.TaskCallers.caller("outside1", "operator", "batch-checks"), request());
-            verify(creation).createForRequest(eq(com.xa.mass.server.testing.TaskCallers.caller("outside1", "operator", "batch-checks")), eq("batch-checks"), argThat(req -> !req.metadata().containsKey("userId")
+            service.create(com.xa.mass.server.testing.TaskCallers.caller("outside1", "member", "batch-checks"), request());
+            verify(creation).createForRequest(eq(com.xa.mass.server.testing.TaskCallers.caller("outside1", "member", "batch-checks")), eq("batch-checks"), argThat(req -> !req.metadata().containsKey("userId")
                     && !req.metadata().containsKey("role")), anyString());
         }
         for (String field : List.of("userId", "role")) {
@@ -113,7 +113,7 @@ class BatchCheckTaskServiceTest {
     }
     @Test void foreignTaskRejectionPrecedesFileAndResourceEffects() {
         try (var service = service()) {
-            var foreign = com.xa.mass.server.testing.TaskCallers.caller("other", "operator", "batch-checks");
+            var foreign = com.xa.mass.server.testing.TaskCallers.caller("other", "member", "batch-checks");
             when(queries.get(foreign, "batch-checks", "task")).thenThrow(new com.xa.mass.server.error.ServerException(com.xa.mass.server.error.ServerErrorCode.TASK_ACCESS_DENIED, "test.access", null, null));
             var unreadable = new InputStream() { public int read() { throw new AssertionError("must not read upload"); } };
             for (org.assertj.core.api.ThrowableAssert.ThrowingCallable call : List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(

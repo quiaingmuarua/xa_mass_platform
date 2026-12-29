@@ -538,8 +538,9 @@ class Pipeline:
             return running
         self.prepare()
         if ((dry_run or not read_only) and self.action == "migrate" and self.previous
-                and self.db["running"] and self.db["minimumRuntimeContract"] < 4
-                and "V10__account_permissions.sql" in self.schema):
+                and not self.resume_migration and (
+                    self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema
+                    or self.db["minimumRuntimeContract"] < 10 and "V17__unified_project_member.sql" in self.schema)):
             self.account_plan = database.command(c, "plan-accounts")
         if ((dry_run or not read_only) and self.action == "migrate" and self.previous
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 6
@@ -797,7 +798,7 @@ class Pipeline:
                     runtime_data = checksum(folder / "redis.scope")
                 files = {}
                 sources = [c.state, c.receipt, *svc.units]
-                if runtime_data:
+                if runtime_data or self.action == "migrate":
                     sources.append(c.runtime)
                 for index, path in enumerate(dict.fromkeys(sources)):
                     if path.exists():
@@ -829,6 +830,8 @@ class Pipeline:
             and point["source"] == self.previous["target"]
             and point["redisScope"] == c.scope
             and (not cutover or (point.get("redisScopeSha256") and str(c.runtime) in point["files"]))
+            and (not self.resume_migration or "V17__unified_project_member.sql" not in self.schema
+                 or str(c.runtime) in point["files"] and check_file(c.runtime, point["files"][str(c.runtime)][1]))
             and (not point.get("redisScopeSha256") or check_file(target / "redis.scope", point["redisScopeSha256"]))
             and point["database"] == read_json(pg / "backup.json")
             and check_file(pg / "xa-mass.dump", point["database"]["sha256"])

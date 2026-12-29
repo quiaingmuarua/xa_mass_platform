@@ -105,7 +105,7 @@ describe("console access-key login and role policy", () => {
       {
         userId: "1003",
         displayName: "用户 C",
-        role: "operator",
+        role: "member",
         projectIds: ["batch-checks"]
       },
       {
@@ -130,14 +130,14 @@ describe("console access-key login and role policy", () => {
     expect(callerHeaders(OPERATOR_A)).toEqual({
       Authorization: `Bearer ${devKey("1001")}`
     });
-    expect(() => callerHeaders({ userId: "1001", role: "operator" })).toThrow();
+    expect(() => callerHeaders({ userId: "1001", role: "member" })).toThrow();
     const identity = createConsoleIdentity();
     await identity.login(devKey("1001"));
     const captured = identity.requireCaller();
     await identity.login(devKey("1000"));
     expect(callerHeaders(captured)).toEqual(callerHeaders(OPERATOR_A));
     expect(JSON.stringify(captured)).not.toContain("xak_");
-    expect({ ...captured }).toEqual({ userId: "1001", role: "operator" });
+    expect({ ...captured }).toEqual({ userId: "1001", role: "member" });
     expect(selectTaskUser(captured)).toBe("1001");
     expect(selectTaskUser(captured, "1001")).toBe("1001");
     expect(() => selectTaskUser(captured, "1002")).toThrow();
@@ -150,7 +150,7 @@ describe("console access-key login and role policy", () => {
     const user = {
       userId: "userc",
       displayName: "用户 C",
-      role: "operator" as const,
+      role: "member" as const,
       projectIds: ["messages"]
     };
     await expect(identity.saveUser(user)).rejects.toThrow("用户管理权限");
@@ -187,7 +187,7 @@ describe("console access-key login and role policy", () => {
     const user = {
       userId: "1001",
       displayName: "用户 A",
-      role: "operator" as const,
+      role: "member" as const,
       projectIds: []
     };
     await identity.saveUser(user, "1001");
@@ -204,7 +204,7 @@ describe("console access-key login and role policy", () => {
     expect(consoleHome(identity.requireCurrent())).toBe("/runtime/workers");
     expect(canUseConsole(identity.requireCurrent(), "users.manage")).toBe(true);
     await expect(
-      identity.saveUser({ ...user, role: "operator" }, "1001")
+      identity.saveUser({ ...user, role: "member" }, "1001")
     ).rejects.toThrow("当前登录用户");
     await expect(identity.saveUser({ ...user, userId: "INVALID" })).rejects.toThrow(
       "userId"

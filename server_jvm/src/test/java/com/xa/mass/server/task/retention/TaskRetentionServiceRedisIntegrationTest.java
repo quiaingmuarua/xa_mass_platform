@@ -191,7 +191,7 @@ class TaskRetentionServiceRedisIntegrationTest {
     @Test void authorizationPrecedesHistoryAndHistoryExpiredTasksDoNotRequirePublication() throws Exception {
         var files = spy(archive);
         var service = maintenance(files, creations);
-        assertThatThrownBy(() -> service.run(TaskCallers.caller("1001", "operator", "p"), "unknown"))
+        assertThatThrownBy(() -> service.run(TaskCallers.caller("1001", "member", "p"), "unknown"))
                 .isInstanceOfSatisfying(com.xa.mass.server.error.ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(com.xa.mass.server.error.ServerErrorCode.TASK_ACCESS_DENIED));
         verifyNoInteractions(files);
         String id = create(); closeWithResult(id);

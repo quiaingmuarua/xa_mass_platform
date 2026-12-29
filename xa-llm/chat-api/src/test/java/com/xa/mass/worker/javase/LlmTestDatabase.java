@@ -29,7 +29,7 @@ public final class LlmTestDatabase implements AutoCloseable {
                 for (var id : ids)
                     update(c,"""
                             INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
-                            SELECT ?,max(ordinal)+1,?,'operator' FROM platform.users ON CONFLICT DO NOTHING
+                            SELECT ?,max(ordinal)+1,?,'member' FROM platform.users ON CONFLICT DO NOTHING
                             """,id,id);
                 return null;
             });

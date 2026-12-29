@@ -145,7 +145,7 @@ def prepare_consumers(module, run, witness, *, check_grants=False):
         run.consumer_admission = {
             "invalidKey": denied_inference(run, "invalid-" + secrets.token_hex(16), 401),
             "missingProject": denied_inference(run, create_user(module, run, witness, "denied"), 403),
-            "role": "operator",
+            "role": "member",
         }
     return key
 

@@ -40,7 +40,7 @@ public final class PersonalTestAccess implements AutoCloseable {
 
     public static String assign(Consumption c, UserDirectory users, String owner, String channel, List<String> models) {
         when(users.findUser(owner)).thenReturn(new UserDirectory.UserView(owner,owner,"member",
-                List.of("chat"),false,List.of(),false,false,true,List.of("github")));
+                List.of("chat"),false,List.of(),false,false,true,List.of("github"),List.of("chat.use")));
         when(users.allowed(owner,"chat.use","chat")).thenReturn(true);
         save(c, Map.of("group", Map.of("id", "lab", "name", "Lab", "description", "", "enabled", true,
                 "revision", 0L, "recommended", false, "defaults", Map.of(), "channels",

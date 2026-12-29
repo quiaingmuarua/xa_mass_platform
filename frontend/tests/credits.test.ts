@@ -99,7 +99,7 @@ describe("credit account facts", () => {
       source.transactions(ADMIN, "1002", first.nextCursor!)
     ).rejects.toMatchObject({ status: 400 });
   });
-  it("uses current directory permissions, permits admin self and has no Project gate", async () => {
+  it("uses current permissions and preserves the same wallet through withdrawal and regrant", async () => {
     const { source, directory } = setup();
     await source.adjust(ADMIN, "1000", input(1));
     await expect(source.account(OPERATOR_A, "1002")).rejects.toMatchObject({
@@ -117,6 +117,14 @@ describe("credit account facts", () => {
       { ...developmentUsers[1]!, displayName: "renamed", projectIds: [] },
       "1001"
     );
+    await expect(source.account(OPERATOR_A, "1001")).rejects.toMatchObject({
+      status: 403
+    });
+    await directory.save(
+      ADMIN,
+      { ...developmentUsers[1]!, projectIds: ["messages"] },
+      "1001"
+    );
     expect((await source.account(OPERATOR_A, "1001")).balance).toBe(100);
     await directory.setEnabled(ADMIN, "1001", false);
     await directory.save(
@@ -127,6 +135,10 @@ describe("credit account facts", () => {
     await expect(source.account(OPERATOR_A, "1001")).rejects.toMatchObject({
       status: 403
     });
+    await expect(
+      source.account({ ...OPERATOR_A, role: "admin" }, "1001")
+    ).rejects.toMatchObject({ status: 403 });
+    await directory.issueKey(ADMIN, "1001");
     expect(
       (await source.account({ ...OPERATOR_A, role: "admin" }, "1001")).balance
     ).toBe(100);

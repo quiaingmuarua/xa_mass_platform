@@ -60,7 +60,7 @@ class WorkerGroupManagementServiceTest {
 
     private static final com.xa.mass.server.user.UserDirectory TEST_USERS = TaskCallers.directory(
             new com.xa.mass.server.user.UserDirectory.User("admin1", "Admin", "admin", List.of()),
-            new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "operator", List.of())
+            new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "member", List.of())
     );
     private static final TaskCaller ADMIN = TEST_USERS.authenticate(TaskCallers.devKey("admin1"));
     private static final TaskCaller OPERATOR = TEST_USERS.authenticate(TaskCallers.devKey("oper1"));

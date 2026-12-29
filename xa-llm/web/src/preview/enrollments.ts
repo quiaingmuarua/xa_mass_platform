@@ -140,6 +140,14 @@ export function enrollmentPreview(demo: Demo) {
         (o) => o.id === body.offer && o.revision === body.revision
       );
       if (!offer) invalid();
+      if (p.existing) {
+        try {
+          demoDirectory().checkJoin(p.userId);
+          checkExisting(p.userId);
+        } catch {
+          invalid();
+        }
+      }
       p.agentId = actor.userId;
       p.offer = offer;
       return;

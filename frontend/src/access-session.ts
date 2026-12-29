@@ -1,9 +1,10 @@
 import { shallowRef } from "vue";
 import { z } from "zod";
 
+export const demoStoragePrefix = "xa-mass.demo.v2.";
 export const accessKeyStorageKey =
   __LLM_DEMO__ && import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock"
-    ? "xa-mass.demo.v1.login"
+    ? demoStoragePrefix + "login"
     : "xa-mass.console-access-key";
 const provider = z.enum(["github", "google"]);
 export type Provider = z.infer<typeof provider>;

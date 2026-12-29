@@ -267,7 +267,8 @@ file is not committed and is not a compatibility contract.
 The same archive carries Console at `frontend/dist/index.html` and the
 [XA LLM site](../../xa-llm/README.md#console-workspace) at
 `frontend/dist/llm/index.html`. Keep shared static assets together. See
-[role migration and rollback](../../xa-llm/deployment/README.md#member-creation)
+[member migration](POSTGRESQL.md#ordinary-member-cutover) and
+[XA LLM enrollment](../../xa-llm/deployment/README.md#member-creation)
 before enabling delegated accounts.
 
 Build an explicit release version:
@@ -512,8 +513,8 @@ save and activate the check. The canary reads the effective Catalog before using
 
 The hourly job in [Public Runtime Acceptance](../../.github/workflows/independent-runtime-nightly.yml)
 runs one Java 21 caller through the Runtime SDK with the pre-funded `canary`
-operator (`STAGING_CANARY_ACCESS_KEY`) and a separate read-only fleet account
-(`STAGING_CANARY_OBSERVER_KEY`) in `release-preview-load`. Only the operator owns
+member (`STAGING_CANARY_ACCESS_KEY`) and a separate read-only fleet account
+(`STAGING_CANARY_OBSERVER_KEY`) in `release-preview-load`. Only the member owns
 RPC, creates Tasks and approves charges. Give the observer `runtime.view` (also
 implies `console.view`) with no Project or WorkerGroup grants. Do not pass an
 administrator credential to the job. Its [configuration](staging-canary.properties)
@@ -632,7 +633,7 @@ candidate producer. The job runs on affected changes and every full manual
 Proof. Promotion uses only a matching receipt in that run.
 
 For a selected source run the same job commands locally from a checkout.
-Add `--from-tag v5.4.0` to `.github/scripts/forward_inputs.py` for that baseline.
+Add `--from-tag v5.5.0` to `.github/scripts/forward_inputs.py` for that baseline.
 Keep the networked acquisition step separate. Run
 [forward_upgrade.py](forward_upgrade.py) under `sudo unshare -n` with the
 downloaded source manifest, both ZIPs and hashes, old Host JAR, target commit,
@@ -644,5 +645,12 @@ for the harness owner to signal completion with DIR/done. Give that operator
 only namespace access, target coordinates, checksum, configuration path and
 explicit authority for the synthetic pair. The proof checks original identities,
 billing, actual requests and a repeated run before removing its fixture.
+The v5.5.0 transition includes empty, disabled, single and multi-Project
+operators, restricted roles, original keys and synthetic GitHub and Google
+bindings. The harness seeds external identities only with the isolated
+source stopped and reads them back through its cold directory. It tests a
+missing named grant before drain, then checks the reviewed grants, continued
+business access, refusal by the old binary and another cold start. See
+[ordinary member cutover](POSTGRESQL.md#ordinary-member-cutover).
 A separate v5.3.0 price investigation uses `--legacy-prices`. None of these
 tests need a production credential, real upstream or SSH connection.

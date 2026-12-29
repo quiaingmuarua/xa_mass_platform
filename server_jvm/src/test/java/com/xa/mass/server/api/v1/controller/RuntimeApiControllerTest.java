@@ -396,7 +396,7 @@ class RuntimeApiControllerTest {
                                         com.xa.mass.server.testsupport.TaskRetentionFixtures.rpcChannels(),
                                         com.xa.mass.server.testing.TaskCallers.directory(
                                                 new com.xa.mass.server.user.UserDirectory.User("proof", "Proof", "admin", java.util.List.of()),
-                                                new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "operator", java.util.List.of("test-project"))))
+                                                new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "member", java.util.List.of("test-project"))))
                         , org.mockito.Mockito.mock(com.xa.mass.server.task.directory.TaskDirectory.class)),
                         new TaskDataController(
                                 taskData,
@@ -415,7 +415,7 @@ class RuntimeApiControllerTest {
                 .addFilters(new RequestIdFilter(), new com.xa.mass.server.api.AccessKeyFilter(
                         com.xa.mass.server.testing.TaskCallers.directory(
                                 new com.xa.mass.server.user.UserDirectory.User("proof", "Proof", "admin", java.util.List.of()),
-                                new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "operator", java.util.List.of("test-project"))),
+                                new com.xa.mass.server.user.UserDirectory.User("oper1", "Operator", "member", java.util.List.of("test-project"))),
                         tools.jackson.databind.json.JsonMapper.builder().build()))
                 .build();
     }

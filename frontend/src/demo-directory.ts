@@ -5,6 +5,7 @@ import {
   type ConsoleUser
 } from "./development-users";
 import type { RoleDefinition } from "./access-policy";
+import { demoStoragePrefix } from "./access-session";
 import { MockUserDirectorySource } from "./user-directory-source";
 
 export const demoLogins = [
@@ -18,7 +19,7 @@ const credentials = [
   ["first", "新消费者", "member"],
   ["guide", "多渠道接入", "member"],
   ["viewer", "资源观察员", "viewer"],
-  ["alice", "普通用户", "operator"],
+  ["alice", "普通用户", "member"],
   ["east", "华东团队", "agent"]
 ] as const;
 const users: ConsoleUser[] = [
@@ -41,7 +42,7 @@ const users: ConsoleUser[] = [
   }
 ];
 const roles: RoleDefinition[] = developmentRoles.map((r) => {
-  if (!r.permissions.includes("platform.use")) return r;
+  if (!r.permissions.includes("platform.manage")) return r;
   return {
     ...r,
     permissions: [
@@ -54,7 +55,6 @@ const roles: RoleDefinition[] = developmentRoles.map((r) => {
   };
 });
 for (const [id, label, permissions] of [
-  ["member", "项目成员", ["chat.use"]],
   ["member-issuer", "委托开户", ["chat.use", "chat.members.create"]],
   ["viewer", "资源观察员", ["chat.use", "runtime.view", "console.view"]]
 ] as const)
@@ -97,12 +97,12 @@ export function resetDemo() {
   const store = storage();
   if (store) {
     for (const key of Object.keys(store))
-      if (key.startsWith("xa-mass.demo.v1.")) store.removeItem(key);
+      if (key.startsWith(demoStoragePrefix)) store.removeItem(key);
   }
   location.replace(location.pathname.startsWith("/llm") ? "/llm/login" : "/");
 }
 
-const slot = "xa-mass.demo.v1.supplier";
+const slot = demoStoragePrefix + "supplier";
 export function activeSupplier() {
   return storage()?.getItem(slot);
 }

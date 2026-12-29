@@ -139,7 +139,10 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xa-llm/acceptance"))
     from deployment_calls import approve_and_exercise
 
-    # The previous release installs real systemd services. Provision only through its public APIs.
+    previous_roles = tuple(map(int, args.origin["version"].split("."))) < (5, 6, 0)
+    ordinary = "operator" if previous_roles else "member"
+    # The source installer owns schema and bootstrap. Its API cannot create a historical
+    # customer-reader role, so include the two valid legacy templates in its private seed.
     examples = old / "examples/batch-checks"
     config["runtime"].update(
         {
@@ -176,6 +179,12 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         reference.chmod(0o644)
         overlay = (examples / "batch-checks-runtime.yaml").read_text()
         assert "    scenarios:\n" in overlay
+        if previous_roles:
+            overlay = overlay.replace("    scenarios:\n",
+                """    users:
+      role-permission-grants-json: '{"operator":["runtime.view"]}'
+    scenarios:
+""")
         config["runtime"]["host-config"] = write(
             d / "host.yaml",
             overlay.replace(
@@ -270,6 +279,16 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         print("PASS real V9 old points, saved and live USD through HTTPS, quoted task, no grants", flush=True)
         return dict(passed=True, legacyPrices=True, source=args.origin, target=args.destination)
 
+    initial_file = Path(config["initialization"]["administrator-seed"])
+    seed = json.loads(initial_file.read_bytes())
+    for role, grants, home in (
+        ("agent-reader", ["chat.customers.view"], "/llm/customers"),
+        ("member-issuer", ["chat.use", "chat.members.create"], "/llm/"),
+    ):
+        assert all(r["id"] != role for r in seed["roles"])
+        seed["roles"].append(dict(id=role, label=role, permissions=grants,
+                                  taskScope="own", projectScope="assigned", home=home))
+    write(initial_file, json.dumps(seed))
     first, _ = cli(code=2)
     assert first["stage"] == "Verify", first["code"]
     approve_and_exercise(d, host, stack, http, admin, browser_check=False)
@@ -282,18 +301,60 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
 
     for user, role, projects in (
         ("reseller", "agent", ["chat"]),
-        ("blocked", "operator", []),
+        ("issuer", "member-issuer", ["chat"]),
+        ("reader", "agent-reader", ["chat"]),
+        ("mixed", ordinary, ["chat", "batch-checks"]),
+        ("blocked", ordinary, []),
+        ("modelonly", ordinary, ["chat"]),
+        ("pending", ordinary, []),
         ("smoke", "member", ["chat"]),
-        ("tester", "operator", ["batch-checks"]),
+        ("tester", ordinary, ["batch-checks"]),
     ):
         http("users", data=dict(userId=user, displayName=user, role=role, projectIds=projects))
-    for uid in ("reseller", "blocked", "tester"):
+    original_keys = {}
+    for uid in ("reseller", "issuer", "reader", "blocked", "tester", "mixed", "modelonly", "pending"):
         key = http(f"users/{uid}/access-key", data={})["accessKey"]
+        original_keys[uid] = key
         if uid == "blocked":
             revoked = key
             http("users/blocked/enabled", data={"enabled": False})
         elif uid == "tester":
             tester = key
+    def stop_fixture():
+        subprocess.run(["systemctl", "stop", d.name], check=True, timeout=150)
+        assert pg.sql("SELECT run_id IS NULL FROM platform.deployment").strip() == "t"
+
+    def old_compatibility(compatible):
+        manifest = json.loads((old / "manifest.json").read_bytes())
+        result = subprocess.run(["java", "-jar", old / manifest["serverJar"], "db", "compatible"],
+                                capture_output=True, timeout=100, env={**os.environ, **pg.environment(pg.name, "migrator")})
+        if compatible:
+            assert result.returncode == 0, "The previous binary did not recognize its own stopped database"
+        else:
+            assert result.returncode != 0 and b"Unconfirmed or incompatible deployment schema" in result.stderr, (
+                "The previous binary did not reject the new minimum Runtime contract")
+
+    def start_fixture():
+        subprocess.run(["systemctl", "start", d.name], check=True, timeout=150)
+        end = time.monotonic() + 100
+        while True:
+            try:
+                if http("me")["userId"] == "1000" and len(http(
+                        "runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]) >= 16:
+                    return
+            except (AssertionError, OSError):
+                pass
+            assert time.monotonic() < end, "Fixture did not recover its authenticated Runtime and Workers"
+            time.sleep(1)
+
+    # There is no outbound network in this isolated release test. Seed only synthetic
+    # bindings at rest, then use the original Runtime's own directory as the baseline.
+    stop_fixture()
+    old_compatibility(True)
+    pg.sql("""INSERT INTO platform.external_identities VALUES
+              ('github','fixture-subject','mixed',123,'Legacy GitHub'),
+              ('google','fixture-google','modelonly',124,'Legacy Google')""")
+    start_fixture()
     groups = http("llm/consumption/groups")
     policy = dict(
         revision=groups["revision"],
@@ -407,8 +468,16 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         policy = http("llm/consumption/groups")
         customer = next(row for row in policy["members"] if row["id"] == "customer")
         grants = {g["id"]: (g["enabled"], g["channels"], g["defaults"], g["chargeCredits"]) for g in policy["groups"]}
-        identities = {u["userId"]: (u["role"],u["enabled"],u["hasAccessKey"],sorted(u["projectIds"]),
-                     sorted(u["workerGroupIds"])) for u in http("users")}
+        identities = {u["userId"]: ("member" if source and previous_roles and u["role"] == "operator" else u["role"],
+                     u["displayName"], u["enabled"], u["hasAccessKey"], sorted(u["projectIds"]), sorted(u["workerGroupIds"]),
+                     sorted(u["loginProviders"]), u["allProjects"]) for u in http("users")}
+        bindings = pg.sql("""SELECT provider,subject,user_id,linked_at,display_label
+                              FROM platform.external_identities ORDER BY provider,subject""")
+        key_state = hashlib.sha256(pg.sql(
+            "SELECT user_id,access_key_sha256 FROM platform.users ORDER BY user_id").encode()).hexdigest()
+        assert identities["mixed"][-2] == ["github"] and identities["modelonly"][-2] == ["google"]
+        assert http("me", original_keys["reader"])["role"]["permissions"] == ["chat.customers.view"]
+        assert set(http("me", original_keys["issuer"])["role"]["permissions"]) == {"chat.use", "chat.members.create"}
         definitions = http("llm/supply/definitions")
         if source:
             # Pre-V16 has Messages supply only. Require the upgraded API to return its explicit
@@ -430,6 +499,8 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         return dict(
             customer=customer,
             identities=identities,
+            bindings=bindings,
+            key_state=key_state,
             grants=grants,
             models=definitions["actualModels"],
             channels=definitions["apiProviders"],
@@ -464,6 +535,19 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     write(conf, json.dumps(config))
     old_pid = pid()
     baseline = len((d / "suppliers/responses.log").read_text().splitlines())
+    if previous_roles:
+        assert "runtime.view" in http("me", tester)["role"]["permissions"]
+        host_file = Path(config["runtime"]["host-config"])
+        prior_grants = """      role-permission-grants-json: '{"operator":["runtime.view"]}'"""
+        original_host = host_file.read_text()
+        assert prior_grants in original_host
+        host_file.write_text(original_host.replace(prior_grants, "      member-permission-grants-json: '{}'"))
+        blocked = run("--dry-run", code=3)
+        assert blocked["code"] == "ACCOUNT_CONFLICT" and pid() == old_pid
+        assert blocked["actual"]["accounts"] == [
+            dict(user=uid, requiredMemberGrants=["runtime.view"]) for uid in ("mixed", "tester")]
+        host_file.write_text(original_host.replace(prior_grants,
+                            """      member-permission-grants-json: '{"mixed":["runtime.view"],"tester":["runtime.view"]}'"""))
     plan = run("--dry-run")
     assert not plan["ready"] and plan["requiredInputs"] == ["acceptance.authorized"]
     assert run(code=3)["code"] == "DECISIONS_REQUIRED" and old_pid == pid()
@@ -534,6 +618,38 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "10"
+    stop_fixture()
+    old_compatibility(not previous_roles)
+    start_fixture()
+    check_continuity()
+    assert "operator" not in {r["id"] for r in http("roles")}
+    for uid, permissions in (("modelonly", ["chat.use"]), ("pending", [])):
+        me = http("me", original_keys[uid])
+        assert me["userId"] == uid and me["role"]["id"] == "member" and me["role"]["permissions"] == permissions
+        http("projects", original_keys[uid], expected=403)
+    if previous_roles:
+        assert "runtime.view" in http("me", tester)["role"]["permissions"]
+        assert {"runtime.view", "chat.use", "batch-checks.tasks"}.issubset(
+            http("me", original_keys["mixed"])["role"]["permissions"])
+        assert http("batch-checks/catalog", original_keys["mixed"])["checks"]
+    # Project changes keep both the login and the application's existing customer history.
+    def customer_projects(ids):
+        return http("users/customer", data=dict(displayName="Customer", role="member", projectIds=ids), method="PUT")
+
+    assert "chat.use" not in customer_projects(["batch-checks"])["effectivePermissions"]
+    assert http("batch-checks/catalog", login)["checks"]
+    http("llm/v1/models", kept["token"], expected=403)
+    http("projects/chat/enrollments/request", login, dict(userId="customer", displayName="Customer"), expected=409)
+    assert customer_projects(["chat"])["effectivePermissions"] == ["chat.use"]
+    check_continuity()
+    http("users", data=dict(userId="legacy", displayName="Invalid", role="operator", projectIds=[]), expected=400)
+    http("users", data=dict(userId="fresh", displayName="Fresh", role="member", projectIds=["batch-checks"]))
+    fresh = http("users/fresh/access-key", data={})["accessKey"]
+    me = http("me", fresh)
+    assert "runtime.view" not in me["role"]["permissions"] and "batch-checks.tasks" in me["role"]["permissions"]
+    assert http("batch-checks/catalog", fresh)["checks"]
+    assert pg.sql("SELECT count(*) FROM llm.customers WHERE user_id IN ('fresh','modelonly','pending','tester','mixed','reader','issuer')").strip() == "0"
     print(
         "PASS clean target CLI, preserved PG and Worker identities, two calls, cleanup, NO_CHANGE", flush=True
     )

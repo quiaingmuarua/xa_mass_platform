@@ -34,15 +34,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
     @Override
     public UserDirectory.Seed load(UnaryOperator<UserDirectory.Seed> validateSeed) throws IOException {
         if (!isEmpty()) {
-            var original = loadAll();
-            UserDirectory.Seed loaded = validateSeed.apply(original);
-            if (!original.roles().equals(loaded.roles())) {
-                run("add application roles", () -> database.inTransaction(connection -> {
-                    int start = original.roles().size();
-                    insertRoles(connection, mapper, loaded.roles().subList(start, loaded.roles().size()), start);
-                    return null;
-                }));
-            }
+            UserDirectory.Seed loaded = validateSeed.apply(loadAll());
             LOG.log(System.Logger.Level.INFO, "Loaded user directory from control-plane PostgreSQL ({0} users)",
                     loaded.users().size());
             return loaded;
@@ -92,7 +84,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 () -> database.inTransaction(connection -> readSeed(connection, mapper)));
     }
 
-    static UserDirectory.Seed readSeed(java.sql.Connection connection, ObjectMapper mapper) throws SQLException {
+    static List<UserDirectory.Role> readRoles(java.sql.Connection connection, ObjectMapper mapper) throws SQLException {
         var roles = new ArrayList<UserDirectory.Role>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery(
@@ -109,6 +101,11 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 ));
             }
         }
+        return roles;
+    }
+
+    static UserDirectory.Seed readSeed(java.sql.Connection connection, ObjectMapper mapper) throws SQLException {
+        var roles = readRoles(connection, mapper);
         var projectsByUser = new LinkedHashMap<String, List<String>>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery(

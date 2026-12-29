@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { ElDialog } from "element-plus";
 import { consoleIdentity as identity } from "@/console-identity";
-import { can, roles } from "@/access-policy";
+import { roles } from "@/access-policy";
 import type { ConsoleUser } from "@/development-users";
 
 const props = defineProps<{ initialUser?: string }>();
@@ -24,7 +24,8 @@ const suppliers = computed(() =>
   identity.users.filter((u) => u.workerGroupIds?.length)
 );
 const editable = (u: ConsoleUser) =>
-  u.userId !== identity.current.value?.userId && can(u, "workers.provide");
+  u.userId !== identity.current.value?.userId &&
+  roles[u.role]?.permissions.includes("workers.provide");
 const candidates = computed(() =>
   identity.users.filter((u) => editable(u) && !u.workerGroupIds?.length)
 );

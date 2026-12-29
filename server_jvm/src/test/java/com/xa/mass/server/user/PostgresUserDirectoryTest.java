@@ -143,7 +143,7 @@ class PostgresUserDirectoryTest {
         var loader = new DefaultResourceLoader();
 
         try (var db = PgFixture.open(dbPath,seedFile);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+             var directory = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(Files.exists(temp.resolve("users.json.lock"))).isFalse();
             assertThat(Files.readAllBytes(seedFile)).isEqualTo(devBytes);
@@ -151,7 +151,7 @@ class PostgresUserDirectoryTest {
             assertThat(directory.authenticate(devKey("1000")).userId()).isEqualTo("1000");
 
             var admin = directory.authenticate(devKey("1000"));
-            directory.create(admin, new UserDirectory.User("userc", "User C", "operator", List.of("messages")));
+            directory.create(admin, new UserDirectory.User("userc", "User C", "member", List.of("messages")));
             // PostgreSQL mode never mutates the original users.json seed file.
             assertThat(Files.readAllBytes(seedFile)).isEqualTo(devBytes);
         }
@@ -159,7 +159,7 @@ class PostgresUserDirectoryTest {
         // Remove the original seed file; subsequent consumer restart loads directly from PostgreSQL even with blank seed.
         Files.delete(seedFile);
         try (var db = PgFixture.open(dbPath);
-             var restarted = new UserDirectory(MAPPER,projects(),db,"",null,
+             var restarted = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(restarted.users()).extracting(UserDirectory.UserView::userId)
                     .containsExactly("1000", "1001", "1002", "userc");
@@ -172,7 +172,7 @@ class PostgresUserDirectoryTest {
         Path dbPath = temp.resolve("crud-pg");
         String issuedKey;
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+             var directory = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             var mvc = client(directory);
             mvc.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
@@ -228,7 +228,7 @@ class PostgresUserDirectoryTest {
         }
 
         try (var db = PgFixture.open(dbPath);
-             var restarted = new UserDirectory(MAPPER,projects(),db,"",null,
+             var restarted = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             assertThat(restarted.authenticate(issuedKey).userId()).isEqualTo("userc");
             assertThat(restarted.users()).filteredOn(u -> u.userId().equals("userc")).singleElement()
@@ -249,7 +249,7 @@ class PostgresUserDirectoryTest {
     void hotPathReadsUseInMemorySnapshotWithoutPostgresIoAndFailedWritesKeepSnapshotIntact() throws Exception {
         Path dbPath = temp.resolve("snapshot-reads-pg");
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+             var directory = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"))) {
             // Close the underlying PostgreSQL connection while UserDirectory remains active.
             db.close();
@@ -324,7 +324,7 @@ class PostgresUserDirectoryTest {
             try (var directory = new UserDirectory(projects(), failingStore)) {
                 var admin = directory.authenticate(devKey("1000"));
                 assertThatThrownBy(() -> directory.update(admin, "1001",
-                        new UserDirectory.UpdateUser("Changed", "operator", List.of("messages"))))
+                        new UserDirectory.UpdateUser("Changed", "member", List.of("messages"))))
                         .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.USER_DIRECTORY_UNAVAILABLE));
                 assertThat(directory.users()).filteredOn(u -> u.userId().equals("1001")).singleElement()
                         .extracting(UserDirectory.UserView::displayName).isNotEqualTo("Changed");
@@ -336,14 +336,14 @@ class PostgresUserDirectoryTest {
     void concurrentDuplicateCreatesHaveOneWinnerAndMalformedSeedLeavesDatabaseEmpty() throws Exception {
         Path dbPath = temp.resolve("concurrent-pg");
         try (var db = PgFixture.open(dbPath);
-             var directory = new UserDirectory(MAPPER,projects(),db,"",null,
+             var directory = new UserDirectory(MAPPER,projects(),db,"","",null,
                      new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"));
              var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var admin = directory.authenticate(devKey("1000"));
             var results = executor.invokeAll(IntStream.range(0, 8)
                     .mapToObj(index -> (Callable<Boolean>) () -> {
                         try {
-                            directory.create(admin, new UserDirectory.User("userc", "C", "operator", List.of("messages")));
+                            directory.create(admin, new UserDirectory.User("userc", "C", "member", List.of("messages")));
                             return true;
                         } catch (ServerException rejected) {
                             return false;

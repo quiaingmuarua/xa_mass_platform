@@ -138,7 +138,8 @@ nightly jobs have separate concurrency groups. Both publish `summary.json` and
 `summary.md` with seven-day retention.
 
 At minute 15 of every hour, the Distribution Java Canary runs with a 10-minute
-budget. A pre-funded `operator` checks the scheduling state of the standing
+budget. A pre-funded `member` makes business calls. A separate read-only
+account checks the scheduling state of the standing
 `persistent-workers` and `staging-java-workers` Groups over public HTTPS. Both
 business calls use the registration Handler in `staging-java-workers`. The Canary
 verifies the pre-provisioned raw RPC channel's Project (`staging-rpc`), owner,

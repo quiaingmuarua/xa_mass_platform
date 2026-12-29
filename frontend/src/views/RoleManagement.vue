@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { permissionLabels as labels, isRole } from "@/access-policy";
 import { computed, reactive, ref } from "vue";
 import { ElDrawer } from "element-plus";
 import { Plus, Refresh, ArrowRight } from "@element-plus/icons-vue";
@@ -18,28 +19,6 @@ const saving = ref(false);
 const error = ref("");
 const notice = ref("");
 const selected = ref<RoleDefinition>();
-const labels: Partial<Record<Permission, string>> = {
-  "chat.use": "使用模型",
-  "chat.members.create": "开通成员",
-  "runtime.view": "运行观测",
-  "console.view": "Console 入口",
-  "platform.use": "平台业务",
-  "platform.manage": "全平台管理",
-  "projects.manage": "项目管理",
-  "projects.observe": "项目观测",
-  "workers.provide": "向授权 WorkerGroup 提供执行资源",
-  "customers.create": "开通获授权项目的客户",
-  "users.manage": "用户管理",
-  "credits.manage": "平台钱包管理",
-  "credits.view": "查看 USD 余额",
-  "tasks.retention.manage": "任务留存",
-  "messages.use": "消息任务",
-  "batch-checks.tasks": "批量检查",
-  "batch-checks.configuration": "检查配置",
-  "batch-checks.diagnostics": "检查诊断",
-  "reference.view": "查看参考",
-  "demo.control": "演示控制"
-};
 const rows = computed(() => {
   const counts = new Map<string, number>();
   for (const user of consoleIdentity.users)
@@ -61,8 +40,7 @@ const home = computed(() =>
 );
 const ready = computed(
   () =>
-    /^[a-z][a-z0-9-]{2,47}$/.test(form.id) &&
-    form.id !== "service" &&
+    isRole(form.id) &&
     form.label.trim() &&
     chosen.value.length &&
     !Object.hasOwn(roles, form.id)
@@ -137,7 +115,7 @@ async function save() {
         ><code>{{ row.id }}</code></template
       ></el-table-column
     >
-    <el-table-column label="有效能力" min-width="252"
+    <el-table-column label="模板能力" min-width="252"
       ><template #default="{ row }">
         <div class="tags">
           <el-tag
@@ -184,7 +162,8 @@ async function save() {
         {{ selected.taskScope === "all" ? "全部任务" : "本人任务" }} ·
         {{ selected.projectScope === "all" ? "全部 Project" : "仅显式授权的 Project" }}
       </p>
-      <h3>有效能力</h3>
+      <h3>模板能力</h3>
+      <p>账号实际权限取决于项目范围与部署授权，请在用户管理中查看。</p>
       <div v-for="p in selected.permissions" :key="p" class="permission">
         <span>{{ labels[p] }}</span
         ><code>{{ p }}</code>

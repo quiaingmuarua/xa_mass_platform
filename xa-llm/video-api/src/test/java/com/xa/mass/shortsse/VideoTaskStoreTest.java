@@ -17,7 +17,7 @@ class VideoTaskStoreTest {
             db.inTransaction(c -> {
                 c.createStatement().executeUpdate("""
                     INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
-                    SELECT 'pilot',max(ordinal)+1,'Test','operator' FROM platform.users
+                    SELECT 'pilot',max(ordinal)+1,'Test','member' FROM platform.users
                     """);
                 return null;
             });
