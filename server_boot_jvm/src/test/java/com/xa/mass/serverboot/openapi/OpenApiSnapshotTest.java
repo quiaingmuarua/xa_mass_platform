@@ -110,6 +110,12 @@ class OpenApiSnapshotTest {
         assertThat(paths.path("/api/v1/llm/supply/definitions/desktop/{modelProvider}").has("post")).isTrue();
         var turn = paths.path("/api/v1/llm/v1/messages");
         assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "400", "401", "403"));
+        var video = "/api/v1/llm/ark/v3/contents/generations/tasks";
+        assertThat(paths.path(video).propertyNames()).contains("get", "post");
+        assertThat(paths.path(video + "/{id}").propertyNames()).contains("get", "delete");
+        assertThat(paths.path(video).path("post").path("security").toString()).doesNotContain("browserSession");
+        assertThat(paths.path("/api/v1/llm/usage/videos").has("get")).isTrue();
+        assertThat(paths.path("/api/v1/llm/usage/videos/{id}/media").has("get")).isTrue();
         var usage = paths.path("/api/v1/llm/usage").path("get");
         assertChatResponses(usage, Set.of("200", "400", "401", "403"));
         assertThat(usage.path("parameters").valueStream().map(x -> x.path("name").asText()).toList())

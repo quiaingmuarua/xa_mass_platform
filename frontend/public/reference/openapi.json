@@ -40,6 +40,9 @@
           "displayName" : {
             "type" : "string"
           },
+          "kind" : {
+            "type" : "string"
+          },
           "modelProvider" : {
             "type" : "string"
           }
@@ -154,6 +157,9 @@
               "type" : "string"
             },
             "type" : "object"
+          },
+          "protocol" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -430,6 +436,15 @@
           },
           "requireQualifiedChannels" : {
             "type" : "boolean"
+          },
+          "videoEnabled" : {
+            "type" : "boolean"
+          },
+          "videoModels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -684,6 +699,9 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "stopVideo" : {
+            "type" : "boolean"
+          },
           "usageType" : {
             "type" : "string"
           }
@@ -853,6 +871,14 @@
         },
         "type" : "object"
       },
+      "Created" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CreatedMember" : {
         "properties" : {
           "accessKey" : {
@@ -866,6 +892,44 @@
           },
           "userId" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Creation" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "duration" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "generate_audio" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "ratio" : {
+            "type" : "string"
+          },
+          "resolution" : {
+            "type" : "string"
+          },
+          "return_last_frame" : {
+            "type" : "boolean"
+          },
+          "seed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "watermark" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -1034,6 +1098,10 @@
           "operation" : {
             "type" : "string"
           },
+          "protocol" : {
+            "enum" : [ "anthropic_messages", "seedance" ],
+            "type" : "string"
+          },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
@@ -1077,6 +1145,10 @@
             "type" : "string"
           },
           "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "chat", "video" ],
             "type" : "string"
           },
           "modelProvider" : {
@@ -1807,6 +1879,9 @@
           },
           "verifying" : {
             "type" : "boolean"
+          },
+          "video" : {
+            "$ref" : "#/components/schemas/VideoStatus"
           }
         },
         "type" : "object"
@@ -3372,6 +3447,22 @@
           },
           "zone" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Page" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5870,6 +5961,101 @@
         },
         "type" : "object"
       },
+      "VideoPage" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/VideoRow"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "VideoRow" : {
+        "properties" : {
+          "channel" : {
+            "type" : "string"
+          },
+          "completionTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "details" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "instance" : {
+            "type" : "string"
+          },
+          "keyId" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "totalTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updatedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "VideoStatus" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "largestBatch" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "queued" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "running" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "stopped" : {
+            "type" : "boolean"
+          },
+          "uncertain" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "View" : {
         "properties" : {
           "apiProviders" : {
@@ -7614,6 +7800,227 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Replace this agent's grantable groups after reviewing their current identities",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/ark/v3/contents/generations/tasks" : {
+      "get" : {
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Last 7 days, newest first. Repeat filter.task_ids. Read task detail to renew a media link.",
+        "operationId" : "listVideos",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page_num"
+        }, {
+          "in" : "query",
+          "name" : "page_size"
+        }, {
+          "in" : "query",
+          "name" : "filter.task_ids",
+          "schema" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        }, {
+          "in" : "query",
+          "name" : "filter.status"
+        }, {
+          "in" : "query",
+          "name" : "filter.model"
+        }, {
+          "in" : "query",
+          "name" : "filter.service_tier"
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Page"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List Ark video tasks for this personal Key",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
+        "operationId" : "createVideo",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Creation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Created"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Create an Ark video generation task",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/ark/v3/contents/generations/tasks/{id}" : {
+      "delete" : {
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only the official Beijing Ark endpoint supports queued cancellation. Krill requires a terminal task. Usage facts remain after deletion.",
+        "operationId" : "deleteVideo",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Cancel an Ark queued task or delete a terminal video",
+        "tags" : [ "Tasks" ]
+      },
+      "get" : {
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary.",
+        "operationId" : "getVideo",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Get one Ark video task",
         "tags" : [ "Tasks" ]
       }
     },
@@ -12513,6 +12920,106 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Inspect Usage writes, global settlement capacity and temporary model/channel/streaming pauses for chat management",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos" : {
+      "get" : {
+        "description" : "scope=me or global (chat projects.manage). No media links. Optional key, model, status, host, instance, page and size. Host and instance require management.",
+        "operationId" : "videoHistory",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoPage"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Observe video usage across personal Keys",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/{id}/media" : {
+      "get" : {
+        "operationId" : "videoMedia",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "type" : "string"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Get temporary media links for one of the caller's successful videos",
         "tags" : [ "Tasks" ]
       }
     },

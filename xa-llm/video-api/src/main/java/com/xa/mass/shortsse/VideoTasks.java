@@ -14,6 +14,9 @@ import java.io.IOException;
 
 /** Native pilot operations share the employee/customer account, Key and supply. No synthetic chat usage. */
 final class VideoTasks implements AutoCloseable {
+    private static final java.util.Set<String> REFUSED = java.util.Set.of("video_upstream_rejected",
+            "video_model_unavailable", "video_supply_balance", "video_content_rejected", "video_parameter_rejected",
+            "video_supply_auth", "video_supply_forbidden", "video_rate_limited");
     private final ChatChannel channel;
     private final VideoExchange exchange;
     private final Settlement settlement;
@@ -72,14 +75,13 @@ final class VideoTasks implements AutoCloseable {
             if (!reply.success()) {
                 int status = reply.status();
                 if (status >= 500 || status < 400 || status == 408) throw new Failure(502, "video_submission_unknown");
-                if (status == 429) throw new Failure(429, "video_rate_limited");
-                throw new Failure(status == 400 || status == 422 ? status : 502, "video_upstream_rejected");
+                var reason = REFUSED.contains(reply.body()) ? reply.body() : "video_upstream_rejected";
+                throw new Failure(status == 400 || status == 422 || status == 429 ? status : 502, reason);
             }
             upstream = SeedanceProtocol.accepted(reply.body());
             if (call.origin() == null) throw new Failure(502, "video_submission_unknown");
         } catch (RuntimeException problem) {
-            boolean rejected = problem instanceof Failure f &&
-                    ("video_upstream_rejected".equals(f.reason) || "video_rate_limited".equals(f.reason));
+            boolean rejected = problem instanceof Failure f && REFUSED.contains(f.reason);
             Failure failure = rejected ? (Failure)problem : call.origin() == null
                     ? new Failure(503, "video_not_dispatched") : new Failure(502, "video_submission_unknown");
             lookup.watch(store.submitted(task, call.origin(), null, failure.reason));

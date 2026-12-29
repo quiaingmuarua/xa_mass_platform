@@ -59,6 +59,32 @@ final class SeedanceHandler {
         throw new IOException("video_id");
     }
 
+    static String reason(okhttp3.Response response) {
+        // Never hand a free-form message, request ID, request body or arbitrary vendor code to a customer.
+        String code = "";
+        try {
+            var document = com.google.gson.JsonParser.parseString(response.peekBody(16384).string());
+            code = document.getAsJsonObject().getAsJsonObject("error").get("code").getAsString();
+        } catch (RuntimeException | IOException ignored) { /* Status still proves explicit refusal. */ }
+        if (code.startsWith("ModelNotOpen") || code.startsWith("InvalidEndpointOrModel")
+                || code.startsWith("EndpointNotFound") || code.startsWith("ModelNotFound")
+                || code.startsWith("InvalidModel") || code.startsWith("ModelAccessDenied"))
+            return "video_model_unavailable";
+        if (code.startsWith("AccountOverdue") || code.startsWith("InsufficientBalance")
+                || code.startsWith("BalanceInsufficient") || code.startsWith("Arrearage")
+                || code.startsWith("AccountNotFunded") || response.code() == 402)
+            return "video_supply_balance";
+        if (code.contains("SensitiveContent") || code.startsWith("ContentRisk")) return "video_content_rejected";
+        return switch (response.code()) {
+            case 400, 422 -> "video_parameter_rejected";
+            case 401 -> "video_supply_auth";
+            case 403 -> "video_supply_forbidden";
+            case 404 -> "video_model_unavailable";
+            case 429 -> "video_rate_limited";
+            default -> "video_upstream_rejected";
+        };
+    }
+
     private void execute(Map<String, Object> input, WorkerStreamExecution execution) throws IOException {
         try {
             var call = http.newCall(request(input));
@@ -67,7 +93,12 @@ final class SeedanceHandler {
             try (var response = call.execute()) {
                 String after = response.header("Retry-After", "");
                 execution.emit(response.code() + "/" + (after.matches("[0-9]{1,9}") ? after : "0"));
-                if (!response.isSuccessful() || "delete".equals(input.get("operation"))) return;
+                if (!response.isSuccessful()) {
+                    if ("create".equals(input.get("operation")) && response.code() >= 400 && response.code() < 500)
+                        execution.emit(reason(response));
+                    return;
+                }
+                if ("delete".equals(input.get("operation"))) return;
                 if (!response.header("Content-Type", "").split(";")[0].trim().equalsIgnoreCase("application/json")
                         || response.body().source().request(MAX_RESPONSE + 1L))
                     throw new IOException("video_response");

@@ -53,10 +53,10 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                            String restriction,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            VideoStatus video) {}
-    public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt) {}
+    public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt, int largestBatch) {}
 
     private volatile java.util.function.BiFunction<String,Boolean,VideoStatus> videoStatus =
-            (id, stopped) -> new VideoStatus(stopped, 0, 0, 0, null);
+            (id, stopped) -> new VideoStatus(stopped, 0, 0, 0, null, 0);
     public void observeVideo(java.util.function.BiFunction<String,Boolean,VideoStatus> observation) {
         videoStatus = Objects.requireNonNull(observation);
     }
@@ -73,6 +73,13 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         var provider = instance.upstream();
         return provider.channel.video() && definition.equals(provider.channel.definitionId)
                 && provider.models().contains(model) && consumption.trusted(provider);
+    }
+
+    /** Only the reviewed Ark origin documents queue cancellation. Compatible relays may delete terminal tasks only. */
+    public boolean cancelsQueuedVideo(String id) {
+        var instance = saved.providers.get(id);
+        return instance != null && instance.upstream().channel.video()
+                && "ark.cn-beijing.volces.com".equalsIgnoreCase(instance.upstream().channel.endpoint.getHost());
     }
 
     public Set<String> videoInstances(String definition, String model) {

@@ -71,8 +71,8 @@ public final class VideoController implements AutoCloseable {
 
     @Capability("chat.use")
     @DeleteMapping(VIDEO_TASKS + "/{id}")
-    @Operation(summary="Delete a terminal Ark video task", description=NATIVE +
-            " Krill does not support cancelling queued or running tasks. Usage facts remain after deletion.")
+    @Operation(summary="Cancel an Ark queued task or delete a terminal video", description=NATIVE +
+            " Only the official Beijing Ark endpoint supports queued cancellation. Krill requires a terminal task. Usage facts remain after deletion.")
     public Map<String,Object> deleteVideo(@Parameter(hidden=true) TaskCaller caller, @PathVariable String id,
                                           HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("x-should-retry", "false");
@@ -187,9 +187,15 @@ public final class VideoController implements AutoCloseable {
         String message = switch (failure.reason) {
             case "video_submission_unknown" -> "Submission uncertain. Check your task history before attempting another creation.";
             case "video_not_found" -> "Video task not found.";
-            case "video_not_terminal" -> "This provider only deletes terminal video tasks.";
+            case "video_not_terminal" -> "This task cannot be cancelled in its current state.";
+            case "video_state_changed" -> "Task status changed. Read it again before deciding whether to delete it.";
+            case "video_cancel_unconfirmed", "video_delete_unconfirmed" -> "Outcome unconfirmed. Check the task before taking another action.";
             case "video_capacity" -> "Wait for active video tasks to finish.";
             case "video_pilot_required" -> "Video generation requires an explicit pilot grant.";
+            case "video_model_unavailable" -> "This provider does not expose the selected model to this account.";
+            case "video_supply_forbidden", "video_supply_auth", "video_supply_balance" -> "The upstream account cannot accept this request. Contact the operator.";
+            case "video_parameter_rejected" -> "The provider rejected a generation parameter.";
+            case "video_content_rejected" -> "The provider rejected this content.";
             case "video_disabled" -> "Video generation is disabled.";
             case "video_model_required" -> "Choose an authorized video model.";
             case "unsupported_video_option", "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";

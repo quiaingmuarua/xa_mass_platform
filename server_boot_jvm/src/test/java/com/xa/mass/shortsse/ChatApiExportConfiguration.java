@@ -17,6 +17,8 @@ public class ChatApiExportConfiguration {
         return new MessagesController(channel, mock(TaskRpcStreamService.class), mapper, CallObserver.NOOP);
     }
 
+    @Bean VideoController videoDocumentation() { return new VideoController(null); }
+
     @Bean UsageHistoryController usageHistoryDocumentation() {
         return new UsageHistoryController(null, null, null, null);
     }

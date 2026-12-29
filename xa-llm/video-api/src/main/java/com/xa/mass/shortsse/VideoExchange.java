@@ -65,6 +65,10 @@ final class VideoExchange {
         }
     }
 
+    boolean cancelsQueued(Origin origin) {
+        return host.hostKey().equals(origin.host) && host.cancelsQueuedVideo(origin.instance);
+    }
+
     Reply query(Origin origin, String operation, List<String> ids) {
         if (!host.hostKey().equals(origin.host) || !host.videoEnabled(origin.instance, origin.channel, origin.model, false))
             throw new Failure(503, "video_supply_unavailable");

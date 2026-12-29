@@ -31,6 +31,7 @@ final class VideoLookup implements AutoCloseable {
     private static final class Account {
         final ReentrantLock lock = new ReentrantLock();
         volatile Long lastSuccess;
+        volatile int largestBatch;
         long resumeAt;
     }
 
@@ -66,23 +67,28 @@ final class VideoLookup implements AutoCloseable {
             if (task.origin() != null && id.equals(task.origin().instance())) unknown++;
         var account = accounts.get(id);
         return new ManagedBuiltInChatHost.VideoStatus(stopped, queued, running, unknown,
-                account == null ? null : account.lastSuccess);
+                account == null ? null : account.lastSuccess, account == null ? 0 : account.largestBatch);
     }
 
     private void tick() {
         if (pending.isEmpty()) return;
         // One lane per original account. No concurrent poll of the same IDs, even if one supplier stalls.
-        var groups = new LinkedHashMap<Origin,List<Task>>();
-        pending.values().forEach(t -> groups.computeIfAbsent(t.origin(), ignored -> new ArrayList<>()).add(t));
+        var groups = new LinkedHashMap<String,Map<Origin,List<Task>>>();
+        pending.values().forEach(t -> groups.computeIfAbsent(t.origin().instance(), ignored -> new LinkedHashMap<>())
+                .computeIfAbsent(t.origin(), ignored -> new ArrayList<>()).add(t));
         var work = new ArrayList<java.util.concurrent.Callable<Void>>();
-        groups.forEach((origin, tasks) -> work.add(() -> {
-            var account = account(origin);
-            if (!account.lock.tryLock()) return null;
+        groups.forEach((id, models) -> work.add(() -> {
+            var account = accounts.computeIfAbsent(id, ignored -> new Account());
+            account.lock.lockInterruptibly();
             try {
-                for (int from = 0; from < tasks.size() && !Thread.currentThread().isInterrupted(); from += BATCH) {
-                    var batch = tasks.subList(from, Math.min(from + BATCH, tasks.size()));
-                    if (!eligible(account)) break;
-                    lookup(account, origin, batch);
+                // Distinct models on one credential share an account lock and rate limit. Skipping a
+                // contended lock here could indefinitely starve the second model after a restart.
+                for (var group : models.entrySet()) {
+                    var tasks = group.getValue();
+                    for (int from = 0; from < tasks.size() && !Thread.currentThread().isInterrupted(); from += BATCH) {
+                        if (!eligible(account)) return null;
+                        lookup(account, group.getKey(), tasks.subList(from, Math.min(from + BATCH, tasks.size())));
+                    }
                 }
             } catch (RuntimeException failure) {
                 // Retain all unconfirmed tasks. No response, key or URL in logs.
@@ -113,6 +119,7 @@ final class VideoLookup implements AutoCloseable {
         }
         Map<String,SeedanceProtocol.Status> results = reply.success()
                 ? SeedanceProtocol.results(reply.body(), true, Set.copyOf(ids)) : Map.of();
+        account.largestBatch = Math.max(account.largestBatch, results.size());
         // Process all valid batch results first. A single missing item must not starve its peers.
         for (var task : tasks) {
             var result = results.get(task.upstream());
@@ -183,15 +190,37 @@ final class VideoLookup implements AutoCloseable {
     }
 
     void delete(Task task) {
-        if (task.active()) throw new Failure(400, "video_not_terminal");
+        boolean cancel = task.state().equals("queued") && exchange.cancelsQueued(task.origin());
+        if (task.active() && !cancel) throw new Failure(400, "video_not_terminal");
         var account = account(task.origin());
         account.lock.lock();
         try {
             if (!eligible(account)) throw new Failure(503, "video_lookup_delayed");
+            // DELETE has two meanings in Ark. Do not turn an intended cancellation into a later deletion.
+            if (cancel) {
+                var latest = store.owned(task.user(), task.key(), task.id());
+                if (!latest.state().equals("queued")) throw new Failure(409, "video_state_changed");
+                var fresh = exact(account, latest);
+                if (fresh == null) throw new Failure(503, "video_lookup_delayed");
+                if (!fresh.state().equals("queued")) {
+                    apply(account, latest, fresh);
+                    throw new Failure(409, "video_state_changed");
+                }
+            } else {
+                store.owned(task.user(), task.key(), task.id());
+            }
             var result = exchange.query(task.origin(), "delete", List.of(task.upstream()));
             if (!result.success()) {
                 if (result.status() == 429) defer(account, Math.max(10, result.retryAfter()));
                 throw new Failure(502, "video_delete_unconfirmed");
+            }
+            if (cancel) {
+                // Keep a cancelled task visible. Only a verified status can close a still-active task.
+                var confirmed = exact(account, task);
+                if (confirmed != null) apply(account, task, confirmed);
+                if (confirmed == null || !confirmed.state().equals("cancelled"))
+                    throw new Failure(502, "video_cancel_unconfirmed");
+                return;
             }
             store.hide(task);
             synchronized (this) { links.remove(task.id()); }
