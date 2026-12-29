@@ -74,13 +74,18 @@ const model = computed(() => props.directory.actualModels[selected.value]);
 const spec = computed(() =>
   priceMatch(snapshot.value, model.value?.modelProvider, selected.value)
 );
+const channels = computed(() => {
+  const key = selected.value;
+  if (!key || makers.value) return [];
+  return Object.entries(props.directory.apiProviders)
+    .filter(([, v]) => Object.hasOwn(v.modelMapping, key))
+    .map(([id, v]) => ({ id, name: v.displayName, upstream: v.modelMapping[key] }));
+});
 const blockers = computed(() => {
   const key = selected.value;
   if (!key || makers.value) return [];
   return [
-    ...Object.entries(props.directory.apiProviders)
-      .filter(([, v]) => Object.hasOwn(v.modelMapping, key))
-      .map(([, v]) => "API 渠道 · " + v.displayName),
+    ...channels.value.map((v) => "API 渠道 · " + v.name),
     ...Object.entries(props.directory.desktopMappings ?? {})
       .filter(([, v]) => Object.values(v.models).includes(key))
       .map(([k]) => "Desktop · " + k)
@@ -475,8 +480,10 @@ async function save() {
       </div>
       <div v-else-if="selected" class="llm editor definition-form">
         <div>
-          <small>{{ selected }}</small>
           <h2>{{ entries[selected].displayName || selected }}</h2>
+          <div class="definition-identity">
+            {{ makers ? "厂商 ID" : "实际模型 ID" }} · <code>{{ selected }}</code>
+          </div>
         </div>
         <div class="detail-actions">
           <button
@@ -538,6 +545,19 @@ async function save() {
             · 客户端别名
             {{ model.aliases?.join("、") || "无" }}
           </p>
+          <section v-if="channels.length" class="model-channels">
+            <strong>当前渠道定义 · 上游请求名</strong>
+            <div v-for="channel in channels" :key="channel.id">
+              <router-link :to="resourceLink('api-providers', undefined, channel.id)">
+                {{ channel.name }}
+              </router-link>
+              <code>{{ channel.upstream }}</code>
+            </div>
+            <small
+              >厂商由模型库登记。每个渠道单独指定上游名称，历史调用以当次记录为准。</small
+            >
+          </section>
+          <p v-else class="llm-muted">暂无 API 渠道引用该实际模型。</p>
           <p v-if="spec?.status === 'official'">
             按同厂商官方请求名匹配 {{ spec.model?.canonical }}，仅用于参考定价。
           </p>
@@ -570,6 +590,22 @@ async function save() {
 }
 .definition-form p {
   margin: 0;
+}
+.definition-identity,
+.model-channels {
+  overflow-wrap: anywhere;
+}
+.model-channels {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--rv-bg);
+}
+.model-channels div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px;
 }
 .new-maker {
   display: grid;

@@ -93,7 +93,13 @@ const groups = computed(() => {
       model,
       row.upstream !== model ? "→ " + row.upstream : "",
       !known ? "待登记" : "",
-      !local ? "未登记" : local.codingOnly ? "仅编码" : "通用"
+      known?.kind === "video"
+        ? "视频"
+        : !local
+          ? "未登记"
+          : local.codingOnly
+            ? "仅编码"
+            : "通用"
     ]
       .filter(Boolean)
       .join(" · ");
@@ -247,7 +253,15 @@ function update(items: Choice[], include: boolean) {
             :title="m.detail"
             @click="update([m], !m.selected)"
           >
-            <span>{{ m.name }}</span>
+            <span>
+              {{ m.name }}
+              <small v-if="m.row.actual !== m.name || m.row.upstream !== m.row.actual">
+                {{ m.row.actual }}
+                <template v-if="m.row.upstream !== m.row.actual">
+                  → {{ m.row.upstream || "待填上游名" }}
+                </template>
+              </small>
+            </span>
             <span aria-hidden="true">{{ m.selected ? "×" : "＋" }}</span>
           </button>
         </div>
@@ -381,6 +395,7 @@ function update(items: Choice[], include: boolean) {
 }
 .tokens button {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   text-align: left;
   gap: 9px;
@@ -393,6 +408,11 @@ function update(items: Choice[], include: boolean) {
   padding: 5px 9px;
   font: inherit;
   font-size: 13px;
+}
+.tokens button small {
+  display: block;
+  font-size: 12px;
+  color: var(--rv-text-secondary);
 }
 .tokens button span:last-child {
   font-size: 16px;

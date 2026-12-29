@@ -533,8 +533,9 @@ placeholders. They have no request or configuration behavior. Changing channels 
 the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
 The channel form opens directly. Fill it manually or choose a named preset
-when a common channel has not yet been registered. Verify the full Messages
-address derived from the Base URL. Both entry points use one channel editor.
+when a common channel has not yet been registered. Verify the protocol and
+final request address derived from the Base URL. Both entry points use one
+channel editor.
 Switching services retains each unsaved draft. A new service selects no
 models. Search **全部候选**, choose the exact exits and review **已选择**.
 Bulk selection skips ambiguous variants. **核对并扩展渠道模型** returns
@@ -542,13 +543,25 @@ to the account with its non-secret choices. Check the target again and
 enter the credential again. Installed versions require separate Host adoption.
 Under **按厂商添加模型**, select multiple makers to bring their eligible
 library models into the draft. Remove or restore individual models and
-review the outbound names. Only the resulting model mappings are saved.
+review the outbound names. Each selected model shows its actual ID and any
+different upstream request name. A new mapping that sends an ID such as
+`team/flash` unchanged opens the mapping editor for review. A slash is valid,
+and the editor never strips it. Only the resulting model mappings are saved.
 Later additions to a maker do not change the channel. Only exact catalog
 associations can supply model details. Manually entered IDs may need registration.
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
-Saving a channel never submits an account credential. The current API
-protocol is Anthropic Messages. Client-specific instructions live in **接入指南**.
+Saving a channel never submits an account credential. Choose Anthropic Messages
+for chat or Seedance Native for the authorized video pilot. Client instructions
+live in **接入指南**.
+
+The model library lists the current upstream name per channel. In chat call
+details the names and HTTP status come from the recorded exchange. A Gateway
+404 alone cannot establish an upstream failure. For a confirmed upstream 404,
+check the address, outbound name and account access before retrying. Only
+authorized project managers get links from these details to the current model
+and channel definitions.
+
 Neither definition list needs a Worker sample or managed Host read.
 Existing `tab=model-providers` links open the same list with maker details
 when requested. Both this list and **API 渠道** (`tab=api-providers`)

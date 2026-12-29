@@ -7,7 +7,8 @@ import {
   reactive,
   ref,
   shallowRef,
-  toRefs
+  toRefs,
+  watch
 } from "vue";
 import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -206,6 +207,24 @@ function matchesChannel(d: Directory) {
   );
 }
 const writeChannel = computed(() => creating.value || !matchesChannel(props.directory));
+// A slash can be part of a valid upstream name. Never infer or strip a prefix.
+const prefixedNames = computed(() =>
+  pairs.value
+    .filter(
+      ([actual, upstream]) =>
+        actual.includes("/") &&
+        actual === upstream &&
+        initialChannel.value?.modelMapping[actual] !== upstream
+    )
+    .map(([actual]) => actual)
+);
+watch(
+  [mappingEditor, () => prefixedNames.value.length],
+  ([editor, count]) => {
+    if (count && editor) editor.open = true;
+  },
+  { flush: "post" }
+);
 const channelAction = computed(() =>
   !draftPlan.value.changes.length
     ? "保存渠道"
@@ -587,6 +606,11 @@ async function save(extraId?: string) {
           >
           {{ registrations.models.size }} 个型号。请核对厂商归属，保存后将锁定。
           <template v-if="personal">请核对已有个人 Key 的适用范围。</template>
+        </p>
+        <p v-if="prefixedNames.length" class="llm-warning" role="status">
+          {{ prefixedNames.length }} 个上游请求名沿用了带前缀的实际模型 ID，包括
+          <code>{{ prefixedNames[0] }}</code
+          >。网关会发送完整名称。若上游使用其他名称，请在模型映射中修改「上游请求模型」。
         </p>
         <details
           ref="mappingEditor"

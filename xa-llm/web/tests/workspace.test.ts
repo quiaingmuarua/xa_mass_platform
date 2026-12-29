@@ -2424,6 +2424,67 @@ it("loads personal usage only on entry and aborts a pending page on departure", 
   expect(signal?.aborted).toBe(true);
 });
 
+it.each(["member", "admin"])(
+  "keeps the recorded upstream 404 separate from current mapping links for %s",
+  async (role) => {
+    const admin = role === "admin";
+    const record = {
+      ...sampleCalls(models)[0],
+      userId: "alice",
+      gatewayStatus: 502,
+      upstreamStatus: 404,
+      outcome: "upstream_error" as const,
+      reason: "upstream_http",
+      model: "team/flash",
+      requestedModel: "alias",
+      actualApiProvider: "gateway",
+      upstreamRequestModel: "vendor/flash",
+      upstreamModel: undefined,
+      receiptVerified: false,
+      terminalWritten: false
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname.replace("/api/v1/llm", "");
+      return Response.json(
+        path === "/usage"
+          ? previewUsage(parsed.searchParams, admin, models, [record], "alice", admin)
+          : usagePreview(path, parsed.searchParams, "alice", admin, admin, models, [
+              record
+            ])
+      );
+    });
+    const query = "messageId=" + record.messageId;
+    const { host, router } = await mount(
+      "/usage?" + query,
+      admin,
+      source(),
+      vi.fn(),
+      catalog,
+      role
+    );
+    const check = async () =>
+      vi.waitFor(() => {
+        const detail = host.querySelector(".usage-detail")!;
+        expect(detail.textContent).toContain("网关 HTTP 502");
+        expect(detail.textContent).toMatch(/上游 HTTP\s*404/);
+        expect(detail.textContent).toContain("仅凭此状态无法判断");
+        const mapping = detail.querySelector("details[open]")!;
+        expect(mapping.textContent).toContain("vendor/flash");
+        expect(mapping.textContent).toContain("team/flash");
+        const links = [...detail.querySelectorAll("a")].map((a) =>
+          a.getAttribute("href")
+        );
+        expect(links.some((link) => link?.includes("tab=actual-models"))).toBe(admin);
+        expect(links.some((link) => link?.includes("tab=api-providers"))).toBe(admin);
+      });
+    await check();
+    await router.push("/llm/usage?window=runtime&" + query);
+    await vi.waitFor(() => expect(host.querySelector(".recent")).not.toBeNull());
+    await check();
+  }
+);
+
 it("opens only the exact personal Usage record from a shared call link", async () => {
   const record = {
     ...sampleCalls(models)[0],
@@ -4181,6 +4242,11 @@ describe("Channel model selection and account onboarding", () => {
     expect(facts).toContain("厂商参考价");
     expect(facts).toContain("models.dev");
     expect(host.textContent).not.toContain("设置价格");
+    const mapping = host.querySelector(".model-channels")!;
+    expect(mapping.textContent).toContain("上游请求名");
+    expect(mapping.querySelector("a")?.getAttribute("href")).toContain(
+      "tab=api-providers"
+    );
     expect(remove().disabled).toBe(true);
     await router.push("/llm/providers?tab=actual-models&definition=unused");
     await vi.waitFor(() => expect(remove().disabled).toBe(false));
@@ -4485,6 +4551,78 @@ describe("Claude Desktop in API channels", () => {
     el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input"));
     await nextTick();
   }
+  async function newChannel(demo: Demo) {
+    const { host } = await mount(
+      target,
+      true,
+      source(),
+      vi.fn(),
+      { ...assistantCatalog, requireQualifiedChannels: true },
+      "admin",
+      demo
+    );
+    await vi.waitFor(
+      () => expect(button(host, "添加 API 渠道"), host.textContent ?? "").toBeDefined(),
+      { timeout: 5000 }
+    );
+    button(host, "添加 API 渠道").click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".channel-dialog .makers")).not.toBeNull()
+    );
+    return host.querySelector(".channel-dialog")!;
+  }
+  it("shows the actual Seedance ID and video label only for a video channel", async () => {
+    const host = await newChannel(createDemo({ strict: true }));
+    const protocol = "select[aria-label='接口协议']";
+    const maker = () =>
+      host.querySelector<HTMLButtonElement>(
+        '[aria-label="按厂商选择模型"] button[value="ByteDance"]'
+      );
+    expect(maker()).toBeNull();
+    await set(host, protocol, "seedance");
+    await vi.waitFor(() => expect(maker()).not.toBeNull());
+    maker()!.click();
+    await nextTick();
+    const choice = host.querySelector('[aria-label="移除 Seedance 2.0 Fast"]')!;
+    expect(choice.textContent).toContain("doubao-seedance-2-0-fast-260128");
+    expect(choice.getAttribute("title")).toContain("视频");
+  });
+  it("reviews a namespaced upstream name before a strict channel write and allows a distinct upstream name", async () => {
+    const demo = createDemo({ strict: true });
+    const actual = "team/flash";
+    demo.define(
+      "actualModels",
+      actual,
+      { modelProvider: "DeepSeek", displayName: "Team Flash" },
+      demo.data.value.directory.revision
+    );
+    const draft = await newChannel(demo);
+    await set(draft, "input[aria-label='全局渠道 ID']", "lab-prefix");
+    await set(draft, "input[aria-label='渠道名称']", "Lab gateway");
+    await set(draft, "#channel-address", "https://lab.example.com/v1/messages");
+    draft.querySelector<HTMLButtonElement>('.makers button[value="DeepSeek"]')!.click();
+    await nextTick();
+    expect(
+      draft.querySelector('[aria-label="移除 Team Flash"]')?.textContent
+    ).toContain(actual);
+    expect(draft.querySelector<HTMLDetailsElement>(".advanced-mappings")?.open).toBe(
+      true
+    );
+    expect(draft.textContent).toContain("网关会发送完整名称");
+    const field = [
+      ...draft.querySelectorAll<HTMLInputElement>("input[aria-label='上游请求模型']")
+    ].find((input) => input.value === actual)!;
+    field.value = "flash";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    expect(draft.textContent).not.toContain("网关会发送完整名称");
+    button(draft, "保存渠道").click();
+    await vi.waitFor(() =>
+      expect(
+        demo.data.value.directory.apiProviders["lab-prefix"]?.modelMapping[actual]
+      ).toBe("flash")
+    );
+  });
   it("expands multiple makers to an explicit channel subset and preserves edited names across removal", async () => {
     const demo = createDemo();
     const before = demo.data.value.directory;
