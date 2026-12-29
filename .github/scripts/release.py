@@ -91,6 +91,18 @@ def verify_assets(repo, release, version, commit, expected=None):
         require((expected["schemaVersion"], expected["repository"], expected["version"], expected["gitCommit"])
                 == (1, repo, version, commit) and set(expected["files"]) == files - {manifest},
                 "Release receipt identity mismatch")
+        if published:
+            upgrade = expected.get("upgrade", {})
+            source = upgrade.get("source", {})
+            require(type(source.get("releaseId")) is int and source["releaseId"] > 0
+                    and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", source.get("version", ""))
+                    and tuple(map(int, source["version"].split("."))) < tuple(map(int, version.split(".")))
+                    and re.fullmatch("[0-9a-f]{40}", source.get("commit", ""))
+                    and re.fullmatch("[0-9a-f]{64}", source.get("sha256", "")),
+                    "Published upgrade source missing or invalid")
+            runtime = expected["files"][f"xa-mass-server-runtime-{version}.zip"]
+            promotion.validate_upgrade(upgrade, source, dict(version=version, commit=commit, sha256=runtime),
+                                       expected["runtimeAttempt"])
         hashes = {**expected["files"], manifest: sha(receipt_bytes(expected))}
     for name, value in hashes.items():
         require(re.fullmatch("[a-f0-9]{64}", value), "Missing asset SHA-256")
@@ -174,7 +186,9 @@ def inspect(opts):
             return result("draft_incomplete" if release else "tag_created", "wait_for_tag_workflow",
                           draftRunId=builder["id"] if builder else None)
     run, _ = promotion.find_run(repo, commit, run_id=proof["id"])
-    _, receipt = promotion.verified_release(repo, run, version, commit)
+    _, receipt = promotion.verified_release(repo, run, version, commit, source_tag=meta["upgradeFrom"])
+    run["upgrade_from"] = meta["upgradeFrom"]
+    report["upgrade"] = receipt["upgrade"]
     if not tagged:
         return result("candidate_verified", "create_tag")
     if release:

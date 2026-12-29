@@ -822,8 +822,14 @@
       "reason": "The canonical external deployment examples ship in Runtime ZIP and are consumed by the existing Android proof."
     },
     {
+      "path": ".github/scripts/forward_inputs.py",
+      "lanes": ["forward_upgrade"],
+      "reason": "The immutable release resolver feeds a real isolated forward upgrade."
+    },
+    {
       "path": ".github/workflows/proof-ci.yml",
       "lanes": [
+        "forward_upgrade",
         "chat_provider",
         "jvm_contracts",
         "redis_owner",

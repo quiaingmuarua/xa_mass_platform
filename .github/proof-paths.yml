@@ -616,3 +616,12 @@ product_coexistence:
   - '.github/actions/setup-jvm/**'
   - '.github/proof-paths.yml'
   - '!**/*.md'
+
+forward_upgrade:
+  - 'distribution/server/forward_upgrade.py'
+  - 'distribution/server/deployment/**'
+  - 'distribution/server/deployment_proof.py'
+  - '.github/scripts/forward_inputs.py'
+  - 'xa-llm/acceptance/deployment_calls.py'
+  - '.github/workflows/proof-ci.yml'
+  - '!**/*.md'

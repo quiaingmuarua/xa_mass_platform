@@ -1,0 +1,558 @@
+"""A previous immutable ZIP and a clean target client. Only the harness uses checkout code."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import sys
+import time
+from uuid import uuid4
+from zipfile import ZipFile
+
+from deployment_proof import exercise, unpack, write
+
+
+def identity(archive, expected):
+    with archive.open("rb") as source:
+        sha = hashlib.file_digest(source, "sha256").hexdigest()
+    if sha != expected:
+        raise ValueError("Wrong input ZIP")
+    with ZipFile(archive) as z:
+        (path,) = [n for n in z.namelist() if n.count("/") == 1 and n.endswith("/manifest.json")]
+        manifest = json.loads(z.read(path))
+    return dict(version=manifest["version"], commit=manifest["gitCommit"], sha256=sha)
+
+
+def interrupt_after_native(d, pg, pid, cmd, env):
+    """Delay ONLY the proof database's Usage insert, then kill our own installer after HTTPS delivery."""
+    path = d / "etc/deployment-operation.json"
+    with subprocess.Popen(
+        cmd, cwd=env["HOME"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as client:
+        end = time.monotonic() + 180
+
+        def until(condition):
+            while time.monotonic() < end and client.poll() is None:
+                if path.is_file():
+                    record = json.loads(path.read_bytes())
+                    if condition(record):
+                        return record
+                time.sleep(0.025)
+            if client.poll() is not None:
+                report = json.loads(client.stdout.read())
+                print(
+                    "Cut not reached",
+                    report.get("code"),
+                    report.get("nextAction"),
+                    report.get("actual"),
+                    flush=True,
+                )
+            raise AssertionError("Expected operation state was not reached")
+
+        until(lambda r: r["stage"] == "Verify")
+        # Connection close rolls back the read-only lock transaction. No business rows are edited.
+        session = [
+            *pg.prefix,
+            pg.bin / "psql",
+            "-XAtq",
+            "-h",
+            pg.root,
+            "-p",
+            str(pg.port),
+            "-U",
+            "postgres",
+            "-d",
+            pg.name,
+            "-v",
+            "ON_ERROR_STOP=1",
+        ]
+        with subprocess.Popen(
+            session, cwd=pg.root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ) as lock:
+            lock.stdin.write(
+                "BEGIN; SET LOCAL idle_in_transaction_session_timeout='45s'; "
+                "LOCK TABLE llm.usage_calls IN SHARE MODE; SELECT 1;\n"
+            )
+            lock.stdin.flush()
+            assert lock.stdout.readline().strip() == "1"
+            record = until(
+                lambda r: r.get("memberJourney", {}).get("calls", {}).get("native", {}).get("messageId")
+            )
+            calls = record["memberJourney"]["calls"]
+            assert list(calls) == ["native"] and calls["native"]["status"] == "sent_or_unknown"
+            worker = int(pid("xa-mass-deploy"))
+            assert worker > 1
+            argv = Path(f"/proc/{worker}/cmdline").read_bytes().split(b"\0")
+            assert os.fsencode(cmd[0]) in argv and os.fsencode(cmd[5]) in argv
+            os.kill(worker, signal.SIGKILL)
+        assert client.wait(timeout=30) == 3
+    print("PASS interrupted after first real delivery, before receipt confirmation", flush=True)
+    return record
+
+
+def handoff(args, d, package, conf, record):
+    # Handoff contains no account secret or proof procedure. The receiving process needs only the target.
+    inbox = args.handoff
+    inbox.mkdir(mode=0o700, exist_ok=False)
+    archive = d / args.target.name
+    archive.write_bytes(args.target.read_bytes())
+    write(
+        inbox / "target.json",
+        json.dumps(
+            dict(
+                pid=os.getpid(),
+                package=str(package),
+                archive=str(archive),
+                sha256=args.target_sha256,
+                config=str(conf),
+                version=args.destination["version"],
+            )
+        ),
+    )
+    print("Independent operator can enter the isolated target", flush=True)
+    end = time.monotonic() + 1800
+    while not (inbox / "done").exists():
+        assert time.monotonic() < end, "No independent operator result in 30 minutes"
+        time.sleep(0.5)
+    assert not (d / "etc/deployment-operation.json").exists()
+    installed = json.loads((d / "etc/deployment.json").read_bytes())
+    if record:
+        assert record["operationId"] == installed["operationId"]
+        assert record["recoveryPoint"] == installed["recoveryPoint"]
+        assert (
+            record["memberJourney"]["calls"]["native"]["messageId"]
+            == installed["memberJourney"]["calls"]["native"]["messageId"]
+        )
+    return installed
+
+
+def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xa-llm/acceptance"))
+    from deployment_calls import approve_and_exercise
+
+    # The previous release installs real systemd services. Provision only through its public APIs.
+    examples = old / "examples/batch-checks"
+    config["runtime"].update(
+        {
+            "groups-file": str(examples / "worker-groups.json"),
+            "host-config": str(examples / "batch-checks-runtime.yaml"),
+        }
+    )
+    config["applications"].update(
+        {
+            "llm": {"enabled": True, "remote-supply": True, "remote-management": True},
+            "batch-checks": {"enabled": True},
+        }
+    )
+    config["initialization"]["batch-seed"] = str(examples / "batch-checks-configuration.json")
+    write(conf, json.dumps(config))
+    if not args.legacy_prices:
+        # A declared local price reference makes pre-upgrade spent Key and wallet values nonzero.
+        reference = d / "fixture.catalog"
+        rates = dict(input="1", output="5", cacheRead="1", cacheWrite="2")
+        offer = dict(provider="general", upstream="flash", conditional=False, rates=rates)
+        reference.write_text(
+            json.dumps(
+                dict(
+                    format=1,
+                    date="2026-12-23",
+                    labs=[],
+                    providers={},
+                    models={
+                        "general/flash-1214": dict(name="Flash", context=65536, images=True, prices=[offer])
+                    },
+                )
+            )
+        )
+        reference.chmod(0o644)
+        overlay = (examples / "batch-checks-runtime.yaml").read_text()
+        assert "    scenarios:\n" in overlay
+        config["runtime"]["host-config"] = write(
+            d / "host.yaml",
+            overlay.replace(
+                "    scenarios:\n",
+                "    scenarios:\n      llm:\n        reference-file: " + str(reference) + "\n",
+            ),
+        )
+        write(conf, json.dumps(config))
+    target = d / "packages"
+    target.mkdir()
+    package = unpack(args.target, target)
+
+    def run(*flags, code=0):
+        # Each invocation has a new current directory, an empty HOME and no checkout or CI variables.
+        with tempfile.TemporaryDirectory(dir=d) as cwd:
+            cmd = [
+                package / "xa-mass",
+                "deploy",
+                "--version",
+                "v" + args.destination["version"],
+                "--config",
+                conf,
+                *flags,
+            ]
+            env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": cwd, "LC_ALL": "C.UTF-8"}
+            if args.cut_after_native and "--inputs" in flags:
+                return interrupt_after_native(d, pg, pid, cmd, env)
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=300, env=env)
+        result = json.loads(r.stdout)
+        assert admin.encode() not in r.stdout + r.stderr
+        if not args.legacy_prices:
+            assert kept["token"].encode() not in r.stdout + r.stderr
+        if r.returncode != code:
+            print(
+                "Failed at",
+                result.get("stage"),
+                result.get("code"),
+                result.get("nextAction"),
+                result.get("actual"),
+                result.get("acceptance", {}).get("cleanup"),
+                flush=True,
+            )
+            if result.get("code") == "CALL_RESPONSE":
+                print(
+                    "Pre-call candidates",
+                    [item.get("candidateObservation") for item in result["acceptance"]["calls"].values()],
+                )
+                lines = http("llm/usage/history?scope=global&user=smoke&limit=2")["rows"]
+                for row in lines:
+                    print(
+                        "Failed delivery",
+                        {
+                            k: row["call"].get(k)
+                            for k in (
+                                "model",
+                                "reason",
+                                "outcome",
+                                "gatewayStatus",
+                                "upstreamStatus",
+                                "submitted",
+                                "duration",
+                            )
+                        },
+                        flush=True,
+                    )
+            raise AssertionError(f"Unexpected client exit {r.returncode}, expected {code}")
+        return result
+
+    if args.legacy_prices:
+        config["applications"].pop("llm")
+        write(conf, json.dumps(config))
+        assert cli()[0]["code"] == "ACCEPTED"
+        old_pid = pid()
+        dry = run("--dry-run")
+        assert dry["databaseAction"] == "migrate" and dry["requiredInputs"] == ["batchChecks.pricesUsd"]
+        assert run(code=3)["code"] == "DECISIONS_REQUIRED" and pid() == old_pid
+        assert http("me", admin, source="127.0.0.2")["userId"] == "1000"
+        doc = dry["inputTemplate"]
+        assert doc["batchChecks"]["pricesUsd"] == {"android-md5-prefix": None}
+        doc["batchChecks"]["pricesUsd"]["android-md5-prefix"] = "0.000003"
+        result = run("--inputs", write(d / "prices.json", json.dumps(doc)))
+        assert result["traffic"] == "open" and result["pricesUsd"] == {"android-md5-prefix": "0.000003"}
+        assert http("batch-checks/catalog")["checks"][0]["unitPriceUsd"] == "0.000003"
+        task = http(
+            "batch-checks/tasks",
+            data=dict(requestId=str(uuid4()), checkId="android-md5-prefix"),
+            expected=201,
+        )
+        path = "batch-checks/tasks/" + task["taskId"]
+        http(path + "/seeds:import", data=b"synthetic\n", extra={"Content-Type": "text/plain"})
+        assert http(path + "/credits")["amountUsd"] == "0.000003"
+        after = pid()
+        assert run()["code"] == "NO_CHANGE" and pid() == after
+        assert pg.sql("SELECT count(*) FROM batch_checks.legacy_configuration").strip() == "1"
+        assert pg.sql("SELECT count(*) FROM platform.credit_adjustments").strip() == "0"
+        print("PASS real V9 old points, saved and live USD through HTTPS, quoted task, no grants", flush=True)
+        return dict(passed=True, legacyPrices=True, source=args.origin, target=args.destination)
+
+    first, _ = cli(code=2)
+    assert first["stage"] == "Verify", first["code"]
+    approve_and_exercise(d, host, stack, http, admin, browser_check=False)
+    proposed, _ = cli(code=2)
+    assert proposed["code"] == "CONFIRM_CALLS", proposed["code"]
+    accepted, _ = cli("--accept-calls", proposed["actual"]["confirmation"])
+    assert accepted["traffic"] == "open"
+    print("PASS previous ZIP, two Java Hosts and real TLS receipts", flush=True)
+
+    for user, role, projects in (
+        ("reseller", "agent", ["chat"]),
+        ("blocked", "operator", []),
+        ("smoke", "member", ["chat"]),
+        ("tester", "operator", ["batch-checks"]),
+    ):
+        http("users", data=dict(userId=user, displayName=user, role=role, projectIds=projects))
+    for uid in ("reseller", "blocked", "tester"):
+        key = http(f"users/{uid}/access-key", data={})["accessKey"]
+        if uid == "blocked":
+            revoked = key
+            http("users/blocked/enabled", data={"enabled": False})
+        elif uid == "tester":
+            tester = key
+    groups = http("llm/consumption/groups")
+    policy = dict(
+        revision=groups["revision"],
+        definitionRevision=groups["definitionRevision"],
+        group=dict(
+            id="paid",
+            name="Paid",
+            revision=0,
+            enabled=True,
+            chargeCredits=True,
+            userConcurrency=4,
+            description="",
+            recommended=False,
+            defaults={"general": "remote-a"},
+            channels={"remote-a": dict(scope="all", multiplier="0.3")},
+        ),
+    )
+    review = http("llm/consumption/groups/review", data=policy)
+    http("llm/consumption/groups", data=dict(policy, confirmation=review["confirmation"]))
+    option = next(row for row in http("llm/members/groups") if row["id"] == "paid")
+    login = http(
+        "llm/members",
+        data=dict(
+            userId="customer",
+            displayName="Customer",
+            groupId="paid",
+            authorization=option["authorization"],
+            agentId="reseller",
+        ),
+        expected=201,
+    )["accessKey"]
+
+    def issue(name):
+        auth = http("llm/consumption", login)["authorization"]
+        return http(
+            "llm/keys",
+            login,
+            dict(
+                name=name,
+                authorization=auth,
+                assignments={"general": "remote-a"},
+                dailyLimitUsd="2",
+                totalLimitUsd="10",
+                maxConcurrency=2,
+            ),
+        )
+
+    kept, dropped = issue("Retained"), issue("Revoked")
+    http("llm/keys/" + dropped["key"]["keyId"] + "/revoke", login, dict(revision=1), expected=204)
+    http(
+        "credits/accounts/customer/adjustments",
+        data=dict(kind="grant", requestId=str(uuid4()), amountUsd="1", reason="isolated paid usage fixture"),
+    )
+    mid = http(
+        "llm/v1/messages",
+        kept["token"],
+        dict(
+            model="flash",
+            stream=True,
+            max_tokens=16,
+            messages=[dict(role="user", content="paid usage fixture")],
+        ),
+        stream=True,
+    )
+
+    def original_usage():
+        return http("llm/usage/history?scope=global&messageId=" + mid)["rows"]
+
+    until = time.monotonic() + 10
+    while not original_usage():
+        assert time.monotonic() < until
+        time.sleep(0.1)
+    http(
+        "credits/accounts/tester/adjustments",
+        data=dict(kind="grant", requestId=str(uuid4()), amountUsd="1", reason="isolated upgrade fixture"),
+    )
+    task = http(
+        "batch-checks/tasks", tester, dict(requestId=str(uuid4()), checkId="android-md5-prefix"), expected=201
+    )
+    task_id = task["taskId"]
+    route = "batch-checks/tasks/" + task_id
+    http(route + "/seeds:import", tester, b"synthetic\n", extra={"Content-Type": "text/plain"})
+    quote = http(route + "/credits", tester)
+    debit = str(uuid4())
+    paid = http(
+        "tasks/" + task_id + "/approve",
+        tester,
+        dict(
+            expectedItemCount=quote["itemCount"],
+            credits=dict(
+                requestId=debit, expectedSeedCount=quote["seedCount"], expectedAmountUsd=quote["amountUsd"]
+            ),
+        ),
+    )
+    assert paid["status"] == "applied"
+
+    def pool():
+        data = http(
+            "runtime-view/worker-groups/chat-workers/pools:observe",
+            data=dict(poolName="chat-model-target", bucketLimit=50, sampleLimit=1),
+        )
+        return [(b["dimensions"], b["readyEntries"], b["deferredEntries"]) for b in data["buckets"]]
+
+    def business_state():
+        http("me", revoked, expected=401)
+        http("llm/v1/models", dropped["token"], expected=401)
+        assert http("me", login)["userId"] == "customer"
+        active = http("llm/keys", login)
+        assert active[0]["keyId"] == kept["key"]["keyId"] and active[0]["maxConcurrency"] == 2
+        assert http("llm/v1/models", kept["token"])["data"]
+        customer = next(row for row in http("llm/consumption/groups")["members"] if row["id"] == "customer")
+        assert customer["agentId"] == "reseller"
+        original = http(route + "/credits?requestId=" + debit, tester)
+        assert original["transaction"] and original["balanceUsd"] == "0.999999"
+        from decimal import Decimal
+
+        (row,) = original_usage()
+        debit_amount = Decimal(row["debitedUsd"])
+        assert debit_amount > 0 and row["call"]["receiptVerified"]
+        assert Decimal(active[0]["spend"]["totalUsd"]) == debit_amount
+        assert Decimal(http("credits/accounts/customer")["settledUsd"]) + debit_amount == 1
+        return (
+            customer,
+            row,
+            active[0]["totalLimitUsd"],
+            active[0]["dailyLimitUsd"],
+            original["transaction"],
+            http("credits/accounts/tester")["settledUsd"],
+            http("batch-checks/catalog")["checks"],
+            sorted(
+                w["workerId"]
+                for w in http("runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]
+            ),
+        )
+
+    before = business_state()
+    print("Source candidates", pool(), flush=True)
+    print("PASS retained and revoked identities, customer, original debit and enrolled Workers", flush=True)
+
+    config["acceptance"].update(
+        {
+            "member": {"user-id": "smoke", "group": "lab"},
+            "llm": {"channel": "remote-a", "native-model": "flash", "playground-model": "pro"},
+        }
+    )
+    write(conf, json.dumps(config))
+    old_pid = pid()
+    baseline = len((d / "suppliers/responses.log").read_text().splitlines())
+    plan = run("--dry-run")
+    assert not plan["ready"] and plan["requiredInputs"] == ["acceptance.authorized"]
+    assert run(code=3)["code"] == "DECISIONS_REQUIRED" and old_pid == pid()
+    assert http("me", login, source="127.0.0.2")["userId"] == "customer"
+    interrupted = None
+    if not args.handoff or args.cut_after_native:
+        inputs = plan["inputTemplate"]
+        inputs["acceptance"]["authorized"] = True
+        decisions = write(d / "inputs.json", json.dumps(inputs))
+        try:
+            result = run("--inputs", decisions)
+        except AssertionError:
+            print("Candidate coverage at failure", pool(), flush=True)
+            raise
+        Path(decisions).unlink()
+        if args.cut_after_native:
+            interrupted = result
+            http("me", login, source="127.0.0.2", expected=503)
+            if not args.handoff:
+                result = run()
+    if args.handoff:
+        installed = handoff(args, d, package, conf, interrupted)
+        assert installed["target"]["tag"] == "v" + args.destination["version"]
+        result = run("--dry-run")
+        assert result["code"] == "NO_CHANGE" and installed["operationId"] == result["operationId"]
+    else:
+        assert result["code"] == "ACCEPTED"
+    assert result["traffic"] == "open" and result["runtimePid"] != int(old_pid)
+    assert result["acceptance"]["cleanup"] == "done" and len(result["acceptance"]["callIds"]) == 2
+    assert (
+        not result["continuity"]["changed"]
+        and result["continuity"]["before"] == result["continuity"]["after"]
+    )
+    assert business_state() == before
+    assert not next(u for u in http("users") if u["userId"] == "smoke")["enabled"]
+    assert http("me", login, source="127.0.0.2")["userId"] == "customer"
+    previous = pid()
+    points = set((d / "installed/recovery").iterdir())
+    repeat_start = time.monotonic()
+    unchanged = run()
+    repeat_ms = round((time.monotonic() - repeat_start) * 1000)
+    print(
+        "PASS deployment phase milliseconds",
+        result["operationPhaseMs"],
+        "repeat CLI wall ms",
+        repeat_ms,
+        flush=True,
+    )
+    assert unchanged["code"] == "NO_CHANGE" and pid() == previous
+    assert points == {Path(result["recoveryPoint"])} == set((d / "installed/recovery").iterdir())
+    assert pg.sql("SELECT count(*) FROM batch_checks.task_charges").strip() == "1"
+    assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
+    assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
+    assert business_state() == before
+    print(
+        "PASS clean target CLI, preserved PG and Worker identities, two calls, cleanup, NO_CHANGE", flush=True
+    )
+    return {
+        "passed": True,
+        "source": args.origin,
+        "target": args.destination,
+        "calls": 2,
+        "noChange": True,
+        "recoveryPoints": 1,
+        "cleanup": True,
+        "assetContinuity": True,
+        "operationPhaseMs": result["operationPhaseMs"],
+        "repeatMs": repeat_ms,
+        "interrupted": args.cut_after_native,
+        "operatorHandoff": bool(args.handoff),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for side in ("source", "target"):
+        parser.add_argument("--" + side, type=Path, required=True)
+        parser.add_argument("--" + side + "-sha256", required=True)
+    parser.add_argument("--legacy-prices", action="store_true")
+    parser.add_argument(
+        "--handoff", type=Path, help="Pause the proof for a separate operator in this namespace"
+    )
+    parser.add_argument(
+        "--cut-after-native", action="store_true", help="Interrupt the test deployer after first delivery"
+    )
+    parser.add_argument("--source-release", type=Path)
+    parser.add_argument("--target-commit")
+    parser.add_argument("--producer", type=int)
+    parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.origin = identity(args.source, args.source_sha256)
+    args.destination = identity(args.target, args.target_sha256)
+    if args.legacy_prices:
+        assert not args.handoff and not args.cut_after_native
+        assert args.origin["version"] == "5.3.0"
+    if args.source_release:
+        locked = json.loads(args.source_release.read_bytes())
+        assert locked == dict(args.origin, releaseId=locked["releaseId"])
+        args.origin = locked
+    if args.target_commit:
+        assert args.destination["commit"] == args.target_commit
+    assert tuple(map(int, args.origin["version"].split("."))) < tuple(
+        map(int, args.destination["version"].split("."))
+    )
+    start = time.monotonic()
+    result = exercise(args.source, host=args.host.resolve(), forward=args)
+    result.update(schemaVersion=1, producerAttempt=args.producer)
+    result["seconds"] = round(time.monotonic() - start, 2)
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
