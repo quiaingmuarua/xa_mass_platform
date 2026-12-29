@@ -471,6 +471,10 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert result["code"] == "ACCEPTED"
     assert result["traffic"] == "open" and result["runtimePid"] != int(old_pid)
     assert result["acceptance"]["cleanup"] == "done" and len(result["acceptance"]["callIds"]) == 2
+    hosts = result["externalHosts"]
+    assert hosts["verifiedManagers"] == 2
+    assert hosts["before"]["connected"] == hosts["verified"]["connected"] == 16
+    assert hosts["before"]["hosts"] == hosts["verified"]["hosts"]
     assert (
         not result["continuity"]["changed"]
         and result["continuity"]["before"] == result["continuity"]["after"]
@@ -508,6 +512,9 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         "recoveryPoints": 1,
         "cleanup": True,
         "assetContinuity": True,
+        "connectedBefore": hosts["before"]["connected"],
+        "connectedAfter": hosts["verified"]["connected"],
+        "managers": hosts["verifiedManagers"],
         "operationPhaseMs": result["operationPhaseMs"],
         "repeatMs": repeat_ms,
         "interrupted": args.cut_after_native,

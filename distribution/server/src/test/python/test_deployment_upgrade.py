@@ -641,6 +641,42 @@ class FleetTest(unittest.TestCase):
             }
         }
 
+    def test_smoke_route_alone_cannot_hide_a_new_disconnect(self):
+        from deployment import verify
+        # This site has no strict manifest. Keep the old offline exception,
+        # and do not repeatedly request all 205 identities during reconnect.
+        self.rows.pop(0)
+        offline = {"worker0"}
+        reads = []
+
+        def read(path, ids):
+            if "network-observe" in path:
+                reads.append(list(ids))
+                return {"statesByWorkerId": {
+                    w: "disconnected" if w in offline else "connected" for w in ids
+                }}
+            return self.read(path, ids)
+
+        before = {}
+        inventory(read, None, self.reviewed, snapshot=before)
+        self.assertEqual(before["connected"], 204)
+        offline.add("worker7")
+        with patch.object(verify, "wait_for", lambda poll, timeout: poll()):
+            with self.assertRaisesRegex(Problem, "BUSINESS_EVIDENCE") as blocked:
+                inventory(read, None, self.reviewed, baseline=before, reconnect=True)
+            self.assertEqual(blocked.exception.fields["actual"]["missingConnections"], 1)
+        self.assertEqual(reads[-1], ["worker7"])
+
+        def reconnect(poll, timeout):
+            offline.remove("worker7")
+            return poll()
+
+        after = {}
+        with patch.object(verify, "wait_for", reconnect):
+            inventory(read, None, self.reviewed, baseline=before, snapshot=after, reconnect=True)
+        self.assertEqual(reads[-1], ["worker7"])
+        self.assertEqual(before, after)
+
     def test_connection_with_a_future_hold_does_not_authorize_the_smoke_call(self):
         from deployment import verify
         checks = []

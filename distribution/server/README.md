@@ -459,6 +459,9 @@ For automatic verification follow the bundled [Agent handoff](src/main/dist/DEPL
 A root-only input authorizes one exact Native and one streaming Playground call.
 The target identifies old and new releases, checks standing fleet coverage,
 compares a stopped business snapshot and checks the live Batch Checks prices.
+Before the member calls it waits for all previously connected, approved chat
+Workers. Without a strict manifest it records existing offline identities
+separately and rechecks only missing connections during reconnect.
 The member must be dedicated, initially disabled and unassigned. The tool
 restores that state and checks both revoked credentials. Response loss is
 resolved from committed Usage under the exact Message or private temporary Key.

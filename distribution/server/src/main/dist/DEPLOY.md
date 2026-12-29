@@ -225,6 +225,9 @@ Only existing file-based automation needs `calls.json`. Use mode 0600 in `accept
 
 For Worker shortfalls compare actual.hosts with the reviewed inventory. Check
 externalHosts and standingWorkers for observed counts and sample coverage.
+Automatic upgrades wait for approved chat Workers connected before maintenance.
+Without a strict inventory, an already offline registration remains a separate
+exception. A successful test call alone cannot certify recovery on another Host.
 The management check reads the live provider inventory from each registered
 Manager. It cannot verify a remote JAR.
 

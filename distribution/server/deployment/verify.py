@@ -48,7 +48,7 @@ def observe(read, path, ids):
     return result
 
 
-def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconnect=False):
+def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconnect=False, baseline=None):
     page = read("/runtime-view/worker-groups/chat-workers/workers:preview", 1000)
     workers = page["workers"]
     if page["unreadableCount"] or page["sampledCount"] >= 1000 or len(workers) != page["sampledCount"]:
@@ -111,32 +111,86 @@ def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconn
                 owner,
             ]
 
-    network = observe(read, "/endpoint-managers/runtime-websocket/workers:network-observe", external)
+    network_path = "/endpoint-managers/runtime-websocket/workers:network-observe"
+    network = observe(read, network_path, external)
+    identity = digest(canonical([sorted(seen), registered]))
+    if baseline and baseline["identitySha256"] != identity:
+        pending(
+            "Review changed chat Worker identities and approvals before admission.",
+            expected=baseline["identitySha256"],
+            actual=identity,
+        )
+
+    # A ready model does not prove the other Hosts have reconnected. Keep the
+    # pre-maintenance offline set distinct from losses during this operation.
+    prior_offline = set() if expected else set((baseline or {}).get("offlineSha256", []))
+    if reconnect and (expected or baseline):
+        waiting = {
+            wid
+            for sha, wid in seen.items()
+            if sha in registered and sha not in prior_offline and network[wid] != "connected"
+        }
+        if waiting:
+
+            def restored():
+                network.update(observe(read, network_path, sorted(waiting)))
+                waiting.difference_update({w for w in waiting if network[w] == "connected"})
+                return not waiting
+
+            if not wait_for(restored, 45):
+                pending(
+                    "Previously connected chat Workers have not returned. " + HOST_CHECK,
+                    actual={
+                        "missingConnections": len(waiting),
+                        "hosts": host_counts(registered, seen, network),
+                    },
+                )
     if selection and (selected or not selection.get("managed")):
         required = {r["model"] for r in selection["requests"]}
-        need(required <= set().union(*selected.values()), "ACCEPTANCE_WORKERS",
-             "Check the approved channel and model coverage on the enrolled Workers.")
+        need(
+            required <= set().union(*selected.values()),
+            "ACCEPTANCE_WORKERS",
+            "Check the approved channel and model coverage on the enrolled Workers.",
+        )
+
         # Registration survives a restart. Wait for live scheduling of each intended model.
         def available():
-            candidates = [wid for wid in selected if network[wid]=="connected"]
-            states = observe(read,"/worker-groups/chat-workers/workers:scheduling-observe",candidates)
+            candidates = [wid for wid in selected if network[wid] == "connected"]
+            states = observe(read, "/worker-groups/chat-workers/workers:scheduling-observe", candidates)
             # A reconnect can leave a future recheck coordinate. HELD_HOT alone is not due.
-            models = set().union(*(selected[w] for w in candidates if states[w] == "hot-score-overdue"
-                                  or not reconnect and states[w] == "held-hot"))
+            models = set().union(
+                *(
+                    selected[w]
+                    for w in candidates
+                    if states[w] == "hot-score-overdue" or not reconnect and states[w] == "held-hot"
+                )
+            )
             if required <= models:
                 return True
             if reconnect:
-                network.update(observe(read,"/endpoint-managers/runtime-websocket/workers:network-observe",
-                                       [w for w in selected if network[w] != "connected"]))
+                network.update(
+                    observe(
+                        read,
+                        "/endpoint-managers/runtime-websocket/workers:network-observe",
+                        [w for w in selected if network[w] != "connected"],
+                    )
+                )
             return False
-        if not (wait_for(available,45) if reconnect else available()):
+
+        if not (wait_for(available, 45) if reconnect else available()):
             pending("Wait for an eligible connected Worker for each approved model. " + HOST_CHECK)
     connected = sum(v == "connected" for v in network.values())
     if snapshot is not None:
-        snapshot.update(registered=len(seen), approvedExternal=len(registered), connected=connected,
-                        identitySha256=digest(canonical([sorted(seen),registered])),
-                        hosts=host_counts(registered,seen,network), versionEvidence="not_observed",
-                        identitySource="reviewed_inventory" if expected else "runtime_preview")
+        snapshot.update(
+            registered=len(seen),
+            approvedExternal=len(registered),
+            connected=connected,
+            identitySha256=identity,
+            offlineSha256=sorted(digest(w.encode()) for w in external if network[w] != "connected"),
+            hosts=host_counts(registered, seen, network),
+            versionEvidence="not_observed",
+            identitySource="reviewed_inventory" if expected else "runtime_preview",
+        )
     if not expected:
         if not connected:
             if not registered:
@@ -300,26 +354,40 @@ def check_installed(svc, receipt):
              "Reconcile the installation record without repeating model calls.")
 
 
-def chat_workers(read, cfg, snapshot, *, reconnect=False):
+def chat_workers(read, cfg, snapshot, *, reconnect=False, baseline=None):
     reviewed = set()
     if "remote-supply" in cfg.checks:
         approvals = read("/llm/supply/approvals")["approvals"]
-        reviewed = {(a["providerUserId"],a["hostKey"],a["apiProvider"],a["definitionId"])
-                    for a in approvals if a.get("review") and a["providerUserId"]}
+        reviewed = {
+            (a["providerUserId"], a["hostKey"], a["apiProvider"], a["definitionId"])
+            for a in approvals
+            if a.get("review") and a["providerUserId"]
+        }
     selection = None
-    if getattr(cfg,"member",None) and "remote-supply" in cfg.checks:
+    if getattr(cfg, "member", None) and "remote-supply" in cfg.checks:
         from .business import requests
-        selection = dict(requests(cfg),managed="managed-supply" in cfg.checks)
-    return inventory(read, cfg.inventory, reviewed, snapshot=snapshot,selection=selection,reconnect=reconnect)
+
+        selection = dict(requests(cfg), managed="managed-supply" in cfg.checks)
+    return inventory(
+        read,
+        cfg.inventory,
+        reviewed,
+        snapshot=snapshot,
+        selection=selection,
+        reconnect=reconnect,
+        baseline=baseline,
+    )
 
 
 def entry_pages(svc):
-    for route in ("/","/llm/") if svc.cfg.apps["llm"] else ("/",):
+    for route in ("/", "/llm/") if svc.cfg.apps["llm"] else ("/",):
         status, page, no_store = request_page(svc.request, route)
         if status != 200 or not no_store or "<html" not in page:
             pending("Check packaged HTML and Cache-Control at " + route)
         scripts = re.findall(r'<script\b[^>]*\bsrc=["\x27]([^"\x27]+)["\x27]', page)
-        if not scripts or not all(re.fullmatch(r"/?(?:llm/)?(?:assets|static/js)/[a-zA-Z0-9_.-]+\.js", s) for s in scripts):
+        if not scripts or not all(
+            re.fullmatch(r"/?(?:llm/)?(?:assets|static/js)/[a-zA-Z0-9_.-]+\.js", s) for s in scripts
+        ):
             pending("Check the entry script in the installed HTML at " + route)
         for script in scripts:
             path = script if script.startswith("/") else route + script
@@ -374,11 +442,9 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
     fleet = None
     if "remote-supply" in cfg.checks or cfg.inventory:
         snapshot = {}
-        fleet = chat_workers(read, cfg, snapshot, reconnect=journey is not None)
-        baseline = activation.get("chatBefore")
-        if baseline and baseline["identitySha256"] != snapshot["identitySha256"]:
-            pending("Review changed chat Worker identities and approvals before admission.",
-                    expected=baseline, actual=snapshot)
+        fleet = chat_workers(
+            read, cfg, snapshot, reconnect=journey is not None, baseline=activation.get("chatBefore")
+        )
         activation["chatAfter"] = snapshot
     if fleet and "managed-supply" in cfg.checks:
         if sum(p["installedWorkers"] for p in supply["providers"].values()) != fleet["installed"]:
