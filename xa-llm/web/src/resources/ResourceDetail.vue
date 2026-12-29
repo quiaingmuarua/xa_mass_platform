@@ -278,9 +278,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
               >
               <small v-if="live.video.ignoredResults" class="llm-warning">
                 本次运行忽略
-                {{
-                  live.video.ignoredResults
-                }}
+                {{ live.video.ignoredResults }}
                 条无效、重复或未请求的结果，请核对上游任务查询。
               </small>
               <small v-if="live.video.checkedAt"
