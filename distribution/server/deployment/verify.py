@@ -1,4 +1,4 @@
-"""Read-only capability and acceptance checks. Never initiate inference."""
+"""Read-only capability checks. Only an operation-bound member journey can send requests."""
 
 import http.client
 import json
@@ -48,7 +48,7 @@ def observe(read, path, ids):
     return result
 
 
-def inventory(read, expected, reviewed):
+def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconnect=False):
     page = read("/runtime-view/worker-groups/chat-workers/workers:preview", 1000)
     workers = page["workers"]
     if page["unreadableCount"] or page["sampledCount"] >= 1000 or len(workers) != page["sampledCount"]:
@@ -56,6 +56,7 @@ def inventory(read, expected, reviewed):
     active = {}
     external = []
     registered = {}
+    selected = {}
     coordinates = set()
     seen = {}
     recovery = set(expected["recovery"]) if expected else set()
@@ -86,6 +87,8 @@ def inventory(read, expected, reviewed):
                 continue
             external.append(wid)
             registered[sha] = (host, owner)
+            if selection and definition == selection["channel"]:
+                selected[wid] = set(json.loads(properties["chat.models"]))
         elif not expected:
             continue
         elif (
@@ -109,7 +112,31 @@ def inventory(read, expected, reviewed):
             ]
 
     network = observe(read, "/endpoint-managers/runtime-websocket/workers:network-observe", external)
+    if selection and (selected or not selection.get("managed")):
+        required = {r["model"] for r in selection["requests"]}
+        need(required <= set().union(*selected.values()), "ACCEPTANCE_WORKERS",
+             "Check the approved channel and model coverage on the enrolled Workers.")
+        # Registration survives a restart. Wait for live scheduling of each intended model.
+        def available():
+            candidates = [wid for wid in selected if network[wid]=="connected"]
+            states = observe(read,"/worker-groups/chat-workers/workers:scheduling-observe",candidates)
+            # A reconnect can leave a future recheck coordinate. HELD_HOT alone is not due.
+            models = set().union(*(selected[w] for w in candidates if states[w] == "hot-score-overdue"
+                                  or not reconnect and states[w] == "held-hot"))
+            if required <= models:
+                return True
+            if reconnect:
+                network.update(observe(read,"/endpoint-managers/runtime-websocket/workers:network-observe",
+                                       [w for w in selected if network[w] != "connected"]))
+            return False
+        if not (wait_for(available,45) if reconnect else available()):
+            pending("Wait for an eligible connected Worker for each approved model. " + HOST_CHECK)
     connected = sum(v == "connected" for v in network.values())
+    if snapshot is not None:
+        snapshot.update(registered=len(seen), approvedExternal=len(registered), connected=connected,
+                        identitySha256=digest(canonical([sorted(seen),registered])),
+                        hosts=host_counts(registered,seen,network), versionEvidence="not_observed",
+                        identitySource="reviewed_inventory" if expected else "runtime_preview")
     if not expected:
         if not connected:
             if not registered:
@@ -273,6 +300,34 @@ def check_installed(svc, receipt):
              "Reconcile the installation record without repeating model calls.")
 
 
+def chat_workers(read, cfg, snapshot, *, reconnect=False):
+    reviewed = set()
+    if "remote-supply" in cfg.checks:
+        approvals = read("/llm/supply/approvals")["approvals"]
+        reviewed = {(a["providerUserId"],a["hostKey"],a["apiProvider"],a["definitionId"])
+                    for a in approvals if a.get("review") and a["providerUserId"]}
+    selection = None
+    if getattr(cfg,"member",None) and "remote-supply" in cfg.checks:
+        from .business import requests
+        selection = dict(requests(cfg),managed="managed-supply" in cfg.checks)
+    return inventory(read, cfg.inventory, reviewed, snapshot=snapshot,selection=selection,reconnect=reconnect)
+
+
+def entry_pages(svc):
+    for route in ("/","/llm/") if svc.cfg.apps["llm"] else ("/",):
+        status, page, no_store = request_page(svc.request, route)
+        if status != 200 or not no_store or "<html" not in page:
+            pending("Check packaged HTML and Cache-Control at " + route)
+        scripts = re.findall(r'<script\b[^>]*\bsrc=["\x27]([^"\x27]+)["\x27]', page)
+        if not scripts or not all(re.fullmatch(r"/?(?:llm/)?(?:assets|static/js)/[a-zA-Z0-9_.-]+\.js", s) for s in scripts):
+            pending("Check the entry script in the installed HTML at " + route)
+        for script in scripts:
+            path = script if script.startswith("/") else route + script
+            code, bundle = svc.request(path)
+            if code != 200 or not bundle or "<html" in bundle[:80]:
+                pending("Check packaged script delivery at " + path)
+
+
 def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
     cfg = svc.cfg
     key = secret(cfg.admin)
@@ -287,13 +342,7 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
     need(svc.request("/api/v1/me")[0] == 401, "AUTH_BOUNDARY", "Inspect the authentication boundary.")
     if "platform.manage" not in read("/me")["role"]["permissions"]:
         pending("Provide a valid administrator login.")
-    for route in ("/", "/docs/", "/runtime/workers"):
-        status, page, no_store = request_page(svc.request, route)
-        if status != 200 or not no_store or "<html" not in page:
-            pending("Check packaged HTML and Cache-Control at " + route)
-    users = read("/users")
-    for route in ("/projects", "/worker-groups", "/pools"):
-        read(route)
+    entry_pages(svc)
     if cfg.apps["batch-checks"]:
         data = read("/batch-checks/configuration")
         from .business import check_catalog
@@ -322,15 +371,15 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
         hosts = read("/llm/supply/hosts")
         if not hosts.get("enabled") or hosts.get("truncated") or not hosts.get("managers"):
             pending("Connect a registered Manager Worker and verify its Host.")
-    reviewed = set()
-    if "remote-supply" in cfg.checks:
-        approvals = read("/llm/supply/approvals")["approvals"]
-        reviewed = {
-            (a["providerUserId"], a["hostKey"], a["apiProvider"], a["definitionId"])
-            for a in approvals
-            if a.get("review") and a["providerUserId"]
-        }
-    fleet = inventory(read, cfg.inventory, reviewed) if "remote-supply" in cfg.checks or cfg.inventory else None
+    fleet = None
+    if "remote-supply" in cfg.checks or cfg.inventory:
+        snapshot = {}
+        fleet = chat_workers(read, cfg, snapshot, reconnect=journey is not None)
+        baseline = activation.get("chatBefore")
+        if baseline and baseline["identitySha256"] != snapshot["identitySha256"]:
+            pending("Review changed chat Worker identities and approvals before admission.",
+                    expected=baseline, actual=snapshot)
+        activation["chatAfter"] = snapshot
     if fleet and "managed-supply" in cfg.checks:
         if sum(p["installedWorkers"] for p in supply["providers"].values()) != fleet["installed"]:
             pending("Check all configured built-in Workers against the inventory.")
@@ -352,10 +401,28 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
             pending("Historical Usage or Worker identities changed since activation.")
         return accepted
 
+    if "remote-management" in cfg.checks and not activation.get("verifiedManagers"):
+        # A management receipt is separate from model execution and remote JAR identity.
+        if journey:
+            remaining = {m["workerId"] for m in hosts["managers"]}
+            def managers_ready():
+                ids = list(remaining)
+                network = observe(read,"/endpoint-managers/runtime-websocket/workers:network-observe",ids)
+                schedule = observe(read,"/worker-groups/llm-host-managers/workers:scheduling-observe",ids)
+                remaining.difference_update(w for w in ids if network[w]=="connected"
+                                            and schedule[w]=="hot-score-overdue")
+                return not remaining
+            if not wait_for(managers_ready,45):
+                pending("Allow Manager Workers to reconnect before checking Host capabilities.")
+        for manager in hosts["managers"]:
+            reply = read("/llm/supply/hosts/observe", dict(**manager, operation="DESCRIBE", offset=0))
+            if not any(p.get("connected", 0) > 0 for p in reply.get("providers", {}).values()):
+                pending("Check each registered Manager and its live provider inventory.")
+        activation["verifiedManagers"] = len(hosts["managers"])
     if journey is not None:
         return journey.run(read, fleet)
 
-    calls, proposal = select_calls(read, activation, users, cfg.evidence / "calls.json", accept_calls)
+    calls, proposal = select_calls(read, activation, read("/users"), cfg.evidence / "calls.json", accept_calls)
     if not all(
         isinstance(mid, str) and re.fullmatch("[a-zA-Z0-9_.:-]{1,128}", mid) for mid in calls
     ) or calls[0] == calls[1]:
@@ -364,11 +431,6 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
         lambda: all(read("/llm/usage/history?scope=global&messageId=" + mid)["rows"] for mid in calls), 8
     ):
         pending("Historical calls not committed. Inspect Usage and retry only verification.")
-    if "remote-management" in cfg.checks:
-        for manager in hosts["managers"]:
-            reply = read("/llm/supply/hosts/observe", dict(**manager, operation="DESCRIBE", offset=0))
-            if not any(p.get("connected", 0) > 0 for p in reply.get("providers", {}).values()):
-                pending("Check each registered Manager and its live provider inventory.")
     failures = []
     result = verify_llm(
         svc.public,

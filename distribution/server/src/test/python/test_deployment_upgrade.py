@@ -641,6 +641,25 @@ class FleetTest(unittest.TestCase):
             }
         }
 
+    def test_connection_with_a_future_hold_does_not_authorize_the_smoke_call(self):
+        from deployment import verify
+        checks = []
+        selection = dict(channel="qwen", requests=[dict(model="model")])
+
+        def read(path, ids):
+            if "scheduling-observe" in path and not checks:
+                return dict(statesByWorkerId=dict.fromkeys(ids, "held-hot"))
+            return self.read(path, ids)
+
+        def wait(poll, seconds):
+            self.assertFalse(poll())
+            checks.append(True)
+            return poll()
+
+        with patch.object(verify, "wait_for", wait):
+            inventory(read, self.expected, self.reviewed, selection=selection, reconnect=True)
+        self.assertTrue(checks)
+
     def test_full_sample_and_bounded_batches(self):
         result = inventory(self.read, self.expected, self.reviewed)
         self.assertEqual((206, 205, 1), (result["registered"], result["connected"], result["recovery"]))

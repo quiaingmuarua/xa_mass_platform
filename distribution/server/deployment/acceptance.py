@@ -1,5 +1,8 @@
 """Dedicated, explicitly authorized member journey through the installed HTTPS ingress."""
+
 from datetime import datetime
+from decimal import Decimal
+import http.client
 import json
 from pathlib import Path
 import re
@@ -19,114 +22,257 @@ def one(rows, field, value):
     return matches[0]
 
 
-def inspect_member(svc, selection, *, prepared=False, legacy=False):
+def inspect_member(svc, selection, *, prepared=False, cleanup=False):
     uid = selection["userId"]
     users = api(svc, "users")
     found = [u for u in users if u["userId"] == uid]
     if not found:
-        need(not prepared and selection.get("createMember") is True, "ACCEPTANCE_MEMBER",
-             "Prepare the configured disabled, direct chat member or authorize creation in the input.")
+        need(
+            (not prepared or cleanup) and selection.get("createMember") is True,
+            "ACCEPTANCE_MEMBER",
+            "Prepare the configured disabled, direct chat member or authorize creation in the input.",
+        )
         user = None
     else:
         user = one(found, "userId", uid)
-        need(user["role"] == ("llm-member" if legacy else "member") and user["projectIds"] == ["chat"]
-             and not user.get("allProjects") and not user["workerGroupIds"] and not user.get("workerProvider")
-             and not user.get("loginProviders"), "MEMBER_SCOPE", "Use a dedicated chat member without other grants.")
+        need(
+            user["role"] == "member"
+            and user["projectIds"] == ["chat"]
+            and not user.get("allProjects")
+            and not user["workerGroupIds"]
+            and not user.get("workerProvider")
+            and not user.get("loginProviders"),
+            "MEMBER_SCOPE",
+            "Use a dedicated chat member without other grants.",
+        )
     policy = api(svc, GROUPS)
+    member = next((m for m in policy["members"] if m["id"] == uid), None)
+    need(
+        not member or not member.get("agentId"),
+        "MEMBER_SCOPE",
+        "Do not use an agent's customer for acceptance.",
+    )
+    # A disabled or edited group must not prevent removal of our own credentials.
+    if cleanup:
+        return user, policy, member, None
     group = one(policy["groups"], "id", selection["group"])
     grant = group["channels"].get(selection["channel"])
-    need(group["enabled"] and not group.get("chargeCredits", False) and grant
-         and all(grant["scope"] == "all" or r["model"] in grant["models"] for r in selection["requests"]),
-         "ACCEPTANCE_GRANTS", "Review the approved models in the dedicated observation-only group.")
-    member = next((m for m in policy["members"] if m["id"] == uid), None)
-    need(not member or not member.get("agentId"), "MEMBER_SCOPE", "Do not use an agent's customer for acceptance.")
+    need(
+        group["enabled"]
+        and not group.get("chargeCredits", False)
+        and grant
+        and all(grant["scope"] == "all" or r["model"] in grant["models"] for r in selection["requests"]),
+        "ACCEPTANCE_GRANTS",
+        "Review the approved models in the dedicated observation-only group.",
+    )
     if not prepared:
-        need(not user or not user["hasAccessKey"] and not user.get("enabled", False),
-             "MEMBER_BUSY", "The dedicated member must start disabled without an existing login.")
-        need(not member or not member.get("groupId") and not member["keys"],
-             "MEMBER_BUSY", "A pre-existing membership or personal key cannot be replaced.")
+        need(
+            not user or not user["hasAccessKey"] and not user.get("enabled", False),
+            "MEMBER_BUSY",
+            "The dedicated member must start disabled without an existing login.",
+        )
+        need(
+            not member or not member.get("groupId") and not member["keys"],
+            "MEMBER_BUSY",
+            "A pre-existing membership or personal key cannot be replaced.",
+        )
     return user, policy, member, digest(canonical([group, policy["definitionRevision"]]))
 
 
 def assign(svc, uid, group, policy):
-    request = dict(revision=policy["revision"], definitionRevision=policy["definitionRevision"],
-                   userId=uid, groupId=group)
+    request = dict(
+        revision=policy["revision"],
+        definitionRevision=policy["definitionRevision"],
+        userId=uid,
+        groupId=group,
+    )
     review = api(svc, GROUPS + "/review", request)
-    need(not set(review["users"]) - {uid} and not review["keys"] and not review.get("boundKeys")
-         and not review.get("priceKeys") and not review.get("reconfigureKeys"), "MEMBER_IMPACT",
-         "Refusing to alter existing keys or other memberships.")
+    need(
+        not set(review["users"]) - {uid}
+        and not review["keys"]
+        and not review.get("boundKeys")
+        and not review.get("priceKeys")
+        and not review.get("reconfigureKeys"),
+        "MEMBER_IMPACT",
+        "Refusing to alter existing keys or other memberships.",
+    )
     api(svc, GROUPS, dict(**request, confirmation=review["confirmation"]))
 
 
 def verify_row(line, request, selection, state, activated_at):
     row = line["call"]
     since = int(datetime.fromisoformat(activated_at.replace("Z", "+00:00")).timestamp() * 1000)
-    need(row["userId"] == selection["userId"] and row["consumptionKeyId"] == state["keyId"]
-         and row["entrypoint"] == request["entrypoint"] and row["model"] == request["model"]
-         and row["requestedApiProvider"] == row["actualApiProvider"] == selection["channel"]
-         and row["upstreamRequestModel"] == state["upstream"][request["model"]]
-         and row["appliedDefinitionRevision"] == state["definitionRevision"]
-         and row["provider"] and row["workerId"] and row["upstreamModel"]
-         and since <= row["startedAt"] <= row["finishedAt"] and row["outcome"] == "completed"
-         and row["gatewayStatus"] == row["upstreamStatus"] == 200 and row["writeFailed"] is False
-         and all(row[k] is True for k in ("submitted", "receiptVerified", "terminalWritten"))
-         and (row["streaming"] is True if request["entrypoint"] == "playground" else True)
-         and (not row["streaming"] or row["nativeStop"] is True)
-         and all(type(row["tokens"].get(k)) is int and row["tokens"][k] >= 0 for k in ("input","output"))
-         and line["debitStatus"] == "observation_only" and not float(line.get("debitedUsd") or "0"),
-         "CALL_MISMATCH", "Reconcile the recorded delivery, model, channel and wallet. Do not replay.")
+    need(
+        row["userId"] == selection["userId"]
+        and row["consumptionKeyId"] == state["keyId"]
+        and row["entrypoint"] == request["entrypoint"]
+        and row["model"] == request["model"]
+        and row["requestedApiProvider"] == row["actualApiProvider"] == selection["channel"]
+        and row["upstreamRequestModel"] == state["upstream"][request["model"]]
+        and row["appliedDefinitionRevision"] == state["definitionRevision"]
+        and row["modelProvider"] == state["makers"][request["model"]]
+        and line["pricing"] in ("priced", "estimated", "unpriced", "incomplete")
+        and (line["pricing"] in ("priced", "estimated")) == (line.get("valueUsd") is not None)
+        and row["provider"]
+        and row["workerId"]
+        and row["upstreamModel"]
+        and since <= row["startedAt"] <= row["finishedAt"]
+        and row["outcome"] == "completed"
+        and row["gatewayStatus"] == row["upstreamStatus"] == 200
+        and row["writeFailed"] is False
+        and all(row[k] is True for k in ("submitted", "receiptVerified", "terminalWritten"))
+        and row["streaming"] is (request["entrypoint"] == "playground")
+        and (not row["streaming"] or row["nativeStop"] is True)
+        and all(type(row["tokens"].get(k)) is int and row["tokens"][k] >= 0 for k in ("input", "output"))
+        and line["debitStatus"] == "observation_only"
+        and Decimal(line.get("debitedUsd") or "0") == 0,
+        "CALL_MISMATCH",
+        "Reconcile the recorded delivery, model, channel and wallet. Do not replay.",
+    )
     return str(uuid.UUID(line["callId"]))
+
+
+def candidate_observation(svc, selection, request):
+    """A parked service may have no stock until submission. Never require a warm pool."""
+    pool = api(
+        svc,
+        "runtime-view/worker-groups/chat-workers/pools:observe",
+        dict(poolName="chat-model-target", bucketLimit=50, sampleLimit=1),
+    )
+    ready = sum(
+        bucket["readyEntries"]
+        for bucket in pool["buckets"]
+        if bucket["dimensions"].get("apiProvider") == selection["channel"]
+        and request["model"] in json.loads(bucket["dimensions"]["model"])
+    )
+    return dict(ready=ready, truncated=pool["bucketsTruncated"], totalReady=pool["summary"]["readyEntries"])
 
 
 def call(svc, selection, state, request, activated_at, save, login, personal):
     entry = request["entrypoint"]
     calls = state["calls"]
-    if entry not in calls:
+    initiating = entry not in calls
+    if initiating:
+        ready = candidate_observation(svc, selection, request)
         # Durable intent is a one-way boundary, including a crash before reading headers.
-        calls[entry] = dict(status="sent_or_unknown")
+        calls[entry] = dict(status="sent_or_unknown", candidateObservation=ready)
         save()
         native = entry == "native"
         auth = {"Authorization": "Bearer " + (personal if native else login)}
         if not native:
-            auth.update({"X-XA-Expected-Channel": selection["channel"], "X-XA-Consumption-Key-Id": state["keyId"]})
+            auth.update(
+                {"X-XA-Expected-Channel": selection["channel"], "X-XA-Consumption-Key-Id": state["keyId"]}
+            )
         response = {}
         try:
-            code, body = svc.request("/api/v1/llm/" + ("v1/messages" if native else "playground/messages"),
-                                     headers=auth, response_headers=response, timeout=90,
-                                     observation=dict(model=request["model"], stream=not native, max_tokens=32,
-                                                      messages=[dict(role="user", content="Reply OK.")]))
-            if response.get("message"):
+            code, body = svc.request(
+                "/api/v1/llm/" + ("v1/messages" if native else "playground/messages"),
+                headers=auth,
+                response_headers=response,
+                timeout=90,
+                observation=dict(
+                    model=request["model"],
+                    stream=not native,
+                    max_tokens=32,
+                    messages=[dict(role="user", content="Reply OK.")],
+                ),
+            )
+            if response.get("message") and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", response["message"]):
                 calls[entry]["messageId"] = response["message"]
                 save()
-            need(code == 200 and (json.loads(body).get("content") if native else "message_stop" in body),
-                 "CALL_RESPONSE", "Check the original response and Usage. Never resend this request.",
-                 actual={"entrypoint": entry, "httpStatus": code})
-        except (OSError, ValueError, TimeoutError):
+            if code != 200 or not (json.loads(body).get("content") if native else "message_stop" in body):
+                calls[entry].update(status="failed", httpStatus=code)
+                save()
+                raise Problem(
+                    "CALL_RESPONSE",
+                    "Check the original response and Usage. Never resend this request.",
+                    actual={"entrypoint": entry, "httpStatus": code},
+                )
+        except (OSError, ValueError, http.client.HTTPException):
             # A lost response is reconciled with the original Key, never retried.
             pass
     intent = calls[entry]
     if intent["status"] == "verified":
         return intent["callId"]
+    need(
+        intent["status"] == "sent_or_unknown",
+        "CALL_RESPONSE",
+        "Reconcile the failed call before any new authorization. Do not replay.",
+    )
     mid = intent.get("messageId")
     selector = "messageId=" + mid if mid else "user=" + selection["userId"] + "&key=" + state["keyId"]
+
     def read():
         result = api(svc, "llm/usage/history?scope=global&limit=10&" + selector)
         matches = [line for line in result["rows"] if line["call"]["entrypoint"] == entry]
-        need(not result.get("nextCursor") and len(matches) <= 1, "CALL_AMBIGUOUS",
-             "Reconcile the original attempt under the dedicated key. Never replay.")
+        need(
+            not result.get("nextCursor") and len(matches) <= 1,
+            "CALL_AMBIGUOUS",
+            "Reconcile the original attempt under the dedicated key. Never replay.",
+        )
         return matches
+
     matches = []
+
     def committed():
         matches[:] = read()
         return bool(matches)
+
     if not wait_for(committed, 8):
-        pending("No unique committed receipt for " + entry + ". Reconcile the original call, do not resend.",
-                actual={"keyId": state["keyId"], "entrypoint": entry})
+        pending(
+            "No unique committed receipt for " + entry + ". Reconcile the original call, do not resend.",
+            actual={"keyId": state["keyId"], "entrypoint": entry},
+        )
     line = matches[0]
     message = line["call"]["messageId"]
-    need(message and (not mid or message == mid), "CALL_MISMATCH", "Check the original message identity.")
-    call_id = verify_row(line, request, selection, state, activated_at)
-    intent.update(status="verified", messageId=message, callId=call_id, receiptSha256=digest(canonical(line)))
+    need(
+        message and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", message) and (not mid or message == mid),
+        "CALL_MISMATCH",
+        "Check the original message identity.",
+    )
+    try:
+        call_id = verify_row(line, request, selection, state, activated_at)
+        if initiating:
+            page = api(svc, "llm/usage?scope=global&messageId=" + message)
+            live = [row for row in page["recent"] if row["messageId"] == message]
+            fields = (
+                "messageId",
+                "userId",
+                "consumptionKeyId",
+                "entrypoint",
+                "outcome",
+                "model",
+                "provider",
+                "workerId",
+                "requestedApiProvider",
+                "actualApiProvider",
+                "appliedDefinitionRevision",
+                "tokens",
+                "startedAt",
+                "finishedAt",
+                "receiptVerified",
+                "terminalWritten",
+                "writeFailed",
+            )
+            need(
+                page["enabled"]
+                and page["scope"] == "global"
+                and len(live) == 1
+                and all(live[0][field] == line["call"][field] for field in fields),
+                "LIVE_RECEIPT",
+                "Compare the live receipt with committed Usage. Do not resend.",
+            )
+    except Problem:
+        intent.update(status="failed", messageId=message)
+        save()
+        raise
+    intent.update(
+        status="verified",
+        messageId=message,
+        callId=call_id,
+        receiptSha256=digest(canonical(line)),
+        evidence="live_and_committed" if initiating else "reconciled_committed",
+    )
     save()
     return call_id
 
@@ -144,41 +290,78 @@ class MemberJourney:
         self.state.update(fields)
         self.save()
 
-    def check(self):
-        return inspect_member(self.svc, self.selection, prepared=True)
+    def check(self, *, cleanup=False):
+        user, policy, member, grant = inspect_member(self.svc, self.selection, prepared=True, cleanup=cleanup)
+        if self.state.get("initial") == "absent" and user:
+            need(
+                user["displayName"] == self.label,
+                "MEMBER_DRIFT",
+                "Reconcile creation of the dedicated account.",
+            )
+        return user, policy, member, grant
 
     def prepare(self):
         svc, s, uid = self.svc, self.state, self.uid
         if "initial" not in s:
             user, _, _, grant = inspect_member(svc, self.selection)
+            need(
+                self.op.get("memberGrant", grant) == grant,
+                "MEMBER_DRIFT",
+                "Review changes to the dedicated group and channel since preflight.",
+            )
             self.mark(initial="disabled" if user else "absent", grant=grant, cleanup="required")
-        user, _, _, grant = self.check() if s["initial"] != "absent" else inspect_member(
-            svc, self.selection, prepared=bool(s.get("created")))
+        user, _, _, grant = (
+            self.check()
+            if s["initial"] != "absent" or s.get("created")
+            else inspect_member(svc, self.selection)
+        )
         if user is None:
             api(svc, "users", dict(userId=uid, role="member", displayName=self.label, projectIds=["chat"]))
-            self.mark(created=True)
-        if s["initial"] == "absent":
-            user = one(api(svc, "users"), "userId", uid)
-            need(user["displayName"] == self.label, "MEMBER_DRIFT", "Reconcile creation of the dedicated account.")
+            user, _, _, grant = self.check()
+        if s["initial"] == "absent" and not s.get("created"):
+            need(
+                user["displayName"] == self.label,
+                "MEMBER_DRIFT",
+                "Reconcile creation of the dedicated account.",
+            )
             self.mark(created=True)
         need(grant == s["grant"], "MEMBER_DRIFT", "The authorized group changed before acceptance.")
         self.root.mkdir(mode=0o700, exist_ok=True)
-        need(not self.root.is_symlink() and self.root.stat().st_uid == 0 and not self.root.stat().st_mode & 0o077,
-             "PRIVATE_INPUT", "Inspect the private acceptance directory.")
+        need(
+            not self.root.is_symlink()
+            and self.root.stat().st_uid == 0
+            and not self.root.stat().st_mode & 0o077,
+            "PRIVATE_INPUT",
+            "Inspect the private acceptance directory.",
+        )
         login_file = self.root / "login"
         if not login_file.exists():
-            need(not user["enabled"] and not user["hasAccessKey"] and not s.get("loginIntent"),
-                 "LOGIN_UNCERTAIN", "Reconcile the dedicated account login before proceeding. Never replace a live key.")
+            need(
+                not user["enabled"] and not user["hasAccessKey"] and not s.get("loginIntent"),
+                "LOGIN_UNCERTAIN",
+                "Reconcile the dedicated account login before proceeding. Never replace a live key.",
+            )
             self.mark(loginIntent=True)
             login = api(svc, "users/" + uid + "/access-key", {})["accessKey"]
             atomic(login_file, login.encode())
         login = secret(login_file)
         me = api(svc, "me", token=login)
-        need(me["userId"] == uid and set(me["role"]["permissions"]) == {"chat.use"}
-             and me["projectIds"] == ["chat"], "MEMBER_SCOPE", "Verify the restricted member login.")
+        need(
+            me["userId"] == uid
+            and set(me["role"]["permissions"]) == {"chat.use"}
+            and me["projectIds"] == ["chat"],
+            "MEMBER_SCOPE",
+            "Verify the restricted member login.",
+        )
         _, policy, member, grant = self.check()
-        need(member and grant == s["grant"] and member["groupId"] in ("", self.selection["group"])
-             and (not member["groupId"] or s.get("groupIntent")), "MEMBER_DRIFT", "Reconcile the original member.")
+        need(
+            member
+            and grant == s["grant"]
+            and member["groupId"] in ("", self.selection["group"])
+            and (not member["groupId"] or s.get("groupIntent")),
+            "MEMBER_DRIFT",
+            "Reconcile the original member.",
+        )
         if not member["groupId"]:
             self.mark(groupIntent=True)
             assign(svc, uid, self.selection["group"], policy)
@@ -186,87 +369,173 @@ class MemberJourney:
         access = api(svc, "llm/consumption", token=login)
         models = {r["model"] for r in self.selection["requests"]}
         choices = access["channels"][channel]["models"]
-        need(access["enabled"] and models <= choices.keys(), "MODEL_AUTHORIZATION", "Check the requested models.")
+        need(
+            access["enabled"] and models <= choices.keys(),
+            "MODEL_AUTHORIZATION",
+            "Check the requested models.",
+        )
         definitions = api(svc, "llm/supply/definitions")
         provider = definitions["apiProviders"][channel]
-        self.mark(upstream={m: provider["modelMapping"][m] for m in models},
-                  definitionRevision=provider["definitionRevision"])
+        upstream = {m: provider["modelMapping"][m] for m in models}
+        revision = provider["definitionRevision"]
+        if "upstream" in s:
+            need(
+                s["upstream"] == upstream and s["definitionRevision"] == revision,
+                "MODEL_DRIFT",
+                "Reconcile changes to the authorized channel before continuing.",
+            )
+        else:
+            self.mark(upstream=upstream, makers={m: choices[m] for m in models}, definitionRevision=revision)
         key_file = self.root / "personal"
         if not key_file.exists():
-            need(not s.get("keyIntent") and not api(svc, "llm/keys", token=login),
-                 "KEY_UNCERTAIN", "Reconcile the original temporary personal Key before continuing.")
+            need(
+                not s.get("keyIntent") and not api(svc, "llm/keys", token=login),
+                "KEY_UNCERTAIN",
+                "Reconcile the original temporary personal Key before continuing.",
+            )
             self.mark(keyIntent=True)
-            result = api(svc, "llm/keys", dict(name=self.label, authorization=access["authorization"],
-                         assignments={choices[m]: channel for m in models}), token=login)
+            result = api(
+                svc,
+                "llm/keys",
+                dict(
+                    name=self.label,
+                    authorization=access["authorization"],
+                    assignments={choices[m]: channel for m in models},
+                ),
+                token=login,
+            )
             atomic(key_file, result["token"].encode())
             self.mark(keyId=result["key"]["keyId"])
         personal = secret(key_file)
         key = one(api(svc, "llm/keys", token=login), "name", self.label)
-        need(key["keyId"] == s.get("keyId", key["keyId"]) and key["revision"] == 1,
-             "KEY_DRIFT", "Check the temporary Key identity before proceeding.")
+        need(
+            key["keyId"] == s.get("keyId", key["keyId"]) and key["revision"] == 1,
+            "KEY_DRIFT",
+            "Check the temporary Key identity before proceeding.",
+        )
         self.mark(keyId=key["keyId"])
         found = api(svc, "llm/v1/models", token=personal)["data"]
-        need(models <= {row["id"] for row in found}, "MODEL_DISCOVERY", "Verify discovery using the dedicated key.")
+        need(
+            models <= {row["id"] for row in found},
+            "MODEL_DISCOVERY",
+            "Verify discovery using the dedicated key.",
+        )
         return login, personal
 
     def cleanup(self):
         s, uid, svc = self.state, self.uid, self.svc
         if s.get("cleanup") in (None, "done"):
             return
-        self.mark(cleanup="pending")
-        user, policy, member, _ = self.check()
+        self.mark(cleanup="pending", remaining=["temporary_key", "group", "login"])
+        user, policy, member, _ = self.check(cleanup=True)
         login_path, key_path = self.root / "login", self.root / "personal"
         login = secret(login_path) if login_path.exists() else None
-        if user["enabled"]:
-            need(s.get("loginIntent") and login and api(svc, "me", token=login)["userId"] == uid,
-                 "CLEANUP_LOGIN", "Check the dedicated login. Do not replace credentials.")
+        if user and user["enabled"]:
+            need(
+                s.get("loginIntent") and login and api(svc, "me", token=login)["userId"] == uid,
+                "CLEANUP_LOGIN",
+                "Check the dedicated login. Do not replace credentials.",
+            )
             keys = api(svc, "llm/keys", token=login)
             if keys:
-                need(s.get("keyIntent") and len(keys) == 1 and keys[0]["name"] == self.label
-                     and keys[0]["keyId"] == s.get("keyId", keys[0]["keyId"]) and keys[0]["revision"] == 1,
-                     "CLEANUP_KEY", "Reconcile unexpected keys without revoking unrelated credentials.")
-                api(svc, "llm/keys/" + keys[0]["keyId"] + "/revoke", dict(revision=1), token=login, expected=(204,))
+                need(
+                    s.get("keyIntent")
+                    and len(keys) == 1
+                    and keys[0]["name"] == self.label
+                    and keys[0]["keyId"] == s.get("keyId", keys[0]["keyId"])
+                    and keys[0]["revision"] == 1,
+                    "CLEANUP_KEY",
+                    "Reconcile unexpected keys without revoking unrelated credentials.",
+                )
+                api(
+                    svc,
+                    "llm/keys/" + keys[0]["keyId"] + "/revoke",
+                    dict(revision=1),
+                    token=login,
+                    expected=(204,),
+                )
             if key_path.exists():
                 api(svc, "llm/v1/models", token=secret(key_path), expected=(401,))
+            self.mark(remaining=["group", "login"])
             if keys:
                 # Revocation advances the Consumption revision used by group review.
-                _, policy, member, _ = self.check()
+                _, policy, member, _ = self.check(cleanup=True)
             if member and member.get("groupId"):
-                need(s.get("groupIntent") and member["groupId"] == self.selection["group"],
-                     "CLEANUP_GROUP", "Reconcile unexpected membership without removing it.")
+                need(
+                    s.get("groupIntent") and member["groupId"] == self.selection["group"],
+                    "CLEANUP_GROUP",
+                    "Reconcile unexpected membership without removing it.",
+                )
                 assign(svc, uid, "", policy)
+            self.mark(remaining=["login"])
             api(svc, "users/" + uid + "/enabled", {"enabled": False})
         if login:
             api(svc, "me", token=login, expected=(401,))
-        user, _, member, _ = self.check()
-        need(not user["enabled"] and not user["hasAccessKey"]
-             and (not member or not member.get("groupId") and not member["keys"]),
-             "CLEANUP_VERIFY", "Inspect remaining temporary grants before opening traffic.")
+        user, _, member, _ = self.check(cleanup=True)
+        need(
+            (not user and not s.get("created") or user and not user["enabled"] and not user["hasAccessKey"])
+            and (not member or not member.get("groupId") and not member["keys"]),
+            "CLEANUP_VERIFY",
+            "Inspect remaining temporary grants before opening traffic.",
+        )
         login_path.unlink(missing_ok=True)
         key_path.unlink(missing_ok=True)
         if self.root.exists():
             self.root.rmdir()
-        self.mark(cleanup="done")
+        self.mark(cleanup="done", remaining=[])
 
     def run(self, read, fleet):
         s, op = self.state, self.op
-        if s.get("cleanup") == "pending":
+        if s.get("cleanup") == "pending" or s.get("verified"):
             self.cleanup()
+        if s.get("verified"):
+            proof = s["verified"]
+            need(
+                proof["inventory"] == fleet and history(read, proof["callIds"]) == proof["historySha256"],
+                "RECEIPT_DRIFT",
+                "Reconcile the original historical calls. Never reopen the member.",
+            )
+            return proof
         if s.get("cleanup") == "done":
-            need("verified" in s, "ACCEPTANCE_STOPPED",
-                 "Reconcile this operation's original calls. Credentials were cleaned. Do not replay.")
-            return s["verified"]
+            need(
+                not s["calls"],
+                "ACCEPTANCE_STOPPED",
+                "Reconcile this operation's original calls. Credentials were cleaned. Do not replay.",
+            )
+            # No model request was attempted and the original disabled state was proved.
+            s.clear()
+            self.mark(calls={})
         try:
-            login, personal = self.prepare()
-            ids = [call(self.svc, self.selection, s, r, op["activatedAt"], self.save, login, personal)
-                   for r in self.selection["requests"]]
-            proof = dict(callIds=ids, historySha256=history(read, ids), inventory=fleet,
-                         journeySha256=digest(canonical(s["calls"])), llmChecks=self.svc.cfg.checks)
+            ids = []
+            credentials = None
+            for r in self.selection["requests"]:
+                # Resolve existing intents first, even when /run was lost in a reboot.
+                if r["entrypoint"] not in s["calls"] and credentials is None:
+                    credentials = self.prepare()
+                ids.append(
+                    call(
+                        self.svc,
+                        self.selection,
+                        s,
+                        r,
+                        op["activatedAt"],
+                        self.save,
+                        *(credentials or (None, None)),
+                    )
+                )
+            proof = dict(
+                callIds=ids,
+                historySha256=history(read, ids),
+                inventory=fleet,
+                journeySha256=digest(canonical(s["calls"])),
+                llmChecks=self.svc.cfg.checks,
+            )
             self.mark(verified=proof)
         except Exception:
             # Durable, uncertain calls must be queried first. A crashed client can
             # re-enter with the same private files and the same call intents.
-            if not any(c["status"] == "sent_or_unknown" for c in s["calls"].values()):
+            states = {c["status"] for c in s["calls"].values()}
+            if not states or "failed" in states:
                 self.cleanup()
             raise
         self.cleanup()

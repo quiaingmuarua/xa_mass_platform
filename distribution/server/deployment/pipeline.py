@@ -28,7 +28,7 @@ from .common import (
     wait_for,
 )
 from .host import Services, ctl, directory, ready, service_state
-from .verify import check_installed, verify, verify_login_providers
+from .verify import chat_workers, check_installed, verify, verify_login_providers
 
 
 def now():
@@ -92,6 +92,7 @@ class Pipeline:
         self.durations = {}
         self.plan = {}
         self.detail = {}
+        self.running_target = None
 
     def report(self, status, **fields):
         current = self.op or self.previous or {}
@@ -106,6 +107,19 @@ class Pipeline:
             status=status,
             elapsedMs=round((time.monotonic() - self.started) * 1000),
             phaseMs=self.durations,
+            operationPhaseMs=current.get("phaseMs", {}),
+            sourceVersion=current.get("sourceVersion") or ((self.previous or {}).get("target", {}).get("tag") if self.op else None),
+            runningVersion=(self.running_target or {}).get("tag"),
+            runningCommit=(self.running_target or {}).get("commit"),
+            databaseRunning=(self.db or {}).get("running"),
+            databaseScope=self.cfg.scope,
+            businessChecks=getattr(self.cfg,"checks",[]),
+            authorizationSha256=current.get("inputSha256"),
+            previousWorkers=current.get("standingBefore"),
+            externalHosts=dict(action="preserve",versionEvidence="not_observed",
+                verifiedManagers=current.get("verifiedManagers"),
+                before=current.get("chatBefore"), verified=current.get("chatAfter")),
+            evidenceSource="active_operation" if self.op else "last_installation" if current else "none",
             applications=self.cfg.apps,
             installedCommit=(self.previous or {}).get("target", {}).get("commit"),
             targetCommit=self.cfg.identity.get("commit"),
@@ -113,7 +127,7 @@ class Pipeline:
             minimumRuntimeContract=(self.db or {}).get("minimumRuntimeContract"),
             incomplete=bool(self.op),
             sourceOperationId=current.get("source") if self.op else current.get("operationId"),
-            installedVersionBinding=current.get("installedVersionBinding"),
+            installedVersionBinding=(self.previous or {}).get("installedVersionBinding"),
             recordedAt=current.get("completedAt", current.get("createdAt")),
             continuity=current.get("continuity"),
             standingWorkers=current.get("standingAfter", current.get("standingBefore")),
@@ -121,6 +135,7 @@ class Pipeline:
             acceptance=self.acceptance_report(current),
             **self.plan,
             **self.detail,
+            completedChanges=current.get("changes", []),
             changes=self.changes,
             recoveryPoint=current.get("recoveryPoint"),
             traffic=self.traffic(),
@@ -137,6 +152,8 @@ class Pipeline:
         return dict(verified=bool(accepted), cleanup=state.get("cleanup"),
                     inventory=(accepted or {}).get("inventory"),
                     calls=state.get("calls", {}), keyId=state.get("keyId"),
+                    temporaryMember=(current.get("inputs") or {}).get("acceptance",{}).get("userId"),
+                    remaining=state.get("remaining", []),
                     callIds=(accepted or {}).get("callIds", []))
 
     def traffic(self):
@@ -145,6 +162,7 @@ class Pipeline:
         return "open" if self.services.gate.is_file() else "restricted"
 
     def save(self):
+        self.op["changes"] = list(dict.fromkeys(self.op.get("changes",[]) + self.changes))
         atomic(self.cfg.op, self.op)
 
     def step(self, name):
@@ -351,6 +369,7 @@ class Pipeline:
                 "RUNNING_JAR",
                 "Check the systemd unit and the actual running JAR.",
             )
+            self.running_target = c.identity if c.current.resolve() == c.release else self.previous["target"]
         if web and web["ActiveState"] == "active":
             need(web["FragmentPath"] == str(svc.webunit), "INGRESS_DRIFT", "Check the installed ingress unit.")
         prior = (self.previous or {}).get("ports", {})
@@ -462,18 +481,26 @@ class Pipeline:
             self.check_reference(self.previous)
             self.stage = "Verify"
             # Diagnostics on an accepted service must never change admission.
-            check_installed(svc, self.previous["acceptance"])
+            if not details:
+                check_installed(svc, self.previous["acceptance"])
             if read_only and details:
+                verify_login_providers(svc,existing=True)
                 if self.db.get("validatedRank", 0) >= 9:
                     self.detail["observedAssets"] = business.counts(business.assets(self.db["validatedRank"]))
                 self.detail["observedWorkers"] = business.standing(svc, getattr(c, "standing", {}))
-                verify(svc, self.previous, self.previous["acceptance"])
+                observed = dict(self.previous)
+                verify(svc, observed, self.previous["acceptance"])
+                self.detail["observedChatWorkers"] = observed.get("chatAfter")
             self.stage = "Complete"
             return self.report("completed", code="NO_CHANGE")
         inputs = business.decisions(getattr(c, "inputs", None))
         policy = business.policies(c)
-        auto = bool(policy["member"] and not self.same)
+        reuse = self.same or bool(self.previous and not self.runtime_change
+                                  and self.previous.get("inventory") == self.desired["inventory"])
+        auto = bool(policy["member"] and not reuse)
         workers = {}
+        chat = None
+        grant = None
         batch = None
         if self.op:
             business.check_decisions(self.op, inputs, c)
@@ -483,9 +510,19 @@ class Pipeline:
             if self.previous and self.action == "migrate" and self.db["minimumRuntimeContract"] < 6 and c.apps["batch-checks"]:
                 batch = business.batch_snapshot(c)
             self.plan = business.plan(c, self.previous, inputs, auto, batch)
+            for needed, action in ((self.action == "migrate", "database_migration"),
+                                   (self.runtime_change, "runtime_restart"), (self.gateway_change, "ingress_reload")):
+                if needed:
+                    self.plan["plannedChanges"].append(action)
             if self.previous and self.db["running"]:
                 if auto and self.db.get("validatedRank", 0) >= 10:
-                    inspect_member(svc, business.requests(c))
+                    _, _, _, grant = inspect_member(svc, business.requests(c))
+                if auto and self.db.get("validatedRank", 0) >= 10 and ("remote-supply" in c.checks or c.inventory):
+                    chat = {}
+                    def read(route, observation=None):
+                        return business.api(svc, route.lstrip("/"), observation)
+                    chat_workers(read,c,chat)
+                    self.detail["observedChatWorkers"] = chat
                 workers = business.standing(svc, policy["workers"])
                 self.detail["observedWorkers"] = workers
             if dry_run and self.previous and self.db.get("validatedRank", 0) >= 9:
@@ -522,6 +559,9 @@ class Pipeline:
                 **self.desired,
                 "policy": policy,
                 "standingBefore": workers,
+                "chatBefore": chat,
+                **({"memberGrant":grant} if grant else {}),
+                "sourceVersion": (self.previous or {}).get("target",{}).get("tag"),
                 **({"inputs": inputs, "inputSha256": digest(canonical(inputs))} if inputs else {}),
                 **({"batchShape": business.shape(batch)} if batch else {}),
                 "kind": self.kind,
@@ -556,6 +596,8 @@ class Pipeline:
             svc.restrict((self.previous or {}).get("listener"))
         if self.live["ActiveState"] == "active" and op["restart"] and not op.get("startIntent"):
             svc.stop()
+            self.running_target = None
+            self.live = service_state(svc.name)
             self.changes.append("runtime-stopped")
             self.db = database.inspect(c)
         if not op.get("startIntent"):
@@ -564,11 +606,11 @@ class Pipeline:
             if self.previous and op["restart"]:
                 self.recovery()
             if self.previous and op["restart"] and self.db.get("validatedRank", 0) >= 9 and "before" not in op:
-                op["sourceRank"] = self.db["validatedRank"]
-                op["before"] = business.assets(op["sourceRank"])
                 if "batchShape" in op:
                     need(digest(canonical(business.batch_snapshot(c))) == inputs["batchChecks"]["configurationSha256"],
                          "BATCH_DRIFT", "Batch configuration changed after preflight. Keep the recovery point.")
+                op["sourceRank"] = self.db["validatedRank"]
+                op["before"] = business.assets(op["sourceRank"])
                 self.save()
             self.step("Database")
             if op["restart"]:
@@ -599,6 +641,7 @@ class Pipeline:
         need(wait_for(lambda: ready(c.port), 90), "NOT_READY", "Inspect the Runtime journal.", status="failed")
         self.live = service_state(svc.name)
         need(match_runner(self.live, c.release, c.identity["jar"]), "RUNNING_JAR", "Verify running binary.")
+        self.running_target = c.identity
         self.db = database.inspect(c)
         need(self.db and self.db["running"], "RUNTIME_OWNERSHIP", "Verify the deployment lock.")
         if not op.get("activatedAt"):
@@ -613,17 +656,12 @@ class Pipeline:
             self.save()
         business.apply_prices(svc, op, self.save)
         if policy["workers"]:
-            def connected():
-                observed = business.standing(svc, policy["workers"], op.get("standingBefore") or None)
-                op["standingAfter"] = observed
-                return all(row["connectedHot"] >= row["minimum"] for row in observed.values())
-            need(wait_for(connected, 45), "STANDING_CAPACITY", "Allow the standing fleet to reconnect.",
-                 status="pending_acceptance", actual=op["standingAfter"], retryable=True)
+            op["standingAfter"] = business.standing(svc, policy["workers"], op.get("standingBefore") or None, wait=True)
             self.save()
         options = dict(accept_calls=accept_calls)
         if inputs and inputs.get("acceptance"):
             options["journey"] = MemberJourney(svc, op, self.save)
-        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if self.same else None),
+        evidence = verify(svc, op, op.get("acceptance") or (self.previous["acceptance"] if reuse else None),
                           **options)
         op["acceptance"] = evidence
         if c.restart_proof and not evidence.get("restartVerified"):
@@ -648,8 +686,8 @@ class Pipeline:
         self.step("Complete")
         c = self.cfg
         record = {**self.op, "runtimePid": int(self.live["MainPID"]), "acceptance": evidence,
-                  "completedAt": now(), "installedVersionBinding": dict(version=c.identity["tag"],
-                  gitCommit=c.identity.get("commit"))}
+                  "completedAt": now(), "installedVersionBinding": dict(version=c.identity["tag"][1:],
+                  gitCommit=c.identity.get("commit"),tag=c.identity["tag"],payload=c.identity.get("payload"))}
         atomic(c.receipt, c.identity)
         atomic(c.state, record)
         if c.tls:

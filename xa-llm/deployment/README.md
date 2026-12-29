@@ -26,8 +26,12 @@ For a managed installation start from the verified Runtime ZIP's
 [deployment guide](../../distribution/server/src/main/dist/DEPLOY.md). Select the required
 supply modes and reference the independent master key. Configure models, groups,
 personal keys, provider instances and approvals through the workspace. Keep Remote
-Host credentials on the Host. Submit only authorized member traffic to obtain the
-two receipt IDs. Repeating deployment reads existing Usage and never issues inference.
+Host credentials on the Host. The [dedicated member](../../distribution/server/src/main/dist/examples/xa-llm/README.md#prepare-an-acceptance-member)
+can be managed by the installer with explicit per-upgrade consent. It checks
+the approved external Workers for connectivity and scheduling eligibility.
+Candidate stock is diagnostic because the service can be idle. Only missing,
+unattempted calls can run. Existing send intents use committed Usage. A completed
+installation reuses the two receipt IDs and leaves the temporary member disabled.
 The catalog alone cannot serve requests. Configure [personal consumption](#personal-consumption),
 [qualified channels](#qualified-channels) and the intended supply. Configure
 [remote management](#remote-instance-management) only where needed. The

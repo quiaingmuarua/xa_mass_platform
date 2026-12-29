@@ -247,8 +247,11 @@ account fields in `platform.legacy_points` and preserves the previous Batch Chec
 configuration in `batch_checks.legacy_configuration`. The Runtime role cannot read
 these archives. A failed import needs the same unchanged source and recovery point.
 The original Redis ledger is left untouched. The new system does not read it at startup.
-Old points never add funds. Old tasks cannot start new purchases. Review and activate
-USD prices, then fund accounts explicitly. Back up `batch_checks.task_charges` with
+Old points never add funds. Old tasks cannot start new purchases.
+For enabled Batch Checks the [target launcher](src/main/dist/DEPLOY.md#agent-handoff)
+lists affected checks before Drain. It rechecks the previous configuration after
+stop and activates the authorized prices through the API. A saved price survives
+an interrupted activation. Funding remains a separate operator decision. Back up `batch_checks.task_charges` with
 the shared account and model usage. No automatic conversion, refund or downgrade is available.
 
 ## Invitation enrollment and external identities
@@ -326,6 +329,14 @@ update, and a cold restart. Check that new fields survive. Never point a proof
 at Production. The latest nightly journey covers the current checkout only.
 
 ## Upgrades and recovery
+
+On managed upgrades from V9 or later the installer reads a stopped baseline
+using the existing migrator. It hashes stable rows inside PostgreSQL and
+checks counts, identities and the latest indexed Usage anchor after restart.
+Compare only columns present on both sides. The V10 account transformation
+and V12 price changes have their own checks. The operation retains digests,
+not raw credentials. The anchor detects loss of that fact. Full backup and
+migration verification still own recovery of older records.
 
 Use the migrator with the intended deployment identity and scope. Record the release, schema, database identity, Redis scope, access changes, external key version and the corresponding Worker and ingress settings. Close admissions and stop the previous process for a cutover. Check that the current run marker was cleared.
 

@@ -159,7 +159,7 @@ class Config:
             raw,
             "acceptance",
             "administrator-key-file evidence-directory verify-after-restart worker-inventory-file "
-            "worker-groups member llm",
+            "worker-groups worker-group-inventory-file member llm",
         )
         self.restart_proof = flag(accept, "verify-after-restart")
         self.standing = accept.get("worker-groups", {})
@@ -167,6 +167,17 @@ class Config:
         for group, minimum in self.standing.items():
             need(name(group) != "chat-workers" and type(minimum) is int and 1 <= minimum <= 1000,
                  "WORKER_GROUPS", "Use separate standing groups and minima between 1 and 1000.")
+        self.standing_ids = {}
+        if "worker-group-inventory-file" in accept:
+            expected = read_json(private(absolute(accept["worker-group-inventory-file"])))
+            need(isinstance(expected, dict) and expected and expected.keys() <= self.standing.keys(),
+                 "WORKER_GROUPS", "Use declared groups and lists of reviewed Worker ID hashes.")
+            for group, ids in expected.items():
+                need(isinstance(ids, list) and self.standing[group] <= len(ids) <= 1000
+                     and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}",item) for item in ids)
+                     and len(set(ids)) == len(ids), "WORKER_GROUPS",
+                     "Supply distinct lowercase SHA-256 values for the expected Worker IDs.")
+                self.standing_ids[group] = sorted(ids)
         self.member = section(accept, "member", "user-id group create-if-missing", False)
         if self.member:
             flag(self.member, "create-if-missing")
