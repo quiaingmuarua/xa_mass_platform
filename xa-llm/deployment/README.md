@@ -29,7 +29,8 @@ personal keys, provider instances and approvals through the workspace. Keep Remo
 Host credentials on the Host. The [dedicated member](../../distribution/server/src/main/dist/examples/xa-llm/README.md#prepare-an-acceptance-member)
 can be managed by the installer with explicit per-upgrade consent. It checks
 the approved external Workers for connectivity and scheduling eligibility.
-Candidate stock is diagnostic because the service can be idle. Only missing,
+Candidate stock belongs to failure diagnostics. Idle services can have an empty
+pool. Normal deployment makes no candidate-pool requests. Only missing,
 unattempted calls can run. Existing send intents use committed Usage. A completed
 installation reuses the two receipt IDs and leaves the temporary member disabled.
 The catalog alone cannot serve requests. Configure [personal consumption](#personal-consumption),

@@ -132,30 +132,13 @@ def verify_row(line, request, selection, state, activated_at):
     return str(uuid.UUID(line["callId"]))
 
 
-def candidate_observation(svc, selection, request):
-    """A parked service may have no stock until submission. Never require a warm pool."""
-    pool = api(
-        svc,
-        "runtime-view/worker-groups/chat-workers/pools:observe",
-        dict(poolName="chat-model-target", bucketLimit=50, sampleLimit=1),
-    )
-    ready = sum(
-        bucket["readyEntries"]
-        for bucket in pool["buckets"]
-        if bucket["dimensions"].get("apiProvider") == selection["channel"]
-        and request["model"] in json.loads(bucket["dimensions"]["model"])
-    )
-    return dict(ready=ready, truncated=pool["bucketsTruncated"], totalReady=pool["summary"]["readyEntries"])
-
-
-def call(svc, selection, state, request, activated_at, save, login, personal):
+def call(svc, selection, state, request, activated_at, save, login, personal, *, received=None):
     entry = request["entrypoint"]
     calls = state["calls"]
-    initiating = entry not in calls
-    if initiating:
-        ready = candidate_observation(svc, selection, request)
+    delivered = False
+    if entry not in calls:
         # Durable intent is a one-way boundary, including a crash before reading headers.
-        calls[entry] = dict(status="sent_or_unknown", candidateObservation=ready)
+        calls[entry] = dict(status="sent_or_unknown")
         save()
         native = entry == "native"
         auth = {"Authorization": "Bearer " + (personal if native else login)}
@@ -188,6 +171,7 @@ def call(svc, selection, state, request, activated_at, save, login, personal):
                     "Check the original response and Usage. Never resend this request.",
                     actual={"entrypoint": entry, "httpStatus": code},
                 )
+            delivered = bool(calls[entry].get("messageId"))
         except (OSError, ValueError, http.client.HTTPException):
             # A lost response is reconciled with the original Key, never retried.
             pass
@@ -232,36 +216,6 @@ def call(svc, selection, state, request, activated_at, save, login, personal):
     )
     try:
         call_id = verify_row(line, request, selection, state, activated_at)
-        if initiating:
-            page = api(svc, "llm/usage?scope=global&messageId=" + message)
-            live = [row for row in page["recent"] if row["messageId"] == message]
-            fields = (
-                "messageId",
-                "userId",
-                "consumptionKeyId",
-                "entrypoint",
-                "outcome",
-                "model",
-                "provider",
-                "workerId",
-                "requestedApiProvider",
-                "actualApiProvider",
-                "appliedDefinitionRevision",
-                "tokens",
-                "startedAt",
-                "finishedAt",
-                "receiptVerified",
-                "terminalWritten",
-                "writeFailed",
-            )
-            need(
-                page["enabled"]
-                and page["scope"] == "global"
-                and len(live) == 1
-                and all(live[0][field] == line["call"][field] for field in fields),
-                "LIVE_RECEIPT",
-                "Compare the live receipt with committed Usage. Do not resend.",
-            )
     except Problem:
         intent.update(status="failed", messageId=message)
         save()
@@ -271,9 +225,11 @@ def call(svc, selection, state, request, activated_at, save, login, personal):
         messageId=message,
         callId=call_id,
         receiptSha256=digest(canonical(line)),
-        evidence="live_and_committed" if initiating else "reconciled_committed",
+        evidence="live_and_committed" if delivered else "reconciled_committed",
     )
     save()
+    if received is not None:
+        received[call_id] = line
     return call_id
 
 
@@ -310,11 +266,10 @@ class MemberJourney:
                 "Review changes to the dedicated group and channel since preflight.",
             )
             self.mark(initial="disabled" if user else "absent", grant=grant, cleanup="required")
-        user, _, _, grant = (
-            self.check()
-            if s["initial"] != "absent" or s.get("created")
-            else inspect_member(svc, self.selection)
-        )
+        elif s["initial"] == "absent" and not s.get("created"):
+            user, _, _, grant = inspect_member(svc, self.selection)
+        else:
+            user, _, _, grant = self.check()
         if user is None:
             api(svc, "users", dict(userId=uid, role="member", displayName=self.label, projectIds=["chat"]))
             user, _, _, grant = self.check()
@@ -507,6 +462,7 @@ class MemberJourney:
             self.mark(calls={})
         try:
             ids = []
+            received = {}
             credentials = None
             for r in self.selection["requests"]:
                 # Resolve existing intents first, even when /run was lost in a reboot.
@@ -521,11 +477,12 @@ class MemberJourney:
                         op["activatedAt"],
                         self.save,
                         *(credentials or (None, None)),
+                        received=received,
                     )
                 )
             proof = dict(
                 callIds=ids,
-                historySha256=history(read, ids),
+                historySha256=history(read, ids, received),
                 inventory=fleet,
                 journeySha256=digest(canonical(s["calls"])),
                 llmChecks=self.svc.cfg.checks,

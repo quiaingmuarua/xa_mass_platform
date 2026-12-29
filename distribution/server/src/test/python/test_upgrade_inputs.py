@@ -85,7 +85,7 @@ class Decisions(unittest.TestCase):
 
         def api(svc, path, body=None, **kw):
             if path.endswith("catalog"):
-                return {"checks": [{"checkId": "x", "unitPriceUsd": "0.000001"}]}
+                self.fail("The single live catalog read belongs to Verify")
             if kw.get("method") == "PUT":
                 actions.append("save")
                 self.assertEqual(body["expectedFingerprint"], "old")
@@ -104,6 +104,9 @@ class Decisions(unittest.TestCase):
             business.apply_prices(None, op, Mock())
         self.assertEqual(actions, ["save", "activate"])
         self.assertEqual(view["saved"]["configuration"]["checks"]["x"]["label"], "fixed")
+        self.assertEqual(op["priceFingerprint"], "new")
+        self.assertEqual(business.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="0.000001")]}),
+                         {"x": "0.000001"})
         with self.assertRaisesRegex(Problem, "BATCH_EFFECTIVE"):
             business.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="1")]})
 
@@ -122,10 +125,7 @@ class Decisions(unittest.TestCase):
             "login",
             "personal",
         )
-        with (
-            patch.object(acceptance, "candidate_observation", return_value={}),
-            self.assertRaises(KeyboardInterrupt),
-        ):
+        with self.assertRaises(KeyboardInterrupt):
             acceptance.call(*args)
         self.assertEqual(state["calls"]["native"]["status"], "sent_or_unknown")
         with (
@@ -203,6 +203,29 @@ class Decisions(unittest.TestCase):
                 )
             self.assertEqual(api.call_count, 1)
 
+        state["calls"] = {}
+        svc = Mock()
+        received = {}
+
+        def reply(path, **options):
+            options["response_headers"]["message"] = row["messageId"]
+            return 200, '{"content":["answer"]}'
+
+        svc.request.side_effect = reply
+        with patch.object(acceptance, "api", return_value={"rows": [line]}) as query:
+            acceptance.call(svc, selection, state, request, since, Mock(), "login", "personal", received=received)
+        query.assert_called_once_with(svc, "llm/usage/history?scope=global&limit=10&messageId=mid")
+        self.assertEqual(received, {line["callId"]: line})
+        self.assertEqual(state["calls"]["native"]["evidence"], "live_and_committed")
+
+    def test_detail_counts_have_no_secret_hashing_or_usage_scan(self):
+        with patch.object(business.database,"sql",return_value="{}") as sql:
+            business.assets(15,counts_only=True)
+        query = sql.call_args.args[0]
+        self.assertIn("count(*)",query)
+        self.assertNotIn("sha256(",query)
+        self.assertNotIn("usage_calls",query)
+
     def test_cleanup_resumes_without_login_even_after_the_last_secret_is_gone(self):
         proof = dict(callIds=["one", "two"], historySha256="accepted", inventory={})
         op = dict(
@@ -250,11 +273,8 @@ class Decisions(unittest.TestCase):
         op = dict(operationId=uuid4().hex, inputs=self.inputs, activatedAt="unused", memberJourney=state)
         journey = acceptance.MemberJourney(Mock(), op, Mock())
         with (
-            patch.object(journey, "prepare", return_value=("login", "personal")),
+            patch.object(journey, "prepare", side_effect=Problem("BUSINESS_EVIDENCE", "Wait")),
             patch.object(journey, "cleanup") as cleanup,
-            patch.object(
-                acceptance, "candidate_observation", side_effect=Problem("BUSINESS_EVIDENCE", "Wait")
-            ),
         ):
             with self.assertRaisesRegex(Problem, "BUSINESS_EVIDENCE"):
                 journey.run(None, {})
@@ -262,16 +282,16 @@ class Decisions(unittest.TestCase):
         self.assertEqual(list(state["calls"]), ["native"])
         journey.svc.request.assert_not_called()
 
-    def test_cold_pool_is_observed_without_stalling_an_idle_service(self):
-        selection = self.inputs["acceptance"]
-        request = selection["requests"][0]
-        data = dict(buckets=[], bucketsTruncated=False, summary={"readyEntries": 0})
-        with patch.object(acceptance, "api", return_value=data):
-            self.assertEqual(acceptance.candidate_observation(None, selection, request)["ready"], 0)
-            data["buckets"] = [
-                dict(dimensions={"model": '["flash"]', "apiProvider": "remote-a"}, readyEntries=2)
-            ]
-            self.assertEqual(acceptance.candidate_observation(None, selection, request)["ready"], 2)
+    def test_only_prior_process_receipts_need_a_fresh_read(self):
+        read = Mock()
+        records = [{"callId":"first","tokens":1}, {"callId":"second","tokens":2}]
+        ids = [r["callId"] for r in records]
+        expected = digest(canonical(records))
+        self.assertEqual(expected, acceptance.history(read, ids, dict(zip(ids,records))))
+        read.assert_not_called()
+        read.return_value = dict(rows=[records[0]])
+        self.assertEqual(expected, acceptance.history(read, ids, {"second":records[1]}))
+        read.assert_called_once_with("/llm/usage/history?scope=global&callId=first")
 
     def test_definitive_http_failure_stops_and_cleans_owned_authority(self):
         op = dict(operationId=uuid4().hex, inputs=self.inputs, activatedAt="unused")
@@ -280,7 +300,6 @@ class Decisions(unittest.TestCase):
         journey = acceptance.MemberJourney(svc, op, Mock())
         with (
             patch.object(journey, "prepare", return_value=("login", "personal")),
-            patch.object(acceptance, "candidate_observation", return_value={}),
             patch.object(journey, "cleanup") as cleanup,
         ):
             with self.assertRaisesRegex(Problem, "CALL_RESPONSE"):

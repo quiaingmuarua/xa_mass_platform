@@ -462,6 +462,11 @@ compares a stopped business snapshot and checks the live Batch Checks prices.
 Before the member calls it waits for all previously connected, approved chat
 Workers. Without a strict manifest it records existing offline identities
 separately and rechecks only missing connections during reconnect.
+The dry run asks for decisions without hashing the full account directory.
+Only the stopped baseline and the post-start comparison hash business rows.
+For the authorized pair, reuse the committed rows already verified against the
+actual HTTPS response. Read by call ID again only on resume, after restart or
+for explicit diagnostics. The CI harness compares live and durable Usage projections.
 The member must be dedicated, initially disabled and unassigned. The tool
 restores that state and checks both revoked credentials. Response loss is
 resolved from committed Usage under the exact Message or private temporary Key.

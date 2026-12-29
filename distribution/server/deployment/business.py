@@ -167,7 +167,7 @@ def check_decisions(op, doc, cfg):
 
 def apply_prices(svc, op, save):
     decision = (op.get("inputs") or {}).get("batchChecks")
-    if not decision or op.get("pricesVerified"):
+    if not decision or op.get("priceFingerprint"):
         return
     path = "batch-checks/configuration"
     view = api(svc, path)
@@ -197,19 +197,17 @@ def apply_prices(svc, op, save):
     need(saved["configuration"] == intended, "BATCH_SAVE", "Saved prices differ from approved input.")
     if view["effective"]["fingerprint"] != saved["fingerprint"]:
         api(svc, path + ":activate", dict(expectedFingerprint=saved["fingerprint"]))
-        view = api(svc, path)
-    check_catalog(view, api(svc, "batch-checks/catalog"), intended)
-    op["pricesVerified"] = saved["fingerprint"]
+    # Verify reads the live configuration and catalog once, just before admission.
+    op["priceFingerprint"] = saved["fingerprint"]
     save()
 
 
-def check_catalog(view, catalog, expected=None):
+def check_catalog(view, catalog):
     saved, effective = view["saved"], view["effective"]
     actual = {c["checkId"]: c["unitPriceUsd"] for c in catalog["checks"]}
     target = {k: v["unitPriceUsd"] for k, v in saved["configuration"]["checks"].items()}
     need(
         target
-        and (expected is None or saved["configuration"] == expected)
         and saved["fingerprint"]
         and saved["fingerprint"] == effective["fingerprint"]
         and actual == target
@@ -222,7 +220,7 @@ def check_catalog(view, catalog, expected=None):
     return actual
 
 
-def assets(rank, anchor=None):
+def assets(rank, anchor=None, *, counts_only=False):
     """One PG snapshot. Only counts, stable digests and an indexed Usage anchor leave PG."""
     sources = {
         "users": "user_id, display_name, access_key_sha256 FROM platform.users",
@@ -279,12 +277,17 @@ def assets(rank, anchor=None):
         sources.update(invitations="* FROM llm.invitations", enrollments="* FROM llm.invitation_enrollments")
     parts = []
     for name, projection in sources.items():
+        if counts_only:
+            parts.append(f"'{name}',(SELECT count(*) FROM (SELECT {projection}) t)")
+            continue
         parts.append(
             f"""'{name}',(SELECT json_build_object('count',count(*),'sha256',
             encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex'))
             FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') h
                   FROM (SELECT {projection}) t) hashes)"""
         )
+    if counts_only:
+        return json.loads(database.sql("SELECT json_build_object(" + ",".join(parts) + ")"))
     predicate = "" if anchor is None else "WHERE seq=" + str(int(anchor))
     usage = "to_jsonb(u)" if rank >= 11 else "to_jsonb(u)-'charge_credits'-'debit_status'-'debited'"
     parts.append(

@@ -550,7 +550,7 @@ class Pipeline:
             if read_only and details:
                 verify_login_providers(svc,existing=True)
                 if self.db.get("validatedRank", 0) >= 9:
-                    self.detail["observedAssets"] = business.counts(business.assets(self.db["validatedRank"]))
+                    self.detail["observedAssets"] = business.assets(self.db["validatedRank"], counts_only=True)
                 self.detail["observedWorkers"] = business.standing(svc, getattr(c, "standing", {}))
                 observed = dict(self.previous)
                 verify(svc, observed, self.previous["acceptance"])
@@ -589,8 +589,6 @@ class Pipeline:
                     self.detail["observedChatWorkers"] = chat
                 workers = business.standing(svc, policy["workers"])
                 self.detail["observedWorkers"] = workers
-            if dry_run and self.previous and self.db.get("validatedRank", 0) >= 9:
-                self.detail["observedAssets"] = business.counts(business.assets(self.db["validatedRank"]))
             need(read_only or self.plan["ready"], "DECISIONS_REQUIRED",
                  "Complete inputTemplate in a private JSON file. No service was stopped.")
         if accept_calls:
@@ -600,6 +598,8 @@ class Pipeline:
         if read_only:
             if self.op:
                 return self.handoff()
+            if details and self.previous and self.db.get("validatedRank", 0) >= 9:
+                self.detail["observedAssets"] = business.assets(self.db["validatedRank"], counts_only=True)
             state = "prepared" if dry_run else "installed" if self.previous else "uninstalled"
             if not dry_run:
                 hint = "Run deploy --dry-run from the verified target before starting a new operation."

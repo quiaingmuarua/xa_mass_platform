@@ -234,12 +234,14 @@ def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconn
     )
 
 
-def history(read, calls):
+def history(read, calls, received=None):
+    """Reuse committed rows verified in this invocation. On resume read any older receipt by ID."""
     if len(calls) != 2 or len(set(calls)) != 2:
         pending("Check both distinct accepted call IDs.")
     lines = []
     for call in calls:
-        rows = read("/llm/usage/history?scope=global&callId=" + call)["rows"]
+        rows = ([received[call]] if received and call in received else
+                read("/llm/usage/history?scope=global&callId=" + call)["rows"])
         if len(rows) != 1 or rows[0]["callId"] != call:
             pending("Previously accepted Usage evidence is unavailable.")
         lines.append(rows[0])
@@ -415,7 +417,7 @@ def verify(svc, activation, accepted=None, *, accept_calls=None, journey=None):
         data = read("/batch-checks/configuration")
         from .business import check_catalog
         prices = check_catalog(data, read("/batch-checks/catalog"))
-        if activation.get("pricesVerified") and activation["pricesVerified"] != data["effective"]["fingerprint"]:
+        if activation.get("priceFingerprint") and activation["priceFingerprint"] != data["effective"]["fingerprint"]:
             pending("Applied Batch Checks prices changed before admission.")
         if not read("/projects/batch-checks"):
             pending("Check the Batch Checks Project.")

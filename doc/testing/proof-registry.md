@@ -421,7 +421,8 @@ producer attempt. A previous install exercises enabled and revoked identities,
 customer assignment, spent Key, wallet, Task charge and registered Workers.
 A fresh working directory and clean environment use the new ZIP, dry run,
 approved inputs, real HTTPS and local services. Independent assertions cover
-the protected old assets, two new origin responses, cleanup, one recovery
+the protected old assets, two new origin responses, field parity between
+live and persisted Usage for the two calls, cleanup, one recovery
 point, unchanged PID on repetition and no duplicate debit. The job emits
 `forward.json`. Price cutover, deliberate interruption after delivery and
 independent operator trials use the same fixture as targeted extensions.

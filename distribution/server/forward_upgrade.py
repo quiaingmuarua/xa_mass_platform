@@ -216,10 +216,6 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 flush=True,
             )
             if result.get("code") == "CALL_RESPONSE":
-                print(
-                    "Pre-call candidates",
-                    [item.get("candidateObservation") for item in result["acceptance"]["calls"].values()],
-                )
                 lines = http("llm/usage/history?scope=global&user=smoke&limit=2")["rows"]
                 for row in lines:
                     print(
@@ -430,7 +426,6 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         )
 
     before = business_state()
-    print("Source candidates", pool(), flush=True)
     print("PASS retained and revoked identities, customer, original debit and enrolled Workers", flush=True)
 
     config["acceptance"].update(
@@ -475,6 +470,33 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert result["code"] == "ACCEPTED"
     assert result["traffic"] == "open" and result["runtimePid"] != int(old_pid)
     assert result["acceptance"]["cleanup"] == "done" and len(result["acceptance"]["callIds"]) == 2
+    # The installed CLI checks actual HTTP delivery and the committed receipt.
+    # Parity of both Usage views is a distribution regression, exercised only here.
+    fields = (
+        "messageId",
+        "userId",
+        "consumptionKeyId",
+        "entrypoint",
+        "outcome",
+        "model",
+        "provider",
+        "workerId",
+        "requestedApiProvider",
+        "actualApiProvider",
+        "appliedDefinitionRevision",
+        "tokens",
+        "startedAt",
+        "finishedAt",
+        "receiptVerified",
+        "terminalWritten",
+        "writeFailed",
+    )
+    for entry, receipt in result["acceptance"]["calls"].items():
+        page = http("llm/usage?scope=global&messageId=" + receipt["messageId"])
+        live, = [row for row in page["recent"] if row["messageId"] == receipt["messageId"]]
+        stored, = http("llm/usage/history?scope=global&callId=" + receipt["callId"])["rows"]
+        assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == entry
+        assert all(live[field] == stored["call"][field] for field in fields)
     hosts = result["externalHosts"]
     assert hosts["verifiedManagers"] == 2
     assert hosts["before"]["connected"] == hosts["verified"]["connected"] == 16
