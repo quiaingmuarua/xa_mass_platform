@@ -306,14 +306,38 @@ function publish(saved: PersonalKey, original?: PersonalKey, rerouted = false) {
     )
   );
 }
+const removedKeyId = ref("");
+function removeKey(key: PersonalKey) {
+  publishKeys(keys.value.filter((k) => k.keyId !== key.keyId));
+  removedKeyId.value = key.keyId;
+  editing.value = false;
+  clear();
+  for (const c of session.conversations.value)
+    if (c.keyId === key.keyId) {
+      c.keyId = undefined;
+      c.keyRevoked = true;
+    }
+}
+
 async function writeKey<T>(
-  path: string,
+  key: PersonalKey | undefined,
+  action: "configure" | "reset" | "enabled" | "revoke" | "create",
   body: Record<string, unknown>,
   parse: (value: unknown) => T
 ) {
+  const path = key ? "/keys/" + key.keyId + "/" + action : "/keys";
   try {
-    return parse(await request(path, body));
+    return parse(await request(path, key ? { ...body, revision: key.revision } : body));
   } catch (e) {
+    if (
+      key &&
+      e instanceof WorkspaceApiError &&
+      e.status === 403 &&
+      e.code === "key_required"
+    ) {
+      removeKey(key);
+      return;
+    }
     const conflict =
       e instanceof WorkspaceApiError &&
       (e.code === "revision_conflict" || e.status === 409);
@@ -326,7 +350,7 @@ async function writeKey<T>(
     error.value =
       (conflict
         ? "配置已变化，请关闭后重新核对。"
-        : path.endsWith("/reset")
+        : action === "reset"
           ? "重置结果未确认。请核对修订和最近重置时间。若未保存新密钥，请核对后再次主动重置。"
           : "保存结果未确认，请核对后再操作。请勿重复签发。") +
       (refreshed ? "已重新读取个人 Key。" : "暂时无法读取最新状态，请刷新。");
@@ -396,19 +420,14 @@ function save() {
         editing.value = false;
         return;
       }
-      fields.revision = key.revision;
     }
     if (routing) Object.assign(fields, { assignments, authorization: reviewedVersion });
     if (key) {
-      const saved = await writeKey(
-        "/keys/" + key.keyId + "/configure",
-        fields,
-        personal.parse
-      );
+      const saved = await writeKey(key, "configure", fields, personal.parse);
       if (!saved) return;
       publish(saved, key, routing);
     } else {
-      const fresh = await writeKey("/keys", fields, issued.parse);
+      const fresh = await writeKey(undefined, "create", fields, issued.parse);
       if (!fresh) return;
       delivered.value = fresh.key;
       visible.value = false;
@@ -436,13 +455,8 @@ function lifecycle(key: PersonalKey, reset = false) {
   )
     return;
   void run(async () => {
-    const path = "/keys/" + key.keyId;
     if (reset) {
-      const result = await writeKey(
-        path + "/reset",
-        { revision: key.revision },
-        issued.parse
-      );
+      const result = await writeKey(key, "reset", {}, issued.parse);
       if (!result) return;
       secret.value = result.token;
       visible.value = false;
@@ -451,11 +465,9 @@ function lifecycle(key: PersonalKey, reset = false) {
       publish(result.key, key);
     } else {
       const saved = await writeKey(
-        path + "/enabled",
-        {
-          revision: key.revision,
-          enabled: key.enabled === false
-        },
+        key,
+        "enabled",
+        { enabled: key.enabled === false },
         personal.parse
       );
       if (saved) publish(saved, key);
@@ -580,21 +592,7 @@ function revoke(key: PersonalKey) {
   )
     return;
   void run(async () => {
-    if (
-      !(await writeKey(
-        "/keys/" + key.keyId + "/revoke",
-        { revision: key.revision },
-        () => true
-      ))
-    )
-      return;
-    publishKeys(keys.value.filter((k) => k.keyId !== key.keyId));
-    clear();
-    for (const c of session.conversations.value)
-      if (c.keyId === key.keyId) {
-        c.keyId = undefined;
-        c.keyRevoked = true;
-      }
+    if (await writeKey(key, "revoke", {}, () => true)) removeKey(key);
   });
 }
 </script>
@@ -623,6 +621,12 @@ function revoke(key: PersonalKey) {
       </button>
     </header>
     <p v-if="error && !editing" class="llm-warning" role="alert">{{ error }}</p>
+    <p v-if="removedKeyId && !editing && !secret" role="status">
+      此 Key 已不可用。<router-link
+        :to="{ path: '/llm/usage', query: { key: removedKeyId } }"
+        >查看历史消费</router-link
+      >
+    </p>
     <button v-if="goal && !secret && !editing" :disabled="busy" @click="resume()">
       返回 {{ goal.model || purpose }}
     </button>

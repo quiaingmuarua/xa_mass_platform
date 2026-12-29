@@ -368,7 +368,7 @@ let release: (() => void) | undefined;
 afterEach(() => {
   try {
     if (vi.isMockFunction(globalThis.fetch)) {
-      for (const [url, init] of globalThis.fetch.mock.calls) {
+      for (const [url, init] of vi.mocked(globalThis.fetch).mock.calls) {
         const path = new URL(
           url instanceof Request ? url.url : String(url),
           location.origin
@@ -2046,6 +2046,23 @@ it("shows a new member key once without replacing the issuer or fetching the dir
   expect(host.querySelector(".members form")).not.toBeNull();
 });
 
+it("retires a Key withdrawn in another tab and links to its original history", async () => {
+  const { host, config, api, edit, operations } = await memberSettings();
+  const form = await edit("Retired");
+  api.mockResolvedValueOnce(Response.json({ code: "key_required" }, { status: 403 }));
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  const link = await vi.waitFor(() => {
+    expect(host.querySelector("article")).toBeNull();
+    const history = [...host.querySelectorAll("a")].find(
+      (link) => link.textContent?.trim() === "查看历史消费"
+    );
+    expect(history).toBeDefined();
+    return history!;
+  });
+  expect(link.getAttribute("href")).toContain(config.keyId);
+  expect(operations()).toHaveLength(1);
+});
+
 it("keeps one member Key across history, analysis, recent calls and navigation", async () => {
   const a = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d",
     b = "606b9646-bbbc-42ff-9707-78181bfb73f8";
@@ -2142,6 +2159,59 @@ it("keeps one member Key across history, analysis, recent calls and navigation",
   expect(details()).toContain("Editor B");
   expect(details()).not.toContain("Other account");
   expect(requests.every((r) => r.searchParams.get("scope") === "me")).toBe(true);
+});
+
+it("keeps history-only filters while changing the recent sample and clearing an exact lookup", async () => {
+  const key = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d";
+  const calls = sampleCalls(models).map((row) => ({ ...row, consumptionKeyId: key }));
+  const params: URLSearchParams[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const { pathname, searchParams: q } = new URL(String(url));
+    params.push(q);
+    const path = pathname.replace("/api/v1/llm", "");
+    return Response.json(
+      path === "/usage"
+        ? previewUsage(q, false, models, calls, "alice", false)
+        : usagePreview(path, q, "alice", false, false, models, calls)
+    );
+  });
+  const { host, router } = await mount(
+    "/usage?key=" +
+      key +
+      "&streaming=false&period=custom&from=2026-10-01&to=2026-10-04",
+    false
+  );
+  const click = (name: string) =>
+    [...host.querySelectorAll("button")]
+      .find((btn) => btn.textContent?.trim() === name)!
+      .click();
+  await vi.waitFor(() => expect(params.at(-1)?.get("streaming")).toBe("false"));
+  click("本次运行与近期样本");
+  await vi.waitFor(() => expect(host.textContent).toContain("返回历史明细后恢复"));
+  const outcome = host.querySelector<HTMLSelectElement>('[aria-label="筛选结果"]')!;
+  outcome.value = "rejected";
+  outcome.dispatchEvent(new Event("change"));
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.outcome).toBe("rejected")
+  );
+  expect(params.at(-1)?.has("streaming")).toBe(false);
+  click("返回历史统计");
+  await vi.waitFor(() =>
+    expect(Object.fromEntries(params.at(-1)!)).toMatchObject({
+      key,
+      from: "2026-10-01",
+      to: "2026-10-05",
+      streaming: "false",
+      outcome: "rejected"
+    })
+  );
+  await router.push("/llm/usage?key=" + key + "&messageId=exact-request");
+  await vi.waitFor(() => expect(params.at(-1)?.get("messageId")).toBe("exact-request"));
+  click("今天");
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.messageId).toBeUndefined()
+  );
+  expect(params.at(-1)?.get("key")).toBe(key);
 });
 
 it("loads latest history independently, reconciles on demand and keeps evidence out of member detail", async () => {

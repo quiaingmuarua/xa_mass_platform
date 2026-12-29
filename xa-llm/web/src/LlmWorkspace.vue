@@ -530,6 +530,7 @@ if (!agent) void session.load();
         <UsageView
           v-else-if="view === 'usage' || tracing"
           :key="tracing ? 'traces' : 'usage'"
+          :keys="consumption.keys.value"
           :tracing="tracing"
           :admin="canConfigure"
           :preview="preview"

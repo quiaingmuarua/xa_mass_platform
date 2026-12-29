@@ -236,6 +236,7 @@ watch(
               model: model.value,
               entrypoint: entrypoint.value,
               outcome: outcome.value,
+              messageId: messageId.value,
               requestedChannel: provider.value
             },
         global.value ? {} : undefined

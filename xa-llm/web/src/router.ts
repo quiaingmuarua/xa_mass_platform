@@ -63,8 +63,7 @@ function fields(page: Page, query: LocationQuery) {
     take("window", /^runtime$/);
   }
   if (page === "scheduling") take("tab", /^traces$/);
-  if (page === "usage" || values.tab === "traces")
-    take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
+  if (values.tab === "traces") take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
   if (page !== "usage" && !values.messageId) take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
   return values;
 }

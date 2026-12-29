@@ -80,7 +80,10 @@ const group = ref<keyof typeof groupNames>("model"),
   sort = ref("consumption"),
   metric = ref<keyof typeof series>("consumption");
 const rankedGroups = shallowRef<Report["ranking"]>([]);
-const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
+const target =
+  trace && typeof route.query.messageId === "string"
+    ? route.query.messageId
+    : selection.messageId || "";
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
   ...selection,
@@ -92,7 +95,7 @@ const filters = ref<Record<string, string>>({
   ...account
 });
 const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
-const opened = ref(!!target || !!selection.key || trace),
+const opened = ref(Object.keys(selection).length > 0 || trace),
   busy = ref(false),
   error = ref(""),
   focused = shallowRef<Line>();

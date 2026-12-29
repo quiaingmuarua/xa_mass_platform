@@ -15,6 +15,16 @@ export function usageSelection(query: LocationQuery) {
       values[name] = value;
   }
   take("key", keyId);
+  take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
+  if (!values.messageId) take("callId", /^[a-zA-Z0-9_.:-]{1,128}$/);
+  take("maker", /^[a-zA-Z0-9_-]{1,64}$/);
+  take("channel", /^[a-zA-Z0-9_-]{1,64}$/);
+  take("streaming", /^(true|false)$/);
+  take("pricing", /^(priced|estimated|unpriced|incomplete|not_applicable)$/);
+  take(
+    "consumptionPricing",
+    /^(priced|estimated|free|unpriced|incomplete|not_applicable|legacy)$/
+  );
   take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
   take("requestedChannel", /^[a-zA-Z0-9_-]{1,64}$/);
   take("entrypoint", /^(native|desktop|playground)$/);
