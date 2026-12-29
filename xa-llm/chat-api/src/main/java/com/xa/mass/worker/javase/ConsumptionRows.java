@@ -127,6 +127,10 @@ final class ConsumptionRows {
     }
 
     static void save(Connection c, State old, State next) throws SQLException {
+        save(c, old, next, null);
+    }
+
+    static void save(Connection c, State old, State next, String editedKey) throws SQLException {
         var policy = next.policy();
         revision(update(c,"""
                 UPDATE llm.settings SET consumption_revision=?,recommended=?,approval_revision=?
@@ -165,7 +169,12 @@ final class ConsumptionRows {
                     INSERT INTO llm.group_members VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id
                     """,id,g));
         }
-        if (old.keys() != next.keys()) saveKeys(c,old.keys(),next.keys());
+        if (editedKey != null) writeKey(c, editedKey, old.keys().get(editedKey), next.keys().get(editedKey));
+        else if (old.keys() != next.keys()) {
+            for (var id : old.keys().keySet())
+                if (!next.keys().containsKey(id)) writeKey(c, id, old.keys().get(id), null);
+            changed(old.keys(), next.keys(), (id, credential) -> writeKey(c, id, old.keys().get(id), credential));
+        }
         if (old.remote() != next.remote()) {
             var before = Set.copyOf(old.remote().approvals());
             var after = Set.copyOf(next.remote().approvals());
@@ -229,40 +238,40 @@ final class ConsumptionRows {
         return result;
     }
 
-    private static void saveKeys(Connection c, Map<String,Credential> old, Map<String,Credential> next) throws SQLException {
-        for (var id : old.keySet())
-            if (!next.containsKey(id)) revision(update(c,"DELETE FROM llm.personal_keys WHERE id=?",id));
-        changed(old,next,(id,credential) -> {
-            var key = credential.key();
-            var prior = old.get(id);
-            var created = prior == null;
-            if (created) {
-                revision(update(c,"""
-                        INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at,
-                            enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-                        """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt(),
-                        key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitUsd()),
-                        KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
-                revision(update(c,"INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES(?,?,?)",
-                        id,credential.owner(),epoch(key.createdAt())));
-            } else {
-                if (credential.hash().equals(prior.hash()) != (key.secretRevision()==prior.key().secretRevision()))
-                    throw new SQLException("Inconsistent Key generation");
-                revision(update(c,"""
-                        UPDATE llm.personal_keys SET credential_hash=?,name=?,revision=?,enabled=?,expires_at=?,
-                          daily_limit=?,total_limit=?,max_concurrency=?,secret_revision=?,secret_reset_at=?
-                        WHERE id=? AND user_id=? AND revision=? AND credential_hash=?
-                        """,credential.hash(),key.name(),key.revision(),key.enabled(),epoch(key.expiresAt()),
-                        KeySpend.units(key.dailyLimitUsd()),KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),
-                        key.secretRevision(),epoch(key.secretResetAt()),id,credential.owner(),prior.key().revision(),prior.hash()));
-                if (prior.key().assignments().equals(key.assignments()) && prior.key().unavailable().equals(key.unavailable())) return;
-            }
-            update(c,"DELETE FROM llm.key_assignments WHERE key_id=?",id);
-            for (var entry : key.assignments().entrySet())
-                update(c,"INSERT INTO llm.key_assignments VALUES(?,?,?)",id,entry.getKey(),entry.getValue());
-            for (var maker : key.unavailable())
-                update(c,"INSERT INTO llm.key_assignments VALUES(?,?,NULL)",id,maker);
-        });
+    private static void writeKey(Connection c, String id, Credential prior, Credential credential) throws SQLException {
+        if (credential == null) {
+            revision(update(c,"DELETE FROM llm.personal_keys WHERE id=? AND user_id=? AND revision=? AND credential_hash=?",
+                    id, prior.owner(), prior.key().revision(), prior.hash()));
+            return;
+        }
+        var key = credential.key();
+        var created = prior == null;
+        if (created) {
+            revision(update(c,"""
+                    INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at,
+                        enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt(),
+                    key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitUsd()),
+                    KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
+            revision(update(c,"INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES(?,?,?)",
+                    id,credential.owner(),epoch(key.createdAt())));
+        } else {
+            if (credential.hash().equals(prior.hash()) != (key.secretRevision()==prior.key().secretRevision()))
+                throw new SQLException("Inconsistent Key generation");
+            revision(update(c,"""
+                    UPDATE llm.personal_keys SET credential_hash=?,name=?,revision=?,enabled=?,expires_at=?,
+                      daily_limit=?,total_limit=?,max_concurrency=?,secret_revision=?,secret_reset_at=?
+                    WHERE id=? AND user_id=? AND revision=? AND credential_hash=?
+                    """,credential.hash(),key.name(),key.revision(),key.enabled(),epoch(key.expiresAt()),
+                    KeySpend.units(key.dailyLimitUsd()),KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),
+                    key.secretRevision(),epoch(key.secretResetAt()),id,credential.owner(),prior.key().revision(),prior.hash()));
+            if (prior.key().assignments().equals(key.assignments()) && prior.key().unavailable().equals(key.unavailable())) return;
+        }
+        update(c,"DELETE FROM llm.key_assignments WHERE key_id=?",id);
+        for (var entry : key.assignments().entrySet())
+            update(c,"INSERT INTO llm.key_assignments VALUES(?,?,?)",id,entry.getKey(),entry.getValue());
+        for (var maker : key.unavailable())
+            update(c,"INSERT INTO llm.key_assignments VALUES(?,?,NULL)",id,maker);
     }
 }

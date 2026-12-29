@@ -117,11 +117,19 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private record Snapshot(State state, Map<String, Identity> tokens, Map<List<String>, Approval> providers,
                             Map<String,List<PersonalKey>> byOwner, Map<String,KeySpend> meters) {
         List<PersonalKey> keysOf(String owner) { return byOwner.getOrDefault(owner, List.of()); }
-        static Snapshot of(State state, Map<String,KeySpend> existing, Clock clock) {
+        private static Map<List<String>, Approval> indexApprovals(Approvals remote) {
+            var index = new HashMap<List<String>, Approval>();
+            for (var a : remote.approvals)
+                if (index.put(List.of(a.providerUserId, a.hostKey, a.apiProvider), a) != null)
+                    throw invalid("approval");
+            return Map.copyOf(index);
+        }
+
+        static Snapshot indexKeys(State state, Map<String,KeySpend> existing, Clock clock,
+                                  Map<List<String>,Approval> providers) {
             var meters = new HashMap<String,KeySpend>();
             var tokens = new HashMap<String, Identity>();
             var byOwner = new HashMap<String, List<PersonalKey>>();
-            var providers = new HashMap<List<String>, Approval>();
             state.keys.forEach((id, c) -> {
                 byOwner.computeIfAbsent(c.owner, k -> new ArrayList<>()).add(c.key);
                 var meter = existing.get(id);
@@ -129,11 +137,53 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 if (!id.equals(c.key.keyId) || tokens.put(c.hash, new Identity(c.owner, id, c.key.secretRevision)) != null)
                     throw invalid("key");
             });
-            for (var a : state.remote.approvals)
-                if (providers.put(List.of(a.providerUserId, a.hostKey, a.apiProvider), a) != null)
-                    throw invalid("approval");
             byOwner.replaceAll((user, keys) -> keys.stream().sorted(Comparator.comparing(PersonalKey::createdAt)).toList());
-            return new Snapshot(state, Map.copyOf(tokens), Map.copyOf(providers), Map.copyOf(byOwner), Map.copyOf(meters));
+            return new Snapshot(state, Map.copyOf(tokens), providers, Map.copyOf(byOwner), Map.copyOf(meters));
+        }
+
+        Snapshot update(State next, Clock clock) {
+            var approvals = state.remote == next.remote ? providers : indexApprovals(next.remote);
+            return state.keys == next.keys ? new Snapshot(next, tokens, approvals, byOwner, meters)
+                    : indexKeys(next, meters, clock, approvals);
+        }
+
+        // A single authorized edit already identifies the only changed credential.
+        // Copy the maps we change, retaining the same live meter across edits and resets.
+        Snapshot editKey(String id, Credential replacement, Clock clock) {
+            var previous = state.keys.get(id);
+            var owner = previous == null ? replacement.owner : previous.owner;
+            if (replacement != null && (!id.equals(replacement.key.keyId) || !owner.equals(replacement.owner)))
+                throw invalid("key");
+            var keys = new HashMap<>(state.keys);
+            if (replacement == null) keys.remove(id);
+            else keys.put(id, replacement);
+
+            var owned = new ArrayList<>(keysOf(owner));
+            if (previous == null) {
+                owned.add(replacement.key);
+                owned.sort(Comparator.comparing(PersonalKey::createdAt));
+            } else if (replacement == null) owned.remove(previous.key);
+            else owned.set(owned.indexOf(previous.key), replacement.key);
+            var owners = new HashMap<>(byOwner);
+            if (owned.isEmpty()) owners.remove(owner);
+            else owners.put(owner, List.copyOf(owned));
+
+            var credentials = tokens;
+            if (previous == null || replacement == null || !previous.hash.equals(replacement.hash)) {
+                var index = new HashMap<>(tokens);
+                if (previous != null) index.remove(previous.hash);
+                if (replacement != null && index.putIfAbsent(replacement.hash,
+                        new Identity(owner, id, replacement.key.secretRevision)) != null) throw invalid("key");
+                credentials = Collections.unmodifiableMap(index);
+            }
+            var spend = meters;
+            if (previous == null || replacement == null) {
+                var index = new HashMap<>(meters);
+                if (replacement == null) index.remove(id);
+                else index.put(id, new KeySpend(clock, Instant.parse(replacement.key.createdAt).toEpochMilli()));
+                spend = Collections.unmodifiableMap(index);
+            }
+            return new Snapshot(state.withKeys(keys), credentials, providers, Collections.unmodifiableMap(owners), spend);
         }
         @Override public String toString() { return "Snapshot[redacted]"; }
     }
@@ -195,7 +245,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             }
         }
         var meters = database.inTransaction(c -> ConsumptionRows.loadSpend(c, clock, state));
-        current = Snapshot.of(state, meters, clock);
+        current = Snapshot.indexKeys(state, meters, clock, Snapshot.indexApprovals(state.remote));
         for (var a : state.remote.approvals)
             if (a.review != null) validateReview(a.definitionId, a.review);
     }
@@ -213,11 +263,18 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
     private void save(State state) {
         var prior = snapshot();
-        var next = prior.state.keys == state.keys && prior.state.remote == state.remote
-                ? new Snapshot(state, prior.tokens, prior.providers, prior.byOwner, prior.meters) : Snapshot.of(state, prior.meters, clock);
+        publish(prior, prior.update(state, clock), null);
+    }
+
+    private void saveKey(String id, Credential replacement) {
+        var prior = snapshot();
+        publish(prior, prior.editKey(id, replacement, clock), id);
+    }
+
+    private void publish(Snapshot prior, Snapshot next, String editedKey) {
         try {
             database.inTransaction(connection -> {
-                ConsumptionRows.save(connection, prior.state, state);
+                ConsumptionRows.save(connection, prior.state, next.state, editedKey);
                 return null;
             });
         }
@@ -352,9 +409,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         }
         String name = existing != null && !input.containsKey("name") ? existing.name : text(input.get("name")).strip();
         if (name.isEmpty() || name.length() > 64 || name.chars().anyMatch(Character::isISOControl)) throw invalid("name");
-        var keys = new HashMap<>(state.keys);
         String token = null;
-        var prior = id == null ? null : keys.get(id);
+        var prior = id == null ? null : state.keys.get(id);
         if (prior == null) {
             id = UUID.randomUUID().toString();
             token = newSecret();
@@ -368,8 +424,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 input.containsKey("maxConcurrency") ? concurrency(input.get("maxConcurrency")) :
                         existing == null ? null : existing.maxConcurrency,
                 existing == null ? 1 : existing.secretRevision, existing == null ? null : existing.secretResetAt);
-        keys.put(id, new Credential(owner, prior == null ? hash(token) : prior.hash, key));
-        save(state.withKeys(keys));
+        saveKey(id, new Credential(owner, prior == null ? hash(token) : prior.hash, key));
         return new Issued(key, token);
     }
 
@@ -399,9 +454,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             var next = new PersonalKey(id, key.name, key.revision+1, key.createdAt, key.assignments, key.unavailable,
                     reset ? key.enabled : enabled, key.expiresAt, key.dailyLimitUsd, key.totalLimitUsd, key.maxConcurrency,
                     reset ? key.secretRevision+1 : key.secretRevision, reset ? clock.instant().toString() : key.secretResetAt);
-            var keys = new HashMap<>(state.keys);
-            keys.put(id,new Credential(owner, reset ? hash(token) : state.keys.get(id).hash, next));
-            save(state.withKeys(keys));
+            saveKey(id, new Credential(owner, reset ? hash(token) : state.keys.get(id).hash, next));
             return new Issued(next, token);
         });
     }
@@ -412,9 +465,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             fields(input, "revision");
             var state = read();
             version(input, owned(state, owner, id).revision);
-            var keys = new HashMap<>(state.keys);
-            keys.remove(id);
-            save(state.withKeys(keys));
+            saveKey(id, null);
         } finally {
             edits.unlock();
         }
