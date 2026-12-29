@@ -9,6 +9,8 @@ import com.xa.mass.server.task.directory.TaskUserId;
 import com.xa.mass.server.user.UserDirectory;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /** Access-key authenticated directory caller; only assembly can supply an in-process Project identity. */
@@ -63,6 +65,23 @@ public final class TaskCaller {
         return serviceProject != null ? serviceProject.equals(projectId)
                 : "all".equals(access.projectScope()) || projectIds.contains(projectId);
     }
+
+    // Directory visibility never authorizes a Task, a Project mutation or enrollment.
+    private boolean seesAllProjectDefinitions() {
+        return managesPlatform() || (hasPermission("platform.use") && hasPermission("runtime.view"));
+    }
+
+    public void requireProjectDefinition(String projectId) {
+        if (!seesAllProjectDefinitions()) requireProject(projectId);
+    }
+
+    /** Index multiple grants once for a directory scan. Point reads and ordinary admissions need no index. */
+    public Predicate<String> projectDirectoryFilter() {
+        if (seesAllProjectDefinitions()) return id -> true;
+        if (projectIds.size() <= 1) return this::canAccessProject;
+        return Set.copyOf(projectIds)::contains;
+    }
+
     public boolean allowed(String permission, String projectId) {
         return hasPermission(permission) && canAccessProject(projectId);
     }

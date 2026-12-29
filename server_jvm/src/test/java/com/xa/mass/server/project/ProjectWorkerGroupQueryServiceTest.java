@@ -5,6 +5,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.ProjectDefinition.PoolBinding;
 import com.xa.mass.server.project.ProjectDefinition.TargetedBinding;
+import com.xa.mass.server.testing.TaskCallers;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,8 @@ class ProjectWorkerGroupQueryServiceTest {
                         new WorkerMatchingCatalog.FunctionCapability("worker.any", "any"),
                         new WorkerMatchingCatalog.FunctionCapability("worker.staging.batch-target", "staging-batch-target"))));
         var service = new ProjectWorkerGroupQueryService(projects, workers, matching);
-        var rows = service.list("p");
+        var caller = TaskCallers.caller("1000", "admin");
+        var rows = service.list(caller, "p");
         assertThat(rows).hasSize(201);
         assertThat(rows.getFirst().workerGroup().eventCodes()).containsExactly("event");
         assertThat(rows.get(1).workerGroup()).isNull();
@@ -55,7 +57,7 @@ class ProjectWorkerGroupQueryServiceTest {
         verify(workers, never()).sampleWorkerGroupDescriptors(anyInt());
 
         // Project "pool-only" sees ONLY its bound TargetPool and NO workerId or unrelated Pools
-        var poolOnly = service.list("pool-only");
+        var poolOnly = service.list(caller, "pool-only");
         assertThat(poolOnly).singleElement().satisfies(row -> {
             assertThat(row.matching().pools()).containsExactly("staging-batch-target");
             assertThat(row.matching().functions())
@@ -63,8 +65,8 @@ class ProjectWorkerGroupQueryServiceTest {
                     .containsExactly("worker.staging.batch-target");
         });
 
-        assertThatThrownBy(() -> service.list("unknown")).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> service.list(caller, "unknown")).isInstanceOf(ServerException.class);
         when(workers.getWorkerGroupDescriptors(anyList())).thenThrow(new IllegalStateException("unavailable"));
-        assertThatThrownBy(() -> service.list("p")).isInstanceOf(ServerException.class).hasCauseInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.list(caller, "p")).isInstanceOf(ServerException.class).hasCauseInstanceOf(IllegalStateException.class);
     }
 }

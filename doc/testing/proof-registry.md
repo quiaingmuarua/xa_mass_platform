@@ -238,7 +238,7 @@ no scheduling pause, Pool exclusion or business cancellation is inferred.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
-| Raw finite Task and Project lifecycle | The administrator creates a Project, binds and registers a Group. Its operator submits a finite Task to the WebSocket Worker by ID and verifies the executor and raw output in preview and JSONL. A separate Pool case exercises the same Handler via `worker.any`. The completed Task blocks Project deletion (`409/18015`) until retention reclaims it, then deletion returns `204` and the Project disappears from the directory. |
+| Raw finite Task and Project lifecycle | The administrator creates a Project, binds and registers a Group. Its operator discovers only that Project, reads the registered event, submits a finite Task to the WebSocket Worker by ID and verifies the executor and raw output in preview and JSONL. After Project withdrawal the same key sees an empty directory and cannot read the Project, Groups or Tasks. The completed Task retains its owner and blocks deletion (`409/18015`) until retention reclaims it, then deletion returns `204`. A separate Pool case exercises the same Handler via `worker.any`. |
 | Explicit RPC configuration and batch debug | HTTP preparation saves explicit Pool supply or empty supply, reuses unchanged descriptors and rejects configuration conflicts. A 100-Item batch traverses a real Worker and is reconciled by known IDs; 101 Items are rejected, and empty-supply identity calls remain supported. No exactly-once or throughput claim is made. |
 | Public Task/Result/Direct/Serviceability paths | One Java Server context traverses real WebSocket, Socket and Polling Workers. Prepare establishes identity/cold membership without Facts; network evidence and Properties have independent effects. Preview may expose identity before baseline, and explicit Any Polling executes without Facts. |
 | Continuous Task observations | Actual Handlers return send success before later delivered/read/replied observations. Item-state queries, repeatable latest replies and subsequent execution establish the boundary through all three transports. |
@@ -361,6 +361,8 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Primary Owner:** [Frontend](../../frontend/README.md).
 - [Console directory](../../frontend/tests/user-directory-source.test.ts) checks login independent
   of directory availability, shared reads, refresh, failed permissions and stale results.
+- [Project reads](../../frontend/tests/project-tasks.test.ts) cover Mock discovery
+  and Task scope, denied HTTP snapshots, transient errors and late reads after logout.
 - [Workspace requests](../../xa-llm/web/tests/workspace.test.ts) exercise the chosen Key across
   history, analysis, recent calls and browser navigation. They check the write and read
   counts for common edits, assignment review, one-time credentials and uncertain writes.

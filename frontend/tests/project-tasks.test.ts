@@ -1,5 +1,7 @@
 import { MockUserDirectorySource } from "@/user-directory-source";
-import { ADMIN } from "./identity-fixture";
+import { ADMIN, devKey, OPERATOR_A } from "./identity-fixture";
+import { consoleIdentity } from "@/console-identity";
+import { developmentRoles } from "@/development-users";
 import taskWireFixture from "./fixtures/server-task-view.json";
 import { taskViewSchema } from "@/runtime-viewer/schemas";
 import { afterEach, expect, it, vi } from "vitest";
@@ -204,6 +206,125 @@ it("failed task reads do not erase the directory or Group capabilities", async (
   expect(workspace.directory.value?.[0]?.projectId).toBe("p");
   expect(workspace.groups.p?.stale).toBe(false);
   expect(workspace.windows.p?.error).toBe("bad Task response");
+  workspace.dispose();
+});
+
+it("reads the current Mock grants for discovery and refuses revoked and unknown Groups alike", async () => {
+  const directory = new MockUserDirectorySource();
+  const source = createProjectSource("/api", "mock", OPERATOR_A, directory);
+  expect((await source.list()).map((p) => p.projectId)).toEqual([
+    "batch-checks",
+    "messages"
+  ]);
+  await directory.save(
+    ADMIN,
+    { ...OPERATOR_A, displayName: "A", projectIds: ["scenario-workers"] },
+    OPERATOR_A.userId
+  );
+  const groups = await source.groups("scenario-workers");
+  expect(groups.some((g) => g.workerGroup?.eventCodes.length)).toBe(true);
+  await directory.save(
+    ADMIN,
+    { ...OPERATOR_A, displayName: "A", projectIds: [] },
+    OPERATOR_A.userId
+  );
+  expect(await source.list()).toEqual([]);
+  for (const id of ["scenario-workers", "unknown"])
+    await expect(source.groups(id)).rejects.toMatchObject({ status: 403 });
+});
+
+it("separates project observations, platform observations and task ownership in Mock", async () => {
+  const projects = ["scenario-workers"];
+  const local = { userId: "local", role: "admin" };
+  const reader = { userId: "reader", role: "viewer" };
+  const directory = new MockUserDirectorySource(
+    [local, reader, OPERATOR_A].map(({ userId, role }) => ({
+      userId,
+      role,
+      displayName: userId,
+      projectIds: projects
+    })),
+    [
+      ...developmentRoles.filter((role) => role.id === "admin"),
+      ...["viewer", "operator"].map((id) => ({
+        id,
+        label: id,
+        permissions:
+          id === "viewer"
+            ? (["runtime.view"] as const)
+            : (["runtime.view", "platform.use"] as const),
+        projectScope: "assigned" as const,
+        taskScope: "own" as const,
+        home: "/runtime/workers"
+      }))
+    ]
+  );
+  const admin = createProjectSource("/api", "mock", local, directory);
+  expect((await admin.list()).map((p) => p.projectId)).toEqual(projects);
+  const groups = await admin.groups("scenario-workers");
+  expect(groups.some((g) => g.matching.functions.length)).toBe(true);
+  expect(groups.every((g) => g.workerGroup === null)).toBe(true);
+  const ops = createProjectSource("/api", "mock", OPERATOR_A, directory);
+  expect((await ops.list()).find((p) => p.projectId === "chat")).toBeDefined();
+  expect((await ops.list()).some((p) => p.agentEnrollment)).toBe(false);
+  expect((await ops.groups("pool-validation")).some((g) => g.workerGroup)).toBe(true);
+  await expect(ops.tasks("pool-validation")).rejects.toMatchObject({ status: 403 });
+  const fleet = createProjectSource("/api", "mock", reader, directory);
+  await expect(fleet.list()).rejects.toMatchObject({ status: 403 });
+  await expect(fleet.groups("scenario-workers")).rejects.toMatchObject({ status: 403 });
+});
+
+it("discards denied HTTP snapshots but preserves a stale Group preview on a transient error", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const workspace = createProjectWorkspace(createProjectSource("/api", "api", ADMIN));
+  fetcher.mockResolvedValueOnce(
+    Response.json([{ projectId: "p", workerGroupIds: [] }])
+  );
+  await workspace.loadDirectory();
+  fetcher.mockResolvedValueOnce(Response.json([]));
+  await workspace.loadGroups("p");
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await workspace.loadGroups("p");
+  expect(workspace.groups.p).toMatchObject({ stale: true, value: [] });
+  fetcher.mockImplementation(() => new Response(null, { status: 403 }));
+  await workspace.loadGroups("p");
+  expect(workspace.groups.p?.value).toBeUndefined();
+  expect(workspace.groups.p?.readAt).toBeUndefined();
+  expect(workspace.groups.p?.stale).toBe(false);
+  await workspace.loadDirectory();
+  expect(workspace.directory.value).toBeUndefined();
+  expect(workspace.directory.stale).toBe(false);
+  expect(workspace.directory.error).toContain("403");
+  expect(fetcher).toHaveBeenCalledTimes(5);
+  workspace.dispose();
+});
+
+it("drops cached directory and Group details on logout even if an old refresh arrives late", async () => {
+  await consoleIdentity.login(devKey("1000"));
+  let release!: (rows: unknown[]) => void;
+  const source = {
+    list: vi.fn().mockResolvedValue([{ projectId: "p", workerGroupIds: [] }]),
+    groups: vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          })
+      )
+  } as unknown as ProjectSource;
+  const workspace = createProjectWorkspace(source);
+  await workspace.loadDirectory();
+  await workspace.loadGroups("p");
+  const pending = workspace.loadGroups("p");
+  consoleIdentity.logout();
+  release([{ workerGroupId: "old" }]);
+  await pending;
+  expect(workspace.directory.value).toBeUndefined();
+  expect(workspace.groups.p).toBeUndefined();
+  workspace.dispose();
 });
 
 it("accepts the exact DTO fixture asserted by the Server serializer", () => {

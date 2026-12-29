@@ -16,7 +16,11 @@ import { consoleIdentity } from "@/console-identity";
 import { projectEntrypoints, projectScope, roles, type RoleId } from "@/access-policy";
 import type { ConsoleUser } from "@/development-users";
 import { captureTaskCaller } from "@/console-identity";
-import { createProjectSource, type Project } from "@/task-management/projects";
+import {
+  createProjectSource,
+  projectAccessDenied,
+  type Project
+} from "@/task-management/projects";
 import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
 
 const workerStore = inject(runtimeViewerStoreKey, undefined);
@@ -141,9 +145,11 @@ async function loadProjects() {
     const value = await source.list(request.signal);
     if (active && controller === request) projects.value = value;
   } catch (cause) {
-    if (active && controller === request)
+    if (active && controller === request) {
+      if (projectAccessDenied(cause)) projects.value = [];
       directoryError.value =
         cause instanceof Error ? cause.message : "无法读取 Project 目录";
+    }
   } finally {
     if (active && controller === request) loading.value = false;
   }

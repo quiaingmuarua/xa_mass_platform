@@ -10,8 +10,12 @@ import com.xa.mass.kernel.task.TaskLifecycleCommands;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.server.api.v1.contract.ActionOutcome;
 import com.xa.mass.server.api.v1.contract.task.*;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.operation.OperationGuard;
 import com.xa.mass.server.project.ProjectDirectory;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.*;
 import java.time.*;
@@ -21,7 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TaskInputWorkflowTest {
-    private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
+    private static final TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
     final TaskRuntime runtime = mock(TaskRuntime.class);
     final TaskResourceCatalog catalog = mock(TaskResourceCatalog.class);
     final TaskScoreBandCore scores = mock(TaskScoreBandCore.class);
@@ -88,6 +92,17 @@ class TaskInputWorkflowTest {
         var second = catchThrowableOfType(TaskCreationUnconfirmedException.class,
                 () -> creator().createForRequest(CALLER, "raw", request, "a".repeat(64)));
         assertThat(second.taskId()).isEqualTo(first.taskId());
+    }
+
+    @Test void discoveringAProjectDoesNotAuthorizeCreatingItsTasks() {
+        var observer = TaskCaller.fromDirectory(new UserDirectory.User("ops1", "Ops", "ops", List.of()),
+                new UserDirectory.Role("ops", "Ops", List.of("platform.use", "runtime.view"), "own", "assigned", "/"));
+        observer.requireProjectDefinition("p");
+        var request = new TaskCreateRequest("observe-only", "p", "g", 50, 3, List.of(), null, Map.of());
+        assertThatThrownBy(() -> creator().create(observer, request)).isInstanceOfSatisfying(ServerException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
+        verify(runtime, never()).createTask(any());
+        verifyNoInteractions(directory);
     }
 
     @Test void rawCreationCorrelatesByCallerAndRequestWhileServerOwnsCreatorAndInputAuthority() {

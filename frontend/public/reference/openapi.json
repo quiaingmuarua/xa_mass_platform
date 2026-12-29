@@ -13927,6 +13927,7 @@
     },
     "/api/v1/projects" : {
       "get" : {
+        "description" : "Requires platform.use or projects.observe. Returns assigned Projects in directory order. Platform managers and callers with both platform.use and runtime.view see all Projects. Only platform managers receive agentEnrollment. Visibility does not grant Task access.",
         "operationId" : "list",
         "responses" : {
           "200" : {
@@ -13988,7 +13989,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Read the current in-memory Project directory without Runtime or PostgreSQL reads",
+        "summary" : "List visible Projects from the in-memory directory",
         "tags" : [ "Tasks" ]
       },
       "post" : {
@@ -14261,6 +14262,7 @@
         "tags" : [ "Tasks" ]
       },
       "get" : {
+        "description" : "Uses the same visibility as GET /api/v1/projects. Out-of-scope IDs return 403 before lookup, including unknown IDs. An in-scope ID without a configured Project returns 400.",
         "operationId" : "get_1",
         "parameters" : [ {
           "in" : "path",
@@ -15329,6 +15331,7 @@
     },
     "/api/v1/projects/{projectId}/worker-groups" : {
       "get" : {
+        "description" : "Uses the same visibility as GET /api/v1/projects. Out-of-scope IDs return 403 before lookup. Only platform.use callers receive registered Group descriptors. Project observers without platform.use receive workerGroup=null and Project-scoped Matching capabilities.",
         "operationId" : "groups_1",
         "parameters" : [ {
           "in" : "path",
