@@ -177,9 +177,32 @@
                     <small id="change" class="meta"></small>
                 </section>
             </div>
+            <section class="panel history video" aria-label="视频模拟">
+                <div class="section-heading">
+                    <h2>Seedance 视频 <span id="video-account"></span></h2>
+                    <div class="filters">
+                        <select id="video-mode" aria-label="视频任务行为">
+                            <option value="normal">正常生成</option>
+                            <option value="queued">保持排队</option>
+                            <option value="running">保持生成</option>
+                            <option value="succeeded">立即成功</option>
+                            <option value="failed">失败</option>
+                            <option value="expired">过期</option>
+                        </select>
+                        <button id="create-video">创建模拟视频</button>
+                    </div>
+                </div>
+                <div class="video-body">
+                    <div class="key">
+                        <code id="video-base"></code><button id="copy-video">复制 Ark Base URL</button>
+                    </div>
+                    <p>用当前模拟账号调用 <code>fake-seedance</code>。返回固定无声样片，不扣减对话额度。</p>
+                    <output id="video-recent"></output>
+                </div>
+            </section>
             <section class="panel history">
                 <div class="section-heading">
-                    <h2>最近请求 <span id="retained"></span></h2>
+                    <h2>最近对话请求 <span id="retained"></span></h2>
                     <div class="filters">
                         <select id="byAccount" aria-label="按账号筛选">
                             <option value="">全部账号</option>

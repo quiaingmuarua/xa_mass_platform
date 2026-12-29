@@ -148,6 +148,20 @@ function inspect(reset = false) {
     const a = current(),
         s = a.stats;
     $("account").textContent = a.name;
+    $("video-account").textContent = " · " + a.name;
+    $("video-base").textContent = location.origin + "/api/v3";
+    $("create-video").disabled = ["free","invalid","exhausted"].includes(selected);
+    $("video-mode").disabled = $("create-video").disabled;
+    if(reset) $("video-mode").value = data.videos.modes[selected] || "normal";
+    const video = data.videos.recent.find((task)=>task.account===selected);
+    $("video-recent").textContent = video ? video.id+" · "+video.model+" · "+video.status : "最近 20 条中无该账号任务";
+    if (video?.status === "succeeded") {
+        const link = document.createElement("a");
+        link.href="/demo.mp4";
+        link.textContent=" 下载模拟视频";
+        link.download="demo.mp4";
+        $("video-recent").append(link);
+    }
     $("defaults").disabled = a.id === "invalid";
     $("key").textContent = apiKey(a.id);
     $("models").innerHTML = a.models.map((m) => "<span>" + m + "</span>").join("");
@@ -302,7 +316,7 @@ function renderHistory() {
 function render(reset = false) {
     const s = data.stats;
     $("metrics").innerHTML =
-        metric("请求总数", (s.finished || 0) + (s.active || 0)) +
+        metric("对话请求", (s.finished || 0) + (s.active || 0)) +
         metric("已执行", s.executed || 0, "拒绝 " + (s.rejected || 0)) +
         metric("已完成", s.completed || 0) +
         metric("当前在途", s.active || 0, "/ " + data.capacity) +
@@ -369,6 +383,17 @@ async function apply(action, body) {
         toast(e.message);
     }
 }
+$("video-mode").onchange = () => apply("video", {account:selected, mode:$("video-mode").value});
+$("create-video").onclick = async () => {
+    try {
+        const response = await fetch("/api/v3/contents/generations/tasks", {
+            method:"POST", headers:{"Content-Type":"application/json",Authorization:"Bearer "+apiKey(selected)},
+            body:JSON.stringify({model:"fake-seedance",content:[{type:"text",text:"Demo"}]})
+        });
+        if (!response.ok) throw Error();
+        await refresh();
+    } catch {toast("当前模拟账号无法生成视频");}
+};
 function ask(action, title, max, initial) {
     modal(
         title,
@@ -468,7 +493,7 @@ $("try").onsubmit = async (e) => {
             })
         });
         if (!response.ok)
-            throw Error("HTTP " + response.status + " · 请在最近请求中查看实际扣减");
+            throw Error("HTTP " + response.status + " · 请在最近对话请求中查看实际扣减");
         if (!stream) {
             out.textContent = (await response.json()).content[0].text;
             return;
@@ -567,6 +592,7 @@ $("guide").onclick = () => {
 $("address").innerHTML = location.origin + icon("copy");
 $("address").onclick = () => copy(location.origin);
 $("copy").onclick = () => copy(apiKey(selected));
+$("copy-video").onclick = () => copy($("video-base").textContent);
 $("theme").onclick = () => theme(!document.documentElement.classList.contains("dark"));
 theme(matchMedia("(prefers-color-scheme:dark)").matches);
 document.addEventListener("visibilitychange", () => {

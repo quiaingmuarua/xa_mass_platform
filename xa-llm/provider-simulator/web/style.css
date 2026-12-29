@@ -549,6 +549,19 @@ pre {
 .history {
     margin: 14px 0 46px;
 }
+.history.video {
+    margin-bottom: 0;
+}
+.video-body {
+    padding: 0 20px 18px;
+}
+.video-body a {
+    margin-left: 8px;
+    color: var(--brand);
+}
+.video-body code {
+    overflow-wrap: anywhere;
+}
 .filters select {
     font-size: 12px;
 }
