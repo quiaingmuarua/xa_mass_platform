@@ -141,7 +141,7 @@ class Pipeline:
             traffic=self.traffic(),
             databaseRank=(self.db or {}).get("validatedRank"),
             **({"accountPreflight": self.account_plan} if self.account_plan is not None else {}),
-            runtimePid=int((self.live or {}).get("MainPID", 0)),
+            runtimePid=int(self.live["MainPID"]) if self.live else None,
             **fields,
         )
 
@@ -149,10 +149,15 @@ class Pipeline:
     def acceptance_report(current):
         state = current.get("memberJourney") or {}
         accepted = current.get("acceptance") or state.get("verified")
+        selection = (current.get("inputs") or {}).get("acceptance", {})
+        attempted = state.get("calls", {})
+        requests = [dict(r, state=attempted.get(r["entrypoint"], {}).get("status", "not_sent"))
+                    for r in selection.get("requests", [])]
         return dict(verified=bool(accepted), cleanup=state.get("cleanup"),
+                    channel=selection.get("channel"), group=selection.get("group"), requests=requests,
                     inventory=(accepted or {}).get("inventory"),
-                    calls=state.get("calls", {}), keyId=state.get("keyId"),
-                    temporaryMember=(current.get("inputs") or {}).get("acceptance",{}).get("userId"),
+                    calls=attempted, keyId=state.get("keyId"),
+                    temporaryMember=selection.get("userId"),
                     remaining=state.get("remaining", []),
                     callIds=(accepted or {}).get("callIds", []))
 
@@ -184,7 +189,7 @@ class Pipeline:
             self.save()
             audit(self.cfg, self.op, fields["code"])
 
-    def probe(self):
+    def probe(self, read_only=False):
         c, svc = self.cfg, self.services
 
         def record_at(path):
@@ -227,6 +232,18 @@ class Pipeline:
                 "OPERATION_DRIFT",
                 "Check the complete operation record and original target.",
             )
+            if read_only:
+                self.detail["unfinishedStage"] = self.op["stage"]
+                active = service_state("xa-mass-deploy.service")["ActiveState"] == "active"
+                self.detail["deployerActive"] = active
+                if active:
+                    # A running owner may be between stop, migration and start.
+                    # Never diagnose a transient database/PID mismatch as drift.
+                    self.stage = self.op["stage"]
+                    return self.report(
+                        "in_progress", code="DEPLOYMENT_RUNNING", ready=False, retryable=True,
+                        nextAction="Wait for xa-mass-deploy.service, then read status. Do not start another deploy.",
+                    )
         # Only an interrupted, stopped upgrade may finish an unconfirmed
         # Flyway suffix. Its source must still be the verified recovery point.
         self.resume_migration = bool(
@@ -462,9 +479,56 @@ class Pipeline:
                 "Keep release bytes and state in distinct absolute paths.",
             )
 
+    def handoff(self):
+        """Describe an existing operation without preparing fresh inputs or triggering a request."""
+        c, op = self.cfg, self.op
+        self.stage = op["stage"]
+        self.plan["ready"] = False
+        if op.get("lastResult"):
+            return self.report(**op["lastResult"])
+        state = op.get("memberJourney") or {}
+        calls = state.get("calls", {})
+        if any(v["status"] == "failed" for v in calls.values()) and state.get("cleanup") == "done":
+            return self.report(
+                "blocked",
+                code="ACCEPTANCE_STOPPED",
+                nextAction="Inspect the original failed call. Do not send a replacement.",
+            )
+        if any(v["status"] == "sent_or_unknown" for v in calls.values()):
+            code = "RECONCILE_CALLS"
+            hint = (
+                "Resume this operation. The installer checks the original receipt before any remaining "
+                "authorized call. Never replay a sent or uncertain request."
+            )
+        elif state.get("cleanup") == "pending" or state.get("verified") and state.get("cleanup") != "done":
+            code = "RESUME_CLEANUP"
+            hint = (
+                "Resume the original operation to finish temporary member cleanup. Do not issue credentials."
+            )
+        else:
+            code = "RESUME_DEPLOYMENT"
+            hint = "Resume the original operation with this package and configuration. Reuse its saved decisions."
+        self.plan["ready"] = True
+        return self.report(
+            "pending_acceptance" if self.stage in ("Verify", "Complete") else "prepared",
+            code=code,
+            retryable=True,
+            nextAction=hint,
+            nextCommand=[
+                str(c.root / "xa-mass"),
+                "deploy",
+                "--version",
+                c.identity["tag"],
+                "--config",
+                str(c.input_path),
+            ],
+        )
+
     def run(self, read_only=False, dry_run=False, *, accept_calls=None, details=False):
         c, svc = self.cfg, self.services
-        self.probe()
+        running = self.probe(read_only)
+        if running is not None:
+            return running
         self.prepare()
         if ((dry_run or not read_only) and self.action == "migrate" and self.previous
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 4
@@ -534,14 +598,15 @@ class Pipeline:
             need(not read_only and self.op and self.op.get("activatedAt") and c.apps["llm"],
                  "CALL_SELECTION", "Run deploy without --accept-calls first. Confirm calls only for a pending activation.")
         if read_only:
-            if self.op and self.op.get("lastResult") and not dry_run:
-                self.stage = self.op["stage"]
-                return self.report(**self.op["lastResult"])
-            state = (
-                "pending_acceptance"
-                if self.op and self.op["stage"] in ("Verify", "Complete")
-                else "prepared" if dry_run else "installed" if self.previous else "uninstalled"
-            )
+            if self.op:
+                return self.handoff()
+            state = "prepared" if dry_run else "installed" if self.previous else "uninstalled"
+            if not dry_run:
+                hint = "Run deploy --dry-run from the verified target before starting a new operation."
+            elif self.plan["ready"]:
+                hint = "Run deploy with this version, configuration and any reviewed inputs."
+            else:
+                hint = "Review requiredInputs. Supply only the completed inputTemplate as a private --inputs file."
             return self.report(
                 state,
                 code="PLAN",
@@ -549,7 +614,7 @@ class Pipeline:
                 databaseAction=self.action,
                 runtimeChange=self.runtime_change,
                 ingressChange=self.gateway_change,
-                unfinishedStage=self.op and self.op["stage"],
+                nextAction=hint,
             )
         for folder in (c.home, c.etc):
             directory(folder)

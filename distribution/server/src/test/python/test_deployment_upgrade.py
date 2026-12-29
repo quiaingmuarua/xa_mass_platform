@@ -193,6 +193,7 @@ class InterruptedDeployment(unittest.TestCase):
         home = root / "installed"
         cfg = SimpleNamespace(
             id="demo",
+            input_path=root / "deployment.yaml",
             home=home,
             root=root / "package",
             etc=root / "etc",
@@ -281,6 +282,8 @@ class InterruptedDeployment(unittest.TestCase):
                 raise AssertionError("Unexpected stop")
 
         def state(unit):
+            if unit == "xa-mass-deploy.service":
+                return dict(ActiveState="active" if flags.get("deploying") else "inactive")
             live = flags["live" if unit == "runtime" else "web"]
             return dict(
                 ActiveState="active" if live else "inactive",
@@ -510,6 +513,68 @@ class InterruptedDeployment(unittest.TestCase):
                 self.assertEqual(calls.count("init"), 1)
                 self.assertEqual(calls.count("start"), 1)
                 self.assertEqual(calls.count("install"), 1)
+
+    def test_fresh_operator_sees_one_actual_stage_and_never_gets_a_second_call_command(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            with patch.object(flow, "verify", side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    flow.Pipeline(cfg).run()
+            before = list(calls)
+            op = read_json(cfg.op)
+            op["memberJourney"] = dict(calls={"native": {"status": "sent_or_unknown"}}, cleanup="required")
+            op["inputs"] = dict(
+                acceptance=dict(
+                    userId="smoke",
+                    group="lab",
+                    channel="test",
+                    requests=[
+                        dict(entrypoint=entry, model=entry, maximumCalls=1)
+                        for entry in ("native", "playground")
+                    ],
+                )
+            )
+            op["inputSha256"] = digest(flow.canonical(op["inputs"]))
+            atomic(cfg.op, op)
+            flags["deploying"] = True
+            with patch.object(database,"inspect",side_effect=AssertionError("No transitional PG probe")):
+                active = flow.Pipeline(cfg).run(True)
+            self.assertEqual(active["status"], "in_progress")
+            self.assertIsNone(active["runtimePid"])
+            self.assertEqual(active["code"], "DEPLOYMENT_RUNNING")
+            self.assertFalse(active["ready"])
+            self.assertNotIn("nextCommand", active)
+            flags["deploying"] = False
+            for dry in (True, False):
+                resume = flow.Pipeline(cfg).run(True, dry)
+                self.assertEqual(
+                    ("Verify", "Verify", "RECONCILE_CALLS", False),
+                    tuple(resume[k] for k in ("stage", "unfinishedStage", "code", "deployerActive")),
+                )
+                self.assertEqual(
+                    [
+                        str(cfg.root / "xa-mass"),
+                        "deploy",
+                        "--version",
+                        "v1.2.3",
+                        "--config",
+                        str(cfg.input_path),
+                    ],
+                    resume["nextCommand"],
+                )
+                self.assertEqual(
+                    ["sent_or_unknown", "not_sent"], [r["state"] for r in resume["acceptance"]["requests"]]
+                )
+            op["memberJourney"] = dict(calls={}, cleanup="pending", verified={"callIds": ["first", "second"]})
+            atomic(cfg.op, op)
+            self.assertEqual(flow.Pipeline(cfg).run(True)["code"], "RESUME_CLEANUP")
+            op["lastResult"] = Problem("CALL_AMBIGUOUS", "Inspect the original records.").fields
+            atomic(cfg.op, op)
+            blocked = flow.Pipeline(cfg).run(True)
+            self.assertEqual(blocked["code"], "CALL_AMBIGUOUS")
+            self.assertNotIn("nextCommand", blocked)
+            self.assertEqual(before, calls)
+            self.assertEqual(op, read_json(cfg.op))
 
     def test_login_mismatch_blocks_activation_then_same_operation_can_recover(self):
         with ExitStack() as stack:

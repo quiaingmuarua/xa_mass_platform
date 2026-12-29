@@ -104,6 +104,37 @@ class Handoff(unittest.TestCase):
         self.assertEqual("no_change",cli.execute(self.opts)["stage"])
         self.assertEqual([("api","--method"),("release","edit")],self.writes)
 
+    def test_fresh_operator_reads_published_coordinates_without_expiring_ci_artifacts(self):
+        self.tagged = self.commit
+        self.releases = [dict(self.draft, draft=False, immutable=True)]
+        self.proofs.clear()
+        self.opts.command = "status"
+        self.opts.version = "v5.5.0"
+        with patch.object(cli, "download", return_value=p.receipt_bytes(self.receipt)) as download:
+            result = cli.execute(self.opts)
+            download.assert_called_once()
+        self.assertEqual(("published","v5.5.0","5.5.0",401,1,"v5.4.0",14),
+                         tuple(result[k] for k in ("stage","tag","version","proofRunId","proofAttempt",
+                                                   "upgradeFrom","assetsVerified")))
+        self.assertEqual(self.receipt["upgrade"], result["upgrade"])
+        self.assertFalse(self.writes)
+        for invalid in ("vv5.5.0", "v5.5", "v5.5.0-rc1"):
+            self.opts.version = invalid
+            with self.assertRaisesRegex(ValueError, "major.minor.patch"):
+                cli.execute(self.opts)
+
+    def test_partial_draft_conflict_stops_before_builder_rerun(self):
+        self.tagged = self.commit
+        self.builders = [dict(id=9, status="completed", head_branch="v5.5.0")]
+        for index in (0, -1):
+            partial = copy.deepcopy(self.draft)
+            del partial["assets"][2]
+            partial["assets"][index]["digest"] = "sha256:"+"0"*64
+            self.releases = [partial]
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                cli.execute(self.opts)
+        self.assertFalse(self.writes)
+
     def test_pinned_dispatch_and_no_duplicate_or_failed_retry(self):
         self.proofs = []
         self.assertEqual(401,cli.execute(self.opts)["proofRunId"])

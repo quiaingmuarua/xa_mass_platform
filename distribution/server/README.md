@@ -466,6 +466,10 @@ The member must be dedicated, initially disabled and unassigned. The tool
 restores that state and checks both revoked credentials. Response loss is
 resolved from committed Usage under the exact Message or private temporary Key.
 A call with an unresolved send intent never runs again automatically.
+An interrupted operation reports the actual recorded stage. A running installer
+indicates that the operator should wait. A stopped operation with outstanding
+calls returns RECONCILE_CALLS and the original command arguments. A recorded
+failure takes precedence over a general suggestion to resume.
 Read `status --details` for an explicit historical and fleet check. A normal
 NO_CHANGE reads login and storage health without touching admission, accounts,
 model requests or recovery points.
@@ -581,6 +585,13 @@ workflow. Never copy that credential to a Runtime host.
 ```sh
 python3 .github/scripts/release.py publish --version "$VERSION" --wait 3600
 ```
+
+Both `5.5.0` and `v5.5.0` select the same version. When crossing shell
+boundaries, pass the exact tag from the reviewed release directly. A fresh
+`status` after publication returns the original Proof run, attempt and upgrade
+source from the verified public receipt. Releases without a receipt retain
+their original sidecar checks. A partial Draft with mismatched existing bytes
+stops before restarting the upload job. Preserve the conflicting evidence.
 
 Omit `--wait` to return when waiting on a remote operation. Exit 0 indicates a
 verified Draft or publication, 2 indicates pending work and 3 a conflict.

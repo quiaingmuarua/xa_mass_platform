@@ -461,6 +461,10 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             interrupted = result
             http("me", login, source="127.0.0.2", expected=503)
             if not args.handoff:
+                resume = run("--dry-run",code=2)
+                assert resume["stage"] == "Verify" and resume["code"] == "RECONCILE_CALLS"
+                assert not resume["deployerActive"] and "--inputs" not in resume["nextCommand"]
+                assert resume["operationId"] == interrupted["operationId"]
                 result = run()
     if args.handoff:
         installed = handoff(args, d, package, conf, interrupted)

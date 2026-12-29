@@ -19,6 +19,7 @@ CODES = {
     "prepared": 0,
     "installed": 0,
     "uninstalled": 0,
+    "in_progress": 2,
     "pending_acceptance": 2,
     "blocked": 3,
     "failed": 4,

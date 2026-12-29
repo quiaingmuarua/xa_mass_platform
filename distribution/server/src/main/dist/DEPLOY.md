@@ -133,10 +133,12 @@ The target owns the operation even if the SSH client disconnects.
 
 1. Compare deploymentId, installedVersion, runningVersion and targetVersion.
    A new target can show an older installed version. Check incomplete and operationId first.
-2. **incomplete is true**. Read stage, unfinishedStage, code, nextAction, acceptance
-   and recoveryPoint. If xa-mass-deploy.service is still active, let it finish.
-   Once it stops, [resume the recorded operation](#recover). Keep the same
-   target and configuration. Do not create a second input or repeat member calls.
+2. **incomplete is true**. Read stage, code, nextAction, acceptance.requests
+   and recoveryPoint. DEPLOYMENT_RUNNING means wait for the original service.
+   RECONCILE_CALLS, RESUME_CLEANUP and RESUME_DEPLOYMENT include nextCommand,
+   an argument list for the original operation. Review the approved scope and
+   [resume the recorded operation](#recover). If blocked, resolve the stated
+   conflict first. Do not create a second input or repeat member calls.
 3. **NO_CHANGE on the intended version**. Check traffic and installedVersionBinding.
    This invocation is finished. Old business receipts are evidence of installation.
    Use status --details only when a fresh fleet or receipt investigation is needed.
@@ -244,6 +246,11 @@ separately. Scheduled monitoring does not gate installation.
     ./xa-mass status --config "$CONFIG"
     ./xa-mass deploy --version "$VERSION" --config "$CONFIG"
 
+Check deployerActive before resuming. During verification, not_sent describes
+an unused request, sent_or_unknown requires receipt reconciliation, and verified
+means the installer already accepted the call. Use the returned nextCommand
+only in the stated environment. Never substitute a second personal Key.
+
 An active operation recovers its approved decisions on the target. If no operation
 exists yet, use the dry run first. Never infer permission from the previous version.
 The launcher reconciles existing services and skips confirmed work. A sent_or_unknown
@@ -256,7 +263,7 @@ before taking action. Never replace another user's credentials. An ordinary diag
 error during NO_CHANGE keeps the established admission state.
 
 
-Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
+Exit 0 indicates a successful command. Inspect status and traffic before concluding the service is open. Exit 2 indicates an in-progress operation or pending business evidence, 3 a blocked operation, 4 a failure. For interrupted work, status shows the last recorded obstacle after verifying the current deployment identity. Correct the indicated problem and rerun the same command. Use journalctl for the deployment unit xa-mass-deploy.service or your configured Runtime and ingress units. Never clear a live ownership marker, remove an installation to force a retry or reset the database.
 
 For a legacy deployment stop writes and follow the explicit offline import and verification procedure in the packaged PostgreSQL guide first. Supply initialization.import-manifest and initialization.confirmation from that reviewed operation. Use clean installation paths and stop conflicting legacy units. No deploy command performs legacy conversion. Keep source recovery copies private and inaccessible to the Runtime.
 

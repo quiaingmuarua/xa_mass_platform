@@ -95,6 +95,7 @@ def configure_login(raw, mass, credentials):
 class Config:
     def __init__(self, root, identity, path):
         self.root, self.identity = root, identity
+        self.input_path = path
         self.jar = root / identity["jar"]
         parsed = yaml(self.jar, path)
         self.contract = parsed["runtimeContract"]
