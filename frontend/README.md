@@ -435,7 +435,6 @@ SDK guide and task history. Enter through the model or personal Key. Personal
 history can request temporary media links for its owner. Global account
 tracing exposes no customer media. The Preview uses synthetic task rows only.
 
-
 In a [local Preview](../distribution/server/PREVIEW.md#console-chat), use the printed
 HTTP origin for both workspaces in the same tab. The integration guide uses the
 current origin and keeps credentials out of URLs. The existing Vite proxies on

@@ -81,11 +81,10 @@ class StagingIngressTest(unittest.TestCase):
         for path in ("magpie", "magpie/discover/", "magpie/accounts", "magpie/quotas", "magpie/discover/models"):
             self.assertFalse(allows("POST", path))
 
-    def test_only_messages_accepts_large_bodies_and_keeps_auth_and_no_retry(self):
+    def test_only_messages_and_playground_allow_32m_and_keep_auth_and_no_retry(self):
         text = render(configuration())
         self.assertIn("client_max_body_size 16m;", text)
         self.assertEqual(text.count("client_max_body_size 32m;"), 2)
-        self.assertEqual(text.count("proxy_set_header Authorization $messages_access_key;"), 2)
         for location, key in (('~ "^/api/v1/llm/(?:desktop/[a-zA-Z0-9_-]{1,64}/)?v1/messages$"', "$messages_access_key"),
                               ("= /api/v1/llm/playground/messages", "$admin_access_key")):
             route = text.split(f"location {location} {{", 1)[1].split("\n        }", 1)[0]
@@ -95,6 +94,37 @@ class StagingIngressTest(unittest.TestCase):
                 self.assertIn(directive, route)
         error = text.split("location @messages_too_large {", 1)[1].split("return 413 '", 1)[1].split("';", 1)[0]
         self.assertEqual(json.loads(error)["error"]["type"], "request_too_large")
+
+    def test_ark_ingress_scopes_personal_credentials_and_rejects_replay(self):
+        base = "/api/v1/llm/ark/v3/contents/generations/tasks"
+        ticket = base + "/cgt-" + "1" * 32
+        for path, expected in ((base, {"POST", "GET"}), (ticket, {"GET", "DELETE"}),
+                               (ticket + "/media", set()), (base + "/", set()),
+                               (base.replace("v3", "v2"), set())):
+            actual = {m for m, p in ADMIN_OPERATIONS if re.fullmatch(operation_pattern(m, p), m + ":" + path)}
+            self.assertEqual(actual, expected, path)
+        text = render(configuration())
+        # Every personal Bearer forwarding location must correspond to one of the three API families.
+        locations = re.findall(r'^        location ~ "([^"]+)" \{\n(.*?)^        \}', text, re.M | re.S)
+        header = "proxy_set_header Authorization $messages_access_key;"
+        matches = [(pattern, body) for pattern, body in locations if header in body]
+        examples = ["/api/v1/llm/v1/messages", "/api/v1/llm/v1/models", base]
+        self.assertEqual(text.count(header), len(examples))
+        self.assertCountEqual([[path for path in examples if re.fullmatch(pattern, path)]
+                               for pattern, _ in matches], [[path] for path in examples])
+        for pattern, body in matches:
+            self.assertFalse(re.fullmatch(pattern, "/api/v1/llm/usage/videos"))
+            self.assertFalse(re.fullmatch(pattern, "/api/v1/llm/keys"))
+            if re.fullmatch(pattern, base):
+                self.assertRegex(ticket, pattern)
+                for directive in ("client_max_body_size 8m;", "proxy_next_upstream off;",
+                                  "proxy_request_buffering off;", "limit_req zone=admin_rate",
+                                  "error_page 413 = @video_too_large;"):
+                    self.assertIn(directive, body)
+        error = text.split("location @video_too_large {", 1)[1].split("\n        }", 1)[0]
+        self.assertIn("x-should-retry false always", error)
+        self.assertEqual(json.loads(error.split("return 413 '", 1)[1].split("';", 1)[0])["error"]["code"],
+                         "input_limit")
 
     def test_desktop_paths_admit_only_one_exact_maker_and_two_methods(self):
         def admitted(method, path):

@@ -56,7 +56,11 @@ parameters are passed through. A local alias is resolved once before the
 instance replaces the top-level model with its approved upstream mapping.
 The gateway never fetches or rehosts input or output media. Use accessible
 HTTPS references or small matching `data:image/…;base64,…`, video or audio
-data URLs within the complete request limit. Draft references, `asset://`,
+data URLs within the complete request limit. The default is 4 MiB and the
+maximum is 8 MiB for the full UTF-8 JSON body, including Base64 and field
+names. A longer model name after alias resolution must also fit. HTTP 413
+means the request needs a smaller body or accessible HTTPS media.
+Draft references, `asset://`,
 callbacks and undeclared extension fields fail closed. Native aliases do not
 add new grants. Video models are excluded from Messages discovery, Desktop
 mappings, coding recommendations and the chat Playground.

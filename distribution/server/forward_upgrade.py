@@ -397,7 +397,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         )
         return [(b["dimensions"], b["readyEntries"], b["deferredEntries"]) for b in data["buckets"]]
 
-    def business_state():
+    def business_state(*, source=False):
         http("me", revoked, expected=401)
         http("llm/v1/models", dropped["token"], expected=401)
         assert http("me", login)["userId"] == "customer"
@@ -410,6 +410,13 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         identities = {u["userId"]: (u["role"],u["enabled"],u["hasAccessKey"],sorted(u["projectIds"]),
                      sorted(u["workerGroupIds"])) for u in http("users")}
         definitions = http("llm/supply/definitions")
+        if source:
+            # Pre-V16 has Messages supply only. Require the upgraded API to return its explicit
+            # kind/protocol and preserve every original field; do not normalize the target.
+            for model in definitions["actualModels"].values():
+                model.setdefault("kind", "chat")
+            for channel in definitions["apiProviders"].values():
+                channel.setdefault("protocol", "anthropic_messages")
         approvals = http("llm/supply/approvals")["approvals"]
         assert customer["agentId"] == "reseller"
         original = http(route + "/credits?requestId=" + debit, tester)
@@ -420,22 +427,32 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert debit_amount > 0 and row["call"]["receiptVerified"]
         assert Decimal(active[0]["spend"]["totalUsd"]) == debit_amount
         assert Decimal(http("credits/accounts/customer")["settledUsd"]) + debit_amount == 1
-        return (
-            customer, identities, grants, definitions["actualModels"], definitions["apiProviders"],
-            sorted(json.dumps(a, sort_keys=True) for a in approvals),
-            row,
-            active[0]["totalLimitUsd"],
-            active[0]["dailyLimitUsd"],
-            original["transaction"],
-            http("credits/accounts/tester")["settledUsd"],
-            http("batch-checks/catalog")["checks"],
-            sorted(
+        return dict(
+            customer=customer,
+            identities=identities,
+            grants=grants,
+            models=definitions["actualModels"],
+            channels=definitions["apiProviders"],
+            approvals=sorted(json.dumps(a, sort_keys=True) for a in approvals),
+            usage=row,
+            total_limit=active[0]["totalLimitUsd"],
+            daily_limit=active[0]["dailyLimitUsd"],
+            transaction=original["transaction"],
+            balance=http("credits/accounts/tester")["settledUsd"],
+            checks=http("batch-checks/catalog")["checks"],
+            workers=sorted(
                 w["workerId"]
                 for w in http("runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]
             ),
         )
 
-    before = business_state()
+    before = business_state(source=True)
+
+    def check_continuity():
+        after = business_state()
+        changed = [name for name in before if before[name] != after[name]]
+        assert not changed, f"Changed business state after upgrade: {changed}"
+
     print("PASS retained and revoked identities, customer, original debit and enrolled Workers", flush=True)
 
     config["acceptance"].update(
@@ -496,7 +513,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert result["continuity"]["databaseBinding"] == "verified"
     assert result["continuity"]["migrationHistory"] == "preserved"
     assert result["continuity"]["verifiedUsageId"] == old_calls[0]
-    assert business_state() == before
+    check_continuity()
     assert not next(u for u in http("users") if u["userId"] == "smoke")["enabled"]
     assert http("me", login, source="127.0.0.2")["userId"] == "customer"
     previous = pid()
@@ -516,7 +533,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM batch_checks.task_charges").strip() == "1"
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
-    assert business_state() == before
+    check_continuity()
     print(
         "PASS clean target CLI, preserved PG and Worker identities, two calls, cleanup, NO_CHANGE", flush=True
     )

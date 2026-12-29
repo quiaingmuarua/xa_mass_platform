@@ -190,6 +190,10 @@ def exercise(args, root, runtime, live=None):
         "video": {"users": ["alice", "bobby"], "max-pending": 32},
     }
     origin = None if live else Origin()
+    # The ingress allows 8 MiB. Exercise the application boundary just under it so that HTTP 413
+    # and the valid near-limit private transfer are both checked through the regular SDK.
+    if not live and not args.scale:
+        catalog["video"]["max-request-bytes"] = 8 * 1024 * 1024 - 1024
     if args.scale:
         import video_mixed
 
@@ -316,7 +320,20 @@ def exercise(args, root, runtime, live=None):
         require(not second.list().total, "Another Key saw a video")
         require(tasks.get(task_id=ticket).status in ("queued", "running"), "Missing active state")
         denied(400, lambda: tasks.delete(task_id=ticket))
-        ticket2 = submit(tasks)
+
+        def with_frame(size):
+            return submit(
+                tasks,
+                content=[
+                    {"type": "text", "text": PROMPT},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + "A" * size}},
+                ],
+            )
+
+        supplier_count = len(origin.creates)
+        denied(413, lambda: with_frame(8 * 1024 * 1024 - 512))
+        require(len(origin.creates) == supplier_count, "Oversized video reached supplier")
+        ticket2 = with_frame(8 * 1024 * 1024 - 2048)
         require(not origin.singles, "Client status query contacted supplier")
         run.wait_for(
             lambda: any(len(ids) == 2 for _, ids in origin.batches), 40, "a multi-ID video lookup batch"
@@ -768,7 +785,10 @@ def main():
     krill = os.environ.pop("KRILL_API_KEY", "").strip()
     live = official if args.live_ark else krill
     if args.live_krill or args.live_ark:
-        require(not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"), "Live video proof is manual only")
+        require(
+            not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"),
+            "Live video proof is manual only",
+        )
         require(
             not args.browser and not args.frontend_dist and not args.screenshots,
             "Live operations use the packaged API only",

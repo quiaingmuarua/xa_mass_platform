@@ -7,7 +7,6 @@ import com.xa.mass.shortsse.VideoTaskStore.Task;
 import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
-import com.xa.mass.worker.javase.MessagesModelToken;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -51,7 +50,7 @@ final class VideoTasks implements AutoCloseable {
             if (model == null || !scope.directory().actualModels().get(model.modelId()).video())
                 throw new Failure(400, "video_model_required");
             var selection = channel.consumption.new Selection(caller.userId(), scope, model.modelId(), true);
-            String raw = MessagesModelToken.read(input.raw()).replace(input.raw(), model.modelId());
+            String raw = input.resolve(model.modelId(), admission);
             var terms = selection.requireActive();
             var call = exchange.new Submission(model.modelId(), selection.channel);
             selection.admit(terms, false, () -> {});

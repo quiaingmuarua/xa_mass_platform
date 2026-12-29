@@ -12,6 +12,27 @@ class SeedanceProtocolTest {
         return SeedanceProtocol.read(raw.getBytes(StandardCharsets.UTF_8));
     }
 
+    @Test void expandedAliasMustFitTheOriginalInputBudgetBeforeTakingAWorker() throws Exception {
+        String raw = """
+            {"model":"s","content":[{"type":"text","text":"模型 s, keep me intact"}]}
+            """;
+        byte[] body = raw.getBytes(StandardCharsets.UTF_8);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContent(body);
+        var inputs = new MessageInputs(body.length + 3, body.length + 3);
+        try (var admission = inputs.new Admission()) {
+            var input = SeedanceProtocol.read(admission.read(request));
+            assertThat(input.resolve("s", admission)).isSameAs(input.raw());
+            assertThatThrownBy(() -> input.resolve("longer", admission))
+                    .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(413));
+            assertThat(inputs.used()).isEqualTo(body.length);
+            assertThat(input.resolve("real", admission)).isEqualTo(raw.replace("\"s\"", "\"real\""));
+            assertThat(inputs.used()).isEqualTo(body.length + 3);
+        }
+        assertThat(inputs.used()).isZero();
+    }
+
     @Test void preservesNativeMediaAndParametersButOnlyStoresRecognizedGenerationFacts() {
         String raw = """
             {"model":"sample","content":[{"type":"text","text":"my prompt"},

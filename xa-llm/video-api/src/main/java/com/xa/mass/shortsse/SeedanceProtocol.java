@@ -23,7 +23,14 @@ final class SeedanceProtocol {
     static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    record Input(String model, String raw, Map<String, Object> details) {
+    record Input(String model, String raw, int bytes, Map<String, Object> details) {
+        String resolve(String actual, MessageInputs.Admission admission) {
+            if (model.equals(actual)) return raw;
+            var token = MessagesModelToken.read(raw);
+            admission.resize(bytes + token.byteDelta(actual));
+            return token.replace(raw, actual);
+        }
+
         @Override public String toString() { return "VideoInput[redacted]"; }
     }
     record Status(String state, long created, long updated, Map<String, Object> details, Long completion,
@@ -71,7 +78,7 @@ final class SeedanceProtocol {
                     } else if (!https(url)) throw invalid();
                 }
             }
-            return new Input(model, raw, details(data));
+            return new Input(model, raw, bytes.length, details(data));
         } catch (JacksonException | java.nio.charset.CharacterCodingException error) {
             throw invalid();
         }

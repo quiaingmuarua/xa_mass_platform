@@ -55,7 +55,10 @@ to exercise member discovery, SDK examples, account-scoped navigation and
 owner-only media. The isolated proof includes disconnects after acceptance,
 terminal deletion, queued cancellation on a simulated official endpoint,
 wrong-Key rejection, stopped supply, partial and foreign batch responses,
-revocation and restart. It never needs external credentials.
+revocation and restart. It sends a near-8-MiB synthetic Base64 field to check
+private delivery and rejects a larger one before the provider. This checks
+the encoded request size, not the supplier's image decoder. It never needs
+external credentials.
 
 For a separate controlled study add `--scale 100 --accounts 1 --stock 112
 --submitters 2 --rate 4` or `--scale 1000 --accounts 10 --stock 112
