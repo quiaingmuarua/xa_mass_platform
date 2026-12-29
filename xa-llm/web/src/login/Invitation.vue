@@ -13,6 +13,7 @@ import {
   type Provider
 } from "@/access-session";
 import { runtimeViewerConfigKey } from "@/runtime-context";
+import { pagePaths } from "../pages";
 import { llmIdentity, resolveAccount, storedKey } from "../identity";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import {
@@ -125,7 +126,7 @@ async function enter(welcome: boolean) {
   if (user.userId !== done.value.userId) throw new Error();
   await llmIdentity.login(login);
   if (!life.signal.aborted)
-    location.replace(welcome ? "/llm/keys?welcome=1" : "/llm/models");
+    location.replace(welcome ? `${pagePaths.keys}?welcome=1` : pagePaths.models);
 }
 function clear() {
   life.abort();

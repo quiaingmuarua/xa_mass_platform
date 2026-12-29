@@ -185,6 +185,15 @@ class StandardRuntime:
     def workers(self, group, limit=16):
         return self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", limit)["workers"]
 
+    def check_batch_activation(self):
+        # Exercise the exact online activation route through the packaged gateway.
+        path = "/api/v1/batch-checks/configuration"
+        current = self.management.http(self.url, path)
+        fingerprint = current["saved"]["fingerprint"]
+        require(current["effective"]["fingerprint"] == fingerprint, "Unexpected pending Batch Checks configuration")
+        activated = self.management.http(self.url, path + ":activate", {"expectedFingerprint": fingerprint})
+        require(activated["effective"]["fingerprint"] == fingerprint, "Batch Checks activation readback differs")
+
     def check_businesses(self):
         for project, identity in (("messages", "example-messages"), ("batch-checks", "example-md5-prefix")):
             catalog = self.management.http(self.url, f"/api/v1/{project}/catalog")
@@ -554,6 +563,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                             and gate.request("127.0.0.1", "GET", "/llm")[0] == 404,
                             "Unexpected XA LLM page exposure")
                     run.check_businesses()
+                    # An old gateway or migration source may predate online activation.
+                    if active_root == root and cutover is None and not run.v8 and not legacy:
+                        run.check_batch_activation()
                     if not built_in:
                         require(not run.workers("chat-workers"), "Unexpected managed model Worker")
                         proof["zeroWorkers"] = True

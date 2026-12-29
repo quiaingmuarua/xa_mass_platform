@@ -60,7 +60,7 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
     http(LINKS,dict(draft,giftUsd="1"),expected=403)
     public = http(LINKS,draft)["invitation"]
 
-    def first_use(invitation, provider, paid):
+    def first_use(invitation, provider, paid, *, defer_key=False):
         fixture.subject += 1
         ctx = ui.browser.new_context(viewport={"width":1360,"height":920}, locale="zh-CN")
         page = ctx.new_page()
@@ -83,6 +83,15 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
         require(profile["enabled"] and profile["role"]=="member" and profile["projectIds"]==["chat"]
                 and profile["loginProviders"]==[provider.lower()] and not profile["hasAccessKey"],
                 "Invited member gained unintended credentials or permissions")
+        if defer_key:
+            click(page,"稍后创建，进入工作台")
+            page.wait_for_url(run.url+"/llm/")
+            page.locator(".gateway main.llm").wait_for()
+            ctx.close()
+            for table in ("personal_keys", "usage_calls"):
+                require(run.postgres.sql(f"SELECT count(*) FROM llm.{table} WHERE user_id='{uid}'").strip()=="0",
+                        "Skipping first use unexpectedly created a Key or a call")
+            return uid
         click(page,"创建第一把个人 Key")
         click(page,"签发并显示一次")
         click(page,"我已保存，继续试用")
@@ -139,6 +148,8 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
             "Relinking a rewarded subject created another account or transfer")
     ctx.close()
     bob=first_use(public,"Google",False)
+    first_use(public,"Google",False,defer_key=True)
+    print("PASS deferred Key creation opens the model workspace without a Key or call",flush=True)
     require(funds("promoter")==99,"Direct invitation affected agent balance")
     print("PASS agent invitation and direct trial, verified identity, first Key and actual Playground settlement",flush=True)
 
