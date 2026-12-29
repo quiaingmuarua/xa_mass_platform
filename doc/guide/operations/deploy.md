@@ -51,6 +51,7 @@ Server 与 Worker Host 独立运行。环境提供 PostgreSQL 和 Redis，独立
 
 `pending_acceptance` 表示普通流量仍关闭。管理员通过受限来源配置应用，
 Worker 保持原认证。实际消费需独立授权。工作台和持久化调用证据通过后才开放入口。
+
 ## Release Preview
 
 启用 XA LLM 时，在部署配置中设置 `applications.llm.refresh-model-reference: true`。
@@ -73,7 +74,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | Runtime | 主机管理地址、两个 HTTPS 域名、Runtime 和 Ingress 单元、部署配置路径、Release 标签及完整提交、当前操作与恢复点 |
 | 两台独立 LLM Host | 分别列出管理地址、Host Key、LLM 服务单元、JAR 摘要、状态文件、启用容量、Manager 要求和同机其他服务。核对需要替换的组件，兼容的 Host 可以保留 |
 | 普通验收成员 | 记录批准的账号或开通方式、用户组、渠道和测试模型，区分登录 Access Key 和个人 API Key。按目标包 `examples/xa-llm/README.md` 完成准备和回收 |
-| 常驻供给 | 分别记录 `persistent-workers`、`staging-java-workers` 的连接与调度基线。LLM 清单通过后仍需复检这两组，核对一次有限任务及结果 |
+| 常驻供给 | 在 `acceptance.worker-groups` 声明 `persistent-workers` 和 `staging-java-workers`。按需提供独立的已审核清单。核对 `standingWorkers` 中的最小容量、身份摘要和采样范围，保留升级前已有的离线差异。实际任务由独立获准的巡检验证 |
 | GitHub | 正常入口恢复后核对 `release-preview-load` 的 `INSTALLED_RELEASE_TAG` 和 `INSTALLED_RELEASE_COMMIT`，两者应与实际安装一致。保留现有 canary Task、Worker 和独立 Performance kit 的版本绑定，单独跟踪 [公网巡检](../../../distribution/server/README.md#hourly-staging-canary) |
 
 1. **核对操作是否正在进行。** 先读 `incomplete` 和 `operationId`。活动部署由 systemd 继续执行，终止后可按原记录接手，避免两个操作者同时变更。
@@ -192,7 +193,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 
 ## 变更与验收
 
-变更 Batch Checks 时，分别核对保存指纹、激活后的有效 Catalog 和新任务结果。宿主资源变更按对应部署步骤验收，详见[配置说明](configuration.md)。
+变更 Batch Checks 时，核对保存指纹和激活后的有效 Catalog。只有明确获准执行任务时才核对新任务结果和扣款。宿主资源变更按对应部署步骤验收，详见[配置说明](configuration.md)。
 部署前明确目标 Release、要改的组件、数据／scope 处理和验收范围，读取当前未结束操作。
 版本特有步骤随 Release 审查，主机执行时不临场设计兼容层或数据迁移。
 
@@ -204,7 +205,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 程序回退只允许兼容版本复用当前业务数据。
 
 通过[正式发布入口](../../../distribution/server/README.md#release-operations)核对版本、完整 Proof 和发行结果。核对目标制品、权限和供给，
-用外部 Worker 完成受控有限任务与结果核对。涉及网页时核对实际操作，
+常规升级复用目标机报告。外部 Worker 有限任务和浏览器全旅程由发布前验证或独立获准的专项操作覆盖，
 分别记录通过、失败、未覆盖与待验收。恢复点有自己的保留期。
 
 GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更新包内网页，文档随下次正常 Release 交付。

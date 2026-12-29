@@ -509,15 +509,15 @@ class Pipeline:
         elif dry_run or not read_only:
             if self.previous and self.action == "migrate" and self.db["minimumRuntimeContract"] < 6 and c.apps["batch-checks"]:
                 batch = business.batch_snapshot(c)
-            self.plan = business.plan(c, self.previous, inputs, auto, batch)
+            if auto and self.previous and self.db["running"] and self.db.get("validatedRank", 0) >= 10:
+                _, _, _, grant = inspect_member(svc, business.requests(c))
+            self.plan = business.plan(c, self.previous, inputs, auto, batch, grant=grant)
             for needed, action in ((self.action == "migrate", "database_migration"),
                                    (self.runtime_change, "runtime_restart"), (self.gateway_change, "ingress_reload")):
                 if needed:
                     self.plan["plannedChanges"].append(action)
             if self.previous and self.db["running"]:
-                if auto and self.db.get("validatedRank", 0) >= 10:
-                    _, _, _, grant = inspect_member(svc, business.requests(c))
-                if auto and self.db.get("validatedRank", 0) >= 10 and ("remote-supply" in c.checks or c.inventory):
+                if grant and ("remote-supply" in c.checks or c.inventory):
                     chat = {}
                     def read(route, observation=None):
                         return business.api(svc, route.lstrip("/"), observation)

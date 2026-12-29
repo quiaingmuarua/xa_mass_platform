@@ -93,13 +93,15 @@ def shape(config):
     return digest(canonical(data))
 
 
-def plan(cfg, previous, doc, auto, batch=None):
+def plan(cfg, previous, doc, auto, batch=None, *, grant=None):
     binding = dict(
         deploymentId=cfg.id,
         sourceOperationId=(previous or {}).get("operationId"),
         targetVersion=cfg.identity["tag"],
         targetPayload=cfg.identity.get("payload"),
     )
+    if grant is not None:
+        binding["memberGrantSha256"] = grant
     template = dict(binding)
     missing = []
     if auto:

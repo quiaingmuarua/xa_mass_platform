@@ -154,7 +154,8 @@ account, group, registration or configuration differences before maintenance.
 - If ready is true and no decision is requested, run the command below.
 - If ready is false, copy **only inputTemplate** to a new root-owned 0600 JSON
   file outside the package. Keep the deployment, source operation, target version,
-  payload digest, business identities and request limits intact. Review all
+  payload digest, approved group and model definition digest, business
+  identities and request limits intact. Review all
   entries against the authority for this deployment. Fill only approved prices
   and set acceptance.authorized to true only for the exact two approved calls.
   Do not put passwords, keys or executable instructions in the file.

@@ -54,6 +54,14 @@ class Decisions(unittest.TestCase):
         with self.assertRaisesRegex(Problem, "INPUT_DRIFT"):
             business.check_decisions(op, dict(self.inputs, sourceOperationId="changed"), self.cfg)
 
+    def test_dry_run_grant_and_definition_cannot_change_before_drain(self):
+        doc = business.plan(self.cfg, self.prior, None, True, grant="grant-v1")["inputTemplate"]
+        doc["acceptance"]["authorized"] = True
+        self.assertTrue(business.plan(self.cfg, self.prior, doc, True, grant="grant-v1")["ready"])
+        for current in ("grant-v2", None):
+            with self.assertRaisesRegex(Problem, "INPUT_BINDING"):
+                business.plan(self.cfg, self.prior, doc, True, grant=current)
+
     def test_legacy_prices_must_be_explicit_and_cover_only_the_old_checks(self):
         batch = dict(common={}, checks={"demo": dict(unitPrice=20)})
         required = business.plan(self.cfg, self.prior, None, False, batch)
