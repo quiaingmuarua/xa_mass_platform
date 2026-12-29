@@ -10,7 +10,6 @@ import sys
 import tempfile
 import zipfile
 
-import yaml
 
 from archives import digest, read, require
 
@@ -31,9 +30,8 @@ def prepare(directory):
     directory = directory.resolve()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require(commit == os.getenv("GITHUB_SHA", commit), "Checkout differs from workflow commit")
-    version = yaml.safe_load((ROOT / ".github/workflows/proof-ci.yml").read_text())["env"][
-        "XA_MASS_DISTRIBUTION_VERSION"
-    ]
+    version = subprocess.check_output([sys.executable, ROOT / "distribution/release_metadata.py"],
+                                      cwd=ROOT, text=True).strip()
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Unexpected distribution version")
     directory.mkdir(parents=True, exist_ok=False)
     gradle = (str(ROOT / "gradlew.bat"),) if os.name == "nt" else ("sh", "./gradlew")

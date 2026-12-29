@@ -367,6 +367,7 @@ runtime_distribution:
   - '.github/actions/setup-jvm/**'
   - '.github/actions/setup-node-pnpm/**'
   - '.github/workflows/release-server-runtime.yml'
+  - 'distribution/release_metadata.py'
   - '.github/scripts/prepare_release.py'
   - '.github/scripts/test_prepare_release.py'
   - '!**/*.md'

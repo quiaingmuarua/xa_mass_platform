@@ -16,6 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from distribution.release_metadata import metadata
 from distribution.archive_tools import verify_runtime, verify_sdk, verify_simulator
 sys.path.insert(0, str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as chat
@@ -345,25 +346,16 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     print(f"Draft ready: {tag} commit={commit} proofRun={run['id']} assets={len(assets)}")
 
 
-def distribution_workflow_version() -> str:
-    workflow = ROOT / ".github/workflows/proof-ci.yml"
-    require(workflow.is_file(), "Proof CI workflow is missing")
-    match = re.search(r'^\s*XA_MASS_DISTRIBUTION_VERSION:\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$',
-                      workflow.read_text(encoding="utf-8"), re.MULTILINE)
-    require(match is not None, "XA_MASS_DISTRIBUTION_VERSION not found in proof-ci.yml")
-    return match.group(1)
-
-
 def check_preflight(repository: str, tag: str, commit: str) -> dict:
     """Validate release prerequisites before pushing a tag or promoting a Draft."""
     require(bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)), "Release tag must be v<major>.<minor>.<patch>")
     require(bool(re.fullmatch(r"[0-9a-f]{40}", commit)), "Release commit must be a full SHA")
     version = tag[1:]
     release_contract(version)
-    workflow_version = distribution_workflow_version()
+    workflow_version = metadata(ROOT)["version"]
     require(
         workflow_version == version,
-        f"proof-ci.yml XA_MASS_DISTRIBUTION_VERSION={workflow_version} differs from requested {version}",
+        f"distribution/release.json version={workflow_version} differs from requested {version}",
     )
     comparison = api(f"repos/{repository}/compare/{commit}...main")
     require(comparison["status"] in {"identical", "ahead"}, "Release commit does not belong to main")

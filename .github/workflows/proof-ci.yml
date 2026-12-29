@@ -18,7 +18,6 @@ concurrency:
 env:
   XA_MASS_PYTHON_EXECUTABLE: python3
   XA_MASS_REDIS_EPHEMERAL: "true"
-  XA_MASS_DISTRIBUTION_VERSION: "5.4.0"
 
 jobs:
   changes:
@@ -26,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      version: ${{ steps.release.outputs.version }}
       jvm_contracts: ${{ steps.filter.outputs.jvm_contracts }}
       redis_owner: ${{ steps.filter.outputs.redis_owner }}
       runtime_boundary: ${{ steps.filter.outputs.runtime_boundary }}
@@ -44,6 +44,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - name: Verify release metadata and fast publication contracts
+        id: release
+        run: |
+          version=$(python3 distribution/release_metadata.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/test_prepare_release.py
       - name: Verify proof selection contract
         run: |
           python3 .github/scripts/test_check_proof_selection.py
@@ -426,6 +432,8 @@ jobs:
       runtime_sha256: ${{ steps.candidate.outputs.runtime_sha256 }}
       sdk_sha256: ${{ steps.candidate.outputs.sdk_sha256 }}
       simulator_sha256: ${{ steps.candidate.outputs.simulator_sha256 }}
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -485,6 +493,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
       ROBOLECTRIC_DEPENDENCY_REPO_URL: https://maven-central.storage-download.googleapis.com/maven2/
       ROBOLECTRIC_DEPENDENCY_REPO_ID: google-maven-central
     outputs:
@@ -561,6 +570,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
       ANDROID_API_LEVEL: "33"
       ANDROID_WORKER_PROOF_ROOT: ${{ github.workspace }}/build/android-emulator-proof
       ANDROID_WORKER_APK_ROOT: ${{ github.workspace }}/build/android-emulator-proof/apk
@@ -705,6 +715,8 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s
           --health-timeout 5s --health-retries 10
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-postgresql
@@ -774,6 +786,8 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s
           --health-timeout 5s --health-retries 10
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-postgresql
@@ -829,6 +843,8 @@ jobs:
       sha256: ${{ steps.preview.outputs.sha256 }}
       sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
       sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
@@ -857,6 +873,8 @@ jobs:
        (needs.changes.outputs.candidate_preview == 'false' && needs.candidate-preview.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-postgresql
@@ -1044,10 +1062,12 @@ jobs:
 
   chat-release-consumer:
     name: Chat Release Consumer
-    needs: [candidate-distributions, candidate-preview, chat-provider]
+    needs: [changes, candidate-distributions, candidate-preview, chat-provider]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      XA_MASS_DISTRIBUTION_VERSION: ${{ needs.changes.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-postgresql
