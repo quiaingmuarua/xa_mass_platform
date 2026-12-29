@@ -25,7 +25,12 @@ import CallTable from "./CallTable.vue";
 import SettlementHealth from "./SettlementHealth.vue";
 import CallDetail from "./CallDetail.vue";
 
+import { keyId } from "./selection";
+const emit = defineEmits<{
+  apply: [filters: Record<string, string>, dates?: Record<string, string>];
+}>();
 const props = defineProps<{
+  selection: Record<string, string>;
   base: string;
   admin: boolean;
   observe: boolean;
@@ -63,17 +68,14 @@ const series = {
   tokens: "Token",
   requests: "请求数"
 };
-const linkedKey =
-  !trace &&
-  typeof route.query.key === "string" &&
-  /^[a-f0-9-]{36}$/i.test(route.query.key)
-    ? route.query.key
-    : "";
+const { period, from: start, to: end, ...selection } = props.selection;
 const range = ref(
-    account && "streaming" in account ? "15m" : linkedKey ? "today" : "7d"
+    account && "streaming" in account
+      ? "15m"
+      : period || (selection.key ? "today" : "7d")
   ),
-  from = ref(""),
-  to = ref("");
+  from = ref(start ?? ""),
+  to = ref(end ?? "");
 const group = ref<keyof typeof groupNames>("model"),
   sort = ref("consumption"),
   metric = ref<keyof typeof series>("consumption");
@@ -81,13 +83,16 @@ const rankedGroups = shallowRef<Report["ranking"]>([]);
 const target = typeof route.query.messageId === "string" ? route.query.messageId : "";
 let firstLinkedRead = Boolean(target);
 const filters = ref<Record<string, string>>({
-  ...(linkedKey ? { key: linkedKey } : {}),
+  ...selection,
   messageId: target,
-  model: typeof route.query.model === "string" ? route.query.model : "",
+  model:
+    trace && typeof route.query.model === "string"
+      ? route.query.model
+      : selection.model || "",
   ...account
 });
 const exact = computed(() => !!(filters.value.messageId || filters.value.callId));
-const opened = ref(!!target || !!linkedKey || trace),
+const opened = ref(!!target || !!selection.key || trace),
   busy = ref(false),
   error = ref(""),
   focused = shallowRef<Line>();
@@ -274,11 +279,22 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
     previous.value = [];
     firstPage = "";
     busy.value = storageError.value = false;
+    if (filters.value.key && !keyId.test(filters.value.key)) {
+      error.value = "请输入有效的个人 Key ID，请勿填写密钥。";
+      return;
+    }
     try {
       query.value = filterString();
     } catch (e) {
       error.value = failure(e);
       return;
+    }
+    if (initialized && !trace) {
+      emit(
+        "apply",
+        global.value ? {} : filters.value,
+        global.value ? {} : { period: range.value, from: from.value, to: to.value }
+      );
     }
     compare(false);
     if (props.admin && !trace)
@@ -312,6 +328,7 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
     if (!signal.aborted) reportBusy.value = false;
   }
 }
+let initialized = false;
 let basicRange = "7d";
 function toggleAnalysis() {
   analysis.value = !analysis.value;
@@ -321,13 +338,12 @@ function toggleAnalysis() {
     if ((global.value && !filters.value.user) || (stats.value?.requests ?? 0) > 50_000)
       range.value = "15m";
   } else {
-    range.value = basicRange;
-    for (const key of Object.keys(filters.value))
-      if (!["user", "agentId", "customerKind"].includes(key)) delete filters.value[key];
+    if (!filters.value.key) range.value = basicRange;
   }
   void load();
 }
 function reset() {
+  if (!analysis.value && !trace && range.value === "15m") range.value = "today";
   filters.value = {};
   void load();
 }
@@ -353,9 +369,15 @@ function drill(id?: string | null) {
 function close() {
   focused.value = undefined;
   if (target)
-    void router.replace({ path: route.path, query: trace ? { tab: "traces" } : {} });
+    void router.replace({
+      path: route.path,
+      query: { ...route.query, messageId: undefined }
+    });
 }
-onMounted(() => void load());
+onMounted(() => {
+  void load();
+  initialized = true;
+});
 function leave() {
   controller?.abort();
   detailRead?.abort();
@@ -422,7 +444,9 @@ onBeforeUnmount(() => {
         "
         @click="toggleAnalysis"
       >
-        {{ analysis ? "返回基础累计" : "按模型或渠道分析" }}
+        {{
+          analysis ? (detailed ? "返回消费明细" : "返回基础累计") : "按模型或渠道分析"
+        }}
       </button>
       <button class="llm-button refresh" :disabled="busy" @click="load()">
         <Refresh />刷新

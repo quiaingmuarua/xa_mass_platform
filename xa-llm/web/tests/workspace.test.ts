@@ -1751,6 +1751,104 @@ it("shows a new member key once without replacing the issuer or fetching the dir
   expect(host.querySelector(".members form")).not.toBeNull();
 });
 
+it("keeps one member Key across history, analysis, recent calls and navigation", async () => {
+  const a = "04d7d705-9bb6-4b50-a57e-b9dc03ec1e8d",
+    b = "606b9646-bbbc-42ff-9707-78181bfb73f8";
+  const rows = sampleCalls(models)
+    .slice(0, 4)
+    .map((row, i) => ({
+      ...row,
+      userId: i === 3 ? "bob" : "alice",
+      consumptionKeyId: i === 2 ? b : a,
+      consumptionKeyName: ["Agent A", "Agent A", "Editor B", "Other account"][i],
+      ...(i === 1
+        ? { outcome: "rejected" as const, reason: "key_paused", gatewayStatus: 403 }
+        : {})
+    }));
+  const requests: URL[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const u = new URL(String(url));
+    requests.push(u);
+    const path = u.pathname.replace("/api/v1/llm", "");
+    const q = u.searchParams;
+    if (path === "/usage")
+      return Response.json(previewUsage(q, false, models, rows, "alice", false));
+    const response = usagePreview(path, q, "alice", false, false, models, rows);
+    if ("rows" in response && response.rows)
+      for (const line of response.rows) {
+        if (line.call.outcome === "completed")
+          Object.assign(line, {
+            debitStatus: "charged",
+            debitedUsd: line.call.consumptionKeyId === a ? "20" : "80"
+          });
+      }
+    return Response.json(response);
+  });
+  const { host, router } = await mount("/usage?key=" + a, false);
+  const button = (name: string) =>
+    [...host.querySelectorAll("button")].find(
+      (btn) => btn.textContent?.trim() === name
+    )!;
+  const details = () =>
+    host.querySelector('table[aria-label="使用明细"] tbody')?.textContent;
+  const onlyA = async () =>
+    vi.waitFor(() => {
+      expect(details()).toContain("Agent A");
+      expect(details()).not.toMatch(/Editor B|Other account/);
+    });
+  await onlyA();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].searchParams.get("period")).toBe("today");
+  expect(details()).toContain("20");
+  button("昨天").click();
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query.period).toBe("yesterday")
+  );
+  button("本次运行与近期样本").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("consumptionKeyId")).toBe(a)
+  );
+  await onlyA();
+  expect(host.textContent).toContain("账号运行累计（全部 Key）");
+  expect(host.textContent).toContain("筛选后 2 次");
+  expect(host.textContent).toContain("拒绝");
+  button("返回历史统计").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("period")).toBe("yesterday")
+  );
+  await onlyA();
+  button("按模型或渠道分析").click();
+  await vi.waitFor(() =>
+    expect(requests.at(-1)?.searchParams.get("view")).toBe("analysis")
+  );
+  expect(requests.at(-1)?.searchParams.get("key")).toBe(a);
+  button("返回消费明细").click();
+  await onlyA();
+  expect(requests.filter((r) => r.pathname.endsWith("/statistics"))).toHaveLength(1);
+  const input = host.querySelector<HTMLInputElement>(
+    'input[placeholder="Key ID，非密钥"]'
+  )!;
+  input.value = b;
+  input.dispatchEvent(new Event("input"));
+  await nextTick();
+  input.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(b));
+  await vi.waitFor(() => expect(details()).toContain("Editor B"));
+  expect(details()).not.toContain("Agent A");
+  router.back();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(a));
+  await onlyA();
+  router.forward();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBe(b));
+  await vi.waitFor(() => expect(details()).toContain("Editor B"));
+  button("清除 Key").click();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.key).toBeUndefined());
+  await vi.waitFor(() => expect(details()).toContain("Agent A"));
+  expect(details()).toContain("Editor B");
+  expect(details()).not.toContain("Other account");
+  expect(requests.every((r) => r.searchParams.get("scope") === "me")).toBe(true);
+});
+
 it("loads latest history independently, reconciles on demand and keeps evidence out of member detail", async () => {
   const rows = sampleCalls(models).filter((r) => r.userId === "alice");
   const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {

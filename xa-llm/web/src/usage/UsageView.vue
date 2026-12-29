@@ -40,7 +40,12 @@ import {
   percent,
   stamp
 } from "./usage";
+import { keyId } from "./selection";
+const emit = defineEmits<{
+  apply: [filters: Record<string, string>, dates?: Record<string, string>];
+}>();
 const props = defineProps<{
+  selection: Record<string, string>;
   base: string;
   admin: boolean;
   observe: boolean;
@@ -62,41 +67,28 @@ const target = computed(() =>
     ? route.query.messageId
     : ""
 );
+const initial = props.selection;
 const scope = ref("me"),
-  model = ref(""),
+  model = ref(
+    trace.value && typeof route.query.model === "string"
+      ? route.query.model
+      : (initial.model ?? "")
+  ),
   view = ref("recent"),
-  outcome = ref(""),
-  entrypoint = ref(""),
-  search = ref(""),
-  personal = ref(""),
-  provider = ref(""),
-  keyFilter = ref(""),
-  providerFilter = ref(""),
-  messageId = ref("");
-watch(
-  () => route.fullPath,
-  () => {
-    scope.value = "me";
-    hostFilter.value = instanceFilter.value = "";
-    view.value = "recent";
-    outcome.value = entrypoint.value = "";
-    personal.value = provider.value = keyFilter.value = providerFilter.value = "";
-    search.value = messageId.value = target.value;
-    model.value =
-      !target.value &&
-      typeof route.query.model === "string" &&
-      props.models.includes(route.query.model)
-        ? route.query.model
-        : "";
-  },
-  { immediate: true }
-);
+  outcome = ref(initial.outcome ?? ""),
+  entrypoint = ref(initial.entrypoint ?? ""),
+  search = ref(target.value),
+  personal = ref(initial.key ?? ""),
+  provider = ref(initial.requestedChannel ?? ""),
+  keyFilter = ref(personal.value),
+  providerFilter = ref(provider.value),
+  messageId = ref(target.value);
 function close() {
   focused.value = undefined;
   if (target.value)
     void router.replace({
       path: route.path,
-      query: trace.value ? { tab: "traces" } : {}
+      query: { ...route.query, messageId: undefined }
     });
 }
 const global = computed(() => scope.value === "global");
@@ -216,6 +208,10 @@ function switchScope(value: string) {
   model.value = search.value = messageId.value = outcome.value = entrypoint.value = "";
 }
 function submit() {
+  if (keyFilter.value.trim() && !keyId.test(keyFilter.value.trim())) {
+    error.value = "请输入有效的个人 Key ID，请勿填写密钥。";
+    return;
+  }
   if (
     keyFilter.value.trim() === personal.value &&
     providerFilter.value.trim() === provider.value &&
@@ -228,8 +224,23 @@ function submit() {
 }
 watch(
   [scope, model, view, outcome, messageId, personal, provider, entrypoint],
-  () => {
+  (_, prior) => {
     snapshot.value = undefined;
+    if (prior?.length && !trace.value) {
+      emit(
+        "apply",
+        global.value
+          ? {}
+          : {
+              key: personal.value,
+              model: model.value,
+              entrypoint: entrypoint.value,
+              outcome: outcome.value,
+              requestedChannel: provider.value
+            },
+        global.value ? {} : undefined
+      );
+    }
     void read();
   },
   { immediate: true }
@@ -250,6 +261,9 @@ onBeforeUnmount(() => active?.abort());
       <h2 v-else>{{ trace ? "我的调用" : "我的使用" }}</h2>
       <select v-if="snapshot?.enabled !== false" v-model="model" aria-label="实际模型">
         <option value="">全部模型</option>
+        <option v-if="model && !models.includes(model)" :value="model">
+          {{ model }}
+        </option>
         <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
       </select>
       <small v-if="isPreview" class="sample-label">模拟调用 · 仅用于本地演示</small>
@@ -285,9 +299,15 @@ onBeforeUnmount(() => active?.abort());
           >已跳过 {{ number(stats.tokenOverflows) }} 个超限用量值。</template
         >
       </div>
-      <details v-if="stats" class="llm-panel totals">
+      <details v-if="stats" :key="personal" class="llm-panel totals">
         <summary>
-          <strong>Runtime {{ trace ? "执行累计" : "累计" }}</strong>
+          <strong>{{
+            personal && !global
+              ? "账号运行累计（全部 Key）"
+              : trace
+                ? "Runtime 执行累计"
+                : "Runtime 累计"
+          }}</strong>
           <span
             >{{ model || "全部模型" }} · 已结束 {{ number(stats.finished) }} 次</span
           >
