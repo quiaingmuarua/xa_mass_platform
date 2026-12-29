@@ -131,7 +131,8 @@ class StagingCanaryTest {
                     Set.of("a", "b"), Map.of());
             var canary = new StagingCanary();
             var failure = assertThrows(VerdictFailure.class,
-                    () -> new RegistrationCanary(client, canary).run(CONFIG, 2, NOW, fleet));
+                    () -> new RegistrationCanary(client, canary).run(CONFIG, 2, RegistrationCanary.hourlyTarget(NOW),
+                            RegistrationCanary.cohort(fleet, RegistrationCanary.hourlyTarget(NOW))));
             assertEquals("Frozen registration route differs from the requested Worker target", failure.getMessage());
             assertEquals("batch-contract", canary.report.get("phase"));
             assertEquals("batch-create", canary.report.get("lastCompletedPhase"));
@@ -297,12 +298,18 @@ class StagingCanaryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"observer-owner", "observer-grant", "observer-extra", "operator-view",
-            "worker-replaced", "disconnected", "network-missing", "operator-permission", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
+            "worker-replaced", "missing-batch-target", "disconnected", "network-missing", "operator-permission", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
     void refusesToSubmitOnAnyFleetOrOwnershipMismatch(String fault) throws Exception {
         try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY);
              var observer = new RuntimeClient(server.uri(), READER)) {
             var canary = new StagingCanary();
-            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,observer,INVENTORY,TASK,CONFIG,new StagingCanary.Options(1,1,1,1,2),NOW));
+            var snapshot = new LinkedHashMap<>(INVENTORY);
+            if (fault.equals("missing-batch-target")) {
+                var batch = RegistrationCanary.hourlyTarget(NOW);
+                snapshot.replaceAll((id, label) -> label.equals(batch.country()+"/"+batch.network()) ? "other" : label);
+            }
+            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,observer,snapshot,TASK,CONFIG,
+                    new StagingCanary.Options(1,1,1,1,2),NOW));
             canary.fail(failure);
             assertEquals(false,canary.report.get("passed"));
             assertEquals(0,server.submissions);

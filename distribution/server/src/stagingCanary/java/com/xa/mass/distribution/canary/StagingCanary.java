@@ -167,6 +167,10 @@ public final class StagingCanary {
         fleet.put("targetEvidence", "reviewed-cohorts-live-identities");
         fleet.put(GROUP, staging.counts());
         require(staging.hot().size() >= opts.minStaging(), "staging-java-workers connected and activeHot below configured minimum");
+        var batchTarget = RegistrationCanary.hourlyTarget(now);
+        var rpcTarget = batchTarget.opposite();
+        var batchCohort = RegistrationCanary.cohort(staging, batchTarget);
+        var rpcCohort = RegistrationCanary.cohort(staging, rpcTarget);
         fleet.put("passed", true);
         complete();
 
@@ -180,8 +184,6 @@ public final class StagingCanary {
         verifyChannel(client.operations().projectTask(config.rpcProject(), rpcId), rpcId, config);
         rpc.put("ownerUserId", config.rpcOwner());
         rpc.put("workerGroupId", config.rpcGroup());
-        RegistrationCanary.Target rpcTarget = RegistrationCanary.hourlyTarget(now).opposite();
-        RegistrationCanary.Cohort rpcCohort = RegistrationCanary.cohort(staging, rpcTarget);
         rpc.put("target", Map.of("country", rpcTarget.country(), "networkType", rpcTarget.network()));
         rpc.put("eligibleWorkers", rpcCohort.allowed().size());
         rpc.put("ineligibleWorkers", rpcCohort.decoys().size());
@@ -227,7 +229,7 @@ public final class StagingCanary {
         rpc.put("latencyMillis", (System.nanoTime() - rpcStart) / 1_000_000.0);
         rpc.put("maxRoundLatencyMillis", latencies.stream().mapToDouble(Double::doubleValue).max().orElseThrow());
         rpc.put("passed", true);
-        new RegistrationCanary(client, this).run(config, opts.seeds(), now, staging);
+        new RegistrationCanary(client, this).run(config, opts.seeds(), batchTarget, batchCohort);
         report.put("passed", true);
     }
 

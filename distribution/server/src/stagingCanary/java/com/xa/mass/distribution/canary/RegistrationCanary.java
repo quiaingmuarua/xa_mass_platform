@@ -77,16 +77,14 @@ final class RegistrationCanary {
         return new Cohort(allowed, decoys);
     }
 
-    void run(StagingCanary.Config config, int count, Instant now, StagingCanary.Fleet fleet) throws Exception {
+    void run(StagingCanary.Config config, int count, Target target, Cohort candidates) throws Exception {
         canary.phase("batch-routing");
         canary.checks.put("batchChecks", evidence);
         evidence.put("passed", false);
         evidence.put("checkId", CHECK);
         evidence.put("seeds", count);
         evidence.put("registrationHashDomain", config.registrationHashDomain());
-        Target target = hourlyTarget(now);
         evidence.put("target", Map.of("country",target.country(),"networkType",target.network()));
-        Cohort candidates = cohort(fleet, target);
         evidence.put("eligibleWorkers", candidates.allowed().size());
         evidence.put("ineligibleWorkers", candidates.decoys().size());
         Binding binding = catalog(client.batchChecks().catalog());
