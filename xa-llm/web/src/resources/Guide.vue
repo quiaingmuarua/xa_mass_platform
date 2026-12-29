@@ -307,6 +307,12 @@ function tryModel(id: string) {
 </script>
 <template>
   <section class="guide">
+    <router-link
+      v-if="catalog.videoModels?.length"
+      class="llm-text"
+      :to="{ path: '/llm/guide', query: { model: catalog.videoModels[0] } }"
+      >Seedance 视频 API →</router-link
+    >
     <header class="heading">
       <div>
         <h2>

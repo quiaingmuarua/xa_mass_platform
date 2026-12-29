@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { usageSelection } from "./selection";
 import { useRoute, useRouter } from "vue-router";
 import UsageView from "./UsageView.vue";
+import VideoHistory from "./VideoHistory.vue";
 import UsageHistory from "./UsageHistory.vue";
 
 const { keys, ...context } = defineProps<{
@@ -14,6 +15,8 @@ const { keys, ...context } = defineProps<{
   tracing: boolean;
   preview: boolean;
   models: string[];
+  videoEnabled?: boolean;
+  videoModels?: string[];
   consumption?: boolean;
 }>();
 const route = useRoute(),
@@ -21,6 +24,16 @@ const route = useRoute(),
 const selected = computed<Record<string, string>>(() =>
   context.tracing ? {} : usageSelection(route.query)
 );
+const offerVideo = computed(
+  () =>
+    !context.tracing &&
+    (context.videoEnabled || (context.admin && context.videoModels?.length))
+);
+function switchKind(video: boolean) {
+  void router.push({
+    query: { kind: video ? "video" : undefined, key: selected.value.key }
+  });
+}
 const recent = computed(
   () => route.query.window === "runtime" && !selected.value.callId
 );
@@ -73,58 +86,99 @@ function toggle() {
 </script>
 <template>
   <div>
-    <div class="usage-mode">
-      <span>{{
-        recent ? "本次运行 · 近期样本随重启清空" : "历史明细 · 按完成时间统计"
-      }}</span>
-      <span v-if="selected.callId"
-        >Call ID 精确定位仅适用于历史明细，清除后可查看近期样本。</span
+    <div v-if="offerVideo" class="llm-inline media-tabs">
+      <button
+        class="llm-text"
+        :aria-pressed="route.query.kind !== 'video'"
+        @click="switchKind(false)"
       >
-      <button v-else type="button" class="llm-text" @click="toggle">
-        {{ recent ? "返回历史统计" : "本次运行与近期样本" }}
+        对话调用
+      </button>
+      <button
+        class="llm-text"
+        :aria-pressed="route.query.kind === 'video'"
+        @click="switchKind(true)"
+      >
+        视频任务
       </button>
     </div>
-    <p v-if="recent && historyOnly">
-      近期样本不按厂商、实际渠道、输出方式或计价状态筛选。返回历史明细后恢复这些条件。
-    </p>
-    <div v-if="!tracing && route.query.key" class="usage-key">
-      <span>个人 Key</span>
-      <template v-if="selected.key">
-        <select
-          v-if="keys.length"
-          aria-label="选择个人 Key"
-          :value="selected.key"
-          @change="choose(($event.target as HTMLSelectElement).value)"
+    <template v-if="!tracing && route.query.kind === 'video'">
+      <VideoHistory
+        v-if="offerVideo"
+        :base="base"
+        :admin="admin"
+        :personal="!!context.videoEnabled"
+        :keys="keys"
+        :models="context.videoModels ?? []"
+      />
+      <p v-else role="alert">本账号尚未开放视频内测。</p>
+    </template>
+    <template v-else>
+      <div class="usage-mode">
+        <span>{{
+          recent ? "本次运行 · 近期样本随重启清空" : "历史明细 · 按完成时间统计"
+        }}</span>
+        <span v-if="selected.callId"
+          >Call ID 精确定位仅适用于历史明细，清除后可查看近期样本。</span
         >
-          <option v-if="!currentKey" :value="selected.key">{{ selected.key }}</option>
-          <option v-for="key in keys" :key="key.keyId" :value="key.keyId">
-            {{ key.name }} · {{ key.keyId.slice(0, 8) }}
-          </option>
-        </select>
-        <code v-else>{{ selected.key }}</code>
+        <button v-else type="button" class="llm-text" @click="toggle">
+          {{ recent ? "返回历史统计" : "本次运行与近期样本" }}
+        </button>
+      </div>
+      <p v-if="recent && historyOnly">
+        近期样本不按厂商、实际渠道、输出方式或计价状态筛选。返回历史明细后恢复这些条件。
+      </p>
+      <div v-if="!tracing && route.query.key" class="usage-key">
+        <span>个人 Key</span>
+        <template v-if="selected.key">
+          <select
+            v-if="keys.length"
+            aria-label="选择个人 Key"
+            :value="selected.key"
+            @change="choose(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-if="!currentKey" :value="selected.key">{{ selected.key }}</option>
+            <option v-for="key in keys" :key="key.keyId" :value="key.keyId">
+              {{ key.name }} · {{ key.keyId.slice(0, 8) }}
+            </option>
+          </select>
+          <code v-else>{{ selected.key }}</code>
+        </template>
+        <span v-else role="alert">Key ID 无效，请清除后重新选择。</span>
+        <button class="llm-text" type="button" @click="choose('')">清除 Key</button>
+      </div>
+      <template v-if="tracing || !route.query.key || selected.key">
+        <UsageView
+          v-if="recent"
+          :key="visit"
+          v-bind="context"
+          :selection="selected"
+          @apply="apply"
+        />
+        <UsageHistory
+          v-else
+          :key="visit"
+          v-bind="context"
+          :selection="selected"
+          @apply="apply"
+        />
       </template>
-      <span v-else role="alert">Key ID 无效，请清除后重新选择。</span>
-      <button class="llm-text" type="button" @click="choose('')">清除 Key</button>
-    </div>
-    <template v-if="tracing || !route.query.key || selected.key">
-      <UsageView
-        v-if="recent"
-        :key="visit"
-        v-bind="context"
-        :selection="selected"
-        @apply="apply"
-      />
-      <UsageHistory
-        v-else
-        :key="visit"
-        v-bind="context"
-        :selection="selected"
-        @apply="apply"
-      />
     </template>
   </div>
 </template>
 <style scoped>
+.media-tabs {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--rv-border);
+}
+.media-tabs button {
+  padding: 8px 10px;
+}
+.media-tabs button[aria-pressed="true"] {
+  border-bottom: 2px solid currentColor;
+  font-weight: 600;
+}
+
 .usage-key {
   display: flex;
   align-items: center;

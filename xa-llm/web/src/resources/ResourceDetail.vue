@@ -265,6 +265,22 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           </dd>
           <dt>在途请求</dt>
           <dd>{{ live.activeExecutions }}</dd>
+          <template v-if="live.video">
+            <dt>视频业务</dt>
+            <dd>
+              {{
+                live.video.stopped ? "已停止接单" : live.enabled ? "接单中" : "已停用"
+              }}
+              · 排队 {{ live.video.queued }} · 生成中 {{ live.video.running }} · 待核对
+              {{ live.video.uncertain }}
+              <small v-if="live.video.largestBatch"
+                >本次运行单批最多确认 {{ live.video.largestBatch }} 个任务</small
+              >
+              <small v-if="live.video.checkedAt"
+                >最近查询 {{ new Date(live.video.checkedAt).toLocaleString() }}</small
+              >
+            </dd>
+          </template>
           <dt>模型映射</dt>
           <dd>
             <div v-for="m in live.models" :key="m">
@@ -336,10 +352,16 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             class="llm-button"
             @click="$emit('manage', { action: 'configure', id: p.id })"
           >
-            {{ local.requireQualifiedChannels ? "调整并发" : "编辑配置" }}
+            {{
+              live.video
+                ? "接单与并发"
+                : local.requireQualifiedChannels
+                  ? "调整并发"
+                  : "编辑配置"
+            }}
           </button>
           <button
-            v-if="live.state !== 'failed' && live.credentialConfigured"
+            v-if="live.state !== 'failed' && live.credentialConfigured && !live.video"
             class="llm-button"
             @click="$emit('manage', { action: 'configure', id: p.id, replace: true })"
           >

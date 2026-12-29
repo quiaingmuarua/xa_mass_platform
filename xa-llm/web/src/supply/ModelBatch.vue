@@ -37,6 +37,7 @@ const aliases = computed(() => new Set(props.aliases));
 const paste = ref(!!props.initial.paste);
 const pasteError = ref("");
 const selected = ref(new Map<string, string>());
+const video = ref(false);
 const selectedIds = computed(() => new Set(selected.value.keys()));
 const selection = ref(props.initial.maker);
 const { snapshot } = useReference();
@@ -261,6 +262,7 @@ async function save() {
         row.id,
         {
           modelProvider: maker.value,
+          ...(video.value ? { kind: "video" } : {}),
           ...(directory.value.actualModels[row.id]?.displayName || row.name.trim()
             ? {
                 displayName:
@@ -270,7 +272,7 @@ async function save() {
         },
         directory.value.revision,
         !Object.hasOwn(directory.value.actualModels, row.id),
-        catalog.value.get(row.id)?.codingOnly
+        video.value ? false : catalog.value.get(row.id)?.codingOnly
       );
       if (signal.aborted) return;
       if (next.actualModels[row.id]?.modelProvider !== maker.value)
@@ -336,6 +338,12 @@ async function recheck() {
   >
     <div class="llm editor batch-body">
       <section v-if="!started">
+        <label
+          >模型类型<select v-model="video" aria-label="模型类型">
+            <option :value="false">对话</option>
+            <option :value="true">视频 · Seedance</option>
+          </select></label
+        >
         <ModelPicker
           :compact="paste"
           :maker="selection"

@@ -78,7 +78,11 @@ const targetMaker = computed(() =>
       : undefined
 );
 const purpose = computed(() =>
-  goal?.destination === "guide" ? clients[goal.client] : "Playground"
+  goal?.model && session.catalog.value?.videoModels?.includes(goal.model)
+    ? "Seedance 视频 API"
+    : goal?.destination === "guide"
+      ? clients[goal.client]
+      : "Playground"
 );
 const focus = computed(() => goal?.model || targetMaker.value || "全部厂商");
 const requiredModels = computed(() =>
@@ -223,6 +227,11 @@ function modelLabel(id: string) {
     ? id
     : displayNames.value[id] || id;
 }
+function videoModel(key: PersonalKey) {
+  return covered(key.effectiveAssignments ?? key.assignments).find((id) =>
+    session.catalog.value?.videoModels?.includes(id)
+  );
+}
 const preferred = ref<string[]>([]);
 function covered(assignments: Record<string, string>) {
   return Object.entries(assignments).flatMap(([m, id]) => models(m, id));
@@ -242,7 +251,7 @@ function trialModel(key: PersonalKey) {
   return ordinary;
 }
 function configure(key: PersonalKey) {
-  const model = preferred.value.length === 1 ? preferred.value[0] : undefined;
+  const model = preferred.value.length === 1 ? preferred.value[0] : videoModel(key);
   const makers = Object.keys(key.assignments);
   clear();
   void router.push({
@@ -704,6 +713,11 @@ function revoke(key: PersonalKey) {
         <router-link :to="{ path: '/llm/usage', query: { key: key.keyId } }"
           >查看消费明细</router-link
         >
+        <router-link
+          v-if="videoModel(key)"
+          :to="{ path: '/llm/usage', query: { kind: 'video', key: key.keyId } }"
+          >视频任务</router-link
+        >
         <button :disabled="busy" @click="edit(key)">编辑</button>
         <button :disabled="busy" @click="lifecycle(key)">
           {{ key.enabled === false ? "恢复使用" : "暂停使用" }}
@@ -745,6 +759,9 @@ function revoke(key: PersonalKey) {
           {{ new Set(Object.values(key.assignments)).size }} 个渠道 · 管理标识
           {{ key.keyId.slice(0, 8) }}
         </summary>
+        <p v-if="videoModel(key)">
+          Seedance 视频内测 · 记录生成 Token，平台钱包不扣款。
+        </p>
         <code>{{ key.keyId }}</code
         ><CopyValue :value="key.keyId" label=" ID" caption />
         <small

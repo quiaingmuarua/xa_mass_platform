@@ -141,7 +141,9 @@ function create(preset: NonNullable<Start["preset"]>) {
         ><ArrowRight />
       </button>
       <button @click="create('custom')">
-        <b>自定义服务</b><small>Anthropic Messages</small><ArrowRight />
+        <b>自定义服务</b
+        ><small>Anthropic Messages{{ managedHere ? " · Seedance 视频" : "" }}</small
+        ><ArrowRight />
       </button>
       <button v-if="managedHere" @click="emit('magpie')">
         <b>Magpie</b><small>发现网关渠道</small><ArrowRight />
@@ -228,6 +230,18 @@ function create(preset: NonNullable<Start["preset"]>) {
                   >{{ r.host }} / {{ r.id }}</router-link
                 >
                 <small>{{ r.models.join("、") }}</small>
+                <small v-if="r.installed?.video"
+                  >Seedance · {{ r.installed.video.stopped ? "已停止接单 · " : "" }}
+                  {{ r.installed.video.queued }} 排队 ·
+                  {{ r.installed.video.running }} 生成中 ·
+                  {{ r.installed.video.uncertain }} 待核对
+                  <template v-if="r.installed.video.checkedAt">
+                    · 最近查询
+                    {{
+                      new Date(r.installed.video.checkedAt).toLocaleTimeString()
+                    }}</template
+                  >
+                </small>
               </div>
               <span>{{ r.count == null ? "容量未知" : r.count + " 并发" }}</span>
               <template v-if="r.installed">
@@ -249,6 +263,15 @@ function create(preset: NonNullable<Start["preset"]>) {
               </template>
               <div class="account-options">
                 <button
+                  v-if="r.installed?.video"
+                  class="llm-text"
+                  :aria-label="'查看视频任务 ' + r.host + ' / ' + r.id"
+                  @click="journey.videoFor?.(r.host, r.id)"
+                >
+                  查看视频任务
+                </button>
+                <button
+                  v-else
                   class="llm-text"
                   @click="journey.traceFor({ host: r.host, instance: r.id })"
                 >

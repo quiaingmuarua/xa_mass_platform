@@ -10,6 +10,7 @@ const ModelPicker = defineAsyncComponent(() => import("../reference/ModelPicker.
 const props = defineProps<{
   directory: Directory;
   catalog: Model[];
+  video?: boolean;
   preset?: Preset;
 }>();
 const rows = defineModel<Pair[]>({ required: true });
@@ -103,7 +104,12 @@ const groups = computed(() => {
   for (const row of active.value.values()) add(row);
   for (const row of removed.values()) add(row);
   for (const [id, model] of Object.entries(props.directory.actualModels)) {
-    if (!model.modelProvider || seen.has(id)) continue;
+    if (
+      !model.modelProvider ||
+      seen.has(id) ||
+      !!props.video !== (model.kind === "video")
+    )
+      continue;
     add({ actual: id, upstream: id, maker: model.modelProvider, makerName: "" });
   }
   const order = new Set([

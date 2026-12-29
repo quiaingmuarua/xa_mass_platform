@@ -618,6 +618,7 @@ function details(tab: "instances" | "channels") {
           <div v-if="instance.state === 'disabled'" class="connect-row">
             <button
               v-if="
+                instance.video ||
                 instance.models.some(
                   (m) => models.get(m)?.allowed && !models.get(m)?.codingOnly
                 )
@@ -625,7 +626,9 @@ function details(tab: "instances" | "channels") {
               class="llm-button"
               @click="action = { action: 'verify', id }"
             >
-              验证上游（可选，可能计费）
+              {{
+                instance.video ? "检查视频连接（只读）" : "验证上游（可选，可能计费）"
+              }}
             </button>
             <button class="solid-action" @click="action = { action: 'enable', id }">
               启用实例
@@ -655,11 +658,13 @@ function details(tab: "instances" | "channels") {
                   ? "请刷新目录并核对渠道映射"
                   : !models.get(m)?.allowed
                     ? "本人未获准，联系管理员"
-                    : !directory.actualModels[m]?.modelProvider && personal
-                      ? "请在实际模型中补齐厂商"
-                      : models.get(m)?.codingOnly
-                        ? "仅编码 · 请使用编码客户端"
-                        : "通用"
+                    : instance.video
+                      ? "视频内测 · Seedance Native"
+                      : !directory.actualModels[m]?.modelProvider && personal
+                        ? "请在实际模型中补齐厂商"
+                        : models.get(m)?.codingOnly
+                          ? "仅编码 · 请使用编码客户端"
+                          : "通用"
               }}{{
                 def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
               }}</small

@@ -33,6 +33,8 @@ export const journeyKey: InjectionKey<{
   joinFor?: (goal?: ConnectionIntent, create?: boolean) => void;
   traceFor: (filter: TraceFilter) => void;
   takeTrace: () => TraceFilter | undefined;
+  videoFor?: (host: string, instance: string) => void;
+  takeVideo?: () => { host: string; instance: string } | undefined;
   enrollFor?: (group: string) => void;
   openGroups?: (start: GroupStart) => void;
   filters: ReturnType<typeof listState>;

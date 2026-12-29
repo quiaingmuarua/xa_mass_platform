@@ -81,6 +81,16 @@ const instance = z.strictObject({
   activeExecutions: z.number().int().nonnegative(),
   state: z.enum(["enabled", "disabled", "enabling", "failed", "draining"]),
   restriction: z.string().optional(),
+  video: z
+    .strictObject({
+      stopped: z.boolean(),
+      queued: z.number().int().nonnegative(),
+      running: z.number().int().nonnegative(),
+      uncertain: z.number().int().nonnegative(),
+      checkedAt: z.number().int().nullish(),
+      largestBatch: z.number().int().min(0).max(20).optional()
+    })
+    .optional(),
   verifying: z.boolean(),
   quota: quotaSettings.optional()
 });
@@ -157,6 +167,7 @@ export function canRemoveAccount(p: Management["providers"][string]) {
   return (
     p.state === "disabled" &&
     !p.enabled &&
+    (!p.video || !(p.video.queued + p.video.running + p.video.uncertain)) &&
     !p.verifying &&
     !p.activeExecutions &&
     !p.installedWorkers

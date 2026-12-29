@@ -22,6 +22,8 @@ export interface ChatCatalog {
   providerDisplayNames?: Record<string, string>;
   models: string[];
   playgroundModels: string[];
+  videoModels?: string[];
+  videoEnabled?: boolean;
   defaultModel: string;
 }
 export interface Diagnostics {
@@ -200,6 +202,8 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         requireQualifiedChannels,
         models,
         playgroundModels,
+        videoModels,
+        videoEnabled,
         defaultModel,
         aliases,
         desktopAliases,
@@ -214,6 +218,12 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         !models.every((m) => typeof m === "string" && m.length) ||
         !Array.isArray(playgroundModels) ||
         !playgroundModels.every((m) => models.includes(m)) ||
+        (videoEnabled !== undefined && typeof videoEnabled !== "boolean") ||
+        (videoModels !== undefined &&
+          (!Array.isArray(videoModels) ||
+            !videoModels.every(
+              (m) => models.includes(m) && !playgroundModels.includes(m)
+            ))) ||
         (modelProviders !== undefined &&
           (!modelProviders ||
             typeof modelProviders !== "object" ||
@@ -252,7 +262,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
                   names.every((name) => typeof name === "string" && name.length)
               ))
         ) ||
-        (models.length ? !models.includes(defaultModel) : defaultModel !== "")
+        (models.some((id) => !videoModels?.includes(id))
+          ? !models.includes(defaultModel) || !!videoModels?.includes(defaultModel)
+          : defaultModel !== "")
       )
         throw new Error("模型目录无效");
       return {
@@ -262,6 +274,8 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         ...(consumptionEnabled === true ? { consumptionEnabled: true } : {}),
         models,
         playgroundModels,
+        ...(videoModels?.length ? { videoModels } : {}),
+        ...(videoEnabled ? { videoEnabled: true } : {}),
         defaultModel,
         aliases,
         desktopAliases,

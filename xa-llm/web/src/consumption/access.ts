@@ -34,6 +34,7 @@ export function guideModels(catalog: ChatCatalog, client: Client | "playground")
   const ordinary = new Set(catalog.playgroundModels);
   const models: GuideModel[] = [];
   for (const id of new Set(catalog.models)) {
+    if (catalog.videoModels?.includes(id)) continue;
     const coding = !ordinary.has(id);
     if (coding && client !== "claude") continue;
     models.push({
@@ -71,6 +72,23 @@ export function forKey(models: GuideModel[], choices: Choices, key: PersonalKey)
 // For an issuance with no individual target the chosen channel must cover at
 // least one model the requested client can use. Extra makers remain optional.
 export function requestedModels(catalog: ChatCatalog, goal: ConnectionIntent) {
+  if (
+    goal.destination === "guide" &&
+    goal.model &&
+    catalog.videoModels?.includes(goal.model)
+  ) {
+    const id = goal.model;
+    return [
+      {
+        id,
+        maker: catalog.modelProviders?.[id] ?? "",
+        name: catalog.modelDisplayNames?.[id] || id,
+        coding: false,
+        aliases: catalog.aliases?.[id] ?? [],
+        desktop: []
+      }
+    ];
+  }
   const client = goal.destination === "guide" ? goal.client : "playground";
   const mapped = goal.destination === "guide" && client === "desktop" && !goal.native;
   return guideModels(catalog, client).filter(

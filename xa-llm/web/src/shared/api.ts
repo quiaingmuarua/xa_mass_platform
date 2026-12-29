@@ -48,6 +48,9 @@ export const apiErrors: Record<string, string> = {
   customer_unavailable: "当前范围内没有该客户，请返回客户列表核对。",
   usage_disabled: "当前部署未启用持久化消费，请联系管理员核对配置。",
   usage_unavailable: "历史消费暂时无法读取，请稍后刷新或缩短时间范围。",
+  video_unfinished:
+    "仍有未结束或待核对的视频任务。停止接单并保留查询能力，完成后再删除账号。",
+  video_account_immutable: "视频任务绑定原供给账号，请创建替代账号。",
   usage_busy: "其他查询正在进行，请稍后刷新。",
   usage_building: "正在准备累计数据，最新明细仍可查询。",
   usage_rollup_unavailable: "累计数据暂不可用，最新明细仍可查询。",

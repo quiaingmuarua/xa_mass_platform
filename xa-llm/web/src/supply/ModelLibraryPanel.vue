@@ -421,10 +421,15 @@ async function save() {
           <label
             >客户端别名<input v-model="aliasText" placeholder="多个别名用逗号分隔"
           /></label>
-          <label class="inline-field"
+          <small v-if="directory.actualModels[id]?.kind === 'video'"
+            >视频模型 · 仅用于 Seedance API</small
+          >
+          <label v-else class="inline-field"
             ><input v-model="codingOnly" type="checkbox" />仅允许编码客户端</label
           >
-          <label class="inline-field"
+          <label
+            v-if="directory.actualModels[id]?.kind !== 'video'"
+            class="inline-field"
             ><input v-model="defaultModel" type="checkbox" />设为默认型号</label
           >
         </template>
@@ -513,7 +518,11 @@ async function save() {
             :to="resourceLink('actual-models', undefined, key)"
             >{{ key }} ·
             {{
-              directory.actualModels[key].codingOnly ? "仅编码" : "通用"
+              directory.actualModels[key].kind === "video"
+                ? "视频"
+                : directory.actualModels[key].codingOnly
+                  ? "仅编码"
+                  : "通用"
             }}</router-link
           ></template
         >
@@ -525,7 +534,8 @@ async function save() {
           >
           <small v-else>厂商未知</small>
           <p>
-            {{ model.codingOnly ? "仅编码" : "通用" }} · 客户端别名
+            {{ model.kind === "video" ? "视频" : model.codingOnly ? "仅编码" : "通用" }}
+            · 客户端别名
             {{ model.aliases?.join("、") || "无" }}
           </p>
           <p v-if="spec?.status === 'official'">

@@ -39,6 +39,7 @@ import {
 import { previewObservations } from "./preview";
 import { demoKey } from "./preview/key";
 import Guide from "./resources/Guide.vue";
+import VideoGuide from "./resources/VideoGuide.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
 
 import { provideReference } from "./reference/catalog";
@@ -538,7 +539,19 @@ if (!agent) void session.load();
           :observe="canObserve"
           :runtime-view="runtimeView"
           :base="base"
-          :models="catalog.models"
+          :models="catalog.models.filter((m) => !catalog?.videoModels?.includes(m))"
+          :video-models="catalog.videoModels"
+          :video-enabled="catalog.videoEnabled"
+        />
+        <VideoGuide
+          v-else-if="
+            view === 'guide' &&
+            typeof route.query.model === 'string' &&
+            catalog.videoModels?.includes(route.query.model)
+          "
+          :base="base"
+          :catalog="catalog"
+          :model="route.query.model"
         />
         <Guide
           v-else-if="view === 'guide'"

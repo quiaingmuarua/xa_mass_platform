@@ -23,7 +23,7 @@ import {
   type Directory
 } from "./definitions";
 import { validId, validMapping, validModel } from "./summary";
-import { validEndpoint } from "./draft";
+import { validEndpoint, videoAddress } from "./draft";
 import type { Model } from "../shared/observations";
 import ChannelCatalog from "../reference/ChannelCatalog.vue";
 import { inspect, type Pair } from "./onboarding";
@@ -75,6 +75,11 @@ function draftFor(service?: Preset) {
     id: props.definition ?? service?.id ?? crypto.randomUUID(),
     name: existing?.displayName ?? service?.name ?? "",
     mode: existing?.addressMode ?? "fixed",
+    protocol:
+      existing?.protocol ??
+      (!service && props.directory.actualModels[start]?.kind === "video"
+        ? ("seedance" as const)
+        : ("anthropic_messages" as const)),
     auth: existing?.authentication ?? service?.auth ?? "bearer",
     endpoint: existing?.endpoint ?? service?.endpoint ?? "",
     pairs: existing
@@ -94,6 +99,7 @@ const {
   id,
   name,
   mode,
+  protocol,
   auth,
   endpoint,
   pairs,
@@ -138,6 +144,7 @@ function importRows(rows: Pair[]) {
       if (mappingEditor.value) mappingEditor.value.open = true;
     });
 }
+const video = computed(() => protocol.value === "seedance");
 const service = computed(() =>
   presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
 );
@@ -238,10 +245,17 @@ const problem = computed(() => {
   if (
     mode.value === "fixed" &&
     (!endpoint.value.startsWith("https://") ||
-      !validEndpoint(endpoint.value) ||
+      (video.value
+        ? videoAddress(endpoint.value) !== endpoint.value
+        : !validEndpoint(endpoint.value)) ||
       new URL(endpoint.value).port)
   )
     return "请填写完整的公网 HTTPS 请求地址，使用 443 端口";
+  for (const [id] of pairs.value) {
+    const model = props.directory.actualModels[id];
+    if (model && (model.kind === "video") !== video.value)
+      return "模型类型与渠道协议不符，请核对 " + id;
+  }
   if (service.value?.coding) {
     const conflict = pairs.value.find(
       ([model]) => byId.value.get(model)?.codingOnly === false
@@ -418,7 +432,10 @@ async function save(extraId?: string) {
       result = await write(
         "actual-models",
         extraId,
-        registration ? { modelProvider: registration } : {},
+        {
+          ...(registration ? { modelProvider: registration } : {}),
+          ...(video.value ? { kind: "video" } : {})
+        },
         result.revision,
         true
       );
@@ -434,7 +451,8 @@ async function save(extraId?: string) {
         (next, label) => {
           result = next;
           confirmedSteps.value.push(label);
-        }
+        },
+        video.value
       );
       if (writeChannel.value) {
         result = await write(
@@ -443,6 +461,7 @@ async function save(extraId?: string) {
           {
             displayName: name.value,
             addressMode: mode.value,
+            ...(video.value ? { protocol: "seedance" } : {}),
             authentication: auth.value,
             ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
             modelMapping: Object.fromEntries(pairs.value)
@@ -518,8 +537,10 @@ async function save(extraId?: string) {
         v-model:name="name"
         v-model:channel-id="id"
         v-model:address="endpoint"
+        v-model:protocol="protocol"
         v-model:mode="mode"
         v-model:auth="auth"
+        :supports-video="!fileOnly && strict"
         :creating="creating"
         :catalog="catalog"
         :has-models="pairs.some(([model, up]) => !!model || !!up)"
@@ -544,6 +565,7 @@ async function save(extraId?: string) {
         <ServiceModels
           v-else-if="creating"
           v-model="scopeRows"
+          :video="video"
           :directory="directory"
           :catalog="catalog"
           @changed="dirty = true"
@@ -575,7 +597,11 @@ async function save(extraId?: string) {
           <div class="mapping-editor">
             <MappingFields
               v-model="pairs"
-              :catalog="Object.keys(directory.actualModels)"
+              :catalog="
+                Object.keys(directory.actualModels).filter(
+                  (id) => (directory.actualModels[id].kind === 'video') === video
+                )
+              "
               :directory="directory"
               :published="byId"
               :desktop-names="desktopNames"
@@ -584,7 +610,7 @@ async function save(extraId?: string) {
               :focus-model="focusModel"
               :creating-channel="creating"
               :fixed="strict ? initialChannel?.modelMapping : undefined"
-              definitions
+              :definitions="!video"
               @desktop="
                 (key, value) => {
                   edits.set(key, value);

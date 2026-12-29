@@ -142,8 +142,12 @@ function leaveAccount() {
 function previous(selection?: string) {
   emit("previous", leaveAccount(), selection);
 }
+const stopVideo = ref(old?.video?.stopped ?? false);
+const changeVideo = computed(
+  () => !!old?.video && stopVideo.value !== old.video.stopped
+);
 const allowed = props.catalog.filter(
-  (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
+  (m) => (old?.video || (m.allowed && !m.codingOnly)) && old?.models.includes(m.modelId)
 );
 const model = ref(allowed[0]?.modelId ?? "");
 const visible = ref(false);
@@ -446,7 +450,8 @@ function input(edit: EditSupply) {
     if (!countValid.value)
       throw new InputError("实例预算须为正整数，Host 合计不超过 15000");
     if (locked) {
-      if (!needsKey.value) data.maxParallel = count.value;
+      if (changeVideo.value) data.stopVideo = stopVideo.value;
+      else if (!needsKey.value) data.maxParallel = count.value;
     } else
       Object.assign(data, {
         maxParallel: count.value,
@@ -616,6 +621,9 @@ async function submit(stop = false) {
           <strong>{{ action === "retire" ? "账号" : "Host 渠道" }} · {{ id }}</strong>
           <code>{{ route?.endpoint }}</code>
           <template v-if="action === 'retire'">
+            <p v-if="old?.video" class="llm-warning">
+              删除账号后，已完成视频的临时链接无法通过此账号刷新。
+            </p>
             <p>已停用，当前无在途请求。删除后释放 {{ count }} 份配置并发。</p>
             <p>
               此操作会移除账号配置、本机凭据和额度设置。历史记录和原 ID
@@ -774,6 +782,17 @@ async function submit(stop = false) {
             >
             <template v-if="locked">
               <p>固定模型 · {{ models.join("、") }}</p>
+              <template v-if="old?.video && !needsKey">
+                <label class="choice"
+                  ><input
+                    v-model="stopVideo"
+                    type="checkbox"
+                    :disabled="count !== old.maxParallel"
+                    @change="dirty = true"
+                  />停止接收新视频任务</label
+                >
+                <small>已有任务继续查询。若需阻止访问上游，请停用实例。</small>
+              </template>
               <small v-if="needsKey"
                 >只可更换同一资源的凭据。若需更换订阅，请创建替代账号。</small
               >
@@ -786,6 +805,7 @@ async function submit(stop = false) {
                     :step="1"
                     step-strictly
                     aria-label="共享并发"
+                    :disabled="changeVideo"
                 /></label>
                 <small>所列模型共享此容量。修改模型或资源类型请创建替代账号。</small>
               </template>
@@ -1005,7 +1025,9 @@ async function submit(stop = false) {
               {{
                 demo
                   ? "模拟请求，不连接供应商。"
-                  : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
+                  : old?.video
+                    ? "仅读取任务列表并检查响应结构，不生成视频。生成能力需要单独验证。"
+                    : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
               }}
             </p>
             <section v-if="verification" role="status" class="target">
