@@ -36,8 +36,10 @@ def require(condition: bool, message: str) -> None:
 
 
 def gh(*arguments: str):
-    result = subprocess.run(["gh", *arguments], capture_output=True, text=True)
+    result = subprocess.run(["gh", *arguments], capture_output=True, text=True, encoding='utf-8')
     if result.returncode:
+        if "(HTTP 404)" in result.stderr:
+            raise FileNotFoundError("GitHub resource unavailable")
         raise RuntimeError("GitHub operation failed: " + " ".join(arguments[:3]))
     return result.stdout
 
@@ -134,7 +136,7 @@ def checksum(path: Path) -> Path:
     if sidecar.exists():
         require(sidecar.read_text(encoding="utf-8") == content, "Existing checksum differs")
     else:
-        sidecar.write_text(content, encoding="utf-8")
+        sidecar.write_bytes(content.encode("utf-8"))
     return sidecar
 
 
@@ -164,10 +166,11 @@ def paged(endpoint: str, key: str | None) -> list[dict]:
         page += 1
 
 
-def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
+def find_run(repository: str, commit: str, *, run_id: int | None = None) -> tuple[dict, list[str]]:
     runs = paged(f"repos/{repository}/actions/workflows/proof-ci.yml/runs?event=workflow_dispatch&head_sha={commit}", "workflow_runs")
     require(bool(runs), "No complete manual Proof exists for release SHA")
     run = max(runs, key=lambda value: value["id"])
+    require(run_id is None or run["id"] == run_id, "A newer manual proof exists, reconcile it before publication")
     # Read current attempt status, never promote an older successful attempt.
     run = api(f"repos/{repository}/actions/runs/{run['id']}")
     jobs = paged(f"repos/{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs")
@@ -198,7 +201,14 @@ def verify_tag(repository: str, tag: str, commit: str) -> None:
     require(comparison["status"] in {"identical", "ahead"}, "Release commit does not belong to main")
 
 
-def chat_evidence(repository, run, version, commit):
+def candidate_receipt(repository, run):
+    with tempfile.TemporaryDirectory(prefix="release-candidate-") as tmp:
+        gh("run", "download", str(run["id"]), "--repo", repository, "--name",
+           f"distribution-candidate-{run['runtime_producer_attempt']}", "--dir", tmp)
+        return json.loads((Path(tmp) / "candidate.json").read_text(encoding="utf-8"))
+
+
+def chat_evidence(repository, run, version, commit, candidate=None):
     with tempfile.TemporaryDirectory(prefix="chat-release-evidence-") as tmp:
         gh("run","download",str(run["id"]),"--repo",repository,"--name",
            f"xa-mass-chat-release-proof-{run['chat_consumer_attempt']}","--dir",tmp)
@@ -214,9 +224,8 @@ def chat_evidence(repository, run, version, commit):
         archive = cli / "xa-llm-check.zip"
         require(archive.is_file() and digest(archive) == standalone.get("gatewayCliSha256"),
                 "Java consumer differs from Chat Provider artifact")
-        gh("run","download",str(run["id"]),"--repo",repository,"--name",
-           f"distribution-candidate-{run['runtime_producer_attempt']}","--dir",tmp)
-        candidate = json.loads((Path(tmp) / "candidate.json").read_text())
+        if candidate is None:
+            candidate = candidate_receipt(repository, run)
         require(evidence.get("anthropicSdk") == "2.20.0", "Unexpected Messages SDK version")
     runtime, host = evidence.get("runtime", {}), evidence.get("hostBuild", {})
     require(runtime.get("producerAttempt") == host.get("sdkProducerAttempt") == run["runtime_producer_attempt"]
@@ -255,11 +264,41 @@ def standalone_host_release(version):
     return tuple(map(int, version.split("."))) >= (4, 19, 0)
 
 
-def promote_host(repository, run, version, commit, output, runtime, sdk):
-    evidence = chat_evidence(repository, run, version, commit)
-    require(digest(runtime) == evidence["runtime"]["archiveSha256"]
-            and digest(sdk) == evidence["hostBuild"]["sdk"]["archiveSha256"],
-            "Promoted Runtime or SDK differs from installed Chat evidence")
+def verified_release(repository, run, version, commit):
+    """Reconstruct the expected public file set from the verified producers only."""
+    candidate = candidate_receipt(repository, run)
+    evidence = chat_evidence(repository, run, version, commit, candidate)
+    files = dict(evidence["files"])
+    for component, key in zip(COMPONENTS, ("runtime", "sdk", "simulator")):
+        sha = candidate["simulatorSha256"] if key == "simulator" else candidate["archives"][key]["sha256"]
+        require(re.fullmatch("[a-f0-9]{64}", sha), f"Invalid {component} candidate digest")
+        files[f"xa-mass-{component}-{version}.zip"] = sha
+    receipt = dict(schemaVersion=1, repository=repository, version=version, gitCommit=commit,
+                   proofRunId=run["id"], proofAttempt=run["run_attempt"],
+                   runtimeAttempt=run["runtime_producer_attempt"], serverJarSha256=candidate["serverJarSha256"],
+                   files=files)
+    return evidence, receipt
+
+
+def receipt_name(version):
+    return f"xa-mass-release-{version}.json"
+
+
+def receipt_bytes(receipt):
+    return (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode()
+
+
+def notes(contract, run, commit):
+    return contract + f"\nVerified full Proof: {run['html_url']}\n\nCommit: `{commit}`\n"
+
+
+def verify_candidate_files(paths, receipt):
+    for path in paths:
+        require(digest(path) == receipt["files"][path.name],
+                f"Promoted archive differs from the original proof: {path.name}")
+
+
+def promote_host(repository, run, version, commit, output, evidence):
     assets = []
     with tempfile.TemporaryDirectory(prefix="chat-assets-", dir=output) as tmp:
         for asset in ("xa-mass-llm-worker-host", "xa-mass-chat-release"):
@@ -312,23 +351,32 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     verify_sdk(archives[1], version)
     verify_simulator(archives[2], version)
     if standalone_host_release(version):
-        archives.extend(promote_host(repository, run, version, commit, output, archives[0], archives[1]))
+        require(metadata(ROOT)["version"] == version, "Tag differs from distribution/release.json")
+        evidence, receipt = verified_release(repository, run, version, commit)
+        verify_candidate_files(archives, receipt)
+        archives.extend(promote_host(repository, run, version, commit, output, evidence))
+        record = output / receipt_name(version)
+        data = receipt_bytes(receipt)
+        require(not record.exists() or record.read_bytes() == data, "Release receipt differs")
+        record.write_bytes(data)
+        archives.append(record)
     assets = [*archives, *(checksum(path) for path in archives)]
 
     release = next((candidate for candidate in paged(f"repos/{repository}/releases", None)
                     if candidate.get("tag_name") == tag), None)
     if release is None:
-        notes = output / "release-notes.md"
-        notes.write_text(contract + f"\nVerified full Proof: {run['html_url']}\n\nCommit: `{commit}`\n", encoding="utf-8")
         request = output / "draft-request.json"
         request.write_text(json.dumps({"tag_name": tag, "name": "XA Mass " + tag,
-                                       "draft": True, "body": notes.read_text(encoding="utf-8")}),
+                                       "draft": True, "body": notes(contract, run, commit)}),
                            encoding="utf-8")
         # The create response is authoritative; listing immediately afterwards
         # may not yet expose the new Draft to the workflow token.
         release = json.loads(gh("api", "--method", "POST", f"repos/{repository}/releases",
                                 "--input", str(request)))
     validate_draft(release, tag, assets)
+    if standalone_host_release(version):
+        require(release["body"].strip() == notes(contract, run, commit).strip(),
+                "Existing Draft release notes or proof identity changed")
     existing = {asset["name"] for asset in release.get("assets", [])}
     with tempfile.TemporaryDirectory(prefix="draft-assets-", dir=output) as temporary:
         directory = Path(temporary).resolve()
@@ -365,7 +413,7 @@ def check_preflight(repository: str, tag: str, commit: str) -> dict:
     try:
         run, _ = find_run(repository, commit)
         if standalone_host_release(version):
-            chat_evidence(repository,run,version,commit)
+            verified_release(repository, run, version, commit)
         proof_run_id = int(run["id"])
     except ValueError as missing:
         proof_status = str(missing)

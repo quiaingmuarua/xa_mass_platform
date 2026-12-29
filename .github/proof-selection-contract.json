@@ -404,6 +404,11 @@
       "reason": "The version reader supplies archive coordinates to every distribution consumer."
     },
     {
+      "path": ".github/scripts/release.py",
+      "lanes": ["runtime_distribution"],
+      "reason": "Exercise the release state reader and its digest contract with packaged archives."
+    },
+    {
       "path": ".github/scripts/prepare_release.py",
       "lanes": [
         "runtime_distribution"

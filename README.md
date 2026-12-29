@@ -1,5 +1,8 @@
 # XA Mass
 
+For a formal release start with [release status and publication](distribution/server/README.md#release-operations).
+For an installed environment use the verified target ZIP and its [deployment entry](distribution/server/src/main/dist/DEPLOY.md).
+
 Full Server deployments require PostgreSQL 17 and Redis. Follow the
 [database setup and migration guide](distribution/server/POSTGRESQL.md) before first launch.
 Workers and SDKs retain their existing transport and authentication contracts.

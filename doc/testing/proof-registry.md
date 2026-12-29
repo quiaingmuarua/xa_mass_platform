@@ -645,7 +645,11 @@ and any configured management targets.
 This PR task does not certify a deployed
 migration, all provider combinations or silent-loss detection through Nginx.
 
-**Release.** On a fresh runner the [independent consumer](../../xa-llm/acceptance/README.md#released-host)
+**Release.** The [operator entry](../../distribution/server/README.md#release-operations)
+checks GitHub state, recovers the original production attempts and verifies the
+archive digest set including Simulator. Fast offline fixtures cover failed
+Proof, interrupted Draft upload, asset mismatch and immutable repeat publication.
+On a fresh runner the [independent consumer](../../xa-llm/acceptance/README.md#released-host)
 checks the Host-only ZIP and CLI against the verified producers. Before downloading
 the images it runs the [no-session Messages workload](../../xa-llm/acceptance/README.md#protocol-and-deployment-receipts)
 and [overlapping capacity check](../../xa-llm/acceptance/README.md#shared-capacity).

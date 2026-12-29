@@ -9,7 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def metadata(root: Path = ROOT) -> dict[str, str]:
-    data = json.loads((root / "distribution/release.json").read_text(encoding="utf-8"))
+    return parse((root / "distribution/release.json").read_text(encoding="utf-8"))
+
+
+def parse(text: str) -> dict[str, str]:
+    data = json.loads(text)
     if not isinstance(data, dict) or set(data) != {"version", "upgradeFrom"}:
         raise ValueError("Expected version and upgradeFrom in distribution/release.json")
     version, source = data["version"], data["upgradeFrom"]

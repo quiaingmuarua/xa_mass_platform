@@ -4,7 +4,7 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-For v5.4.0 use the [Release notes](RELEASE-5.4.md) and the target ZIP's
+Start with [release operations](#release-operations) and the target ZIP's
 [DEPLOY.md](src/main/dist/DEPLOY.md). For XA LLM also check the
 [External Host handoff](#external-host-handoff).
 Use the historical `RELEASE-*.md` files only for their own versions.
@@ -539,3 +539,46 @@ Local environments reuse the initialized deployment and scope. See
 [Preview history](PREVIEW.md#task-result-history) and
 [Server retention](../../server_jvm/README.md#finite-task-retention) for 1h/7d/30d policy,
 backup, and independent historical expiry. Packaging adds no maintenance process.
+
+## Release operations
+
+Use Python 3.11+ and an authenticated GitHub CLI in a trusted checkout.
+Use the version from [the release metadata](../release.json). Set `version`
+and the earlier deployed stable tag `upgradeFrom` with the corresponding
+`RELEASE-MAJOR.MINOR.md` notes in a reviewed PR. The release command never
+merges a PR. Version-only edits run the fast publication and docs checks.
+Implementation and workflow changes keep their normal lanes.
+
+```sh
+VERSION=$(python3 distribution/release_metadata.py)
+python3 .github/scripts/release.py status --version "$VERSION"
+python3 .github/scripts/release.py prepare --version "$VERSION" --wait 3600
+```
+
+The read-only command reports a JSON stage and next action. Preparation can
+dispatch full Proof on main, create its exact tag and finish the verified Draft.
+With explicit publication authority run the following command directly or
+continue the same Draft. Use an operator credential able to trigger the tag
+workflow. Never copy that credential to a Runtime host.
+
+```sh
+python3 .github/scripts/release.py publish --version "$VERSION" --wait 3600
+```
+
+Omit `--wait` to return when waiting on a remote operation. Exit 0 indicates a
+verified Draft or publication, 2 indicates pending work and 3 a conflict.
+Use `--repository OWNER/REPO` for a different authorized repository. Retain
+`commit` and `proofRunId` from the result. A fresh operator can select these
+with `--commit SHA --run-id ID` before a tag exists. The latest manual Proof
+for the commit wins, including failures. A release-named run or existing tag
+also pins the target when main advances. Review a failed Proof at its original
+run. An uncertain GitHub response requires a status read before any retry.
+Resume a partial Draft with the same command, preserving all matching assets.
+Never move an existing tag to a different commit.
+
+The immutable assets include the six tested archives, a machine-readable
+`xa-mass-release-VERSION.json` receipt and checksums for each. The receipt
+binds the source, producer attempts, full Proof and archive hashes. Verify
+the returned publication from any client with `status`. Published releases
+through v5.4.0 retain their original six archives and checksum pairs. An
+installation or a standing-fleet check is a separate operation.

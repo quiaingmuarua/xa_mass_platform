@@ -1,4 +1,5 @@
 name: Proof CI
+run-name: ${{ inputs.release_version && format('Release v{0}', inputs.release_version) || github.event.pull_request.title || github.event.head_commit.message || 'Proof CI' }}
 
 on:
   push:
@@ -6,13 +7,20 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: Optional locked release version, without v
+        type: string
+      release_commit:
+        description: Optional matching main commit for the release command
+        type: string
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: proof-ci-${{ github.event.pull_request.number || github.ref }}
+  group: proof-ci-${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,10 +54,17 @@ jobs:
           fetch-depth: 0
       - name: Verify release metadata and fast publication contracts
         id: release
+        env:
+          REQUESTED_VERSION: ${{ inputs.release_version }}
+          REQUESTED_COMMIT: ${{ inputs.release_commit }}
         run: |
           version=$(python3 distribution/release_metadata.py)
+          if [[ -n "$REQUESTED_VERSION$REQUESTED_COMMIT" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$REQUESTED_VERSION" == "$version" && "$REQUESTED_COMMIT" == "$GITHUB_SHA" ]]
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python3 .github/scripts/test_prepare_release.py
+          python3 .github/scripts/test_release.py
       - name: Verify proof selection contract
         run: |
           python3 .github/scripts/test_check_proof_selection.py

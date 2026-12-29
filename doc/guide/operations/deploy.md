@@ -197,7 +197,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 并保存带迁移身份的 PG 恢复点。数据库备份不覆盖 Redis、独立秘密和远端 Host。
 程序回退只允许兼容版本复用当前业务数据。
 
-打 tag 前运行 `.github/scripts/prepare_release.py --check`。核对目标制品、权限和供给，
+通过[正式发布入口](../../../distribution/server/README.md#release-operations)核对版本、完整 Proof 和发行结果。核对目标制品、权限和供给，
 用外部 Worker 完成受控有限任务与结果核对。涉及网页时核对实际操作，
 分别记录通过、失败、未覆盖与待验收。恢复点有自己的保留期。
 
