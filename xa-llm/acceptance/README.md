@@ -45,6 +45,14 @@ The [earlier observations](observations/2026-12-17-members/summary.md) describe 
 
 ## Operator Journey
 
+The browser journey remains a release check. The separate
+[upgrade proof](../../distribution/server/README.md#forward-upgrade-proof)
+uses the previous Runtime and Host ZIPs with the real TLS entry. It seeds a
+charged personal Key, a revoked one and a customer relationship. After upgrade
+the launcher uses an observation-only member and checks committed Native and
+Playground receipts. The harness independently counts upstream deliveries.
+A public Hourly or browser run is unnecessary for target-side acceptance.
+
 Create delegated issuers and observers through the role API. Exercise
 customer approval with a separate agent login. The Usage proof additionally
 checks the service account trace under a Project-only administrator and the

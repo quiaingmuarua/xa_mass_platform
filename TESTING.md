@@ -458,6 +458,13 @@ The existing Runtime Distribution job consumes the ZIP in the
 The service, TLS and interruption checks need a disposable systemd host, a private
 network namespace and only fixture-owned services. Routine unit tests start none.
 
+[Forward Upgrade](distribution/server/README.md#forward-upgrade-proof) consumes
+the previous immutable Runtime and Host and the selected candidate ZIP. The
+existing Proof workflow runs it for upgrade changes and all manual full runs.
+Use `python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py'`
+on Linux for local decision, receipt, interrupted activation and admission checks.
+The release verifier requires the matching forward-upgrade artifact.
+
 The Runtime Distribution Linux job includes the optional staging ingress proof:
 real HTTP/2-enabled Nginx 1.19.7+ with a trusted test CA, API Bearer forwarding, the Worker Basic realm, denied internal routes,
 credential/connection limits and actual restart revocation. Its JDK 21 transport
