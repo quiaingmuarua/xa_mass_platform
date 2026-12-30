@@ -63,6 +63,11 @@ class BatchChecksIntegrationTest {
             var duplicate=new com.xa.mass.scenario.batchchecks.BatchChargeStore.Start(
                     UUID.randomUUID().toString(),UUID.randomUUID().toString(),"1001","1000",1,business);
             assertThatThrownBy(()->purchases.debit(duplicate)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
+            var report=world.context.getBean(com.xa.mass.server.credits.WalletReconciliation.class)
+                    .statement("1001",null,null);
+            assertThat(report.account().amounts().discrepancyDays()).isZero();
+            assertThat(report.account().amounts().sourcesUsd()).containsEntry("batch","-0.9");
+            assertThat(report.live().pendingUsd()).isEqualTo("0.1000000000000001");
             pg.inTransaction(c->{accounts.debit(c,Map.of("1001",pending));return null;});
             accounts.confirmed("1001",pending);
             assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1.0000009999999999");

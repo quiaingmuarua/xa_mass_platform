@@ -1,0 +1,135 @@
+package com.xa.mass.server.credits;
+
+import com.xa.mass.server.assembly.controlplane.PgFixture;
+import com.xa.mass.server.error.ServerException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.*;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.*;
+
+class WalletReconciliationTest {
+    @TempDir Path root;
+    static PlatformWallet.Adjustment change(String value) {
+        return new PlatformWallet.Adjustment(UUID.randomUUID().toString(),
+                value.startsWith("-") ? "correction" : "topup",value,"fixture",null);
+    }
+
+    @Test void actualBalancesGrossReceiptsAndIndependentCoverage() throws Exception {
+        try (var db=PgFixture.open(root); var owner=PgFixture.maintenance(root); var s=owner.createStatement()) {
+            var wallet=new PlatformWallet(db,Optional.of(new PlatformWallet.InitialZone(ZoneId.of("America/New_York"))));
+            var reports=new WalletReconciliation(db,wallet);
+            var day=wallet.calendar().firstDay();
+            var top=change("10");
+            wallet.adjust("1001","1000",top);
+            wallet.adjust("1001","1000",top);
+            wallet.adjust("1001","1000",change("-10"));
+            var rejected=change("-1");
+            assertThat(wallet.adjust("1001","1000",rejected).applied()).isFalse();
+            wallet.adjust("1002","1000",change("5"));
+            var page=reports.overview("admin",day,day,"all",null,null,1);
+            assertThat(page.period().partialHistory()).isTrue();
+            assertThat(page.discrepancies()).isZero();
+            assertThat(page.totals().incomingUsd()).isEqualTo("15");
+            assertThat(page.totals().outgoingUsd()).isEqualTo("10");
+            assertThat(page.totals().closingUsd()).isEqualTo("5");
+            assertThat(page.nextCursor()).isNotNull();
+            assertThat(reports.overview("admin",day,day,"all",null,page.nextCursor(),1).rows().getFirst().userId())
+                    .isNotEqualTo(page.rows().getFirst().userId());
+            assertThatThrownBy(()->reports.overview("other",day,day,"all",null,page.nextCursor(),1))
+                    .isInstanceOf(ServerException.class);
+            assertThatThrownBy(()->reports.overview("admin",day.minusDays(62),day,"all",null,null,1))
+                    .isInstanceOf(ServerException.class);
+            assertThat(reports.statement("1001",day.minusDays(5),day.minusDays(1)).account().amounts()).isNull();
+            var first=reports.receipts("admin","1001",day,"all",null,1);
+            var second=reports.receipts("admin","1001",day,"all",first.nextCursor(),1);
+            assertThat(second.rows()).hasSize(1).doesNotContainAnyElementsOf(first.rows());
+            assertThat(second.nextCursor()).isNull();
+            assertThatThrownBy(()->reports.receipts("admin","1002",day,"all",first.nextCursor(),1))
+                    .isInstanceOf(ServerException.class);
+
+            // Net movement still matches. A balance-only implementation misses both omissions.
+            s.executeUpdate("DELETE FROM platform.credit_adjustments WHERE user_id='1001' AND applied");
+            var result=reports.overview("admin",day,day,"difference",null,null,20);
+            assertThat(result.discrepancies()).isOne();
+            assertThat(result.rows()).hasSize(1);
+            var problem=result.rows().getFirst().amounts();
+            assertThat(problem.incomingDifferenceUsd()).isEqualTo("10");
+            assertThat(problem.outgoingDifferenceUsd()).isEqualTo("10");
+            assertThat(problem.balanceDifferenceUsd()).isEqualTo("0");
+
+            s.executeUpdate("UPDATE platform.credit_accounts SET balance=balance+"+
+                    "CASE WHEN user_id='1001' THEN 1 ELSE -1 END");
+            var opposite=reports.overview("admin",day,day,"difference",null,null,20);
+            assertThat(opposite.discrepancies()).isEqualTo(2);
+            assertThat(opposite.totals().discrepancyDays()).isOne();
+            assertThat(opposite.totals().balanceDifferenceUsd()).isEqualTo("0");
+            assertThat(opposite.rows().getFirst().amounts().balanceDifferenceUsd()).isEqualTo("0.0000000000000001");
+            try(var r=s.executeQuery("SELECT count(*) FROM platform.credit_days")) {
+                assertThat(r.next() && r.getLong(1)==0).isTrue();
+            }
+        }
+        try (var db=PgFixture.open(root)) {
+            assertThat(new PlatformWallet(db).calendar().zone()).isEqualTo(ZoneId.of("America/New_York"));
+        }
+    }
+
+    @Test void fixedOffsetsAreNotInterpretedAsPosixOffsetsAndCannotChangeOnRestart() throws Exception {
+        var zone=ZoneOffset.of("-10:30");
+        try (var db=PgFixture.open(root)) {
+            var wallet=new PlatformWallet(db,Optional.of(new PlatformWallet.InitialZone(zone)));
+            var first=wallet.calendar();
+            assertThat(first.firstDay()).isEqualTo(first.started().atZone(zone).toLocalDate());
+            wallet.adjust("1001","1000",change("5"));
+            var result=new WalletReconciliation(db,wallet).statement("1001",first.firstDay(),first.firstDay());
+            assertThat(result.account().amounts().closingUsd()).isEqualTo("5");
+            assertThat(result.account().amounts().discrepancyDays()).isZero();
+        }
+        try (var db=PgFixture.open(root)) {
+            var wallet=new PlatformWallet(db);
+            assertThat(wallet.calendar().zone()).isEqualTo(zone);
+            assertThat(wallet.calendar().offset()).isEqualTo(-37800L);
+        }
+    }
+
+    @Test void sparseDaysIdleCarryIndependentSequenceAndRollback() throws Exception {
+        try (var db=PgFixture.open(root); var owner=PgFixture.maintenance(root); var s=owner.createStatement()) {
+            new PlatformWallet(db);
+            s.execute("UPDATE platform.credit_calendar SET started=started-interval '31 days',first_day=first_day-31");
+            var wallet=new PlatformWallet(db);
+            var reports=new WalletReconciliation(db,wallet);
+            var today=wallet.calendar().firstDay().plusDays(31);
+            wallet.adjust("1001","1000",change("8"));
+            wallet.adjust("1002","1000",change("4"));
+            s.execute("UPDATE platform.credit_accounts SET posting_day=posting_day-20 WHERE user_id='1001';"+
+                    "UPDATE platform.credit_adjustments SET posting_day=posting_day-20 WHERE user_id='1001'");
+            assertThatThrownBy(()->db.inTransaction(c -> {
+                wallet.debit(c,Map.of("1001",BigDecimal.ONE,"1002",BigDecimal.ONE));
+                throw new SQLException("rollback");
+            })).hasMessage("rollback");
+            try (var r=s.executeQuery("SELECT count(*) FROM platform.credit_days")) {
+                assertThat(r.next() && r.getLong(1)==0).isTrue();
+            }
+            wallet.adjust("1001","1000",change("-3"));
+            var statement=reports.statement("1001",today.minusDays(21),today);
+            assertThat(statement.days()).hasSize(22);
+            assertThat(statement.account().amounts().discrepancyDays()).isZero();
+            assertThat(statement.account().amounts().closingUsd()).isEqualTo("5");
+            var idle=reports.statement("1001",today.minusDays(18),today.minusDays(3));
+            assertThat(idle.days()).hasSize(16).allSatisfy(d -> {
+                assertThat(d.amounts().openingUsd()).isEqualTo("8");
+                assertThat(d.amounts().closingUsd()).isEqualTo("8");
+            });
+            assertThat(s.executeUpdate("DELETE FROM platform.credit_days")).isOne();
+            assertThat(reports.statement("1001",today.minusDays(2),today).account().amounts().brokenContinuity()).isTrue();
+            s.execute("UPDATE platform.credit_accounts SET posting_day=posting_day+1 WHERE user_id='1002'");
+            assertThatThrownBy(()->wallet.adjust("1002","1000",change("1"))).isInstanceOf(ServerException.class);
+            assertThat(wallet.balance("1002").settledUsd()).isEqualTo("4");
+        }
+    }
+}

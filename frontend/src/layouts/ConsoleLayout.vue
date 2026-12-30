@@ -107,7 +107,9 @@ const pageTitle = computed(() =>
       ? "用户管理"
       : route.query.view === "credits"
         ? "我的钱包"
-        : "控制台"
+        : route.query.view === "reconciliation"
+          ? "钱包对账"
+          : "控制台"
     : String(route.meta.title ?? "Runtime")
 );
 const pageSection = computed(() =>

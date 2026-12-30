@@ -616,12 +616,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         var user = applicant.userId();
         var publication = new Snapshot(new State(4,state.revision+1,state.policy.assign(user,group),state.keys,state.remote),
                 current.tokens,current.providers,current.byOwner,current.meters);
-        applicant.enroll(name,agent,gift,wallets,(c,claims) -> {
+        applicant.enroll(name,agent,gift,wallets,(c,claims,day) -> {
             if (applicant.existing()) checkFirstJoin(c,user);
             registerCustomer(c,user);
             ConsumptionRows.save(c,state,publication.state);
             if (agent!=null) ConsumptionRows.assignCustomer(c,user,agent,agent);
-            receipt.insert(c,claims);
+            receipt.insert(c,claims,day);
         }, () -> current=publication);
     }
 

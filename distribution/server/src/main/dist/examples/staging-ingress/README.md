@@ -28,6 +28,9 @@ The management origin permits only GET and PUT for
 /api/v1/pools/{poolName}/worker-groups/{workerGroupId}/refill-policy.
 The exact management path `/api/v1/roles` allows GET and POST.
 Server requires user management for reads and a platform administrator for creation.
+The management gateway allows GET for the wallet reconciliation overview, user
+statement and receipts. The Runtime checks platform management and both wallet
+permissions on every page.
 Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.
 Only the management origin admits the exact XA LLM supply and definition
 reads, definition edits, channel creation, reference, link and adopt operations,

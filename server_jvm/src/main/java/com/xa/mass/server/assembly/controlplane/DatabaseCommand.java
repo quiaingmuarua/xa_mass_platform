@@ -47,6 +47,15 @@ public final class DatabaseCommand {
         new RedisKeyspace(scope);
         try (var pool = config.pool(true); var connection = pool.getConnection()) {
             String action = args[1];
+            if (Set.of("plan-accounts","init","migrate","verify").contains(action)) {
+                var zone=java.time.ZoneId.of(env.getOrDefault("XA_MASS_TARGET_USAGE_ZONE","Asia/Shanghai"));
+                if (!zone.getRules().isFixedOffset()) {
+                    try (var check=connection.prepareStatement("SELECT current_timestamp AT TIME ZONE ?::text")) {
+                        check.setString(1,zone.getId());
+                        check.executeQuery().close();
+                    }
+                }
+            }
             if (action.equals("plan-accounts") || action.equals("plan-points")) {
                 // Advisory locks and the run marker belong to the serving Runtime. A live
                 // snapshot is diagnostic only. migrate repeats the inspection under lock.
@@ -162,6 +171,7 @@ public final class DatabaseCommand {
                 if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
                     throw new SQLException("Unconfirmed or incompatible deployment schema");
             }
+            if (!action.equals("release")) verifyWallet(connection);
             if ((action.equals("verify") || action.equals("compatible"))
                     && (policy != null && policy.enabled() || env.containsKey("XA_MASS_TARGET_MEMBER_GRANTS")))
                 MemberUpgrade.inspect(connection, env, false, policy);
@@ -262,6 +272,27 @@ public final class DatabaseCommand {
         }
     }
 
+    // A freshly upgraded, stopped site does not acquire a calendar until the first
+    // Runtime has the effective zone. Never bless a partial restore as a new cutover.
+    private static void verifyWallet(Connection connection) throws SQLException {
+        try (var q=connection.createStatement(); var r=q.executeQuery("""
+                SELECT NOT has_table_privilege('xa_mass_runtime','platform.credit_days','UPDATE,DELETE')
+                   AND NOT has_table_privilege('xa_mass_runtime','platform.credit_calendar','UPDATE,DELETE')
+                   AND NOT has_table_privilege('xa_mass_runtime','llm.credit_dates','UPDATE,DELETE')
+                   AND NOT has_table_privilege('xa_mass_runtime','llm.invitation_enrollments','UPDATE,DELETE')
+                   AND NOT has_column_privilege('xa_mass_runtime','platform.credit_accounts','baseline','UPDATE')
+                   AND has_table_privilege('xa_mass_runtime','platform.credit_days','INSERT')
+                   AND has_table_privilege('xa_mass_runtime','llm.credit_dates','INSERT')
+                   AND CASE WHEN EXISTS(SELECT FROM platform.credit_calendar)
+                            THEN (SELECT usage_floor<=high FROM platform.credit_calendar,platform.credit_usage_limit)
+                            ELSE NOT EXISTS(SELECT FROM platform.credit_accounts WHERE posting_day IS NOT NULL)
+                             AND NOT EXISTS(SELECT FROM platform.credit_days)
+                             AND NOT EXISTS(SELECT FROM llm.credit_dates) END
+                """)) {
+            if (!r.next() || !r.getBoolean(1)) throw new SQLException("Check wallet evidence, grants and recovery point");
+        }
+    }
+
     static void grant(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             try (var mark = connection.prepareStatement("""
@@ -280,6 +311,11 @@ public final class DatabaseCommand {
                     statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA batch_checks TO xa_mass_runtime");
                     statement.execute("REVOKE UPDATE,DELETE ON batch_checks.task_charges FROM xa_mass_runtime");
                     statement.execute("REVOKE ALL ON batch_checks.legacy_configuration FROM xa_mass_runtime");
+                }
+            }
+            for (var table : new String[]{"invitation_enrollments","credit_dates"}) {
+                try (var tables = connection.getMetaData().getTables(null, "llm", table, null)) {
+                    if (tables.next()) statement.execute("REVOKE UPDATE,DELETE ON llm." + table + " FROM xa_mass_runtime");
                 }
             }
             // Only enrollment may establish an affiliation. Runtime has no transfer or deletion operation.

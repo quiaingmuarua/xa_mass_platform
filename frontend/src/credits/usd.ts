@@ -3,7 +3,7 @@ import { z } from "zod";
 import { callerHeaders, requireCaller, type TaskCaller } from "@/task-caller";
 import { normalizeTaskUserId } from "@/task-user-id";
 
-const usd = z.string().regex(/^-?\d+(?:\.\d{1,16})?$/);
+export const usd = z.string().regex(/^-?\d+(?:\.\d{1,16})?$/);
 export const balanceSchema = z.object({
   currency: z.literal("USD"),
   availableUsd: usd.nullish(),

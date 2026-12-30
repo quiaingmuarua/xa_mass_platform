@@ -357,6 +357,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     # bindings at rest, then use the original Runtime's own directory as the baseline.
     stop_fixture()
     old_compatibility(True)
+    previous_contract = int(pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip())
     pg.sql("""INSERT INTO platform.external_identities VALUES
               ('github','fixture-subject','mixed',123,'Legacy GitHub'),
               ('google','fixture-google','modelonly',124,'Legacy Google')""")
@@ -640,9 +641,21 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "10"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "11"
+    assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
+    if previous_contract < 11:
+        assert pg.sql("SELECT count(*) FROM batch_checks.task_charges WHERE posting_day IS NOT NULL").strip() == "0"
+        for uid in ("customer","tester"):
+            wallet = http("credits/reconciliation/" + uid)
+            assert wallet["period"]["partialHistory"]
+            amounts = wallet["account"]["amounts"]
+            assert amounts["discrepancyDays"] == 0 and amounts["balanceDifferenceUsd"] == "0"
+            assert amounts["closingUsd"] == http("credits/accounts/" + uid)["settledUsd"]
+            assert Decimal(amounts["openingUsd"]) == Decimal(pg.sql(
+                "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
+        print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(not previous_roles)
+    old_compatibility(previous_contract >= 11)
     start_fixture()
     check_continuity()
     assert "operator" not in {r["id"] for r in http("roles")}

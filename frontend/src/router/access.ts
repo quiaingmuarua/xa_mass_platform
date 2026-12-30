@@ -1,6 +1,7 @@
 import type { RouteLocationNormalized, Router } from "vue-router";
 
 import {
+  canReconcileWallets,
   canUseConsole,
   consoleHome,
   type Permission,
@@ -39,6 +40,11 @@ export function routeAllowed(
   )
     return true;
   if (!user || !canUseConsole(user, "console.view")) return false;
+  if (
+    route.query.view === "reconciliation" &&
+    route.meta.viewPermissions?.reconciliation
+  )
+    return canReconcileWallets(user);
   if (
     route.meta.permission === "runtime.view" &&
     !canUseConsole(user, "platform.use") &&

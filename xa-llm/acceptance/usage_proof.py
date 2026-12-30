@@ -27,6 +27,44 @@ HISTORY = API + "/usage/history"
 STATS = API + "/usage/statistics"
 
 
+def verify_wallet(console, wallet, run, http):
+    """Fault injection is confined to the disposable acceptance database."""
+    path = "/api/v1/credits/reconciliation"
+    topup = http("/api/v1/credits/accounts/alice/adjustments")["rows"][0]
+    wallet.get_by_role("link", name="期间对账").click()
+    report = console.get_by_role("region", name="钱包对账")
+    report.get_by_role("table", name="按日核对").wait_for()
+    data = http(path + "/alice")
+    day = next(d["day"] for d in data["days"] if d["amounts"]["sourcesUsd"].get("topup") == "10")
+    require(data["account"]["amounts"]["discrepancyDays"] == 0, "Incorrect wallet opening")
+    click(report, "全平台")
+    report.get_by_role("table", name="按用户核对").wait_for()
+    # Missing equal gross flows must remain visible even though closing and net differences are zero.
+    fault = "UPDATE platform.credit_accounts SET incoming=incoming%s1,outgoing=outgoing%s1 WHERE user_id='alice'"
+    run.postgres.sql(fault % ("+", "+"))
+    try:
+        report.get_by_label("开始日期").fill(day)
+        report.get_by_label("结束日期").fill(day)
+        report.get_by_label("核对状态").select_option("difference")
+        row = report.get_by_role("row").filter(has_text="alice")
+        row.get_by_text("存在差异", exact=True).wait_for()
+        click(row, "按日查看")
+        daily = report.get_by_role("table", name="按日核对")
+        daily.wait_for()
+        require(daily.get_by_text("0.0000000000000001",exact=True).count()==2, "Gross differences lost")
+        click(daily, "凭证")
+        original = report.get_by_role("table", name="原始凭证")
+        original.get_by_text(topup["requestId"],exact=True).wait_for()
+        require(original.get_by_text("10",exact=True).count()==1,"Missing original top-up")
+        console.set_viewport_size({"width":390,"height":844})
+        require(console.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Wallet page overflows")
+    finally:
+        run.postgres.sql(fault % ("-", "-"))
+    click(report, "刷新")
+    report.get_by_text("收支相符", exact=True).first.wait_for()
+    print("PASS Console wallet period, offsetting gaps, user day and raw receipt", flush=True)
+
+
 def restore_pricing(run, package, work):
     """Compare immutable group identities and every price snapshot after real pg_dump / pg_restore."""
     pg = run.postgres
@@ -45,6 +83,11 @@ def restore_pricing(run, package, work):
                   "SELECT * FROM llm.invitations ORDER BY invitation_id",
                   "SELECT * FROM llm.invitation_enrollments ORDER BY request_id",
                   "SELECT * FROM platform.credit_accounts ORDER BY user_id",
+                  "SELECT * FROM platform.credit_calendar",
+                  "SELECT * FROM platform.credit_days ORDER BY user_id,posting_day",
+                  "SELECT * FROM llm.credit_dates ORDER BY posting_day",
+                  "SELECT * FROM llm.credit_totals ORDER BY posting_day,user_id,finished_day",
+                  "SELECT * FROM llm.credit_progress",
                   "SELECT * FROM llm.personal_keys ORDER BY id",
                   "SELECT * FROM llm.key_spend ORDER BY key_id",
                   "SELECT * FROM platform.credit_adjustments ORDER BY request_id",
@@ -251,6 +294,7 @@ def verify(args, root):
         click(wallet,"核对调整")
         click(wallet,"确认调整")
         wallet.get_by_text("调整已入账",exact=False).wait_for()
+        verify_wallet(console,wallet,run,http)
         console.context.close()
         account = "/api/v1/credits/accounts/alice"
         require(http(account)["availableUsd"]=="10", "Unexpected opening balance")
@@ -272,6 +316,9 @@ def verify(args, root):
         witness.add_credentials({"projectAdmin": chief})
         require("runtime.view" not in http("/api/v1/me", key=chief)["role"]["permissions"], "Expected assigned scope")
         http(account,key=chief,expected=403)
+        for credential in (chief,alice,east):
+            http("/api/v1/credits/reconciliation",key=credential,expected=403)
+            http("/api/v1/credits/reconciliation/alice",key=credential,expected=403)
         options = http(API + "/consumption/groups/options", key=chief)
         require("members" not in options and any(g["id"] == "vip" for g in options["groups"]), "Wrong options")
         host, instance = first["call"]["provider"].split("/")

@@ -315,12 +315,12 @@ public final class Invitations {
             if (row.revision!=input.revision) throw changed();
             if (!review.status.equals("ready")) throw new Failure(409,review.status);
             consumption.enrollInvited(applicant,name,row.agent,row.gift,wallets,review.option.id,
-                    (c,claims) -> record(c,row,input,digest,claims));
+                    (c,claims,day) -> record(c,row,input,digest,claims,day));
             return new InvitationReceipt(input.requestId,input.userId,usd(row.gift));
         });
     }
 
-    private static void record(Connection c,Row row,InvitationActivation input,String digest,Map<String,String> claims)
+    private static void record(Connection c,Row row,InvitationActivation input,String digest,Map<String,String> claims,java.time.LocalDate day)
             throws SQLException {
         // These predicates also protect the last available place or grant in the transaction.
         try (var q=c.prepareStatement("""
@@ -336,8 +336,8 @@ public final class Invitations {
         }
         try (var q=c.prepareStatement("""
                 INSERT INTO llm.invitation_enrollments(request_id,request_digest,invitation_id,revision,user_id,
-                   agent_id,group_identity,gift,github_claim,google_claim,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                   agent_id,group_identity,gift,github_claim,google_claim,created_at,posting_day)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
                 """)) {
             q.setObject(1,input.requestId);
             q.setString(2,digest);
@@ -350,6 +350,7 @@ public final class Invitations {
             q.setString(9,claims.get("github"));
             q.setString(10,claims.get("google"));
             q.setLong(11,System.currentTimeMillis());
+            q.setObject(12,day);
             if (q.executeUpdate()!=1) throw new Failure(409,"already_enrolled");
         }
     }

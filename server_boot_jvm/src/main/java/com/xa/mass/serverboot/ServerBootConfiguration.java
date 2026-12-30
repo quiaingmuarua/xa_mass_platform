@@ -71,6 +71,11 @@ public class ServerBootConfiguration {
         return portal;
     }
 
+    @Bean com.xa.mass.server.credits.PlatformWallet.InitialZone walletInitialZone(
+            @org.springframework.beans.factory.annotation.Value("${xa.mass.scenarios.llm.usage.reporting-zone:Asia/Shanghai}") String zone) {
+        return new com.xa.mass.server.credits.PlatformWallet.InitialZone(java.time.ZoneId.of(zone));
+    }
+
     // Validate persisted accounts even when new enrollment is disabled.
     @Bean UserDirectory.EnrollmentPolicy enrollmentPolicy(ChatConfiguration.@Nullable Settings settings) {
         return ChatScenarioConfiguration.enrollment(settings != null && settings.memberCreationEnabled(),

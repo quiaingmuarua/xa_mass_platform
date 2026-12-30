@@ -223,4 +223,12 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
     require(funds("promoter")==97 and funds("prejoin")==Decimal("3.75") and funds(alice)>0 and funds(bob)==0
             and http(JOIN+"status",dict(requestId=body["requestId"]),key=existing)==result["receipt"],
             "Restart lost a balance or receipt")
+    report = "/api/v1/credits/reconciliation"
+    http(report, key=agent, expected=403)
+    outgoing = http(report+"/promoter")["account"]["amounts"]
+    scope = http(report)
+    require(outgoing["sourcesUsd"]["transfer_out"]=="-3" and outgoing["discrepancyDays"]==0
+            and scope["totals"]["sourcesUsd"]["transfer_in"]=="3"
+            and scope["totals"]["sourcesUsd"]["transfer_out"]=="-3"
+            and scope["discrepancies"]==0, "Wallet transfers or source receipts did not reconcile after restart")
     print("PASS repeat claims, existing account, concurrent last budget, link rotation, quotas, revoked offer and restart",flush=True)

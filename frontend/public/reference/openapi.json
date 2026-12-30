@@ -1,6 +1,20 @@
 {
   "components" : {
     "schemas" : {
+      "Account" : {
+        "properties" : {
+          "amounts" : {
+            "$ref" : "#/components/schemas/Amounts"
+          },
+          "reconciling" : {
+            "type" : "boolean"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AccountState" : {
         "properties" : {
           "enabled" : {
@@ -112,6 +126,54 @@
           "valued" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Amounts" : {
+        "properties" : {
+          "balanceDifferenceUsd" : {
+            "type" : "string"
+          },
+          "brokenContinuity" : {
+            "type" : "boolean"
+          },
+          "closingUsd" : {
+            "type" : "string"
+          },
+          "discrepancyDays" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expectedClosingUsd" : {
+            "type" : "string"
+          },
+          "finishedOutsideUsd" : {
+            "type" : "string"
+          },
+          "incomingDifferenceUsd" : {
+            "type" : "string"
+          },
+          "incomingUsd" : {
+            "type" : "string"
+          },
+          "openingUsd" : {
+            "type" : "string"
+          },
+          "outgoingDifferenceUsd" : {
+            "type" : "string"
+          },
+          "outgoingUsd" : {
+            "type" : "string"
+          },
+          "postedOutsideUsd" : {
+            "type" : "string"
+          },
+          "sourcesUsd" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -1064,6 +1126,18 @@
             "type" : "integer"
           },
           "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Day" : {
+        "properties" : {
+          "amounts" : {
+            "$ref" : "#/components/schemas/Amounts"
+          },
+          "day" : {
+            "format" : "date",
             "type" : "string"
           }
         },
@@ -3495,6 +3569,51 @@
         },
         "type" : "object"
       },
+      "Period" : {
+        "properties" : {
+          "asOf" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "catchingUp" : {
+            "type" : "boolean"
+          },
+          "coveredFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "enabledAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "gapFrom" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gapTo" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "missingEvidence" : {
+            "type" : "boolean"
+          },
+          "partialHistory" : {
+            "type" : "boolean"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PersonalKey" : {
         "properties" : {
           "assignments" : {
@@ -4160,6 +4279,35 @@
         },
         "type" : "object"
       },
+      "Receipts" : {
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "period" : {
+            "$ref" : "#/components/schemas/Period"
+          },
+          "projectedDebitUsd" : {
+            "type" : "string"
+          },
+          "rawDebitUsd" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Receipt"
+            },
+            "type" : "array"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RecentCall" : {
         "properties" : {
           "actualApiProvider" : {
@@ -4774,6 +4922,26 @@
           },
           "secret" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Statement" : {
+        "properties" : {
+          "account" : {
+            "$ref" : "#/components/schemas/Account"
+          },
+          "days" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Day"
+            },
+            "type" : "array"
+          },
+          "live" : {
+            "$ref" : "#/components/schemas/Balance"
+          },
+          "period" : {
+            "$ref" : "#/components/schemas/Period"
           }
         },
         "type" : "object"
@@ -7596,6 +7764,340 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Look up the immutable USD adjustment receipt. Absence does not prove rollback.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/credits/reconciliation" : {
+      "get" : {
+        "operationId" : "overview",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "filter",
+          "required" : false,
+          "schema" : {
+            "default" : "all",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 50,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description" : "Committed wallet evidence and coverage"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid period, filter or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Evidence temporarily unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Reconcile shared wallets by posting date, inclusive, up to 62 days. Defaults to month to date.",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/credits/reconciliation/{userId}" : {
+      "get" : {
+        "operationId" : "statement",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Statement"
+                }
+              }
+            },
+            "description" : "Committed wallet evidence and coverage"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid period, filter or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Evidence temporarily unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Check daily balances against application evidence for a single wallet",
+        "tags" : [ "Development Users" ]
+      }
+    },
+    "/api/v1/credits/reconciliation/{userId}/receipts" : {
+      "get" : {
+        "operationId" : "receipts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "day",
+          "required" : true,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "source",
+          "required" : false,
+          "schema" : {
+            "default" : "all",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 50,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Receipts"
+                }
+              }
+            },
+            "description" : "Committed wallet evidence and coverage"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid period, filter or cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unknown user"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Evidence temporarily unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Inspect original receipts for a posting day. Use source=finished to inspect by completion date.",
         "tags" : [ "Development Users" ]
       }
     },

@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class CreditHttpTest {
+    final WalletReconciliation reports=mock(WalletReconciliation.class);
     final PlatformWallet store = mock(PlatformWallet.class);
     UserDirectory users;
     MockMvc http;
@@ -36,12 +37,25 @@ class CreditHttpTest {
     }
     @BeforeEach void start() {
         users = directory();
-        http = MockMvcBuilders.standaloneSetup(new UsdCreditController(store,users), new UserController(users))
+        http = MockMvcBuilders.standaloneSetup(new UsdCreditController(store,users), new UserController(users),
+                new com.xa.mass.server.api.v1.controller.WalletReconciliationController(reports,users))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
                 .addFilters(new AccessKeyFilter(users, JsonMapper.builder().build())).build();
     }
     @AfterEach void stop() throws Exception { users.close(); }
+    @Test void reportPrivilegesAreCheckedBeforeUserLookupEvenForOwnReceipts() throws Exception {
+        var base="/api/v1/credits/reconciliation";
+        for (String suffix: List.of("","/1001","/1001/receipts?day=2026-12-30","/nobody")) {
+            http.perform(get(base+suffix)).andExpect(status().isUnauthorized());
+            http.perform(get(base+suffix).header("Authorization","Bearer xak_dev_1001")).andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(reports);
+        http.perform(get(base).header("Authorization","Bearer xak_dev_1000")).andExpect(status().isOk());
+        verify(reports).overview("user:1000",null,null,"all",null,null,50);
+        http.perform(get(base+"/nobody").header("Authorization","Bearer xak_dev_1000")).andExpect(status().isNotFound());
+    }
+
     @Test void selfReadAndManagementAreSeparate() throws Exception {
         http.perform(get(path)).andExpect(status().isUnauthorized());
         http.perform(get(path).header("Authorization","Bearer xak_dev_1002")).andExpect(status().isForbidden());

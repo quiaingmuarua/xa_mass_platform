@@ -120,16 +120,37 @@ final class UsageRollup implements AutoCloseable {
             try (var s=db.createStatement()) {
                 s.execute("SET LOCAL lock_timeout='300ms'; SET LOCAL statement_timeout='5s'; "+
                         "SET LOCAL work_mem='16MB'; SET LOCAL max_parallel_workers_per_gather=0");
-                try (var r=s.executeQuery("SELECT * FROM llm.usage_rollup_state WHERE singleton FOR UPDATE")) {
+                try (var r=s.executeQuery("""
+                        SELECT u.*,(SELECT applied FROM llm.credit_progress) AS credit_high,
+                               (SELECT usage_floor FROM platform.credit_calendar) AS credit_start
+                        FROM llm.usage_rollup_state u WHERE singleton FOR UPDATE
+                        """)) {
                     if (!r.next() || !valid(r)) return initialize(db);
                     Long high=lng(r,"applied");
                     long anchor=r.getLong("base_high");
                     long latest=check ? latest(db) : -1;
                     if (check && (high==null ? anchor : high)>latest) return initialize(db);
                     if (high==null)
-                        return batch(db,anchor,r.getLong("scan_time"),r.getLong("scan_seq"),true);
+                        return batch(db,anchor,r.getLong("scan_time"),r.getLong("scan_seq"),true,false);
+                    Long floor=lng(r,"credit_start"), credits=lng(r,"credit_high");
+                    if (floor!=null && credits==null) {
+                        // Removing this checkpoint is an explicit offline rebuild request.
+                        try (var clean=db.createStatement()) {
+                            if (clean.executeUpdate("DELETE FROM llm.credit_totals WHERE ctid IN "+
+                                    "(SELECT ctid FROM llm.credit_totals LIMIT "+BATCH+")")==BATCH)
+                                return new Step(high,lng(r,"updated"),true);
+                            clean.executeUpdate("INSERT INTO llm.credit_progress(applied) SELECT usage_floor FROM platform.credit_calendar");
+                        }
+                        credits=floor;
+                    }
+                    if (credits!=null && (credits<floor || check && credits>latest))
+                        throw new SQLException("Inconsistent credit checkpoint");
+                    if (credits!=null && credits<high) {
+                        catchUpCredits(db,credits,high);
+                        return new Step(high,lng(r,"updated"),true);
+                    }
                     if (check && high==latest) return new Step(high,lng(r,"updated"),false);
-                    return batch(db,high,0,0,false);
+                    return batch(db,high,0,0,false,high.equals(credits));
                 }
             }
         });
@@ -168,13 +189,45 @@ final class UsageRollup implements AutoCloseable {
             FROM llm.usage_calls
             """;
 
-    private Step batch(Connection db,long high,long time,long seq,boolean bootstrap) throws SQLException {
+    // The financial projection has a different day and history horizon. Incremental work
+    // consumes the very same materialized rows as the regular Usage projection.
+    private static final String CREDITS = """
+            , span AS MATERIALIZED (
+                SELECT llm.posting_date(min(seq)) AS first_day,llm.posting_date(max(seq)) AS last_day
+                FROM batch WHERE debited>0
+            ), credit_rows AS (
+                SELECT CASE WHEN span.first_day=span.last_day THEN span.first_day ELSE llm.posting_date(b.seq) END AS posting_day,
+                       b.user_id,llm.finished_date(b.finished,k.zone,k.fixed_seconds) AS finished_day,b.debited
+                FROM batch b CROSS JOIN span CROSS JOIN platform.credit_calendar k WHERE b.debited>0
+            ), credits AS (
+                INSERT INTO llm.credit_totals AS t(posting_day,user_id,finished_day,debited,calls)
+                SELECT posting_day,user_id,finished_day,sum(debited),count(*) FROM credit_rows
+                GROUP BY posting_day,user_id,finished_day
+                ON CONFLICT (posting_day,user_id,finished_day) DO UPDATE SET
+                  debited=t.debited+excluded.debited,calls=t.calls+excluded.calls
+            ), credit_checkpoint AS (
+                UPDATE llm.credit_progress SET applied=(SELECT max(seq) FROM batch) WHERE singleton AND EXISTS (SELECT FROM batch)
+            )
+            """;
+
+    private void catchUpCredits(Connection db,long after,long through) throws SQLException {
+        try (var p=db.prepareStatement("WITH batch AS MATERIALIZED ("+
+                "SELECT seq,finished,user_id,debited FROM llm.usage_calls WHERE seq>? AND seq<=? ORDER BY seq LIMIT "+
+                BATCH+")"+CREDITS+"SELECT count(*) FROM batch")) {
+            bind(p,after,through);
+            try (var r=p.executeQuery()) {
+                if (!r.next() || r.getLong(1)==0) throw new SQLException("Missing committed Usage rows");
+            }
+        }
+    }
+
+    private Step batch(Connection db,long high,long time,long seq,boolean bootstrap,boolean credits) throws SQLException {
         // Use the time index for the fixed initial window, then the PK for late or out-of-order finishes.
         var order=bootstrap ? "WHERE (finished,seq)>(?,?) AND seq<=? ORDER BY finished,seq" : "WHERE seq>? ORDER BY seq";
         var fixed=zone.getRules().isFixedOffset();
         var day="(to_timestamp(finished/1000.0) AT TIME ZONE "+(fixed ? "?::interval" : "?::text")+")::date";
         String sql="WITH batch AS MATERIALIZED ("+INPUT+order+" LIMIT "+BATCH+"), dated AS ("+
-                "SELECT *,"+day+" AS report_day FROM batch), merged AS ("+UsageSums.MERGE+") "+
+                "SELECT *,"+day+" AS report_day FROM batch), merged AS ("+UsageSums.MERGE+") "+(credits ? CREDITS : "")+
                 "SELECT finished,seq,(SELECT count(*) FROM batch) FROM batch ORDER BY "+
                 (bootstrap ? "finished DESC," : "")+"seq DESC LIMIT 1";
         int rows=0;

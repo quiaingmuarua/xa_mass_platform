@@ -35,6 +35,10 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 `expectedItemCount` 和 `credits:{requestId,expectedSeedCount,expectedAmountUsd}`，先核对实际输入及
 [启动扣款](#启动扣款)，确认扣款后才进入共同批准操作。待审核核对正数，
 已批准的同次启动不重复扣款，终态不重开。
+
+成功购买时，`batch_checks.task_charges` 与钱包扣款在同一事务写入，记账日取自钱包。
+[钱包对账](../../server_jvm/README.md#wallet-reconciliation)按已确认购买核对实扣，
+可从凭证 ID 追到任务。余额不足的拒绝回执没有记账日，后续任务执行、清理和重试不改变原购买金额。
 前端组合共同详情、共同统计和业务结果，注册答案仍是内容解释，不从预览推算全量统计。
 
 例如，用户 `1001` 创建任务时携带其访问密钥；本地内置目录中它的公开开发密钥是

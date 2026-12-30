@@ -17,6 +17,7 @@ export const consoleRoutes: RouteRecordRaw[] = [
         supply: "workers.provide",
         projects: "projects.observe",
         credits: "credits.view",
+        reconciliation: "credits.manage",
         home: "console.view"
       }
     }

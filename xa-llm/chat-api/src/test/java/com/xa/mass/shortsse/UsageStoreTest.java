@@ -380,6 +380,7 @@ class UsageStoreTest {
     }
 
     @Test void databaseBusyDoesNotBlockObservation() throws Exception {
+        var wallet=new com.xa.mass.server.credits.PlatformWallet(database());
         try (var store = new UsageStore(database(),ZONE,2)) {
             try (var runtime = database().connection(); var s=runtime.createStatement()) {
                 assertThatThrownBy(() -> s.execute("DELETE FROM llm.usage_calls WHERE false"))
@@ -395,6 +396,11 @@ class UsageStoreTest {
                 for(int i=0;i<200;i++) store.offer(item("id"+i,USER,now,1));
                 assertThat(System.currentTimeMillis()-now).isLessThan(500);
                 assertThat(store.health().dropped()).isPositive();
+                var view=new com.xa.mass.server.credits.WalletReconciliation(database(),wallet,java.util.List.of(store));
+                var period=view.overview("manager",null,null,"incomplete",null,null,10);
+                assertThat(period.period().gapFrom()).isEqualTo(now);
+                assertThat(period.discrepancies()).isZero();
+                assertThat(period.matches()).isPositive();
                 lock.rollback();
             }
         }

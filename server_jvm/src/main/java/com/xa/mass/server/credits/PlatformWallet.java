@@ -6,6 +6,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import java.math.BigDecimal;
 import java.sql.*;
+import java.time.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -24,20 +25,65 @@ public final class PlatformWallet {
         BigDecimal available() { return posted.subtract(pending).subtract(reserved); }
     }
 
+    public record InitialZone(ZoneId zone) {}
+    record Calendar(ZoneId zone, Long offset, Instant started, LocalDate firstDay, long usageFloor) {}
+    private final Calendar calendar;
+    Calendar calendar() { return calendar; }
+
     public PlatformWallet(RuntimeDatabase database) throws SQLException {
+        this(database,Optional.empty());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PlatformWallet(RuntimeDatabase database, Optional<InitialZone> setting) throws SQLException {
         this.database = database;
-        database.inTransaction(c -> {
+        calendar=database.inTransaction(c -> {
+            database.requireOwner(c);
+            var persisted=readCalendar(c);
+            if (persisted==null) {
+                var zone=setting.map(InitialZone::zone).orElseGet(() -> ZoneId.of("Asia/Shanghai"));
+                var offset=zone.getRules().isFixedOffset() ? zone.getRules().getOffset(Instant.EPOCH).getTotalSeconds() : null;
+                try (var q=c.prepareStatement("""
+                        WITH start AS MATERIALIZED (SELECT clock_timestamp() AS t)
+                        INSERT INTO platform.credit_calendar(zone,fixed_seconds,started,first_day,usage_floor)
+                        SELECT ?,?,t,CASE WHEN ?::integer IS NULL THEN (t AT TIME ZONE ?::text)::date
+                            ELSE (t AT TIME ZONE make_interval(secs=>?))::date END,high
+                        FROM start,platform.credit_usage_limit ON CONFLICT DO NOTHING
+                        """)) {
+                    q.setString(1,zone.getId());
+                    q.setObject(2,offset);
+                    q.setObject(3,offset);
+                    q.setString(4,zone.getId());
+                    q.setObject(5,offset);
+                    q.executeUpdate();
+                }
+                persisted=readCalendar(c);
+                if (persisted==null) throw new SQLException("Missing wallet calendar");
+            }
             try (var s = c.createStatement()) {
                 s.setFetchSize(1000);
                 try (var r = s.executeQuery("SELECT user_id,balance FROM platform.credit_accounts WHERE balance<>0")) {
                     while (r.next()) wallet(r.getString(1)).posted = r.getBigDecimal(2);
                 }
             }
-            return null;
+            return persisted;
         });
     }
+
+    private static Calendar readCalendar(Connection c) throws SQLException {
+        try (var q=c.createStatement(); var r=q.executeQuery("SELECT * FROM platform.credit_calendar WHERE singleton")) {
+            return r.next() ? new Calendar(ZoneId.of(r.getString("zone")),r.getObject("fixed_seconds",Long.class),
+                    r.getTimestamp("started").toInstant(),r.getObject("first_day",LocalDate.class),r.getLong("usage_floor")) : null;
+        }
+    }
+
     private Wallet wallet(String user) { return accounts.computeIfAbsent(user, ignored -> new Wallet()); }
     public static String usd(BigDecimal units) { return units.movePointLeft(16).stripTrailingZeros().toPlainString(); }
+    boolean reconciling(String user) {
+        var w=accounts.get(user);
+        if (w==null) return false;
+        synchronized (w) { return w.uncertain; }
+    }
     public record Balance(String currency, String availableUsd, String settledUsd, String pendingUsd,
                           String reservedUsd, boolean reconciling) {}
     public Balance balance(String user) {
@@ -77,23 +123,36 @@ public final class PlatformWallet {
         }
     }
 
+    /** The balance is returned for a single-account posting only. */
+    public record Posting(LocalDate day, BigDecimal balance) {}
+
     /** Called in the application's transaction, only for newly inserted business receipts. */
-    public void debit(Connection c, Map<String, BigDecimal> debits) throws SQLException {
-        if (debits.isEmpty()) return;
-        if (c.getAutoCommit() || !database.admitting()) throw new SQLException("Settlement requires an active transaction");
-        var ordered = new TreeMap<>(debits);
-        if (ordered.values().stream().anyMatch(d -> d.signum() <= 0 || d.scale() != 0))
+    public Posting debit(Connection c, Map<String, BigDecimal> debits) throws SQLException {
+        if (debits.isEmpty()) return null;
+        if (debits.values().stream().anyMatch(d -> d.signum()<=0 || d.scale()!=0))
             throw new SQLException("Invalid debit");
-        try (var q = c.prepareStatement("""
-                INSERT INTO platform.credit_accounts(user_id,balance,updated_at)
-                SELECT id,-amount,? FROM unnest(?::text[],?::numeric[]) AS t(id,amount) ORDER BY id
-                ON CONFLICT (user_id) DO UPDATE SET balance=platform.credit_accounts.balance+excluded.balance,
-                  updated_at=excluded.updated_at
-                """)) {
-            q.setLong(1, System.currentTimeMillis());
-            q.setArray(2, c.createArrayOf("text", ordered.keySet().toArray()));
-            q.setArray(3, c.createArrayOf("numeric", ordered.values().toArray()));
-            if (q.executeUpdate()!=ordered.size()) throw new SQLException("Incomplete account settlement");
+        return post(c,debits,true);
+    }
+
+    private Posting post(Connection c,Map<String,BigDecimal> amounts,boolean debit) throws SQLException {
+        if (c.getAutoCommit() || !database.admitting()) throw new SQLException("Settlement requires an active transaction");
+        var users=new String[amounts.size()];
+        var units=new BigDecimal[users.length];
+        int i=0;
+        for (var entry:amounts.entrySet()) {
+            users[i]=entry.getKey();
+            units[i++]=debit ? entry.getValue().negate() : entry.getValue();
+        }
+        try (var q=c.prepareStatement("SELECT * FROM platform.post_credits(?,?,?,?,?)")) {
+            q.setArray(1,c.createArrayOf("text",users));
+            q.setArray(2,c.createArrayOf("numeric",units));
+            q.setString(3,calendar.zone().getId());
+            q.setObject(4,calendar.offset());
+            q.setObject(5,calendar.firstDay());
+            try (var r=q.executeQuery()) {
+                if (!r.next() || r.getLong(3)!=users.length) throw new SQLException("Incomplete account settlement");
+                return new Posting(r.getObject(1,LocalDate.class),r.getBigDecimal(2));
+            }
         }
     }
 
@@ -176,28 +235,19 @@ public final class PlatformWallet {
                             throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,"credits.adjust",null,null);
                         return prior;
                     }
-                    BigDecimal after=ZERO;
-                    long now=System.currentTimeMillis();
                     var delta=allowed ? amount : ZERO;
-                    try (var q=c.prepareStatement("""
-                            INSERT INTO platform.credit_accounts (user_id,balance,updated_at) VALUES (?,?,?)
-                            ON CONFLICT(user_id) DO UPDATE SET balance=platform.credit_accounts.balance+excluded.balance,
-                            updated_at=excluded.updated_at RETURNING balance
-                            """)) {
-                        q.setString(1,user);
-                        q.setBigDecimal(2,delta);
-                        q.setLong(3,now);
-                        try (var row=q.executeQuery()) { row.next(); after=row.getBigDecimal(1); }
-                    }
+                    var posted=allowed ? post(c,Map.of(user,amount),false) : null;
+                    var after=allowed ? posted.balance() : postedIn(c,user);
                     try (var q=c.prepareStatement("""
                             INSERT INTO platform.credit_adjustments
-                            (request_id,user_id,actor,kind,delta,reason,reference,balance_before,balance_after,applied,created_at)
-                            VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING *
+                            (request_id,user_id,actor,kind,delta,reason,reference,balance_before,balance_after,applied,created_at,posting_day)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *
                             """)) {
                         q.setObject(1,id); q.setString(2,user); q.setString(3,actor); q.setString(4,input.kind());
                         q.setBigDecimal(5,amount); q.setString(6,input.reason().strip()); q.setString(7,ref);
                         q.setBigDecimal(8,after.subtract(delta)); q.setBigDecimal(9,after);
-                        q.setBoolean(10,allowed); q.setLong(11,now);
+                        q.setBoolean(10,allowed); q.setLong(11,System.currentTimeMillis());
+                        q.setObject(12,allowed ? posted.day() : null);
                         try (var row=q.executeQuery()) { row.next(); fresh[0]=true; return receipt(row); }
                     }
                 });
@@ -257,10 +307,13 @@ public final class PlatformWallet {
         }
     }
 
-    /** Internal, low-frequency transfer. The business owner inserts its unique receipt in
-     * work. Nothing is posted on rollback. Never hold the admission monitor across JDBC. */
+    @FunctionalInterface public interface TransferReceipt {
+        void insert(Connection c,LocalDate day) throws SQLException;
+    }
+    /** A new recipient must exist before the balance FK is checked. Receipt failure rolls everything back. */
     public boolean transfer(String payer, String recipient, BigDecimal units,
-                            boolean creatingRecipient, RuntimeDatabase.SqlTransaction<Void> work) throws SQLException {
+                            boolean creatingRecipient, RuntimeDatabase.SqlTransaction<Void> prepare,
+                            TransferReceipt receipt) throws SQLException {
         if (payer.equals(recipient) || units.signum() <= 0 || units.scale() != 0)
             throw new IllegalArgumentException("Invalid transfer");
         var from = wallet(payer);
@@ -283,20 +336,9 @@ public final class PlatformWallet {
             }
             try {
                 database.publishTransaction(c -> {
-                    work.execute(c);
-                    try (var q = c.prepareStatement("""
-                            INSERT INTO platform.credit_accounts(user_id,balance,updated_at)
-                            SELECT id,delta,? FROM (VALUES (?::text,?::numeric),(?::text,?::numeric)) AS t(id,delta)
-                            ORDER BY id ON CONFLICT(user_id) DO UPDATE SET
-                            balance=platform.credit_accounts.balance+excluded.balance,updated_at=excluded.updated_at
-                            """)) {
-                        q.setLong(1,System.currentTimeMillis());
-                        q.setString(2,payer);
-                        q.setBigDecimal(3,units.negate());
-                        q.setString(4,recipient);
-                        q.setBigDecimal(5,units);
-                        if (q.executeUpdate()!=2) throw new SQLException("Incomplete wallet transfer");
-                    }
+                    prepare.execute(c);
+                    var posted=post(c,Map.of(payer,units.negate(),recipient,units),false);
+                    receipt.insert(c,posted.day());
                     return null;
                 });
                 synchronized (from) {

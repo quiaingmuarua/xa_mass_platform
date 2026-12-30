@@ -172,6 +172,15 @@ the current login. Project permissions alone never grant cross-user access.
 While the wallet reports an unconfirmed balance, adjustment history and original
 receipt lookup remain available. The panel hides stale balances and pauses new edits.
 
+Platform wallet managers can open **钱包对账** or **期间对账** in a user's wallet.
+Select up to 62 site dates. The overview includes every wallet in its totals even
+when filtering the user list. Choose **存在差异** or **证据不足或待确认**, open a
+user and select a day and source. Check the cutoff shown on each view. The live
+available balance can include later changes. Select XA LLM to check raw debits
+against the projection or choose the completion-date view to investigate late
+settlement. Refresh manually. The Mock has no authoritative database evidence.
+See [the report contract](../server_jvm/README.md#wallet-reconciliation).
+
 The Batch Checks editor takes `unitPriceUsd` as a decimal string. An empty migrated
 price means that creation is disabled. Set a positive price to at most six decimal
 places and activate the saved settings. Creating a Task fixes its price. Before

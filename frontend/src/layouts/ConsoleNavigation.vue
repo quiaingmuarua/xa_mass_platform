@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 import {
   Collection,
+  DataAnalysis,
   Document,
   FolderOpened,
   Link,
@@ -14,7 +15,7 @@ import {
 import { useMessageAvailability } from "@/message-campaigns/availability";
 import { useBatchChecks } from "@/batch-checks/context";
 import { consoleIdentity } from "@/console-identity";
-import { canUseConsole, type Permission } from "@/access-policy";
+import { canReconcileWallets, canUseConsole, type Permission } from "@/access-policy";
 const allowed = (permission: Permission) =>
   canUseConsole(consoleIdentity.current.value, permission);
 const emit = defineEmits<{ navigate: [] }>();
@@ -128,6 +129,19 @@ const messagesEnabled = computed(() =>
         exact-active-class=""
       >
         <el-icon><User /></el-icon><span>用户管理</span>
+      </router-link>
+      <router-link
+        v-if="canReconcileWallets(consoleIdentity.current.value)"
+        class="runtime-navigation__link"
+        :class="{
+          'router-link-active':
+            route.path === '/' && route.query.view === 'reconciliation'
+        }"
+        to="/?view=reconciliation"
+        active-class=""
+        exact-active-class=""
+      >
+        <el-icon><DataAnalysis /></el-icon><span>钱包对账</span>
       </router-link>
       <router-link
         v-if="allowed('credits.view')"

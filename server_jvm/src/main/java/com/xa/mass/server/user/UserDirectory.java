@@ -485,7 +485,7 @@ public final class UserDirectory implements AutoCloseable {
      * Raw provider subjects never leave the directory. */
     @FunctionalInterface
     public interface InvitationWrite {
-        void insert(java.sql.Connection connection, Map<String,String> claims) throws java.sql.SQLException;
+        void insert(java.sql.Connection connection, Map<String,String> claims, java.time.@Nullable LocalDate postingDay) throws java.sql.SQLException;
     }
 
     String availableMemberId() {
@@ -529,10 +529,8 @@ public final class UserDirectory implements AutoCloseable {
             var next = new LinkedHashMap<>(snapshot.users());
             next.put(id, joined);
             persist("invite",next, seed -> {
-                db.invite(joined.user(),identity,sponsor,gift,wallets,c -> {
-                    membership.insert(c,Map.copyOf(claims));
-                    return null;
-                });
+                db.invite(joined.user(),identity,sponsor,gift,wallets,
+                        (c,day) -> membership.insert(c,Map.copyOf(claims),day));
                 publish.run();
             });
             return null;

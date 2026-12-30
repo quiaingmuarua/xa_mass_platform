@@ -55,7 +55,7 @@ Worker returns years later.
 | State | Authoritative location | Owner and consistency boundary |
 | --- | --- | --- |
 | Accounts, roles, Access Key hashes, grants, external Projects, dynamic Pool definitions, refill policies and deployment binding | PostgreSQL 17 · `platform` | Server validates changes, commits and publishes snapshots. Explicit initialization seeds accounts. Host Project bootstrap runs once. |
-| USD Credits and adjustments | PostgreSQL · `platform` | Server applies deltas in the same transaction as the charging application. The Runtime keeps only current balances and pending amounts. |
+| USD Credits, adjustments and daily balances | PostgreSQL · `platform` | Server applies deltas in the same transaction as the charging application. The Runtime keeps only current balances and pending amounts. |
 | Frozen finite Task archives | PostgreSQL · `history` | Server preserves raw rows, publishes a verified archive and rechecks publication before allowing Redis release. Pending rows stay private. |
 | Saved checks | PostgreSQL · `batch_checks` | Batch Checks saves the validated document and fingerprint. Activation checks live dependencies separately. |
 | Models, routes, approvals, groups, personal Key hashes, managed instances, [video tasks](../xa-llm/video-api/README.md), per-call prices and Usage | PostgreSQL · `llm` | XA LLM owns its relations. The deployed reference supplies new estimates independently of authorization. A bounded writer appends completed calls asynchronously. |
@@ -440,8 +440,8 @@ checks the current deployment and holds a shared lock on its run marker until co
 Startup claims that marker before reading balances. Wallet admission distinguishes
 an uncertain operation on one user from loss of Runtime ownership. Applications keep
 these diagnostics within the caller's scope and control their own metering pauses. Uncertain commits must be reconciled before
-resuming charges. Account recovery reads account rows only. The exact invariant is opening
-funds plus applied adjustments less the sum of committed application debits.
+resuming charges. Recovery reads the pinned calendar and current accounts. Opening funds plus signed
+adjustments and net invitation receipts less committed application debits give closing funds.
 
 For adjustments and prepaid purchases, `RuntimeDatabase.inTransaction` distinguishes
 failures by when they occur. If acquiring the connection or running the SQL fails
@@ -453,6 +453,41 @@ application transaction boundary. A potentially changed wallet reports
 verify the sole Runtime owner and reload committed balances on a controlled restart.
 Connection loss during COMMIT can also close Runtime admission under the existing
 ownership contract. Never regenerate a request ID to resolve an uncertain result.
+
+#### Wallet reconciliation
+
+For a committed posting, the Server locks the batch in stable user order and takes
+one database wall-clock reading after the last lock. The calendar is fixed at first
+activation in the configured Usage zone (default Asia/Shanghai). An admitted
+transaction can post before midnight and become visible after midnight. Personal
+Key daily limits and service completion reports retain their own date rules.
+
+The account row keeps the cutover balance and its latest activity day. A signed
+change increments the account version and the corresponding positive incoming
+or outgoing total. On the next active day the same transaction inserts the previous
+opening, both gross totals, actual closing and version interval into
+`platform.credit_days`. Empty dates carry the preceding close. No midnight process
+is required. The application receives the posting day before committing its receipt.
+Rejected corrections, replay, reservations and zero gifts produce no activity.
+
+All three GETs under `/api/v1/credits/reconciliation` require platform management,
+`credits.manage` and `credits.view`. Omit both dates for month to date or give
+inclusive `from` and `to` (1–62 dates through today). The root returns full totals
+and a page of users filtered by optional `userId` and `filter` (all, difference or
+incomplete). Append `/{userId}` for daily figures and a separate live balance.
+Append `/{userId}/receipts?day=YYYY-MM-DD` to inspect original receipt IDs.
+`source=llm` selects posted calls and `source=finished` selects paid calls by
+completion date. A cursor is scoped to the caller and selection. Every read uses
+a new read-only repeatable-read snapshot. Replace totals on refresh or pagination.
+
+Compare each account/day before summing the period. Positive and negative
+adjustments are separate, transfers contribute equal opposite amounts, and each
+application supplies its own confirmed debit evidence. Differences are wallet
+minus receipts. An equal shift between two debit sources cannot be proven by
+wallet totals. Original application evidence remains available to investigate.
+Known Usage gaps, missing evidence, pending recovery and partial history are
+independent of differences. When aggregation cannot catch up within the bounded
+tail, omit unproved totals and deltas. See [wallet upgrade](../distribution/server/POSTGRESQL.md#wallet-reconciliation-cutover).
 
 #### Batch Checks purchases
 

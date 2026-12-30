@@ -319,7 +319,7 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
 
     void invite(UserDirectory.User user, UserDirectory.@Nullable Identity login, @Nullable String sponsor,
                 java.math.BigDecimal gift, com.xa.mass.server.credits.PlatformWallet wallets,
-                RuntimeDatabase.SqlTransaction<Void> membership) throws IOException {
+                com.xa.mass.server.credits.PlatformWallet.TransferReceipt membership) throws IOException {
         RuntimeDatabase.SqlTransaction<Void> work = connection -> {
             if (login == null) {
                 // Append one grant. Never rewrite the existing profile, credentials or other grants.
@@ -334,11 +334,15 @@ class PostgresUserDirectoryStore implements UserDirectoryStore {
                 insertMember(connection,user,null,true);
                 changeIdentity(connection,user.userId(),login,true);
             }
-            return membership.execute(connection);
+            return null;
         };
         run("accept invitation", () -> {
-            if (gift.signum()==0) database.publishTransaction(work);
-            else if (!wallets.transfer(Objects.requireNonNull(sponsor),user.userId(),gift,login!=null,work))
+            if (gift.signum()==0) database.publishTransaction(c -> {
+                work.execute(c);
+                membership.insert(c,null);
+                return null;
+            });
+            else if (!wallets.transfer(Objects.requireNonNull(sponsor),user.userId(),gift,login!=null,work,membership))
                 throw new com.xa.mass.server.error.ServerException(
                         com.xa.mass.server.error.ServerErrorCode.CREDIT_BALANCE_INSUFFICIENT,"invitation.fund",null,null);
             return null;

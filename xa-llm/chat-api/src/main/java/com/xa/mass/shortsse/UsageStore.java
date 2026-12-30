@@ -5,6 +5,7 @@ import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.credits.PlatformWallet;
+import com.xa.mass.server.credits.WalletReconciliation;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.ZoneId;
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** One application-local writer. Producer threads never access JDBC or wait for capacity. */
-public final class UsageStore implements AutoCloseable {
+public final class UsageStore implements AutoCloseable, WalletReconciliation.LiveCoverage {
     record Item(String id, CallObserver.Finished call, Price price, Terms terms, Decision decision, boolean reserved) {
         Item(String id, CallObserver.Finished call, Price price, Terms terms) {
             this(id,call,price,terms,UsagePricing.decision(call,price,terms,false,false),false);
@@ -168,6 +169,11 @@ public final class UsageStore implements AutoCloseable {
                 gap.to == null ? time : Math.max(gap.to,time));
         long count = dropped.incrementAndGet();
         if ((count & (count - 1)) == 0) warn("Incomplete usage records, dropped this run: " + count);
+    }
+
+    @Override public WalletReconciliation.Gap observationGap() {
+        var g=gap;
+        return new WalletReconciliation.Gap(g.from,g.to);
     }
 
     boolean uncertain(long from, long until) {

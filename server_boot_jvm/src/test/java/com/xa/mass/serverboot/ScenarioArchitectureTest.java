@@ -35,6 +35,7 @@ class ScenarioArchitectureTest {
                                     || normalizedPath.endsWith("/user/Enrollments.java")
                                     || normalizedPath.endsWith("/user/MemberUpgrade.java")
                                     || normalizedPath.endsWith("/credits/PlatformWallet.java")
+                                    || normalizedPath.endsWith("/credits/WalletReconciliation.java")
                                     || normalizedPath.endsWith("/user/PostgresUserDirectoryStore.java")
                                     || normalizedPath.endsWith("/project/PostgresProjectDirectoryStore.java")
                                     || normalizedPath.endsWith("/pool/PostgresPoolDirectoryStore.java"));

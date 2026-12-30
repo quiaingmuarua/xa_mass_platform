@@ -256,6 +256,14 @@ class SchemaTest(unittest.TestCase):
             installed = dict(saved, history=history + [video], migration=16, validatedRank=16, minimumRuntimeContract=9)
             current["validatedRank"] = 16
             self.assertEqual(database.db.check(migrating_from=installed), current)
+            member_snapshot = dict(current, validatedRank=17)
+            current.update(history=current["history"]+[[18, "18", "SQL", "V18__wallet_reconciliation.sql", 18, True]],
+                           validatedRank=17, migration=18, minimumRuntimeContract=11)
+            self.assertEqual(database.db.check(migrating_from=member_snapshot), current)
+            current["history"][-1][3] = "V18__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=member_snapshot)
+            current.update(member_snapshot, validatedRank=16)
             current["history"][-1][3] = "V17__unreviewed.sql"
             with self.assertRaises(ValueError):
                 database.db.check(migrating_from=installed)
