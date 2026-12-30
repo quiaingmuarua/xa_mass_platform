@@ -42,7 +42,7 @@ class ConsumerProofGateTest(unittest.TestCase):
     def test_manual_gate_requires_all_profiles_and_missing_decisions_fail(self):
         complete = dict(ANDROID="all", RUNTIME="all", USAGE="true", DELIVERY="true")
         self.assertEqual(0, self.run_gate(manual=True, stages=True, **complete))
-        for key, choices in (("ANDROID", ["batch-checks", "messages"]), ("RUNTIME", ["installation"]),
+        for key, choices in (("ANDROID", ["batch-checks", "messages", "mixed"]), ("RUNTIME", ["installation"]),
                              ("USAGE", ["false"]), ("DELIVERY", ["false"])):
             for value in choices:
                 partial = dict(complete, **{key: value})

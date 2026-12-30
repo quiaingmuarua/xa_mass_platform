@@ -607,7 +607,9 @@ jobs:
       always() &&
       (needs.changes.outputs.android_emulator == 'true' ||
       github.event_name == 'workflow_dispatch') &&
-      needs.android-apk.result == 'success'
+      needs.changes.result == 'success' && needs.candidate-distributions.result == 'success' &&
+      (needs.android-apk.result == 'success' ||
+       (needs.changes.outputs.android_suite == 'mixed' && needs.android-apk.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     concurrency:
@@ -635,6 +637,7 @@ jobs:
       - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - name: Download Android Worker Demo APK
+        if: needs.changes.outputs.android_suite != 'mixed'
         uses: actions/download-artifact@v8.0.0
         with:
           name: android-worker-demo-apk-${{ needs.android-apk.outputs.artifact_attempt }}
@@ -656,6 +659,7 @@ jobs:
           sudo apt-get install -y nginx openssl redis-tools
           python3 .github/scripts/test_run_android_emulator_worker.py -v
       - name: Stage Java proof runtime
+        if: needs.changes.outputs.android_suite != 'mixed'
         run: >-
           ./gradlew --no-daemon
           :integrations:android-worker-proof:stageProofRuntime
@@ -688,6 +692,7 @@ jobs:
             --restricted-seeds ${{ github.event_name == 'workflow_dispatch' && '100' || '3' }}
             --output build/mixed-acceptance/summary.json
 
+            if [ "${{ needs.changes.outputs.android_suite }}" != mixed ]; then
             python3 .github/scripts/run_android_emulator_worker.py
             --android-serial emulator-5554
             --suite ${{ needs.changes.outputs.android_suite }}
@@ -696,7 +701,7 @@ jobs:
             --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
             --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
             --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
-            --apk-root build/android-emulator-proof/apk
+            --apk-root build/android-emulator-proof/apk; fi
       - name: Summarize Android Worker proof
         if: always()
         run: |
@@ -1421,7 +1426,7 @@ jobs:
           DELIVERY: ${{ needs.changes.outputs.provider_delivery }}
         run: |
           set -euo pipefail
-          [[ "$ANDROID" =~ ^(all|batch-checks|messages)$ && "$RUNTIME" =~ ^(all|installation)$ ]]
+          [[ "$ANDROID" =~ ^(all|mixed|batch-checks|messages)$ && "$RUNTIME" =~ ^(all|installation)$ ]]
           [[ "$USAGE:$DELIVERY" =~ ^(true:true|true:false|false:true)$ ]]
           if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$ANDROID:$RUNTIME:$USAGE:$DELIVERY" == all:all:true:true ]]

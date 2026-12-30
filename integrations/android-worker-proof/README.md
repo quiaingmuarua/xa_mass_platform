@@ -1,5 +1,14 @@
 # Android Worker Proof
 
+The [device runner](../../.github/scripts/run_android_emulator_worker.py)
+defaults to `--suite all`. For `--suite batch-checks` and `--suite messages`
+it verifies all four candidate APKs and their SDK provenance, installs only
+the Debug App, forwards 18084 and reverses 18082 and 18083. Keep every phase
+within the selected suite, including recovery. The receipt records the
+selection and actual applications. The separate TLS mixed-supply consumer
+builds its own three lab apps. A mixed-only CI run needs no Debug App.
+See [CI selection](../../TESTING.md#ci-gate) for how combined changes expand.
+
 Batch Checks consumes the three example files shipped in the candidate Runtime ZIP.
 The existing 123-seed Any and restart phases retain their full result, preview,
 CSV and credit assertions. An additional `window` phase uses three fixed digest

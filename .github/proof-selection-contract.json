@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": ".github/proof-selection-contract.json",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
+      "path": ".github/scripts/check_proof_selection.py",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
+      "path": ".github/scripts/explain_proof_selection.py",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
       "path": "server_jvm/src/main/java/com/xa/mass/server/credits/WalletReconciliation.java",
       "lanes": [
         "jvm_contracts"

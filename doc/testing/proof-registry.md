@@ -315,6 +315,13 @@ timing or delivery of the terminal reason across a lost connection.
 
 ## android_emulator
 
+An application-only change can select the Batch Checks or Messages suite.
+Keep mixed supply, device preflight, the complete selected restart chain and
+cleanup. Both check provenance for all four demo APKs and install only the one
+they exercise. The three extra demo apps and their ports belong to triad
+recovery. An independent consumer change alone runs mixed supply with its own
+TLS APKs. Changes to shared inputs and full manual Proof select all phases.
+
 The mixed Provider workload uses the existing Emulator and a released or candidate
 SDK. Two finite Tasks freeze different selectors from the same check and TARGET
 Pool. The ordinary Task and the existing invoice RPC progress while the sole
@@ -431,6 +438,12 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Build failure evidence:** when the packaged Caller or Worker fails to build, the runner records a bounded diagnostic in `summary.json`. A recognized Gradle cause and an explicitly reported task are independent evidence. A run stopped here has yet to exercise Worker registration or invoice routing.
 
 ## runtime_distribution
+
+Installer-only changes run the import, systemd and both Runtime profile checks.
+Other inputs and manual Proof include the full staging gateway and Simulator kit.
+The independent raw socket and packaged Worker use separate gateways, logs and
+ports. Both keep their 65-second windows. Require gateway success before loaded
+diagnostics or Performance measurement, including the discarded warmup.
 
 The [Forward Upgrade job](../../distribution/server/README.md#forward-upgrade-proof)
 resolves the immutable source tag and checks release ID, commits, ZIP hashes and
@@ -562,6 +575,11 @@ IDs. It also rejects invalid seeds, mismatched migration ranks and changed check
 and restores both stopped and online snapshots without clearing the run marker.
 
 ## chat_provider
+
+Changes to the Usage and invitation entry points exercise the packaged
+[Usage journey](../../xa-llm/acceptance/README.md#persistent-usage) with the
+selected Host and a loopback-only synthetic origin. Shared inputs keep provider
+delivery as well. Manual Proof exercises both. No live model call is required.
 
 The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
 uses the official Ark Python SDK against the candidate ZIP and an isolated
@@ -749,6 +767,10 @@ locality or actual charges. PRs use fixtures only.
 accounting, provenance and publishing tests once. Performance scores do not gate PRs or releases.
 
 ## product_coexistence
+
+Boot Business Composition and the candidate Preview partition are both required.
+The former starts with its own Redis and PostgreSQL before archives exist.
+The latter checks the actual extracted pages and original business journeys.
 
 Product Coexistence consumes the verified Preview ZIP, checks its producer commit, attempt and digest, and launches an isolated Runtime. Its manual small run builds a candidate locally. The manual Messages sending workload stages the product from source.
 

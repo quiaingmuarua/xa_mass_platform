@@ -36,14 +36,26 @@ class EmulatorChoreographyTest(unittest.TestCase):
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")), events)
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "restart", "batch-checks-restart", "batch-checks-initial")), events)
 
+    def test_setup_uses_only_required_apps_and_mappings(self):
+        for suite, count in (("all", 4), ("messages", 1), ("batch-checks", 1)):
+            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as directory:
+                runner = self.runner(Path(directory), suite)
+                runner.disable_freezer = Mock()
+                runner.adb = Mock()
+                runner.setup_device()
+                self.assertEqual(set(proof.APPLICATIONS[:count]), runner.touched_apps)
+                self.assertEqual([proof.APK_NAMES[i] for i in range(count)],
+                                 [Path(c.args[2]).name for c in runner.adb.call_args_list if c.args[0] == "install"])
+                self.assertEqual([("forward", port) for port in proof.FORWARD_PORTS[:count]] +
+                                 [("reverse", port) for port in proof.REVERSE_PORTS], runner.mappings)
+
     def test_isolated_application_keeps_all_its_restart_and_recovery_phases(self):
         for suite, main, phases in (
             ("batch-checks", "BatchChecks", ["initial", "restart", "window"]),
             ("messages", "Messages", ["initial", "open", "reply", "notification", "stop-start", "bulk", "restart"]),
         ):
             with self.subTest(suite=suite), tempfile.TemporaryDirectory() as directory:
-                runner = self.runner(Path(directory))
-                runner.options.suite = suite
+                runner = self.runner(Path(directory), suite)
                 runner.evidence.mkdir(parents=True)
                 for name in ("preflight", "setup_device", "start_server", "stop_server", "reset_apps",
                              "start_app", "stop_app", "adb"):
@@ -155,9 +167,9 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 for stream in runner.streams:
                     stream.close()
 
-    def runner(self, root: Path) -> proof.ProofRunner:
+    def runner(self, root: Path, suite="all") -> proof.ProofRunner:
         return proof.ProofRunner(argparse.Namespace(
-            android_serial="emulator-5554", proof_root=root, suite="all",
+            android_serial="emulator-5554", proof_root=root, suite=suite,
             runtime_archive=root / "runtime.zip", sdk_archive=root / "sdk.zip",
             version="3.0.0", commit="a" * 40, runtime_sha256="b" * 64, sdk_sha256="c" * 64,
             apk_root=root / "apks",

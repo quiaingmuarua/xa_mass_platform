@@ -13,12 +13,14 @@ import sys
 from check_proof_selection import EXPECTED_FILTERS, ROOT, lane_matches, load_filters
 
 
-def prerequisites(lanes: set[str]) -> dict[str, bool]:
-    apk = bool(lanes & {"android_consumer", "android_emulator"})
+def prerequisites(lanes: set[str], android_suite: str = "all") -> dict[str, bool]:
+    # The TLS consumer builds three APKs from its own pinned origin and CA.
+    # Only the local demo consumes the separate four-variant APK archive.
+    apk = "android_consumer" in lanes or ("android_emulator" in lanes and android_suite != "mixed")
     preview = "product_coexistence" in lanes
     return {
         "android_apk": apk,
-        "candidate_distributions": apk or preview or bool(lanes & {"chat_provider", "independent_consumer", "runtime_distribution", "forward_upgrade"}),
+        "candidate_distributions": apk or preview or bool(lanes & {"android_emulator", "chat_provider", "independent_consumer", "runtime_distribution", "forward_upgrade"}),
         "candidate_preview": preview,
     }
 
@@ -64,13 +66,24 @@ def outstanding_base(before: str, successful: list[str]) -> str | None:
 def stages(selected: dict[str, list[str]], manual: bool) -> dict[str, str]:
     """Narrow only when *all* reasons for this owner have a known independent entry."""
     android = selected.get("android_emulator", [])
+    proof = "integrations/android-worker-proof/src/main/java/com/xa/mass/integration/androidworkerproof/"
+    demo = "xa-android/worker-demo/src/main/java/com/xa/mass/android/workerdemo/"
     batch = ("scenarios/batch-checks-jvm/src/main/", "server_jvm/src/main/java/com/xa/mass/server/credits/")
-    messages = "scenarios/message-campaigns-jvm/src/main/"
+    messages = {demo + name + ".java" for name in (
+        "AndroidMessageDemo", "AndroidMessageNotifications", "MessagesActivity", "MessageReplyReceiver")}
+    messages.update({proof + "AndroidWorkerMessagesMain.java", "xa-android/config/messages-runtime.yaml",
+                     "xa-android/worker-demo/src/main/res/layout/activity_messages.xml"})
     suite = "all"
     if android and not manual:
-        if all(path.startswith(batch) for path in android):
+        if all(p.startswith("integrations/independent-runtime/") or
+               p in {".github/scripts/run_independent_runtime.py", ".github/workflows/independent-runtime-nightly.yml"}
+               for p in android):
+            suite = "mixed"
+        elif all(p.startswith(batch) or p in {proof + "AndroidWorkerBatchChecksMain.java",
+                 "xa-android/config/batch-checks-runtime.yaml", "xa-android/config/batch-checks-configuration.json"}
+                 for p in android):
             suite = "batch-checks"
-        elif all(path.startswith(messages) for path in android):
+        elif all(p.startswith("scenarios/message-campaigns-jvm/src/main/") or p in messages for p in android):
             suite = "messages"
 
     # An installer-only edit cannot alter the separately shipped simulator, gateway
@@ -113,9 +126,12 @@ def explain(base: str, *, manual: bool = False, outstanding: str | None = None, 
     lanes = set(EXPECTED_FILTERS) if manual else set(selected)
     print("selectedLanes=" + (",".join(sorted(lanes - {"llm_capacity_checks"})) or "none"))
     print("llm_capacity_checks=" + capacity_checks_owner(lanes))
-    for job, active in prerequisites(lanes).items():
+    phases = stages(selected, manual)
+    for job, active in prerequisites(lanes, phases["android_suite"]).items():
         print(f"{job}={'selected' if active else 'skipped'}")
-    for name, value in stages(selected, manual).items():
+        if output:
+            print(f"{job}={str(active).lower()}", file=output)
+    for name, value in phases.items():
         print(f"{name}={value}")
         if output:
             print(f"{name}={value}", file=output)
@@ -165,8 +181,6 @@ def main() -> int:
                 for lane in sorted(EXPECTED_FILTERS):
                     print(f"{lane}={str(lane in lanes).lower()}", file=output)
                 print(f"capacity_checks_owner={capacity_checks_owner(lanes)}", file=output)
-                for job, active in prerequisites(lanes).items():
-                    print(f"{job}={str(active).lower()}", file=output)
         return 0
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Could not explain proof selection: {error}", file=sys.stderr)

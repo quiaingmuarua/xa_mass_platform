@@ -279,8 +279,9 @@ Inspect CI selection for committed branch changes without running a proof:
 python .github/scripts/explain_proof_selection.py --base origin/main
 ```
 
-This compares `origin/main...HEAD`; staged, unstaged and untracked changes are
-not included. Select their checks from the affected claims above. An empty
+This compares the two committed trees (base and HEAD). For exact PR parity
+run it on the tested merge commit with the event base. A branch behind main
+can show unrelated changes. Staged, unstaged and untracked edits are excluded. Select their checks from the affected claims above. An empty
 selection does not establish that an uncommitted worktree needs no verification.
 
 The checked representative-path contract is:
@@ -740,12 +741,27 @@ assertions, time limits or the release gate below.
 ## CI Gate
 
 `.github/workflows/proof-ci.yml` runs on pull requests, `main` pushes and
-manual dispatch. `.github/proof-paths.yml` selects claim-driven lanes. Manual
+manual dispatch. The [selector](.github/scripts/explain_proof_selection.py)
+uses [owner paths](.github/proof-paths.yml) for local explanations and CI
+decisions. A PR verifies both parents of the checked-out merge, then compares
+that tree to its first parent. A move covers both paths. A push covers both the
+event delta and outstanding changes since the most recent proven main ancestor.
+If none of the ten latest successful pushes establishes that ancestor, select
+all ordinary checks. Unverifiable event coordinates fail selection. Main
+executes its own proofs even if a PR has the same tree. The job summary records
+the actual tree, baseline and selected owners.
+
+A phase can narrow only when all reasons for its job are independent of the
+other phases. Mixed inputs keep their union. The [registry](doc/testing/proof-registry.md)
+owns the distinguishing assertions. Changes to the offline evaluation test alone
+run in selection. When Chat Provider also runs it owns this check. Manual
 dispatch selects every required lane. The final Proof Gate requires each
 selected lane to succeed and each unselected lane to be skipped. For example,
 changing the invoice example's `NightlyWorker.java` selects Independent Runtime
-Consumer and Android Worker Proof, along with Candidate Distribution Archives
-and Android APK Assembly to supply their inputs.
+Consumer, Android mixed supply and Candidate Distribution Archives. The mixed
+consumer builds the gateway-authenticated lab variants from the exact SDK and
+its own CA. It does not consume the local demo APK archive. An independent
+request for the demo APK still selects Android APK Assembly.
 
 The `llm_capacity_checks` filter adds no job or archive dependency. For capacity tooling
 changes, Select proof lanes runs the Java 21 `performanceTest` and
@@ -756,6 +772,12 @@ change, run the [four-Worker smoke and interruption control](xa-llm/acceptance/c
 on the candidate inputs. The optional short-only diagnostic shares the scoring
 path and is excluded from scheduled results. Full delivery runs on main.
 The explainer names the responsible job. A failed selection step fails Proof Gate.
+
+The Docs Contract producer publishes one checked site per attempt. API and
+Demo builds verify the producer digest and published pages. The candidate
+Runtime producer owns API compilation and type checking when selected.
+Frontend handles them otherwise. The Preview consumes that Runtime's checked
+frontend. Standalone builds keep the full local path.
 
 Chat Provider consumes the candidate Runtime and Worker SDK directly for ordinary
 Gateway changes. The [Host build](.github/actions/build-chat-host/action.yml)

@@ -175,6 +175,14 @@ def validate() -> list[str]:
             )
 
     files = repository_files()
+    # A tag or base class can move a previously isolated test to another Gradle
+    # task. Require a new owner decision instead of silently excluding that task.
+    for rule in set(filters.get("redis_owner", []) + filters.get("runtime_boundary", [])):
+        if rule.startswith("!server_jvm/src/test/") and rule.endswith(".java"):
+            path = rule[1:]
+            if path not in files or re.search(r"@(?:[\w.]+\.)?Tags?\b|\bextends\b",
+                                               (ROOT / path).read_text(encoding="utf-8")):
+                errors.append(f"{path}: review excluded test ownership after a move, tag or inheritance change")
     for lane, rules in filters.items():
         positive = [rule for rule in rules if not rule.startswith("!")]
         if not positive:

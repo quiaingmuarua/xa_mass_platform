@@ -280,7 +280,15 @@ documentation-site output and dictionary content are not committed.
 `dist-demo` for public hosting. Both also place the documentation site under
 their output's `docs/` directory. `pnpm build --outDir <path>` does the same
 for a custom output directory, including Distribution staging. There is one
-frontend dependency graph. The console owns navigation and page layout. Runtime and the task workbench share
+frontend dependency graph.
+
+Proof CI checks the site once in Docs Contract. Each consuming build verifies the
+archive digest, then checks pages, commit identity and local references again
+before publishing its own copy. `XA_MASS_CHECKED_DOCS` is set only for those CI
+builds. The API build runs the type checker for both modes. Standalone commands
+retain their own type check and site build.
+
+The console owns navigation and page layout. Runtime and the task workbench share
 a console-session provider for their directory, call history and drafts, while
 each surface owns independent read snapshots and request generations. Invalid
 Runtime configuration blocks only Runtime/workbench pages; Messages and Reference

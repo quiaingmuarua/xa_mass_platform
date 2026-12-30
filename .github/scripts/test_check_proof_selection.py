@@ -133,7 +133,7 @@ class ProofSelectionContractTest(unittest.TestCase):
         filters = proof_selection.load_filters()
         examples = [
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
-             {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
+             {"android_emulator", "independent_consumer"}, {"candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("integrations/scenario-coexistence/run_proof.py",
              {"product_coexistence"}, {"candidate_distributions", "candidate_preview"}),
@@ -188,7 +188,9 @@ class ProofSelectionContractTest(unittest.TestCase):
             with self.subTest(path=path):
                 actual = proof_selection.selected_lanes(path, filters)
                 self.assertEqual(lanes, actual)
-                self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
+                suite = stages({lane: [path] for lane in actual}, False)["android_suite"]
+                required = prerequisites(actual, suite)
+                self.assertEqual(producers, {job for job, active in required.items() if active})
 
     def test_capacity_checks_follow_the_event_without_forcing_artifacts(self):
         for paths, manual, owner, preview, distributions in (
@@ -225,6 +227,36 @@ class ProofSelectionContractTest(unittest.TestCase):
         with patch("explain_proof_selection.changed_paths", return_value=["unknown/src/main/new.java"]):
             with self.assertRaisesRegex(ValueError, "no proof owner"):
                 explain("origin/main")
+
+    def test_mixed_supply_builds_its_own_app_but_cannot_suppress_a_second_consumer(self):
+        independent = "integrations/independent-runtime/android_supply.py"
+        inputs = {"android_emulator": [independent]}
+        self.assertEqual("mixed", stages(inputs, False)["android_suite"])
+        self.assertFalse(prerequisites(set(inputs), "mixed")["android_apk"])
+        self.assertTrue(prerequisites(set(inputs), "mixed")["candidate_distributions"])
+        self.assertTrue(prerequisites(set(inputs) | {"android_consumer"}, "mixed")["android_apk"])
+        self.assertEqual("all", stages(inputs, True)["android_suite"])
+        inputs["android_emulator"].append("xa-android/config/messages-runtime.yaml")
+        self.assertEqual("all", stages(inputs, False)["android_suite"])
+        for path, expected in (("xa-android/config/messages-runtime.yaml", "messages"),
+                               ("xa-android/config/batch-checks-runtime.yaml", "batch-checks"),
+                               ("xa-android/config/worker-groups.json", "all")):
+            self.assertEqual(expected, stages({"android_emulator": [path]}, False)["android_suite"])
+
+    def test_selection_unions_incomplete_history_and_checks_every_manual_job(self):
+        import io
+        fixtures = {"push": ["frontend/README.md"],
+                    "previous": ["server_jvm/src/main/resources/db/migration/V19__llm_usage_evidence.sql"]}
+        with patch("explain_proof_selection.changed_paths", side_effect=fixtures.__getitem__), patch("builtins.print"):
+            self.assertIn("forward_upgrade", explain("push", outstanding="previous"))
+        with patch("explain_proof_selection.changed_paths", return_value=[]):
+            output = io.StringIO()
+            from contextlib import redirect_stdout
+            with redirect_stdout(io.StringIO()):
+                manual = explain("head", manual=True, output=output)
+            self.assertEqual(proof_selection.EXPECTED_FILTERS, manual)
+            self.assertTrue(all(prerequisites(manual).values()))
+            self.assertIn("usage_evidence=true", output.getvalue())
 
     def test_offline_eval_and_api_tests_do_not_require_runtime_archives(self):
         filters = proof_selection.load_filters()

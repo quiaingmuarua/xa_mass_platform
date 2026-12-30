@@ -122,6 +122,10 @@ class ProofRunner(EmulatorFreezer):
         self.proof = None
         self.streams = []
         self.mappings: list[tuple[str, int]] = []
+        # Every APK is provenance-checked. Only triad recovery needs the three lab installs.
+        count = len(APPLICATIONS) if options.suite == "all" else 1
+        self.apps = list(zip(APPLICATIONS[:count], APK_NAMES[:count]))
+        self.ports = {"forward": FORWARD_PORTS[:count], "reverse": REVERSE_PORTS}
         self.touched_apps: set[str] = set()
         self.scopes: set[str] = set()
         self.pg = None
@@ -156,13 +160,13 @@ class ProofRunner(EmulatorFreezer):
             raise RuntimeError("Proof root already contains evidence; use a new root")
         with redis.Redis.from_url(self.options.redis_url) as client:
             client.ping()
-        for port in FORWARD_PORTS + REVERSE_PORTS:
+        for port in self.ports["forward"] + self.ports["reverse"]:
             try:
                 with socket.socket() as candidate:
                     candidate.bind(("127.0.0.1", port))
             except OSError as error:
                 raise RuntimeError(f"Required proof host port {port} is unavailable") from error
-        for direction, ports in [("forward", FORWARD_PORTS), ("reverse", REVERSE_PORTS)]:
+        for direction, ports in self.ports.items():
             mappings = self.adb(direction, "--list")
             for port in ports:
                 if f"tcp:{port}" in mappings.split():
@@ -205,18 +209,19 @@ class ProofRunner(EmulatorFreezer):
 
     def write_consumption(self) -> None:
         if self.consumption is not None and self.evidence.exists():
-            encoded = dict(self.consumption, apkProvenance=self.apk_provenance,
+            encoded = dict(self.consumption, apkProvenance=self.apk_provenance, suite=self.options.suite,
+                           selectedApplications=[package for package, _ in self.apps],
                            scopes=sorted(self.scopes), phaseEvidence="*.json",
                            windowPoolInputSha256=consumer.digest(ROOT / "xa-android/config/window-pool-runtime.yaml"))
             (self.evidence / "consumption.json").write_text(json.dumps(encoded, indent=2) + "\n", encoding="utf-8")
 
     def setup_device(self) -> None:
-        print("Preparing selected Emulator and four verified APKs", flush=True)
+        print(f"Preparing {self.options.suite} with {len(self.apps)} verified APK(s)", flush=True)
         self.disable_freezer()
-        for package, name in zip(APPLICATIONS, APK_NAMES):
+        for package, name in self.apps:
             self.touched_apps.add(package)
             self.adb("install", "-r", str((self.options.apk_root / name).resolve()), timeout=150)
-        for direction, ports in [("forward", FORWARD_PORTS), ("reverse", REVERSE_PORTS)]:
+        for direction, ports in self.ports.items():
             for port in ports:
                 self.adb(direction, f"tcp:{port}", f"tcp:{port}")
                 self.mappings.append((direction, port))

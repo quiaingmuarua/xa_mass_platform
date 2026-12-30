@@ -323,6 +323,12 @@ Distribution's component verifier, `python -m distribution.archive_tools`, provi
 the `runtime`, `sdk`, `simulator` and `preview` subcommands. Candidate and release
 tools import its verification functions directly. The `sdk` command checks the
 archive by default. Passing `--consumer-project` also builds the Android consumer.
+In Proof CI, Preview checks the Runtime archive from the SDK producer attempt
+against the selected digest, version and commit. Its `xaMassRuntimeFrontend`
+input is the extracted `frontend/dist` including the diagnostic dictionary.
+The Preview archive verifier compares the packed content with that input.
+Standalone Preview continues to build its own frontend.
+
 In Proof CI, Android APK Assembly tests and builds that consumer against the
 candidate SDK. Independent Runtime Consumer builds the external Java Caller and
 Worker from the candidate SDK and runs them against the matching Runtime ZIP.

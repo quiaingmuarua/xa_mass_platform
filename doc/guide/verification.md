@@ -72,11 +72,12 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 python .github/scripts/explain_proof_selection.py --base origin/main
 ```
 
-它比较 `origin/main...HEAD`，解释已提交分支改动会选哪些 proof，不运行这些 proof，
-也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
+命令直接比较指定基线和 HEAD 两棵已提交的源码树。PR 使用实际受测的合并提交，
+核对双亲后与事件基线比较。开发分支落后主线时，本地预览可能包括主线的其他修改。
+选路说明不执行验证，也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
 [Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明。
 即使 `selectedLanes=none`，也要查看选路作业负责的 `llm_capacity_checks`。
-Chat Provider 每次使用同一个[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。普通 Gateway 改动直接使用候选 Runtime 和 SDK，同时验收产品共存时复用 Preview 里的 Host。
+只有 Usage 或邀请验收入口改动时，Chat Provider 执行受控的业务验收。完整供给验证使用同一个[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。普通 Gateway 改动直接使用候选 Runtime 和 SDK，同时验收产品共存时复用 Preview 里的 Host。
 Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过，局部检查只能证明已执行的部分。
 
 纯说明改动使用 Docs Contract 与站点检查；修改构建、打包或执行行为时，
