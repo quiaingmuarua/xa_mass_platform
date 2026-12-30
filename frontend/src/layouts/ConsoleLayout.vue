@@ -164,9 +164,12 @@ onMounted(() => theme.apply());
         <div class="runtime-topbar__actions">
           <div class="console-account">
             <BuildInfo>
-              <span class="console-current-user" data-testid="current-user">
-                <span :title="identity.displayName">{{ identity.displayName }}</span>
-                · {{ identity.userId }}
+              <span
+                class="console-current-user"
+                data-testid="current-user"
+                :title="identity.displayName"
+              >
+                <span>{{ identity.displayName }} ·</span> {{ identity.userId }}
               </span>
             </BuildInfo>
             <span class="source-badge" :title="identity.access?.label ?? identity.role">
@@ -212,12 +215,30 @@ onMounted(() => theme.apply());
 .console-account {
   display: contents;
 }
+.runtime-topbar__actions,
+.console-account .build-trigger {
+  min-width: 0;
+}
 .console-current-user {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
   white-space: nowrap;
 }
 .runtime-topbar__actions .source-badge {
   flex-shrink: 0;
   white-space: nowrap;
+}
+.console-account .source-badge {
+  display: block;
+  max-width: min(22vw, 12em);
+  line-height: 28px;
+}
+.console-current-user span,
+.console-account .source-badge,
+.runtime-topbar__actions > .source-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .el-button.console-menu-toggle {
   display: none;
@@ -233,18 +254,16 @@ onMounted(() => theme.apply());
   color: #fff;
   margin-bottom: 0;
 }
-@media (max-width: 760px) {
+@media (max-width: 1120px) {
   .runtime-topbar {
     flex-wrap: wrap;
     height: auto;
     row-gap: 8px;
     padding-block: 8px;
   }
-  .el-button.console-menu-toggle {
-    display: inline-flex;
-    margin-right: 6px;
-  }
-  .runtime-mobile-brand {
+  .runtime-mobile-brand,
+  .runtime-topbar .el-breadcrumb,
+  .console-account .build-trigger {
     margin-right: auto;
   }
   .runtime-topbar__actions {
@@ -263,26 +282,32 @@ onMounted(() => theme.apply());
     gap: 8px;
     align-items: center;
   }
-  .console-account .build-trigger {
-    min-width: 0;
-    margin-right: auto;
-  }
   .console-current-user {
-    display: flex;
-    min-width: 0;
-    gap: 4px;
     font-size: 14px;
   }
-  .console-account .source-badge {
-    display: block;
-    max-width: 22vw;
-    line-height: 26px;
+}
+@media (max-width: 760px) {
+  .el-button.console-menu-toggle {
+    display: inline-flex;
+    margin-right: 6px;
   }
-  .console-current-user span,
-  .console-account .source-badge,
-  .runtime-topbar__actions > .source-badge span {
-    overflow: hidden;
-    text-overflow: ellipsis;
+}
+@media (max-width: 360px) {
+  .console-account {
+    gap: 5px;
+  }
+  .console-account .build-trigger {
+    min-width: max-content;
+  }
+  .console-account .source-badge {
+    flex-shrink: 1;
+  }
+  .console-account .methods-trigger,
+  .console-account .el-button {
+    padding-inline: 8px;
+  }
+  .console-current-user span {
+    display: none;
   }
 }
 </style>

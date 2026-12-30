@@ -521,13 +521,13 @@ function projectLabel(projectId: string) {
         />
       </el-drawer>
       <p class="user-management__note">
-        管理员可使用全部 Project；普通用户仅能在获分配的业务入口管理本人任务。Project
-        不会授予配置管理等管理员权限。
+        管理员默认只管理获授权的 Project，启用全平台管理后才能管理全部 Project。
+        普通成员只能在获授权的 Project 中管理本人任务。
       </p>
       <el-dialog
         :model-value="issued !== null"
         title="访问密钥已签发"
-        width="560px"
+        width="min(560px, 94vw)"
         destroy-on-close
         :close-on-click-modal="false"
         @close="issued = null"
@@ -551,7 +551,7 @@ function projectLabel(projectId: string) {
       <el-dialog
         v-model="opened"
         :title="editing ? '编辑用户' : '新增用户'"
-        width="520px"
+        width="min(520px, 94vw)"
         destroy-on-close
         :close-on-click-modal="!saving"
         :close-on-press-escape="!saving"
@@ -601,7 +601,7 @@ function projectLabel(projectId: string) {
                 />
               </el-option-group> </el-select
           ></label>
-          <label v-if="definition?.projectScope === 'all'">
+          <label v-if="definition?.projectScope === 'all'" class="platform-scope">
             <input
               v-model="form.allProjects"
               type="checkbox"
@@ -740,6 +740,7 @@ function projectLabel(projectId: string) {
 }
 .user-management__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -763,6 +764,11 @@ function projectLabel(projectId: string) {
 .user-management__form label {
   display: grid;
   gap: 8px;
+}
+.user-management__form .platform-scope {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
 }
 .user-management__form p {
   margin: 0;
