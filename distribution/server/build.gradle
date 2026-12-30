@@ -10,8 +10,18 @@ sourceSets {
         runtimeClasspath += sourceSets.stagingCanary.output
     }
 }
+configurations {
+    previewHostRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        }
+    }
+}
 configurations.stagingCanaryTestImplementation.extendsFrom(configurations.stagingCanaryImplementation)
 dependencies {
+    previewHostRuntime project(':worker_simulator_jvm')
     stagingCanaryImplementation project(':runtime_client_jvm')
     stagingCanaryImplementation 'com.google.code.gson:gson:2.14.0'
     stagingCanaryImplementation 'org.apache.commons:commons-csv:1.14.1'
@@ -376,10 +386,8 @@ tasks.register('stagePreviewFrontend', Sync) {
 }
 
 tasks.register('stagePreviewHost', Sync) {
-    dependsOn ':worker_simulator_jvm:jar'
     into previewDirectory.map { it.dir('host') }
-    from(project(':worker_simulator_jvm').tasks.named('jar')) { into 'lib' }
-    from(project(':worker_simulator_jvm').configurations.runtimeClasspath) { into 'lib' }
+    from(configurations.previewHostRuntime) { into 'lib' }
     from(project(':worker_simulator_jvm').file('config')) {
         include 'lab.json', 'messages.json', 'products.json'
         into 'config'
