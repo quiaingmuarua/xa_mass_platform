@@ -17,7 +17,7 @@ final class WalletAmounts {
     BigDecimal outsideFinish=ZERO, outsidePosting=ZERO;
     final Map<String,BigDecimal> sources=new LinkedHashMap<>();
     Set<LocalDate> discrepancies=Set.of();
-    boolean broken;
+    boolean broken, missingActivity;
 
     void source(String name,BigDecimal amount) {
         sources.merge(name,amount,BigDecimal::add);
@@ -40,6 +40,7 @@ final class WalletAmounts {
         outsidePosting=outsidePosting.add(part.outsidePosting);
         part.sources.forEach((k,v)->sources.merge(k,v,BigDecimal::add));
         broken|=part.broken;
+        missingActivity|=part.missingActivity;
         if (!part.discrepancies.isEmpty()) {
             if (discrepancies.isEmpty()) discrepancies=new HashSet<>();
             discrepancies.addAll(part.discrepancies);
@@ -49,10 +50,11 @@ final class WalletAmounts {
     WalletReconciliation.Amounts result(boolean complete) {
         var rows=new LinkedHashMap<String,String>();
         sources.forEach((k,v)->rows.put(k,usd(v)));
-        var expected=opening.add(receiptIn).subtract(receiptOut);
-        return new WalletReconciliation.Amounts(usd(opening),usd(in),usd(out),usd(closing),rows,
-                usd(in.subtract(receiptIn)),complete ? usd(out.subtract(receiptOut)) : null,
-                complete ? usd(expected) : null,complete ? usd(closing.subtract(expected)) : null,
+        var expected=complete && opening!=null ? opening.add(receiptIn).subtract(receiptOut) : null;
+        return new WalletReconciliation.Amounts(opening==null ? null : usd(opening),
+                missingActivity ? null : usd(in),missingActivity ? null : usd(out),closing==null ? null : usd(closing),rows,
+                missingActivity ? null : usd(in.subtract(receiptIn)),complete && !missingActivity ? usd(out.subtract(receiptOut)) : null,
+                expected==null ? null : usd(expected),expected==null || closing==null ? null : usd(closing.subtract(expected)),
                 complete ? usd(outsideFinish) : null,complete ? usd(outsidePosting) : null,
                 discrepancies.size(),broken);
     }

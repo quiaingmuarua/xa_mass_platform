@@ -79,6 +79,30 @@ class WalletReconciliationTest {
         }
     }
 
+    @Test void receiptsSummarizeTheirOwnCutAcrossFiltersAndPageTurns() throws Exception {
+        try (var db=PgFixture.open(root)) {
+            var wallet=new PlatformWallet(db,Optional.of(new PlatformWallet.InitialZone(ZoneId.of("UTC+08:00"))));
+            var day=wallet.calendar().firstDay();
+            var reports=new WalletReconciliation(db,wallet);
+            var before=reports.statement("1001",day,day);
+            assertThat(before.period().zone()).isEqualTo("UTC+08:00");
+            assertThat(before.period().fixedSeconds()).isEqualTo(28800L);
+            assertThat(before.days().getFirst().amounts().sourcesUsd()).isEmpty();
+            wallet.adjust("1001","1000",change("5"));
+            wallet.adjust("1001","1000",change("2"));
+            var first=reports.receipts("admin","1001",day,"topup",null,1);
+            assertThat(first.rows()).hasSize(1);
+            assertThat(first.dayAmounts().sourcesUsd()).containsEntry("topup","7");
+            wallet.adjust("1001","1000",change("-1"));
+            var next=reports.receipts("admin","1001",day,"topup",first.nextCursor(),1);
+            assertThat(next.rows()).hasSize(1).doesNotContainAnyElementsOf(first.rows());
+            assertThat(next.dayAmounts().sourcesUsd()).containsEntry("topup","7").containsEntry("correction_out","-1");
+            assertThat(next.dayAmounts().closingUsd()).isEqualTo("6");
+            assertThat(first.dayAmounts().closingUsd()).isEqualTo("7");
+            assertThat(reports.receipts("admin","1001",day,"finished",null,1).dayAmounts()).isNull();
+        }
+    }
+
     @Test void fixedOffsetsAreNotInterpretedAsPosixOffsetsAndCannotChangeOnRestart() throws Exception {
         var zone=ZoneOffset.of("-10:30");
         try (var db=PgFixture.open(root)) {
@@ -142,6 +166,45 @@ class WalletReconciliationTest {
             assertThat(explained.discrepancyDays()).isZero();
             assertThat(explained.sourcesUsd()).containsEntry("batch","-5").doesNotContainKey("llm");
             assertThat(reports.receipts("manager","1001",day,"batch",null,20).rows().getFirst().related()).isEqualTo("task-a");
+        }
+    }
+
+    @Test void damagedNextOpeningCannotReplaceEitherDaysRecordedBalances() throws Exception {
+        try (var db=PgFixture.open(root); var owner=PgFixture.maintenance(root); var s=owner.createStatement()) {
+            new PlatformWallet(db);
+            s.execute("UPDATE platform.credit_calendar SET started=started-interval '5 days',first_day=first_day-5");
+            var wallet=new PlatformWallet(db);
+            var reports=new WalletReconciliation(db,wallet);
+            var today=wallet.calendar().firstDay().plusDays(5);
+            var first=today.minusDays(2);
+            wallet.adjust("1001","1000",change("100"));
+            s.execute("UPDATE platform.credit_accounts SET posting_day=posting_day-2;"+
+                    "UPDATE platform.credit_adjustments SET posting_day=posting_day-2");
+            wallet.adjust("1001","1000",change("20"));
+            // Damage just the second opening. The archived close and active balance are untouched.
+            s.execute("UPDATE platform.credit_accounts SET opening=900000000000000000 WHERE user_id='1001'");
+            var left=reports.statement("1001",first,first);
+            var right=reports.statement("1001",today,today);
+            var both=reports.statement("1001",first,today);
+            assertThat(left.account().amounts().closingUsd()).isEqualTo("100");
+            assertThat(left.account().amounts().balanceDifferenceUsd()).isEqualTo("0");
+            assertThat(left.days().getFirst().amounts()).isEqualTo(both.days().getFirst().amounts());
+            assertThat(right.account().amounts().openingUsd()).isEqualTo("90");
+            assertThat(right.account().amounts().closingUsd()).isEqualTo("120");
+            assertThat(right.days().getFirst().amounts()).isEqualTo(both.days().getLast().amounts());
+            assertThat(both.account().amounts().brokenContinuity()).isTrue();
+            assertThat(both.account().amounts().closingUsd()).isEqualTo("120");
+            assertThat(reports.overview("admin",first,first,"all",null,null,10).totals().closingUsd()).isEqualTo("100");
+            var gap=reports.statement("1001",first.plusDays(1),first.plusDays(1));
+            assertThat(gap.account().amounts().openingUsd()).isNull();
+            assertThat(gap.account().amounts().closingUsd()).isNull();
+            assertThat(gap.account().amounts().balanceDifferenceUsd()).isNull();
+            assertThat(gap.account().amounts().brokenContinuity()).isTrue();
+            assertThat(reports.overview("admin",first,today,"incomplete",null,null,10).rows())
+                    .extracting(WalletReconciliation.Account::userId).containsExactly("1001");
+            assertThat(gap.days().getFirst().amounts()).isEqualTo(both.days().get(1).amounts());
+            assertThat(reports.overview("admin",first,first.plusDays(1),"all",null,null,10)
+                    .totals().closingUsd()).isNull();
         }
     }
 

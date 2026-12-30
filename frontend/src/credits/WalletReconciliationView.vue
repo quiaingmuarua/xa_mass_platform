@@ -42,8 +42,9 @@ const pending = ref(false),
 const day = ref(""),
   source = ref("all");
 const detail = ref<HTMLElement>();
-const daily = computed(
-  () => statement.value?.days.find((entry) => entry.day === day.value)?.amounts
+const daily = computed(() => receipts.value?.dayAmounts);
+const detailIncomplete = computed(
+  () => receipts.value?.period.missingEvidence || receipts.value?.period.catchingUp
 );
 let request: AbortController | undefined;
 const previous = ref<(string | undefined)[]>([]);
@@ -89,10 +90,11 @@ const negative = ["llm", "batch", "correction_out", "transfer_out"];
 function nonzero(v?: string | null) {
   return v != null && v !== "0";
 }
-function stamp(value: number) {
-  return siteTime(value, period.value!.zone);
+function stamp(value: number, calendar = period.value!) {
+  return siteTime(value, calendar.zone, calendar.fixedSeconds);
 }
 function state(a: Amounts | null | undefined, unknown = false) {
+  if (a && a.incomingUsd == null) return "余额证据不足";
   if (a?.discrepancyDays) return a.brokenContinuity ? "余额不连续" : "存在差异";
   if (unknown) return "待确认";
   if (!a || period.value?.missingEvidence) return "证据不足";
@@ -278,6 +280,7 @@ onBeforeUnmount(() => request?.abort());
       <div
         v-if="
           period.partialHistory ||
+          (totals && totals.incomingUsd == null) ||
           incomplete ||
           period.gapFrom != null ||
           statement?.live.reconciling
@@ -291,6 +294,9 @@ onBeforeUnmount(() => request?.abort());
               ? "下列金额仅覆盖启用后的部分。"
               : "所选期间尚未启用对账。"
           }}
+        </p>
+        <p v-if="totals && totals.incomingUsd == null">
+          相邻记录不连续，无法确认的余额、收支和差额显示为“—”。
         </p>
         <p v-if="period.catchingUp">
           XA LLM 汇总追赶中。实扣和相关差额暂不下结论，请稍后刷新。
@@ -536,7 +542,7 @@ onBeforeUnmount(() => request?.abort());
           </select>
         </header>
         <div v-if="daily" class="diff">
-          <span>日汇总 · USD</span>
+          <span>记账日汇总 · USD</span>
           <button
             v-for="(value, key) in daily.sourcesUsd"
             :key="key"
@@ -546,14 +552,14 @@ onBeforeUnmount(() => request?.abort());
             {{ sourceNames[key] ?? key }} {{ money(value) }}
           </button>
           <span v-if="!Object.keys(daily.sourcesUsd).length">{{
-            incomplete ? "部分凭证尚未确认" : "没有已入账凭证"
+            detailIncomplete ? "部分凭证尚未确认" : "当日汇总无分项"
           }}</span>
         </div>
         <p v-if="detailError" role="alert" class="error">{{ detailError }}</p>
         <p v-else-if="pending" role="status">正在读取原始凭证…</p>
         <template v-else-if="receipts">
           <p>
-            本次读取截至 {{ stamp(receipts.period.asOf) }} ·
+            本次读取截至 {{ stamp(receipts.period.asOf, receipts.period) }} ·
             {{
               source === "finished" ? "按完成日筛选，仅含已实扣的调用" : "按记账日筛选"
             }}
@@ -592,14 +598,20 @@ onBeforeUnmount(() => request?.abort());
                 <tr v-for="row of receipts.rows" :key="row.source + row.id">
                   <td>{{ sourceNames[row.source] ?? row.source }}</td>
                   <td data-label="变动 · USD">{{ money(row.amountUsd) }}</td>
-                  <td data-label="业务时间">{{ stamp(row.occurredAt) }}</td>
+                  <td data-label="业务时间">
+                    {{ stamp(row.occurredAt, receipts.period) }}
+                  </td>
                   <td data-label="记账日">
                     {{ row.postingDay ?? "证据不足" }}
                     <b
                       v-if="
                         row.source === 'llm' &&
                         row.postingDay &&
-                        siteDay(row.occurredAt, period.zone) !== row.postingDay
+                        siteDay(
+                          row.occurredAt,
+                          receipts.period.zone,
+                          receipts.period.fixedSeconds
+                        ) !== row.postingDay
                       "
                       class="warn"
                       >跨日</b

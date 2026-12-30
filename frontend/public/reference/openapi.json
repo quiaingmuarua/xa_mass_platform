@@ -3586,6 +3586,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "fixedSeconds" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "from" : {
             "format" : "date",
             "type" : "string"
@@ -4281,6 +4285,9 @@
       },
       "Receipts" : {
         "properties" : {
+          "dayAmounts" : {
+            "$ref" : "#/components/schemas/Amounts"
+          },
           "nextCursor" : {
             "type" : "string"
           },

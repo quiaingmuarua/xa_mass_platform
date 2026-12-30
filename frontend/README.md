@@ -175,8 +175,10 @@ receipt lookup remain available. The panel hides stale balances and pauses new e
 Platform wallet managers can open **钱包对账** or **期间对账** in a user's wallet.
 Select up to 62 site dates. The overview includes every wallet in its totals even
 when filtering the user list. Choose **存在差异** or **证据不足或待确认**, open a
-user and select a day and source. Check the cutoff shown on each view. The live
-available balance can include later changes. Select XA LLM to check raw debits
+user and select a day and source. A dash marks amounts that cannot be established.
+Check the cutoff shown on each view. The receipt panel refreshes the entire posting
+day's breakdown with every page. The live available balance can include later
+changes. Select XA LLM to check raw debits
 against the projection or choose the completion-date view to investigate late
 settlement. Refresh manually. The Mock has no authoritative database evidence.
 See [the report contract](../server_jvm/README.md#wallet-reconciliation).

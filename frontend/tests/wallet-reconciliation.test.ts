@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { developmentUsers } from "@/development-users";
 import { routeAllowed } from "@/router/access";
 import { consoleRoutes } from "@/router";
-import { formatUsd, siteDay, walletReports } from "@/credits/reconciliation";
+import { formatUsd, siteDay, siteTime, walletReports } from "@/credits/reconciliation";
 import { ADMIN } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -49,6 +49,21 @@ it("leaves exact credits as text and uses the site calendar across DST", () => {
   );
 });
 
+it("formats the pinned Java offset for clocks and day boundaries without changing the zone label", () => {
+  const midnight = Date.parse("2026-12-30T16:00:00Z");
+  for (const zone of ["UTC+08:00", "GMT+08:00", "UT+08:00"]) {
+    expect(siteDay(midnight - 1, zone, 28800)).toBe("2026-12-30");
+    expect(siteDay(midnight, zone, 28800)).toBe("2026-12-31");
+    expect(siteTime(midnight, zone, 28800)).toContain("00:00:00");
+  }
+  expect(siteDay(Date.parse("2026-12-31T00:00:00Z"), "GMT-10:30", -37800)).toBe(
+    "2026-12-30"
+  );
+  expect(siteDay(Date.parse("2026-12-30T18:29:40Z"), "+05:30:20", 19820)).toBe(
+    "2026-12-31"
+  );
+});
+
 it("fetches independent cuts, preserving evidence flags and scoped pagination", async () => {
   const period = {
     from: "2026-12-30",
@@ -81,6 +96,16 @@ it("fetches independent cuts, preserving evidence flags and scoped pagination", 
         period,
         userId: "1001",
         source: "llm",
+        dayAmounts: {
+          incomingUsd: "7",
+          outgoingUsd: "0.0000000000000001",
+          openingUsd: "0",
+          closingUsd: "6.9999999999999999",
+          sourcesUsd: { topup: "7", llm: "-0.0000000000000001" },
+          incomingDifferenceUsd: "0",
+          discrepancyDays: 0,
+          brokenContinuity: false
+        },
         rows: [
           {
             source: "llm",
@@ -108,6 +133,7 @@ it("fetches independent cuts, preserving evidence flags and scoped pagination", 
     signal
   );
   expect(receipts.rows[0]?.amountUsd).toBe("-0.0000000000000001");
+  expect(receipts.dayAmounts?.sourcesUsd.topup).toBe("7");
   expect(receipts.projectedDebitUsd).toBeUndefined();
   await expect(reader.statement("1001", {}, signal)).rejects.toMatchObject({
     status: 403

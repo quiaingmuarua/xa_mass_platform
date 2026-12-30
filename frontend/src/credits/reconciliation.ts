@@ -24,6 +24,7 @@ const period = z.object({
   from: date,
   to: date,
   zone: z.string(),
+  fixedSeconds: z.number().int().nullish(),
   asOf: z.number(),
   enabledAt: z.number(),
   coveredFrom: date.nullish(),
@@ -34,12 +35,12 @@ const period = z.object({
   gapTo: z.number().nullish()
 });
 const amounts = z.object({
-  openingUsd: usd,
-  incomingUsd: usd,
-  outgoingUsd: usd,
-  closingUsd: usd,
+  openingUsd: usd.nullish(),
+  incomingUsd: usd.nullish(),
+  outgoingUsd: usd.nullish(),
+  closingUsd: usd.nullish(),
   sourcesUsd: z.record(z.string(), usd),
-  incomingDifferenceUsd: usd,
+  incomingDifferenceUsd: usd.nullish(),
   outgoingDifferenceUsd: usd.nullish(),
   expectedClosingUsd: usd.nullish(),
   balanceDifferenceUsd: usd.nullish(),
@@ -76,6 +77,7 @@ const receipts = z.object({
   nextCursor: z.string().nullish(),
   rawDebitUsd: usd.nullish(),
   projectedDebitUsd: usd.nullish(),
+  dayAmounts: amounts.nullish(),
   rows: z.array(
     z.object({
       source: z.string(),
@@ -98,25 +100,34 @@ export function formatUsd(value?: string | null) {
   const [whole, part] = value.split(".");
   return whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? "." + part : "");
 }
-export function siteDay(ms: number, zone: string) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: zone === "Z" ? "UTC" : zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(ms);
-}
-export function siteTime(ms: number, zone: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: zone === "Z" ? "UTC" : zone,
+// Java accepts fixed offsets (including seconds) that Intl does not parse as zone names.
+// Use the pinned offset for those calendars; named regions still need their DST rules.
+function siteDate(
+  ms: number,
+  zone: string,
+  fixedSeconds: number | null | undefined,
+  clock: boolean
+) {
+  return new Intl.DateTimeFormat(clock ? "zh-CN" : "sv-SE", {
+    timeZone: fixedSeconds != null || zone === "Z" ? "UTC" : zone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false
-  }).format(ms);
+    ...(clock
+      ? ({
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        } as const)
+      : {})
+  }).format(ms + (fixedSeconds ?? 0) * 1000);
+}
+export function siteDay(ms: number, zone: string, fixedSeconds?: number | null) {
+  return siteDate(ms, zone, fixedSeconds, false);
+}
+export function siteTime(ms: number, zone: string, fixedSeconds?: number | null) {
+  return siteDate(ms, zone, fixedSeconds, true);
 }
 
 type Selection = Record<string, string | undefined>;

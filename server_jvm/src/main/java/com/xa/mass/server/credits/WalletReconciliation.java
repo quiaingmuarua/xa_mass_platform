@@ -24,7 +24,7 @@ import static com.xa.mass.server.credits.PlatformWallet.usd;
 /** A fresh, read-only committed cut for every report. No writer lock, long-lived snapshot or result cache. */
 @Service
 public final class WalletReconciliation {
-    public record Period(LocalDate from,LocalDate to,String zone,long asOf,long enabledAt,LocalDate coveredFrom,
+    public record Period(LocalDate from,LocalDate to,String zone,Long fixedSeconds,long asOf,long enabledAt,LocalDate coveredFrom,
                          boolean partialHistory,boolean catchingUp,boolean missingEvidence,Long gapFrom,Long gapTo) {}
     public record Amounts(String openingUsd,String incomingUsd,String outgoingUsd,String closingUsd,
                           Map<String,String> sourcesUsd,String incomingDifferenceUsd,String outgoingDifferenceUsd,
@@ -37,7 +37,7 @@ public final class WalletReconciliation {
     public record Statement(Period period,Account account,List<Day> days,PlatformWallet.Balance live) {}
     public record Receipt(String source,String id,String amountUsd,long occurredAt,LocalDate postingDay,String related) {}
     public record Receipts(Period period,String userId,String source,List<Receipt> rows,String nextCursor,
-                           String rawDebitUsd,String projectedDebitUsd) {}
+                           String rawDebitUsd,String projectedDebitUsd,Amounts dayAmounts) {}
 
     private static final int TAIL=16_384;
     private static final Set<String> SOURCES=Set.of("all","llm","finished","batch","transfer_in","transfer_out",
@@ -132,7 +132,7 @@ public final class WalletReconciliation {
                 p.setLong(1,applied);
                 try (var rows=p.executeQuery()) { missing=rows.next(); }
             }
-            var period=new Period(from,to,calendar.zone().getId(),instant.toEpochMilli(),calendar.started().toEpochMilli(),
+            var period=new Period(from,to,calendar.zone().getId(),calendar.offset(),instant.toEpochMilli(),calendar.started().toEpochMilli(),
                     start.isAfter(to) ? null : start,!from.isAfter(calendar.firstDay()),behind,missing,gapFrom,gapTo);
             return new Cut(period,applied,high,progress!=null);
         }
@@ -157,11 +157,11 @@ public final class WalletReconciliation {
                 boolean unknown=wallet.reconciling(id);
                 if (unknown) uncertain++;
                 if (problem) differences++;
-                total.opening=total.opening.add(part.opening);
-                total.closing=total.closing.add(part.closing);
+                total.opening=sumKnown(total.opening,part.opening);
+                total.closing=sumKnown(total.closing,part.closing);
                 total.add(part);
                 if (user!=null && !id.equals(user) || filter.equals("difference") && !problem ||
-                        filter.equals("incomplete") && !unknown && cut.complete() &&
+                        filter.equals("incomplete") && !unknown && !part.missingActivity && cut.complete() &&
                                 !cut.period.partialHistory() && cut.period.gapFrom()==null) continue;
                 matches++;
                 if (after!=null && id.compareTo(after)<=0) continue;
@@ -176,12 +176,17 @@ public final class WalletReconciliation {
     public Statement statement(String user,LocalDate from,LocalDate to) {
         return read(from,to,(c,cut) -> {
             var days=new ArrayList<Day>();
-            var account=accounts(c,cut,user,days).get(user);
-            if (account==null) throw new ServerException(ServerErrorCode.CREDIT_ACCOUNT_NOT_FOUND,"credits.reconciliation",null,null);
+            var account=account(c,cut,user,days);
             var balance=wallet.balance(user);
-            return new Statement(cut.period,new Account(user,cut.start()==null ? null : account.amounts.result(cut.complete()),
+            return new Statement(cut.period,new Account(user,cut.start()==null ? null : account.result(cut.complete()),
                     balance.reconciling()),days,balance);
         });
+    }
+
+    private WalletAmounts account(Connection c,Cut cut,String user,List<Day> detail) throws SQLException {
+        var ledger=accounts(c,cut,user,detail).get(user);
+        if (ledger==null) throw new ServerException(ServerErrorCode.CREDIT_ACCOUNT_NOT_FOUND,"credits.reconciliation",null,null);
+        return ledger.amounts;
     }
 
     // Keep only one running total per user. The two indexed neighbors also reveal missing
@@ -283,67 +288,82 @@ public final class WalletReconciliation {
         return results;
     }
 
+    private static BigDecimal sumKnown(BigDecimal a,BigDecimal b) {
+        return a==null || b==null ? null : a.add(b);
+    }
+
     private static final class Ledger {
         final WalletAmounts amounts=new WalletAmounts();
-        BigDecimal expected=BigDecimal.ZERO;
-        long version,last;
+        BigDecimal followingOpening=BigDecimal.ZERO;
+        long version,followingVersion;
         LocalDate date;
         WalletAmounts day;
+        // Only dates with application evidence but no wallet row need buffering.
+        Map<LocalDate,WalletAmounts> withoutPosting;
         Ledger() {}
         Ledger(ResultSet r) throws SQLException {
             amounts.opening=amounts.closing=r.getBigDecimal(2);
             version=r.getLong(3);
-            expected=r.getBigDecimal(4);
-            last=r.getLong(5);
+            followingOpening=r.getBigDecimal(4);
+            followingVersion=r.getLong(5);
         }
         void accept(ResultSet r,Cut cut,List<Day> detail) throws SQLException {
             var when=r.getObject(2,LocalDate.class);
-            if (!when.equals(date)) {
-                closeDay(cut,detail);
-                if (detail!=null) idleUntil(when,cut,detail);
-                date=when;
-                day=new WalletAmounts();
-                day.opening=day.closing=amounts.closing;
-            }
             String source=r.getString(3);
             if (source==null) {
-                day.broken=day.opening.compareTo(r.getBigDecimal(4))!=0 ||
-                        version!=r.getLong(8) || r.getLong(9)<=r.getLong(8);
+                var opening=r.getBigDecimal(4);
+                boolean broken=advance(when,opening,r.getLong(8),cut,detail);
+                day=new WalletAmounts();
+                date=when;
+                day.broken=broken || r.getLong(9)<=r.getLong(8);
+                day.opening=opening;
                 day.in=r.getBigDecimal(5);
                 day.out=r.getBigDecimal(6);
                 day.closing=r.getBigDecimal(7);
                 version=r.getLong(9);
-            } else if (source.equals("outside_finish")) day.outsideFinish=r.getBigDecimal(4);
-            else if (source.equals("outside_posting")) day.outsidePosting=r.getBigDecimal(4);
-            else day.source(source,r.getBigDecimal(4));
+                return;
+            }
+            var row=day;
+            if (!when.equals(date)) {
+                if (withoutPosting==null) withoutPosting=new HashMap<>();
+                row=withoutPosting.computeIfAbsent(when,ignored -> new WalletAmounts());
+            }
+            if (source.equals("outside_finish")) row.outsideFinish=r.getBigDecimal(4);
+            else if (source.equals("outside_posting")) row.outsidePosting=r.getBigDecimal(4);
+            else row.source(source,r.getBigDecimal(4));
+        }
+
+        // Neighbors check continuity. Never replace a recorded close with the next opening
+        // or a recorded opening with the previous close. Carry across proven idle days only.
+        boolean advance(LocalDate until,BigDecimal nextOpening,long nextVersion,Cut cut,List<Day> detail) {
+            var closing=day==null ? amounts.closing : day.closing;
+            boolean broken=version!=nextVersion || closing.compareTo(nextOpening)!=0;
+            if (day!=null) {
+                day.broken|=broken;
+                record(date,day,cut,detail);
+                day=null;
+            }
+            if (detail!=null || broken || withoutPosting!=null) {
+                for (var d=date==null ? cut.start() : date.plusDays(1);d.isBefore(until);d=d.plusDays(1)) {
+                    var idle=withoutPosting==null ? null : withoutPosting.get(d);
+                    if (idle==null) idle=new WalletAmounts();
+                    idle.broken=idle.missingActivity=broken;
+                    idle.opening=idle.closing=broken ? null : closing;
+                    record(d,idle,cut,detail);
+                }
+                withoutPosting=null;
+            }
+            return broken;
+        }
+        void record(LocalDate when,WalletAmounts row,Cut cut,List<Day> detail) {
+            row.finish(when,cut.complete());
+            if (when.equals(cut.start())) amounts.opening=row.opening;
+            amounts.closing=row.closing;
+            amounts.add(row);
+            if (detail!=null) detail.add(new Day(when,row.result(cut.complete())));
         }
         void finish(Cut cut,List<Day> detail) {
-            var closing=day==null ? amounts.closing : day.closing;
-            if (last!=version || expected.compareTo(closing)!=0) {
-                if (day==null) {
-                    date=cut.start();
-                    day=new WalletAmounts();
-                    day.opening=amounts.closing;
-                }
-                day.broken=true;
-                day.closing=expected;
-            }
-            closeDay(cut,detail);
-            if (detail!=null) idleUntil(cut.end(),cut,detail);
-        }
-        void closeDay(Cut cut,List<Day> detail) {
-            if (day==null) return;
-            day.finish(date,cut.complete());
-            amounts.add(day);
-            amounts.closing=day.closing;
-            if (detail!=null) detail.add(new Day(date,day.result(cut.complete())));
-            day=null;
-        }
-        void idleUntil(LocalDate until,Cut cut,List<Day> rows) {
-            var idle=new WalletAmounts();
-            idle.opening=idle.closing=amounts.closing;
-            for (var d=cut.start().plusDays(rows.size());d.isBefore(until);d=d.plusDays(1))
-                rows.add(new Day(d,idle.result(cut.complete())));
+            advance(cut.end(),followingOpening,followingVersion,cut,detail);
         }
     }
 
@@ -355,7 +375,7 @@ public final class WalletReconciliation {
             var after=open(scope,cursor);
             boolean finished=source.equals("finished");
             var page=new ArrayList<Receipt>();
-            if (cut.start()==null && !finished) return new Receipts(cut.period,user,source,page,null,null,null);
+            if (cut.start()==null && !finished) return new Receipts(cut.period,user,source,page,null,null,null,null);
             var zone=wallet.calendar().zone();
             // The posting interval is a contiguous sequence range. Completion time uses
             // the existing user/time index and may point to a different posting interval.
@@ -398,6 +418,9 @@ public final class WalletReconciliation {
                 var last=page.getLast();
                 next=seal(scope,last.occurredAt()+","+last.id()+","+last.source());
             }
+            // A drill-down or page turn can observe postings newer than the parent statement.
+            // Keep the unfiltered day summary, selected rows and raw check in this same cut.
+            var summary=finished ? null : account(c,cut,user,null);
             String raw=null,projected=null;
             if (source.equals("llm") || source.equals("all")) {
                 // Recompute the WHOLE day from original calls, independently of both the
@@ -406,13 +429,10 @@ public final class WalletReconciliation {
                     bind(p,user,day,day);
                     try (var r=p.executeQuery()) { r.next(); raw=usd(r.getBigDecimal(1)); }
                 }
-                if (cut.complete()) try (var p=c.prepareStatement("SELECT coalesce(sum(debited),0) FROM ("+
-                        CALLS+") f WHERE user_id=? AND posting_day=?")) {
-                    bind(p,cut.hasProjection(),day,cut.end(),day,cut.end(),cut.applied(),cut.high(),user,day);
-                    try (var r=p.executeQuery()) { r.next(); projected=usd(r.getBigDecimal(1)); }
-                }
+                if (cut.complete()) projected=usd(summary.sources.getOrDefault("llm",BigDecimal.ZERO).negate());
             }
-            return new Receipts(cut.period,user,source,page,next,raw,projected);
+            return new Receipts(cut.period,user,source,page,next,raw,projected,
+                    summary==null ? null : summary.result(cut.complete()));
         });
     }
 

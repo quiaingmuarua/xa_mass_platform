@@ -466,8 +466,11 @@ The account row keeps the cutover balance and its latest activity day. A signed
 change increments the account version and the corresponding positive incoming
 or outgoing total. On the next active day the same transaction inserts the previous
 opening, both gross totals, actual closing and version interval into
-`platform.credit_days`. Empty dates carry the preceding close. No midnight process
-is required. The application receives the posting day before committing its receipt.
+`platform.credit_days`. Adjacent records check continuity without changing either
+recorded balance. Empty dates carry the preceding close only when both balances
+and versions connect. Otherwise the report leaves the gap's balances and gross
+flows unknown and includes the wallet in the incomplete filter. No midnight
+process is required. The application receives the posting day before committing its receipt.
 Rejected corrections, replay, reservations and zero gifts produce no activity.
 
 All three GETs under `/api/v1/credits/reconciliation` require platform management,
@@ -478,7 +481,10 @@ incomplete). Append `/{userId}` for daily figures and a separate live balance.
 Append `/{userId}/receipts?day=YYYY-MM-DD` to inspect original receipt IDs.
 `source=llm` selects posted calls and `source=finished` selects paid calls by
 completion date. A cursor is scoped to the caller and selection. Every read uses
-a new read-only repeatable-read snapshot. Replace totals on refresh or pagination.
+a new read-only repeatable-read snapshot. Each posting-day page returns the full
+`dayAmounts` for that user and day from the same snapshot, across all sources and
+pages. The completion-date view omits this summary. For fixed-offset calendars
+`period.fixedSeconds` supplies the signed UTC offset. Replace totals on refresh or pagination.
 
 Compare each account/day before summing the period. Positive and negative
 adjustments are separate, transfers contribute equal opposite amounts, and each
