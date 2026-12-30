@@ -166,6 +166,8 @@ const CONSOLE_SHARED_ALLOWLIST = new Set<string>([
   "@/demo-directory",
   "@/layouts/AppSwitch.vue",
   "@/layouts/BuildInfo.vue",
+  // Shared pure calendar formatting for the two reporting surfaces.
+  "@/report-calendar",
   "@/runtime-context",
   "@/runtime-viewer/config",
   "@/runtime-viewer/data-source",
@@ -395,6 +397,14 @@ describe("xa-llm/web architecture boundaries", () => {
       PREVIEW_UI_CHROME_ALLOWLIST,
       "business domains must use useWorkspaceApi()/previewModeKey instead of importing preview/"
     );
+  });
+
+  it("keeps the shared report calendar independent of both applications", () => {
+    const calendar = fs.readFileSync(
+      path.join(repoRoot, "frontend/src/report-calendar.ts"),
+      "utf8"
+    );
+    expect(calendar).not.toMatch(/\bimport\b|\bfrom\s*["']/);
   });
 
   it("restricts main Console (@/) imports to approved shared foundation modules", () => {

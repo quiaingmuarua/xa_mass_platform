@@ -119,13 +119,21 @@ may lag a response. Refresh after commit. Monitor growth and free space.
 There is no automatic purge.
 
 V9 creates `llm.usage_user_day` and `llm.usage_rollup_state` without
-rewriting calls. Reporting reads at most 62 local calendar days. Earlier
-facts remain on disk and are searchable by exact call or message ID.
+rewriting calls. V19 adds final-output and conditional-price evidence, a
+separate standard pricing reason, actual instance days and the historical
+coverage boundary. Ordinary Usage reads the recent window. [Business
+reconciliation](../README.md#business-reconciliation) can read any covered
+62-day interval. An exact call or message ID can still search across dates.
 Plan disk space for continued growth, WAL, temporary files and recovery copies.
 
 One background consumer starts with the committed high sequence. It scans
-the initial window in (finished, sequence) order, then processes newer rows
-in committed sequence order, including late completions. The single writer
+the initial prefix in descending (finished, sequence) order and publishes
+complete recent dates first. It alternates older batches with new sequence
+ranges, including late completions. Both dimensions commit with their common
+checkpoint. `rollup.coveredFrom` shows the earliest published day while older
+dates are building. The wallet normally shares this batch. Its own checkpoint
+can continue during a business rebuild or rollback. Check `rollup.walletThrough`
+against wallet progress when diagnosing catch-up. The single writer
 takes its state row before allocating sequences. Sequence gaps are harmless.
 Each transaction merges up to 16,384 calls and advances its checkpoint.
 Notifications coalesce until a second of quiet, 240 seconds or a batch.

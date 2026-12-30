@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteTime } from "@/report-calendar";
 import { meteringReasons, settlementReasons } from "./diagnostics";
 import { accessReasons } from "../shared/api";
 import { supplyKey, origin } from "../supply/summary";
@@ -8,6 +9,7 @@ import { resourceLink } from "../pages";
 import PriceTable from "../shared/PriceTable.vue";
 import {
   type Line,
+  agencyName,
   debitLabels,
   usd,
   pricingLabels,
@@ -38,6 +40,7 @@ const names = {
 const props = defineProps<{
   call: Call;
   line?: Line;
+  calendar?: { zone: string; fixedSeconds?: number | null };
   global: boolean;
   admin?: boolean;
   trace: boolean;
@@ -203,7 +206,15 @@ const reasons: Record<string, string> = {
           <dd>{{ call.userId }}</dd></template
         >
         <dt>结束时间</dt>
-        <dd>{{ stamp(call.finishedAt, true) }}</dd>
+        <dd>
+          {{
+            calendar
+              ? siteTime(call.finishedAt, calendar.zone, calendar.fixedSeconds) +
+                " · " +
+                calendar.zone
+              : stamp(call.finishedAt, true)
+          }}
+        </dd>
       </dl>
       <section v-if="line">
         <h3>
@@ -219,8 +230,39 @@ const reasons: Record<string, string> = {
             {{ debitLabels[line.debitStatus ?? "legacy"] }} ·
             {{ usd(line.debitedUsd, true) }}
           </dd>
-          <dt>官方标准价值</dt>
-          <dd>{{ usd(line.valueUsd, true) }} · {{ pricingLabels[line.pricing] }}</dd>
+          <template v-if="line.agency">
+            <dt>业务归属</dt>
+            <dd>{{ agencyName(line.agency) }}</dd>
+            <dt>实际实例</dt>
+            <dd>{{ call.provider || "未归属" }}</dd>
+            <dt v-if="line.debitStatus === 'charged'">钱包记账日</dt>
+            <dd v-if="line.debitStatus === 'charged'">
+              {{ line.postingDay || "历史记账日未知" }}
+            </dd>
+          </template>
+          <dt>官方标准参考价值</dt>
+          <dd>
+            {{ usd(line.valueUsd, true) }} · {{ pricingLabels[line.pricing] }}
+            <small v-if="line.price.conditional"
+              >按基础费率计算，未包含阶梯和特殊条件。</small
+            >
+          </dd>
+          <template v-if="call.streaming">
+            <dt>最终输出计量</dt>
+            <dd>
+              {{
+                line.finalOutput == null
+                  ? "历史未验证"
+                  : line.finalOutput
+                    ? "已报告"
+                    : "未取得最终用量"
+              }}
+            </dd>
+          </template>
+          <template v-if="line.pricingReason">
+            <dt>计价缺口</dt>
+            <dd>{{ meteringReasons[line.pricingReason] ?? line.pricingReason }}</dd>
+          </template>
           <dt>消费用户组</dt>
           <dd>
             {{
@@ -254,7 +296,8 @@ const reasons: Record<string, string> = {
           :revision="line.price.revision"
           :tokens="{
             input: call.tokens.input,
-            output: call.tokens.output,
+            output:
+              call.streaming && line.finalOutput === false ? null : call.tokens.output,
             cacheRead: call.tokens.cacheRead,
             cacheWrite: call.tokens.cacheCreation
           }"

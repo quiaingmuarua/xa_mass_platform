@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import { siteTime } from "@/report-calendar";
 import type { Line } from "./history";
 import { usd, debitLabels, consumptionLabels, pricingLabels } from "./history";
 import { number, duration, stamp, deliveredChannel, results, percent } from "./usage";
 import { outputSpeed, speedLabel, cacheInput } from "./metrics";
-defineProps<{ rows: Line[]; global: boolean; trace: boolean; expanded: boolean }>();
+defineProps<{
+  calendar?: { zone: string; fixedSeconds?: number | null };
+  rows: Line[];
+  global: boolean;
+  trace: boolean;
+  expanded: boolean;
+}>();
 defineEmits<{ select: [row: Line] }>();
 </script>
 <template>
@@ -33,7 +40,10 @@ defineEmits<{ select: [row: Line] }>();
           @keydown.space.prevent="$emit('select', s)"
         >
           <td data-label="完成时间">
-            {{ stamp(s.call.finishedAt, true)
+            {{
+              calendar
+                ? siteTime(s.call.finishedAt, calendar.zone, calendar.fixedSeconds)
+                : stamp(s.call.finishedAt, true)
             }}<small v-if="trace">{{ s.call.messageId || s.callId }}</small>
           </td>
           <td data-label="模型 / 渠道">

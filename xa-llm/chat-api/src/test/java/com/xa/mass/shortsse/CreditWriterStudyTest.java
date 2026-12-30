@@ -81,7 +81,7 @@ class CreditWriterStudyTest {
                         var call=UsageStoreTest.item(paid+"-"+users+"-"+keys+"-"+k,owner,System.currentTimeMillis(),
                                 1,"key-"+owner+"-"+(k/users%keys));
                         if (paid) store.settlement.admit(owner,"model","channel",true,call.price(),terms)
-                                .complete(call.id(),call.call(),call.price(),terms,true);
+                                .complete(call.id(),call.call(),call.price(),terms,null);
                         else store.offer(new UsageStore.Item(call.id(),call.call(),call.price(),terms));
                     }));
                 }

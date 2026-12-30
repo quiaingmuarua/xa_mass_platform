@@ -7,8 +7,16 @@ import java.util.stream.Collectors;
 /** Additive measures shared by the ledger, daily projection and exact drill-downs. */
 final class UsageSums {
     private static final String SUCCESS = "outcome='completed'";
-    private static final String TOKENS = "(coalesce(input,0)::numeric+coalesce(output,0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
-    private static final String HAS_TOKENS = "coalesce(input,output,cache_read,cache_write) IS NOT NULL";
+    // Keep provisional counts in the receipt. They are not successful output samples.
+    static final String FINAL_OUTPUT = "(streaming IS NOT TRUE OR final_output IS NOT FALSE)";
+    private static final String OUTPUT = "CASE WHEN outcome<>'completed' OR "+FINAL_OUTPUT+" THEN output END";
+    private static final String TOKENS = "(coalesce(input,0)::numeric+coalesce("+OUTPUT+",0)+coalesce(cache_read,0)+coalesce(cache_write,0))";
+    private static final String HAS_TOKENS = "coalesce(input,"+OUTPUT+",cache_read,cache_write) IS NOT NULL";
+    static final String NO_INSTANCE = "(nullif(host,'') IS NULL OR nullif(instance,'') IS NULL)";
+    static final String LEGACY_METER = "(streaming IS TRUE AND final_output IS NULL)";
+    static final String ANOMALY = "outcome<>'completed' OR pricing IN ('incomplete','unpriced') OR "+
+            LEGACY_METER+" OR debit_status IS NULL OR debit_status='unbillable' OR consumption_pricing IS NULL OR "+NO_INSTANCE;
+    private static final String[] BASIC;
     private static final LinkedHashMap<String,String> RAW = new LinkedHashMap<>();
     static {
         RAW.put("requests","count(*)");
@@ -44,26 +52,50 @@ final class UsageSums {
         portion("output","output_value");
         portion("cache_read","read_value");
         portion("cache_write","write_value");
+        BASIC=RAW.keySet().toArray(String[]::new);
+        RAW.put("first_start","min(started)");
+        RAW.put("last_seq","max(seq)");
+        RAW.put("exact_value",sum("amount",SUCCESS+" AND pricing='priced'"));
+        RAW.put("observed_only",count(SUCCESS+" AND debit_status='observation_only'"));
+        RAW.put("unbillable",count(SUCCESS+" AND debit_status='unbillable'"));
+        RAW.put("missing_final",count(SUCCESS+" AND pricing_reason='missing_final_usage'"));
+        RAW.put("legacy_meter",count(SUCCESS+" AND "+LEGACY_METER));
+        RAW.put("legacy_value",sum("amount",SUCCESS+" AND "+LEGACY_METER));
+        RAW.put("legacy_debit",count(SUCCESS+" AND debit_status IS NULL"));
+        RAW.put("conditional_count",count(SUCCESS+" AND conditional_price"));
+        RAW.put("unattributed",count(SUCCESS+" AND "+NO_INSTANCE));
+        RAW.put("refused",count("outcome='rejected' AND NOT submitted"));
+        RAW.put("anomalies",count(ANOMALY));
+        RAW.put("example_seq","max(seq) FILTER(WHERE "+ANOMALY+")");
     }
 
     private static String count(String where) { return "count(*) FILTER(WHERE "+where+")"; }
     private static String sum(String field,String where) { return "sum("+field+") FILTER(WHERE "+where+")"; }
     private static void portion(String field,String value) {
-        RAW.put(field,sum(field,SUCCESS));
-        RAW.put(field+"_samples",count(SUCCESS+" AND "+field+" IS NOT NULL"));
+        String delivered=field.equals("output")?SUCCESS+" AND "+FINAL_OUTPUT:SUCCESS;
+        RAW.put(field,sum(field,delivered));
+        RAW.put(field+"_samples",count(delivered+" AND "+field+" IS NOT NULL"));
         RAW.put(value,sum(value,SUCCESS));
         RAW.put("actual_"+value,sum("CASE WHEN multiplier_units=0 THEN 0 ELSE "+value+"::numeric*multiplier_units END",
-                SUCCESS+" AND consumption_amount IS NOT NULL AND "+field+" IS NOT NULL"));
+                delivered+" AND consumption_amount IS NOT NULL AND "+field+" IS NOT NULL"));
     }
 
-    private static String projection(boolean daily,String... columns) {
+    private static String aggregate(String name) {
+        return switch (name) {
+            case "first_start" -> "min";
+            case "last_call","last_seq","example_seq" -> "max";
+            default -> "sum";
+        };
+    }
+
+    static String projection(boolean daily,String... columns) {
         return Arrays.stream(columns).map(name -> {
-            String expression = daily ? (name.equals("last_call") ? "max(last_call)" : "sum("+name+")") : RAW.get(name);
+            String expression = daily ? aggregate(name)+"("+name+")" : RAW.get(name);
             return expression+" AS "+name;
         }).collect(Collectors.joining(","));
     }
 
-    static String totals(boolean daily) { return projection(daily,RAW.keySet().toArray(String[]::new)); }
+    static String totals(boolean daily) { return projection(daily,BASIC); }
     static String ranking(boolean daily) {
         return projection(daily,"requests","completed","tokens","dollars","consumption");
     }
@@ -74,12 +106,16 @@ final class UsageSums {
     }
 
     // Preserve NULL when neither side has evidence. Explicit zeros must survive both insert and replay.
-    static final String MERGE = "INSERT INTO llm.usage_user_day AS d(report_day,user_id,"+
-            String.join(",",RAW.keySet())+") SELECT report_day,user_id,"+totals(false)+
-            " FROM dated GROUP BY report_day,user_id ON CONFLICT(report_day,user_id) DO UPDATE SET "+
-            RAW.keySet().stream().map(k -> k.equals("last_call")
-                    ? "last_call=greatest(d.last_call,excluded.last_call)"
-                    : "%1$s=coalesce(d.%1$s+excluded.%1$s,d.%1$s,excluded.%1$s)".formatted(k))
-                    .collect(Collectors.joining(","));
+    static String merge(String table,String keys,String[] columns) {
+        String fields=String.join(",",columns);
+        return "INSERT INTO llm."+table+" AS d(report_day,"+keys+","+fields+") SELECT report_day,"+keys+","+
+                projection(false,columns)+" FROM dated GROUP BY report_day,"+keys+
+                " ON CONFLICT(report_day,"+keys+") DO UPDATE SET "+Arrays.stream(columns).map(k -> switch(aggregate(k)) {
+                    case "min" -> k+"=least(d."+k+",excluded."+k+")";
+                    case "max" -> k+"=greatest(d."+k+",excluded."+k+")";
+                    default -> "%1$s=coalesce(d.%1$s+excluded.%1$s,d.%1$s,excluded.%1$s)".formatted(k);
+                }).collect(Collectors.joining(","));
+    }
+    static final String MERGE = merge("usage_user_day","user_id",RAW.keySet().toArray(String[]::new));
     private UsageSums() {}
 }

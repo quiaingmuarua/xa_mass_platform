@@ -1,3 +1,4 @@
+import { businessSchema } from "@/llm/usage/business";
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
 import {
   overviewSchema,
@@ -199,6 +200,23 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     expect(missing, "Missing a pinned protocol or independent operation.").toEqual([]);
   });
 
+  it("separates the business report, regular Usage and wallet schema names", () => {
+    expect(openapi.paths["/api/v1/llm/usage/reconciliation"]?.get).toMatchObject({
+      responses: {
+        "200": {
+          content: {
+            "*/*": { schema: { $ref: "#/components/schemas/UsageBusinessReport" } }
+          }
+        }
+      }
+    });
+    expect(
+      openapi.components.schemas.UsageBusinessReport?.properties?.period?.$ref
+    ).toBe("#/components/schemas/UsageBusinessPeriod");
+    expect(openapi.components.schemas.Period?.properties).toHaveProperty("enabledAt");
+    expect(openapi.components.schemas.Report?.properties).toHaveProperty("ranking");
+  });
+
   it("keeps frontend Zod schemas bidirectionally aligned with OpenAPI component schemas", () => {
     const pairs: Array<{
       name: string;
@@ -206,6 +224,18 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       openapiName: string;
       strict: boolean;
     }> = [
+      {
+        name: "usage/business.ts#report",
+        zodSchema: businessSchema,
+        openapiName: "UsageBusinessReport",
+        strict: true
+      },
+      {
+        name: "usage/business.ts#totals",
+        zodSchema: businessSchema.shape.global,
+        openapiName: "UsageBusinessTotals",
+        strict: true
+      },
       {
         name: "usage/customers.ts#overview",
         zodSchema: overviewSchema,

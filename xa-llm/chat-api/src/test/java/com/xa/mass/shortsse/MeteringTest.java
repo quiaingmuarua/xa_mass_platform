@@ -101,8 +101,8 @@ class MeteringTest {
         assertThat(value(completed,new CallObserver.Tokens(1L,0L,null,null),price).status()).isEqualTo(Status.estimated);
         assertThat(value(completed,new CallObserver.Tokens(Long.MAX_VALUE,0L,null,null),price).reason())
                 .isEqualTo("amount_overflow");
-        var call=UsageStoreTest.item("test","1001",1,1).call();
-        var decision=decision(call,price,SettlementTest.PAID,true,false);
+        var call=UsageStoreTest.item("test","1001",1,1,"key",false,null).call();
+        var decision=decision(call,price,SettlementTest.PAID,true);
         assertThat(decision.standard().reason()).isEqualTo(MISSING);
         assertThat(decision.debit()).isZero();
     }

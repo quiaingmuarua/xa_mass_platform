@@ -694,6 +694,12 @@ Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
+A chat manager opens **使用情况 → 业务对账** to compare all user, agency
+and actual instance totals. Select a row and day to check the original calls.
+Follow **进入钱包对账** with wallet permissions to carry the user and dates
+into Console. [Business reconciliation](../xa-llm/README.md#business-reconciliation)
+describes the two calendars, historical gaps and observation cache.
+
 **使用情况** defaults to [persistent reports](../xa-llm/README.md#historical-usage-and-standard-value).
 Time filters, value, Token totals, rankings, and service metrics cover the
 same committed records as the paged details. **本次运行与近期样本** retains

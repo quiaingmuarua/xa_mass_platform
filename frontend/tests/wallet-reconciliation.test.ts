@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { developmentUsers } from "@/development-users";
 import { routeAllowed } from "@/router/access";
 import { consoleRoutes } from "@/router";
-import { formatUsd, siteDay, siteTime, walletReports } from "@/credits/reconciliation";
+import { siteDay, siteTime } from "@/report-calendar";
+import { formatUsd, walletReports } from "@/credits/reconciliation";
 import { ADMIN } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());

@@ -110,7 +110,10 @@ function label(raw?: string | null) {
   </ElPopover>
 </template>
 <style scoped>
-.credit-badge {
+.gateway-bar .credit-badge {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   font-size: 13px;

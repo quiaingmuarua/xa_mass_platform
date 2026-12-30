@@ -9,6 +9,56 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void v19KeepsV18CallsAndFinancialProgressAndResumesBeforePublishingGrants() throws Exception {
+        var current=PgFixture.initialize(directory,null,null,c -> {});
+        var migrator=PgFixture.migrator(current);
+        String id=current.deploymentId()+"_usage";
+        try (var c=migrator.exclusiveConnection();var sql=c.createStatement()) {
+            sql.execute("CREATE DATABASE "+id+" OWNER xa_mass_owner");
+        }
+        var old=new DatabaseProperties(current.url()+"_usage",migrator.username(),migrator.passwordFile(),id,12,null);
+        var env=java.util.Map.of("XA_MASS_DATABASE_URL",old.url(),"XA_MASS_DATABASE_USERNAME",old.username(),
+                "XA_MASS_DATABASE_PASSWORD_FILE",old.passwordFile().toString(),"XA_MASS_DATABASE_DEPLOYMENT_ID",id,
+                "XA_MASS_REDIS_SCOPE",id);
+        try(var pool=old.pool(true);var c=pool.getConnection();var sql=c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("18").load().migrate();
+            sql.execute("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                        VALUES('%s','%s',true,11);
+                    INSERT INTO platform.roles VALUES ('member',0,'Member','["platform.use"]','own','assigned','/');
+                    INSERT INTO platform.users(user_id,ordinal,display_name,role_id,enabled,all_projects)
+                        VALUES('alice',0,'Alice','member',false,false);
+                    INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,streaming,outcome,
+                                               pricing,amount,charge_credits,debit_status,debited)
+                        VALUES(gen_random_uuid(),'alice',1,2,1,true,'completed','estimated',47,false,'observation_only',0);
+                    INSERT INTO llm.usage_rollup_state(zone,format,base_high,scan_time,scan_seq,applied,updated)
+                        VALUES('UTC',1,1,2,1,1,3);
+                    INSERT INTO llm.credit_progress(applied) VALUES (1);
+                    INSERT INTO platform.credit_calendar(zone,fixed_seconds,started,first_day,usage_floor)
+                        VALUES ('UTC',0,now(),current_date,1)
+                    """.formatted(id,id));
+            DatabaseCommand.grant(c);
+            RuntimeDatabase.migrations(pool).migrate();
+            try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
+                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==18).isTrue();
+            }
+            for (String action:java.util.List.of("migrate","verify","verify-restore"))
+                DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
+            try(var r=sql.executeQuery("""
+                    SELECT amount=47 AND pricing='estimated' AND debited=0 AND final_output IS NULL
+                        AND conditional_price IS NULL AND pricing_reason IS NULL
+                        AND (SELECT applied FROM llm.credit_progress)=1
+                        AND (SELECT format FROM llm.usage_rollup_state)=1
+                        AND (SELECT validated_rank FROM platform.deployment)=19
+                        AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
+                        AND has_table_privilege('xa_mass_runtime','llm.usage_instance_day','UPDATE')
+                    FROM llm.usage_calls
+                    """)){
+                assertThat(r.next() && r.getBoolean(1) && !r.next()).isTrue();
+            }
+        }
+    }
+
     @Test void v18FreezesExistingBalancesAndExcludesHistoricalDebitsAfterInterruptedMigration() throws Exception {
         var current=PgFixture.initialize(directory,null,null,c -> {});
         var migrator=PgFixture.migrator(current);
@@ -37,7 +87,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.run(new String[]{"db","plan-accounts"},unused -> {},env,null);
             RuntimeDatabase.migrations(pool).migrate(); // client stopped before grant/rank publication
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==11 && r.getInt(2)==17).isTrue();
+                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==17).isTrue();
             }
             for (String action: java.util.List.of("migrate","migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused -> {},env,null);
@@ -123,7 +173,7 @@ class RuntimeDatabaseTest {
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
             try (var row = sql.executeQuery("""
-                    SELECT minimum_runtime_contract=11
+                    SELECT minimum_runtime_contract=12
                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
                       AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
                       AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
@@ -260,7 +310,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=11 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=12 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

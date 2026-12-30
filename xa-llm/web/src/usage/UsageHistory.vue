@@ -150,13 +150,13 @@ const bins = computed(() => {
   const r = report.value;
   if (!r) return [];
   const fmt = new Intl.DateTimeFormat("zh-CN", {
-    timeZone: r.zone,
+    timeZone: r.fixedSeconds == null ? r.zone : "UTC",
     ...(r.freshness.status === "exact" && r.to - r.from <= 25 * 3600000
       ? { hour: "2-digit", minute: "2-digit", hour12: false as const }
       : { month: "numeric", day: "numeric" })
   });
   return r.trend.map((row) => {
-    const time = fmt.format(Number(row.id));
+    const time = fmt.format(Number(row.id) + (r.fixedSeconds ?? 0) * 1000);
     const v = {
       consumption: row.consumptionUsd,
       value: row.valueUsd,
@@ -176,7 +176,9 @@ const selected = computed(() =>
   hover.value != null ? bins.value[hover.value] : undefined
 );
 const day = (n: number) =>
-  new Date(n).toLocaleDateString("zh-CN", { timeZone: report.value?.zone });
+  new Date(n + (report.value?.fixedSeconds ?? 0) * 1000).toLocaleDateString("zh-CN", {
+    timeZone: report.value?.fixedSeconds == null ? report.value?.zone : "UTC"
+  });
 function filterString() {
   const params = new URLSearchParams({ scope: global.value ? "global" : "me" });
   if (!exact.value) {
@@ -233,7 +235,10 @@ async function readPage(stack: string[] = [], snapshot = "") {
   const linked =
     firstLinkedRead && !token && !global.value && filters.value.messageId === target;
   firstLinkedRead = false;
-  const path = "/usage/history?" + query.value + token;
+  const observe =
+    !token && !trace && !exact.value && !props.preview && range.value !== "15m";
+  const path =
+    "/usage/history?" + query.value + token + (observe ? "&observe=true" : "");
   const read = async () => historySchema.parse(await request(props.base, signal, path));
   try {
     let data = await read();
@@ -912,7 +917,17 @@ onBeforeUnmount(() => {
     <section v-if="page" ref="detailSection" class="llm-panel call-page">
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
-        <small v-if="!trace">{{ aligned ? "按本次累计范围核对" : "最新已入库" }}</small>
+        <small v-if="!trace">
+          {{ aligned ? "按本次累计范围核对" : "已入库明细" }}
+          <template v-if="page.readAt">
+            · 读取于 {{ stamp(page.readAt, true) }}</template
+          >
+          <template
+            v-if="!aligned && !exact && !preview && range !== '15m' && !previous.length"
+          >
+            · 首屏缓存最多 5 秒</template
+          >
+        </small>
         <button
           v-if="aligned"
           class="llm-text"

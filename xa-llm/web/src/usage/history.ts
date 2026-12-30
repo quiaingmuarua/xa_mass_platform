@@ -44,6 +44,7 @@ export const reportSchema = z.object({
   from: count,
   to: count,
   zone: z.string(),
+  fixedSeconds: z.number().int().nullish(),
   createdAt: count,
   gap: z.boolean(),
   totals: z.object({
@@ -168,6 +169,10 @@ export const consumptionLabels = {
 };
 const line = z.object({
   callId: z.string(),
+  finalOutput: z.boolean().nullish(),
+  pricingReason: optional,
+  postingDay: z.iso.date().nullish(),
+  agency: optional,
   call: callSchema,
   price: priceSchema,
   groupIdentity: z.string().uuid().nullish(),
@@ -212,6 +217,8 @@ export const debitLabels = {
 export const historySchema = z.object({
   snapshot: z.string(),
   rows: z.array(line).max(100),
+  scanLimited: z.boolean().optional(),
+  readAt: count.optional(),
   gap: z.boolean(),
   nextCursor: z.string().nullish()
 });
@@ -258,6 +265,8 @@ export const healthSchema = z.object({
     status: z.enum(["ready", "delayed", "building", "error"]),
     updatedAt: count.nullish(),
     through: count.nullish(),
+    coveredFrom: z.iso.date().nullish(),
+    walletThrough: count.nullish(),
     pendingSince: count.nullish(),
     error: z.string().nullish()
   }),
@@ -276,6 +285,12 @@ export type Health = z.infer<typeof healthSchema>;
 export type Report = z.infer<typeof reportSchema>;
 export type Line = z.infer<typeof line>;
 export type Page = z.infer<typeof historySchema>;
+export function agencyName(value: string) {
+  if (value === "direct") return "直营客户";
+  if (value === "other") return "其他账户";
+  if (value === "unknown") return "历史归属未确认";
+  return "代理商 " + value.replace(/^agent:/, "");
+}
 export function groupName(id: string | null | undefined, name?: string | null) {
   if (id === "legacy") return "历史未记录分组";
   if (id === "unassigned") return "未确定分组";

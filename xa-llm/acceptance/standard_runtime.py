@@ -385,6 +385,11 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         strict_gateway = gate.config
         gate.config = replace(gate.config, provider_groups=(), worker_groups=("chat-workers", "example-workers"))
     previous_package = getattr(args,"previous_package",None)
+    if previous_package and getattr(args, "import_from", None):
+        # The pre-PostgreSQL source parses its own Batch Checks seed before it can
+        # produce any historical Usage. Newer USD settings are unknown to that binary.
+        shutil.copyfile(previous_package / "examples/consumer-business/batch-checks-configuration.json",
+                        work / "inputs/batch-checks-configuration.json")
     render_ingress(gate, args.prior_runtime[0] if getattr(args, "channel_cutover", False) else previous_package or root,
                    env, pre_pg=bool(previous_package))
     candidates = getattr(experiment, "candidates", None)
@@ -508,6 +513,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                                     gate.start()
                             run.process = process = start_runtime()
                             run.wait_for(run.ready, 90, "restored supply")
+                            if previous_package and cutover and cutover.complete:
+                                status, page, _ = gate.request("localhost","GET","/llm/invite")
+                                require(status == 200 and page == llm, "Missing target invitation page")
                         run.restart = restart
                     if getattr(args, "channel_cutover", False):
                         # Reuse the same ports, identities, Redis scope and files on cutover and rollback.
@@ -558,6 +566,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                         require(llm != index and b"XA LLM" in llm, "Missing independent entry")
                     deep = ("/llm/login", "/llm/invite", "/llm/playground", "/llm/guide", "/llm/members", "/llm/providers",
                             "/llm/usage", "/llm/configuration", "/llm/scheduling") if site.exists() else ()
+                    if previous_package and cutover is not None and site.exists():
+                        # This source predates invitations. The target rechecks the new entry after switching.
+                        require(gate.request("localhost","GET","/llm/invite")[0] == 404, "Old ingress admitted invitations")
+                        deep = tuple(p for p in deep if p != "/llm/invite")
                     for path in ("/llm", "/llm/", "/llm?view=configuration", "/llm?view=scheduling",
                                  "/llm?view=chat", "/chat", "/chat/", *deep):
                         status, page, _ = gate.request("localhost", "GET", path)

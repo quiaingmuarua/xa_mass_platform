@@ -4,12 +4,11 @@ import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft, ArrowRight, Refresh, Search } from "@element-plus/icons-vue";
 import { captureTaskCaller, identityLabel } from "@/console-identity";
 import { useRuntimeViewerConfig } from "@/runtime-context";
+import { siteDay, siteTime } from "@/report-calendar";
 import { TaskApiError } from "@/task-caller";
 import {
   sourceNames,
   formatUsd as money,
-  siteDay,
-  siteTime,
   walletReports,
   type AccountStatement,
   type Overview,

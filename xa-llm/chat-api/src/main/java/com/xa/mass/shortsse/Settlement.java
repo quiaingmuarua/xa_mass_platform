@@ -79,16 +79,13 @@ final class Settlement {
             this.paid=paid;
             this.owner=owner;
         }
-        void complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms, boolean finalOutput) {
-            complete(id, call, price, terms, finalOutput, null);
-        }
         synchronized CallObserver.Finished complete(String id, CallObserver.Finished call, UsagePricing.Price price, Terms terms,
-                                   boolean finalOutput, com.xa.mass.worker.javase.Consumption.Selection key) {
+                                   com.xa.mass.worker.javase.Consumption.Selection key) {
             if (finished) return null;
             finished=true;
             try {
                 if (!owner.equals(call.userId())) throw new IllegalStateException("Mismatched charge owner");
-                var decision=UsagePricing.decision(call,price,terms,true,finalOutput);
+                var decision=UsagePricing.decision(call,price,terms,true);
                 if (paid) {
                     if (decision.debit().signum()>0) {
                         accounts.pending(owner,decision.debit());

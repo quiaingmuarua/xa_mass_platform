@@ -23,7 +23,62 @@ class SettlementTest {
     private static UsageStore.Item charge(String id) {
         var sample=item(id,"1001",System.currentTimeMillis(),1);
         return new UsageStore.Item(sample.id(),sample.call(),sample.price(),PAID,
-                UsagePricing.decision(sample.call(),sample.price(),PAID,true,true),true);
+                UsagePricing.decision(sample.call(),sample.price(),PAID,true),true);
+    }
+
+    private static CallObserver.Finished missing(UsageStore.Item sample) {
+        return UsageStoreTest.item("incomplete",sample.call().userId(),sample.call().finishedAt(),1,
+                sample.call().consumptionKeyId(),false,sample.call().provider()).call();
+    }
+
+    @Test void standardMeterAndPriceStayIndependentOfTheCommercialTerms() throws Exception {
+        var sample=charge("meter-policies");
+        var price=new UsagePricing.Price(20261224L,sample.price().rates(),true);
+        var rows=new java.util.ArrayList<UsageStore.Item>();
+        var choices=List.of(new Terms(PAID.groupIdentity(),"test","Paid",10000,true,1), PAID,
+                new Terms(PAID.groupIdentity(),"test","Free",0,true,1),
+                new Terms(PAID.groupIdentity(),"test","Observe",10000,false,1));
+        for (var policy:choices) {
+            var ok=UsagePricing.decision(sample.call(),price,policy,policy.chargeCredits());
+            assertThat(UsagePricing.usd(ok.standard().amount())).isEqualTo("0.029");
+            assertThat(UsagePricing.usd(ok.consumption().amount(),16)).isEqualTo(switch(policy.multiplierUnits()){
+                case 0 -> "0"; case 6000 -> "0.0174"; default -> "0.029";
+            });
+            assertThat(ok.debit()).isEqualByComparingTo(policy.chargeCredits()?ok.consumption().amount():java.math.BigDecimal.ZERO);
+            var fact=missing(sample);
+            var failed=UsagePricing.decision(fact,price,policy,policy.chargeCredits());
+            assertThat(failed.standard().reason()).isEqualTo("missing_final_usage");
+            assertThat(failed.standard().amount()).isNull();
+            assertThat(failed.debit()).isZero();
+            assertThat(failed.status()).isEqualTo(!policy.chargeCredits()?"observation_only":
+                    policy.multiplierUnits()==0?"free":"unbillable");
+            if(policy.multiplierUnits()==0) assertThat(failed.consumption().amount()).isZero();
+            else assertThat(failed.consumption().amount()).isNull();
+            rows.add(new UsageStore.Item(UUID.randomUUID().toString(),fact,price,policy,failed,false));
+        }
+        try(var db=PgFixture.open(root)) {
+            var ledger=new UsageDatabase(db);
+            ledger.start(1L);
+            ledger.append(rows,1L,null,null);
+            try(var store=new UsageStore(db,UsageStoreTest.ZONE)){
+                UsageStoreTest.awaitProjection(store);
+                var q=new UsageQueries(store,null);
+                var result=q.reconciliation.report(UsageReconciliationTest.OWNER,java.util.Map.of());
+                assertThat(result.global().missingFinal()).isEqualTo(4);
+                assertThat(result.global().output().samples()).isZero();
+                assertThat(result.global().output().tokens()).isNull();
+                assertThat(result.global().input().samples()).isEqualTo(4);
+                assertThat(result.global().valueUsd()).isNull();
+                assertThat(result.global().consumptionUsd()).isEqualTo("0");
+                assertThat(result.global().debitedUsd()).isEqualTo("0");
+                assertThat(result.differences()).isEmpty();
+            }
+            try(var c=db.connection();var sql=c.createStatement()){
+                assertThat(UsageDatabase.number(sql,"SELECT count(*) FROM llm.usage_calls WHERE NOT final_output AND "+
+                        "pricing_reason='missing_final_usage' AND conditional_price AND pricing='incomplete' "+
+                        "AND amount IS NULL AND debit_status IS NOT NULL AND debited=0 AND outcome='completed'")).isEqualTo(4);
+            }
+        }
     }
 
     @Test void interruptedOutputNeverPenalizesTheUserAndMeteringFaultsRemainRouteScoped() throws Exception {
@@ -50,18 +105,18 @@ class SettlementTest {
                     var fact = facts.getFirst();
                     assertThat(fact.outcome()).isEqualTo(CallObserver.Outcome.interrupted);
                     assertThat(fact.firstTextNanos()).isNotNull();
-                    ticket.complete(UUID.randomUUID().toString(),fact,good.price(),PAID,false);
+                    ticket.complete(UUID.randomUUID().toString(),fact,good.price(),PAID,null);
                 }
                 assertThat(gate.active("1001")).isZero();
                 assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1");
                 for(int i=0;i<5;i++){
                     var ticket = gate.admit("1001","model","channel",true,good.price(),PAID);
-                    ticket.complete(UsageStoreTest.callId("missing-"+i),good.call(),good.price(),PAID,false);
+                    ticket.complete(UsageStoreTest.callId("missing-"+i),missing(good),good.price(),PAID,null);
                 }
                 assertThatThrownBy(()->gate.admit("1001","model","channel",true,good.price(),PAID))
                         .hasMessageContaining("metering_unavailable");
                 var other = gate.admit("1001","model","other",true,good.price(),PAID);
-                other.complete(good.id(),good.call(),good.price(),PAID,true);
+                other.complete(good.id(),good.call(),good.price(),PAID,null);
                 assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.9826");
             }
             try(var c=db.connection(); var query=c.createStatement()){
@@ -89,13 +144,13 @@ class SettlementTest {
                 var gate=store.settlement;
                 var first=item("first","1001",now,1);
                 var ok=gate.admit("1001","model","channel",true,one,terms);
-                ok.complete(first.id(),first.call(),one,terms,true);
+                ok.complete(first.id(),first.call(),one,terms,null);
                 for (int i=0; i<5; i++) {
                     var sample=item("incomplete-"+i,"1001",now,1);
                     var ticket=gate.admit("1001","model","channel",true,one,terms);
-                    var live=ticket.complete(sample.id(),sample.call(),one,terms,false,null);
+                    var live=ticket.complete(sample.id(),missing(sample),one,terms,null);
                     assertThat(live.reason()).isEqualTo("missing_final_usage");
-                    assertThat(ticket.complete(sample.id(),sample.call(),one,terms,false,null)).isNull();
+                    assertThat(ticket.complete(sample.id(),missing(sample),one,terms,null)).isNull();
                     assertThat(gate.metering.health().routes().getFirst().consecutive()).isEqualTo(i+1);
                 }
                 for(String user:List.of("1001","1002"))
@@ -113,9 +168,9 @@ class SettlementTest {
                 var freeTerms=new Terms(UUID.randomUUID(),"free","Free",0,true,2);
                 var free=gate.admit("1001","model","channel",true,UsagePricing.NONE,freeTerms);
                 var noCharge=item("free","1001",now,1);
-                free.complete(noCharge.id(),noCharge.call(),UsagePricing.NONE,freeTerms,true);
+                free.complete(noCharge.id(),noCharge.call(),UsagePricing.NONE,freeTerms,null);
                 var other=item("other","1001",now,1);
-                gate.admit("1001","model","other",true,two,terms).complete(other.id(),other.call(),two,terms,true);
+                gate.admit("1001","model","other",true,two,terms).complete(other.id(),other.call(),two,terms,null);
                 assertThat(store.health().metering().paused()).isOne();
                 assertThat(accounts.balance("1001").availableUsd()).isEqualTo("97");
             }
@@ -166,7 +221,7 @@ class SettlementTest {
                         .hasMessageContaining("insufficient_credits");
                 var free=new Terms(PAID.groupIdentity(),"test","Free",0,true,1);
                 var ticket=gate.admit("1001","model","channel",true,UsagePricing.NONE,free);
-                ticket.complete(UsageStoreTest.callId("free"),sample.call(),UsagePricing.NONE,free,true);
+                ticket.complete(UsageStoreTest.callId("free"),sample.call(),UsagePricing.NONE,free,null);
                 topup(accounts,"0.01");
                 var first=gate.admit("1001","model","channel",true,sample.price(),PAID);
                 assertThatThrownBy(()->gate.admit("1001","other","another",true,sample.price(),PAID))
@@ -176,8 +231,8 @@ class SettlementTest {
                 try (var c=PgFixture.maintenance(root);var sql=c.createStatement()) {
                     c.setAutoCommit(false);
                     sql.execute("LOCK TABLE platform.credit_accounts IN ACCESS EXCLUSIVE MODE");
-                    first.complete(sample.id(),sample.call(),sample.price(),PAID,true);
-                    first.complete(sample.id(),sample.call(),sample.price(),PAID,true);
+                    first.complete(sample.id(),sample.call(),sample.price(),PAID,null);
+                    first.complete(sample.id(),sample.call(),sample.price(),PAID,null);
                     assertThat(accounts.balance("1001").availableUsd()).isEqualTo("-0.0074");
                     assertThat(accounts.balance("1001").pendingUsd()).isEqualTo("0.0174");
                     assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
@@ -215,9 +270,13 @@ class SettlementTest {
             var two=charge("two");
             usage.append(List.of(one),1L,null,null);
             usage.append(List.of(one,two),2L,null,null);
+            var wrong=UsageStoreTest.item("one","1001",one.call().finishedAt(),1,"key-1001",true,
+                    new ProviderAffinity.Provider("other","p1")).call();
+            assertThatThrownBy(()->usage.append(List.of(new UsageStore.Item(one.id(),wrong,one.price(),PAID,
+                    one.decision(),true)),3L,null,null)).isInstanceOf(SQLException.class);
             var t=new Terms(PAID.groupIdentity(),"test","Paid",8000,true,1);
             var conflict=new UsageStore.Item(one.id(),one.call(),one.price(),t,
-                    UsagePricing.decision(one.call(),one.price(),t,true,true),true);
+                    UsagePricing.decision(one.call(),one.price(),t,true),true);
             assertThatThrownBy(()->usage.append(List.of(charge("third"),conflict),3L,null,null))
                     .isInstanceOf(SQLException.class);
             try (var c=PgFixture.maintenance(root);var sql=c.createStatement()) {
@@ -227,7 +286,7 @@ class SettlementTest {
                 assertThat(UsageDatabase.number(sql,"select count(*) from llm.usage_calls")).isEqualTo(2);
                 assertThat(UsageDatabase.number(sql,"select balance from platform.credit_accounts")).isEqualTo(99652000000000000L);
             }
-            assertThat(UsagePricing.decision(one.call(),one.price(),PAID,true,false).status()).isEqualTo("unbillable");
+            assertThat(UsagePricing.decision(missing(one),one.price(),PAID,true).status()).isEqualTo("unbillable");
         }
     }
 
@@ -333,6 +392,6 @@ class SettlementTest {
     private static UsageStore.Item chargedAt(String id,String owner,long when) {
         var sample=item(id,owner,when,1);
         return new UsageStore.Item(sample.id(),sample.call(),sample.price(),PAID,
-                UsagePricing.decision(sample.call(),sample.price(),PAID,true,true),true);
+                UsagePricing.decision(sample.call(),sample.price(),PAID,true),true);
     }
 }

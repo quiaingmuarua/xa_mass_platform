@@ -147,6 +147,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/supply/instances/{id}/retire"),
     ("GET", "/api/v1/llm/usage"),
     ("GET", "/api/v1/llm/usage/history"),
+    ("GET", "/api/v1/llm/usage/reconciliation"),
     ("GET", "/api/v1/llm/usage/statistics"),
     ("GET", "/api/v1/llm/usage/storage"),
     ("GET", "/api/v1/llm/supply/model-reference"),

@@ -18,7 +18,7 @@ import { ElDialog } from "element-plus";
 import { RefreshRight, Warning } from "@element-plus/icons-vue";
 import { workspaceNavigation } from "./navigation";
 import { resetDemo } from "@/demo-directory";
-import { canUseConsole } from "@/access-policy";
+import { canReconcileWallets, canUseConsole } from "@/access-policy";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
 import ChatPage from "./chat/ChatPage.vue";
@@ -310,8 +310,8 @@ function warnExit(event: BeforeUnloadEvent) {
 }
 window.addEventListener("beforeunload", warnExit);
 onBeforeUnmount(() => window.removeEventListener("beforeunload", warnExit));
-function switchApp() {
-  if (!consoleTarget) return;
+function switchApp(target = consoleTarget) {
+  if (!target || !consoleTarget) return;
   const conversations = session.conversations.value;
   const streaming = conversations.some((c) =>
     c.turns.some((t) => t.status === "streaming")
@@ -327,7 +327,11 @@ function switchApp() {
     return;
   window.removeEventListener("beforeunload", warnExit);
   session.dispose();
-  window.location.assign(consoleTarget);
+  window.location.assign(target);
+}
+function openWallet(userId: string, from: string, to: string) {
+  if (canReconcileWallets(identity))
+    switchApp("/?" + new URLSearchParams({ view: "reconciliation", userId, from, to }));
 }
 watch(inspection, (_, previous) => {
   previous?.clear();
@@ -368,7 +372,7 @@ if (!agent) void session.load();
       :console-target="consoleTarget"
       :links="links"
       @close="drawer = false"
-      @switch-app="switchApp"
+      @switch-app="switchApp()"
     />
     <div class="gateway-stage">
       <WorkspaceTopbar
@@ -533,6 +537,7 @@ if (!agent) void session.load();
           :key="tracing ? 'traces' : 'usage'"
           :keys="consumption.keys.value"
           :tracing="tracing"
+          :wallet="!!consoleTarget && canReconcileWallets(identity)"
           :admin="canConfigure"
           :preview="preview"
           :consumption="catalog.consumptionEnabled"
@@ -542,6 +547,7 @@ if (!agent) void session.load();
           :models="catalog.models.filter((m) => !catalog?.videoModels?.includes(m))"
           :video-models="catalog.videoModels"
           :video-enabled="catalog.videoEnabled"
+          @wallet="openWallet"
         />
         <VideoGuide
           v-else-if="

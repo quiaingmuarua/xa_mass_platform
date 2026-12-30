@@ -1168,7 +1168,16 @@ pricing filters. Exact Call ID lookup stays in history. Changing to global scope
 clears personal filters. Run **按模型或渠道分析** explicitly. If the candidate
 budget is exceeded, narrow the window with **近 15 分钟** and keep the Key.
 
-The append-only call table stores the rate snapshot for each call. Older price
+The append-only call table stores the rate snapshot for each call. The final
+output evidence travels with the completed observation for every group. A
+streaming start counter alone cannot establish the final quantity. A valid
+cumulative output reported by a message delta can be zero. The same delivery
+has the same standard valuation even in free and observation-only groups.
+`pricingReason` explains incomplete valuation independently of delivery and
+`debitStatus`. Only chargeable routes count toward a paid metering pause.
+`price.conditional` preserves the admission-time condition flag. V19 leaves
+unknown historical evidence unset. The recorded rate tuple disambiguates
+two reference changes on the same date. Older price
 records remain available for database compatibility. Operators do not fill in
 prices. A release changes estimates for future calls only.
 
@@ -1295,6 +1304,54 @@ path. Optional size and age metrics can be absent during contention.
 The application writes bounded scalar evidence only. It never persists
 prompts, outputs, tools, session IDs, credentials or raw errors. See
 [storage setup and recovery](deployment/README.md#usage-storage).
+
+### Business reconciliation
+
+Open **使用情况 → 业务对账** with `chat.use` and `projects.manage` on chat.
+Only Messages participate. Select any retained period of up to 62 report days.
+The inclusive end in the UI becomes the exclusive API end. Standard reference
+value includes exact and estimated successful amounts. Each Token count has
+its own sample count. Inspect missing rates, partial meters, legacy values,
+failed observations and actual wallet debits separately. Historical amounts
+stay at their original precision. A missing amount is unknown.
+
+`GET /api/v1/llm/usage/reconciliation` defaults to month to date. Use `groupBy`
+with `user`, `agent` or `instance`. Search, sorting, issue selection and paging
+apply to the object list. Select one `user`, `agentId`, `customerKind` (direct,
+other or unknown), `host` with `instance`, or `unassigned=true` for its daily
+series. An agent selection lists the contributing customers. The write-once
+customer affiliation and first-join checks allow attribution from user days.
+Contradictory historical affiliation remains unconfirmed. The actual Host and
+provider pair comes from each execution's metadata. Unattributed deliveries
+remain visible even when the preferred instance was known. Existing customer
+reports and supplier access keep their narrower scopes.
+
+Every view uses full-period sums. Counts, known amounts and samples are
+compared before rounding, by date and over the period. Agreement cannot prove
+that the Writer captured every event or the upstream reported the right
+identity. Check coverage, historical uncertainty and independent execution
+evidence. A gap, pending settlement or a delayed projection remains distinct
+from a disagreement. The same repeatable-read transaction includes up to
+16,384 newer committed records after the published checkpoint. Larger tails
+remain visibly pending. A changed period invalidates a previous report with
+HTTP 409. An unrelated later period does not.
+
+Pass `snapshot` when changing views, or the returned `cursor` with the same
+list filters. For original rows pass the snapshot as `reconciliation` to
+`GET /usage/history` with an optional subject, `day`, `issue` or the day's
+opaque `example`. A sparse scan may return an empty page with `scanLimited`
+and a continuation. Only the absence of a continuation ends that search.
+Report and detail requests always check the current caller and visibility.
+Use full wallet permissions for the linked [wallet reconciliation](../server_jvm/README.md#wallet-reconciliation).
+Compare completed debits first across the two calendars, then compare the
+wallet's completed and posted totals using out-of-period calls.
+
+The workspace can opt into `observe=true` for a casual history first page.
+A per-process cache coalesces identical authorized reads for up to five seconds
+after loading, with at most 128 pages of at most 100 records. Its key includes
+caller, effective visibility, resolved dates and filters. Exact receipts,
+account operations, customer views, snapshots, paging, storage health and
+business reconciliation bypass it. There is no refresh job or Writer callback.
 
 ### Current process observations
 

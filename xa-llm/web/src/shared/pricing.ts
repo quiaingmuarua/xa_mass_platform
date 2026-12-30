@@ -11,6 +11,7 @@ export type Category = keyof typeof captions;
 const rate = z.string().regex(/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/);
 export const priceSchema = z.object({
   revision: z.number().int().nonnegative(),
+  conditional: z.boolean().nullish(),
   rates: z
     .object({
       input: rate,

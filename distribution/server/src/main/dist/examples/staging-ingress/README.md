@@ -31,7 +31,9 @@ Server requires user management for reads and a platform administrator for creat
 The management gateway allows GET for the wallet reconciliation overview, user
 statement and receipts. The Runtime checks platform management and both wallet
 permissions on every page.
-Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.
+The management origin admits only GET for `/api/v1/llm/usage` and its exact
+`history`, `statistics`, `reconciliation` and `storage` routes. The Runtime checks
+chat management on every business report and every drill-down.
 Only the management origin admits the exact XA LLM supply and definition
 reads, definition edits, channel creation, reference, link and adopt operations,
 instance creation, configure, enable, disable and verify POST paths,

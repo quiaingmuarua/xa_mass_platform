@@ -171,12 +171,21 @@ V9 adds `llm.usage_user_day` and `llm.usage_rollup_state` without copying
 calls during migration. After refreshing grants, verify that the Runtime
 role can select and insert `llm.usage_calls` and cannot update or delete it.
 
-When Usage is enabled, the first startup builds totals for the latest 62
-report dates in the background. As an administrator check the writer and
+V19 raises the minimum Runtime contract to 12. Stop admission, drain the
+Writer and keep one recovery point before migrating. The nullable final output,
+pricing reason and conditional rate fields leave existing calls untouched.
+Contract 11 writers could lose these facts and reset the new projection format.
+Never restore only one of the Usage tables or run an older writer after cutover.
+
+When Usage is enabled, the background consumer publishes the latest 62 report
+dates first, then earlier complete dates. User and actual instance day totals
+share one checkpoint. No ledger scan runs during migration. Check the writer and
 the separate `rollup` status at `GET /api/v1/llm/usage/storage` over HTTPS.
 While totals are building, verify an existing receipt by Call ID or Message
 ID in the workspace. Wait for the checkpoint to catch up before comparing
-counts and USD amounts. Older calls remain on disk.
+counts and USD amounts. During backfill `rollup.coveredFrom` is the earliest
+complete date. A ready checkpoint without that boundary covers the retained history.
+Wallet catch-up has its own progress and can run during this rebuild.
 
 Keep calls, prices, write-gap markers, daily rows and progress together in
 one database backup. If only the derived totals need rebuilding, stop the

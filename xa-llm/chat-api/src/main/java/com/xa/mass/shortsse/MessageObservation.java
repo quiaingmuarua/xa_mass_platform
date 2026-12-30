@@ -157,7 +157,7 @@ final class MessageObservation {
                     messageId, taskId, submitted, workerId, selection, provider, preferred, upstreamStatus,
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, nativeStop, receiptVerified, terminalWritten, writeFailed, outcome, reason,
-                    new CallObserver.Tokens(input, output, read, creation),
+                    new CallObserver.Tokens(input, output, read, creation), finalOutput,
                     assignment == null ? keyId : assignment.key.keyId(), assignment == null ? keyName : assignment.key.name(),
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.channelName,
@@ -165,7 +165,7 @@ final class MessageObservation {
                     assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider);
             if (ticket == null) observer.finished(callId, fact, price, terms);
             else {
-                var recorded = ticket.complete(callId, fact, price, terms, finalOutput, assignment);
+                var recorded = ticket.complete(callId, fact, price, terms, assignment);
                 if (recorded != null) observer.onFinished(recorded);
             }
         } catch (RuntimeException ignored) {
