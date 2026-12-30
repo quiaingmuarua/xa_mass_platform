@@ -651,8 +651,13 @@ bindings. The harness seeds external identities only with the isolated
 source stopped and reads them back through its cold directory. It tests a
 missing named grant before drain and an invalid grant during a later
 configuration-only preview. A blocked role edit preserves the member's key
-through another cold start. It checks live Worker connections after restart,
-continued business access and refusal by the old binary. See
-[ordinary member cutover](POSTGRESQL.md#ordinary-member-cutover).
+through another cold start. Before the source fixture makes its one paid
+call, the harness checks both live connections and the expiry of the prior
+HOT deadlines on the same Worker sample within the original startup budget.
+Only the actual receipt establishes delivery. After switching, it compares
+the preserved opening balances with the database, checks historical
+purchases remain undated and verifies refusal by the old binary. See
+[ordinary member cutover](POSTGRESQL.md#ordinary-member-cutover) and
+[wallet reconciliation cutover](POSTGRESQL.md#wallet-reconciliation-cutover).
 A separate v5.3.0 price investigation uses `--legacy-prices`. None of these
 tests need a production credential, real upstream or SSH connection.
