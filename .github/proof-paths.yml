@@ -486,6 +486,7 @@ llm_capacity_checks:
   - '.github/workflows/xa-llm-streaming-performance.yml'
   - '!**/*.md'
 chat_provider:
+  - '.github/scripts/run_usage_receipts.sh'
   - 'xa-llm/acceptance/usage_proof.py'
   - 'xa-llm/acceptance/invitation_proof.py'
   - 'xa-llm/acceptance/external_login.py'

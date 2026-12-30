@@ -77,7 +77,7 @@ python .github/scripts/explain_proof_selection.py --base origin/main
 选路说明不执行验证，也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
 [Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明。
 即使 `selectedLanes=none`，也要查看选路作业负责的 `llm_capacity_checks`。
-只有 Usage 或邀请验收入口改动时，Chat Provider 执行受控的业务验收。完整供给验证使用同一个[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。普通 Gateway 改动直接使用候选 Runtime 和 SDK，同时验收产品共存时复用 Preview 里的 Host。
+已有 Preview 时，产品共存作业复用浏览器和已验证的 Host 运行选中的 Usage 验收。缺少 Preview 时由 Chat Provider 执行。完整供给验证使用同一个[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。普通 Gateway 改动直接使用候选 Runtime 和 SDK，同时验收产品共存时复用 Preview 里的 Host。
 Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过，局部检查只能证明已执行的部分。
 
 纯说明改动使用 Docs Contract 与站点检查；修改构建、打包或执行行为时，

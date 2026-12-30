@@ -2,7 +2,17 @@ name: Product Coexistence
 
 on:
   workflow_call:
+    outputs:
+      usage_outcome:
+        value: ${{ jobs.product-proof.outputs.usage_outcome }}
     inputs:
+      usage:
+        type: boolean
+        default: false
+      runtime_attempt:
+        type: string
+      runtime_sha256:
+        type: string
       artifact_name:
         type: string
         required: true
@@ -29,6 +39,8 @@ permissions:
 jobs:
   product-proof:
     name: Shared products and recipient outcomes
+    outputs:
+      usage_outcome: ${{ steps.usage.outcome }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.scenario == 'messages-send-100k' && 40 || 20 }}
     services:
@@ -101,6 +113,7 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         env:
           XA_MASS_REDIS_URL: redis://127.0.0.1:6379/15
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ci-browsers
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends nginx openssl
@@ -109,6 +122,27 @@ jobs:
           python -B -u integrations/scenario-coexistence/preview_access.py \
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --output integrations/scenario-coexistence/build/ci-http/summary.json
+      - uses: actions/download-artifact@v8.0.0
+        if: inputs.usage
+        with:
+          name: xa-mass-server-runtime-${{ inputs.runtime_attempt }}
+          path: build/standard-runtime
+      - name: Exercise wallet, Usage and invitations with the verified Preview Host
+        id: usage
+        if: inputs.usage
+        env:
+          RUNTIME_SHA: ${{ inputs.runtime_sha256 }}
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ci-browsers
+        run: |
+          python -m pip install -r xa-llm/acceptance/requirements-sdk.txt
+          # Use private process binaries. Do not start another system Redis over the service port.
+          sudo apt-get install -y --no-install-recommends redis-tools iproute2
+          if ! command -v redis-server >/dev/null; then
+            (cd "$RUNNER_TEMP" && apt-get download redis-server redis-tools &&
+              for deb in redis-*.deb; do dpkg-deb -x "$deb" usage-tools; done)
+            export PATH="$RUNNER_TEMP/usage-tools/usr/bin:$PATH"
+          fi
+          bash .github/scripts/run_usage_receipts.sh distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/chat-worker/llm-worker.jar
       - name: Upload safe summaries only
         if: always()
         uses: actions/upload-artifact@v7.0.1

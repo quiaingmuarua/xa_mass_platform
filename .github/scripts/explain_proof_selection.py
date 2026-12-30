@@ -97,6 +97,7 @@ def stages(selected: dict[str, list[str]], manual: bool) -> dict[str, str]:
     chat = set(selected.get("chat_provider", ()))
     usage_inputs = {"xa-llm/acceptance/" + filename for filename in (
         "usage_proof.py", "invitation_proof.py", "external_login.py", "remote_hosts.py")}
+    usage_inputs.add(".github/scripts/run_usage_receipts.sh")
     # These two scripts are entry points, never an input to provider delivery.
     usage_only = bool(chat) and chat <= {"xa-llm/acceptance/usage_proof.py", "xa-llm/acceptance/invitation_proof.py"}
     return {

@@ -578,8 +578,11 @@ and restores both stopped and online snapshots without clearing the run marker.
 
 Changes to the Usage and invitation entry points exercise the packaged
 [Usage journey](../../xa-llm/acceptance/README.md#persistent-usage) with the
-selected Host and a loopback-only synthetic origin. Shared inputs keep provider
-delivery as well. Manual Proof exercises both. No live model call is required.
+selected Host and a loopback-only synthetic origin. If Preview is selected,
+Product Coexistence reuses its Chromium and verified Host with the standard
+Runtime. Otherwise Chat Provider supplies both. Proof Gate requires exactly
+one successful Usage step from the selected consumer. Manual Proof runs both
+Usage and provider delivery. No live model call is required.
 
 The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
 uses the official Ark Python SDK against the candidate ZIP and an isolated

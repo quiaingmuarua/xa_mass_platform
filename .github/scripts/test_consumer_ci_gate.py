@@ -40,7 +40,14 @@ class ConsumerProofGateTest(unittest.TestCase):
                                   capture_output=True, text=True).returncode
 
     def test_manual_gate_requires_all_profiles_and_missing_decisions_fail(self):
-        complete = dict(ANDROID="all", RUNTIME="all", USAGE="true", DELIVERY="true")
+        complete = dict(ANDROID="all", RUNTIME="all", USAGE="true", DELIVERY="true",
+                        CANDIDATE_PREVIEW_SELECTED="true", PRODUCT_USAGE="success", CHAT_USAGE="skipped")
+        for result in ("skipped", "failure", "cancelled", ""):
+            self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, PRODUCT_USAGE=result)))
+        self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, CHAT_USAGE="success")))
+        direct = dict(complete, CANDIDATE_PREVIEW_SELECTED="false", PRODUCT_USAGE="", CHAT_USAGE="success")
+        self.assertEqual(0, self.run_gate(stages=True, **direct))
+        self.assertNotEqual(0, self.run_gate(stages=True, **dict(direct, CHAT_USAGE="skipped")))
         self.assertEqual(0, self.run_gate(manual=True, stages=True, **complete))
         for key, choices in (("ANDROID", ["batch-checks", "messages", "mixed"]), ("RUNTIME", ["installation"]),
                              ("USAGE", ["false"]), ("DELIVERY", ["false"])):

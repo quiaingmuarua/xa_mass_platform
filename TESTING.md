@@ -779,6 +779,12 @@ Runtime producer owns API compilation and type checking when selected.
 Frontend handles them otherwise. The Preview consumes that Runtime's checked
 frontend. Standalone builds keep the full local path.
 
+The [Usage proof](doc/testing/proof-registry.md#chat_provider) runs once
+when selected. Product Coexistence supplies the browser and verified Preview
+Host when available. Otherwise Chat Provider uses its independently built
+Host. Both exercise the same standard Runtime ZIP. The release consumer can
+start as soon as its actual provider inputs pass.
+
 Chat Provider consumes the candidate Runtime and Worker SDK directly for ordinary
 Gateway changes. The [Host build](.github/actions/build-chat-host/action.yml)
 verifies the SDK, dependencies and ingress files outside the checkout. A rerun

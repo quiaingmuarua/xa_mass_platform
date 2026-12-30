@@ -983,6 +983,7 @@ jobs:
   chat-provider:
     name: Chat Provider
     outputs:
+      usage_outcome: ${{ steps.usage.outcome }}
       release_attempt: ${{ steps.release.outputs.attempt }}
       gateway_cli_sha256: ${{ steps.gateway-cli.outputs.sha256 }}
     needs: [changes, candidate-distributions, candidate-preview]
@@ -1081,19 +1082,16 @@ jobs:
           python xa-llm/acceptance/candidate_host.py \
             --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
             --receipt xa-llm/build/ci-provider/archive.json --output build/chat-host-candidate
-      - name: Exercise wallet, Usage and invitation receipts against the controlled origin
-        if: needs.changes.outputs.usage_evidence == 'true'
+      - name: Exercise wallet, Usage and invitations without a Preview producer
+        id: usage
+        if: needs.changes.outputs.usage_evidence == 'true' && needs.changes.outputs.candidate_preview == 'false'
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ci-browsers
           RUNTIME_SHA: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
         run: |
-          zip="build/standard-runtime/xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION.zip"
-          echo "$RUNTIME_SHA  $zip" | sha256sum -c -
           python -m pip install -r xa-llm/acceptance/requirements-browser.txt
           python -m playwright install --with-deps --only-shell chromium
-          sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
-            bash -ec 'ip link set lo up; exec "$@"' _ python -B -u xa-llm/acceptance/usage_proof.py \
-            --runtime-zip "$zip" --host-jar build/chat-host-candidate/llm-worker.jar
+          bash .github/scripts/run_usage_receipts.sh build/chat-host-candidate/llm-worker.jar
       - name: Build and test the independent Java Messages consumer
         if: needs.changes.outputs.provider_delivery == 'true'
         id: gateway-cli
@@ -1344,12 +1342,15 @@ jobs:
 
   product-coexistence:
     name: Product Coexistence
-    needs: [changes, candidate-preview]
+    needs: [changes, candidate-distributions, candidate-preview]
     if: >-
       needs.changes.outputs.product_coexistence == 'true' ||
       github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/product-coexistence.yml
     with:
+      usage: ${{ needs.changes.outputs.usage_evidence == 'true' }}
+      runtime_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+      runtime_sha256: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
       artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
       artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
       commit: ${{ needs.candidate-preview.outputs.commit }}
@@ -1424,10 +1425,19 @@ jobs:
           RUNTIME: ${{ needs.changes.outputs.runtime_suite }}
           USAGE: ${{ needs.changes.outputs.usage_evidence }}
           DELIVERY: ${{ needs.changes.outputs.provider_delivery }}
+          CHAT_USAGE: ${{ needs.chat-provider.outputs.usage_outcome }}
+          PRODUCT_USAGE: ${{ needs.product-coexistence.outputs.usage_outcome }}
         run: |
           set -euo pipefail
           [[ "$ANDROID" =~ ^(all|mixed|batch-checks|messages)$ && "$RUNTIME" =~ ^(all|installation)$ ]]
           [[ "$USAGE:$DELIVERY" =~ ^(true:true|true:false|false:true)$ ]]
+          if [[ "$USAGE" == true ]]; then
+            if [[ "$CANDIDATE_PREVIEW_SELECTED" == true ]]; then
+              [[ "$PRODUCT_USAGE" == success && "$CHAT_USAGE" != success ]]
+            else
+              [[ "$CHAT_USAGE" == success && "$PRODUCT_USAGE" != success ]]
+            fi
+          fi
           if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$ANDROID:$RUNTIME:$USAGE:$DELIVERY" == all:all:true:true ]]
           fi
