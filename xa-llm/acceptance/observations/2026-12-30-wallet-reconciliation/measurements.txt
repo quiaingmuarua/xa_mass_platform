@@ -1,0 +1,61 @@
+[main-batches]
+WALLET mode=same users=1 batches=600 p50us=899 p95us=1411 p99us=1983 walletP50us=118 walletP95us=249 walPerBatch=236 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=845 p95us=1480 p99us=3073 walletP50us=127 walletP95us=238 walPerBatch=1524 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=1091 p95us=1739 p99us=2438 walletP50us=391 walletP95us=494 walPerBatch=14326 archived=0 historyBytes=0
+
+[candidate-batches]
+WALLET mode=same users=1 batches=600 p50us=1203 p95us=1715 p99us=2324 walletP50us=398 walletP95us=640 walPerBatch=277 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=1147 p95us=1517 p99us=2076 walletP50us=378 walletP95us=541 walPerBatch=1989 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=1459 p95us=2552 p99us=3989 walletP50us=708 walletP95us=1641 walPerBatch=18148 archived=0 historyBytes=0
+WALLET mode=one users=100 batches=60 p50us=1653 p95us=2276 p99us=2686 walletP50us=834 walletP95us=1201 walPerBatch=18431 archived=60 historyBytes=24576
+WALLET mode=all users=100 batches=60 p50us=2244 p95us=2811 p99us=2934 walletP50us=1413 walletP95us=1718 walPerBatch=47427 archived=6000 historyBytes=1032192
+
+[before-credits]
+Restored 10000 balances ms=29.306653
+CREDITS users=1 keys=1 cpuMs=2430 paid=false n=10000 elapsed=10.036 visibleP99=101 peak=3 wal=10173016
+CREDITS users=1 keys=1 cpuMs=1690 paid=true n=10000 elapsed=10.007 visibleP99=103 peak=100 wal=10199080
+CREDITS users=1 keys=3 cpuMs=1260 paid=true n=10000 elapsed=10.005 visibleP99=104 peak=100 wal=10209176
+CREDITS users=1000 keys=3000 cpuMs=1740 paid=false n=10000 elapsed=10.005 visibleP99=104 peak=2 wal=10523320
+CREDITS users=1000 keys=3000 cpuMs=1300 paid=true n=10000 elapsed=10.006 visibleP99=105 peak=100 wal=14628920
+
+[after-credits-final]
+Restored 10000 balances ms=35.205446
+CREDITS users=1 keys=1 cpuMs=2800 paid=false n=10000 elapsed=10.032 visibleP99=102 peak=100 wal=10172872
+CREDITS users=1 keys=1 cpuMs=2140 paid=true n=10000 elapsed=10.004 visibleP99=102 peak=100 wal=10200240
+CREDITS users=1 keys=3 cpuMs=950 paid=true n=10000 elapsed=10.006 visibleP99=104 peak=100 wal=10217328
+CREDITS users=1000 keys=3000 cpuMs=1710 paid=false n=10000 elapsed=10.006 visibleP99=104 peak=0 wal=10512400
+CREDITS users=1000 keys=3000 cpuMs=1130 paid=true n=10000 elapsed=10.006 visibleP99=106 peak=100 wal=15216192
+
+[contention]
+HOT_WALLET transactions=300 sampleIntervalMs=5 waitingLocksObserved=7
+
+[read-study]
+REPORT bootstrapMs=28208 batches=140 rebuildMs=25461 allMs=[481, 490, 510, 511, 515, 544, 659] accountMs=[13, 13, 14, 14, 15, 16, 19] detailMs=[4, 5, 5, 5, 6, 6, 10] historyBytes=20955136 creditProjectionBytes=31088640 usageBytes=336273408
+
+[read-study-before]
+REPORT bootstrapMs=28100 batches=140 rebuildMs=24574 allMs=[468, 469, 475, 475, 475, 525, 591] accountMs=[61, 61, 63, 63, 69, 70, 73] detailMs=[4, 4, 5, 5, 5, 7, 10] historyBytes=20946944 creditProjectionBytes=31252480 usageBytes=336035840
+
+[read-study-intervals]
+REPORT bootstrapMs=35092 batches=140 rebuildMs=34854 allMs=[544, 560, 562, 588, 599, 605, 647] accountMs=[15, 16, 17, 17, 17, 17, 18] detailMs=[5, 5, 6, 6, 6, 7, 11] historyBytes=20955136 creditProjectionBytes=27344896 usageBytes=336896000
+
+[posting-initial]
+WALLET mode=same users=1 batches=600 p50us=1155 p95us=1683 p99us=2840 walPerBatch=277 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=1094 p95us=1518 p99us=2251 walPerBatch=1989 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=1453 p95us=2667 p99us=3120 walPerBatch=18148 archived=0 historyBytes=0
+WALLET mode=one users=100 batches=60 p50us=1590 p95us=2066 p99us=2385 walPerBatch=18435 archived=60 historyBytes=24576
+WALLET mode=all users=100 batches=60 p50us=2331 p95us=3102 p99us=3214 walPerBatch=47513 archived=6000 historyBytes=1032192
+
+[posting-optimized]
+WALLET mode=same users=1 batches=600 p50us=1245 p95us=1859 p99us=3022 walPerBatch=277 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=1229 p95us=1741 p99us=2294 walPerBatch=1989 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=1499 p95us=2707 p99us=3393 walPerBatch=18143 archived=0 historyBytes=0
+WALLET mode=one users=100 batches=60 p50us=1548 p95us=2243 p99us=2265 walPerBatch=18397 archived=60 historyBytes=24576
+WALLET mode=all users=100 batches=60 p50us=2054 p95us=3142 p99us=3700 walPerBatch=47415 archived=6000 historyBytes=1064960
+
+[after-credits]
+Restored 10000 balances ms=37.447063
+CREDITS users=1 keys=1 cpuMs=3110 paid=false n=10000 elapsed=10.031 visibleP99=102 peak=100 wal=10172688
+CREDITS users=1 keys=1 cpuMs=2150 paid=true n=10000 elapsed=10.005 visibleP99=103 peak=100 wal=10207648
+CREDITS users=1 keys=3 cpuMs=1180 paid=true n=10000 elapsed=10.007 visibleP99=104 peak=100 wal=10209880
+CREDITS users=1000 keys=3000 cpuMs=1760 paid=false n=10000 elapsed=10.006 visibleP99=106 peak=0 wal=10523264
+CREDITS users=1000 keys=3000 cpuMs=1080 paid=true n=10000 elapsed=10.006 visibleP99=104 peak=100 wal=15201464

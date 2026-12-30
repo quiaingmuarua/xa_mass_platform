@@ -331,7 +331,10 @@ onBeforeUnmount(() => request?.abort());
             }}
           </span>
         </header>
-        <div class="metrics">
+        <div
+          class="metrics"
+          :class="{ precise: metrics.some(([, v]) => money(v).length > 12) }"
+        >
           <div v-for="[label, value] of metrics" :key="label!">
             <span>{{ label }}</span
             ><strong>{{ money(value) }}</strong>
@@ -415,15 +418,16 @@ onBeforeUnmount(() => request?.abort());
                   <b>{{ row.userId }}</b>
                 </td>
                 <td
-                  v-for="[key] of columns"
+                  v-for="[key, label] of columns"
                   :key="key"
+                  :data-label="label"
                   :class="{
                     bad: key === 'balanceDifferenceUsd' && nonzero(row.amounts?.[key])
                   }"
                 >
                   {{ money(row.amounts?.[key]) }}
                 </td>
-                <td :class="{ bad: row.amounts?.discrepancyDays }">
+                <td data-label="状态" :class="{ bad: row.amounts?.discrepancyDays }">
                   {{ state(row.amounts, row.reconciling) }}
                 </td>
                 <td>
@@ -487,18 +491,25 @@ onBeforeUnmount(() => request?.abort());
                     >
                   </td>
                   <td
-                    v-for="[key] of columns"
+                    v-for="[key, label] of columns"
                     :key="key"
+                    :data-label="label"
                     :class="{
                       bad: key === 'balanceDifferenceUsd' && nonzero(row.amounts[key])
                     }"
                   >
                     {{ money(row.amounts[key]) }}
                   </td>
-                  <td :class="{ bad: nonzero(row.amounts.incomingDifferenceUsd) }">
+                  <td
+                    data-label="流入差异"
+                    :class="{ bad: nonzero(row.amounts.incomingDifferenceUsd) }"
+                  >
                     {{ money(row.amounts.incomingDifferenceUsd) }}
                   </td>
-                  <td :class="{ bad: nonzero(row.amounts.outgoingDifferenceUsd) }">
+                  <td
+                    data-label="流出差异"
+                    :class="{ bad: nonzero(row.amounts.outgoingDifferenceUsd) }"
+                  >
                     {{ money(row.amounts.outgoingDifferenceUsd) }}
                   </td>
                   <td>
@@ -580,9 +591,9 @@ onBeforeUnmount(() => request?.abort());
               <tbody>
                 <tr v-for="row of receipts.rows" :key="row.source + row.id">
                   <td>{{ sourceNames[row.source] ?? row.source }}</td>
-                  <td>{{ money(row.amountUsd) }}</td>
-                  <td>{{ stamp(row.occurredAt) }}</td>
-                  <td>
+                  <td data-label="变动 · USD">{{ money(row.amountUsd) }}</td>
+                  <td data-label="业务时间">{{ stamp(row.occurredAt) }}</td>
+                  <td data-label="记账日">
                     {{ row.postingDay ?? "证据不足" }}
                     <b
                       v-if="
@@ -594,8 +605,8 @@ onBeforeUnmount(() => request?.abort());
                       >跨日</b
                     >
                   </td>
-                  <td>{{ row.related || "—" }}</td>
-                  <td>
+                  <td data-label="关联用户或任务">{{ row.related || "—" }}</td>
+                  <td data-label="凭证 ID">
                     <code>{{ row.id }}</code>
                   </td>
                 </tr>
@@ -878,12 +889,82 @@ footer:empty {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.metrics.precise {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.metrics.precise strong {
+  font-size: 17px;
+}
+@media (max-width: 820px) {
+  table,
+  tbody {
+    display: block;
+    white-space: normal;
+  }
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+    border-top: 1px solid var(--el-border-color);
+  }
+  td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  td:first-child {
+    font-weight: 600;
+    padding-bottom: 8px;
+  }
+  td:last-child:not([data-label]) {
+    justify-content: flex-end;
+  }
+  td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--rv-muted);
+    font-weight: 400;
+  }
+  td.empty {
+    justify-content: center;
+  }
+  td code {
+    font-size: 12px;
+    word-break: break-all;
+  }
+}
 @media (max-width: 650px) {
   .panel {
     padding: 13px;
   }
-  .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .metrics,
+  .metrics.precise {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .metrics > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .metrics span {
+    flex: none;
+  }
+  .metrics strong {
+    font-size: 16px;
+    text-align: right;
+    margin: 0;
   }
   .sources {
     grid-template-columns: minmax(0, 1fr);

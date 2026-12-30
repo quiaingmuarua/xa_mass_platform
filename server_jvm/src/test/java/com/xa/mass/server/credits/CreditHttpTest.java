@@ -56,6 +56,26 @@ class CreditHttpTest {
         http.perform(get(base+"/nobody").header("Authorization","Bearer xak_dev_1000")).andExpect(status().isNotFound());
     }
 
+    @Test void savedReportLinksCannotBypassScopeOrRevocation() throws Exception {
+        var admin=users.authenticate("xak_dev_1000");
+        var base="/api/v1/credits/reconciliation";
+        users.create(admin,new UserDirectory.User("vendor","Vendor","supplier",List.of()));
+        users.create(admin,new UserDirectory.User("local","Local","admin",List.of("messages","batch-checks")));
+        users.create(admin,new UserDirectory.User("owner","Owner","admin",List.of(),List.of(),true));
+        for (String user: List.of("vendor","local")) {
+            var key=users.issueAccessKey(admin,user).accessKey();
+            for (String path:List.of(base,base+"/1001",base+"/1001/receipts?day=2026-12-30"))
+                http.perform(get(path).header("Authorization","Bearer "+key)).andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(reports);
+        var old=users.issueAccessKey(admin,"owner").accessKey();
+        http.perform(get(base).header("Authorization","Bearer "+old)).andExpect(status().isOk());
+        users.setEnabled(admin,"owner",false);
+        http.perform(get(base+"?cursor=stale").header("Authorization","Bearer "+old)).andExpect(status().isUnauthorized());
+        http.perform(get(base+"/1001").header("Authorization","Bearer "+old)).andExpect(status().isUnauthorized());
+        verify(reports,only()).overview("user:owner",null,null,"all",null,null,50);
+    }
+
     @Test void selfReadAndManagementAreSeparate() throws Exception {
         http.perform(get(path)).andExpect(status().isUnauthorized());
         http.perform(get(path).header("Authorization","Bearer xak_dev_1002")).andExpect(status().isForbidden());

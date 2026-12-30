@@ -48,7 +48,11 @@ public final class PlatformWallet {
                         INSERT INTO platform.credit_calendar(zone,fixed_seconds,started,first_day,usage_floor)
                         SELECT ?,?,t,CASE WHEN ?::integer IS NULL THEN (t AT TIME ZONE ?::text)::date
                             ELSE (t AT TIME ZONE make_interval(secs=>?))::date END,high
-                        FROM start,platform.credit_usage_limit ON CONFLICT DO NOTHING
+                        FROM start,platform.credit_usage_limit
+                        WHERE NOT EXISTS (SELECT FROM platform.credit_accounts WHERE posting_day IS NOT NULL)
+                          AND NOT EXISTS (SELECT FROM platform.credit_days)
+                          AND NOT EXISTS (SELECT FROM platform.credit_usage_bounds)
+                        ON CONFLICT DO NOTHING
                         """)) {
                     q.setString(1,zone.getId());
                     q.setObject(2,offset);

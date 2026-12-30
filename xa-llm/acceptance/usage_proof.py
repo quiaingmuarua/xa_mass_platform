@@ -51,7 +51,12 @@ def verify_wallet(console, wallet, run, http):
         click(row, "按日查看")
         daily = report.get_by_role("table", name="按日核对")
         daily.wait_for()
-        require(daily.get_by_text("0.0000000000000001",exact=True).count()==2, "Gross differences lost")
+        record = dict(zip(daily.get_by_role("columnheader").all_inner_texts(),
+                          daily.get_by_role("cell").all_inner_texts(), strict=True))
+        require(record["流入差异"] == record["流出差异"] == "0.0000000000000001"
+                and record["余额差异"] == "0" and record["流出"] == "0.0000000000000001",
+                "Gross differences or the net amount changed")
+        print("PASS independent incoming and outgoing differences with unchanged closing balance", flush=True)
         click(daily, "凭证")
         original = report.get_by_role("table", name="原始凭证")
         original.get_by_text(topup["requestId"],exact=True).wait_for()

@@ -97,6 +97,54 @@ class WalletReconciliationTest {
         }
     }
 
+    @Test void aMissingCalendarCannotTurnAUsedDatabaseIntoANewCutover() throws Exception {
+        try (var db=PgFixture.open(root);var owner=PgFixture.maintenance(root);var sql=owner.createStatement()) {
+            var wallet=new PlatformWallet(db);
+            wallet.adjust("1001","1000",change("12"));
+            sql.execute("DELETE FROM platform.credit_calendar");
+        }
+        try (var db=PgFixture.open(root)) {
+            assertThatThrownBy(() -> new PlatformWallet(db)).isInstanceOf(SQLException.class)
+                    .hasMessageContaining("Missing wallet calendar");
+        }
+    }
+
+    @Test void sameDirectionSubstitutionNeedsOriginalEvidenceAndMissingSourcesMustNotDisappear() throws Exception {
+        try (var db=PgFixture.open(root);var owner=PgFixture.maintenance(root);var sql=owner.createStatement()) {
+            var wallet=new PlatformWallet(db);
+            var reports=new WalletReconciliation(db,wallet);
+            var day=wallet.calendar().firstDay();
+            wallet.adjust("1001","1000",change("10"));
+            sql.execute("""
+                    INSERT INTO platform.credit_adjustments(request_id,user_id,actor,kind,delta,reason,reference,
+                        balance_before,balance_after,applied,created_at,posting_day)
+                    SELECT gen_random_uuid(),'1002','1000','topup',3,'isolated fault','',0,3,true,1,first_day
+                    FROM platform.credit_calendar
+                    """);
+            var receiptOnly=reports.overview("admin",day,day,"difference",null,null,20);
+            assertThat(receiptOnly.rows()).singleElement().extracting(WalletReconciliation.Account::userId).isEqualTo("1002");
+            assertThat(receiptOnly.totals().incomingDifferenceUsd()).isEqualTo("-0.0000000000000003");
+            db.inTransaction(c -> {
+                db.requireOwner(c);
+                wallet.debit(c,Map.of("1001",new BigDecimal("50000000000000000")));
+                return null;
+            });
+            assertThat(reports.statement("1001",day,day).account().amounts().outgoingDifferenceUsd()).isEqualTo("5");
+            // A synthetic purchase can explain the same total debit. The wallet must not
+            // claim that application attribution was independently verified.
+            sql.execute("""
+                    INSERT INTO batch_checks.task_charges(ledger_id,task_id,request_id,user_id,actor,check_id,
+                        unit_usd,quantity,amount,charged_task,created_at,balance_before,balance_after,posting_day)
+                    SELECT gen_random_uuid(),'task-a',gen_random_uuid(),'1001','1001','test',1,5,50000000000000000,
+                        'task-a',1,100000000000000000,50000000000000000,first_day FROM platform.credit_calendar
+                    """);
+            var explained=reports.statement("1001",day,day).account().amounts();
+            assertThat(explained.discrepancyDays()).isZero();
+            assertThat(explained.sourcesUsd()).containsEntry("batch","-5").doesNotContainKey("llm");
+            assertThat(reports.receipts("manager","1001",day,"batch",null,20).rows().getFirst().related()).isEqualTo("task-a");
+        }
+    }
+
     @Test void sparseDaysIdleCarryIndependentSequenceAndRollback() throws Exception {
         try (var db=PgFixture.open(root); var owner=PgFixture.maintenance(root); var s=owner.createStatement()) {
             new PlatformWallet(db);
