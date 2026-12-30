@@ -29,6 +29,7 @@ import org.springframework.boot.SpringApplication;
 import static org.assertj.core.api.Assertions.*;
 
 @Tag("scenario-composition")
+@Tag("preview-delivery")
 class ScenarioCompositionIntegrationTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
     private static final String TARGET = "--xa.mass.worker-assembly.target-pools.";

@@ -391,6 +391,14 @@ class ProofRunner(EmulatorFreezer):
         self.preflight()
         self.setup_device()
         scope = self.options.redis_scope
+        if self.options.suite == "all":
+            self.lifecycle(scope)
+        if self.options.suite in ("all", "batch-checks"):
+            self.batch_checks(scope)
+        if self.options.suite in ("all", "messages"):
+            self.messages(scope)
+
+    def lifecycle(self, scope: str) -> None:
         self.start_server("correctness", scope + "_correctness")
         self.reset_apps(APPLICATIONS[:1])
         self.phase("Correctness", "android-worker-correctness", "initial", "correctness-initial")
@@ -446,6 +454,8 @@ class ProofRunner(EmulatorFreezer):
         self.phase("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
+
+    def batch_checks(self, scope: str) -> None:
         self.start_server("batch-checks", scope + "_batch_checks", configuration="batch-checks-runtime.yaml")
         self.reset_apps(APPLICATIONS[:1])
         self.phase("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")
@@ -459,6 +469,8 @@ class ProofRunner(EmulatorFreezer):
         self.phase("BatchChecks", "android-batch-checks-window", "window", "batch-checks-window")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
+
+    def messages(self, scope: str) -> None:
         self.start_server("messages", scope + "_messages", configuration="messages-runtime.yaml")
         self.reset_apps(APPLICATIONS[:1])
         self.adb("shell", "pm", "grant", APPLICATIONS[0], "android.permission.POST_NOTIFICATIONS")
@@ -517,6 +529,7 @@ class ProofRunner(EmulatorFreezer):
 def parse_options(arguments=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--android-serial", default=os.environ.get("ANDROID_SERIAL"), required=not os.environ.get("ANDROID_SERIAL"))
+    parser.add_argument("--suite", choices=("all", "batch-checks", "messages"), default="all")
     consumer.add_archive_arguments(parser)
     parser.add_argument("--apk-root", type=Path, required=True)
     parser.add_argument("--proof-runtime", type=Path, default=ROOT / "integrations/android-worker-proof/build/proof-runtime")

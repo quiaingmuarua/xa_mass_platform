@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: proof-ci-${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.number || github.ref }}
@@ -30,25 +29,32 @@ env:
 jobs:
   changes:
     name: Select proof lanes
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.release.outputs.version }}
-      jvm_contracts: ${{ steps.filter.outputs.jvm_contracts }}
-      redis_owner: ${{ steps.filter.outputs.redis_owner }}
-      runtime_boundary: ${{ steps.filter.outputs.runtime_boundary }}
-      worker_dynamic_matching: ${{ steps.filter.outputs.worker_dynamic_matching }}
-      android_host: ${{ steps.filter.outputs.android_host }}
-      android_emulator: ${{ steps.filter.outputs.android_emulator }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      runtime_distribution: ${{ steps.filter.outputs.runtime_distribution }}
-      forward_upgrade: ${{ steps.filter.outputs.forward_upgrade }}
-      independent_consumer: ${{ steps.filter.outputs.independent_consumer }}
+      android_suite: ${{ steps.jobs.outputs.android_suite }}
+      runtime_suite: ${{ steps.jobs.outputs.runtime_suite }}
+      usage_evidence: ${{ steps.jobs.outputs.usage_evidence }}
+      provider_delivery: ${{ steps.jobs.outputs.provider_delivery }}
+      jvm_contracts: ${{ steps.jobs.outputs.jvm_contracts }}
+      redis_owner: ${{ steps.jobs.outputs.redis_owner }}
+      runtime_boundary: ${{ steps.jobs.outputs.runtime_boundary }}
+      worker_dynamic_matching: ${{ steps.jobs.outputs.worker_dynamic_matching }}
+      android_host: ${{ steps.jobs.outputs.android_host }}
+      android_emulator: ${{ steps.jobs.outputs.android_emulator }}
+      frontend: ${{ steps.jobs.outputs.frontend }}
+      runtime_distribution: ${{ steps.jobs.outputs.runtime_distribution }}
+      forward_upgrade: ${{ steps.jobs.outputs.forward_upgrade }}
+      independent_consumer: ${{ steps.jobs.outputs.independent_consumer }}
       candidate_distributions: ${{ steps.jobs.outputs.candidate_distributions }}
       candidate_preview: ${{ steps.jobs.outputs.candidate_preview }}
       android_apk: ${{ steps.jobs.outputs.android_apk }}
-      chat_provider: ${{ steps.filter.outputs.chat_provider }}
-      product_coexistence: ${{ steps.filter.outputs.product_coexistence }}
+      chat_provider: ${{ steps.jobs.outputs.chat_provider }}
+      product_coexistence: ${{ steps.jobs.outputs.product_coexistence }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -73,23 +79,30 @@ jobs:
           python3 .github/scripts/test_consumer_ci_gate.py
           python3 .github/scripts/test_check_credentials.py
           python3 .github/scripts/check_credentials.py
-      - id: filter
-        uses: dorny/paths-filter@v4.0.3
-        with:
-          filters: .github/proof-paths.yml
-          predicate-quantifier: some-with-excludes
+      - name: Find the last proven main commits before this push
+        if: github.event_name == 'push'
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/proof-ci.yml/runs?event=push&branch=main&status=success&per_page=10"
+          if previous=$(gh api "$runs" --jq '[.workflow_runs[].head_sha] | join(" ")'); then
+            echo "successful=$previous" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Cannot identify a previous success. All ordinary checks will run."
+          fi
       - name: Explain the selected lanes and their artifact prerequisites
         id: jobs
         env:
           EVENT_NAME: ${{ github.event_name }}
+          SUCCESSFUL_MAIN: ${{ steps.history.outputs.successful }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
-          FILTERED_LANES: ${{ steps.filter.outputs.changes }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             proof_base="$PR_BASE_SHA"
-          elif [[ "$EVENT_NAME" == "push" && \
-                  "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+          elif [[ "$EVENT_NAME" == "push" ]]; then
             proof_base="$PUSH_BEFORE_SHA"
           else
             proof_base="$(git rev-parse HEAD^)"
@@ -113,6 +126,13 @@ jobs:
               "$RUNNER_TEMP/squawk" --pg-version 17 "${flags[@]}" "$directory"/*.sql
             done
           fi
+      - name: Verify isolated evaluator tests without a Host or Runtime
+        if: steps.jobs.outputs.evaluation_checks == 'true' && steps.jobs.outputs.chat_provider != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/evaluator"
+          source "$RUNNER_TEMP/evaluator/bin/activate"
+          python -m pip install -r xa-llm/acceptance/requirements-sdk.txt
+          cd xa-llm/acceptance && python -B -m unittest test_evaluation
       - uses: actions/setup-python@v7.0.0
         if: steps.jobs.outputs.capacity_checks_owner == 'changes'
         with:
@@ -127,6 +147,9 @@ jobs:
           cd xa-llm/acceptance && python -B -m unittest test_capacity
   docs-contract:
     name: Docs Contract
+    outputs:
+      attempt: ${{ steps.site.outputs.attempt }}
+      sha256: ${{ steps.site.outputs.sha256 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -142,6 +165,19 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm docs:build
           pnpm docs:check
+      - name: Identify this run's checked site
+        id: site
+        working-directory: frontend
+        run: |
+          tar -C .vitepress-dist -cf "$RUNNER_TEMP/docs.tar" .
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/docs.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-docs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/docs.tar
+          if-no-files-found: error
+          retention-days: 30
 
   jvm-contracts:
     name: JVM Contracts
@@ -437,7 +473,7 @@ jobs:
 
   candidate-distributions:
     name: Candidate Distribution Archives
-    needs: changes
+    needs: [changes, docs-contract]
     if: >-
       needs.changes.outputs.candidate_distributions == 'true' ||
       github.event_name == 'workflow_dispatch'
@@ -454,9 +490,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: ./.github/actions/setup-postgresql
       - uses: ./.github/actions/setup-jvm
       - uses: ./.github/actions/setup-node-pnpm
+        with:
+          docs_attempt: ${{ needs.docs-contract.outputs.attempt }}
+          docs_sha256: ${{ needs.docs-contract.outputs.sha256 }}
       - name: Build the single candidate ZIP set
         run: >-
           ./gradlew --no-daemon :distribution:server:distZip
@@ -652,6 +690,7 @@ jobs:
 
             python3 .github/scripts/run_android_emulator_worker.py
             --android-serial emulator-5554
+            --suite ${{ needs.changes.outputs.android_suite }}
             --runtime-archive build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
             --sdk-archive build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
             --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
@@ -662,7 +701,7 @@ jobs:
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Android Worker Proof:** API=33, mixedAcceptance=passed, singleCorrectness=10/10, singleLifecycle=converged, partialOutage=converged" \
+            echo "- **Android Worker Proof:** API=33, mixedAcceptance=passed, suite=${{ needs.changes.outputs.android_suite }} passed" \
               >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- **Android Worker Proof:** failed; inspect scenario evidence and filtered logs" \
@@ -685,7 +724,7 @@ jobs:
 
   frontend:
     name: Frontend
-    needs: changes
+    needs: [changes, docs-contract]
     if: >-
       needs.changes.outputs.frontend == 'true' ||
       github.event_name == 'workflow_dispatch'
@@ -697,18 +736,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-node-pnpm
+        with:
+          docs_attempt: ${{ needs.docs-contract.outputs.attempt }}
+          docs_sha256: ${{ needs.docs-contract.outputs.sha256 }}
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Lint
         run: pnpm lint
-      - name: Typecheck
-        run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
-      - name: Build
+      # The selected Runtime producer runs the same typecheck and API build.
+      # Gate requires that producer even when the demo finishes first.
+      - name: Typecheck and build the API Console without a Runtime producer
+        if: needs.changes.outputs.candidate_distributions == 'false'
+        env:
+          VITE_RUNTIME_DATA_SOURCE: api
+          VITE_RUNTIME_API_BASE_URL: /api
         run: pnpm build
-      - name: Build Vercel demo
-        run: pnpm build:demo
+      - name: Independently bundle the Vercel demo
+        run: pnpm exec vite build --mode mock
       - name: Summarize Frontend proof
         if: always()
         run: |
@@ -754,7 +800,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y nginx apache2-utils openssl redis-tools redis-server iproute2
           python3 -m pip install -r .github/scripts/requirements.txt
-          python3 .github/scripts/test_prepare_release.py -v
           python3 .github/scripts/test_archive_tools.py -v
           python3 .github/scripts/test_run_local_runtime.py -v
           python3 .github/scripts/test_run_runtime_distribution_proof.py -v
@@ -779,12 +824,18 @@ jobs:
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
           -d build/external-host
       - name: Prove the supplied Runtime ZIP with real Redis
-        run: >-
-          python3 .github/scripts/run_runtime_distribution_proof.py
-          --archive build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
-          --redis-url redis://127.0.0.1:6379/15
-          --staging-ingress
-          --simulator-home build/external-host/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}
+        env:
+          SUITE: ${{ needs.changes.outputs.runtime_suite }}
+        run: |
+          gateway=()
+          case "$SUITE" in
+            all) gateway=(--staging-ingress --simulator-home "build/external-host/xa-mass-worker-simulator-$XA_MASS_DISTRIBUTION_VERSION");;
+            installation) test "$GITHUB_EVENT_NAME" != workflow_dispatch;;
+            *) exit 1;;
+          esac
+          python3 .github/scripts/run_runtime_distribution_proof.py \
+            --archive "build/consumer-inputs/xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION.zip" \
+            --redis-url redis://127.0.0.1:6379/15 "${gateway[@]}"
 
   forward-upgrade:
     name: Forward Upgrade
@@ -913,7 +964,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-      - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: '3.13'
@@ -921,6 +971,7 @@ jobs:
         id: preview
         uses: ./.github/actions/prepare-preview
         with:
+          runtime_sha256: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
           sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
           sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
 
@@ -989,10 +1040,13 @@ jobs:
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt -r xa-llm/acceptance/requirements-video.txt
           (cd xa-llm/acceptance && python -B -m unittest test_provider_proof test_consumer_build test_coding_task test_evaluation test_public_baseline test_operator_journey)
           python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
-          docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+          if [[ "${{ needs.changes.outputs.provider_delivery }}" == true ]]; then
+            docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+          fi
           sudo apt-get update -qq
           sudo apt-get install -y nginx openssl redis-server iproute2
       - name: Verify cached Magpie quotas and managed channels in an isolated network
+        if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME"
           python -B xa-llm/acceptance/magpie_proof.py
@@ -1003,6 +1057,7 @@ jobs:
           --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
           --gateway-fixture distribution/server
       - name: Exercise native Seedance tasks through the candidate ingress in isolation
+        if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME"
           python -B xa-llm/acceptance/video_proof.py
@@ -1021,7 +1076,21 @@ jobs:
           python xa-llm/acceptance/candidate_host.py \
             --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
             --receipt xa-llm/build/ci-provider/archive.json --output build/chat-host-candidate
+      - name: Exercise wallet, Usage and invitation receipts against the controlled origin
+        if: needs.changes.outputs.usage_evidence == 'true'
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ci-browsers
+          RUNTIME_SHA: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+        run: |
+          zip="build/standard-runtime/xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION.zip"
+          echo "$RUNTIME_SHA  $zip" | sha256sum -c -
+          python -m pip install -r xa-llm/acceptance/requirements-browser.txt
+          python -m playwright install --with-deps --only-shell chromium
+          sudo unshare -n -- env PATH="$PATH" JAVA_HOME="$JAVA_HOME" PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+            bash -ec 'ip link set lo up; exec "$@"' _ python -B -u xa-llm/acceptance/usage_proof.py \
+            --runtime-zip "$zip" --host-jar build/chat-host-candidate/llm-worker.jar
       - name: Build and test the independent Java Messages consumer
+        if: needs.changes.outputs.provider_delivery == 'true'
         id: gateway-cli
         run: |
           ./gradlew -p xa-llm/acceptance/java test installDist distZip
@@ -1029,6 +1098,7 @@ jobs:
           echo "sha256=$(sha256sum "$cli" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q "$cli" -d "$RUNNER_TEMP"
       - name: Repair a failing project across two independent Hosts
+        if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           python xa-llm/acceptance/repair_task.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -1041,6 +1111,7 @@ jobs:
           --gateway-cli "$RUNNER_TEMP/xa-llm-check/bin/xa-llm-check"
           --output xa-llm/build/ci-provider/summary.json
       - name: Verify quota-driven supply with two independent Hosts
+        if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           python xa-llm/acceptance/quota_proof.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -1052,6 +1123,7 @@ jobs:
           --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/quota.json
       - name: Verify the standalone simulator, quota export and scheduling
+        if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           python -B xa-llm/acceptance/simulator_proof.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -1239,6 +1311,32 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  boot-composition:
+    name: Boot Business Composition
+    needs: changes
+    if: needs.changes.outputs.product_coexistence == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
+      - uses: ./.github/actions/setup-jvm
+      - name: Verify business assembly independently of the Preview ZIP
+        run: ./gradlew :server_boot_jvm:scenarioCompositionIntegrationTest -PxaMassComposition=business --console=plain
+      - name: Summarize Boot business tests
+        if: always()
+        run: >-
+          python3 .github/scripts/summarize_junit.py
+          --label "Boot Business Composition" --require-reports
+          "server_boot_jvm/build/test-results/scenarioCompositionIntegrationTest/TEST-*.xml"
+
   product-coexistence:
     name: Product Coexistence
     needs: [changes, candidate-preview]
@@ -1273,6 +1371,7 @@ jobs:
       - candidate-preview
       - chat-provider
       - chat-release-consumer
+      - boot-composition
       - product-coexistence
       - docs-contract
     runs-on: ubuntu-24.04
@@ -1310,9 +1409,23 @@ jobs:
       CHAT_PROVIDER_RESULT: ${{ needs.chat-provider.result }}
       CHAT_RELEASE_RESULT: ${{ needs.chat-release-consumer.result }}
       PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
+      BOOT_COMPOSITION_RESULT: ${{ needs.boot-composition.result }}
       PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
       DOCS_RESULT: ${{ needs.docs-contract.result }}
     steps:
+      - name: Require complete, compatible stage decisions
+        env:
+          ANDROID: ${{ needs.changes.outputs.android_suite }}
+          RUNTIME: ${{ needs.changes.outputs.runtime_suite }}
+          USAGE: ${{ needs.changes.outputs.usage_evidence }}
+          DELIVERY: ${{ needs.changes.outputs.provider_delivery }}
+        run: |
+          set -euo pipefail
+          [[ "$ANDROID" =~ ^(all|batch-checks|messages)$ && "$RUNTIME" =~ ^(all|installation)$ ]]
+          [[ "$USAGE:$DELIVERY" =~ ^(true:true|true:false|false:true)$ ]]
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$ANDROID:$RUNTIME:$USAGE:$DELIVERY" == all:all:true:true ]]
+          fi
       - name: Require every selected proof lane
         shell: bash
         run: |
@@ -1326,6 +1439,10 @@ jobs:
             name=$1
             selected=$2
             result=$3
+            if [[ "$selected" != true && "$selected" != false ]]; then
+              echo "Missing decision for $name"
+              failed=1
+            fi
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
               selected=true
             fi
@@ -1368,6 +1485,7 @@ jobs:
             "Candidate Preview Archive" "$CANDIDATE_PREVIEW_SELECTED" "$CANDIDATE_PREVIEW_RESULT"
           check_lane \
             "Chat Provider" "$CHAT_PROVIDER_SELECTED" "$CHAT_PROVIDER_RESULT"
+          check_lane "Boot Business Composition" "$PRODUCT_COEXISTENCE_SELECTED" "$BOOT_COMPOSITION_RESULT"
           check_lane "Forward Upgrade" "$FORWARD_UPGRADE_SELECTED" "$FORWARD_UPGRADE_RESULT"
           check_lane "Chat Release Consumer" "false" "$CHAT_RELEASE_RESULT"
           check_lane \

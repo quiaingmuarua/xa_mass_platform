@@ -1,6 +1,9 @@
 name: Prepare Preview archive
 description: Build and verify the Preview once and publish its exact bytes for this run.
 inputs:
+  runtime_sha256:
+    description: Runtime ZIP from the same producer attempt as the SDK
+    required: false
   sdk_attempt:
     description: Original candidate SDK producer attempt
     required: false
@@ -47,12 +50,31 @@ runs:
         sdk_attempt: ${{ inputs.sdk_attempt }}
         sdk_sha256: ${{ inputs.sdk_sha256 || steps.standalone.outputs.sha256 }}
         version: ${{ inputs.standalone_sdk_version || env.XA_MASS_DISTRIBUTION_VERSION }}
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.standalone_sdk_version == ''
+      with:
+        name: xa-mass-server-runtime-${{ inputs.sdk_attempt }}
+        path: build/preview-runtime
     - name: Verify the launcher and build the candidate Preview
       shell: bash
+      env:
+        EXPECTED_RUNTIME: ${{ inputs.runtime_sha256 }}
+        STANDALONE: ${{ inputs.standalone_sdk_version }}
       run: |
+        frontend=()
+        if [[ -z "$STANDALONE" ]]; then
+          name="xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION"
+          zip="build/preview-runtime/$name.zip"
+          [[ "$EXPECTED_RUNTIME" =~ ^[a-f0-9]{64}$ ]]
+          echo "$EXPECTED_RUNTIME  $zip" | sha256sum -c -
+          unzip -p "$zip" "$name/manifest.json" | jq -e --arg sha "$GITHUB_SHA" --arg v "$XA_MASS_DISTRIBUTION_VERSION" \
+            '.gitCommit == $sha and .version == $v and .frontendIncluded == true'
+          unzip -q "$zip" "$name/frontend/dist/*" -d build/preview-runtime
+          frontend+=("-PxaMassRuntimeFrontend=build/preview-runtime/$name/frontend/dist")
+        fi
         python -m pip install -r distribution/server/requirements-preview.txt
         built="$RUNNER_TEMP/xa-llm-build"
-        ./gradlew :distribution:server:previewLauncherTest :distribution:server:verifyPreviewArchive --console=plain \
+        ./gradlew :distribution:server:previewLauncherTest :distribution:server:verifyPreviewArchive --console=plain "${frontend[@]}" \
           -PxaLlmCandidateJar="$built/host/llm-worker.jar" \
           -PxaLlmCandidateSha256="$(jq -er '.sha256["llm-worker.jar"]' "$built/build-host.json")"
     - name: Stage the verified Preview and its receipt

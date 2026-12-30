@@ -136,6 +136,8 @@ tasks.register('buildFrontend', Exec) {
                 'frontend/.vitepress-dist/**', 'frontend/.vitepress-cache/**', 'frontend/.vitepress-temp/**'
     })
     inputs.property('documentationCommit', gitCommit)
+    def checkedDocs = providers.environmentVariable('XA_MASS_CHECKED_DOCS')
+    if (checkedDocs.present) inputs.dir(checkedDocs.get())
     outputs.dir(layout.buildDirectory.dir('frontend-api'))
     doFirst {
         environment 'VITE_RUNTIME_DATA_SOURCE', 'api'
@@ -357,11 +359,20 @@ tasks.register('stagePreviewServer', Sync) {
     from(serverBootJar)
 }
 
+def runtimeFrontend = providers.gradleProperty('xaMassRuntimeFrontend')
+def previewFrontend = runtimeFrontend.present ? rootProject.file(runtimeFrontend.get()) :
+        layout.buildDirectory.dir('frontend-api').get().asFile
+
 tasks.register('stagePreviewFrontend', Sync) {
-    dependsOn tasks.named('buildFrontend'), tasks.named('generatePlatformDiagnosticCodes')
     into previewDirectory.map { it.dir('frontend/dist') }
-    from(layout.buildDirectory.dir('frontend-api')) { exclude 'reference/platform-diagnostic-codes.json' }
-    from(platformDiagnosticCodesFile) { into 'reference' }
+    if (runtimeFrontend.present) {
+        // The same-run Runtime already contains both the site and generated diagnostic codes.
+        from(previewFrontend)
+    } else {
+        dependsOn tasks.named('buildFrontend'), tasks.named('generatePlatformDiagnosticCodes')
+        from(layout.buildDirectory.dir('frontend-api')) { exclude 'reference/platform-diagnostic-codes.json' }
+        from(platformDiagnosticCodesFile) { into 'reference' }
+    }
 }
 
 tasks.register('stagePreviewHost', Sync) {
@@ -485,6 +496,6 @@ tasks.register('verifyPreviewArchive', Exec) {
     inputs.file(rootProject.file('distribution/archive_tools.py'))
     commandLine(pythonExecutable.get(), '-m', 'distribution.archive_tools', 'preview',
             '--archive', tasks.named('previewZip', Zip).flatMap { it.archiveFile }.get().asFile.absolutePath,
-            '--frontend', layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath,
+            '--frontend', previewFrontend.absolutePath,
             '--output', previewDirectory.get().file('archive-verification.json').asFile.absolutePath)
 }

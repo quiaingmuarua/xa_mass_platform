@@ -71,12 +71,16 @@ jobs:
         shell: bash
         env:
           SCENARIO: ${{ inputs.scenario }}
+          CANDIDATE: ${{ inputs.artifact_name }}
         run: |
           targets=(:scenarios:batch-checks-jvm:stageFunctionalProof :server_boot_jvm:scenarioCompositionIntegrationTest)
           if [[ "$SCENARIO" == messages-send-100k ]]; then
             targets+=(:distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend)
           else
             targets+=(-PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist)
+          fi
+          if [[ -n "$CANDIDATE" ]]; then
+            targets+=(-PxaMassComposition=preview)
           fi
           ./gradlew "${targets[@]}" --console=plain
           python -m unittest discover -s integrations/scenario-coexistence -p 'test_run_proof.py'

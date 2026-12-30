@@ -1,6 +1,13 @@
 name: Setup Node and pnpm
 description: Configure pnpm 11.9.0 and Node 22.19.0 with frontend lockfile cache.
 
+inputs:
+  docs_attempt:
+    description: Attempt of the Docs Contract producer in this run
+    required: false
+  docs_sha256:
+    description: Digest of the checked documentation archive
+    required: false
 runs:
   using: composite
   steps:
@@ -13,3 +20,21 @@ runs:
         node-version: 22.19.0
         cache: pnpm
         cache-dependency-path: frontend/pnpm-lock.yaml
+
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.docs_attempt != ''
+      with:
+        name: xa-mass-docs-${{ inputs.docs_attempt }}
+        path: build/checked-site
+    - name: Check documentation bytes before either Vite build
+      if: inputs.docs_attempt != '' || inputs.docs_sha256 != ''
+      shell: bash
+      env:
+        SITE_ATTEMPT: ${{ inputs.docs_attempt }}
+        SITE_SHA: ${{ inputs.docs_sha256 }}
+      run: |
+        [[ "$SITE_ATTEMPT" =~ ^[1-9][0-9]*$ && "$SITE_SHA" =~ ^[0-9a-f]{64}$ ]]
+        echo "$SITE_SHA  build/checked-site/docs.tar" | sha256sum -c -
+        mkdir build/checked-site/docs
+        tar -xf build/checked-site/docs.tar -C build/checked-site/docs
+        echo "XA_MASS_CHECKED_DOCS=$GITHUB_WORKSPACE/build/checked-site/docs" >> "$GITHUB_ENV"

@@ -36,6 +36,26 @@ class EmulatorChoreographyTest(unittest.TestCase):
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")), events)
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "restart", "batch-checks-restart", "batch-checks-initial")), events)
 
+    def test_isolated_application_keeps_all_its_restart_and_recovery_phases(self):
+        for suite, main, phases in (
+            ("batch-checks", "BatchChecks", ["initial", "restart", "window"]),
+            ("messages", "Messages", ["initial", "open", "reply", "notification", "stop-start", "bulk", "restart"]),
+        ):
+            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as directory:
+                runner = self.runner(Path(directory))
+                runner.options.suite = suite
+                runner.evidence.mkdir(parents=True)
+                for name in ("preflight", "setup_device", "start_server", "stop_server", "reset_apps",
+                             "start_app", "stop_app", "adb"):
+                    setattr(runner, name, Mock())
+                (runner.evidence / "messages-initial.json").write_text('{"checks":{"messageIds":["known"]}}')
+                runner.phase = Mock()
+                runner.run()
+                self.assertEqual([(main, p) for p in phases],
+                                 [(entry.args[0], entry.args[2]) for entry in runner.phase.call_args_list])
+                runner.preflight.assert_called_once()
+                runner.setup_device.assert_called_once()
+
     def test_rpc_phase_explicitly_loads_platform_only_configuration(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -137,7 +157,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
 
     def runner(self, root: Path) -> proof.ProofRunner:
         return proof.ProofRunner(argparse.Namespace(
-            android_serial="emulator-5554", proof_root=root,
+            android_serial="emulator-5554", proof_root=root, suite="all",
             runtime_archive=root / "runtime.zip", sdk_archive=root / "sdk.zip",
             version="3.0.0", commit="a" * 40, runtime_sha256="b" * 64, sdk_sha256="c" * 64,
             apk_root=root / "apks",

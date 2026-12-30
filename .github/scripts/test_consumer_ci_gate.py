@@ -16,9 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ConsumerProofGateTest(unittest.TestCase):
-    def run_gate(self, *, manual=False, **overrides):
+    def run_gate(self, *, manual=False, stages=False, **overrides):
         workflow = (ROOT / ".github/workflows/proof-ci.yml").read_text(encoding="utf-8")
-        gate = workflow.split("      - name: Require every selected proof lane", 1)[1]
+        decisions, gate = workflow.split("      - name: Require every selected proof lane", 1)
+        if stages:
+            gate = decisions.split("      - name: Require complete, compatible stage decisions", 1)[1]
         script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
         environment = dict(os.environ)
         for name in set(re.findall(r"\$([A-Z_]+)", script)):
@@ -36,6 +38,19 @@ class ConsumerProofGateTest(unittest.TestCase):
             environment["GITHUB_STEP_SUMMARY"] = (Path(directory) / "summary").as_posix()
             return subprocess.run([executable, "-c", script], env=environment,
                                   capture_output=True, text=True).returncode
+
+    def test_manual_gate_requires_all_profiles_and_missing_decisions_fail(self):
+        complete = dict(ANDROID="all", RUNTIME="all", USAGE="true", DELIVERY="true")
+        self.assertEqual(0, self.run_gate(manual=True, stages=True, **complete))
+        for key, choices in (("ANDROID", ["batch-checks", "messages"]), ("RUNTIME", ["installation"]),
+                             ("USAGE", ["false"]), ("DELIVERY", ["false"])):
+            for value in choices:
+                partial = dict(complete, **{key: value})
+                self.assertEqual(0, self.run_gate(stages=True, **partial))
+                self.assertNotEqual(0, self.run_gate(stages=True, manual=True, **partial))
+            self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, **{key: ""})))
+        self.assertNotEqual(0, self.run_gate(JVM_CONTRACTS_SELECTED=""))
+        self.assertNotEqual(0, self.run_gate(manual=True, BOOT_COMPOSITION_RESULT="skipped"))
 
     def test_independent_consumer_requires_the_candidate_and_skips_unrelated_consumers(self):
         selected = dict(CANDIDATE_DISTRIBUTIONS_SELECTED="true", CANDIDATE_DISTRIBUTIONS_RESULT="success",
@@ -74,11 +89,11 @@ class ConsumerProofGateTest(unittest.TestCase):
 
     def test_product_selection_and_complete_manual_proof_require_success(self):
         selected = dict(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success",
-                        PRODUCT_COEXISTENCE_SELECTED="true", PRODUCT_COEXISTENCE_RESULT="success")
+                        PRODUCT_COEXISTENCE_SELECTED="true", PRODUCT_COEXISTENCE_RESULT="success", BOOT_COMPOSITION_RESULT="success")
         self.assertEqual(0, self.run_gate(**selected))
         for outcome in ("failure", "cancelled", "skipped", ""):
             with self.subTest(outcome=outcome):
-                for key in ("PRODUCT_COEXISTENCE_RESULT", "CANDIDATE_PREVIEW_RESULT"):
+                for key in ("PRODUCT_COEXISTENCE_RESULT", "CANDIDATE_PREVIEW_RESULT", "BOOT_COMPOSITION_RESULT"):
                     self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
                 self.assertNotEqual(0, self.run_gate(manual=True,
                                                    PRODUCT_COEXISTENCE_RESULT=outcome))

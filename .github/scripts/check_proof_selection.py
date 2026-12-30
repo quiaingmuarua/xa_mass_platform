@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import re
 import subprocess
@@ -28,6 +29,7 @@ EXPECTED_FILTERS = {
     "independent_consumer",
     "chat_provider",
     "llm_capacity_checks",
+    "evaluation_checks",
     "product_coexistence",
 }
 LANE = re.compile(r"^([a-z][a-z0-9_]*):$")
@@ -59,8 +61,9 @@ def load_filters(path: Path = FILTERS_FILE) -> dict[str, list[str]]:
     return filters
 
 
+@lru_cache(maxsize=None)
 def glob_regex(pattern: str) -> re.Pattern[str]:
-    """Translate the deliberately small picomatch subset used by this repo."""
+    """Compile each rule once across path selection, the repository inventory and contract cases."""
     if UNSUPPORTED_GLOB.search(pattern):
         raise ValueError(f"unsupported proof-path glob {pattern!r}")
     expression: list[str] = ["^"]
@@ -91,8 +94,7 @@ def matches(path: str, pattern: str) -> bool:
 
 def lane_matches(path: str, rules: list[str]) -> bool:
     included = any(matches(path, rule) for rule in rules if not rule.startswith("!"))
-    excluded = any(matches(path, rule[1:]) for rule in rules if rule.startswith("!"))
-    return included and not excluded
+    return included and not any(matches(path, rule[1:]) for rule in rules if rule.startswith("!"))
 
 
 def selected_lanes(path: str, filters: dict[str, list[str]]) -> set[str]:
@@ -148,17 +150,11 @@ def validate() -> list[str]:
         )
 
     workflow = WORKFLOW_FILE.read_text(encoding="utf-8")
-    if workflow.count("filters: .github/proof-paths.yml") != 1:
-        errors.append(
-            "proof-ci.yml must consume the checked proof-paths.yml exactly once"
-        )
-    if workflow.count("predicate-quantifier: some-with-excludes") != 1:
-        errors.append(
-            "proof-ci.yml must make negative Markdown rules override positive rules"
-        )
+    if workflow.count("python3 .github/scripts/explain_proof_selection.py ") != 1:
+        errors.append("CI must compute owners and producer prerequisites together")
     if "python3 .github/scripts/check_proof_selection.py" not in workflow:
         errors.append(
-            "proof-ci.yml must verify selection before invoking paths-filter"
+            "proof-ci.yml must validate the selection contract"
         )
     if "python3 .github/scripts/test_check_proof_selection.py" not in workflow:
         errors.append(
@@ -170,7 +166,7 @@ def validate() -> list[str]:
         )
     if "explain_proof_selection.py --base HEAD" in workflow:
         errors.append(
-            "proof-ci.yml must explain the event diff, not the empty HEAD...HEAD diff"
+            "proof-ci.yml must compare with the event baseline"
         )
     for event_base in ("PR_BASE_SHA", "PUSH_BEFORE_SHA"):
         if event_base not in workflow:

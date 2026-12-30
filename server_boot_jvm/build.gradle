@@ -37,21 +37,30 @@ tasks.named('test') {
     inputs.file(rootProject.file('frontend/public/reference/openapi.json'))
     mustRunAfter 'exportOpenApiSnapshot'
 }
+// The default standalone task still runs the whole set. In CI both disjoint
+// partitions must pass, but business fixtures can start before Preview exists.
+def composition = providers.gradleProperty('xaMassComposition').getOrElse('all')
 def compositionFrontend = providers.gradleProperty('xaMassPreviewFrontend')
-tasks.withType(Test).matching { it.name == 'scenarioCompositionIntegrationTest' }.configureEach {
-    if (compositionFrontend.isPresent()) {
-        systemProperty 'xa.mass.test.frontend', rootProject.file(compositionFrontend.get()).absolutePath
-    } else {
-        dependsOn ':distribution:server:buildFrontend'
-        systemProperty 'xa.mass.test.frontend', project(':distribution:server').layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath
-    }
-}
 tasks.register('scenarioCompositionIntegrationTest', Test) {
     group = 'verification'
     description = 'Proves platform and preview composition share one platform and explicit page delivery.'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform { includeTags 'scenario-composition' }
+    if (!(composition in ['business', 'preview', 'all'])) {
+        throw new GradleException('Expected xaMassComposition=business, preview or all')
+    }
+    if (composition != 'business') {
+        if (compositionFrontend.isPresent()) {
+            systemProperty 'xa.mass.test.frontend', rootProject.file(compositionFrontend.get()).absolutePath
+        } else {
+            dependsOn ':distribution:server:buildFrontend'
+            systemProperty 'xa.mass.test.frontend', project(':distribution:server').layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath
+        }
+    }
+    useJUnitPlatform {
+        includeTags(composition == 'preview' ? 'scenario-composition & preview-delivery' : 'scenario-composition')
+        if (composition == 'business') excludeTags 'preview-delivery'
+    }
     outputs.upToDateWhen { false }
     afterSuite { descriptor, result ->
         if (descriptor.parent == null && (result.testCount == 0 || result.skippedTestCount != 0)) {
