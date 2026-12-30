@@ -18,6 +18,9 @@ class EvaluationTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.root / "ledger"
+        # A real fsync can cross an hour between creating the ledger and the first reservation.
+        self.clock = self.enterContext(patch("evaluation_report.time"))
+        self.clock.time.return_value = 7199.999
         self.ledger = Ledger(self.path, "hourly", utc_hour())
 
     def test_reservations_precede_submission_and_never_reopen(self):
@@ -26,8 +29,6 @@ class EvaluationTest(unittest.TestCase):
             Ledger(self.path, "hourly", utc_hour())
         with self.assertRaises(ValueError):
             self.ledger.reserve(FLASH, "task", 1, 2048)
-        with patch("evaluation_report.utc_hour", return_value=self.ledger.hour+1), self.assertRaises(ValueError):
-            self.ledger.reserve(FLASH, "task", 2, 2048)
         for model, cap in [(FLASH, 2049), (QWEN[0], 33), ("other", 1)]:
             with self.assertRaises(ValueError):
                 self.ledger.reserve(model, "other", 1, cap)
@@ -39,6 +40,15 @@ class EvaluationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.ledger.reserve(model, "extra", 1, 1)
         self.assertEqual(len(self.path.read_text().splitlines()), 11)
+
+    def test_hour_boundary_refuses_reservation_without_spending_or_appending(self):
+        self.assertEqual(self.ledger.hour, 1)
+        self.ledger.reserve(FLASH, "task", 1, 2048)
+        before = self.path.read_bytes(), self.ledger.summary()
+        self.clock.time.return_value = 7200
+        with self.assertRaisesRegex(ValueError, "Expired hourly slot"):
+            self.ledger.reserve(FLASH, "task", 2, 2048)
+        self.assertEqual((self.path.read_bytes(), self.ledger.summary()), before)
 
     def test_experiment_balance_and_target_sizes(self):
         matrix = list(schedule(True, 42))
