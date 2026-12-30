@@ -318,10 +318,10 @@ these correctness claims and add no heavy ordinary CI lane.
 | [Worker Call Performance](integrations/worker-call-performance/README.md) | Source nightly/manual [execution and A/B](integrations/worker-call-performance/README.md#trend-and-ab); public-network [deployed entry](#deployed-call-performance) | Source: Ubuntu 24.04, 4 logical CPUs, Docker Redis 7.4.10, Java 21. External: dedicated Linux consumer, Java 21, Python 3.11+, published Simulator kit |
 | Android Host | Platform Android library/proof-tool contracts; no consumer artifact prerequisite | Robolectric, MockWebServer, JDK HttpServer |
 | Candidate Distribution Archives | One clean-commit Runtime/SDK/Simulator kit set, archive checks and hashes | Java, Android SDK, Node |
-| Candidate Preview Archive | Build and verify the shared Preview ZIP and identify it by commit, artifact, producer attempt and SHA256 | Java, Node, Python |
+| Candidate Preview Archive | Use the checked Runtime frontend, then build and verify the shared Preview ZIP and record its commit, producer attempt and SHA256 | Java, Python |
 | Android APK Assembly | Independent consumer unit tests and Debug plus three fixed Lab APKs from that SDK ZIP | Android SDK |
 | Android Worker Proof | `Android Worker Proof` in Proof CI | Redis, KVM API 33 Emulator |
-| Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
+| Frontend | Lint, unit tests and Demo bundle. [CI Gate](#ci-gate) assigns the API build and type check to one producer. | Node, pnpm |
 | Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
 | Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
 | Product Coexistence | Run the shared Worker and Messages workflow through Worker restart, three-Group Pool selection, Batch Checks and the [HTTP Preview journey](integrations/scenario-coexistence/README.md#preview-http) against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, PostgreSQL 17, Java 21, Python, Nginx, Chromium, Node for build |
@@ -570,16 +570,13 @@ unchanged four finite workloads and exact terminal exports, without idle RPC roo
 Its explicitly selected external mode has two capacity workloads and no Server
 faults; consumer-only process sampling does not establish remote Server resources.
 
-Android Host owns platform deterministic tests and library assembly. Candidate
-Distribution Archives produces one verified Runtime/SDK pair plus the Worker Simulator kit when Independent Runtime Consumer,
-Runtime Distribution, Android Consumer or Android Worker Proof is selected. Android Consumer and Emulator selections trigger APK Assembly, which runs consumer
-unit tests and builds the four variants outside the checkout from that SDK.
-Consumer-only tests select assembly without requiring Emulator execution. Pure
-platform/proof-client test edits do not select the archive chain. Host tests remain
-independent; the Emulator consumes the same ZIP pair and verified APK artifact.
-[Android Worker Proof](integrations/android-worker-proof/README.md) owns the
-Java Harness assertions and Python process choreography. It is not a second
-execution of the Java Worker proof.
+Android Host owns platform deterministic tests and library assembly. The
+[device runner](integrations/android-worker-proof/README.md#verification) uses
+the same Runtime and SDK ZIPs as the independent consumer. APK Assembly tests
+the demo outside the checkout and produces four variants when a demo build
+or demo device test is selected. Consumer-only changes can require assembly
+without a device. Mixed supply alone builds its own TLS clients on the
+Emulator. Pure platform and proof-client test edits need no archive chain.
 
 Android uses the packaged `consumer` profile, DEFAULT Pacer, explicit `android-demo`
 Project and [consumer Group JSON](xa-android/config/worker-groups.json), not the
