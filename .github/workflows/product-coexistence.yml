@@ -37,6 +37,36 @@ permissions:
   contents: read
 
 jobs:
+  boot-composition:
+    name: Boot composition
+    if: inputs.artifact_name != '' && inputs.scenario != 'messages-send-100k'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-postgresql
+      - uses: ./.github/actions/setup-jvm
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Consume the selected Preview
+        uses: ./.github/actions/consume-preview
+        with:
+          artifact_name: ${{ inputs.artifact_name }}
+          artifact_attempt: ${{ inputs.artifact_attempt }}
+          commit: ${{ inputs.commit }}
+          sha256: ${{ inputs.sha256 }}
+          receipt: integrations/scenario-coexistence/build/boot-composition-archive.json
+      - name: Verify Boot composition against the selected Preview frontend
+        run: ./gradlew :server_boot_jvm:scenarioCompositionIntegrationTest -PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist --console=plain
+
   product-proof:
     name: Shared products and recipient outcomes
     outputs:
@@ -78,17 +108,18 @@ jobs:
       - name: Install product runner prerequisites
         if: steps.standalone.outcome != 'success'
         run: python -m pip install -r distribution/server/requirements-preview.txt
-      - name: Verify Boot composition and stage the Batch Checks harness
+      - name: Stage the Batch Checks harness and verify standalone Boot composition
         id: prepare
         shell: bash
         env:
           SCENARIO: ${{ inputs.scenario }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
         run: |
-          targets=(:scenarios:batch-checks-jvm:stageFunctionalProof :server_boot_jvm:scenarioCompositionIntegrationTest)
+          targets=(:scenarios:batch-checks-jvm:stageFunctionalProof)
           if [[ "$SCENARIO" == messages-send-100k ]]; then
-            targets+=(:distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend)
-          else
-            targets+=(-PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist)
+            targets+=(:server_boot_jvm:scenarioCompositionIntegrationTest :distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend)
+          elif [[ -z "$ARTIFACT_NAME" ]]; then
+            targets+=(:server_boot_jvm:scenarioCompositionIntegrationTest -PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist)
           fi
           ./gradlew "${targets[@]}" --console=plain
           python -m unittest discover -s integrations/scenario-coexistence -p 'test_run_proof.py'

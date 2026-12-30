@@ -277,7 +277,7 @@ or observation replay.
 - **Connection versus execution:** idle checkpoints require stable connections and retained scheduling identities; HOT/RECOVERY polarity is diagnostic without RUNNING Task roots. Recovery of execution is established by the real finite workloads, progress deadlines and exact exports, without auxiliary RPC roots or extra device starts.
 - **Required witness:** periodic resource sampling remains healthy through finalization. Sampler failure or a coverage gap fails the lane even if work/recovery passes; sparse checkpoints and partial maxima cannot prove stability. Confirmed process-exit read races must not mask errors on a live process.
 - **Evidence:** the Owner's workload, recovery sequence and resource oracle.
-- **Packaged delivery witness:** the schema-3 kit retains `acceptance/run_loaded.py` and its compiled Harness. Runtime Distribution uses its reduced 6-to-4-Worker, 60-Result diagnostic through local Redis/TLS and a fresh ZIP. This is an archive-consumption witness, not public capacity or Server recovery evidence.
+- **Packaged delivery witness:** the schema-3 kit retains `acceptance/run_loaded.py` and its compiled Harness (verified by the distribution archive contract tests). Runtime Distribution no longer invokes this retired public-route diagnostic in CI; local loaded recovery belongs to this nightly/manual workflow.
 - **Retired public route:** the Loaded public Actions job and its scale/runner/network-diagnostic inputs were removed on 2026-11-19. The [dated public closeout](../guide/capabilities.md#external-public-closeout) preserves the passing 1,000-Worker baseline and unpassed public 15k/10k target. Current public capacity measurements use `worker_call_performance`.
 - **Local nonclaims:** every prepared/retained Worker online or HOT, idle fleet HOT convergence without RUNNING Task roots, fairness, fixed execution ratio/order, throughput/latency, Handler concurrency, topology breadth or soak.
 
@@ -361,6 +361,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Primary Owner:** [Android Worker Proof](../../integrations/android-worker-proof/README.md); Python owns external process choreography only.
 - **Boundary:** Debug App lifecycle, route recovery, Handler-time process loss, endpoint exhaustion and explicit identity-stable recovery; fixed App Triad adds same-Group identity isolation, explicit Worker ID targeting and partial outage.
 - **Required witness:** real process/route and targeted identity evidence, rather than Properties affinity inferred as scheduling identity.
+- **Stage routing:** on PRs, non-Android core scheduling/Server/Transport changes select `android_suite=mixed` as a single real hot-path fallback (TLS + Java + three lab apps + outage/original-workerId recovery + Batch Checks + RPC, without Android APK Assembly). Targeted `messages` and `batch-checks` PRs run only their respective Debug App demo suites. Android-owned paths, shared build/CI infrastructure and manual Proof run `all`.
 - **Evidence:** the Owner's complete Debug App and Triad scenarios using the same candidate ZIP pair and independently built APKs, plus an RPC Android digest-content witness. The fixture uses the consumer profile, DEFAULT Pacer and the explicit `android-demo` Project.
 - **Nonclaims:** throughput, Handler concurrency, exact connection attempts/transient Scores, Item finality across process loss, general UI coverage beyond the Messages interactions, arbitrary replicas, dynamic Properties mutation end to end, multi-device compatibility, cached-process survival, Doze/OEM policy or physical-device background behavior.
 
@@ -439,20 +440,25 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## runtime_distribution
 
-Both [distribution suites](../../TESTING.md#reading-the-selected-stages) check
-offline import, systemd installation and the two packaged Runtime profiles.
-The full suite additionally exercises two independent gateways. The raw
-socket and packaged Worker checks use separate ports and logs. Their
-65-second observation windows can overlap. The raw gateway check must pass
-before the packaged workload starts its load diagnostic or performance warmup.
+All four [distribution stages](../../TESTING.md#reading-the-selected-stages)
+(`package`, `installation`, `gateway`, `all`) check the two packaged Runtime
+profiles and one real packaged TLS Simulator hot-path round (`--simulator-home`).
+`installation` and `all` additionally run offline PostgreSQL import and systemd
+deployment proofs. `gateway` and `all` additionally run the raw
+`staging_ingress` proxy proof together with packaged TLS revocation/reconnect
+checks (`--staging-ingress`); the raw socket and packaged Worker checks use
+separate ports and logs so their observation windows can overlap.
 
-The [packaged performance entry](../../distribution/server/staging_runtime_proof.py)
-must complete one open-loop run each for Any, Targeted and Direct at an
-offered 500/s, with measurement intervals, confirmed disconnection and cleanup.
+The opt-in [packaged performance smoke](../../distribution/server/staging_runtime_proof.py)
+(`--performance-smoke`, enabled on `runtime_suite=all` / manual Proof only)
+runs a minimal 4-Worker-per-Group single-scale wiring check for Any, Targeted
+and Direct with confirmed disconnection and cleanup. It proves the shipped
+Simulator performance command still wires against the packaged Runtime; full
+open-loop throughput/latency measurement, source trends and A/B comparisons
+belong to Nightly [Worker Call Performance](#worker_call_performance).
 A recorded `saturated` or `invalid` case retains that verdict even if the kit
-check passes. Read [case validity](../../integrations/worker-call-performance/README.md#case-status-and-validity)
-before comparing rates. [Worker Call Performance](#worker_call_performance)
-owns source trends and A/B comparisons.
+check passes; read [case validity](../../integrations/worker-call-performance/README.md#case-status-and-validity)
+before interpreting rates.
 
 The [Forward Upgrade job](../../distribution/server/README.md#forward-upgrade-proof)
 resolves the immutable source tag and checks release ID, commits, ZIP hashes and
@@ -493,22 +499,25 @@ file, and verifies committed history across restart without repeating inference.
 - **Targeted extensions:** pass an independent LLM Host JAR to the same proof for browser login, two registered Managers, controlled HTTPS calls and historical receipts. `--scale` additionally measures an isolated million-row synthetic backup, restore and no-change path. The v4.29.0 [legacy proof](../../xa-llm/acceptance/postgres_legacy_proof.py) with `--deploy-import` hands the verified import to the packaged installer. With an independent Host JAR, the proof also holds ordinary traffic closed across repeated deployment and a real Runtime restart, then rechecks the same two committed calls. These are separate claims from the base CI lane.
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
-- **Both suites:** launch from extracted artifacts without a checkout fallback.
+- **All stages (`package`, `installation`, `gateway`, `all`):** launch from extracted artifacts without a checkout fallback.
   In the seeded PostgreSQL consumer profile, a new user starts disabled.
   The issued key survives restart. Clearing the only login returns 409 and
   leaves the key valid. Suspension makes it unusable.
-- **Full suite, gateway:** prove Nginx/TLS refusal, administrator access-key
+  The extracted same-build Simulator kit connects as an external Java Host
+  through its own TLS gateway and completes one packaged hot-path round with
+  a member scoped to `staging-runtime-proof` and an explicit `runtime.view`
+  grant for fleet diagnostics, checking each Task's owner and terminal state
+  with CA trust and hostname verification enabled and internal delivery
+  endpoints private.
+- **Gateway stage (`gateway`, `all`):** prove Nginx/TLS refusal, administrator access-key
   forwarding, Worker credential separation, request and connection limits,
-  and revocation after restart. The JDK fixture checks HTTP/2 negotiation,
+  and revocation after restart (including Simulator reconnect under a replacement
+  key). The JDK fixture checks HTTP/2 negotiation,
   default stream-limit refusal, declared capacity above 128 streams, original
   POST bodies received once across GOAWAY, an explicit SNI-selected administrator
   reuse budget and HTTP/1.1 fallback.
-- **Full suite, packaged Runtime:** the extracted same-build Simulator kit
-  connects as an external Java Host through its own gateway. Use the shipped
-  round command with a member scoped to `staging-runtime-proof` and an explicit
-  `runtime.view` grant for fleet diagnostics. Independently check each Task's
-  owner and terminal state. Keep CA trust and hostname verification enabled
-  and internal delivery endpoints private.
+- **Full stage (`all`):** combines installation, gateway and the opt-in
+  4-Worker `--performance-smoke` wiring check against the packaged Runtime.
 - **Staging nonclaims:** The Runtime authenticates administrator access keys.
   Trusted gateway credentials alone cannot prove which Worker executed a call.
   Android SDK and App changes use their local/CI proofs. The
@@ -797,10 +806,13 @@ accounting, provenance and publishing tests once. Performance scores do not gate
 ## product_coexistence
 
 Product Coexistence checks the Preview ZIP's producer commit, attempt and
-digest before launching an isolated Runtime. Its standalone manual small run
-builds a candidate locally. The manual Messages sending workload stages the
-product from source. When CI also assigns [Usage](#chat_provider) here, that
-journey starts a separate standard Runtime from the same run's verified ZIP.
+digest before launching an isolated Runtime. When called from Proof CI, it runs
+`Boot composition` (`:server_boot_jvm:scenarioCompositionIntegrationTest`) in
+parallel with `Shared products and recipient outcomes` against the same verified
+Preview ZIP. Its standalone manual small run builds a candidate locally. The
+manual Messages sending workload stages the product from source. When CI also
+assigns [Usage](#chat_provider) here, that journey starts a separate standard
+Runtime from the same run's verified ZIP.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional

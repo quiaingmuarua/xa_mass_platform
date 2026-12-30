@@ -584,8 +584,6 @@ def _prove_consumer_profile(
         process = start(log)
         try:
             _wait_for_readiness(base_url, process)
-            manifest = json.loads((runtime_root / "manifest.json").read_text(encoding="utf-8"))
-            verify_docs_delivery(base_url, runtime_root / "frontend/dist", manifest["gitCommit"])
             if _preview_tasks(base_url) != []:
                 raise RuntimeError(
                     "Consumer Profile must not seed Tasks"
@@ -623,12 +621,16 @@ def main() -> int:
     parser.add_argument("--redis-url", required=True)
     parser.add_argument("--scope")
     parser.add_argument("--staging-ingress", action="store_true",
-                        help="Also prove the supplied Runtime through real Nginx/TLS on Linux")
+                        help="Also prove the raw Nginx/TLS gateway contract and credential revocation on Linux")
+    parser.add_argument("--performance-smoke", action="store_true",
+                        help="Also smoke the packaged Performance entry from the Simulator kit")
     parser.add_argument("--simulator-home", type=Path,
                         help="Extracted same-build Worker Simulator kit root for the external Host and round witness")
     arguments = parser.parse_args()
-    if arguments.staging_ingress and (os.name == "nt" or arguments.simulator_home is None):
-        parser.error("--staging-ingress requires Linux, Nginx and --simulator-home")
+    if (arguments.staging_ingress or arguments.performance_smoke) and (os.name == "nt" or arguments.simulator_home is None):
+        parser.error("--staging-ingress and --performance-smoke require Linux, Nginx and --simulator-home")
+    if arguments.simulator_home is not None and os.name == "nt":
+        parser.error("--simulator-home packaged TLS witness requires Linux and Nginx")
     scope = arguments.scope or f"test_distribution_{uuid.uuid4().hex}"
     if _SCOPE.fullmatch(scope) is None:
         parser.error("--scope must be an exact lowercase test_* scope")
@@ -643,6 +645,7 @@ def main() -> int:
             # The raw socket witness runs in a separate process with its own ports,
             # credentials and logs. Overlap startup and the independent idle windows.
             with ThreadPoolExecutor(max_workers=1) as executor:
+                gateway = None
                 if arguments.staging_ingress:
                     gateway = executor.submit(subprocess.run, [
                         sys.executable, "-m", "distribution.server.staging_ingress.proof",
@@ -650,7 +653,7 @@ def main() -> int:
                     ], cwd=repository_root, check=True)
                 _prove_runtime(runtime_root, repository_root, arguments.redis_url, scope, proof_root)
                 _prove_consumer_profile(runtime_root, repository_root, arguments.redis_url, agentforge_scope, proof_root)
-                if arguments.staging_ingress:
+                if arguments.simulator_home is not None:
                     from distribution.server.staging_runtime_proof import verify
                     evidence = verify(
                         runtime_root=runtime_root,
@@ -658,9 +661,12 @@ def main() -> int:
                         redis_url=arguments.redis_url,
                         scope=ingress_scope,
                         proof_root=proof_root / "staging-runtime",
-                        before_load=gateway.result,
+                        before_load=gateway.result if gateway is not None else None,
+                        check_revocation=arguments.staging_ingress,
+                        include_performance_smoke=arguments.performance_smoke,
                     )
-                    gateway.result()  # Never lose a failed child on an early return.
+                    if gateway is not None:
+                        gateway.result()  # Never lose a failed child on an early return.
                     print("Packaged staging ingress: " + json.dumps(evidence, sort_keys=True))
         except Exception:
             for label, log_path in (
@@ -692,7 +698,7 @@ def main() -> int:
                 arguments.redis_url,
                 agentforge_scope,
             )
-            if arguments.staging_ingress:
+            if arguments.simulator_home is not None:
                 _clean_scope(repository_root, arguments.redis_url, ingress_scope)
             if os.name == "nt":
                 time.sleep(1)

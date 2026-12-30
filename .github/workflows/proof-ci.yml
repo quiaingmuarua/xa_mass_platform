@@ -667,6 +667,11 @@ jobs:
           ./gradlew --no-daemon
           :integrations:android-worker-proof:stageProofRuntime
           -PxaMassVersion=${{ env.XA_MASS_DISTRIBUTION_VERSION }}
+      - name: Cache API 33 Emulator system image
+        uses: actions/cache@v6.1.0
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-33/default/x86_64
+          key: android-sysimg-33-default-x86_64-${{ runner.os }}
       - name: Enable KVM access
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -684,6 +689,7 @@ jobs:
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
             -no-boot-anim -camera-back none
           script: >-
+            if [ "${{ needs.changes.outputs.android_suite }}" = mixed ] || [ "${{ needs.changes.outputs.android_suite }}" = all ]; then
             python3 .github/scripts/run_independent_runtime.py candidate
             --runtime-zip build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
             --sdk-zip build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -693,7 +699,7 @@ jobs:
             --redis-url redis://127.0.0.1:6379/15 --android-serial emulator-5554 --android-source xa-android
             --regular-seeds ${{ github.event_name == 'workflow_dispatch' && '900' || '12' }}
             --restricted-seeds ${{ github.event_name == 'workflow_dispatch' && '100' || '3' }}
-            --output build/mixed-acceptance/summary.json
+            --output build/mixed-acceptance/summary.json; fi
 
             if [ "${{ needs.changes.outputs.android_suite }}" != mixed ]; then
             python3 .github/scripts/run_android_emulator_worker.py
@@ -709,7 +715,7 @@ jobs:
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Android Worker Proof:** API=33, mixedAcceptance=passed, suite=${{ needs.changes.outputs.android_suite }} passed" \
+            echo "- **Android Worker Proof:** API=33, suite=${{ needs.changes.outputs.android_suite }} passed" \
               >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- **Android Worker Proof:** failed; inspect scenario evidence and filtered logs" \
@@ -816,12 +822,14 @@ jobs:
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_staging*.py' -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py' -v
       - name: Verify offline import and backup identity with the packaged PostgreSQL tools
+        if: needs.changes.outputs.runtime_suite == 'installation' || needs.changes.outputs.runtime_suite == 'all'
         run: |
           version="$XA_MASS_DISTRIBUTION_VERSION"
           unzip -q "build/consumer-inputs/xa-mass-server-runtime-$version.zip" '*/lib/xa-mass-server-jvm-*.jar' '*/tools/xa-mass-import.jar' -d build/import-proof
           root="build/import-proof/xa-mass-server-runtime-$version"
           python3 distribution/server/postgres_import_proof.py "$root/lib/xa-mass-server-jvm-$version.jar" "$root/tools/xa-mass-import.jar"
       - name: Prove offline systemd installation, interruption, compatible rollback and admission
+        if: needs.changes.outputs.runtime_suite == 'installation' || needs.changes.outputs.runtime_suite == 'all'
         run: |
           sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2121
           sudo update-alternatives --set java "$JAVA_HOME/bin/java"
@@ -835,15 +843,17 @@ jobs:
         env:
           SUITE: ${{ needs.changes.outputs.runtime_suite }}
         run: |
-          gateway=()
+          sim="build/external-host/xa-mass-worker-simulator-$XA_MASS_DISTRIBUTION_VERSION"
+          extra=(--simulator-home "$sim")
           case "$SUITE" in
-            all) gateway=(--staging-ingress --simulator-home "build/external-host/xa-mass-worker-simulator-$XA_MASS_DISTRIBUTION_VERSION");;
-            installation) test "$GITHUB_EVENT_NAME" != workflow_dispatch;;
+            all) extra+=(--staging-ingress --performance-smoke);;
+            gateway) test "$GITHUB_EVENT_NAME" != workflow_dispatch; extra+=(--staging-ingress);;
+            installation|package) test "$GITHUB_EVENT_NAME" != workflow_dispatch;;
             *) exit 1;;
           esac
           python3 .github/scripts/run_runtime_distribution_proof.py \
             --archive "build/consumer-inputs/xa-mass-server-runtime-$XA_MASS_DISTRIBUTION_VERSION.zip" \
-            --redis-url redis://127.0.0.1:6379/15 "${gateway[@]}"
+            --redis-url redis://127.0.0.1:6379/15 "${extra[@]}"
 
   forward-upgrade:
     name: Forward Upgrade

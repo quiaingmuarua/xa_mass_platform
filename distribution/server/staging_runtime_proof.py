@@ -44,9 +44,9 @@ EXTERNAL_KEY = "xak_" + secrets.token_urlsafe(32)
 PUBLIC_DEVELOPMENT_KEY = "xak_dev_1000"
 GROUP_A = "ingress-java-a"
 GROUP_B = "ingress-java-b"
-GROUP_LOADED = "ingress-loaded"
 PERFORMANCE_GROUPS = ("ingress-performance-a", "ingress-performance-b")
 PERFORMANCE_WORKER = ("performance-fixture", secrets.token_urlsafe(32))
+PERFORMANCE_SMOKE_WORKERS_PER_GROUP = 4
 
 
 class ProofFailure(RuntimeError):
@@ -152,7 +152,7 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
     jar = (runtime_root / manifest["serverJar"]).resolve()
     _require(jar.is_relative_to(runtime_root) and jar.is_file(), "Runtime manifest JAR must belong to the extracted archive")
     groups = {group: {"attributes": {"capability": "ingress-md5-proof"}, "eventCodes": [EVENT]}
-              for group in (GROUP_A, GROUP_B, GROUP_LOADED, *PERFORMANCE_GROUPS)}
+              for group in (GROUP_A, GROUP_B, *PERFORMANCE_GROUPS)}
     return [java, "-Xms128m", "-Xmx1g", "-jar", str(jar),
             "--spring.profiles.active=consumer", "--server.address=127.0.0.1", f"--server.port={runtime_port}",
             "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
@@ -273,62 +273,10 @@ def _finite(gate: Gateway, group: str, label: str, processes, *, simulator_home:
             "approveToTerminalMillis": record["durationsMillis"]["approveToTerminal"]}
 
 
-def _loaded(gate: Gateway, processes, *, simulator_home: Path, proof_root: Path,
-            truststore: Path, environment: dict) -> dict:
-    """Exercise the shipped large-run path with an explicitly non-capacity fixture."""
-    credentials = proof_root / "loaded-worker-credential.json"
-    credentials.write_text(json.dumps({"keyId": OTHER_WORKER[0], "secret": OTHER_WORKER[1]}), encoding="utf-8")
-    credentials.chmod(0o600)
-    output = proof_root / "external-capacity-diagnostic"
-    command = [sys.executable, str(simulator_home / "acceptance/run_loaded.py"),
-               "--runtime-url", gate.admin_url, "--worker-runtime-url", gate.worker_url,
-               "--project", PROOF_PROJECT, "--group", GROUP_LOADED, "--endpoint-manager", "runtime-websocket",
-               "--access-key-file", str(proof_root / "external-access-key.txt"),
-               "--gateway-credential-file", str(credentials), "--output-dir", str(output),
-               "--diagnostic", "--prepared-workers", "6", "--retained-workers", "4",
-               "--minimum-initial-connected", "6", "--minimum-retained-connected", "4",
-               "--workload-items-per-task", "3", "--stable-hold-millis", "6000",
-               "--scan-interval-millis", "200", "--maximum-convergence-wait-millis", "60000",
-               "--task-result-wait-millis", "90000", "--java-truststore", str(truststore),
-               "--java-truststore-password", "fixture-truststore-password"]
-    clean = dict(environment)
-    clean.pop("PYTHONPATH", None)
-    child = None
-    try:
-        child = start_process(command, proof_root / "external-capacity-diagnostic.log", clean, cwd=proof_root)
-        code = child.wait(timeout=240)
-    finally:
-        if child is not None:
-            stop_process(child, force=False)
-        credentials.unlink(missing_ok=True)
-    _require(code == 0 and all(process.poll() is None for process in processes),
-             "Packaged external capacity diagnostic failed; inspect its safe summary")
-    result = json.loads((output / "summary.json").read_text(encoding="utf-8"))
-    _require(result.get("status") == "diagnostic-passed" and result.get("claim") == "diagnostic-only",
-             "Small external fixture must not claim large-scale acceptance")
-    acceptance = result.get("acceptance", {})
-    cases = acceptance.get("cases", [])
-    _require(len(cases) == 2 and all(case.get("taskCount") == 10 and case.get("verifiedItems") == 30
-                                   and case.get("terminalTaskCount") == 10 for case in cases),
-             "Packaged external diagnostic did not verify both complete workloads")
-    task_ids = [task for case in cases for task in case["taskIds"]]
-    _require(len(task_ids) == len(set(task_ids)) == 20, "External diagnostic reused a Task identity")
-    for task_id in task_ids:
-        point = _json(gate, "GET", f"/api/v1/projects/{PROOF_PROJECT}/tasks/{task_id}")
-        _require(point.get("scoreBand") == "terminal" and point["task"]["workerGroupId"] == GROUP_LOADED
-                 and point["task"].get("metadata", {}).get("userId") == EXTERNAL_USER,
-                 "External diagnostic Task ownership, Group or terminal state is incorrect")
-    _require(result.get("cleanup", {}).get("ownedProcessesStopped") is True
-             and result["cleanup"].get("privateCredentialCopiesRemoved") is True,
-             "External diagnostic did not clean its owned processes and private credential copies")
-    return {"claim": "diagnostic-only", "preparedWorkers": 6, "retainedWorkers": 4,
-            "taskCount": 20, "verifiedItems": 60, "taskIds": task_ids,
-            "entrySha256": hashlib.sha256((simulator_home / "acceptance/run_loaded.py").read_bytes()).hexdigest()}
-
-
 def _performance(gate: Gateway, processes, *, simulator_home: Path, proof_root: Path,
-                 truststore: Path, environment: dict, runtime_manifest: dict) -> dict:
-    """Run the existing Performance entry from the kit, without a throughput acceptance threshold."""
+                 truststore: Path, environment: dict, runtime_manifest: dict,
+                 workers_per_group: int = PERFORMANCE_SMOKE_WORKERS_PER_GROUP) -> dict:
+    """Smoke the packaged Performance entry from the kit; Nightly owns throughput and trend."""
     credentials = proof_root / "performance-worker-credential.json"
     credentials.write_text(json.dumps({"keyId": PERFORMANCE_WORKER[0], "secret": PERFORMANCE_WORKER[1]}), encoding="utf-8")
     credentials.chmod(0o600)
@@ -345,7 +293,7 @@ def _performance(gate: Gateway, processes, *, simulator_home: Path, proof_root: 
         "runtimeUrl": gate.admin_url, "workerRuntimeUrl": gate.worker_url,
         "project": PROOF_PROJECT, "endpointManager": "runtime-websocket", "groups": list(PERFORMANCE_GROUPS),
         "rpcTaskIds": rpc_task_ids,
-        "workersPerGroup": 100, "consumerId": "runtime-distribution-performance",
+        "workersPerGroup": workers_per_group, "consumerId": "runtime-distribution-performance",
         "accessKeyFile": str(proof_root / "external-access-key.txt"), "gatewayCredentialFile": str(credentials),
         "hostMaxHeap": "512m", "hostFdLimit": 8192, "assignmentBatchLimit": 100,
         "serverDeployment": {"version": runtime_manifest["version"], "gitCommit": runtime_manifest["gitCommit"],
@@ -390,17 +338,18 @@ def _performance(gate: Gateway, processes, *, simulator_home: Path, proof_root: 
              and {"server-resources", "redis-resources", "server-jfr"} <= set(result.get("notCollected", [])),
              "External Performance execution claimed local Server or Redis observations")
     return {"claim": "packaged-existing-performance-flow", "referenceHost": False,
-            "workersPerGroup": 100, "cases": [{"case": case["case"], "status": case["status"]} for case in cases],
+            "workersPerGroup": workers_per_group, "cases": [{"case": case["case"], "status": case["status"]} for case in cases],
             "entrySha256": hashlib.sha256(entry.read_bytes()).hexdigest(), "consumerCleanupConfirmed": True}
 
 
 def verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: str, proof_root: Path,
-           before_load=None) -> dict:
+           before_load=None, check_revocation: bool = True, include_performance_smoke: bool = False) -> dict:
     """Run on Linux with real nginx/openssl/Java and a caller-cleaned Redis test scope."""
     evidence = {"phase": "preflight"}
     try:
         return _verify(runtime_root=runtime_root, simulator_home=simulator_home, redis_url=redis_url,
-                       scope=scope, proof_root=proof_root, evidence=evidence, before_load=before_load)
+                       scope=scope, proof_root=proof_root, evidence=evidence, before_load=before_load,
+                       check_revocation=check_revocation, include_performance_smoke=include_performance_smoke)
     except Exception as error:
         failure = {"status": "failed", "phase": evidence["phase"], "exceptionType": type(error).__name__,
                    "workerCounts": evidence.get("workerCounts", {}),
@@ -415,7 +364,8 @@ def verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: s
 
 
 def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: str,
-            proof_root: Path, evidence: dict, before_load=None) -> dict:
+            proof_root: Path, evidence: dict, before_load=None,
+            check_revocation: bool = True, include_performance_smoke: bool = False) -> dict:
     _require(os.name == "posix", "Packaged ingress proof requires Linux Nginx")
     _require(re.fullmatch(r"test_[a-z0-9_]+", scope) is not None, "Ingress proof requires an exact test_* scope")
     runtime_root, simulator_home, proof_root = (Path(path).resolve() for path in (runtime_root, simulator_home, proof_root))
@@ -439,7 +389,7 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
         ports.add(free_port())
     runtime_port, adapter_port, http_port, https_port = sorted(ports)
     gate = Gateway(proof_root / "gateway", runtime_port, adapter_port, legacy_credentials=(WORKER, OTHER_WORKER),
-                   worker_groups=(GROUP_A, GROUP_B, GROUP_LOADED, *PERFORMANCE_GROUPS),
+                   worker_groups=(GROUP_A, GROUP_B, *PERFORMANCE_GROUPS),
                    http_port=http_port, https_port=https_port)
     # The separate ingress contract proof retains the actual conservative defaults.
     # This Runtime fixture keeps the gateway from bounding the unchanged 500/s Performance cases.
@@ -510,38 +460,32 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
         round_inputs = {"simulator_home": simulator_home, "proof_root": proof_root, "environment": environment}
         witnesses.append(_finite(gate, GROUP_A, "initial", processes, **round_inputs))
 
-        # No artificial application heartbeat or API traffic during the idle window.
-        evidence["phase"] = "idle-window"
-        deadline = time.monotonic() + 65
-        while time.monotonic() < deadline:
-            _require(all(process.poll() is None for process in processes), "Owned process exited during idle window")
-            time.sleep(0.5)
-        evidence["phase"] = "post-idle-finite-task"
-        witnesses.append(_finite(gate, GROUP_A, "after-idle", processes, **round_inputs))
-
-        evidence["phase"] = "credential-revocation-and-reconnect"
-        gate.write_passwords(gate.worker_password_file, (OTHER_WORKER,))
-        gate.restart()
-        _require(gate.websocket(WORKER)[0] == 401, "Revoked Worker credential opened a new WebSocket")
-        def reconnected():
-            states = _network(gate, ids_a | ids_b)
-            return all(states.get(identity) != "connected" for identity in ids_a) and all(
-                states.get(identity) == "connected" for identity in ids_b)
-        _wait(reconnected, processes, 45, "revoked A disconnected and remaining B reconnected")
-        evidence["phase"] = "post-revocation-finite-task"
-        witnesses.append(_finite(gate, GROUP_B, "after-revocation", processes, **round_inputs))
+        # The raw gateway witness owns the 65-second quiet WSS proof without client reconnect masking.
+        revoked = False
+        if check_revocation:
+            evidence["phase"] = "credential-revocation-and-reconnect"
+            gate.write_passwords(gate.worker_password_file, (OTHER_WORKER,))
+            gate.restart()
+            _require(gate.websocket(WORKER)[0] == 401, "Revoked Worker credential opened a new WebSocket")
+            def reconnected():
+                states = _network(gate, ids_a | ids_b)
+                return all(states.get(identity) != "connected" for identity in ids_a) and all(
+                    states.get(identity) == "connected" for identity in ids_b)
+            _wait(reconnected, processes, 45, "revoked A disconnected and remaining B reconnected")
+            evidence["phase"] = "post-revocation-finite-task"
+            witnesses.append(_finite(gate, GROUP_B, "after-revocation", processes, **round_inputs))
+            revoked = True
         access = (Path(gate.config.state_directory) / "access.log").read_text(encoding="utf-8")
         _require(f"POST /api/v1/worker-groups/{GROUP_A}/workers:prepare-batch 200" in access,
                  "Actual Simulator did not traverse batch Prepare through the gateway")
         if before_load is not None:
             evidence["phase"] = "independent-gateway-contract"
             before_load()
-        evidence["phase"] = "packaged-external-capacity-diagnostic"
-        loaded = _loaded(gate, processes, simulator_home=simulator_home, proof_root=proof_root,
-                         truststore=truststore, environment=environment)
-        evidence["phase"] = "packaged-performance-deployment"
-        performance = _performance(gate, processes, simulator_home=simulator_home, proof_root=proof_root,
-                                   truststore=truststore, environment=environment, runtime_manifest=manifest)
+        performance = None
+        if include_performance_smoke:
+            evidence["phase"] = "packaged-performance-deployment"
+            performance = _performance(gate, processes, simulator_home=simulator_home, proof_root=proof_root,
+                                       truststore=truststore, environment=environment, runtime_manifest=manifest)
 
     evidence["phase"] = "safe-evidence"
     for log in proof_root.rglob("*.log"):
@@ -552,8 +496,7 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
                  "Credential material appeared in a private process log")
     summary = {"status": "passed", "runtimeVersion": manifest["version"], "runtimeCommit": manifest["gitCommit"],
                "console": console,
-               "externalCapacityDiagnostic": loaded,
-               "performanceDeployment": performance,
+               **({"performanceDeployment": performance} if performance is not None else {}),
                "gatewayConfigSha256": hashlib.sha256(gate.configuration.read_bytes()).hexdigest(),
                "gatewayRendererSha256": hashlib.sha256((runtime_root / "examples/staging-ingress/staging_ingress/renderer.py").read_bytes()).hexdigest(),
                "runtimeJarSha256": hashlib.sha256((runtime_root / manifest["serverJar"]).read_bytes()).hexdigest(),
@@ -562,8 +505,8 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
                                 hashlib.sha256((simulator_home / "acceptance/finite_round.py").read_bytes()).hexdigest()},
                "workerCounts": {GROUP_A: len(ids_a), GROUP_B: len(ids_b)},
                "workers": {GROUP_A: sorted(ids_a), GROUP_B: sorted(ids_b)}, "tasks": witnesses,
-               "totalCheckedItems": sum(row["items"] for row in witnesses), "idleSeconds": 65,
-               "revokedHostDisconnected": True, "remainingHostExecutedAfterReconnect": True,
+               "totalCheckedItems": sum(row["items"] for row in witnesses),
+               "revokedHostDisconnected": revoked, "remainingHostExecutedAfterReconnect": revoked,
                "claims": "Packaged Runtime and the published Worker Simulator kit over verified TLS gateway; the kit's "
                          "finite-round command as a Project-scoped member; Any finite execution and raw export"}
     (proof_root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

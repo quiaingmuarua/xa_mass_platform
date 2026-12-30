@@ -3,11 +3,13 @@
 The [device runner](../../.github/scripts/run_android_emulator_worker.py)
 defaults to `--suite all`. For `--suite batch-checks` and `--suite messages`
 it verifies all four candidate APKs and their SDK provenance, installs only
-the Debug App, forwards 18084 and reverses 18082 and 18083. Keep every phase
-within the selected suite, including recovery. The receipt records the
-selection and actual applications. The separate TLS mixed-supply consumer
-builds its own three lab apps. A mixed-only CI run needs no Debug App.
-See [CI selection](../../TESTING.md#ci-gate) for how combined changes expand.
+the Debug App, forwards 18084 and reverses 18082 and 18083, and CI skips the
+separate TLS mixed-supply rebuild. Keep every phase within the selected suite,
+including recovery. The receipt records the selection and actual applications.
+The separate TLS mixed-supply consumer builds its own three lab apps and serves
+as the `--suite mixed` real hot-path fallback for non-Android core PRs (no
+Debug App APK Assembly needed). See [CI selection](../../TESTING.md#ci-gate)
+for how combined changes expand.
 
 Batch Checks consumes the three example files shipped in the candidate Runtime ZIP.
 The existing 123-seed Any and restart phases retain their full result, preview,
@@ -187,8 +189,9 @@ never complete seeds or result bodies.
 
 ## Connection cooldown
 
-The existing Any-enabled Batch Checks Runtime also hosts two bounded
-`AndroidWorkerCooldownMain` phases after its original initial phase. Java sets
+The `Correctness` Runtime (`platform-runtime.yaml`) also hosts two bounded
+`AndroidWorkerCooldownMain` phases immediately after its `process-restart`
+phase on the sole connected Debug App, avoiding an extra Server cold start. Java sets
 the known online Worker to a one-day cooldown, independently checks the stopped
 App's structured reason/deadline and the Adapter route, and records the control
 revision. Python force-stops and starts the same Debug APK without clearing data

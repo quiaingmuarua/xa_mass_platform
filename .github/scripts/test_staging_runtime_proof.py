@@ -31,9 +31,9 @@ class PackagedIngressOracleTest(unittest.TestCase):
             self.assertEqual(flags["xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups"], "true")
             declared_groups = [
                 flags[f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]"]
-                for index in range(5)
+                for index in range(4)
             ]
-            self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B, proof.GROUP_LOADED, *proof.PERFORMANCE_GROUPS])
+            self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B, *proof.PERFORMANCE_GROUPS])
             prefix = "xa.mass.task-rpc.refill-by-worker-group["
             defaults = {key: json.loads(value) for key, value in flags.items() if key.startswith(prefix)}
             self.assertEqual(defaults, {
@@ -83,7 +83,8 @@ class PackagedIngressOracleTest(unittest.TestCase):
             configuration = json.loads((root / "performance-deployment.json").read_text(encoding="utf-8"))
             self.assertEqual(configuration["groups"], list(proof.PERFORMANCE_GROUPS))
             self.assertEqual(configuration["rpcTaskIds"], {group: f"rpc-{group}" for group in proof.PERFORMANCE_GROUPS})
-            self.assertEqual((configuration["workersPerGroup"], configuration["assignmentBatchLimit"]), (100, 100))
+            self.assertEqual((configuration["workersPerGroup"], configuration["assignmentBatchLimit"]),
+                             (proof.PERFORMANCE_SMOKE_WORKERS_PER_GROUP, 100))
             self.assertEqual(Path(configuration["accessKeyFile"]), root / "external-access-key.txt")
             self.assertFalse((root / "performance-worker-credential.json").exists())
             gate.write_passwords.assert_called_once_with(gate.worker_password_file, (proof.OTHER_WORKER, proof.PERFORMANCE_WORKER))
@@ -116,37 +117,10 @@ class PackagedIngressOracleTest(unittest.TestCase):
         result = self.performance(lambda s: s["cases"][-1].update(status="invalid"))
         self.assertEqual(result["cases"][-1]["status"], "invalid")
 
-    def test_loaded_fixture_consumes_zip_and_checks_each_terminal_task_as_external_user(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            entry = root / "kit/acceptance/run_loaded.py"
-            entry.parent.mkdir(parents=True)
-            entry.write_text("# shipped fixture", encoding="utf-8")
-            output = root / "external-capacity-diagnostic"
-            output.mkdir()
-            cases = [{"taskCount": 10, "verifiedItems": 30, "terminalTaskCount": 10,
-                      "taskIds": [f"task-{stage}-{index}" for index in range(10)]} for stage in range(2)]
-            summary = {"status": "diagnostic-passed", "claim": "diagnostic-only", "acceptance": {"cases": cases},
-                       "cleanup": {"ownedProcessesStopped": True, "privateCredentialCopiesRemoved": True}}
-            (output / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
-            gate = Mock(admin_url="https://localhost:8443", worker_url="https://workers.localhost:8443")
-            gate.request.return_value = (200, json.dumps({"scoreBand": "terminal", "task": {
-                "workerGroupId": proof.GROUP_LOADED, "metadata": {"userId": proof.EXTERNAL_USER}}}).encode(), {})
-            server = Mock()
-            server.poll.return_value = None
-            child = Mock()
-            child.wait.return_value = 0
-            with patch.object(proof, "start_process", return_value=child) as start, patch.object(proof, "stop_process"):
-                result = proof._loaded(gate, [server], simulator_home=root / "kit", proof_root=root,
-                                       truststore=root / "ca.p12", environment={"PYTHONPATH": "checkout"})
-            command = start.call_args.args[0]
-            self.assertEqual(command[1], str(entry))
-            self.assertIn("--diagnostic", command)
-            self.assertNotIn(proof.EXTERNAL_KEY, " ".join(command))
-            self.assertNotIn("PYTHONPATH", start.call_args.args[2])
-            self.assertEqual(gate.request.call_count, 20)
-            self.assertEqual(result["verifiedItems"], 60)
-            self.assertFalse((root / "loaded-worker-credential.json").exists())
+    def test_retired_loaded_witness_is_absent_and_performance_smoke_is_opt_in(self):
+        self.assertFalse(hasattr(proof, "_loaded"))
+        self.assertFalse(hasattr(proof, "GROUP_LOADED"))
+        self.assertEqual(proof.PERFORMANCE_SMOKE_WORKERS_PER_GROUP, 4)
 
     def finite(self, stdout: bytes, returncode=0, *, user=proof.EXTERNAL_USER, alive=True):
         with tempfile.TemporaryDirectory() as directory:
