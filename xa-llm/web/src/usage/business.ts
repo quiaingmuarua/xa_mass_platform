@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { count, consumptionAmount as amount } from "../shared/agents";
 import { percent } from "./usage";
+import { agencyName } from "./history";
 
 const quantity = z.string().regex(/^\d+$/).nullish();
 const portion = z.object({ tokens: quantity, samples: count });
@@ -200,12 +201,6 @@ export const walletStates = {
   uncertain: "存在记录缺口或待确认的结算，暂不判断差额。",
   inconsistent: "完成日与入账凭证不一致，请进入钱包复核。"
 };
-export function agencyName(value: string) {
-  if (value === "direct") return "直营客户";
-  if (value === "other") return "其他账户";
-  if (value === "unknown") return "历史归属未确认";
-  return "代理商 " + value.replace(/^agent:/, "");
-}
 export function title(s: Subject) {
   if (s.userId || s.agentId) return s.userId || s.agentId!;
   if (s.kind === "instance") return s.host + " / " + s.instance;

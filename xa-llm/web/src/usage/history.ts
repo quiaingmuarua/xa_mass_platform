@@ -285,6 +285,12 @@ export type Health = z.infer<typeof healthSchema>;
 export type Report = z.infer<typeof reportSchema>;
 export type Line = z.infer<typeof line>;
 export type Page = z.infer<typeof historySchema>;
+export function agencyName(value: string) {
+  if (value === "direct") return "直营客户";
+  if (value === "other") return "其他账户";
+  if (value === "unknown") return "历史归属未确认";
+  return "代理商 " + value.replace(/^agent:/, "");
+}
 export function groupName(id: string | null | undefined, name?: string | null) {
   if (id === "legacy") return "历史未记录分组";
   if (id === "unassigned") return "未确定分组";

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { siteTime } from "@/report-calendar";
-import { agencyName } from "./business";
 import { meteringReasons, settlementReasons } from "./diagnostics";
 import { accessReasons } from "../shared/api";
 import { supplyKey, origin } from "../supply/summary";
@@ -10,6 +9,7 @@ import { resourceLink } from "../pages";
 import PriceTable from "../shared/PriceTable.vue";
 import {
   type Line,
+  agencyName,
   debitLabels,
   usd,
   pricingLabels,

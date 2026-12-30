@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { usageSelection } from "./selection";
 import { useRoute, useRouter } from "vue-router";
 import UsageView from "./UsageView.vue";
-import BusinessReport from "./BusinessReport.vue";
 import VideoHistory from "./VideoHistory.vue";
 import UsageHistory from "./UsageHistory.vue";
 
+const BusinessReport = defineAsyncComponent(() => import("./BusinessReport.vue"));
 const emit = defineEmits<{ wallet: [id: string, from: string, to: string] }>();
 const { keys, ...context } = defineProps<{
   keys: readonly { keyId: string; name: string }[];
