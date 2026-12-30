@@ -112,6 +112,7 @@ registerStrictIntegrationTest(
         'runtime-boundary'
 )
 tasks.named('runtimeBoundaryIntegrationTest') {
+    maxParallelForks = Math.min(2, Runtime.runtime.availableProcessors())
     doFirst {
         // A forked Server must not inherit the JUnit worker's bootstrap-only classpath.
         def args = new File(temporaryDir, 'boundary-server.args')
