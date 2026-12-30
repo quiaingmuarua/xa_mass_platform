@@ -449,16 +449,11 @@ deployment proofs. `gateway` and `all` additionally run the raw
 checks (`--staging-ingress`); the raw socket and packaged Worker checks use
 separate ports and logs so their observation windows can overlap.
 
-The opt-in [packaged performance smoke](../../distribution/server/staging_runtime_proof.py)
-(`--performance-smoke`, enabled on `runtime_suite=all` / manual Proof only)
-runs a minimal 4-Worker-per-Group single-scale wiring check for Any, Targeted
-and Direct with confirmed disconnection and cleanup. It proves the shipped
-Simulator performance command still wires against the packaged Runtime; full
-open-loop throughput/latency measurement, source trends and A/B comparisons
-belong to Nightly [Worker Call Performance](#worker_call_performance).
-A recorded `saturated` or `invalid` case retains that verdict even if the kit
-check passes; read [case validity](../../integrations/worker-call-performance/README.md#case-status-and-validity)
-before interpreting rates.
+The packaged Simulator kit retains `acceptance/performance/` (verified by
+`test_archive_tools.py`), while open-loop 500/s RPC throughput/latency
+measurement, source trends and A/B comparisons belong exclusively to Nightly
+[Worker Call Performance](#worker_call_performance) rather than Runtime
+Distribution CI.
 
 The [Forward Upgrade job](../../distribution/server/README.md#forward-upgrade-proof)
 resolves the immutable source tag and checks release ID, commits, ZIP hashes and
@@ -516,8 +511,7 @@ file, and verifies committed history across restart without repeating inference.
   default stream-limit refusal, declared capacity above 128 streams, original
   POST bodies received once across GOAWAY, an explicit SNI-selected administrator
   reuse budget and HTTP/1.1 fallback.
-- **Full stage (`all`):** combines installation, gateway and the opt-in
-  4-Worker `--performance-smoke` wiring check against the packaged Runtime.
+- **Full stage (`all`):** combines installation and gateway checks against the packaged Runtime and Simulator kit.
 - **Staging nonclaims:** The Runtime authenticates administrator access keys.
   Trusted gateway credentials alone cannot prove which Worker executed a call.
   Android SDK and App changes use their local/CI proofs. The
@@ -806,13 +800,10 @@ accounting, provenance and publishing tests once. Performance scores do not gate
 ## product_coexistence
 
 Product Coexistence checks the Preview ZIP's producer commit, attempt and
-digest before launching an isolated Runtime. When called from Proof CI, it runs
-`Boot composition` (`:server_boot_jvm:scenarioCompositionIntegrationTest`) in
-parallel with `Shared products and recipient outcomes` against the same verified
-Preview ZIP. Its standalone manual small run builds a candidate locally. The
-manual Messages sending workload stages the product from source. When CI also
-assigns [Usage](#chat_provider) here, that journey starts a separate standard
-Runtime from the same run's verified ZIP.
+digest before launching an isolated Runtime. Its standalone manual small run
+builds a candidate locally. The manual Messages sending workload stages the
+product from source. When CI also assigns [Usage](#chat_provider) here, that
+journey starts a separate standard Runtime from the same run's verified ZIP.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional

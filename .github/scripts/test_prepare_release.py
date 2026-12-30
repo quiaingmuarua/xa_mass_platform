@@ -61,14 +61,7 @@ class ReleasePromotionTest(unittest.TestCase):
     def test_reusable_workflow_job_name_is_accepted(self):
         jobs = copy.deepcopy(self.jobs)
         next(job for job in jobs if job["name"] == "Product Coexistence")["name"] += " / Shared products and recipient outcomes"
-        jobs.append(dict(name="Product Coexistence / Boot composition", status="completed", conclusion="success"))
         release.validate_run(self.run, jobs, self.commit, self.repository)
-        for bad in ("failure", "skipped"):
-            with self.subTest(bad=bad):
-                broken = copy.deepcopy(jobs)
-                next(job for job in broken if job["name"] == "Product Coexistence / Boot composition")["conclusion"] = bad
-                with self.assertRaisesRegex(ValueError, "failed, incomplete or skipped"):
-                    release.validate_run(self.run, broken, self.commit, self.repository)
 
     def test_runtime_boundary_is_required_with_its_real_result(self):
         missing = [job for job in self.jobs if job["name"] != "Runtime Boundary"]

@@ -846,7 +846,7 @@ jobs:
           sim="build/external-host/xa-mass-worker-simulator-$XA_MASS_DISTRIBUTION_VERSION"
           extra=(--simulator-home "$sim")
           case "$SUITE" in
-            all) extra+=(--staging-ingress --performance-smoke);;
+            all) extra+=(--staging-ingress);;
             gateway) test "$GITHUB_EVENT_NAME" != workflow_dispatch; extra+=(--staging-ingress);;
             installation|package) test "$GITHUB_EVENT_NAME" != workflow_dispatch;;
             *) exit 1;;

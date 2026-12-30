@@ -769,14 +769,9 @@ only after confirming selection. Mixed changes retain the required phases.
 | --- | --- |
 | `android_emulator` | `android_suite=mixed` runs only the TLS [mixed supply](doc/testing/proof-registry.md#android_emulator) hot-path fallback (Java + three lab apps, no Android APK Assembly required), used by non-Android core scheduling/Server/Transport PRs. `messages` and `batch-checks` run their respective Debug App demo suites without re-running `mixed`. `all` runs the full shared lifecycle, both demo suites and mixed supply (Android-owned paths, shared infra and manual Proof). |
 | `android_consumer` | APK Assembly builds and tests the demo independently of emulator selection. A selected demo suite (`messages`, `batch-checks`, `all`) also requires this archive. |
-| `runtime_distribution` | `runtime_suite=package` runs the packaged Runtime profile checks plus one packaged TLS Simulator hot-path witness (`--simulator-home`). `installation` adds the PostgreSQL import and systemd deployment proofs. `gateway` adds the raw `staging_ingress` proof and packaged TLS revocation/reconnect checks (`--staging-ingress`). `all` runs every stage plus the minimal 4-Worker `--performance-smoke` wiring check (full RPC throughput/latency belongs to Nightly `worker_call_performance`). |
+| `runtime_distribution` | `runtime_suite=package` runs the packaged Runtime profile checks plus one packaged TLS Simulator hot-path witness (`--simulator-home`). `installation` adds the PostgreSQL import and systemd deployment proofs. `gateway` adds the raw `staging_ingress` proof and packaged TLS revocation/reconnect checks (`--staging-ingress`). `all` combines installation and gateway (used for mixed changes, shared infra and manual Proof). Open-loop 500/s RPC performance belongs to Nightly `worker_call_performance`; `test_archive_tools.py` verifies the packaged `acceptance/performance/` kit contents. |
 | `evaluation_checks` | Select proof lanes runs offline evaluator tests unless Chat Provider already runs them. An evaluator-test-only edit needs no Runtime archive. |
 | `chat_provider` | `provider_delivery=true` runs the supply, video and [cross-Host repair](xa-llm/acceptance/README.md#consumer-repair) checks. `usage_evidence=true` separately requests the [packaged Usage journey](xa-llm/acceptance/README.md#persistent-usage). |
-
-When Proof CI calls [Product Coexistence](doc/testing/proof-registry.md#product_coexistence),
-`Boot composition` (`:server_boot_jvm:scenarioCompositionIntegrationTest`) runs
-in parallel with `Shared products and recipient outcomes` against the same
-verified Preview ZIP.
 
 For example, changing only `usage_proof.py` or `invitation_proof.py` requires
 Usage and skips provider delivery. A shared input such as `remote_hosts.py`

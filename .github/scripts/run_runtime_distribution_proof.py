@@ -622,13 +622,11 @@ def main() -> int:
     parser.add_argument("--scope")
     parser.add_argument("--staging-ingress", action="store_true",
                         help="Also prove the raw Nginx/TLS gateway contract and credential revocation on Linux")
-    parser.add_argument("--performance-smoke", action="store_true",
-                        help="Also smoke the packaged Performance entry from the Simulator kit")
     parser.add_argument("--simulator-home", type=Path,
                         help="Extracted same-build Worker Simulator kit root for the external Host and round witness")
     arguments = parser.parse_args()
-    if (arguments.staging_ingress or arguments.performance_smoke) and (os.name == "nt" or arguments.simulator_home is None):
-        parser.error("--staging-ingress and --performance-smoke require Linux, Nginx and --simulator-home")
+    if arguments.staging_ingress and (os.name == "nt" or arguments.simulator_home is None):
+        parser.error("--staging-ingress requires Linux, Nginx and --simulator-home")
     if arguments.simulator_home is not None and os.name == "nt":
         parser.error("--simulator-home packaged TLS witness requires Linux and Nginx")
     scope = arguments.scope or f"test_distribution_{uuid.uuid4().hex}"
@@ -663,7 +661,6 @@ def main() -> int:
                         proof_root=proof_root / "staging-runtime",
                         before_load=gateway.result if gateway is not None else None,
                         check_revocation=arguments.staging_ingress,
-                        include_performance_smoke=arguments.performance_smoke,
                     )
                     if gateway is not None:
                         gateway.result()  # Never lose a failed child on an early return.

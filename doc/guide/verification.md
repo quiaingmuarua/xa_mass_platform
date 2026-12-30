@@ -81,7 +81,7 @@ python .github/scripts/explain_proof_selection.py --base origin/main
 
 判断一次运行证明了什么，要读具体步骤和回执。只改 Usage 验收入口时，Chat Provider
 可以通过而没有执行[跨 Host 修复](../../xa-llm/acceptance/README.md#consumer-repair)。
-Runtime Distribution 按改动 Owner 分为 `package`（仅打包配置与一轮 TLS Simulator 真实热路径兜底）、`installation`（加导入与 systemd 安装）、`gateway`（加原始网关代理与吊销重连）和 `all`（全量含 4-Worker 性能接线烟雾，完整手动发版默认走 `all`）。
+Runtime Distribution 按改动 Owner 分为 `package`（仅打包配置与一轮 TLS Simulator 真实热路径兜底）、`installation`（加导入与 systemd 安装）、`gateway`（加原始网关代理与吊销重连）和 `all`（合跑 installation 与 gateway，完整手动发版默认走 `all`；500/s RPC 性能归口 Nightly `worker_call_performance`）。
 Android Worker Proof 对非 Android 核心调度／Server／Transport PR 选中 `mixed`（单次真实 TLS 混合热路径兜底，不重编 Debug APK），对业务 Demo 改动仅跑对应的 `batch-checks` / `messages`，对 Android 自身或共享基建改动跑 `all`。
 核对完整外部交付或公网吞吐时，另查完整路径的[网关与 Simulator 证据](../testing/proof-registry.md#runtime_distribution)与 Nightly [Worker Call Performance](../testing/proof-registry.md#worker_call_performance)。
 

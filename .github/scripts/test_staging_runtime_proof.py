@@ -14,7 +14,7 @@ from distribution.server import staging_runtime_proof as proof
 
 
 class PackagedIngressOracleTest(unittest.TestCase):
-    def test_performance_rpc_tasks_receive_the_host_any_supply_defaults(self):
+    def test_runtime_command_declares_ingress_groups_without_performance_fixture(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runtime = root / "runtime"
@@ -24,103 +24,21 @@ class PackagedIngressOracleTest(unittest.TestCase):
             with patch.object(proof, "_users_file", return_value=root / "users.json"):
                 command = proof._runtime_command(runtime, root, {"serverJar": "lib/server.jar"}, "java",
                                                  18082, 18083, "wss://localhost/worker", "redis://localhost/15",
-                                                 "test_performance_rpc_supply")
+                                                 "test_ingress_supply")
             flags = dict(argument[2:].split("=", 1) for argument in command if argument.startswith("--"))
             self.assertEqual(flags["xa.mass.project-assembly.projects[0].project-id"], proof.PROOF_PROJECT)
             self.assertEqual(flags["xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name"], "any")
             self.assertEqual(flags["xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups"], "true")
             declared_groups = [
                 flags[f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]"]
-                for index in range(4)
+                for index in range(2)
             ]
-            self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B, *proof.PERFORMANCE_GROUPS])
-            prefix = "xa.mass.task-rpc.refill-by-worker-group["
-            defaults = {key: json.loads(value) for key, value in flags.items() if key.startswith(prefix)}
-            self.assertEqual(defaults, {
-                f"{prefix}{group}][0]": {"poolName": "any", "target": {}, "count": 1000}
-                for group in proof.PERFORMANCE_GROUPS})
+            self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B])
+            self.assertFalse(any(key.startswith("xa.mass.task-rpc.refill-by-worker-group[") for key in flags))
 
-    def performance(self, change=None, *, returncode=0):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            entry = root / "kit/acceptance/performance/run_worker_call_performance.py"
-            entry.parent.mkdir(parents=True)
-            entry.write_text("# the shipped existing runner", encoding="utf-8")
-            output = root / "performance-deployment/evidence"
-            output.mkdir(parents=True)
-            summary = {"status": "passed", "executionEnvironment": "existing-server", "referenceHost": False,
-                       "calibration": None, "attribution": None,
-                       "notCollected": ["server-resources", "redis-resources", "server-jfr"],
-                       "cases": [{"case": case, "status": "passed", "repetition": 1,
-                                  "measurementStartedEpochMillis": 1000, "measurementEndedEpochMillis": 31000}
-                                 for case in ("task-any-500", "task-targeted-500", "direct-500")],
-                       "cleanup": {"ownedProcessesStopped": True, "privateCredentialCopiesRemoved": True,
-                                   "workerConnections": {"status": "confirmed"}, "errors": []}}
-            if change:
-                change(summary)
-            (output / "lane-summary.json").write_text(json.dumps(summary), encoding="utf-8")
-            gate = Mock(admin_url="https://localhost:8443", worker_url="https://127.0.0.1:8443", ca_file=root / "ca.pem")
-            gate.request.side_effect = [
-                (200, json.dumps({"taskId": f"rpc-{group}"}).encode(), {})
-                for group in proof.PERFORMANCE_GROUPS
-            ]
-            process, child = Mock(), Mock()
-            process.poll.return_value = None
-            child.wait.return_value = returncode
-            with patch.object(proof, "start_process", return_value=child) as start, patch.object(proof, "stop_process"):
-                result = proof._performance(gate, [process], simulator_home=root / "kit", proof_root=root,
-                                            truststore=root / "ca.p12", environment={"PYTHONPATH": "checkout"},
-                                            runtime_manifest={"version": "4.4.0", "gitCommit": "a" * 40})
-            command = start.call_args.args[0]
-            self.assertEqual(command[1], str(entry))
-            self.assertIn("--deployment-config", command)
-            self.assertIn("--skip-build", command)
-            self.assertIn("--java-truststore", command)
-            self.assertNotIn(proof.EXTERNAL_KEY, " ".join(command))
-            self.assertNotIn(proof.PERFORMANCE_WORKER[1], " ".join(command))
-            self.assertNotIn("PYTHONPATH", start.call_args.args[2])
-            self.assertEqual(start.call_args.args[2]["SSL_CERT_FILE"], str(root / "ca.pem"))
-            configuration = json.loads((root / "performance-deployment.json").read_text(encoding="utf-8"))
-            self.assertEqual(configuration["groups"], list(proof.PERFORMANCE_GROUPS))
-            self.assertEqual(configuration["rpcTaskIds"], {group: f"rpc-{group}" for group in proof.PERFORMANCE_GROUPS})
-            self.assertEqual((configuration["workersPerGroup"], configuration["assignmentBatchLimit"]),
-                             (proof.PERFORMANCE_SMOKE_WORKERS_PER_GROUP, 100))
-            self.assertEqual(Path(configuration["accessKeyFile"]), root / "external-access-key.txt")
-            self.assertFalse((root / "performance-worker-credential.json").exists())
-            gate.write_passwords.assert_called_once_with(gate.worker_password_file, (proof.OTHER_WORKER, proof.PERFORMANCE_WORKER))
-            return result
-
-    def test_performance_consumes_the_existing_runner_from_the_same_kit(self):
-        result = self.performance()
-        self.assertEqual(result["claim"], "packaged-existing-performance-flow")
-        self.assertEqual({case["case"] for case in result["cases"]},
-                         {"task-any-500", "task-targeted-500", "direct-500"})
-        self.assertTrue(result["consumerCleanupConfirmed"])
-        self.assertFalse(result["referenceHost"])
-
-    def test_packaged_performance_requires_all_paths_and_confirmed_consumer_cleanup(self):
-        changes = [lambda s: s.update(executionEnvironment="local"),
-                   lambda s: s.update(referenceHost=True), lambda s: s.update(cases=s["cases"][:1]),
-                   lambda s: s["cases"][0].update(status="failed"),
-                   lambda s: s["cases"][0].update(measurementEndedEpochMillis=None),
-                   lambda s: s["cleanup"].update(privateCredentialCopiesRemoved=False),
-                   lambda s: s["cleanup"]["workerConnections"].update(status="unconfirmed"),
-                   lambda s: s.update(calibration={"server": "claimed"}),
-                   lambda s: s.update(notCollected=[])]
-        for change in changes:
-            with self.subTest(change=change), self.assertRaises(RuntimeError):
-                self.performance(change)
-        with self.assertRaises(RuntimeError):
-            self.performance(returncode=1)
-
-    def test_packaged_performance_does_not_add_a_throughput_pass_threshold(self):
-        result = self.performance(lambda s: s["cases"][-1].update(status="invalid"))
-        self.assertEqual(result["cases"][-1]["status"], "invalid")
-
-    def test_retired_loaded_witness_is_absent_and_performance_smoke_is_opt_in(self):
-        self.assertFalse(hasattr(proof, "_loaded"))
-        self.assertFalse(hasattr(proof, "GROUP_LOADED"))
-        self.assertEqual(proof.PERFORMANCE_SMOKE_WORKERS_PER_GROUP, 4)
+    def test_retired_loaded_and_performance_witnesses_are_absent(self):
+        for symbol in ("_loaded", "GROUP_LOADED", "_performance", "PERFORMANCE_GROUPS", "PERFORMANCE_WORKER"):
+            self.assertFalse(hasattr(proof, symbol), f"Unexpected retired symbol: {symbol}")
 
     def finite(self, stdout: bytes, returncode=0, *, user=proof.EXTERNAL_USER, alive=True):
         with tempfile.TemporaryDirectory() as directory:
