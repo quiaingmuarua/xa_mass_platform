@@ -438,9 +438,8 @@ Public capacity measurement uses [Deployed Call Performance](#deployed-call-perf
 The Loaded workflow runs the local nightly/manual recovery proof.
 
 The schema-3 Simulator kit still supplies `acceptance/run_loaded.py` and its
-compiled Harness. Runtime Distribution consumes that command in its local
-Redis/TLS, fresh-ZIP 6-to-4-Worker diagnostic fixture, checking 60 Results.
-This is an archive-delivery witness, not a public capacity lane. The
+compiled Harness (checked by the archive contract tests); Runtime Distribution
+no longer invokes that retired public-route diagnostic during CI runs. The
 [Integration contract](integrations/worker-loaded-recovery/README.md#external-release-capacity)
 retains the command's actual behavior and limits; the manifest and existing
 published Release ZIPs are unchanged.
@@ -768,9 +767,9 @@ only after confirming selection. Mixed changes retain the required phases.
 
 | Selected owner | What runs |
 | --- | --- |
-| `android_emulator` | [Mixed supply](doc/testing/proof-registry.md#android_emulator) always runs. `android_suite=mixed` uses only its own TLS apps. `messages` and `batch-checks` add the respective demo suite. `all` adds both and the shared lifecycle. |
-| `android_consumer` | APK Assembly builds and tests the demo independently of emulator selection. A selected demo suite also requires this archive. |
-| `runtime_distribution` | `runtime_suite=installation` runs the import, systemd and packaged Runtime profile checks. `all` adds the [gateway and Simulator](doc/testing/proof-registry.md#runtime_distribution). |
+| `android_emulator` | `android_suite=mixed` runs only the TLS [mixed supply](doc/testing/proof-registry.md#android_emulator) hot-path fallback (Java + three lab apps, no Android APK Assembly required), used by non-Android core scheduling/Server/Transport PRs. `messages` and `batch-checks` run their respective Debug App demo suites without re-running `mixed`. `all` runs the full shared lifecycle, both demo suites and mixed supply (Android-owned paths, shared infra and manual Proof). |
+| `android_consumer` | APK Assembly builds and tests the demo independently of emulator selection. A selected demo suite (`messages`, `batch-checks`, `all`) also requires this archive. |
+| `runtime_distribution` | `runtime_suite=package` runs the packaged Runtime profile checks plus one packaged TLS Simulator hot-path witness (`--simulator-home`). `installation` adds the PostgreSQL import and systemd deployment proofs. `gateway` adds the raw `staging_ingress` proof and packaged TLS revocation/reconnect checks (`--staging-ingress`). `all` combines installation and gateway (used for mixed changes, shared infra and manual Proof). Open-loop 500/s RPC performance belongs to Nightly `worker_call_performance`; `test_archive_tools.py` verifies the packaged `acceptance/performance/` kit contents. |
 | `evaluation_checks` | Select proof lanes runs offline evaluator tests unless Chat Provider already runs them. An evaluator-test-only edit needs no Runtime archive. |
 | `chat_provider` | `provider_delivery=true` runs the supply, video and [cross-Host repair](xa-llm/acceptance/README.md#consumer-repair) checks. `usage_evidence=true` separately requests the [packaged Usage journey](xa-llm/acceptance/README.md#persistent-usage). |
 

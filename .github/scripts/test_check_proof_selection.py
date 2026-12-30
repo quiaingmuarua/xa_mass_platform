@@ -225,6 +225,25 @@ class ProofSelectionContractTest(unittest.TestCase):
         }
         self.assertEqual({"android_suite": "batch-checks", "runtime_suite": "installation",
                           "usage_evidence": "true", "provider_delivery": "false"}, stages(groups, False))
+        self.assertEqual("package", stages({"runtime_distribution": [
+            "server_jvm/src/main/java/com/xa/mass/server/credits/PlatformWallet.java",
+            "kernel_jvm/src/main/java/com/xa/mass/kernel/worker/WorkerResourceCatalog.java",
+        ]}, False)["runtime_suite"])
+        self.assertEqual("gateway", stages({"runtime_distribution": [
+            "distribution/server/staging_ingress/renderer.py",
+            "server_jvm/src/main/java/com/xa/mass/server/api/HttpIngressFilter.java",
+        ]}, False)["runtime_suite"])
+        self.assertEqual("installation", stages({"runtime_distribution": [
+            "server_jvm/src/main/resources/db/migration/V19__llm_usage_evidence.sql",
+            "server_jvm/src/main/java/com/xa/mass/server/credits/PlatformWallet.java",
+        ]}, False)["runtime_suite"])
+        self.assertEqual("all", stages({"runtime_distribution": [
+            "distribution/server/deployment/database.py",
+            "distribution/server/staging_ingress/renderer.py",
+        ]}, False)["runtime_suite"])
+        self.assertEqual("all", stages({"runtime_distribution": [
+            "distribution/worker-simulator/build.gradle",
+        ]}, False)["runtime_suite"])
         groups["android_emulator"] = ["scenarios/message-campaigns-jvm/src/main/java/Send.java"]
         self.assertEqual("messages", stages(groups, False)["android_suite"])
         complete = {"android_suite": "all", "runtime_suite": "all",
@@ -248,6 +267,13 @@ class ProofSelectionContractTest(unittest.TestCase):
         self.assertEqual("all", stages(inputs, True)["android_suite"])
         inputs["android_emulator"].append("xa-android/config/messages-runtime.yaml")
         self.assertEqual("all", stages(inputs, False)["android_suite"])
+        self.assertEqual("mixed", stages({"android_emulator": [
+            "kernel_pacer_jvm/src/main/java/com/xa/mass/kernel/pacer/KernelPacerRuntime.java",
+            "server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerPreparationService.java",
+        ]}, False)["android_suite"])
+        self.assertEqual("all", stages({"android_emulator": [
+            "transport/android-worker/src/main/java/com/xa/mass/worker/android/AndroidWorker.java",
+        ]}, False)["android_suite"])
         for path, expected in (("xa-android/config/messages-runtime.yaml", "messages"),
                                ("xa-android/config/batch-checks-runtime.yaml", "batch-checks"),
                                ("xa-android/config/worker-groups.json", "all")):

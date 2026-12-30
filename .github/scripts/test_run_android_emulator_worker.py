@@ -35,6 +35,9 @@ class EmulatorChoreographyTest(unittest.TestCase):
             ], events[first + 1:first + 4])
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")), events)
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "restart", "batch-checks-restart", "batch-checks-initial")), events)
+            started_labels = [args[0] for kind, args in events if kind == "start_server"]
+            self.assertNotIn("cooldown", started_labels)
+            self.assertEqual("correctness", started_labels[0])
 
     def test_setup_uses_only_required_apps_and_mappings(self):
         for suite, count in (("all", 4), ("messages", 1), ("batch-checks", 1)):

@@ -43,7 +43,7 @@ def evaluate(jobs: dict, *, manual: bool) -> list[str]:
     android, runtime, usage, delivery = (options[k] for k in (
         "android_suite", "runtime_suite", "usage_evidence", "provider_delivery"))
     if (android not in {"all", "mixed", "batch-checks", "messages"}
-            or runtime not in {"all", "installation"}
+            or runtime not in {"all", "package", "installation", "gateway"}
             or (usage, delivery) not in {("true", "true"), ("true", "false"), ("false", "true")}):
         raise ValueError("Missing or invalid proof stage decisions")
     if manual and (android, runtime, usage, delivery) != ("all", "all", "true", "true"):

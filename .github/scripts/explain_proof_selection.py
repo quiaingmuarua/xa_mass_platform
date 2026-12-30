@@ -73,26 +73,103 @@ def stages(selected: dict[str, list[str]], manual: bool) -> dict[str, str]:
         "AndroidMessageDemo", "AndroidMessageNotifications", "MessagesActivity", "MessageReplyReceiver")}
     messages.update({proof + "AndroidWorkerMessagesMain.java", "xa-android/config/messages-runtime.yaml",
                      "xa-android/worker-demo/src/main/res/layout/activity_messages.xml"})
+    mixed_fallback = (
+        "integrations/independent-runtime/",
+        "kernel_jvm/src/main/",
+        "kernel_pacer_jvm/src/main/",
+        "worker_matching_jvm/src/main/",
+        "server_jvm/src/main/",
+        "server_boot_jvm/src/main/",
+        "transport/worker-delivery-contract/src/main/",
+        "transport/worker-core/src/main/",
+        "transport/netty-adapter/src/main/",
+        "runtime_client_jvm/src/main/",
+    )
+    mixed_exact = {
+        ".github/scripts/run_independent_runtime.py",
+        ".github/workflows/independent-runtime-nightly.yml",
+    }
     suite = "all"
     if android and not manual:
-        if all(p.startswith("integrations/independent-runtime/") or
-               p in {".github/scripts/run_independent_runtime.py", ".github/workflows/independent-runtime-nightly.yml"}
+        if all(p.startswith(batch) or p in {proof + "AndroidWorkerBatchChecksMain.java",
+               "xa-android/config/batch-checks-runtime.yaml", "xa-android/config/batch-checks-configuration.json"}
                for p in android):
-            suite = "mixed"
-        elif all(p.startswith(batch) or p in {proof + "AndroidWorkerBatchChecksMain.java",
-                 "xa-android/config/batch-checks-runtime.yaml", "xa-android/config/batch-checks-configuration.json"}
-                 for p in android):
             suite = "batch-checks"
         elif all(p.startswith("scenarios/message-campaigns-jvm/src/main/") or p in messages for p in android):
             suite = "messages"
+        elif all(p.startswith(mixed_fallback) or p in mixed_exact for p in android):
+            suite = "mixed"
 
-    # An installer-only edit cannot alter the separately shipped simulator, gateway
-    # or Host. The ZIP, import, systemd, Runtime and consumer checks still execute.
+    # Split Runtime Distribution by affected Owner while keeping a single real
+    # packaged hot-path witness across every stage and requiring `all` on manual Proof.
     distribution = selected.get("runtime_distribution", [])
-    installer = ("distribution/server/deployment/", "distribution/server/deployment_proof.py",
-                 "distribution/server/xa_mass_db.py", "distribution/server/postgres_import_proof.py",
-                 "distribution/server/src/test/python/test_deployment")
-    installation_only = bool(distribution) and all(p.startswith(installer) for p in distribution)
+    installer = (
+        "distribution/server/deployment/",
+        "distribution/server/deployment_proof.py",
+        "distribution/server/xa_mass_db.py",
+        "distribution/server/postgres_import_proof.py",
+        "distribution/server/verify_upgrade.py",
+        "distribution/server/src/test/python/test_deployment",
+        "distribution/server/src/test/python/test_verify_upgrade",
+        "server_jvm/src/main/resources/db/migration/",
+        "scenarios/batch-checks-jvm/deployment/",
+        "xa-llm/deployment/",
+    )
+    gateway = (
+        "distribution/server/staging_ingress/",
+        "distribution/server/staging_runtime_proof.py",
+        "distribution/server/src/main/dist/examples/staging-ingress/",
+        "distribution/server/src/test/python/test_staging",
+        ".github/scripts/test_staging_runtime_proof.py",
+        "distribution/acceptance/",
+        ".github/scripts/test_finite_round.py",
+        "transport/netty-adapter/",
+        "transport/java-worker/",
+        "transport/worker-core/",
+        "transport/worker-delivery-contract/",
+        "server_jvm/src/main/java/com/xa/mass/server/api/HttpIngressFilter.java",
+    )
+    package_only = (
+        "server_jvm/src/main/",
+        "kernel_jvm/src/main/",
+        "kernel_pacer_jvm/src/main/",
+        "worker_matching_jvm/src/main/",
+        "scenarios/batch-checks-jvm/src/main/",
+        "scenarios/message-campaigns-jvm/src/main/",
+        "transport/android-worker/src/main/",
+        "xa-android/capability-http/src/main/",
+        "frontend/",
+        "distribution/docs_http_proof.py",
+        "distribution/archive_tools.py",
+        ".github/scripts/test_archive_tools.py",
+        ".github/scripts/test_run_local_runtime.py",
+        ".github/scripts/test_run_runtime_distribution_proof.py",
+        "distribution/server/local_runtime.py",
+        "distribution/server/chat_reference.py",
+        "xa-llm/providers/chat_upstream.py",
+        "xa-llm/worker-host/packaging/",
+        "xa-llm/acceptance/member_calls.py",
+    )
+    runtime_suite = "all"
+    if distribution and not manual:
+        kinds = set()
+        for path in distribution:
+            if path.startswith(installer):
+                kinds.add("installation")
+            elif path.startswith(gateway):
+                kinds.add("gateway")
+            elif path.startswith(package_only):
+                kinds.add("package")
+            else:
+                kinds.add("all")
+        if "all" in kinds or {"installation", "gateway"} <= kinds:
+            runtime_suite = "all"
+        elif "installation" in kinds:
+            runtime_suite = "installation"
+        elif "gateway" in kinds:
+            runtime_suite = "gateway"
+        elif kinds == {"package"}:
+            runtime_suite = "package"
 
     chat = set(selected.get("chat_provider", ()))
     usage_inputs = {"xa-llm/acceptance/" + filename for filename in (
@@ -102,7 +179,7 @@ def stages(selected: dict[str, list[str]], manual: bool) -> dict[str, str]:
     usage_only = bool(chat) and chat <= {"xa-llm/acceptance/usage_proof.py", "xa-llm/acceptance/invitation_proof.py"}
     return {
         "android_suite": suite,
-        "runtime_suite": "installation" if installation_only and not manual else "all",
+        "runtime_suite": runtime_suite,
         "usage_evidence": str(manual or bool(chat & usage_inputs)).lower(),
         "provider_delivery": str(manual or not usage_only).lower(),
     }

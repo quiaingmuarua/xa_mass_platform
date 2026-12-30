@@ -411,6 +411,11 @@ class ProofRunner(EmulatorFreezer):
         self.phase("Correctness", "android-worker-correctness", "process-restart",
                    "correctness-process-restart", "correctness-initial",
                    "ANDROID_WORKER_PROCESS_STOP_OBSERVED", lambda: self.start_app(APPLICATIONS[0]))
+        # Reuse the same platform-runtime.yaml Server and sole connected Worker for Cooldown.
+        self.phase("Cooldown", "android-worker-cooldown", "initial", "cooldown-initial")
+        self.stop_app(APPLICATIONS[0])
+        self.start_app(APPLICATIONS[0])
+        self.phase("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
 
@@ -449,14 +454,6 @@ class ProofRunner(EmulatorFreezer):
         self.start_server("window-pool", scope + "_window_pool", configuration="window-pool-runtime.yaml")
         self.reset_apps(APPLICATIONS[:1])
         self.phase("WindowPool", "android-window-pool", "initial", "window-pool")
-        self.stop_app(APPLICATIONS[0])
-        self.stop_server()
-        self.start_server("cooldown", scope + "_cooldown")
-        self.reset_apps(APPLICATIONS[:1])
-        self.phase("Cooldown", "android-worker-cooldown", "initial", "cooldown-initial")
-        self.stop_app(APPLICATIONS[0])
-        self.start_app(APPLICATIONS[0])
-        self.phase("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
 

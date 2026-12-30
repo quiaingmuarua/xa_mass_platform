@@ -99,13 +99,17 @@ class ConsumerProofGateTest(unittest.TestCase):
 
     def test_manual_proof_cannot_narrow_any_stage(self):
         for key, choices in (("android_suite", ["batch-checks", "messages", "mixed"]),
-                             ("runtime_suite", ["installation"]), ("usage_evidence", ["false"]),
+                             ("runtime_suite", ["package", "installation", "gateway"]), ("usage_evidence", ["false"]),
                              ("provider_delivery", ["false"])):
             for value in choices + [""]:
                 jobs = self.jobs(manual=True)
                 jobs["changes"]["outputs"][key] = value
                 with self.assertRaises(ValueError):
                     proof_gate.evaluate(jobs, manual=True)
+        for stage in ("package", "installation", "gateway", "all"):
+            jobs = self.jobs("candidate-distributions", "runtime-distribution")
+            jobs["changes"]["outputs"]["runtime_suite"] = stage
+            proof_gate.evaluate(jobs, manual=False)
 
 
 class AndroidConsumerCredentialBuildTest(unittest.TestCase):
