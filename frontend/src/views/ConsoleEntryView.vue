@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
 import { useRoute } from "vue-router";
 import { ElEmpty } from "element-plus";
 import "element-plus/es/components/empty/style/css";
 import { isPublicRoute } from "@/router/access";
 import ScopeView from "./ScopeView.vue";
 import LoginView from "./LoginView.vue";
-import UserManagementView from "./UserManagementView.vue";
 import CreditsView from "./CreditsView.vue";
 import ConsoleSessionProvider from "@/layouts/ConsoleSessionProvider.vue";
 const route = useRoute();
+const UserManagementView = defineAsyncComponent(
+  () => import("./UserManagementView.vue")
+);
 </script>
 <template>
   <LoginView v-if="isPublicRoute(route)" />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { activeProviders, refreshProviders } from "@/access-session";
 import { runtimeViewerStoreKey } from "@/runtime-context";
-import { consoleMockKey } from "@/console-mock";
+import { taskSessionKey } from "@/task-workbench/session";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue";
 import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
@@ -22,13 +22,6 @@ import "element-plus/es/components/dialog/style/css";
 import { consoleIdentity } from "@/console-identity";
 import { projectEntrypoints, projectScope, roles, type RoleId } from "@/access-policy";
 import type { ConsoleUser } from "@/development-users";
-import { captureTaskCaller } from "@/console-identity";
-import {
-  createProjectSource,
-  projectAccessDenied,
-  type Project
-} from "@/task-management/projects";
-import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
 
 const workerStore = inject(runtimeViewerStoreKey, undefined);
 const canViewWorkers = computed(
@@ -37,18 +30,17 @@ const canViewWorkers = computed(
     can(consoleIdentity.current.value, "runtime.view") &&
     can(consoleIdentity.current.value, "platform.use")
 );
-const config = parseRuntimeViewerConfig(import.meta.env);
-const source = config.ok
-  ? createProjectSource(
-      config.value.apiBaseUrl,
-      config.value.mode,
-      captureTaskCaller(),
-      inject(consoleMockKey, undefined)?.directory
-    )
-  : undefined;
-const projects = ref<Project[]>([]);
-const loading = ref(false);
-const directoryError = ref("");
+const session = inject(taskSessionKey, undefined);
+const directoryError = computed(() =>
+  session ? session.directory.error : "Project 目录配置不可用"
+);
+const projectsUnavailable = computed(
+  () =>
+    !session?.directory.value ||
+    session.directory.loading ||
+    session.directory.stale ||
+    !!directoryError.value
+);
 const notice = ref("");
 const creditTarget = ref("");
 const creditLookup = ref("");
@@ -128,7 +120,7 @@ const roleOptions = computed(() =>
 );
 const projectOptions = computed(() => [
   ...new Set([
-    ...projects.value
+    ...(session?.directory.value ?? [])
       .filter((p) => !customerManagement.value || p.agentEnrollment)
       .map((p) => p.projectId),
     ...(editing.value
@@ -139,34 +131,12 @@ const projectOptions = computed(() => [
   ])
 ]);
 let active = true;
-let controller: AbortController | undefined;
-async function loadProjects() {
-  controller?.abort();
-  const request = new AbortController();
-  controller = request;
-  loading.value = true;
-  directoryError.value = "";
-  try {
-    if (!source) throw new Error("Project 目录配置不可用");
-    const value = await source.list(request.signal);
-    if (active && controller === request) projects.value = value;
-  } catch (cause) {
-    if (active && controller === request) {
-      if (projectAccessDenied(cause)) projects.value = [];
-      directoryError.value =
-        cause instanceof Error ? cause.message : "无法读取 Project 目录";
-    }
-  } finally {
-    if (active && controller === request) loading.value = false;
-  }
-}
 onMounted(() => {
-  void loadProjects();
+  if (!directoryError.value) void session?.ensureDirectory();
   void consoleIdentity.loadDirectory();
 });
 onBeforeUnmount(() => {
   active = false;
-  controller?.abort();
 });
 function open(user?: ConsoleUser) {
   editing.value = user?.userId;
@@ -245,6 +215,7 @@ async function refreshUsers() {
   try {
     await Promise.all([
       consoleIdentity.loadDirectory(true),
+      session?.loadDirectory(),
       mock ? undefined : refreshProviders()
     ]);
   } finally {
@@ -366,7 +337,9 @@ function projectLabel(projectId: string) {
       />
       <div v-if="directoryError" role="alert" class="user-management__error">
         {{ directoryError }}
-        <el-button @click="loadProjects">重试 Project 目录</el-button>
+        <el-button v-if="session" @click="session.loadDirectory()"
+          >重试 Project 目录</el-button
+        >
       </div>
       <el-table :data="consoleIdentity.users" row-key="userId" aria-label="用户列表">
         <el-table-column prop="userId" label="userId" min-width="100" />
@@ -651,8 +624,8 @@ function projectLabel(projectId: string) {
                 v-model="form.projectIds"
                 multiple
                 aria-label="支持的 Project"
-                :loading="loading"
-                :disabled="loading || !!directoryError"
+                :loading="session?.directory.loading"
+                :disabled="projectsUnavailable"
                 placeholder="选择 Project，可暂不分配"
               >
                 <el-option
@@ -701,7 +674,7 @@ function projectLabel(projectId: string) {
             native-type="submit"
             form="console-user-form"
             :loading="saving"
-            :disabled="!allProjects && (loading || !!directoryError)"
+            :disabled="!allProjects && projectsUnavailable"
             >保存用户</el-button
           ></template
         >

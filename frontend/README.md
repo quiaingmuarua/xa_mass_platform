@@ -25,16 +25,18 @@ A key logout clears only that tab. Browser logout can clear an expired local
 session. **退出所有浏览器登录** requires HTTP 204 from the Server. If the login
 has expired, sign in again and explicitly repeat that operation. Other
 devices may still be signed in until the Server confirms revocation.
-**刷新用户** reloads both directory bindings and the enabled login providers.
+**刷新用户** reloads users, roles, Projects and the enabled login providers.
 If the provider list is unavailable, retry the refresh before removing a key
 or restoring an externally linked user.
 Reloading after a Runtime restart requires a new browser login.
 [Console identity](src/console-identity.ts) uses `/api/v1/me` for the current
 caller, permissions and Project scope. Login works with the management directory offline.
 Only platform-wide managers with `users.manage` can fetch the [directory](src/user-directory-source.ts)
-from `/api/v1/users` and `/api/v1/roles`. Open **用户管理** to load it or use
-**刷新用户** to refresh account and role details. Grant lists and owner pickers
-share a pending or completed read for this login. A failed read leaves dependent
+from `/api/v1/users` and `/api/v1/roles`. Opening **用户管理** loads the editor
+on demand. It reuses the current login's pending or completed Project read
+from the Console session. A failed Project refresh blocks scoped edits until
+retry. A denial clears the Project snapshot. Grant lists and owner pickers
+share the user and role read for this login. A failed read leaves dependent
 edits unavailable. Worker and Batch Checks views can display stable IDs while
 names load. Changing the login discards the directory and any pending reads.
 A directory refresh cannot overwrite a confirmed edit or grant the caller new permissions.

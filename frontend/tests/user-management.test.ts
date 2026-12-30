@@ -4,9 +4,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { consoleIdentity, consoleUserSource } from "@/console-identity";
 import { developmentRoles, developmentUsers } from "@/development-users";
 import UserManagementView from "@/views/UserManagementView.vue";
-import { consoleMockKey, createConsoleMock } from "@/console-mock";
+import { createTaskSession, taskSessionKey } from "@/task-workbench/session";
+import { createProjectSource, ProjectRequestError } from "@/task-management/projects";
 import { MockUserDirectorySource } from "@/user-directory-source";
-import { devKey } from "./identity-fixture";
+import { ADMIN, devKey } from "./identity-fixture";
 
 afterEach(() => {
   consoleIdentity.logout();
@@ -59,17 +60,55 @@ async function mountDirectory() {
   const app = createApp(UserManagementView).use(ElementPlus);
   if (!(consoleUserSource instanceof MockUserDirectorySource))
     throw new Error("Expected a Mock directory");
-  app.provide(consoleMockKey, createConsoleMock(consoleUserSource));
+  const source = createProjectSource("/api", "mock", ADMIN, consoleUserSource);
+  const list = vi.spyOn(source, "list");
+  const session = createTaskSession(source, { prepareTask: vi.fn() }, "mock");
+  await session.ensureDirectory();
+  app.provide(taskSessionKey, session);
   app.mount(host);
   await nextTick();
   return {
     host,
+    list,
+    session,
     close: () => {
       app.unmount();
+      session.dispose();
       host.remove();
     }
   };
 }
+
+it("reuses the Console project list and blocks scoped edits after access is withdrawn until a successful retry", async () => {
+  const { host, list, session, close } = await mountDirectory();
+  try {
+    const button = (name: string) =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+    expect(list).toHaveBeenCalledOnce();
+    list.mockRejectedValueOnce(new ProjectRequestError(403));
+    button("刷新用户")!.click();
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Project 请求失败 (403)")
+    );
+    expect(session.directory.value).toBeUndefined();
+    expect(list).toHaveBeenCalledTimes(2);
+    const edit = () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="编辑用户 local"]')!.click();
+    edit();
+    const save = () =>
+      document.querySelector<HTMLButtonElement>('button[form="console-user-form"]');
+    await vi.waitFor(() => expect(save()?.disabled).toBe(true));
+    button("取消")!.click();
+    await vi.waitFor(() => expect(save()).toBeNull());
+    button("重试 Project 目录")!.click();
+    await vi.waitFor(() => expect(session.directory.value).toBeDefined());
+    edit();
+    await vi.waitFor(() => expect(save()?.disabled).toBe(false));
+    expect(list).toHaveBeenCalledTimes(3);
+  } finally {
+    close();
+  }
+});
 
 it("shows the saved administrator's usable Project permissions, including the correct count", async () => {
   const { host, close } = await mountDirectory();
