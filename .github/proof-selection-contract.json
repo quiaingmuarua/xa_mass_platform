@@ -2,6 +2,131 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": ".github/proof-selection-contract.json",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
+      "path": ".github/scripts/check_proof_selection.py",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
+      "path": ".github/scripts/explain_proof_selection.py",
+      "lanes": [],
+      "reason": "The always-on selector and gate tests exercise these inputs before any archive or consumer."
+    },
+    {
+      "path": "server_jvm/src/main/java/com/xa/mass/server/credits/WalletReconciliation.java",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The read model has no Worker lifecycle or matching calls. Its PG and HTTP proofs run under Server tests."
+    },
+    {
+      "path": "server_jvm/src/main/java/com/xa/mass/server/credits/PlatformWallet.java",
+      "lanes": [
+        "jvm_contracts",
+        "redis_owner",
+        "runtime_boundary",
+        "worker_dynamic_matching",
+        "android_emulator",
+        "runtime_distribution",
+        "product_coexistence"
+      ],
+      "reason": "The shared writer affects the Android Batch Checks purchase, recovery and Runtime consumers."
+    },
+    {
+      "path": "server_jvm/src/test/java/com/xa/mass/server/credits/WalletReconciliationTest.java",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "An isolated untagged PG report test has no Redis or Runtime Boundary execution."
+    },
+    {
+      "path": "server_jvm/src/test/java/com/xa/mass/server/credits/CreditAccountRedisIntegrationTest.java",
+      "lanes": [
+        "jvm_contracts",
+        "redis_owner",
+        "runtime_boundary"
+      ],
+      "reason": "The real Redis owner tag must never be excluded from the account integration suite."
+    },
+    {
+      "path": "server_jvm/src/main/resources/db/migration/V19__llm_usage_evidence.sql",
+      "lanes": [
+        "jvm_contracts",
+        "redis_owner",
+        "runtime_boundary",
+        "worker_dynamic_matching",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
+        "forward_upgrade"
+      ],
+      "reason": "A migration can break a real source-to-target upgrade without touching the installer."
+    },
+    {
+      "path": ".github/actions/setup-postgresql/action.yml",
+      "lanes": [
+        "jvm_contracts",
+        "redis_owner",
+        "runtime_boundary",
+        "worker_dynamic_matching",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
+        "android_emulator",
+        "forward_upgrade",
+        "chat_provider"
+      ],
+      "reason": "An infrastructure change must reach the real PostgreSQL consumers, including separate hosts and isolated upgrades."
+    },
+    {
+      "path": "distribution/server/forward_upgrade.py",
+      "lanes": [
+        "forward_upgrade"
+      ],
+      "reason": "The forward proof harness is outside both the installed tools and the Preview."
+    },
+    {
+      "path": ".github/workflows/scenario-nightly.yml",
+      "lanes": [
+        "product_coexistence",
+        "jvm_contracts"
+      ],
+      "reason": "Protect scenario inputs and both runner families without starting the large Nightly workload."
+    },
+    {
+      "path": "xa-llm/acceptance/usage_proof.py",
+      "lanes": [
+        "chat_provider"
+      ],
+      "reason": "Usage exercises the actual packaged Host and Runtime with local browser and upstream."
+    },
+    {
+      "path": "xa-llm/acceptance/invitation_proof.py",
+      "lanes": [
+        "chat_provider"
+      ],
+      "reason": "The packaged Usage proof includes real invitation enrollment and wallet evidence."
+    },
+    {
+      "path": "xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/SettlementTest.java",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The PG settlement test runs as part of the chat JVM contract suite."
+    },
+    {
+      "path": "server_boot_jvm/src/test/java/com/xa/mass/serverboot/BatchChecksIntegrationTest.java",
+      "lanes": [
+        "jvm_contracts",
+        "product_coexistence"
+      ],
+      "reason": "The Boot composition tag runs with Product Coexistence and cannot be dropped by narrowing distribution."
+    },
+    {
       "path": "integrations/scenario-coexistence/preview_access.py",
       "lanes": ["product_coexistence"],
       "reason": "Exercise the direct HTTP browser journey using the selected Preview archive."

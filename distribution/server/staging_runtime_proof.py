@@ -394,12 +394,13 @@ def _performance(gate: Gateway, processes, *, simulator_home: Path, proof_root: 
             "entrySha256": hashlib.sha256(entry.read_bytes()).hexdigest(), "consumerCleanupConfirmed": True}
 
 
-def verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: str, proof_root: Path) -> dict:
+def verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: str, proof_root: Path,
+           before_load=None) -> dict:
     """Run on Linux with real nginx/openssl/Java and a caller-cleaned Redis test scope."""
     evidence = {"phase": "preflight"}
     try:
         return _verify(runtime_root=runtime_root, simulator_home=simulator_home, redis_url=redis_url,
-                       scope=scope, proof_root=proof_root, evidence=evidence)
+                       scope=scope, proof_root=proof_root, evidence=evidence, before_load=before_load)
     except Exception as error:
         failure = {"status": "failed", "phase": evidence["phase"], "exceptionType": type(error).__name__,
                    "workerCounts": evidence.get("workerCounts", {}),
@@ -414,7 +415,7 @@ def verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: s
 
 
 def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: str,
-            proof_root: Path, evidence: dict) -> dict:
+            proof_root: Path, evidence: dict, before_load=None) -> dict:
     _require(os.name == "posix", "Packaged ingress proof requires Linux Nginx")
     _require(re.fullmatch(r"test_[a-z0-9_]+", scope) is not None, "Ingress proof requires an exact test_* scope")
     runtime_root, simulator_home, proof_root = (Path(path).resolve() for path in (runtime_root, simulator_home, proof_root))
@@ -532,6 +533,9 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
         access = (Path(gate.config.state_directory) / "access.log").read_text(encoding="utf-8")
         _require(f"POST /api/v1/worker-groups/{GROUP_A}/workers:prepare-batch 200" in access,
                  "Actual Simulator did not traverse batch Prepare through the gateway")
+        if before_load is not None:
+            evidence["phase"] = "independent-gateway-contract"
+            before_load()
         evidence["phase"] = "packaged-external-capacity-diagnostic"
         loaded = _loaded(gate, processes, simulator_home=simulator_home, proof_root=proof_root,
                          truststore=truststore, environment=environment)

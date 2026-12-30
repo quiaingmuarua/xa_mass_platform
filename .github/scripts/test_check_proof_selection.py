@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_proof_selection as proof_selection
-from explain_proof_selection import explain, prerequisites
+from explain_proof_selection import affected, explain, prerequisites, stages
 
 
 class ProofSelectionContractTest(unittest.TestCase):
@@ -133,7 +133,7 @@ class ProofSelectionContractTest(unittest.TestCase):
         filters = proof_selection.load_filters()
         examples = [
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
-             {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
+             {"android_emulator", "independent_consumer"}, {"candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("integrations/scenario-coexistence/run_proof.py",
              {"product_coexistence"}, {"candidate_distributions", "candidate_preview"}),
@@ -188,10 +188,11 @@ class ProofSelectionContractTest(unittest.TestCase):
             with self.subTest(path=path):
                 actual = proof_selection.selected_lanes(path, filters)
                 self.assertEqual(lanes, actual)
-                self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
+                suite = stages({lane: [path] for lane in actual}, False)["android_suite"]
+                required = prerequisites(actual, suite)
+                self.assertEqual(producers, {job for job, active in required.items() if active})
 
     def test_capacity_checks_follow_the_event_without_forcing_artifacts(self):
-        checks = {"llm_capacity_checks"}
         for paths, manual, owner, preview, distributions in (
             ([], False, "skipped", "skipped", "skipped"),
             (["xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/Scale.java"], False, "changes", "skipped", "skipped"),
@@ -205,10 +206,122 @@ class ProofSelectionContractTest(unittest.TestCase):
                 output.assert_any_call("llm_capacity_checks=" + owner)
                 output.assert_any_call("candidate_preview=" + preview)
                 output.assert_any_call("candidate_distributions=" + distributions)
-        # The event list can differ from a local diff, e.g. when GitHub classifies a rename.
-        with patch("explain_proof_selection.changed_paths", return_value=[]), patch("builtins.print") as output:
-            explain("origin/main", filtered=checks)
-            output.assert_any_call("llm_capacity_checks=changes")
+
+    def test_restructured_test_conservatively_expands_instead_of_rejecting_refactoring(self):
+        filters = proof_selection.load_filters()
+        path = "server_jvm/src/test/java/com/xa/mass/server/credits/WalletReconciliationTest.java"
+        with tempfile.TemporaryDirectory() as temp, patch("explain_proof_selection.ROOT", Path(temp)):
+            source = Path(temp) / path
+            source.parent.mkdir(parents=True)
+            for content in ('@Tag("redis-owner") class Report {}', 'class Report extends Fixture {}'):
+                source.write_text(content)
+                self.assertEqual({"jvm_contracts", "redis_owner", "runtime_boundary"}, affected(path, filters))
+
+    def test_independent_suites_never_mask_shared_or_manual_inputs(self):
+        groups = {
+            "android_emulator": ["scenarios/batch-checks-jvm/src/main/java/Purchase.java"],
+            "runtime_distribution": ["distribution/server/deployment/database.py"],
+            "chat_provider": ["xa-llm/acceptance/usage_proof.py"],
+        }
+        self.assertEqual({"android_suite": "batch-checks", "runtime_suite": "installation",
+                          "usage_evidence": "true", "provider_delivery": "false"}, stages(groups, False))
+        groups["android_emulator"] = ["scenarios/message-campaigns-jvm/src/main/java/Send.java"]
+        self.assertEqual("messages", stages(groups, False)["android_suite"])
+        complete = {"android_suite": "all", "runtime_suite": "all",
+                    "usage_evidence": "true", "provider_delivery": "true"}
+        self.assertEqual(complete, stages(groups, True))
+        self.assertEqual(complete, stages({}, True))
+        for paths in groups.values():
+            paths.append("settings.gradle")
+        self.assertEqual(complete, stages(groups, False))
+        with patch("explain_proof_selection.changed_paths", return_value=["unknown/src/main/new.java"]):
+            with self.assertRaisesRegex(ValueError, "no proof owner"):
+                explain("origin/main")
+
+    def test_mixed_supply_builds_its_own_app_but_cannot_suppress_a_second_consumer(self):
+        independent = "integrations/independent-runtime/android_supply.py"
+        inputs = {"android_emulator": [independent]}
+        self.assertEqual("mixed", stages(inputs, False)["android_suite"])
+        self.assertFalse(prerequisites(set(inputs), "mixed")["android_apk"])
+        self.assertTrue(prerequisites(set(inputs), "mixed")["candidate_distributions"])
+        self.assertTrue(prerequisites(set(inputs) | {"android_consumer"}, "mixed")["android_apk"])
+        self.assertEqual("all", stages(inputs, True)["android_suite"])
+        inputs["android_emulator"].append("xa-android/config/messages-runtime.yaml")
+        self.assertEqual("all", stages(inputs, False)["android_suite"])
+        for path, expected in (("xa-android/config/messages-runtime.yaml", "messages"),
+                               ("xa-android/config/batch-checks-runtime.yaml", "batch-checks"),
+                               ("xa-android/config/worker-groups.json", "all")):
+            self.assertEqual(expected, stages({"android_emulator": [path]}, False)["android_suite"])
+
+    def test_selection_unions_incomplete_history_and_checks_every_manual_job(self):
+        import io
+        fixtures = {"push": ["frontend/README.md"],
+                    "previous": ["server_jvm/src/main/resources/db/migration/V19__llm_usage_evidence.sql"]}
+        with patch("explain_proof_selection.changed_paths", side_effect=fixtures.__getitem__), patch("builtins.print"):
+            self.assertIn("forward_upgrade", explain("push", outstanding="previous"))
+        with patch("explain_proof_selection.changed_paths", return_value=[]):
+            output = io.StringIO()
+            from contextlib import redirect_stdout
+            with redirect_stdout(io.StringIO()):
+                manual = explain("head", manual=True, output=output)
+            self.assertEqual(proof_selection.EXPECTED_FILTERS, manual)
+            self.assertTrue(all(prerequisites(manual).values()))
+            self.assertIn("usage_evidence=true", output.getvalue())
+
+    def test_offline_eval_and_api_tests_do_not_require_runtime_archives(self):
+        filters = proof_selection.load_filters()
+        for path, expected in [
+            ("xa-llm/acceptance/test_evaluation.py", {"evaluation_checks"}),
+            ("xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/SettlementTest.java", {"jvm_contracts"}),
+            ("server_jvm/src/test/java/com/xa/mass/server/credits/WalletReconciliationTest.java", {"jvm_contracts"}),
+        ]:
+            with self.subTest(path=path):
+                lanes = proof_selection.selected_lanes(path, filters)
+                self.assertEqual(expected, lanes)
+                self.assertFalse(any(prerequisites(lanes).values()))
+
+    def test_tree_comparison_ignores_squashed_work_and_keeps_both_sides_of_moves(self):
+        from explain_proof_selection import changed_paths, outstanding_base, verify_event
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=Proof", "-c",
+                    "user.email=proof@example.invalid", *args], cwd=repo, text=True).strip()
+
+            def commit(message):
+                git("add", "-A")
+                git("commit", "-qm", message)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            (repo / "before.java").write_text("one")
+            before = commit("start")
+            git("checkout", "-qb", "feature")
+            (repo / "wallet.java").write_text("wallet")
+            wallet = commit("wallet")
+            (repo / "before.java").rename(repo / "moved.vue")
+            (repo / "账单.java").write_text("report")
+            feature = commit("report")
+            git("checkout", "-qb", "mainline", before)
+            git("merge", "--squash", wallet)
+            base = commit("squash")
+            git("merge", "--no-ff", "-qm", "preview", feature)
+            head = git("rev-parse", "HEAD")
+            with patch("explain_proof_selection.ROOT", repo):
+                self.assertEqual(["before.java", "moved.vue", "账单.java"], changed_paths(base))
+                verify_event("pull_request", base, head, feature)
+                self.assertEqual(before, outstanding_base(base, [feature, before]))
+                self.assertIsNone(outstanding_base(base, []))
+                self.assertEqual(base, outstanding_base(base, [base]))
+                for bad in (before, feature):
+                    with self.assertRaises(ValueError):
+                        verify_event("pull_request", bad, head, feature)
+                with self.assertRaises(ValueError):
+                    verify_event("pull_request", base, head, wallet)
+                with self.assertRaises(ValueError):
+                    verify_event("push", base, feature, "")
+                with self.assertRaises(ValueError):
+                    verify_event("push", "0" * 40, head, "")
 
     def test_canary_and_packaged_config_changes_select_both_owners(self) -> None:
         paths = [

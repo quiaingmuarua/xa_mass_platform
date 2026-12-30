@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -639,34 +640,28 @@ def main() -> int:
         proof_root = Path(temporary)
         runtime_root = _safe_extract(arguments.archive.resolve(), proof_root)
         try:
-            _prove_runtime(
-                runtime_root,
-                repository_root,
-                arguments.redis_url,
-                scope,
-                proof_root,
-            )
-            _prove_consumer_profile(
-                runtime_root,
-                repository_root,
-                arguments.redis_url,
-                agentforge_scope,
-                proof_root,
-            )
-            if arguments.staging_ingress:
-                subprocess.run([
-                    sys.executable, "-m", "distribution.server.staging_ingress.proof",
-                    "--output", str(proof_root / "gateway-contract"),
-                ], cwd=repository_root, check=True)
-                from distribution.server.staging_runtime_proof import verify
-                evidence = verify(
-                    runtime_root=runtime_root,
-                    simulator_home=arguments.simulator_home.resolve(),
-                    redis_url=arguments.redis_url,
-                    scope=ingress_scope,
-                    proof_root=proof_root / "staging-runtime",
-                )
-                print("Packaged staging ingress: " + json.dumps(evidence, sort_keys=True))
+            # The raw socket witness runs in a separate process with its own ports,
+            # credentials and logs. Overlap startup and the independent idle windows.
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                if arguments.staging_ingress:
+                    gateway = executor.submit(subprocess.run, [
+                        sys.executable, "-m", "distribution.server.staging_ingress.proof",
+                        "--output", str(proof_root / "gateway-contract"),
+                    ], cwd=repository_root, check=True)
+                _prove_runtime(runtime_root, repository_root, arguments.redis_url, scope, proof_root)
+                _prove_consumer_profile(runtime_root, repository_root, arguments.redis_url, agentforge_scope, proof_root)
+                if arguments.staging_ingress:
+                    from distribution.server.staging_runtime_proof import verify
+                    evidence = verify(
+                        runtime_root=runtime_root,
+                        simulator_home=arguments.simulator_home.resolve(),
+                        redis_url=arguments.redis_url,
+                        scope=ingress_scope,
+                        proof_root=proof_root / "staging-runtime",
+                        before_load=gateway.result,
+                    )
+                    gateway.result()  # Never lose a failed child on an early return.
+                    print("Packaged staging ingress: " + json.dumps(evidence, sort_keys=True))
         except Exception:
             for label, log_path in (
                 ("Runtime Server", proof_root / "runtime-server.log"),

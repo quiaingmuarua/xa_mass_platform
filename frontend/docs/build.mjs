@@ -54,15 +54,20 @@ export async function buildDocs(
   const output = path.join(temporary, "output");
   const incoming = `${target}.${path.basename(temporary)}.incoming`;
   try {
-    const { build } = await import("vitepress");
-    await build(path.join(frontendRoot, "docs"), {
-      outDir: output,
-      onAfterConfigResolve(config) {
-        config.tempDir = path.join(temporary, "ssr");
-        config.cacheDir = path.join(temporary, "cache");
-        config.pages = documents();
-      }
-    });
+    const checked = process.env.XA_MASS_CHECKED_DOCS;
+    if (checked) {
+      await cp(checked, output, { recursive: true });
+    } else {
+      const { build } = await import("vitepress");
+      await build(path.join(frontendRoot, "docs"), {
+        outDir: output,
+        onAfterConfigResolve(config) {
+          config.tempDir = path.join(temporary, "ssr");
+          config.cacheDir = path.join(temporary, "cache");
+          config.pages = documents();
+        }
+      });
+    }
     const { checkDocs } = await import("./check.mjs");
     await checkDocs(output);
     await mkdir(path.dirname(target), { recursive: true });

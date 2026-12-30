@@ -17,7 +17,7 @@ before concluding that performance or recovery held steady.
 | A delivered product or Android application | Product Coexistence runs its business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
-| Model workload outcomes | [Chat Provider](doc/testing/proof-registry.md#chat_provider) runs offline evaluator tests and a cross-Host coding task with a scripted model in Proof CI. [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) measures natural dispatch, task correctness, reference cost and cache usage in live runs. A [manual Hourly run](.github/workflows/xa-llm-hourly.yml) with `live=false` runs the full controlled evaluation. |
+| Model workload outcomes | [Chat Provider](doc/testing/proof-registry.md#chat_provider) uses a scripted model for cross-Host repair when provider delivery is selected. The [selector](#ci-gate) assigns offline evaluator tests. [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) measures natural dispatch, task correctness, reference cost and cache usage in live runs. A [manual Hourly run](.github/workflows/xa-llm-hourly.yml) with `live=false` runs the full controlled evaluation. |
 | Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. [Selection](#ci-gate) places deterministic checks in one job. |
 | First deployment, operator changes and continued member access | [Operator Journey](doc/testing/proof-registry.md#xa-llm-operator-journey) runs nightly and on manual dispatch. Use Chat Provider for the deterministic PR checks. |
 | Agent enrollment, customer isolation, historical USD and CSV | Run `CustomerUsageTest`, directory and migration tests, and `customers.test.ts` before the [packaged Usage proof](xa-llm/acceptance/README.md#persistent-usage). The existing Operator Journey also checks enrollment and restart. |
@@ -74,8 +74,8 @@ inputs remain external examples, never automatically loaded configuration.
 
 [Batch Checks](scenarios/batch-checks-jvm/README.md#装配与证明) uses the existing finite
 scenario lane for composition, allocation projection and assignment-window changes.
-Ordinary PRs run the complete Batch Checks workload once against the freshly
-extracted Preview ZIP. Local source staging and extracted archives use the same
+When selected on a PR, Product Coexistence runs the complete Batch Checks
+workload once against the freshly extracted Preview ZIP. Local source staging and extracted archives use the same
 `run_acceptance.py` entry point. Its Owner defines fixtures and observation
 bounds. [Product Coexistence](doc/testing/proof-registry.md#product_coexistence)
 registers the claims without promoting projections to reliable counters or quotas.
@@ -279,20 +279,27 @@ Inspect CI selection for committed branch changes without running a proof:
 python .github/scripts/explain_proof_selection.py --base origin/main
 ```
 
-This compares `origin/main...HEAD`; staged, unstaged and untracked changes are
-not included. Select their checks from the affected claims above. An empty
-selection does not establish that an uncommitted worktree needs no verification.
+The changed paths come from the two committed trees. Use a clean checkout
+of the tested merge with the event base for PR parity. A branch behind main
+can include unrelated differences. Local rules and the Server test tag check
+read the checkout. Assess uncommitted work by its affected claims.
 
-The checked representative-path contract is:
+Read `selectedLanes` and `llm_capacity_checks` before the [stage options](#reading-the-selected-stages).
+A docs-only diff can print `android_suite=all` without selecting the emulator.
+Use the actual job and step results to establish what ran.
+
+For changes to selection or Gate behavior, check the representative paths,
+event histories, stage decisions and failure cases from the repository root.
 
 ```powershell
+python .github/scripts/test_check_proof_selection.py
 python .github/scripts/check_proof_selection.py
+python .github/scripts/test_consumer_ci_gate.py
 ```
 
-The checker uses existing tracked and non-ignored untracked files, excluding
-uncommitted deletions so package moves fail locally before CI. Kernel Worker
-registration, Server Endpoint configuration and Prepare select both Java Worker
-Dynamic Matching and Android Worker Proof after the Binding ownership move.
+The [path contract](.github/proof-selection-contract.json) checks tracked and non-ignored untracked files that still
+exist, so a move can expose a stale rule before commit. A tagged, inherited
+or missing Server test can expand a JVM-only match to the integration jobs.
 
 ## Assignment ceiling proof
 
@@ -306,9 +313,13 @@ these correctness claims and add no heavy ordinary CI lane.
 
 ## Lane Index
 
-| Lane | Primary command | External dependency |
+Runtime fixtures use [PostgreSQL 17 tools](.github/actions/setup-postgresql/action.yml)
+on the runner that starts them. They own their databases. Archive producers
+can package a Runtime without starting one.
+
+| Lane | Command or scope | Key dependencies |
 | --- | --- | --- |
-| JVM Contracts | Explicit non-Android Gradle module `build` tasks | None |
+| JVM Contracts | Explicit non-Android Gradle module `build` tasks | JDK 21, PostgreSQL 17 for Server fixtures |
 | Redis Owner | `.\gradlew.bat :server_jvm:redisOwnerIntegrationTest` | Redis 7 |
 | Runtime Boundary | `.\gradlew.bat :server_jvm:runtimeBoundaryIntegrationTest` | Redis 7 |
 | Worker Dynamic Matching | `python integrations/worker-dynamic-matching/run_worker_dynamic_matching.py --redis-url redis://127.0.0.1:6379/15 --workers-per-group 100 --background-items 5000` (PR) or default `500 / 50000` (nightly) | Redis, Server, Worker Simulator |
@@ -317,14 +328,17 @@ these correctness claims and add no heavy ordinary CI lane.
 | [Worker Call Performance](integrations/worker-call-performance/README.md) | Source nightly/manual [execution and A/B](integrations/worker-call-performance/README.md#trend-and-ab); public-network [deployed entry](#deployed-call-performance) | Source: Ubuntu 24.04, 4 logical CPUs, Docker Redis 7.4.10, Java 21. External: dedicated Linux consumer, Java 21, Python 3.11+, published Simulator kit |
 | Android Host | Platform Android library/proof-tool contracts; no consumer artifact prerequisite | Robolectric, MockWebServer, JDK HttpServer |
 | Candidate Distribution Archives | One clean-commit Runtime/SDK/Simulator kit set, archive checks and hashes | Java, Android SDK, Node |
-| Candidate Preview Archive | Build and verify the shared Preview ZIP and identify it by commit, artifact, producer attempt and SHA256 | Java, Node, Python |
+| Candidate Preview Archive | Use the checked Runtime frontend, then build and verify the shared Preview ZIP and record its commit, producer attempt and SHA256 | Java, Python |
 | Android APK Assembly | Independent consumer unit tests and Debug plus three fixed Lab APKs from that SDK ZIP | Android SDK |
-| Android Worker Proof | `Android Worker Proof` in Proof CI | Redis, KVM API 33 Emulator |
-| Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
-| Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
+| Android Worker Proof | [Mixed supply and selected device phases](integrations/android-worker-proof/README.md#verification) | Redis, KVM API 33 Emulator |
+| Frontend | Lint, unit tests and Demo bundle. [CI Gate](#ci-gate) assigns the API build and type check to one producer. | Node, pnpm |
+| Runtime Distribution | [Installation and Runtime profiles, with ingress and Simulator in the full suite](doc/testing/proof-registry.md#runtime_distribution) | Disposable Linux host, systemd, Redis, Java 21, Nginx |
+| Forward Upgrade | [Upgrade a previous installation](distribution/server/README.md#forward-upgrade-proof) using the candidate ZIP | Prior Release assets, Linux, Redis, Java 21, Nginx |
+| Chat Provider | [Selected provider and Usage checks](#ci-gate) on the standard Runtime | Candidate Host, Redis, Java 21, Nginx, Docker for repair |
+| Chat Release Consumer | [Standalone Host and reference images](xa-llm/acceptance/README.md#released-host) on a fresh runner during full manual Proof | Verified archives, systemd, Java 21, Nginx, Docker |
 | Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
-| Product Coexistence | Run the shared Worker and Messages workflow through Worker restart, three-Group Pool selection, Batch Checks and the [HTTP Preview journey](integrations/scenario-coexistence/README.md#preview-http) against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, PostgreSQL 17, Java 21, Python, Nginx, Chromium, Node for build |
-| Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
+| Product Coexistence | [Shared products, recovery and HTTP Console](doc/testing/proof-registry.md#product_coexistence) on one Preview. Also hosts selected Usage on the standard Runtime. | Redis 7, Java 21, Python, Nginx, Chromium |
+| Docs Contract | Repository checker, production site and output checks below | Python, Node, pnpm |
 
 The exact JVM module build list and Android assembly commands are maintained in
 [Proof CI](.github/workflows/proof-ci.yml), alongside their environment setup.
@@ -335,13 +349,11 @@ working directory and verifies generation and inventory reuse without a Server.
 It does not replace the independently observed Worker Dynamic Matching or product proofs.
 
 For documentation checks, run the checker tests, repository scan and static-site
-verification. The site uses the existing frontend dependency lock:
+verification. Use the existing frontend lockfile for a fresh install.
 
 ```powershell
 python .github/scripts/test_check_docs.py
 python .github/scripts/check_docs.py
-python .github/scripts/test_check_proof_selection.py
-python .github/scripts/check_proof_selection.py
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend docs:build
 pnpm --dir frontend docs:check
@@ -353,9 +365,10 @@ they verify the documentation artifact, not Runtime startup, Worker execution or
 Read the affected implementation and proof assertions when changing mechanism
 descriptions; use their existing lanes when behavior also changes.
 
-Building the unified console or either UI archive requires Node 22 and Corepack.
-Composition proof
-builds the console explicitly and tests both profile states against that output.
+Local Console builds use the [Frontend toolchain](frontend/README.md#requirements-and-local-run).
+[Boot composition](server_boot_jvm/README.md#build-and-verification) builds the Console
+locally by default. Product CI tests both profile states using the verified
+Preview frontend.
 
 Worker one-shot runners support Python 3.11 or newer. Install their small
 shared dependency set once before running them locally:
@@ -444,6 +457,10 @@ The [selection rules](#selection-decision) help choose an economical check
 for a particular change. Reducing code size, test count or elapsed time is
 not a CI design goal. Stronger evidence can justify more code or a longer run.
 
+Keep assertions tied to the consumer's contract. Reordering a list should
+preserve a receipt check by ID unless order is itself a requirement. Opening
+the wrong receipt must still fail. See the [refactoring example](doc/guide/verification.md#重构时保留什么).
+
 When introducing a stronger proof, identify which earlier checks it replaces.
 For each failure the old proof could catch, verify that the new task or a
 focused Owner test can still detect it under the required conditions and
@@ -466,21 +483,12 @@ Use `python3 -m unittest discover -s distribution/server/src/test/python -p 'tes
 on Linux for local decision, receipt, interrupted activation and admission checks.
 The release verifier requires the matching forward-upgrade artifact.
 
-The Runtime Distribution Linux job includes the optional staging ingress proof:
-real HTTP/2-enabled Nginx 1.19.7+ with a trusted test CA, API Bearer forwarding, the Worker Basic realm, denied internal routes,
-credential/connection limits and actual restart revocation. Its JDK 21 transport
-fixture checks negotiated HTTP/2, the default stream-limit refusal, more than 128
-concurrent streams under a declared budget, original POST bodies received once
-across the default GOAWAY boundary, reuse beyond that boundary under an explicit
-administrator budget selected by SNI, and native HTTP/1.1 fallback. The proof
-rejects older Nginx versions whose HTTP/2 request-reuse setting differs. It then runs the
-supplied Runtime ZIP with the extracted same-build Worker Simulator kit as its external
-Java Host through that gateway, and each finite round runs the kit's shipped round command
-as a Project-scoped operator. TLS and hostname validation must remain enabled. This proves
-authenticated API admission and gateway access, not individual Worker ownership
-or Runtime throughput, and needs no GCP connection. GCP consumes published artifacts;
-this lane's small deployment witness and the separately authorized external-load
-campaign have distinct evidence and scopes.
+For gateway or Simulator changes, use the [full Runtime Distribution suite](doc/testing/proof-registry.md#runtime_distribution)
+with [Linux ingress prerequisites](distribution/server/README.md#trusted-staging-ingress).
+The installation subset covers the packaged launch and installer. Only the
+full suite exercises both independent gateways and the external Simulator.
+Keep TLS and hostname checks enabled. Public capacity needs its own
+[authorized measurement](#deployed-call-performance).
 
 Android App static access retains the existing Android Host/consumer/
 Emulator lane selection; no new CI phase or workload is implied by a public
@@ -569,16 +577,13 @@ unchanged four finite workloads and exact terminal exports, without idle RPC roo
 Its explicitly selected external mode has two capacity workloads and no Server
 faults; consumer-only process sampling does not establish remote Server resources.
 
-Android Host owns platform deterministic tests and library assembly. Candidate
-Distribution Archives produces one verified Runtime/SDK pair plus the Worker Simulator kit when Independent Runtime Consumer,
-Runtime Distribution, Android Consumer or Android Worker Proof is selected. Android Consumer and Emulator selections trigger APK Assembly, which runs consumer
-unit tests and builds the four variants outside the checkout from that SDK.
-Consumer-only tests select assembly without requiring Emulator execution. Pure
-platform/proof-client test edits do not select the archive chain. Host tests remain
-independent; the Emulator consumes the same ZIP pair and verified APK artifact.
-[Android Worker Proof](integrations/android-worker-proof/README.md) owns the
-Java Harness assertions and Python process choreography. It is not a second
-execution of the Java Worker proof.
+Android Host owns platform deterministic tests and library assembly. The
+[device runner](integrations/android-worker-proof/README.md#verification) uses
+the same Runtime and SDK ZIPs as the independent consumer. APK Assembly tests
+the demo outside the checkout and produces four variants when a demo build
+or demo device test is selected. Consumer-only changes can require assembly
+without a device. Mixed supply alone builds its own TLS clients on the
+Emulator. Pure platform and proof-client test edits need no archive chain.
 
 Android uses the packaged `consumer` profile, DEFAULT Pacer, explicit `android-demo`
 Project and [consumer Group JSON](xa-android/config/worker-groups.json), not the
@@ -740,12 +745,42 @@ assertions, time limits or the release gate below.
 ## CI Gate
 
 `.github/workflows/proof-ci.yml` runs on pull requests, `main` pushes and
-manual dispatch. `.github/proof-paths.yml` selects claim-driven lanes. Manual
-dispatch selects every required lane. The final Proof Gate requires each
-selected lane to succeed and each unselected lane to be skipped. For example,
-changing the invoice example's `NightlyWorker.java` selects Independent Runtime
-Consumer and Android Worker Proof, along with Candidate Distribution Archives
-and Android APK Assembly to supply their inputs.
+manual dispatch. The [selector](.github/scripts/explain_proof_selection.py)
+uses [owner paths](.github/proof-paths.yml) for local explanations and CI
+decisions. A PR verifies both parents of the checked-out merge, then compares
+that tree to its first parent. A move covers both paths. A push covers both the
+event delta and outstanding changes since the most recent proven main ancestor.
+If none of the ten latest successful pushes establishes that ancestor, select
+all ordinary checks. Unverifiable event coordinates fail selection. Main
+executes its own proofs even if a PR has the same tree. The job summary records
+the actual tree, baseline and selected owners.
+
+The [Proof Gate](.github/scripts/proof_gate.py) checks the selected jobs and their
+artifact producers against the actual results. Preflight and selected jobs
+must succeed. Unselected jobs must be skipped. Manual Proof selects all
+stages and the independent Chat Release Consumer.
+
+### Reading the selected stages
+
+In the Select proof lanes log, use `reason` to find the paths for each
+selected owner. Interpret its [stage options](.github/scripts/explain_proof_selection.py)
+only after confirming selection. Mixed changes retain the required phases.
+
+| Selected owner | What runs |
+| --- | --- |
+| `android_emulator` | [Mixed supply](doc/testing/proof-registry.md#android_emulator) always runs. `android_suite=mixed` uses only its own TLS apps. `messages` and `batch-checks` add the respective demo suite. `all` adds both and the shared lifecycle. |
+| `android_consumer` | APK Assembly builds and tests the demo independently of emulator selection. A selected demo suite also requires this archive. |
+| `runtime_distribution` | `runtime_suite=installation` runs the import, systemd and packaged Runtime profile checks. `all` adds the [gateway and Simulator](doc/testing/proof-registry.md#runtime_distribution). |
+| `evaluation_checks` | Select proof lanes runs offline evaluator tests unless Chat Provider already runs them. An evaluator-test-only edit needs no Runtime archive. |
+| `chat_provider` | `provider_delivery=true` runs the supply, video and [cross-Host repair](xa-llm/acceptance/README.md#consumer-repair) checks. `usage_evidence=true` separately requests the [packaged Usage journey](xa-llm/acceptance/README.md#persistent-usage). |
+
+For example, changing only `usage_proof.py` or `invitation_proof.py` requires
+Usage and skips provider delivery. A shared input such as `remote_hosts.py`
+requires both. Gate requires exactly one successful Usage outcome when selected,
+from Product Coexistence if Preview is selected and from Chat Provider otherwise.
+Both paths use the standard Runtime ZIP. Product Coexistence reuses its
+browser setup and verified Preview Host. Chat Release Consumer can start
+as soon as its own inputs pass.
 
 The `llm_capacity_checks` filter adds no job or archive dependency. For capacity tooling
 changes, Select proof lanes runs the Java 21 `performanceTest` and
@@ -753,20 +788,28 @@ changes, Select proof lanes runs the Java 21 `performanceTest` and
 The same selection step owns these checks when other jobs run. Performance-only
 source and test paths do not select Chat Provider. For an assembly or capacity
 change, run the [four-Worker smoke and interruption control](xa-llm/acceptance/capacity/README.md#reproduce-and-interpret)
-on the candidate inputs. The optional short-only diagnostic shares the scoring
-path and is excluded from scheduled results. Full delivery runs on main.
-The explainer names the responsible job. A failed selection step fails Proof Gate.
+on the candidate inputs. The [Streaming Performance Nightly](xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly)
+runs full delivery against main. Its scheduled results exclude the optional
+short-only diagnostic.
 
-Chat Provider consumes the candidate Runtime and Worker SDK directly for ordinary
-Gateway changes. The [Host build](.github/actions/build-chat-host/action.yml)
-verifies the SDK, dependencies and ingress files outside the checkout. A rerun
-records its own Host digest with the original SDK attempt. For Product Coexistence
-or full manual Proof, Candidate
-Preview Archive consumes that run's candidate Worker SDK, builds the XA LLM Host outside
-the platform checkout, and packages the verified JAR unchanged. Each selected consumer verifies its commit
-and SHA256 before launching its own environment. A consumer-only rerun uses
-the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
-describes how standalone manual scenarios obtain their inputs.
+### Reusing candidate artifacts
+
+Docs Contract publishes a checked site. [Frontend builds](frontend/README.md#build-ownership)
+verify the archive digest and published pages. Candidate Distribution Archives
+owns the API build and type check when selected. Frontend supplies them otherwise
+and bundles the Demo independently. [Preview](distribution/server/README.md#archive-verification)
+reuses the checked Runtime frontend.
+
+The [Host build](.github/actions/build-chat-host/action.yml) consumes the same
+run's Worker SDK outside the checkout. With Preview, the archive includes that
+verified JAR unchanged. Otherwise Chat Provider builds the Host directly.
+Consumers verify commit and digest before launching their own environments.
+A consumer-only rerun uses the successful producer's attempt. A Host rebuild
+records a new digest and keeps the original SDK attempt. See
+[Product Coexistence](doc/testing/proof-registry.md#product_coexistence) for
+standalone manual scenarios.
+
+### Release evidence
 
 Read [release coordinates](distribution/release.json) once in Select proof lanes.
 Its fast checks cover the version, release notes contract and publication states,

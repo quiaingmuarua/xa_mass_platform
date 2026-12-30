@@ -1,5 +1,14 @@
 # Android Worker Proof
 
+The [device runner](../../.github/scripts/run_android_emulator_worker.py)
+defaults to `--suite all`. For `--suite batch-checks` and `--suite messages`
+it verifies all four candidate APKs and their SDK provenance, installs only
+the Debug App, forwards 18084 and reverses 18082 and 18083. Keep every phase
+within the selected suite, including recovery. The receipt records the
+selection and actual applications. The separate TLS mixed-supply consumer
+builds its own three lab apps. A mixed-only CI run needs no Debug App.
+See [CI selection](../../TESTING.md#ci-gate) for how combined changes expand.
+
 Batch Checks consumes the three example files shipped in the candidate Runtime ZIP.
 The existing 123-seed Any and restart phases retain their full result, preview,
 CSV and credit assertions. An additional `window` phase uses three fixed digest
@@ -339,16 +348,17 @@ python .github/scripts/build_android_consumer.py --help
 python .github/scripts/run_android_emulator_worker.py --help
 ```
 
-When Proof CI selects `Android Worker Proof`, both workloads run on one API 33
-x86_64 emulator with the same candidate Runtime and SDK ZIPs. First the
+Every selected `Android Worker Proof` starts on one API 33 x86_64 emulator
+with the candidate Runtime and SDK ZIPs. The
 [mixed acceptance](../independent-runtime/consumer/README.md#public-runtime-acceptance)
 builds the three Lab Apps from the tested commit's `xa-android` source against
 the candidate SDK. It exercises Java and Android Workers through lab2's outage
 and recovery, using 12 ordinary and 3 restricted seeds on PRs and `main` pushes,
 or 900 ordinary and 100 restricted seeds on a complete manual Proof.
 
-The Android-specific phases then consume the Debug and three Lab APKs built
-and uploaded by `Android APK Assembly`, which also runs consumer unit tests
+A mixed-only run ends here. For [selected demo phases](#android-worker-proof),
+the launcher verifies the four APKs from `Android APK Assembly` and installs
+the applications needed for that suite. Assembly also runs consumer unit tests
 outside the checkout. The launcher starts one bounded Java process per phase
 without a Gradle wrapper or shared daemon in its process tree. Before
 installing the Apps, the harness disables Android's

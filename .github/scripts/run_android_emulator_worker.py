@@ -122,6 +122,10 @@ class ProofRunner(EmulatorFreezer):
         self.proof = None
         self.streams = []
         self.mappings: list[tuple[str, int]] = []
+        # Every APK is provenance-checked. Only triad recovery needs the three lab installs.
+        count = len(APPLICATIONS) if options.suite == "all" else 1
+        self.apps = list(zip(APPLICATIONS[:count], APK_NAMES[:count]))
+        self.ports = {"forward": FORWARD_PORTS[:count], "reverse": REVERSE_PORTS}
         self.touched_apps: set[str] = set()
         self.scopes: set[str] = set()
         self.pg = None
@@ -156,13 +160,13 @@ class ProofRunner(EmulatorFreezer):
             raise RuntimeError("Proof root already contains evidence; use a new root")
         with redis.Redis.from_url(self.options.redis_url) as client:
             client.ping()
-        for port in FORWARD_PORTS + REVERSE_PORTS:
+        for port in self.ports["forward"] + self.ports["reverse"]:
             try:
                 with socket.socket() as candidate:
                     candidate.bind(("127.0.0.1", port))
             except OSError as error:
                 raise RuntimeError(f"Required proof host port {port} is unavailable") from error
-        for direction, ports in [("forward", FORWARD_PORTS), ("reverse", REVERSE_PORTS)]:
+        for direction, ports in self.ports.items():
             mappings = self.adb(direction, "--list")
             for port in ports:
                 if f"tcp:{port}" in mappings.split():
@@ -205,18 +209,19 @@ class ProofRunner(EmulatorFreezer):
 
     def write_consumption(self) -> None:
         if self.consumption is not None and self.evidence.exists():
-            encoded = dict(self.consumption, apkProvenance=self.apk_provenance,
+            encoded = dict(self.consumption, apkProvenance=self.apk_provenance, suite=self.options.suite,
+                           selectedApplications=[package for package, _ in self.apps],
                            scopes=sorted(self.scopes), phaseEvidence="*.json",
                            windowPoolInputSha256=consumer.digest(ROOT / "xa-android/config/window-pool-runtime.yaml"))
             (self.evidence / "consumption.json").write_text(json.dumps(encoded, indent=2) + "\n", encoding="utf-8")
 
     def setup_device(self) -> None:
-        print("Preparing selected Emulator and four verified APKs", flush=True)
+        print(f"Preparing {self.options.suite} with {len(self.apps)} verified APK(s)", flush=True)
         self.disable_freezer()
-        for package, name in zip(APPLICATIONS, APK_NAMES):
+        for package, name in self.apps:
             self.touched_apps.add(package)
             self.adb("install", "-r", str((self.options.apk_root / name).resolve()), timeout=150)
-        for direction, ports in [("forward", FORWARD_PORTS), ("reverse", REVERSE_PORTS)]:
+        for direction, ports in self.ports.items():
             for port in ports:
                 self.adb(direction, f"tcp:{port}", f"tcp:{port}")
                 self.mappings.append((direction, port))
@@ -391,6 +396,14 @@ class ProofRunner(EmulatorFreezer):
         self.preflight()
         self.setup_device()
         scope = self.options.redis_scope
+        if self.options.suite == "all":
+            self.lifecycle(scope)
+        if self.options.suite in ("all", "batch-checks"):
+            self.batch_checks(scope)
+        if self.options.suite in ("all", "messages"):
+            self.messages(scope)
+
+    def lifecycle(self, scope: str) -> None:
         self.start_server("correctness", scope + "_correctness")
         self.reset_apps(APPLICATIONS[:1])
         self.phase("Correctness", "android-worker-correctness", "initial", "correctness-initial")
@@ -446,6 +459,8 @@ class ProofRunner(EmulatorFreezer):
         self.phase("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
+
+    def batch_checks(self, scope: str) -> None:
         self.start_server("batch-checks", scope + "_batch_checks", configuration="batch-checks-runtime.yaml")
         self.reset_apps(APPLICATIONS[:1])
         self.phase("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")
@@ -459,6 +474,8 @@ class ProofRunner(EmulatorFreezer):
         self.phase("BatchChecks", "android-batch-checks-window", "window", "batch-checks-window")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
+
+    def messages(self, scope: str) -> None:
         self.start_server("messages", scope + "_messages", configuration="messages-runtime.yaml")
         self.reset_apps(APPLICATIONS[:1])
         self.adb("shell", "pm", "grant", APPLICATIONS[0], "android.permission.POST_NOTIFICATIONS")
@@ -517,6 +534,7 @@ class ProofRunner(EmulatorFreezer):
 def parse_options(arguments=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--android-serial", default=os.environ.get("ANDROID_SERIAL"), required=not os.environ.get("ANDROID_SERIAL"))
+    parser.add_argument("--suite", choices=("all", "batch-checks", "messages"), default="all")
     consumer.add_archive_arguments(parser)
     parser.add_argument("--apk-root", type=Path, required=True)
     parser.add_argument("--proof-runtime", type=Path, default=ROOT / "integrations/android-worker-proof/build/proof-runtime")
