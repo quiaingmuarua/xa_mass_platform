@@ -260,6 +260,14 @@ class SchemaTest(unittest.TestCase):
             current.update(history=current["history"]+[[18, "18", "SQL", "V18__wallet_reconciliation.sql", 18, True]],
                            validatedRank=17, migration=18, minimumRuntimeContract=11)
             self.assertEqual(database.db.check(migrating_from=member_snapshot), current)
+            wallet_snapshot = dict(current, validatedRank=18)
+            current.update(history=current["history"]+[[19, "19", "SQL", "V19__llm_usage_evidence.sql", 19, True]],
+                           validatedRank=18, migration=19, minimumRuntimeContract=12)
+            self.assertEqual(database.db.check(migrating_from=wallet_snapshot), current)
+            current["history"][-1][3] = "V19__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=wallet_snapshot)
+            current.update(wallet_snapshot, validatedRank=17)
             current["history"][-1][3] = "V18__unreviewed.sql"
             with self.assertRaises(ValueError):
                 database.db.check(migrating_from=member_snapshot)

@@ -51,13 +51,17 @@ final class ModelReference {
             var offers = ((Map<?,?>)entry.getValue()).get("prices");
             var rates = new java.util.HashSet<Rates>();
             var upstreams = new java.util.HashSet<String>();
+            boolean conditional=false, unknown=false;
             if (offers instanceof java.util.List<?> list) for (var item : list) {
                 var offer = (Map<?,?>)item;
                 if (!lab.equals(offer.get("provider"))) throw new IllegalArgumentException("Wrong price provider");
+                if (offer.get("conditional") instanceof Boolean limited) conditional|=limited;
+                else unknown=true;
                 rates.add(json.convertValue(offer.get("rates"), Rates.class));
                 if (offer.get("upstream") instanceof String name && !name.isBlank()) upstreams.add(name);
             }
-            var price = rates.size() == 1 ? new Price(date, rates.iterator().next()) : NONE;
+            var price = rates.size() == 1 ? new Price(date, rates.iterator().next(),
+                    conditional ? Boolean.TRUE : unknown ? null : Boolean.FALSE) : NONE;
             for (String id : java.util.List.of(canonical, canonical.substring(slash+1)))
                 prices.merge(new Key(maker,id), price, (a,b) -> NONE);
             // A second canonical target is ambiguous even if today's rates happen to agree.

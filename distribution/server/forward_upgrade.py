@@ -611,6 +611,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == entry
         verify_history(live, stored)
         assert stored["debitStatus"]=="observation_only" and Decimal(stored.get("debitedUsd") or "0") == 0
+        assert stored["finalOutput"] is True
     hosts = result["externalHosts"]
     assert hosts["verifiedManagers"] == 2
     assert hosts["before"]["connected"] == hosts["verified"]["connected"] == 16
@@ -655,8 +656,12 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "11"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "12"
     assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
+    if previous_contract < 12:
+        assert pg.sql("SELECT count(*) FROM llm.usage_calls WHERE final_output IS NULL").strip() == "3"
+        assert pg.sql("SELECT count(*) FROM llm.usage_calls WHERE final_output").strip() == "2"
+        print("PASS V19 keeps pre-cutover evidence unknown and records both new final meters", flush=True)
     if previous_contract < 11:
         assert pg.sql("SELECT count(*) FROM batch_checks.task_charges WHERE posting_day IS NOT NULL").strip() == "0"
         for uid in ("customer","tester"):
@@ -669,7 +674,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
         print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(previous_contract >= 11)
+    old_compatibility(previous_contract >= 12)
     start_fixture()
     check_continuity()
     assert "operator" not in {r["id"] for r in http("roles")}

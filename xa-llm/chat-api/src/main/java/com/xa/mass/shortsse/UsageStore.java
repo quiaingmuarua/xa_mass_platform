@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class UsageStore implements AutoCloseable, WalletReconciliation.LiveCoverage {
     record Item(String id, CallObserver.Finished call, Price price, Terms terms, Decision decision, boolean reserved) {
         Item(String id, CallObserver.Finished call, Price price, Terms terms) {
-            this(id,call,price,terms,UsagePricing.decision(call,price,terms,false,false),false);
+            this(id,call,price,terms,UsagePricing.decision(call,price,terms,false),false);
         }
     }
     private final PlatformWallet accounts;
@@ -73,7 +73,8 @@ public final class UsageStore implements AutoCloseable, WalletReconciliation.Liv
             synchronized (this) { outstanding.remove(item.id()); }
         }
     }
-    public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error) {}
+    public record RollupHealth(String status,Long updatedAt,Long through,Long pendingSince,String error,
+                               java.time.LocalDate coveredFrom,Long walletThrough) {}
     public record Health(boolean enabled, String status, Long createdAt, Long lastWrite, Long oldestAt,
                          int pending, long dropped, Long gapFrom, Long gapTo, Long bytes, String zone,
                          RollupHealth rollup,long maxReadWaitMs,long maxConnectionWaitMs,SettlementHealth settlement, Metering.MeteringHealth metering) {}
@@ -182,6 +183,9 @@ public final class UsageStore implements AutoCloseable, WalletReconciliation.Liv
     }
 
     long created() { return created; }
+    Integer fixedSeconds() {
+        return zone.getRules().isFixedOffset() ? zone.getRules().getOffset(java.time.Instant.EPOCH).getTotalSeconds() : null;
+    }
 
     Health health() {
         var g = gap;

@@ -83,7 +83,7 @@ final class UsageDatabase {
 
     private static Price price(ResultSet r, int i) throws SQLException {
         return new Price(r.getLong(i),r.getString(i+1) == null ? null : new Rates(
-                r.getString(i+1),r.getString(i+2),r.getString(i+3),r.getString(i+4)));
+                r.getString(i+1),r.getString(i+2),r.getString(i+3),r.getString(i+4)),r.getObject("conditional_price", Boolean.class));
     }
 
     static void bind(PreparedStatement p, Object... values) throws SQLException {
@@ -107,8 +107,9 @@ final class UsageDatabase {
                     channel_name,channel,applied_revision,entrypoint,desktop_maker,input,output,cache_read,cache_write,
                     price_revision,input_price,output_price,read_price,write_price,pricing,amount,input_value,
                     output_value,read_value,write_value,group_identity,group_id,group_name,multiplier_units,
-                    consumption_pricing,consumption_amount,charge_credits,debit_status,debited) VALUES(
-                    """ + "?,".repeat(64)
+                    consumption_pricing,consumption_amount,charge_credits,debit_status,debited,
+                    final_output,pricing_reason,conditional_price) VALUES(
+                    """ + "?,".repeat(67)
                     + "?) ON CONFLICT(call_id) DO NOTHING")) {
                 for (var item : batch) {
                     var c = item.call();
@@ -135,7 +136,7 @@ final class UsageDatabase {
                             terms == null ? null : terms.groupIdentity(), terms == null ? null : terms.groupId(),
                             terms == null ? null : terms.groupName(), terms == null ? null : terms.multiplierUnits(),
                             charge.status().name(), charge.amount(),terms!=null && terms.chargeCredits(),
-                            item.decision().status(),item.decision().debit());
+                            item.decision().status(),item.decision().debit(),c.finalOutput(),v.reason(),item.price().conditional());
                     p.addBatch();
                 }
                 // pgJDBC reports the actual affected row count for each statement in this single batch.
@@ -270,14 +271,21 @@ final class UsageDatabase {
             AND cache_read IS NOT DISTINCT FROM ? AND cache_write IS NOT DISTINCT FROM ? AND outcome=?
             AND input_price IS NOT DISTINCT FROM ? AND output_price IS NOT DISTINCT FROM ?
             AND read_price IS NOT DISTINCT FROM ? AND write_price IS NOT DISTINCT FROM ? AND charge_credits
+            AND final_output IS NOT DISTINCT FROM ? AND pricing_reason IS NOT DISTINCT FROM ?
+            AND conditional_price IS NOT DISTINCT FROM ? AND pricing=? AND amount IS NOT DISTINCT FROM ?
+            AND host IS NOT DISTINCT FROM ? AND instance IS NOT DISTINCT FROM ?
             """)) {
             var c=item.call();
             var t=c.tokens();
+            var actual=c.provider();
+            var value=item.decision().standard();
             var r=item.price().rates();
             bind(q,java.util.UUID.fromString(item.id()),c.userId(),item.decision().status(),item.decision().debit(),
                     c.messageId(),item.terms().groupIdentity(),item.terms().multiplierUnits(),item.price().revision(),
                     c.model(),c.actualApiProvider(),c.consumptionKeyId(),t.input(),t.output(),t.cacheRead(),t.cacheCreation(),
-                    c.outcome().name(),r.input(),r.output(),r.cacheRead(),r.cacheWrite());
+                    c.outcome().name(),r.input(),r.output(),r.cacheRead(),r.cacheWrite(),c.finalOutput(),
+                    value.reason(),item.price().conditional(),value.status().name(),value.amount(),
+                    actual==null ? null : actual.hostKey(),actual==null ? null : actual.providerId());
             try (var rows=q.executeQuery()) {
                 if (!rows.next()) throw new SQLException("Conflicting settlement evidence");
             }
@@ -295,10 +303,16 @@ final class UsageDatabase {
     }
 
     private static Provider provider(ResultSet r, String host, String instance) throws SQLException {
-        return r.getString(host) == null ? null : new Provider(r.getString(host), r.getString(instance));
+        String key=r.getString(host), id=r.getString(instance);
+        return key==null || id==null || key.isEmpty() || id.isEmpty() ? null : new Provider(key,id);
     }
 
     static UsageQueries.Line line(ResultSet r, UsageController.Visibility access, boolean global, long ordinal) throws SQLException {
+        return line(r,access,global,ordinal,false);
+    }
+
+    static UsageQueries.Line line(ResultSet r, UsageController.Visibility access, boolean global, long ordinal,
+                                  boolean business) throws SQLException {
         var call = new Finished(r.getString("user_id"),r.getLong("started"),r.getLong("finished"),r.getLong("duration"),
                 lng(r,"first_text"),r.getString("requested_model"),r.getString("model"),
                 r.getObject("streaming") == null ? null : r.getBoolean("streaming"),integer(r,"input_bytes"),
@@ -308,7 +322,7 @@ final class UsageDatabase {
                 r.getString("upstream_model"),r.getString("local_channel"),r.getString("usage_type"),r.getString("stop"),
                 r.getInt("gateway_status"),r.getBoolean("native_stop"),r.getBoolean("verified"),r.getBoolean("terminal"),
                 r.getBoolean("write_failed"),CallObserver.Outcome.valueOf(r.getString("outcome")),r.getString("reason"),
-                new Tokens(lng(r,"input"),lng(r,"output"),lng(r,"cache_read"),lng(r,"cache_write")),
+                new Tokens(lng(r,"input"),lng(r,"output"),lng(r,"cache_read"),lng(r,"cache_write")),r.getObject("final_output",Boolean.class),
                 r.getString("key_id"),r.getString("key_name"),r.getString("maker"),r.getString("requested_channel"),
                 r.getString("channel_name"),r.getString("channel"),lng(r,"applied_revision"),r.getString("entrypoint"),
                 r.getString("desktop_maker"));
@@ -321,6 +335,8 @@ final class UsageDatabase {
                 r.getString("group_name"), units == null ? null : com.xa.mass.worker.javase.ModelGroups.multiplier(units),
                 status == null ? ConsumptionStatus.legacy : ConsumptionStatus.valueOf(status),
                 usd(r.getBigDecimal("consumption_amount"),16),r.getObject("charge_credits",Boolean.class),
-                java.util.Objects.requireNonNullElse(r.getString("debit_status"),"legacy"),usd(r.getBigDecimal("debited"),16));
+                java.util.Objects.requireNonNullElse(r.getString("debit_status"),"legacy"),usd(r.getBigDecimal("debited"),16),
+                call.finalOutput(),r.getString("pricing_reason"),business?r.getObject("posting_day",LocalDate.class):null,
+                business?r.getString("agency"):null);
     }
 }

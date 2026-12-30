@@ -98,6 +98,8 @@ def check(*, migrating_from=None):
                     floor = 10
                 elif floor == 10 and row[1:4] == ["18", "SQL", "V18__wallet_reconciliation.sql"]:
                     floor = 11
+                elif floor == 11 and row[1:4] == ["19", "SQL", "V19__llm_usage_evidence.sql"]:
+                    floor = 12
             compatible = floor == result["minimumRuntimeContract"]
             confirmed = (
                 not result["running"] and not old["running"] and old["ready"]

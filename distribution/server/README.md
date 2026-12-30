@@ -645,6 +645,9 @@ for the harness owner to signal completion with DIR/done. Give that operator
 only namespace access, target coordinates, checksum, configuration path and
 explicit authority for the synthetic pair. The proof checks original identities,
 billing, actual requests and a repeated run before removing its fixture.
+The [Usage reporting migration](POSTGRESQL.md#usage-reporting-cutover) retains
+old call evidence and verifies final metering on both new deliveries. The
+previous client must reject a database above its Runtime contract.
 The v5.5.0 transition includes empty, disabled, single and multi-Project
 operators, restricted roles, original keys and synthetic GitHub and Google
 bindings. The harness seeds external identities only with the isolated

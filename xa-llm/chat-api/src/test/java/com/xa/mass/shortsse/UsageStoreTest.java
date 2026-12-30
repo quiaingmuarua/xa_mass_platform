@@ -53,10 +53,15 @@ class UsageStoreTest {
     }
 
     static UsageStore.Item item(String id, String user, long time, long seconds, String key) {
+        return item(id,user,time,seconds,key,true,new ProviderAffinity.Provider("home","p1"));
+    }
+
+    static UsageStore.Item item(String id,String user,long time,long seconds,String key,boolean finalOutput,
+                                ProviderAffinity.Provider actual) {
         return new UsageStore.Item(callId(id),new Finished(user,time-500,time,seconds*1_000_000_000L,seconds*100_000_000L,
                 "alias","model",true,128,"msg-"+id,"task",true,"worker","initial",
-                new ProviderAffinity.Provider("home","p1"),null,200,"up","up","local","subscription",
-                "end_turn",200,true,true,true,false,Outcome.completed,null,TOKENS,key,"Key","lab",
+                actual,null,200,"up","up","local","subscription",
+                "end_turn",200,true,true,true,false,Outcome.completed,null,TOKENS,finalOutput,key,"Key","lab",
                 "channel","Channel","channel",2L,"native",null),PRICE,terms("group-"+user,10000));
     }
 
@@ -140,7 +145,7 @@ class UsageStoreTest {
                 {"provider":"lab","upstream":"flash","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}},
                 {"provider":"lab","upstream":"flash","rates":{"input":"0.1500","output":"0.60","cacheRead":"0.003"}},
                 {"provider":"lab","upstream":"shared","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}},
-                {"provider":"lab","upstream":"old","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}}]},
+                {"provider":"lab","upstream":"old","conditional":true,"rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}}]},
               "lab/second":{"prices":[{"provider":"lab","upstream":"shared","rates":{"input":"0.15","output":"0.6","cacheRead":"0.003"}}]},
               "lab/old":{},
               "lab/partial":{"prices":[{"provider":"lab","upstream":"conflict","rates":{"input":"1","output":"1"}},
@@ -151,6 +156,7 @@ class UsageStoreTest {
         for (String name : List.of("shared","old","conflict","flash-coding"))
             assertThat(db.price("lab",name)).isEqualTo(NONE);
         assertThat(db.price("other","flash")).isEqualTo(NONE);
+        assertThat(flash.conditional()).isTrue();
         var bill = value(Outcome.completed,new Tokens(19956L,1L,0L,0L),flash);
         assertThat(usd(bill.amount())).isEqualTo("0.002994");
         assertThat(usd(charge(bill,terms("vip",6000)).amount(),16)).isEqualTo("0.0017964");

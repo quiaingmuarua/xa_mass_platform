@@ -140,6 +140,13 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+V19 requires Runtime contract 12. Preserve call history and drain the Usage
+Writer before upgrading. Resume with the same package and recovery point if
+migration committed before validation. The background report rebuild publishes
+recent dates first. Check **使用情况 → 业务对账** for coverage and missing evidence.
+Older calls keep their recorded prices and any unknown final counters.
+No manual repricing or live test purchase is needed.
+
 V18 requires Runtime contract 11. Confirm the effective Usage reporting zone
 before first startup (default Asia/Shanghai). This fixes the site wallet
 calendar. Drain paid work and preserve a single stopped recovery point for all

@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import com.xa.mass.worker.javase.Consumption.Terms;
 import java.util.regex.Pattern;
@@ -25,7 +26,9 @@ public final class UsagePricing {
         }
     }
 
-    public record Price(long revision, Rates rates) {}
+    public record Price(long revision, Rates rates, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean conditional) {
+        Price(long revision, Rates rates) { this(revision, rates, null); }
+    }
     static final Price NONE = new Price(0, null);
     public enum Status { priced, estimated, unpriced, incomplete, not_applicable }
     public enum ConsumptionStatus { priced, estimated, free, unpriced, incomplete, not_applicable, legacy }
@@ -44,13 +47,15 @@ public final class UsagePricing {
 
     record Decision(Value standard, Charge consumption, String status, BigDecimal debit) {}
 
-    static Decision decision(CallObserver.Finished call, Price price, Terms terms, boolean admitted, boolean finalOutput) {
+    static Decision decision(CallObserver.Finished call, Price price, Terms terms, boolean admitted) {
         boolean delivered = call.submitted() && call.outcome()==Outcome.completed && call.receiptVerified()
                 && call.terminalWritten() && !call.writeFailed() && (!Boolean.TRUE.equals(call.streaming()) || call.nativeStop());
+        // A message_start output count is provisional for every streamed delivery.
+        var value=value(call.outcome(), call.tokens(), price, call.outcome()==Outcome.completed
+                && Boolean.TRUE.equals(call.streaming()) && !Boolean.TRUE.equals(call.finalOutput()));
+        var cost=charge(value,terms);
         boolean needsMeter = delivered && admitted && terms!=null && terms.chargeCredits()
                 && terms.multiplierUnits()!=0 && !free(price);
-        var value=value(call.outcome(), call.tokens(), price, needsMeter && !finalOutput);
-        var cost=charge(value,terms);
         String status;
         if (terms==null || !call.submitted() || terms.chargeCredits() && !admitted) status="not_admitted";
         else if (!terms.chargeCredits()) status="observation_only";

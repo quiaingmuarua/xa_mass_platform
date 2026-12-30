@@ -23,8 +23,9 @@ public final class UsageQueries {
                        UsagePricing.Status pricing, String valueUsd,
                        String groupIdentity, String groupId, String groupName, String multiplier,
                        UsagePricing.ConsumptionStatus consumptionPricing, String consumptionUsd, Boolean chargeCredits,
-                       String debitStatus, String debitedUsd) {}
-    public record History(List<Line> rows, String snapshot, String nextCursor, boolean gap) {}
+                       String debitStatus, String debitedUsd, Boolean finalOutput, String pricingReason,
+                       LocalDate postingDay, String agency) {}
+    public record History(List<Line> rows, String snapshot, String nextCursor, boolean gap, boolean scanLimited, long readAt) {}
     public record Portion(Long tokens, long samples, String valueUsd, String consumptionUsd) {}
     public record Totals(long requests, long completed, long failures, long interruptions, long activeUsers, long priced, long estimated,
                          long unpriced, long incomplete, String valueUsd, String estimatedUsd,
@@ -37,7 +38,7 @@ public final class UsageQueries {
                          long legacy, String failedConsumptionUsd, long failedConsumptionValued,String debitedUsd,long debitCount) {}
     public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd,
                          String consumptionUsd, String groupId, Long activeCustomers) {}
-    public record Report(String snapshot, long from, long to, String zone, long createdAt, boolean gap,
+    public record Report(String snapshot, long from, long to, String zone, Integer fixedSeconds, long createdAt, boolean gap,
                          Totals totals, List<Bucket> trend, List<Bucket> ranking, boolean truncated, Freshness freshness) {}
 
     private static final Map<String,String> FIELDS = Map.ofEntries(
@@ -51,7 +52,7 @@ public final class UsageQueries {
     private static final Set<String> GROUPS = Set.of("model","maker","channel","key","user","group","agent");
     // Exclusive end of 9999-12-31. Keep the exact-ID projection safe as a JS epoch.
     private static final long ALL_HISTORY_END = 253402300800000L;
-    private static final String SPEED = "duration>0 AND output IS NOT NULL";
+    private static final String SPEED = "duration>0 AND output IS NOT NULL AND "+UsageSums.FINAL_OUTPUT;
     private static final String FIRST = "streaming AND first_text IS NOT NULL";
     private static final String SUCCESS = "outcome='completed'";
     static final int MAX_ANALYSIS = 50_000;
@@ -71,12 +72,14 @@ public final class UsageQueries {
         };
     }
     private final SecretKey cursorKey;
+    final UsageReconciliation reconciliation;
     private final UsageStore store;
     private final UserDirectory directory;
 
     UsageQueries(UsageStore store, UserDirectory directory) {
         this.store = store;
         this.directory = directory;
+        reconciliation=new UsageReconciliation(store,this,directory);
         try { cursorKey = KeyGenerator.getInstance("AES").generateKey(); }
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
@@ -87,7 +90,7 @@ public final class UsageQueries {
     static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
 
     // The caller may not learn the global sequence, even from a personal cursor.
-    private String seal(Boundary b, byte[] scope) {
+    String seal(Boundary b, byte[] scope) {
         try {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,cursorKey);
@@ -100,7 +103,7 @@ public final class UsageQueries {
         } catch (GeneralSecurityException error) { throw UsageStore.unavailable(); }
     }
 
-    private Boundary open(String ticket, byte[] scope) {
+    Boundary open(String ticket, byte[] scope) {
         try {
             var input = Base64.getUrlDecoder().decode(ticket);
             if (input.length != 76) throw invalid();
@@ -164,6 +167,7 @@ public final class UsageQueries {
             freshness=daily ? state.freshness() : new Freshness("exact",System.currentTimeMillis());
             boundary = cursor != null ? open(cursor,scope) : token != null ? open(token,scope) :
                     range(options,store.zone,daily ? state.high() : latest(db));
+            if (daily) state.requireDay(date(boundary.from,store.zone));
             if (daily && ("15m".equals(options.get("period")) || boundary.to==ALL_HISTORY_END)) throw invalid();
             var sql = new StringBuilder(daily ? " WHERE report_day>=? AND report_day<?" : " WHERE finished>=? AND finished<? AND seq<=?");
             if (daily) {
@@ -340,7 +344,36 @@ public final class UsageQueries {
         } catch (DateTimeException error) { throw new Failure(400,"usage_date_range"); }
     }
 
+    // Opt-in only. The cache holds immutable redacted pages, never a caller credential,
+    // live account state, an exact receipt lookup or a snapshot used by reconciliation.
+    private record Observation(String identity,UsageController.Visibility visibility,Map<String,String> params,
+                               ZoneId zone,long from,long to) {}
+    private final com.github.benmanes.caffeine.cache.Cache<Observation,History> observations=
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(128)
+                    .expireAfterWrite(Duration.ofSeconds(5)).build();
+
     History history(TaskCaller caller, Map<String,String> params) {
+        caller.require("chat.use",ChatChannel.PROJECT);
+        if (params.containsKey("reconciliation")) return reconciliation.history(caller,params);
+        if (!params.containsKey("observe")) return readHistory(caller,params);
+        var p=new HashMap<>(params);
+        if (!"true".equals(p.remove("observe"))) throw invalid();
+        if ("global".equals(p.get("scope"))) caller.require("projects.manage",ChatChannel.PROJECT);
+        if (!Collections.disjoint(p.keySet(),Set.of("callId","messageId","cursor","snapshot","agentId","customerKind"))
+                || "15m".equals(p.get("period"))) return readHistory(caller,p);
+        var window=range(p,store.zone,0);
+        if (store.uncertain(window.from,window.to)) return readHistory(caller,p);
+        var key=new Observation(caller.identityKey(),UsageController.Visibility.of(caller),Map.copyOf(p),
+                store.zone,window.from,window.to);
+        var result=observations.get(key,k->readHistory(caller,k.params));
+        if (result.gap || store.uncertain(window.from,window.to)) {
+            observations.invalidate(key);
+            if (!result.gap) return readHistory(caller,p);
+        }
+        return result;
+    }
+
+    private History readHistory(TaskCaller caller, Map<String,String> params) {
         if (params.containsKey("sort") || params.containsKey("groupBy")) throw invalid();
         // Deployment also checks the most recent completed calls. That query still
         // has the page scan limit, but cannot be starved by two busy dashboards.
@@ -349,18 +382,24 @@ public final class UsageQueries {
         return store.history(indexedHistory(params) || completed,db -> {
             var f = new Filter(db,caller,params,null,View.HISTORY);
             var page = page(db,f,params,"*",(row,n) -> line(row,f.access,f.global,n));
-            return new History(page.rows,f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to));
+            return new History(List.copyOf(page.rows),f.snapshot,page.nextCursor,store.uncertain(f.boundary.from,f.boundary.to),
+                    false,f.freshness.updatedAt());
         });
+    }
+
+    static int limit(Map<String,String> params) {
+        int limit;
+        try { limit=Integer.parseInt(params.getOrDefault("limit","50")); }
+        catch (NumberFormatException invalid) { throw invalid(); }
+        if (limit < 1 || limit > 100) throw invalid();
+        return limit;
     }
 
     record Page<T>(List<T> rows,String nextCursor) {}
     interface Projection<T> { T row(ResultSet row,long ordinal) throws SQLException; }
 
     <T> Page<T> page(Connection db, Filter f, Map<String,String> params, String columns, Projection<T> projection) throws SQLException {
-        int limit;
-        try { limit = Integer.parseInt(params.getOrDefault("limit","50")); }
-        catch (NumberFormatException invalid) { throw invalid(); }
-        if (limit < 1 || limit > 100) throw invalid();
+        int limit=limit(params);
         var b = f.boundary;
         var rows = new ArrayList<T>();
         String next = null;
@@ -521,7 +560,7 @@ public final class UsageQueries {
             var b = f.boundary;
             var totals = totals(db,f);
             var rows = by==null ? List.<Bucket>of() : buckets(db,f,by,sort);
-            return new Report(f.snapshot,b.from,b.to,store.zone.getId(),store.created(),store.uncertain(b.from,b.to),
+            return new Report(f.snapshot,b.from,b.to,store.zone.getId(),store.fixedSeconds(),store.created(),store.uncertain(b.from,b.to),
                     totals,trend(db,f),rows.subList(0,Math.min(rows.size(),100)),rows.size()>100,f.freshness);
         });
     }

@@ -3,15 +3,18 @@ import { computed, ref, watch } from "vue";
 import { usageSelection } from "./selection";
 import { useRoute, useRouter } from "vue-router";
 import UsageView from "./UsageView.vue";
+import BusinessReport from "./BusinessReport.vue";
 import VideoHistory from "./VideoHistory.vue";
 import UsageHistory from "./UsageHistory.vue";
 
+const emit = defineEmits<{ wallet: [id: string, from: string, to: string] }>();
 const { keys, ...context } = defineProps<{
   keys: readonly { keyId: string; name: string }[];
   base: string;
   admin: boolean;
   observe: boolean;
   runtimeView?: boolean;
+  wallet?: boolean;
   tracing: boolean;
   preview: boolean;
   models: string[];
@@ -86,15 +89,24 @@ function toggle() {
 </script>
 <template>
   <div>
-    <div v-if="offerVideo" class="llm-inline media-tabs">
+    <div v-if="offerVideo || (!tracing && admin)" class="llm-inline media-tabs">
       <button
         class="llm-text"
-        :aria-pressed="route.query.kind !== 'video'"
+        :aria-pressed="route.query.kind !== 'video' && route.query.kind !== 'business'"
         @click="switchKind(false)"
       >
         对话调用
       </button>
       <button
+        v-if="admin && !tracing"
+        class="llm-text"
+        :aria-pressed="route.query.kind === 'business'"
+        @click="router.push({ query: { kind: 'business' } })"
+      >
+        业务对账
+      </button>
+      <button
+        v-if="offerVideo"
         class="llm-text"
         :aria-pressed="route.query.kind === 'video'"
         @click="switchKind(true)"
@@ -102,7 +114,19 @@ function toggle() {
         视频任务
       </button>
     </div>
-    <template v-if="!tracing && route.query.kind === 'video'">
+    <template v-if="!tracing && route.query.kind === 'business'">
+      <p v-if="!admin" role="alert">需要模型项目管理权限才能核对业务。</p>
+      <p v-else-if="preview" role="status">
+        业务对账需要已提交的调用，请连接实际服务。
+      </p>
+      <BusinessReport
+        v-else
+        :base="context.base"
+        :can-open-wallet="context.wallet"
+        @wallet="(id, from, to) => emit('wallet', id, from, to)"
+      />
+    </template>
+    <template v-else-if="!tracing && route.query.kind === 'video'">
       <VideoHistory
         v-if="offerVideo"
         :base="base"

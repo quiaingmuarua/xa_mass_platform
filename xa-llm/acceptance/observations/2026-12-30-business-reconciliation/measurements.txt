@@ -1,0 +1,76 @@
+run = baseline
+com.xa.mass.shortsse.CreditWriterStudyTest 2026-12-30T06:54:16.053Z
+Restored 10000 balances ms=34.774834
+CREDITS users=1 keys=1 cpuMs=3220 paid=false n=10000 elapsed=10.042 visibleP99=102 peak=117 wal=10176424
+CREDITS users=1 keys=1 cpuMs=1980 paid=true n=10000 elapsed=10.005 visibleP99=103 peak=100 wal=10200328
+CREDITS users=1 keys=3 cpuMs=950 paid=true n=10000 elapsed=10.005 visibleP99=103 peak=100 wal=10213640
+CREDITS users=1000 keys=3000 cpuMs=1520 paid=false n=10000 elapsed=10.006 visibleP99=104 peak=0 wal=10530736
+CREDITS users=1000 keys=3000 cpuMs=1500 paid=true n=10000 elapsed=10.006 visibleP99=105 peak=100 wal=15190880
+Key rows=30000 bytes=3678208
+com.xa.mass.shortsse.WalletReportStudyTest 2026-12-30T06:55:08.905Z
+REPORT bootstrapMs=30479 batches=140 rebuildMs=27527 allMs=[514, 518, 519, 528, 538, 616, 618] accountMs=[13, 13, 14, 14, 15, 16, 19] detailMs=[5, 6, 6, 7, 7, 7, 12] historyBytes=20955136 creditProjectionBytes=31105024 usageBytes=337633280
+
+run = newcredits
+com.xa.mass.shortsse.CreditWriterStudyTest 2026-12-30T07:42:04.190Z
+Restored 10000 balances ms=33.086181
+CREDITS users=1 keys=1 cpuMs=3160 paid=false n=10000 elapsed=10.035 visibleP99=102 peak=0 wal=10253136
+CREDITS users=1 keys=1 cpuMs=2260 paid=true n=10000 elapsed=10.005 visibleP99=104 peak=0 wal=10199568
+CREDITS users=1 keys=3 cpuMs=1240 paid=true n=10000 elapsed=10.008 visibleP99=105 peak=100 wal=10217800
+CREDITS users=1000 keys=3000 cpuMs=1900 paid=false n=10000 elapsed=10.005 visibleP99=105 peak=1 wal=10592824
+CREDITS users=1000 keys=3000 cpuMs=1360 paid=true n=10000 elapsed=10.006 visibleP99=105 peak=100 wal=15310328
+Key rows=30000 bytes=3678208
+com.xa.mass.shortsse.WalletReportStudyTest 2026-12-30T07:42:56.784Z
+REPORT bootstrapMs=31025 batches=71 rebuildMs=25627 allMs=[477, 485, 489, 506, 514, 552, 595] accountMs=[13, 13, 13, 14, 15, 16, 16] detailMs=[5, 5, 6, 6, 7, 8, 14] historyBytes=20955136 creditProjectionBytes=29138944 usageBytes=336805888
+
+run = business-perf1
+com.xa.mass.shortsse.UsageReconciliationStudyTest 2026-12-30T07:10:11.053Z
+STUDY rows=1122000 users=2000 buildMs=12515 batches=71 writeWal=794106184 buildWal=144821368
+STUDY usage_calls bytes=445644800 rows=1122000
+STUDY usage_user_day bytes=80789504 rows=124000
+STUDY usage_instance_day bytes=3981312 rows=6201
+STUDY 7 user ms=[131, 83, 87, 86]
+STUDY 7 agent ms=[80, 96, 78, 74]
+STUDY 7 instance ms=[79, 78, 80, 74]
+STUDY 7 selected ms=[74, 78, 88, 83]
+STUDY 30 user ms=[284, 303, 290, 286]
+STUDY 30 agent ms=[284, 259, 261, 304]
+STUDY 30 instance ms=[281, 293, 267, 269]
+STUDY 30 selected ms=[318, 295, 283, 334]
+STUDY 62 user ms=[716, 628, 637, 634]
+STUDY 62 agent ms=[631, 558, 657, 562]
+STUDY 62 instance ms=[549, 510, 468, 526]
+STUDY 62 selected ms=[641, 614, 618, 616]
+STUDY rareByDayMs=9
+STUDY 1000 cached reads ms=23
+
+run = business-confirm
+com.xa.mass.shortsse.UsageReconciliationStudyTest 2026-12-30T07:44:57.835Z
+STUDY rows=1122000 users=2000 buildMs=9902 batches=71 writeWal=794472720 buildWal=144388280
+STUDY usage_calls bytes=446439424 rows=1122000
+STUDY usage_user_day bytes=80789504 rows=124000
+STUDY usage_instance_day bytes=3497984 rows=6201
+STUDY 7 user ms=[117, 77, 81, 76]
+STUDY 7 agent ms=[68, 87, 73, 70]
+STUDY 7 instance ms=[73, 68, 73, 70]
+STUDY 7 selected ms=[79, 75, 85, 71]
+STUDY 30 user ms=[269, 282, 265, 270]
+STUDY 30 agent ms=[269, 239, 254, 246]
+STUDY 30 instance ms=[231, 244, 252, 242]
+STUDY 30 selected ms=[276, 268, 287, 263]
+STUDY 62 user ms=[590, 569, 586, 599]
+STUDY 62 agent ms=[576, 490, 469, 502]
+STUDY 62 instance ms=[457, 460, 446, 469]
+STUDY 62 selected ms=[585, 627, 563, 584]
+STUDY rareByDayMs=9
+STUDY 1000 cached reads ms=28
+STUDY mixedMs=653 concurrentPairs=6 maxHistoryMs=6 maxWalletMs=10
+STUDY mixedMs=571 concurrentPairs=6 maxHistoryMs=2 maxWalletMs=2
+STUDY mixedMs=579 concurrentPairs=6 maxHistoryMs=3 maxWalletMs=2
+STUDY mixedMs=593 concurrentPairs=6 maxHistoryMs=2 maxWalletMs=3
+STUDY 16k users=2000 instances=10 mergeMs=[123, 123, 133, 121] avgWal=992088
+STUDY 16k users=2000 instances=100 mergeMs=[125, 139, 121, 135] avgWal=1005990
+STUDY 16k users=2000 instances=1000 mergeMs=[162, 121, 120, 120] avgWal=1459690
+
+DUMP archive bytes 48122097 seconds 4.0
+DUMP calls bytes 46021490 seconds 3.802
+DUMP projection bytes 1951545 seconds 0.332

@@ -2230,6 +2230,7 @@ it("loads latest history independently, reconciles on demand and keeps evidence 
   expect(host.textContent).toContain("历史未启用");
   expect(calls.mock.calls[0][0]).toContain("/usage/history?scope=me");
   expect(calls.mock.calls[0][0]).not.toContain("snapshot");
+  expect(calls.mock.calls[0][0]).toContain("observe=true");
   expect(calls.mock.calls[1][0]).toContain("/usage/statistics?scope=me");
   expect(host.textContent).not.toContain("首字 P90");
   [...host.querySelectorAll("button")]
@@ -2239,6 +2240,7 @@ it("loads latest history independently, reconciles on demand and keeps evidence 
     expect(calls.mock.calls.at(-1)?.[0]).toContain("snapshot=preview")
   );
   await vi.waitFor(() => expect(host.querySelector(".calls tbody tr")).toBeTruthy());
+  expect(calls.mock.calls.at(-1)?.[0]).not.toContain("observe=true");
   const unvalued = host.querySelector<HTMLButtonElement>(".coverage-note button")!;
   expect(unvalued.textContent).toContain("历史未启用");
   unvalued.click();
@@ -2542,7 +2544,9 @@ it("rechecks an empty Playground link once using a fresh personal snapshot", asy
   );
   expect(calls).toHaveBeenCalledTimes(2);
   expect(reads).toHaveLength(2);
-  expect(reads.every((q) => !q.has("snapshot") && !q.has("cursor"))).toBe(true);
+  expect(
+    reads.every((q) => !q.has("snapshot") && !q.has("cursor") && !q.has("observe"))
+  ).toBe(true);
   for (const q of reads) {
     expect(q.get("scope")).toBe("me");
     expect(q.get("messageId")).toBe(row.messageId);

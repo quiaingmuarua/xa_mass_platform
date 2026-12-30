@@ -70,7 +70,9 @@ public final class UsageHistoryController {
     @GetMapping("/usage/history")
     @Capability("chat.use")
     @Operation(summary="Read persisted XA LLM calls", description=DESCRIPTION+
-            " Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.", parameters={
+            " Sparse filters inspect up to 50000 candidates. Business detail returns a continuation when a scan is incomplete.", parameters={
+            @Parameter(in=ParameterIn.QUERY,name="observe",description="Short-lived cache for unpinned first pages only"),
+            @Parameter(in=ParameterIn.QUERY,name="reconciliation",description="Manager-only business snapshot. Narrow with day, subject, issue or example."),
             @Parameter(in=ParameterIn.QUERY,name="streaming",schema=@Schema(type="boolean")),
             @Parameter(in=ParameterIn.QUERY,name="group",description="Global only. Historical group UUID, legacy or unassigned"),
             @Parameter(in=ParameterIn.QUERY,name="consumptionPricing",schema=@Schema(implementation=UsagePricing.ConsumptionStatus.class)),
@@ -80,6 +82,34 @@ public final class UsageHistoryController {
         var args = params(caller,req,res);
         if (queries == null) throw new Failure(404,"usage_disabled");
         return queries.history(caller,args);
+    }
+
+    @GetMapping("/usage/reconciliation")
+    @Capability({"chat.use","projects.manage"})
+    @Operation(summary="Reconcile all committed Messages activity by user, customer affiliation and actual instance",
+            description="Requires chat.use and projects.manage for chat. From inclusive, to exclusive, at most 62 report days. "+
+                    "Defaults to month to date. Search and issue filter the object list only. Use snapshot when changing views "+
+                    "or cursor with the same selection. Wallet comparison needs full platform wallet management.",
+            parameters={
+                @Parameter(in=ParameterIn.QUERY,name="from",schema=@Schema(type="string",format="date")),
+                @Parameter(in=ParameterIn.QUERY,name="to",schema=@Schema(type="string",format="date")),
+                @Parameter(in=ParameterIn.QUERY,name="groupBy",schema=@Schema(allowableValues={"user","agent","instance"})),
+                @Parameter(in=ParameterIn.QUERY,name="user"),
+                @Parameter(in=ParameterIn.QUERY,name="agentId"),
+                @Parameter(in=ParameterIn.QUERY,name="customerKind",schema=@Schema(allowableValues={"direct","other","unknown"})),
+                @Parameter(in=ParameterIn.QUERY,name="host"),
+                @Parameter(in=ParameterIn.QUERY,name="instance"),
+                @Parameter(in=ParameterIn.QUERY,name="unassigned",schema=@Schema(type="boolean")),
+                @Parameter(in=ParameterIn.QUERY,name="search"),
+                @Parameter(in=ParameterIn.QUERY,name="issue",schema=@Schema(allowableValues={"all","anomaly","unpriced","incomplete","legacy","unattributed","unbillable","observation","free","missing_final","failed","conditional"})),
+                @Parameter(in=ParameterIn.QUERY,name="sort",schema=@Schema(allowableValues={"value","consumption","debited","tokens","requests"})),
+                @Parameter(in=ParameterIn.QUERY,name="snapshot"),
+                @Parameter(in=ParameterIn.QUERY,name="cursor"),
+                @Parameter(in=ParameterIn.QUERY,name="limit",schema=@Schema(type="integer",minimum="1",maximum="100",defaultValue="50"))})
+    public UsageReconciliation.Report reconciliation(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
+        var args=params(caller,req,res);
+        if (queries==null) throw new Failure(404,"usage_disabled");
+        return queries.reconciliation.report(caller,args);
     }
 
     @GetMapping("/usage/statistics")

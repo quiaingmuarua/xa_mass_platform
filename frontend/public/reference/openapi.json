@@ -1871,11 +1871,18 @@
           "nextCursor" : {
             "type" : "string"
           },
+          "readAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "rows" : {
             "items" : {
               "$ref" : "#/components/schemas/Line"
             },
             "type" : "array"
+          },
+          "scanLimited" : {
+            "type" : "boolean"
           },
           "snapshot" : {
             "type" : "string"
@@ -2504,6 +2511,9 @@
       },
       "Line" : {
         "properties" : {
+          "agency" : {
+            "type" : "string"
+          },
           "call" : {
             "$ref" : "#/components/schemas/RecentCall"
           },
@@ -2526,6 +2536,9 @@
           "debitedUsd" : {
             "type" : "string"
           },
+          "finalOutput" : {
+            "type" : "boolean"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -2538,11 +2551,18 @@
           "multiplier" : {
             "type" : "string"
           },
+          "postingDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
           "price" : {
             "$ref" : "#/components/schemas/Price"
           },
           "pricing" : {
             "enum" : [ "priced", "estimated", "unpriced", "incomplete", "not_applicable" ],
+            "type" : "string"
+          },
+          "pricingReason" : {
             "type" : "string"
           },
           "valueUsd" : {
@@ -4038,6 +4058,9 @@
       },
       "Price" : {
         "properties" : {
+          "conditional" : {
+            "type" : "boolean"
+          },
           "rates" : {
             "$ref" : "#/components/schemas/Rates"
           },
@@ -4637,6 +4660,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "fixedSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "freshness" : {
             "$ref" : "#/components/schemas/Freshness"
           },
@@ -4831,6 +4858,10 @@
       },
       "RollupHealth" : {
         "properties" : {
+          "coveredFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
           "error" : {
             "type" : "string"
           },
@@ -4846,6 +4877,10 @@
             "type" : "integer"
           },
           "updatedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "walletThrough" : {
             "format" : "int64",
             "type" : "integer"
           }
@@ -5857,6 +5892,376 @@
           }
         },
         "required" : [ "displayName", "projectIds", "role" ],
+        "type" : "object"
+      },
+      "UsageBusinessDay" : {
+        "properties" : {
+          "day" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "example" : {
+            "type" : "string"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessDifference" : {
+        "properties" : {
+          "actual" : {
+            "type" : "string"
+          },
+          "day" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "expected" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "view" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessPeriod" : {
+        "properties" : {
+          "aggregatedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "asOf" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "catchingUp" : {
+            "type" : "boolean"
+          },
+          "coveredFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "fixedSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "gap" : {
+            "type" : "boolean"
+          },
+          "gapFrom" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gapTo" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "partialHistory" : {
+            "type" : "boolean"
+          },
+          "settlementPending" : {
+            "type" : "boolean"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessPortion" : {
+        "properties" : {
+          "samples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessReport" : {
+        "properties" : {
+          "agents" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          },
+          "differences" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UsageBusinessDifference"
+            },
+            "type" : "array"
+          },
+          "global" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          },
+          "groupBy" : {
+            "type" : "string"
+          },
+          "instances" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          },
+          "matches" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "period" : {
+            "$ref" : "#/components/schemas/UsageBusinessPeriod"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UsageBusinessRow"
+            },
+            "type" : "array"
+          },
+          "selected" : {
+            "$ref" : "#/components/schemas/UsageBusinessRow"
+          },
+          "snapshot" : {
+            "type" : "string"
+          },
+          "trend" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UsageBusinessDay"
+            },
+            "type" : "array"
+          },
+          "users" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          },
+          "wallet" : {
+            "$ref" : "#/components/schemas/UsageBusinessWallet"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessRow" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "$ref" : "#/components/schemas/UsageBusinessSubject"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/UsageBusinessTotals"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessSubject" : {
+        "properties" : {
+          "agentId" : {
+            "type" : "string"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "instance" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessTotals" : {
+        "properties" : {
+          "anomalies" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheRead" : {
+            "$ref" : "#/components/schemas/UsageBusinessPortion"
+          },
+          "cacheWrite" : {
+            "$ref" : "#/components/schemas/UsageBusinessPortion"
+          },
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "conditionalCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionUsd" : {
+            "type" : "string"
+          },
+          "debitCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "debitedUsd" : {
+            "type" : "string"
+          },
+          "estimated" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "estimatedUsd" : {
+            "type" : "string"
+          },
+          "exactUsd" : {
+            "type" : "string"
+          },
+          "failedConsumptionUsd" : {
+            "type" : "string"
+          },
+          "failedConsumptionValued" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failedTokens" : {
+            "$ref" : "#/components/schemas/UsageBusinessPortion"
+          },
+          "failedUsd" : {
+            "type" : "string"
+          },
+          "failedValued" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "free" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "incomplete" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "input" : {
+            "$ref" : "#/components/schemas/UsageBusinessPortion"
+          },
+          "interruptions" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "legacy" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "legacyDebit" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "legacyMeter" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "legacyValueUsd" : {
+            "type" : "string"
+          },
+          "missingFinal" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "observationOnly" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "output" : {
+            "$ref" : "#/components/schemas/UsageBusinessPortion"
+          },
+          "priced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "refused" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "type" : "string"
+          },
+          "unattributed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unbillable" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unpriced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "valueUsd" : {
+            "type" : "string"
+          },
+          "valued" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageBusinessWallet" : {
+        "properties" : {
+          "businessUsd" : {
+            "type" : "string"
+          },
+          "calendarDifferenceUsd" : {
+            "type" : "string"
+          },
+          "completedUsd" : {
+            "type" : "string"
+          },
+          "enabledAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "postedFromOutsideUsd" : {
+            "type" : "string"
+          },
+          "postedLaterUsd" : {
+            "type" : "string"
+          },
+          "postedUsd" : {
+            "type" : "string"
+          },
+          "postingDifferenceUsd" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "UsageCoverage" : {
@@ -13239,9 +13644,17 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters can inspect 50000 candidates per page. Narrow the range on HTTP 422 or use an exact ID.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters inspect up to 50000 candidates. Business detail returns a continuation when a scan is incomplete.",
         "operationId" : "history_1",
         "parameters" : [ {
+          "description" : "Short-lived cache for unpinned first pages only",
+          "in" : "query",
+          "name" : "observe"
+        }, {
+          "description" : "Manager-only business snapshot. Narrow with day, subject, issue or example.",
+          "in" : "query",
+          "name" : "reconciliation"
+        }, {
           "in" : "query",
           "name" : "streaming",
           "schema" : {
@@ -13310,6 +13723,130 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Read persisted XA LLM calls",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/reconciliation" : {
+      "get" : {
+        "description" : "Requires chat.use and projects.manage for chat. From inclusive, to exclusive, at most 62 report days. Defaults to month to date. Search and issue filter the object list only. Use snapshot when changing views or cursor with the same selection. Wallet comparison needs full platform wallet management.",
+        "operationId" : "reconciliation",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "from",
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "groupBy",
+          "schema" : {
+            "enum" : [ "user", "agent", "instance" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "user"
+        }, {
+          "in" : "query",
+          "name" : "agentId"
+        }, {
+          "in" : "query",
+          "name" : "customerKind",
+          "schema" : {
+            "enum" : [ "direct", "other", "unknown" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "host"
+        }, {
+          "in" : "query",
+          "name" : "instance"
+        }, {
+          "in" : "query",
+          "name" : "unassigned",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "search"
+        }, {
+          "in" : "query",
+          "name" : "issue",
+          "schema" : {
+            "enum" : [ "all", "anomaly", "unpriced", "incomplete", "legacy", "unattributed", "unbillable", "observation", "free", "missing_final", "failed", "conditional" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "sort",
+          "schema" : {
+            "enum" : [ "value", "consumption", "debited", "tokens", "requests" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "snapshot"
+        }, {
+          "in" : "query",
+          "name" : "cursor"
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsageBusinessReport"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Reconcile all committed Messages activity by user, customer affiliation and actual instance",
         "tags" : [ "Tasks" ]
       }
     },

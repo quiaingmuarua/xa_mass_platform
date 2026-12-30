@@ -156,7 +156,7 @@ class StagingIngressTest(unittest.TestCase):
             self.assertFalse(allowed("POST", path + suffix))
 
     def test_history_and_price_routes_are_explicit(self):
-        for tail in ("usage/statistics", "usage/history", "usage/storage", "supply/model-reference"):
+        for tail in ("usage/statistics", "usage/history", "usage/reconciliation", "usage/storage", "supply/model-reference"):
             path = "/api/v1/llm/" + tail
             self.assertIn(("GET", path), ADMIN_OPERATIONS)
             self.assertEqual(("POST", path) in ADMIN_OPERATIONS, False)

@@ -15,7 +15,7 @@ interface CallObserver {
                     Integer upstreamStatus, String upstreamRequestModel, String upstreamModel,
                     String apiProvider, String usageType, String stopReason, int gatewayStatus,
                     boolean nativeStop, boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
-                    Outcome outcome, String reason, Tokens tokens,
+                    Outcome outcome, String reason, Tokens tokens, Boolean finalOutput,
                     String consumptionKeyId, String consumptionKeyName, String modelProvider,
                     String requestedApiProvider, String requestedApiProviderName, String actualApiProvider, Long appliedDefinitionRevision,
                     String entrypoint, String desktopModelProvider) {
@@ -24,7 +24,7 @@ interface CallObserver {
             return new Finished(userId,startedAt,finishedAt,durationNanos,firstTextNanos,requestedModel,model,
                     streaming,inputBytes,messageId,taskId,submitted,workerId,selection,provider,preferred,upstreamStatus,
                     upstreamRequestModel,upstreamModel,apiProvider,usageType,stopReason,gatewayStatus,nativeStop,
-                    receiptVerified,terminalWritten,writeFailed,outcome,cause,tokens,consumptionKeyId,consumptionKeyName,
+                    receiptVerified,terminalWritten,writeFailed,outcome,cause,tokens,finalOutput,consumptionKeyId,consumptionKeyName,
                     modelProvider,requestedApiProvider,requestedApiProviderName,actualApiProvider,appliedDefinitionRevision,
                     entrypoint,desktopModelProvider);
         }

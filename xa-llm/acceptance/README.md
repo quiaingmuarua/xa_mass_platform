@@ -1685,6 +1685,14 @@ with the same PostgreSQL database, Redis scope and Host inputs. Sign in again
 and compare the new quote with both historical amounts, Key selections and
 the trace. Isolate the Desktop mapping revision from price-only edits.
 
+Compare the actual Host and provider with the simulator account and Token
+vector, including identical provider names on separate Hosts. Open **业务对账**,
+check all three totals, select an agent, open a customer and find their wallet
+from the original receipts. Repeat missing final stream usage on an observation
+group and a free group before the chargeable streak. All have incomplete standard
+evidence and only the paid route can pause. Check that the business report
+discloses the deliberately dropped observation.
+
 During the first unpriced call, hold an exclusive lock on the derived daily
 table. Check monthly report failure, account creation, revocation and key
 rotation, an independent committed receipt and customer detail, then
@@ -1734,6 +1742,12 @@ Reuse an isolated, compatible fixture for read-only checks when available.
 Record schema, report dates and cache state. An old fixture may fall outside
 the reporting window. New upgrade or write comparisons need an equivalent
 clean starting point. Only use a full load for a specific scale question.
+
+Use `XA_USAGE_RECONCILIATION_STUDY=1` with `UsageReconciliationStudyTest`
+for the compressed PG report and recovery workload. It measures report reads,
+storage growth, WAL and cached observations independently of the model service.
+See the [December 30 observation and samples](observations/2026-12-30-business-reconciliation/summary.md)
+for workload sizes and limitations.
 
 For the opt-in PostgreSQL 17 study, make `initdb`, `pg_ctl` and `psql`
 available to the [test fixture](../../distribution/server/test_postgres.py),

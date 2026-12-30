@@ -70,6 +70,58 @@ def verify_wallet(console, wallet, run, http):
     print("PASS Console wallet period, offsetting gaps, user day and raw receipt", flush=True)
 
 
+def verify_business(ui, run, http, admin, member, agent, calls, upstream):
+    endpoint = API + "/usage/reconciliation"
+    for key in (member, agent):
+        http(endpoint, key=key, expected=403)
+    first = http(endpoint + "?limit=1")
+    totals = first["global"]
+    require(first["nextCursor"] and len(first["rows"]) == 1 and not first["differences"]
+            and totals == first["users"] == first["agents"] == first["instances"]
+            and totals["requests"] == len(calls) == len(upstream), "Incomplete three-view reconciliation")
+    require(Decimal(totals["valueUsd"]) == sum(Decimal(r.get("valueUsd") or 0) for r in calls)
+            and Decimal(totals["consumptionUsd"]) == sum(Decimal(r.get("consumptionUsd") or 0) for r in calls)
+            and Decimal(totals["debitedUsd"]) == sum(Decimal(r["debitedUsd"]) for r in calls),
+            "Business values differ from immutable receipts")
+    actual = {"pro-a": "remote-a/p1", "pro-b": "remote-a/p2", "max": "remote-b/p1"}
+    expected = Counter((actual[r["account"]], r["input"], r["output"], r["stream"]) for r in upstream)
+    observed = Counter((c["provider"], c["tokens"]["input"], c["tokens"]["output"], c["streaming"])
+                       for c in (r["call"] for r in calls))
+    require(observed == expected, "Actual instance or meter differs from controlled origin")
+    instances = http(endpoint + "?groupBy=instance&snapshot=" + first["snapshot"])
+    require({r["subject"]["host"] + "/" + r["subject"]["instance"]: r["totals"]["completed"]
+             for r in instances["rows"]} == Counter(actual[r["account"]] for r in upstream), "Wrong instance totals")
+    page = ui.login(admin)
+    page.goto(run.url + "/llm/usage")
+    click(page, "业务对账")
+    report = page.get_by_role("region", name="业务对账")
+    report.get_by_text("已保存记录的合计一致", exact=True).wait_for()
+    table = report.get_by_role("table", name="业务贡献")
+    click(report, "实际实例")
+    table.get_by_text("remote-b / p1", exact=True).wait_for()
+    click(table, "remote-b / p1")
+    report.get_by_role("heading", name="remote-b / p1", exact=False).wait_for()
+    click(report, "代理商")
+    table.get_by_role("button").filter(has_text="agenta").click()
+    report.get_by_text("名下客户", exact=False).wait_for()
+    table.get_by_role("button").filter(has_text="alice").click()
+    report.get_by_text("实扣期间核对", exact=False).wait_for()
+    click(report, "查看原始调用")
+    report.locator(".calls tbody tr").first.click()
+    panel = page.locator(".usage-detail")
+    panel.get_by_text("钱包记账日", exact=True).wait_for()
+    require("agenta" in panel.inner_text() and "remote-" in panel.inner_text(), "Missing original attribution")
+    page.keyboard.press("Escape")
+    panel.wait_for(state="hidden")
+    page.set_viewport_size({"width": 390, "height": 844})
+    require(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Business report overflows")
+    click(report, "进入钱包对账")
+    page.get_by_role("table", name="按日核对").wait_for()
+    require("userId=alice" in page.url and "from=" in page.url and "to=" in page.url, "Lost wallet context")
+    page.context.close()
+    print("PASS business periods, independently attributed instances, agent roster, user and wallet handoff", flush=True)
+
+
 def restore_pricing(run, package, work):
     """Compare immutable group identities and every price snapshot after real pg_dump / pg_restore."""
     pg = run.postgres
@@ -102,6 +154,7 @@ def restore_pricing(run, package, work):
                   "SELECT user_id,role_id,enabled,access_key_sha256 FROM platform.users ORDER BY user_id",
                   "SELECT * FROM llm.usage_calls ORDER BY seq",
                   "SELECT * FROM llm.usage_user_day ORDER BY report_day,user_id",
+                  "SELECT * FROM llm.usage_instance_day ORDER BY report_day,host,instance",
                   "SELECT * FROM llm.usage_rollup_state"):
         require(pg.sql(query) == pg.sql(query, target), "Restored pricing or call snapshot differs")
     print("PASS restored group identities, multipliers and immutable call facts",flush=True)
@@ -237,6 +290,12 @@ def verify(args, root):
                     "Missing standard grant after cutover")
             fresh = turn(original)
             verify_value(fresh,1,"1")
+            run.wait_for(lambda: http(API+"/usage/storage")["rollup"]["status"]=="ready", 30, "old business coverage")
+            business = http(API+"/usage/reconciliation")
+            require(not business["differences"] and business["global"]["legacyMeter"] == len(values)
+                    and business["global"]["legacyDebit"] == len(values) and business["global"]["legacy"] == len(values)
+                    and Decimal(business["global"]["legacyValueUsd"]) == sum(Decimal(r.get("valueUsd") or 0) for r in values),
+                    "Historical usage lost its original money or inherited new meter evidence")
             restore_pricing(run,runtime[0],work)
             print("PASS #345 cutover, eight unchanged historical prices, old Key and a newly valued call",flush=True)
             return
@@ -550,6 +609,7 @@ def verify(args, root):
         require(len(upstream) == 9 and Counter((r["input"], r["output"]) for r in upstream)
                 == Counter((r["call"]["tokens"]["input"], r["call"]["tokens"]["output"]) for r in persisted),
                 "Token evidence differs from independent origins")
+        verify_business(ui, run, http, api.key, alice, east_active, persisted, upstream)
         sim.control("behavior",account="max",firstMs=10,intervalMs=300,chunks=24)
         with client(run.url,other) as sdk:
             with sdk.messages.create(model="reasoning",stream=True,max_tokens=32,
@@ -652,6 +712,7 @@ def verify(args, root):
             require(live()[0]["receiptVerified"] and live()[0]["terminalWritten"], "Missing live evidence")
             run.wait_for(lambda: http(API+"/usage/storage")["dropped"] >= 1,6,"storage failure reporting")
         require(totals() == expected and http(STATS,key=bob)["gap"], "Lost write not disclosed")
+        require(http(API+"/usage/reconciliation")["period"]["gap"],"Business view hid a lost call")
         print("PASS PostgreSQL locked, real terminal delivered and coverage gap reported",flush=True)
         sent = sim.control()["recent"]
         def denied(path, token, model, extra=None):
@@ -764,7 +825,20 @@ def verify(args, root):
         require(missing_rate["call"]["tokens"]["cacheRead"]==7 and missing_rate["call"]["reason"]=="missing_cache_read_price"
                 and missing_rate["debitStatus"]=="unbillable" and Decimal(missing_rate["debitedUsd"])==0,
                 "Nonzero cache hit without a rate was mispriced")
+        behavior("normal")
+        _, free_token = create("meterfree","staff",None)
+        _, observed_token = create("meterobs","lab",None)
+        for token in (free_token, observed_token):
+            valid = turn(token)
+            require(valid["finalOutput"] and valid["pricing"]=="estimated" and Decimal(valid["valueUsd"])>0,
+                    "Non-paying stream lost a real final meter")
         behavior("missing_final_usage")
+        for token, charge, pricing in ((free_token,"free","free"),(observed_token,"observation_only","incomplete")):
+            missing = turn(token)
+            require(not missing["finalOutput"] and missing["pricing"]=="incomplete" and missing.get("valueUsd") is None
+                    and missing["pricingReason"]=="missing_final_usage" and missing["debitStatus"]==charge
+                    and missing["consumptionPricing"]==pricing and missing["debitedUsd"]=="0"
+                    and (pricing!="free" or missing["consumptionUsd"]=="0"), "Group changed the standard meter")
         for _ in range(5):
             missing=delivered(secret)
             require(missing["call"]["reason"]=="missing_final_usage" and missing["debitStatus"]=="unbillable"
@@ -782,6 +856,9 @@ def verify(args, root):
         require(health["settlement"]["status"]=="ready" and pause["streaming"] and pause["model"]=="flash"
                 and pause["channel"]=="remote-a" and pause["host"]=="remote-a" and pause["instance"] in ("p1","p2")
                 and pause["reasons"]=={"missing_final_usage":5},"Incorrect pause scope or counters")
+        report=http(API+"/usage/reconciliation?groupBy=instance&issue=missing_final")
+        require(report["global"]["missingFinal"]==7 and not report["differences"],"Missing policy-independent exceptions")
+        print("PASS identical missing final usage for observation, free and paid, with paid-only pause", flush=True)
         paid_json=delivered(secret,False)
         paid_other=delivered(token_b)
         charges=[Decimal(r["debitedUsd"]) for r in (paid_json,paid_other)]

@@ -609,6 +609,11 @@ above the long range, group identity reuse, isolation and faults.
 checks ordered recovery across a sequence gap and a zone change, and reads
 the monthly total while the ledger is locked. Test sparse filters against a
 larger indexed range and keep customer export outside the database permit.
+`UsageReconciliationTest` compares the three business views beyond the first
+hundred rows, a sparse continuation, old dates, snapshot changes, permission
+isolation, opposite daily discrepancies, wallet progress and cross-zone posting.
+The packaged Usage journey compares actual instance identities to the independent
+simulator and walks from the business report into the platform wallet.
 `UsageScaleTest` measures storage visibility independently of inference.
 The optional [mixed usage study](../../xa-llm/acceptance/README.md#reporting-at-scale)
 compares V8 and the candidate using the same synthetic members, real Hosts
