@@ -74,3 +74,9 @@ STUDY 16k users=2000 instances=1000 mergeMs=[162, 121, 120, 120] avgWal=1459690
 DUMP archive bytes 48122097 seconds 4.0
 DUMP calls bytes 46021490 seconds 3.802
 DUMP projection bytes 1951545 seconds 0.332
+
+run = storage-compare (paired column layouts, one synthetic CreditWriterStudyTest fixture)
+PAIRED 50000 rows, indexes per table 5
+v18 mean_tuple_bytes=503.986 heap=26624000 indexes=10846208 WAL=48936216 dump=1697930
+v19 mean_tuple_bytes=505.986 heap=26624000 indexes=10846208 WAL=49096696 dump=1707372
+why mean_tuple_bytes=525.986 heap=27312128 indexes=10846208 WAL=49899048 dump=1718976

@@ -25,6 +25,7 @@ from standard_runtime import standard_runtime
 REFERENCE = API + "/supply/model-reference"
 HISTORY = API + "/usage/history"
 STATS = API + "/usage/statistics"
+ACTUAL = {"pro-a": "remote-a/p1", "pro-b": "remote-a/p2", "max": "remote-b/p1"}
 
 
 def verify_wallet(console, wallet, run, http):
@@ -83,14 +84,18 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
             and Decimal(totals["consumptionUsd"]) == sum(Decimal(r.get("consumptionUsd") or 0) for r in calls)
             and Decimal(totals["debitedUsd"]) == sum(Decimal(r["debitedUsd"]) for r in calls),
             "Business values differ from immutable receipts")
-    actual = {"pro-a": "remote-a/p1", "pro-b": "remote-a/p2", "max": "remote-b/p1"}
-    expected = Counter((actual[r["account"]], r["input"], r["output"], r["stream"]) for r in upstream)
+    expected = Counter((ACTUAL[r["account"]], r["input"], r["output"], r["stream"]) for r in upstream)
     observed = Counter((c["provider"], c["tokens"]["input"], c["tokens"]["output"], c["streaming"])
                        for c in (r["call"] for r in calls))
     require(observed == expected, "Actual instance or meter differs from controlled origin")
+    period = first["period"]
+    second = http(endpoint + "?limit=1&cursor=" + first["nextCursor"] + "&from=" + period["from"]
+                  + "&to=" + period["to"])
+    require(second["global"] == totals and second["rows"][0]["subject"] != first["rows"][0]["subject"],
+            "Explicit dates changed a default month's cursor")
     instances = http(endpoint + "?groupBy=instance&snapshot=" + first["snapshot"])
     require({r["subject"]["host"] + "/" + r["subject"]["instance"]: r["totals"]["completed"]
-             for r in instances["rows"]} == Counter(actual[r["account"]] for r in upstream), "Wrong instance totals")
+             for r in instances["rows"]} == Counter(ACTUAL[r["account"]] for r in upstream), "Wrong instance totals")
     page = ui.login(admin)
     page.goto(run.url + "/llm/usage")
     click(page, "业务对账")
@@ -115,6 +120,12 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
     panel.wait_for(state="hidden")
     page.set_viewport_size({"width": 390, "height": 844})
     require(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Business report overflows")
+    require(table.evaluate("t => t.parentElement.scrollWidth <= t.parentElement.clientWidth"),
+            "Business amounts require horizontal scrolling on mobile")
+    toolbar = page.locator(".gateway-bar")
+    require(toolbar.get_by_role("button", name="登录方式").evaluate("b => b.scrollWidth <= b.clientWidth")
+            and toolbar.locator(".credit-badge").evaluate("b => b.scrollWidth <= b.clientWidth"),
+            "Account tools obscure wallet balance")
     click(report, "进入钱包对账")
     page.get_by_role("table", name="按日核对").wait_for()
     require("userId=alice" in page.url and "from=" in page.url and "to=" in page.url, "Lost wallet context")
@@ -238,12 +249,21 @@ def verify(args, root):
                 with sdk.messages.create(model=model, stream=True, max_tokens=32,
                         messages=[dict(role="user", content="xa-usage-private-marker")]) as stream:
                     mid = stream.response.headers["x-xa-message-id"]
-                    require(list(stream)[-1].type == "message_stop", "Missing terminal")
+                    events = list(stream)
+                    require(events[0].type == "message_start" and events[-1].type == "message_stop", "Missing receipt")
+                    origin_id = events[0].message.id
             run.wait_for(lambda: history(scope="global", messageId=mid), 8, "usage commit")
             (row,) = history(scope="global", messageId=mid)
             call = row["call"]
             require(call["model"] == model and call["receiptVerified"] and call["terminalWritten"]
                     and call["nativeStop"] and call["workerId"], "Incomplete receipt")
+            if not args.import_from:
+                # The SDK response ties the platform message ID to this exact upstream execution.
+                (origin,) = (v for v in sim.control()["recent"] if v["id"] == origin_id)
+                require(call["messageId"] == mid and call["provider"] == ACTUAL[origin["account"]]
+                        and origin["stream"] and call["tokens"]["input"] == origin["input"]
+                        and (not row["finalOutput"] or call["tokens"]["output"] == origin["output"]),
+                        "Delivery and durable usage disagree with the executed request")
             return row
 
         def verify_value(row, rate, multiplier):
@@ -559,9 +579,11 @@ def verify(args, root):
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")
         click(page,"核对本次累计")
-        page.get_by_text("按本次累计范围核对",exact=True).wait_for()
+        detail_time = page.locator(".call-page small")
+        detail_time.filter(has_text="按本次累计范围核对 · 读取于").wait_for()
+        require(not detail_time.filter(has_text="首屏缓存").count(), "Pinned comparison offered cached data")
         click(page,"查看最新明细")
-        page.get_by_text("最新已入库",exact=True).wait_for()
+        detail_time.filter(has_text="已入库明细 · 读取于").filter(has_text="首屏缓存最多 5 秒").wait_for()
         page.locator(".coverage-note button").filter(has_text="缺少标准价").click()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==1, 5,"unpriced consumption status drilldown")
         require("pro" in page.locator(".calls tbody tr").first.inner_text(),"Wrong unpriced model")
@@ -876,6 +898,35 @@ def verify(args, root):
                 and lead.get_by_label("输出方式").input_value()=="true"
                 and lead.get_by_role("button",name="近 15 分钟").get_attribute("aria-pressed")=="true",
                 "Trace did not inherit mode, time or channel")
+        lead.goto(run.url+"/llm/usage?kind=business")
+        report = lead.get_by_role("region", name="业务对账")
+        click(report, "查看原始调用")
+        report.get_by_label("筛选原始调用").select_option("missing_final")
+        records = report.locator(".calls tbody tr")
+        run.wait_for(lambda: records.count() == 7, 8, "all three metering policies in the same exception list")
+        records.filter(has_text=last).first.click()
+        lead.locator(".usage-detail").filter(has_text="未取得最终用量").wait_for()
+        require(not report.get_by_role("button",name="进入钱包对账").count(),
+                "Project-only manager gained wallet navigation")
+        lead.context.close()
+        print("PASS original missing-final receipts in business drilldown without wallet authority", flush=True)
+
+        endpoint = API + "/usage/reconciliation"
+        chief_page = http(endpoint + "?limit=1", key=chief)
+        next_page = endpoint + "?limit=1&cursor=" + chief_page["nextCursor"]
+        voucher = HISTORY + "?reconciliation=" + chief_page["snapshot"] + "&user=alice"
+        cached = HISTORY + "?scope=global&observe=true&limit=2"
+        for uid, role in (("isolated", "admin"), ("supplyonly", "supplier")):
+            http("/api/v1/users", dict(userId=uid, displayName=uid, role=role, allProjects=False, projectIds=[]))
+            restricted = http("/api/v1/users/" + uid + "/access-key", {})["accessKey"]
+            witness.add_credentials({uid: restricted})
+            for path in (endpoint, voucher, cached):
+                http(path, key=restricted, expected=403)
+        require(http(cached, key=chief)["rows"], "Missing observation before revocation")
+        http("/api/v1/users/chief/enabled", {"enabled": False})
+        for path in (cached, next_page, voucher):
+            http(path, key=chief, expected=401)
+        print("PASS restricted administrator, supplier and revoked observation, cursor and receipt", flush=True)
         signed.goto(run.url+"/llm/usage?messageId="+last)
         signed.locator(".usage-detail").filter(has_text="本次未扣款").wait_for()
         print("PASS pricing vs stream faults, no overcharge, 503 before dispatch, normal JSON and second channel, admin trace",flush=True)

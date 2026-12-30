@@ -74,6 +74,10 @@
 }
 .gateway-bar h1 {
   margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 15px;
   font-weight: 600;
 }
@@ -94,7 +98,7 @@
   background: none;
   border: 0;
   cursor: pointer;
-  width: 32px;
+  min-width: 32px;
   height: 32px;
   border-radius: 6px;
   color: var(--rv-text-secondary);
@@ -290,9 +294,6 @@
   .gateway-bar .path-segment {
     display: none;
   }
-  .gateway-bar h1 {
-    white-space: nowrap;
-  }
   .llm .gateway-tabs {
     scrollbar-width: thin;
   }
@@ -424,7 +425,7 @@
     gap: 4px;
   }
   .gateway-bar button {
-    width: 28px;
+    min-width: 28px;
   }
   .gateway-person {
     padding-left: 5px;

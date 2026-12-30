@@ -9,6 +9,7 @@ import {
   businessSchema,
   coverage,
   criteria,
+  differenceLabels,
   inclusive,
   issues,
   sortNames,
@@ -324,6 +325,7 @@ const bars = computed(() => {
   const max = Math.max(0, ...values.map((n) => Number(n)));
   return values.map((n) => ({
     label: typeof n === "number" ? number(n) : usd(n, true),
+    unknown: n == null,
     height: n == null || !max ? 0 : (100 * Number(n)) / max
   }));
 });
@@ -466,13 +468,13 @@ onBeforeUnmount(() => current?.abort());
               <tbody>
                 <tr v-for="[kind, t] in checks" :key="kind">
                   <td>{{ kind }}</td>
-                  <td>{{ number(t.requests) }}</td>
-                  <td>{{ number(t.completed) }}</td>
-                  <td>{{ tokens(t.tokens) }}</td>
-                  <td>{{ money(t.valueUsd) }}</td>
-                  <td>{{ money(t.consumptionUsd) }}</td>
-                  <td>{{ money(t.debitedUsd) }}</td>
-                  <td>{{ number(t.anomalies) }}</td>
+                  <td data-label="请求">{{ number(t.requests) }}</td>
+                  <td data-label="成功">{{ number(t.completed) }}</td>
+                  <td data-label="已知 Token">{{ tokens(t.tokens) }}</td>
+                  <td data-label="标准价值">{{ money(t.valueUsd) }}</td>
+                  <td data-label="消费计价">{{ money(t.consumptionUsd) }}</td>
+                  <td data-label="实际扣款">{{ money(t.debitedUsd) }}</td>
+                  <td data-label="异常或缺证">{{ number(t.anomalies) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -485,7 +487,8 @@ onBeforeUnmount(() => current?.abort());
               v-for="d in report.differences"
               :key="[d.day, d.view, d.field].join('/')"
             >
-              {{ d.day ?? "全期" }} · {{ views[d.view] }} · {{ d.field }} · 全局
+              {{ d.day ?? "全期" }} · {{ views[d.view] }} ·
+              {{ differenceLabels[d.field] ?? d.field }} · 全局
               {{ d.expected ?? "—" }}，该视角 {{ d.actual ?? "—" }}
             </li>
           </ul>
@@ -559,7 +562,7 @@ onBeforeUnmount(() => current?.abort());
             :class="{ selected: day === d.day }"
             @click="inspect(d.day, 'all')"
           >
-            <i :style="{ height: bars[i]?.height + '%' }"></i>
+            <i v-if="!bars[i]?.unknown" :style="{ height: bars[i]?.height + '%' }"></i>
           </button>
         </div>
         <div class="line">
@@ -588,14 +591,14 @@ onBeforeUnmount(() => current?.abort());
                       {{ d.day }}
                     </button>
                   </td>
-                  <td>
+                  <td data-label="成功 / 请求">
                     {{ number(d.totals.completed) }} / {{ number(d.totals.requests) }}
                   </td>
-                  <td>{{ money(d.totals.valueUsd) }}</td>
-                  <td>{{ money(d.totals.consumptionUsd) }}</td>
-                  <td>{{ money(d.totals.debitedUsd) }}</td>
-                  <td>{{ coverage(d.totals) }}</td>
-                  <td>
+                  <td data-label="标准价值">{{ money(d.totals.valueUsd) }}</td>
+                  <td data-label="消费计价">{{ money(d.totals.consumptionUsd) }}</td>
+                  <td data-label="实际扣款">{{ money(d.totals.debitedUsd) }}</td>
+                  <td data-label="覆盖率">{{ coverage(d.totals) }}</td>
+                  <td data-label="异常或缺证">
                     <button
                       v-if="d.totals.anomalies"
                       class="llm-text"
@@ -669,15 +672,15 @@ onBeforeUnmount(() => current?.abort());
                     {{ label(r) }}
                   </button>
                 </td>
-                <td>
+                <td data-label="成功 / 请求">
                   {{ number(r.totals.completed) }} / {{ number(r.totals.requests) }}
                 </td>
-                <td>{{ tokens(r.totals.tokens) }}</td>
-                <td>{{ money(r.totals.valueUsd) }}</td>
-                <td>{{ money(r.totals.consumptionUsd) }}</td>
-                <td>{{ money(r.totals.debitedUsd) }}</td>
-                <td>{{ coverage(r.totals) }}</td>
-                <td :class="{ bad: r.totals.anomalies }">
+                <td data-label="Token">{{ tokens(r.totals.tokens) }}</td>
+                <td data-label="标准价值">{{ money(r.totals.valueUsd) }}</td>
+                <td data-label="消费计价">{{ money(r.totals.consumptionUsd) }}</td>
+                <td data-label="实际扣款">{{ money(r.totals.debitedUsd) }}</td>
+                <td data-label="覆盖率">{{ coverage(r.totals) }}</td>
+                <td data-label="异常或缺证" :class="{ bad: r.totals.anomalies }">
                   {{ number(r.totals.anomalies) }}
                 </td>
               </tr>
@@ -966,6 +969,51 @@ td:first-child button {
   }
   .block {
     gap: 10px;
+  }
+  form input[type="search"] {
+    width: 100%;
+  }
+  form :is(select, button) {
+    flex: 1;
+  }
+  .scroll table,
+  .scroll tbody {
+    display: block;
+    width: 100%;
+  }
+  .scroll thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .scroll tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    border-top: 1px solid var(--rv-border);
+    padding-block: 12px;
+  }
+  .scroll tr td {
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .scroll td:first-child {
+    grid-column: 1 / -1;
+  }
+  .scroll td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    font-size: 12px;
+    color: var(--rv-text-secondary);
   }
 }
 </style>

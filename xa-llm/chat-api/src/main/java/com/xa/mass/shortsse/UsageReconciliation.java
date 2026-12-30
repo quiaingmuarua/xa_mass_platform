@@ -152,6 +152,7 @@ public final class UsageReconciliation {
 
     private static long millis(LocalDate d,ZoneId zone) { return d.atStartOfDay(zone).toInstant().toEpochMilli(); }
     private static LocalDate parse(String value) {
+        if (value.length()!=10) throw invalid();
         try { return LocalDate.parse(value); }
         catch (DateTimeException e) { throw invalid(); }
     }
@@ -268,7 +269,12 @@ public final class UsageReconciliation {
             default -> throw invalid();
         };
         var snapshotScope=scope(caller,"cut",Map.of());
-        var pageScope=scope(caller,"list",p);
+        // The authenticated Boundary carries the resolved instants. A first page
+        // without explicit dates and the UI's echoed calendar range must agree.
+        var filters=new HashMap<>(p);
+        filters.remove("from");
+        filters.remove("to");
+        var pageScope=scope(caller,"list",filters);
         if (p.containsKey("cursor") && p.containsKey("snapshot")) throw invalid();
         Boundary prior=p.containsKey("cursor")?queries.open(p.get("cursor"),pageScope):
                 p.containsKey("snapshot")?queries.open(p.get("snapshot"),snapshotScope):null;

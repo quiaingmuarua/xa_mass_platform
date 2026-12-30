@@ -58,6 +58,16 @@ class UsageReconciliationTest {
             var second=reports.report(MANAGER,Map.of("limit","100","cursor",first.nextCursor()));
             assertThat(second.rows()).hasSize(30).doesNotContainAnyElementsOf(first.rows());
             assertThat(second.global()).isEqualTo(first.global());
+            // The browser resolves month-to-date after the very first response and
+            // sends both dates on the next page, including across local midnight.
+            var explicit=reports.report(MANAGER,Map.of("limit","100","cursor",first.nextCursor(),
+                    "from",first.period().from().toString(),"to",first.period().to().toString()));
+            assertThat(explicit.rows()).isEqualTo(second.rows());
+            assertThatThrownBy(()->reports.report(MANAGER,Map.of("limit","100","cursor",first.nextCursor(),
+                    "from",first.period().from().minusDays(1).toString(),"to",first.period().to().toString())))
+                    .isInstanceOf(Failure.class);
+            assertThatThrownBy(()->reports.report(MANAGER,Map.of("limit","100","cursor",first.nextCursor(),
+                    "issue","unpriced"))).isInstanceOf(Failure.class);
             var agent=reports.report(MANAGER,Map.of("groupBy","agent","snapshot",first.snapshot()));
             assertThat(agent.rows()).extracting(r->r.subject().kind())
                     .containsExactlyInAnyOrder("agent","unknown","direct","other");
@@ -78,6 +88,8 @@ class UsageReconciliationTest {
             assertThat(line.call().provider()).isNull();
             assertThat(line.call().preferredProvider()).isNull();
             assertThat(line.agency()).isEqualTo("other");
+            assertThatThrownBy(()->q.history(MANAGER,Map.of("reconciliation",first.snapshot(),"day","+999999999-12-31")))
+                    .isInstanceOf(Failure.class);
             assertThat(q.history(MANAGER,Map.of("reconciliation",first.snapshot(),"customerKind","unknown"))
                     .rows().getFirst().call().userId()).isEqualTo("usr1127");
             assertThatThrownBy(()->q.history(VIEWER,Map.of("reconciliation",first.snapshot()))).isInstanceOf(RuntimeException.class);
