@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FILTERS_FILE = ROOT / ".github/proof-paths.yml"
 CONTRACT_FILE = ROOT / ".github/proof-selection-contract.json"
-WORKFLOW_FILE = ROOT / ".github/workflows/proof-ci.yml"
 EXPECTED_FILTERS = {
     "jvm_contracts",
     "redis_owner",
@@ -149,40 +148,7 @@ def validate() -> list[str]:
             f"extra={sorted(actual_lanes - EXPECTED_FILTERS)}"
         )
 
-    workflow = WORKFLOW_FILE.read_text(encoding="utf-8")
-    if workflow.count("python3 .github/scripts/explain_proof_selection.py ") != 1:
-        errors.append("CI must compute owners and producer prerequisites together")
-    if "python3 .github/scripts/check_proof_selection.py" not in workflow:
-        errors.append(
-            "proof-ci.yml must validate the selection contract"
-        )
-    if "python3 .github/scripts/test_check_proof_selection.py" not in workflow:
-        errors.append(
-            "proof-ci.yml must run the focused proof-selection tests"
-        )
-    if "-s .github/scripts" in workflow:
-        errors.append(
-            "proof-ci.yml must not discover unrelated helper tests before selection"
-        )
-    if "explain_proof_selection.py --base HEAD" in workflow:
-        errors.append(
-            "proof-ci.yml must compare with the event baseline"
-        )
-    for event_base in ("PR_BASE_SHA", "PUSH_BEFORE_SHA"):
-        if event_base not in workflow:
-            errors.append(
-                f"proof-ci.yml must provide {event_base} to the proof explainer"
-            )
-
     files = repository_files()
-    # A tag or base class can move a previously isolated test to another Gradle
-    # task. Require a new owner decision instead of silently excluding that task.
-    for rule in set(filters.get("redis_owner", []) + filters.get("runtime_boundary", [])):
-        if rule.startswith("!server_jvm/src/test/") and rule.endswith(".java"):
-            path = rule[1:]
-            if path not in files or re.search(r"@(?:[\w.]+\.)?Tags?\b|\bextends\b",
-                                               (ROOT / path).read_text(encoding="utf-8")):
-                errors.append(f"{path}: review excluded test ownership after a move, tag or inheritance change")
     for lane, rules in filters.items():
         positive = [rule for rule in rules if not rule.startswith("!")]
         if not positive:

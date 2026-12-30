@@ -634,7 +634,9 @@ larger indexed range and keep customer export outside the database permit.
 hundred rows, a sparse continuation, old dates, snapshot changes, permission
 isolation, opposite daily discrepancies, wallet progress and cross-zone posting.
 The packaged Usage journey compares actual instance identities to the independent
-simulator and walks from the business report into the platform wallet.
+simulator. Trace one charged delivery by call ID through the customer's business
+report and signed wallet debit. Verify the actual instance, agent, amount and
+posting day, then check the user and inclusive dates in the opened wallet.
 `UsageScaleTest` measures storage visibility independently of inference.
 The optional [mixed usage study](../../xa-llm/acceptance/README.md#reporting-at-scale)
 compares V8 and the candidate using the same synthetic members, real Hosts
@@ -770,10 +772,6 @@ locality or actual charges. PRs use fixtures only.
 accounting, provenance and publishing tests once. Performance scores do not gate PRs or releases.
 
 ## product_coexistence
-
-Boot Business Composition and the candidate Preview partition are both required.
-The former starts with its own Redis and PostgreSQL before archives exist.
-The latter checks the actual extracted pages and original business journeys.
 
 Product Coexistence consumes the verified Preview ZIP, checks its producer commit, attempt and digest, and launches an isolated Runtime. Its manual small run builds a candidate locally. The manual Messages sending workload stages the product from source.
 

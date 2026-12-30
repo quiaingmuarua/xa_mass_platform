@@ -1687,8 +1687,12 @@ the trace. Isolate the Desktop mapping revision from price-only edits.
 
 Compare the actual Host and provider with the simulator account and Token
 vector, including identical provider names on separate Hosts. Open **业务对账**,
-check all three totals, select an agent, open a customer and find their wallet
-from the original receipts. Repeat missing final stream usage on an observation
+check all three totals, select an agent and open a customer. Match a paid
+call to the original wallet receipt by ID, then check the instance, agent,
+debit and posting day in the opened detail. Follow the wallet link and verify
+the selected user and the inclusive date range. Check repricing through the
+member's effective rates and unchanged historical receipts. Repeat missing
+final stream usage on an observation
 group and a free group before the chargeable streak. All have incomplete standard
 evidence and only the paid route can pause. Check that the business report
 discloses the deliberately dropped observation.

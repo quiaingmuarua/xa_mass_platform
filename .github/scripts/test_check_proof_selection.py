@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_proof_selection as proof_selection
-from explain_proof_selection import explain, prerequisites, stages
+from explain_proof_selection import affected, explain, prerequisites, stages
 
 
 class ProofSelectionContractTest(unittest.TestCase):
@@ -206,6 +206,16 @@ class ProofSelectionContractTest(unittest.TestCase):
                 output.assert_any_call("llm_capacity_checks=" + owner)
                 output.assert_any_call("candidate_preview=" + preview)
                 output.assert_any_call("candidate_distributions=" + distributions)
+
+    def test_restructured_test_conservatively_expands_instead_of_rejecting_refactoring(self):
+        filters = proof_selection.load_filters()
+        path = "server_jvm/src/test/java/com/xa/mass/server/credits/WalletReconciliationTest.java"
+        with tempfile.TemporaryDirectory() as temp, patch("explain_proof_selection.ROOT", Path(temp)):
+            source = Path(temp) / path
+            source.parent.mkdir(parents=True)
+            for content in ('@Tag("redis-owner") class Report {}', 'class Report extends Fixture {}'):
+                source.write_text(content)
+                self.assertEqual({"jvm_contracts", "redis_owner", "runtime_boundary"}, affected(path, filters))
 
     def test_independent_suites_never_mask_shared_or_manual_inputs(self):
         groups = {

@@ -346,13 +346,9 @@ tests real TARGET admission, startup rejection and zero-Worker readiness
 with the inference Task still absent. It also requests the built pages with
 the previous ZIP timestamp and checks their cache headers and referenced bundles.
 
-The default task runs all composition cases and builds its frontend locally.
-Proof CI runs the disjoint `-PxaMassComposition=business` cases immediately.
-Product Coexistence runs the `preview-delivery` subset with
-`-PxaMassComposition=preview` and
-`-PxaMassPreviewFrontend=<extracted Preview>/frontend/dist`. Tag a new case
-that needs static files with both `scenario-composition` and `preview-delivery`.
-Both partitions reject an empty suite or any skipped test.
+The composition tests build their frontend locally by default. Product CI
+passes `-PxaMassPreviewFrontend=<extracted Preview>/frontend/dist` to run the
+same tests against the verified candidate's static files.
 
 The Boot JAR retains the external `xa-mass-server-jvm` name. [Runtime distribution](../distribution/server/README.md)
 owns ZIP delivery, frontend builds, diagnostic dictionaries and archive proof.

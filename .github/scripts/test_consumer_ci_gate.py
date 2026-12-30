@@ -1,111 +1,111 @@
 from __future__ import annotations
 
-import os
 import importlib.util
 import json
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
+
+import proof_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class ConsumerProofGateTest(unittest.TestCase):
-    def run_gate(self, *, manual=False, stages=False, **overrides):
-        workflow = (ROOT / ".github/workflows/proof-ci.yml").read_text(encoding="utf-8")
-        decisions, gate = workflow.split("      - name: Require every selected proof lane", 1)
-        if stages:
-            gate = decisions.split("      - name: Require complete, compatible stage decisions", 1)[1]
-        script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
-        environment = dict(os.environ)
-        for name in set(re.findall(r"\$([A-Z_]+)", script)):
-            if name.endswith("_SELECTED"):
-                environment[name] = "false"
-            elif name.endswith("_RESULT"):
-                environment[name] = "success" if manual else "skipped"
-        environment.update(EVENT_NAME="workflow_dispatch" if manual else "push",
-                           CHANGES_RESULT="success", DOCS_RESULT="success")
-        environment.update(overrides)
-        bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == "nt" else None
-        executable = str(bash) if bash and bash.is_file() else shutil.which("bash")
-        self.assertIsNotNone(executable, "Proof Gate contract requires Bash")
-        with tempfile.TemporaryDirectory() as directory:
-            environment["GITHUB_STEP_SUMMARY"] = (Path(directory) / "summary").as_posix()
-            return subprocess.run([executable, "-c", script], env=environment,
-                                  capture_output=True, text=True).returncode
+    @staticmethod
+    def jobs(*selected, manual=False):
+        owners = set(proof_gate.DECISIONS) if manual else set(selected)
+        active = proof_gate.ALWAYS | owners
+        if manual:
+            active.add(proof_gate.RELEASE)
+        jobs = {job: {"result": "success" if job in active else "skipped", "outputs": {}}
+                for job in proof_gate.ALWAYS | set(proof_gate.DECISIONS) | {proof_gate.RELEASE}}
+        choices = jobs["changes"]["outputs"]
+        choices.update({key: str(job in owners).lower() for job, key in proof_gate.DECISIONS.items()})
+        choices.update(preflight="success", android_consumer=str(manual).lower(),
+                       android_suite="all", runtime_suite="all", usage_evidence=str(manual).lower(),
+                       provider_delivery="true")
+        if manual:
+            jobs["product-coexistence"]["outputs"]["usage_outcome"] = "success"
+        return jobs
 
-    def test_manual_gate_requires_all_profiles_and_missing_decisions_fail(self):
-        complete = dict(ANDROID="all", RUNTIME="all", USAGE="true", DELIVERY="true",
-                        CANDIDATE_PREVIEW_SELECTED="true", PRODUCT_USAGE="success", CHAT_USAGE="skipped")
-        for result in ("skipped", "failure", "cancelled", ""):
-            self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, PRODUCT_USAGE=result)))
-        self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, CHAT_USAGE="success")))
-        direct = dict(complete, CANDIDATE_PREVIEW_SELECTED="false", PRODUCT_USAGE="", CHAT_USAGE="success")
-        self.assertEqual(0, self.run_gate(stages=True, **direct))
-        self.assertNotEqual(0, self.run_gate(stages=True, **dict(direct, CHAT_USAGE="skipped")))
-        self.assertEqual(0, self.run_gate(manual=True, stages=True, **complete))
-        for key, choices in (("ANDROID", ["batch-checks", "messages", "mixed"]), ("RUNTIME", ["installation"]),
-                             ("USAGE", ["false"]), ("DELIVERY", ["false"])):
-            for value in choices:
-                partial = dict(complete, **{key: value})
-                self.assertEqual(0, self.run_gate(stages=True, **partial))
-                self.assertNotEqual(0, self.run_gate(stages=True, manual=True, **partial))
-            self.assertNotEqual(0, self.run_gate(stages=True, **dict(complete, **{key: ""})))
-        self.assertNotEqual(0, self.run_gate(JVM_CONTRACTS_SELECTED=""))
-        self.assertNotEqual(0, self.run_gate(manual=True, BOOT_COMPOSITION_RESULT="skipped"))
+    def test_every_owner_producer_and_consumer_is_binding(self):
+        for manual, selected in (
+            (True, ()), (False, ()), (False, ("android-host",)),
+            (False, ("candidate-distributions", "independent-consumer")),
+            (False, ("candidate-distributions", "chat-provider")),
+            (False, ("candidate-distributions", "candidate-preview", "product-coexistence", "chat-provider")),
+        ):
+            jobs = self.jobs(*selected, manual=manual)
+            proof_gate.evaluate(jobs, manual=manual)
+            for job, task in jobs.items():
+                for outcome in ("success", "skipped", "failure", "cancelled", ""):
+                    if outcome == task["result"]:
+                        continue
+                    with self.subTest(job=job, outcome=outcome, manual=manual), self.assertRaises(ValueError):
+                        proof_gate.evaluate({**jobs, job: dict(task, result=outcome)}, manual=manual)
 
-    def test_independent_consumer_requires_the_candidate_and_skips_unrelated_consumers(self):
-        selected = dict(CANDIDATE_DISTRIBUTIONS_SELECTED="true", CANDIDATE_DISTRIBUTIONS_RESULT="success",
-                        INDEPENDENT_CONSUMER_SELECTED="true", INDEPENDENT_CONSUMER_RESULT="success")
-        self.assertEqual(0, self.run_gate(**selected))
-        for key in ("CANDIDATE_DISTRIBUTIONS_RESULT", "INDEPENDENT_CONSUMER_RESULT"):
-            for outcome in ("skipped", "failure", ""):
-                with self.subTest(key=key, outcome=outcome):
-                    self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
-        for extra in ("ANDROID_APK_RESULT", "RUNTIME_DISTRIBUTION_RESULT", "CANDIDATE_PREVIEW_RESULT"):
-            self.assertNotEqual(0, self.run_gate(**dict(selected, **{extra: "success"})))
+    def test_missing_dependency_or_decision_is_never_a_skip(self):
+        jobs = self.jobs()
+        for key in ("changes", "docs-contract", "candidate-preview", "forward-upgrade", "android-emulator-worker"):
+            with self.assertRaises(ValueError):
+                proof_gate.evaluate({k: v for k, v in jobs.items() if k != key}, manual=False)
+        del jobs["changes"]["outputs"]["jvm_contracts"]
+        with self.assertRaises(ValueError):
+            proof_gate.evaluate(jobs, manual=False)
 
-    def test_chat_requires_only_selected_producers_and_cannot_silently_skip(self):
-        event = dict(CANDIDATE_DISTRIBUTIONS_SELECTED="true", CANDIDATE_DISTRIBUTIONS_RESULT="success",
-                     CHAT_PROVIDER_SELECTED="true", CHAT_PROVIDER_RESULT="success")
-        for preview in (False, True):
-            if preview:
-                event.update(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success")
-            self.assertEqual(0, self.run_gate(**event))
-            for key in [k for k in event if k.endswith("_RESULT")]:
-                for outcome in ("failure", "cancelled", "skipped", ""):
-                    self.assertNotEqual(0, self.run_gate(**dict(event, **{key: outcome})))
+    def test_missing_producers_and_unconfirmed_preflight_are_rejected(self):
+        for consumer in ("product-coexistence", "chat-provider", "android-emulator-worker",
+                         "forward-upgrade", "independent-consumer", "runtime-distribution"):
+            with self.assertRaises(ValueError):
+                proof_gate.evaluate(self.jobs(consumer), manual=False)
+        jobs = self.jobs()
+        jobs["changes"]["outputs"]["preflight"] = "skipped"
+        with self.assertRaises(ValueError):
+            proof_gate.evaluate(jobs, manual=False)
 
-    def test_pure_owner_checks_need_no_archive_chain(self):
-        self.assertNotEqual(0, self.run_gate(CHANGES_RESULT="failure"))
-        self.assertEqual(0, self.run_gate(ANDROID_HOST_SELECTED="true", ANDROID_HOST_RESULT="success"))
+    def test_mixed_consumer_uses_its_own_apks_unless_the_sdk_is_also_selected(self):
+        jobs = self.jobs("android-emulator-worker", "candidate-distributions")
+        choices = jobs["changes"]["outputs"]
+        choices["android_suite"] = "mixed"
+        proof_gate.evaluate(jobs, manual=False)
+        choices["android_consumer"] = "true"
+        with self.assertRaises(ValueError):
+            proof_gate.evaluate(jobs, manual=False)
+        jobs["android-apk"]["result"] = "success"
+        choices["android_apk"] = "true"
+        proof_gate.evaluate(jobs, manual=False)
+        choices["android_consumer"] = "false"
+        with self.assertRaises(ValueError):
+            proof_gate.evaluate(jobs, manual=False)
 
-    def test_complete_manual_proof_rejects_missing_candidate_and_emulator(self):
-        self.assertEqual(0, self.run_gate(manual=True))
-        self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_DISTRIBUTIONS_RESULT="skipped"))
-        self.assertNotEqual(0, self.run_gate(manual=True, ANDROID_EMULATOR_RESULT="failure"))
-        self.assertNotEqual(0, self.run_gate(manual=True, INDEPENDENT_CONSUMER_RESULT="skipped"))
-        self.assertNotEqual(0, self.run_gate(manual=True, FORWARD_UPGRADE_RESULT="skipped"))
-        self.assertNotEqual(0, self.run_gate(FORWARD_UPGRADE_SELECTED="true",FORWARD_UPGRADE_RESULT="failure"))
-        self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_PREVIEW_RESULT="skipped"))
+    def test_exactly_one_consumer_must_prove_usage(self):
+        for preview in (True, False):
+            jobs = self.jobs("candidate-distributions", "chat-provider",
+                             *(("candidate-preview", "product-coexistence") if preview else ()))
+            jobs["changes"]["outputs"]["usage_evidence"] = "true"
+            selected, other = ("product-coexistence", "chat-provider") if preview else ("chat-provider", "product-coexistence")
+            jobs[selected]["outputs"]["usage_outcome"] = "success"
+            proof_gate.evaluate(jobs, manual=False)
+            for result in ("skipped", "failure", "cancelled", ""):
+                with self.assertRaises(ValueError):
+                    jobs[selected]["outputs"]["usage_outcome"] = result
+                    proof_gate.evaluate(jobs, manual=False)
+            jobs[selected]["outputs"]["usage_outcome"] = jobs[other]["outputs"]["usage_outcome"] = "success"
+            with self.assertRaises(ValueError):
+                proof_gate.evaluate(jobs, manual=False)
 
-    def test_product_selection_and_complete_manual_proof_require_success(self):
-        selected = dict(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success",
-                        PRODUCT_COEXISTENCE_SELECTED="true", PRODUCT_COEXISTENCE_RESULT="success", BOOT_COMPOSITION_RESULT="success")
-        self.assertEqual(0, self.run_gate(**selected))
-        for outcome in ("failure", "cancelled", "skipped", ""):
-            with self.subTest(outcome=outcome):
-                for key in ("PRODUCT_COEXISTENCE_RESULT", "CANDIDATE_PREVIEW_RESULT", "BOOT_COMPOSITION_RESULT"):
-                    self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
-                self.assertNotEqual(0, self.run_gate(manual=True,
-                                                   PRODUCT_COEXISTENCE_RESULT=outcome))
-        self.assertEqual(0, self.run_gate(PRODUCT_COEXISTENCE_RESULT="skipped"))
-        self.assertNotEqual(0, self.run_gate(PRODUCT_COEXISTENCE_RESULT="success"))
+    def test_manual_proof_cannot_narrow_any_stage(self):
+        for key, choices in (("android_suite", ["batch-checks", "messages", "mixed"]),
+                             ("runtime_suite", ["installation"]), ("usage_evidence", ["false"]),
+                             ("provider_delivery", ["false"])):
+            for value in choices + [""]:
+                jobs = self.jobs(manual=True)
+                jobs["changes"]["outputs"][key] = value
+                with self.assertRaises(ValueError):
+                    proof_gate.evaluate(jobs, manual=True)
 
 
 class AndroidConsumerCredentialBuildTest(unittest.TestCase):

@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from check_proof_selection import EXPECTED_FILTERS, ROOT, lane_matches, load_filters
+from check_proof_selection import EXPECTED_FILTERS, ROOT, load_filters, selected_lanes
 
 
 def prerequisites(lanes: set[str], android_suite: str = "all") -> dict[str, bool]:
@@ -108,6 +108,19 @@ def stages(selected: dict[str, list[str]], manual: bool) -> dict[str, str]:
     }
 
 
+def affected(path: str, filters: dict[str, list[str]]) -> set[str]:
+    lanes = selected_lanes(path, filters)
+    # An explicit single-owner test exemption is safe only for a plain class.
+    # An inherited/tagged test may have moved to a different JUnit task. Expand
+    # its coverage rather than prohibiting a new base class or extension.
+    if path.startswith("server_jvm/src/test/") and lanes == {"jvm_contracts"}:
+        source = ROOT / path
+        if not source.is_file() or re.search(r"@(?:[\w.]+\.)?Tags?\b|\bextends\b|\bimplements\b",
+                                             source.read_text(encoding="utf-8")):
+            lanes.update({"redis_owner", "runtime_boundary"})
+    return lanes
+
+
 def explain(base: str, *, manual: bool = False, outstanding: str | None = None, output=None) -> set[str]:
     filters = load_filters()
     paths = changed_paths(base)
@@ -117,7 +130,7 @@ def explain(base: str, *, manual: bool = False, outstanding: str | None = None, 
     print(f"base={base} changedFiles={len(paths)}")
     selected: dict[str, list[str]] = {}
     for path in paths:
-        lanes = sorted(lane for lane, rules in filters.items() if lane_matches(path, rules))
+        lanes = sorted(affected(path, filters))
         if not lanes and "/src/main/" in path and not path.endswith(".md"):
             raise ValueError(f"Production input has no proof owner: {path!r}")
         print(f"file {path!r}: {', '.join(lanes) if lanes else 'no path-selected lane'}")

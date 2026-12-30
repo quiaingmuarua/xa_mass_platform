@@ -35,7 +35,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      preflight: ${{ steps.contracts.outcome }}
       version: ${{ steps.release.outputs.version }}
+      android_consumer: ${{ steps.jobs.outputs.android_consumer }}
       android_suite: ${{ steps.jobs.outputs.android_suite }}
       runtime_suite: ${{ steps.jobs.outputs.runtime_suite }}
       usage_evidence: ${{ steps.jobs.outputs.usage_evidence }}
@@ -73,6 +75,7 @@ jobs:
           python3 .github/scripts/test_prepare_release.py
           python3 .github/scripts/test_release.py
       - name: Verify proof selection contract
+        id: contracts
         run: |
           python3 .github/scripts/test_check_proof_selection.py
           python3 .github/scripts/check_proof_selection.py
@@ -1314,32 +1317,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  boot-composition:
-    name: Boot Business Composition
-    needs: changes
-    if: needs.changes.outputs.product_coexistence == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      redis:
-        image: redis:7.4.10
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s
-          --health-timeout 3s --health-retries 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-postgresql
-      - uses: ./.github/actions/setup-jvm
-      - name: Verify business assembly independently of the Preview ZIP
-        run: ./gradlew :server_boot_jvm:scenarioCompositionIntegrationTest -PxaMassComposition=business --console=plain
-      - name: Summarize Boot business tests
-        if: always()
-        run: >-
-          python3 .github/scripts/summarize_junit.py
-          --label "Boot Business Composition" --require-reports
-          "server_boot_jvm/build/test-results/scenarioCompositionIntegrationTest/TEST-*.xml"
-
   product-coexistence:
     name: Product Coexistence
     needs: [changes, candidate-distributions, candidate-preview]
@@ -1377,135 +1354,16 @@ jobs:
       - candidate-preview
       - chat-provider
       - chat-release-consumer
-      - boot-composition
       - product-coexistence
       - docs-contract
     runs-on: ubuntu-24.04
     timeout-minutes: 2
-    env:
-      EVENT_NAME: ${{ github.event_name }}
-      CHANGES_RESULT: ${{ needs.changes.result }}
-      JVM_CONTRACTS_SELECTED: ${{ needs.changes.outputs.jvm_contracts }}
-      JVM_CONTRACTS_RESULT: ${{ needs.jvm-contracts.result }}
-      REDIS_OWNER_SELECTED: ${{ needs.changes.outputs.redis_owner }}
-      REDIS_OWNER_RESULT: ${{ needs.redis-owner.result }}
-      RUNTIME_BOUNDARY_SELECTED: ${{ needs.changes.outputs.runtime_boundary }}
-      RUNTIME_BOUNDARY_RESULT: ${{ needs.runtime-boundary.result }}
-      WORKER_DYNAMIC_MATCHING_SELECTED: ${{ needs.changes.outputs.worker_dynamic_matching }}
-      WORKER_DYNAMIC_MATCHING_RESULT: ${{ needs.worker-dynamic-matching.result }}
-      ANDROID_HOST_SELECTED: ${{ needs.changes.outputs.android_host }}
-      ANDROID_HOST_RESULT: ${{ needs.android-host.result }}
-      CANDIDATE_DISTRIBUTIONS_SELECTED: ${{ needs.changes.outputs.candidate_distributions }}
-      CANDIDATE_DISTRIBUTIONS_RESULT: ${{ needs.candidate-distributions.result }}
-      ANDROID_APK_SELECTED: ${{ needs.changes.outputs.android_apk }}
-      ANDROID_APK_RESULT: ${{ needs.android-apk.result }}
-      ANDROID_EMULATOR_SELECTED: ${{ needs.changes.outputs.android_emulator }}
-      ANDROID_EMULATOR_RESULT: ${{ needs.android-emulator-worker.result }}
-      FRONTEND_SELECTED: ${{ needs.changes.outputs.frontend }}
-      FRONTEND_RESULT: ${{ needs.frontend.result }}
-      RUNTIME_DISTRIBUTION_SELECTED: ${{ needs.changes.outputs.runtime_distribution }}
-      RUNTIME_DISTRIBUTION_RESULT: ${{ needs.runtime-distribution.result }}
-      FORWARD_UPGRADE_SELECTED: ${{ needs.changes.outputs.forward_upgrade }}
-      FORWARD_UPGRADE_RESULT: ${{ needs.forward-upgrade.result }}
-      INDEPENDENT_CONSUMER_SELECTED: ${{ needs.changes.outputs.independent_consumer }}
-      INDEPENDENT_CONSUMER_RESULT: ${{ needs.independent-consumer.result }}
-      CANDIDATE_PREVIEW_SELECTED: ${{ needs.changes.outputs.candidate_preview }}
-      CANDIDATE_PREVIEW_RESULT: ${{ needs.candidate-preview.result }}
-      CHAT_PROVIDER_SELECTED: ${{ needs.changes.outputs.chat_provider }}
-      CHAT_PROVIDER_RESULT: ${{ needs.chat-provider.result }}
-      CHAT_RELEASE_RESULT: ${{ needs.chat-release-consumer.result }}
-      PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
-      BOOT_COMPOSITION_RESULT: ${{ needs.boot-composition.result }}
-      PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
-      DOCS_RESULT: ${{ needs.docs-contract.result }}
     steps:
-      - name: Require complete, compatible stage decisions
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Reconcile the selected owners with the actual job and receipt outcomes
         env:
-          ANDROID: ${{ needs.changes.outputs.android_suite }}
-          RUNTIME: ${{ needs.changes.outputs.runtime_suite }}
-          USAGE: ${{ needs.changes.outputs.usage_evidence }}
-          DELIVERY: ${{ needs.changes.outputs.provider_delivery }}
-          CHAT_USAGE: ${{ needs.chat-provider.outputs.usage_outcome }}
-          PRODUCT_USAGE: ${{ needs.product-coexistence.outputs.usage_outcome }}
-        run: |
-          set -euo pipefail
-          [[ "$ANDROID" =~ ^(all|mixed|batch-checks|messages)$ && "$RUNTIME" =~ ^(all|installation)$ ]]
-          [[ "$USAGE:$DELIVERY" =~ ^(true:true|true:false|false:true)$ ]]
-          if [[ "$USAGE" == true ]]; then
-            if [[ "$CANDIDATE_PREVIEW_SELECTED" == true ]]; then
-              [[ "$PRODUCT_USAGE" == success && "$CHAT_USAGE" != success ]]
-            else
-              [[ "$CHAT_USAGE" == success && "$PRODUCT_USAGE" != success ]]
-            fi
-          fi
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$ANDROID:$RUNTIME:$USAGE:$DELIVERY" == all:all:true:true ]]
-          fi
-      - name: Require every selected proof lane
-        shell: bash
-        run: |
-          failed=0
-          if [ "$CHANGES_RESULT" != "success" ]; then
-            echo "Change classification failed: $CHANGES_RESULT"
-            failed=1
-          fi
-
-          check_lane() {
-            name=$1
-            selected=$2
-            result=$3
-            if [[ "$selected" != true && "$selected" != false ]]; then
-              echo "Missing decision for $name"
-              failed=1
-            fi
-            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-              selected=true
-            fi
-            if [ "$selected" = "true" ]; then
-              expected=success
-            else
-              expected=skipped
-            fi
-            echo "- **$name:** selected=$selected, result=$result" \
-              >> "$GITHUB_STEP_SUMMARY"
-            if [ "$result" != "$expected" ]; then
-              echo "$name expected $expected but was $result"
-              failed=1
-            fi
-          }
-
-          check_lane \
-            "JVM Contracts" "$JVM_CONTRACTS_SELECTED" "$JVM_CONTRACTS_RESULT"
-          check_lane \
-            "Redis Owner" "$REDIS_OWNER_SELECTED" "$REDIS_OWNER_RESULT"
-          check_lane \
-            "Runtime Boundary" "$RUNTIME_BOUNDARY_SELECTED" "$RUNTIME_BOUNDARY_RESULT"
-          check_lane \
-            "Worker Dynamic Matching" "$WORKER_DYNAMIC_MATCHING_SELECTED" "$WORKER_DYNAMIC_MATCHING_RESULT"
-          check_lane \
-            "Android Host" "$ANDROID_HOST_SELECTED" "$ANDROID_HOST_RESULT"
-          check_lane \
-            "Candidate Distribution Archives" "$CANDIDATE_DISTRIBUTIONS_SELECTED" "$CANDIDATE_DISTRIBUTIONS_RESULT"
-          check_lane \
-            "Android APK Assembly" "$ANDROID_APK_SELECTED" "$ANDROID_APK_RESULT"
-          check_lane \
-            "Android Worker Proof" "$ANDROID_EMULATOR_SELECTED" "$ANDROID_EMULATOR_RESULT"
-          check_lane \
-            "Frontend" "$FRONTEND_SELECTED" "$FRONTEND_RESULT"
-          check_lane \
-            "Runtime Distribution" "$RUNTIME_DISTRIBUTION_SELECTED" "$RUNTIME_DISTRIBUTION_RESULT"
-          check_lane \
-            "Independent Runtime Consumer" "$INDEPENDENT_CONSUMER_SELECTED" "$INDEPENDENT_CONSUMER_RESULT"
-          check_lane \
-            "Candidate Preview Archive" "$CANDIDATE_PREVIEW_SELECTED" "$CANDIDATE_PREVIEW_RESULT"
-          check_lane \
-            "Chat Provider" "$CHAT_PROVIDER_SELECTED" "$CHAT_PROVIDER_RESULT"
-          check_lane "Boot Business Composition" "$PRODUCT_COEXISTENCE_SELECTED" "$BOOT_COMPOSITION_RESULT"
-          check_lane "Forward Upgrade" "$FORWARD_UPGRADE_SELECTED" "$FORWARD_UPGRADE_RESULT"
-          check_lane "Chat Release Consumer" "false" "$CHAT_RELEASE_RESULT"
-          check_lane \
-            "Product Coexistence" "$PRODUCT_COEXISTENCE_SELECTED" "$PRODUCT_COEXISTENCE_RESULT"
-          check_lane \
-            "Docs Contract" "true" "$DOCS_RESULT"
-
-          exit "$failed"
+          PROOF_JOBS: ${{ toJSON(needs) }}
+        run: python3 -B .github/scripts/proof_gate.py

@@ -1,6 +1,7 @@
 """Durable valuation proof on the packaged console, two Java Hosts and a synthetic origin."""
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack
+from datetime import date, timedelta
 import os
 import subprocess
 from pathlib import Path
@@ -112,10 +113,25 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
     table.get_by_role("button").filter(has_text="alice").click()
     report.get_by_text("实扣期间核对", exact=False).wait_for()
     click(report, "查看原始调用")
-    report.locator(".calls tbody tr").first.click()
-    panel = page.locator(".usage-detail")
-    panel.get_by_text("钱包记账日", exact=True).wait_for()
-    require("agenta" in panel.inner_text() and "remote-" in panel.inner_text(), "Missing original attribution")
+    # Choose an actual paid delivery by identity. An arbitrary first row or a
+    # different call from the same agent must not satisfy this witness.
+    paid = next(row for row in reversed(calls) if row["call"]["userId"] == "alice"
+                and row["debitStatus"] == "charged" and row["call"].get("messageId"))
+    call = paid["call"]
+    detail = http(HISTORY + "?reconciliation=" + first["snapshot"] + "&user=alice")
+    voucher, = (row for row in detail["rows"] if row["callId"] == paid["callId"])
+    day = voucher["postingDay"]
+    raw = http("/api/v1/credits/reconciliation/alice/receipts?source=llm&day=" + day)
+    debit, = (row for row in raw["rows"] if row["id"] == paid["callId"])
+    require(Decimal(debit["amountUsd"]) == -Decimal(paid["debitedUsd"]), "Wrong wallet receipt")
+    report.get_by_role("row").filter(has_text=call["messageId"]).click()
+    panel = page.get_by_role("dialog").filter(has_text=paid["callId"])
+    panel.wait_for()
+    shown = panel.inner_text()
+    require(all(v in shown for v in (call["messageId"], "alice", "agenta", call["provider"], day)),
+            "Opened a different delivery, instance or posting day")
+    require(any("已扣款" in line and line.rstrip().endswith("$" + paid["debitedUsd"])
+                for line in shown.splitlines()), "Displayed debit differs from the receipt")
     page.keyboard.press("Escape")
     panel.wait_for(state="hidden")
     page.set_viewport_size({"width": 390, "height": 844})
@@ -127,8 +143,12 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
             and toolbar.locator(".credit-badge").evaluate("b => b.scrollWidth <= b.clientWidth"),
             "Account tools obscure wallet balance")
     click(report, "进入钱包对账")
-    page.get_by_role("table", name="按日核对").wait_for()
-    require("userId=alice" in page.url and "from=" in page.url and "to=" in page.url, "Lost wallet context")
+    wallet = page.get_by_role("region", name="钱包对账")
+    wallet.get_by_role("table", name="按日核对").wait_for()
+    wallet.get_by_role("heading").filter(has_text="alice").wait_for()
+    require(wallet.get_by_label("开始日期").input_value() == period["from"]
+            and wallet.get_by_label("结束日期").input_value() == str(date.fromisoformat(period["to"]) - timedelta(days=1)),
+            "The wallet lost the selected business period")
     page.context.close()
     print("PASS business periods, independently attributed instances, agent roster, user and wallet handoff", flush=True)
 
@@ -454,7 +474,11 @@ def verify(args, root):
         require("需重新配置 0 把 Key" in editor.inner_text() and "1 把 Key 的适用价格变化" in editor.inner_text(),
                 "Combined review counted one Key twice or changed authorization")
         click(editor,"确认编辑分组")
-        page.get_by_text("保存成功。后续请求使用最新分组。",exact=True).wait_for()
+        def repriced():
+            channels = http(API+"/consumption", key=alice)["channels"]
+            return (Decimal(channels["remote-a"]["multiplier"]) == Decimal("0.5") and
+                    Decimal(channels["remote-b"]["multiplier"]) == Decimal("0.7"))
+        run.wait_for(repriced, 10, "both edited rates visible to the actual member")
         require(authorization == http(API+"/consumption",key=alice)["authorization"] and
                 original_keys == http(API+"/keys",key=alice), "Repricing changed a Key")
         require(history(alice,messageId=mid) == [personal], "Repricing changed a committed amount")

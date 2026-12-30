@@ -755,8 +755,11 @@ A phase can narrow only when all reasons for its job are independent of the
 other phases. Mixed inputs keep their union. The [registry](doc/testing/proof-registry.md)
 owns the distinguishing assertions. Changes to the offline evaluation test alone
 run in selection. When Chat Provider also runs it owns this check. Manual
-dispatch selects every required lane. The final Proof Gate requires each
-selected lane to succeed and each unselected lane to be skipped. For example,
+dispatch selects every required lane. The [Proof Gate](.github/scripts/proof_gate.py)
+compares the selection with the actual job results. It requires successful
+preflight checks and selected jobs, skipped unselected jobs, and matching
+artifact producers for the selected consumers. The tests inject missing outputs,
+failures, cancellations and duplicate receipts into this decision. For example,
 changing the invoice example's `NightlyWorker.java` selects Independent Runtime
 Consumer, Android mixed supply and Candidate Distribution Archives. The mixed
 consumer builds the gateway-authenticated lab variants from the exact SDK and
