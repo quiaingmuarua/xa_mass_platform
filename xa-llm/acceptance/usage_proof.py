@@ -916,7 +916,7 @@ def verify(args, root):
         next_page = endpoint + "?limit=1&cursor=" + chief_page["nextCursor"]
         voucher = HISTORY + "?reconciliation=" + chief_page["snapshot"] + "&user=alice"
         cached = HISTORY + "?scope=global&observe=true&limit=2"
-        for uid, role in (("isolated", "admin"), ("supplyonly", "supplier")):
+        for uid, role in (("isolated", "admin"), ("supptest", "supplier")):
             http("/api/v1/users", dict(userId=uid, displayName=uid, role=role, allProjects=False, projectIds=[]))
             restricted = http("/api/v1/users/" + uid + "/access-key", {})["accessKey"]
             witness.add_credentials({uid: restricted})

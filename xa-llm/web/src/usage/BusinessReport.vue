@@ -973,8 +973,15 @@ td:first-child button {
   form input[type="search"] {
     width: 100%;
   }
-  form :is(select, button) {
-    flex: 1;
+  header form .llm-button {
+    flex: 1 0 auto;
+    padding-inline: 7px;
+    white-space: nowrap;
+    align-self: flex-end;
+  }
+  .block form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .scroll table,
   .scroll tbody {
