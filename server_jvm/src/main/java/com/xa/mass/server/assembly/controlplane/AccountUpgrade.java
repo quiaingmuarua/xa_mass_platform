@@ -1,10 +1,13 @@
 package com.xa.mass.server.assembly.controlplane;
 
+import com.xa.mass.server.user.MemberUpgrade;
+import com.xa.mass.server.user.UserDirectory.EnrollmentPolicy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.*;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
 
 /** Runs under the database command's exclusive lock before the first V10 write. */
@@ -35,11 +38,8 @@ final class AccountUpgrade {
                 .initSql("SET xa_mass.provider_owners = '"+String.join(",", owners)+"'").load();
     }
 
-    static void inspect(Connection c, Set<String> owners) throws SQLException {
-        inspect(c, owners, false);
-    }
-
-    static void inspect(Connection c, Set<String> owners, boolean preview) throws SQLException {
+    static void inspect(Connection c, Set<String> owners, Map<String, String> env,
+                        @Nullable EnrollmentPolicy policy, boolean preview) throws SQLException {
         var totals = new TreeMap<String,Integer>();
         // A same-name relation without a successful V10 is not trusted authorization data.
         try (var sql = c.createStatement(); var rows = sql.executeQuery("""
@@ -50,6 +50,7 @@ final class AccountUpgrade {
                 """)) {
             if (rows.next()) throw new SQLException("Unverified V10 account objects. Reconcile before upgrade.");
         }
+        var members = MemberUpgrade.beforeV10(c, env, policy);
         var evidence = new TreeMap<String, Set<String>>();
         var projects = grants(c, "platform.user_projects", "project_id");
         var groups = grants(c, "platform.user_worker_groups", "worker_group_id");
@@ -111,7 +112,9 @@ final class AccountUpgrade {
                     default -> role;
                 };
                 if (split) conflicts++;
-                totals.merge(Set.of("admin","operator","member","supplier","agent-reader").contains(next)
+                else members.afterSplit(id, next, projects.getOrDefault(id, List.of()));
+                if (next.equals("operator")) next = "member";
+                totals.merge(Set.of("admin","member","supplier","agent-reader").contains(next)
                         ? next : "restricted", 1, Integer::sum);
                 if (preview) {
                     if (split) System.out.println(report.writeValueAsString(Map.of("user",id,"from",role,
@@ -125,9 +128,7 @@ final class AccountUpgrade {
         }
         for (var orphan:evidence.keySet())
             System.out.println(report.writeValueAsString(Map.of("missingOwner", orphan, "evidence", evidence.get(orphan))));
-        if (preview) System.out.println(report.writeValueAsString(Map.of(
-                "accountTotals",totals,"conflicts",conflicts + evidence.size())));
-        if (conflicts != 0 || !evidence.isEmpty()) throw new SQLException("Reconcile reserved roles, mixed accounts and registration owners before migration");
+        members.finish(totals, preview, conflicts + evidence.size());
     }
 
     private static Map<String, List<String>> grants(Connection c, String table, String column) throws SQLException {

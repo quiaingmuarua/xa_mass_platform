@@ -407,6 +407,18 @@ def exercise(archive, *, repeats=10, host=None, scale=False, forward=None):
         if forward:
             from forward_upgrade import upgrade
             return upgrade(forward, stack, d, pg, package, host, admin, config, conf, cli, http, pid)
+        # Exercise the resolved installer default through the actual Boot database entry.
+        narrow = json.loads((seed / "users.json").read_bytes())
+        member = next(role for role in narrow["roles"] if role["id"] == "member")
+        member["permissions"] = ["platform.use"]
+        trial = dict(config, initialization={"administrator-seed": write(d / "narrow.json", json.dumps(narrow))},
+                     applications={"llm": {"enabled": True, "remote-supply": True}})
+        write(conf, json.dumps(trial))
+        assert cli("--dry-run", code=3)[0]["code"] == "INITIAL_ACCOUNT_PREFLIGHT"
+        trial["applications"]["llm"]["member-creation-enabled"] = False
+        write(conf, json.dumps(trial))
+        assert cli("--dry-run")[0]["kind"] == "install" and not (d / "etc").exists()
+        write(conf, json.dumps(config))
         assert cli("--dry-run")[0]["kind"] == "install" and not (d / "etc").exists()
         args = [command, "deploy", "--config", conf, "--version", "v" + info["version"]]
         with subprocess.Popen(args, env=env, cwd=d, stdout=subprocess.DEVNULL) as client:

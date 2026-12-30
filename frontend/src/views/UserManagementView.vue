@@ -11,6 +11,8 @@ import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
 import {
   can,
+  canUseConsole,
+  commonRoleLabels,
   customerManagementPreset,
   type Permission,
   permissionLabels
@@ -89,6 +91,12 @@ const definition = computed(() => roles[form.role]);
 const saved = computed(() =>
   consoleIdentity.users.find((u) => u.userId === editing.value)
 );
+const savedPermissions = computed(() => {
+  const user = saved.value;
+  return user?.effectivePermissions?.filter((permission) =>
+    canUseConsole(user, permission)
+  );
+});
 const preset = (permission: Permission) =>
   !!definition.value?.permissions.includes(permission);
 const customerManagement = computed(() => customerManagementPreset(definition.value));
@@ -107,12 +115,6 @@ function roleChanged() {
   form.allProjects = false;
   form.projectIds = restricted.value && preset("chat.use") ? ["chat"] : [];
 }
-const purposes = new Map([
-  ["admin", "管理员"],
-  ["member", "普通成员"],
-  ["supplier", "供应商"],
-  ["agent", "代理商"]
-]);
 const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
@@ -121,7 +123,7 @@ const roleOptions = computed(() =>
     )
     .map(([value, role]) => ({
       value,
-      label: purposes.get(value) ?? role.label
+      label: commonRoleLabels.get(value) ?? role.label
     }))
 );
 const projectOptions = computed(() => [
@@ -580,17 +582,19 @@ function projectLabel(projectId: string) {
               @change="roleChanged"
             >
               <el-option
-                v-for="role in roleOptions.filter((r) => purposes.has(r.value))"
+                v-for="role in roleOptions.filter((r) => commonRoleLabels.has(r.value))"
                 :key="role.value"
                 :value="role.value"
                 :label="`${role.label} · ${role.value}`"
               />
               <el-option-group
-                v-if="roleOptions.some((r) => !purposes.has(r.value))"
+                v-if="roleOptions.some((r) => !commonRoleLabels.has(r.value))"
                 label="高级 · 自定义及既有受限角色"
               >
                 <el-option
-                  v-for="role in roleOptions.filter((r) => !purposes.has(r.value))"
+                  v-for="role in roleOptions.filter(
+                    (r) => !commonRoleLabels.has(r.value)
+                  )"
                   :key="role.value"
                   :value="role.value"
                   :label="`${role.label} · ${role.value}`"
@@ -605,16 +609,15 @@ function projectLabel(projectId: string) {
             />
             全平台管理（含账号、角色和共享资源）
           </label>
-          <details v-if="saved?.effectivePermissions" class="permission-details">
+          <details v-if="saved && savedPermissions" class="permission-details">
             <summary>
               {{ saved.enabled ? "当前有效权限" : "启用后的权限" }} ·
-              {{ saved.effectivePermissions.length }} 项
+              {{ savedPermissions.length }} 项
             </summary>
             <p>
               {{
-                saved.effectivePermissions
-                  .map((p) => permissionLabels[p])
-                  .join(" · ") || "当前没有业务权限"
+                savedPermissions.map((p) => permissionLabels[p]).join(" · ") ||
+                "当前没有业务权限"
               }}
             </p>
           </details>

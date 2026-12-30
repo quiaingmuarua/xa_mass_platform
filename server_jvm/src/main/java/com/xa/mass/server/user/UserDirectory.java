@@ -3,6 +3,7 @@ package com.xa.mass.server.user;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import com.xa.mass.server.assembly.controlplane.DatabaseCommand;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
@@ -119,13 +120,23 @@ public final class UserDirectory implements AutoCloseable {
                 .with(tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION).readValue(json);
     }
 
-    public static void initialize(java.sql.Connection connection, ObjectMapper mapper, byte[] input,
-                                  @Nullable EnrollmentPolicy policy) throws java.sql.SQLException {
+    /** Validate the initial snapshot before Flyway creates anything. Persist only the original seed. */
+    public static DatabaseCommand.Seed prepareInitialization(ObjectMapper mapper, byte[] input,
+                                                               @Nullable EnrollmentPolicy policy, String namedGrants) {
         var seed = UserDirectoryStore.parseSeed(mapper, input);
         if (seed.users().isEmpty() || seed.roles().isEmpty()) throw new IllegalArgumentException("Empty user directory");
         var initial = withPresets(seed);
-        validateSeed(initial, policy, Map.of(), Map.of());
-        PostgresUserDirectoryStore.bootstrap(connection, mapper, initial);
+        var grants = MemberAccess.checkedGrants(grants(mapper, namedGrants));
+        requireMemberTargets(validateSeed(initial, policy, Map.of(), grants), grants.keySet());
+        return connection -> PostgresUserDirectoryStore.bootstrap(connection, mapper, initial);
+    }
+
+    private static void requireMemberTargets(Snapshot snapshot, Set<String> ids) {
+        for (String id : ids) {
+            var member = snapshot.users().get(id);
+            if (member == null || !member.user().role().equals(MemberAccess.ID))
+                throw new IllegalArgumentException("Member grants require an existing member account");
+        }
     }
 
     private static Seed withPresets(Seed seed) {
@@ -198,11 +209,7 @@ public final class UserDirectory implements AutoCloseable {
                 return toSeed(loaded[0].roles().values(), loaded[0].users().values());
             });
             this.snapshot = Objects.requireNonNull(loaded[0], "Store did not validate directory");
-            for (String id : this.memberGrants.keySet()) {
-                var member = snapshot.users().get(id);
-                if (member == null || !member.user().role().equals(MemberAccess.ID))
-                    throw new IllegalArgumentException("Member grants require an existing member account");
-            }
+            requireMemberTargets(snapshot, this.memberGrants.keySet());
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 store.close();
@@ -342,7 +349,11 @@ public final class UserDirectory implements AutoCloseable {
             }
             var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
                     existing.user().workerGroupIds(), input.allProjects()));
-            boolean invalidate = !existing.user().role().equals(user.role()) || user.allProjects() != existing.user().allProjects();
+            boolean roleChanged = !existing.user().role().equals(user.role());
+            // A dormant grant still names this member on the next boot.
+            if (roleChanged && memberGrants.containsKey(userId))
+                throw new ServerException(ServerErrorCode.MEMBER_GRANTS_CONFLICT, "userDirectory.update", null, null);
+            boolean invalidate = roleChanged || user.allProjects() != existing.user().allProjects();
             if (invalidate) {
                 var before = snapshot.roles().get(existing.user().role());
                 var after = snapshot.roles().get(user.role());
@@ -359,7 +370,7 @@ public final class UserDirectory implements AutoCloseable {
                 if (invalidate && store instanceof PostgresUserDirectoryStore db) {
                     db.updateUser(user, c -> {
                         boolean supply = SUPPLIER.id().equals(user.role());
-                        if (members != null && !user.role().equals(existing.user().role())
+                        if (members != null && roleChanged
                                 && members.binding().fixed(c, userId, supply)) throw rejected("Account retains customer or consumption grants");
                         PostgresUserDirectoryStore.invalidateKey(c, userId, changed.enabled());
                         return null;

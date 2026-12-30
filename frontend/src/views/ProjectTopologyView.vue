@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
     >
       <template v-if="showGrantLink && isAdmin" #default>
         <router-link class="pt-link" to="/?view=users">
-          前往用户管理为普通操作员分配该 Project 权限
+          前往用户管理，给普通成员授权此 Project
         </router-link>
       </template>
     </el-alert>

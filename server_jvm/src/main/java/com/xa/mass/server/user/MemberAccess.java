@@ -32,12 +32,18 @@ final class MemberAccess {
         application = enrollment == null ? "chat" : enrollment.project();
         use = enrollment == null ? "chat.use" : enrollment.use();
         home = enrollment == null ? "/llm/" : enrollment.home();
+        validateTemplate(template, enrollment);
+    }
+
+    static void validateTemplate(Role template, @Nullable EnrollmentPolicy enrollment) {
+        String use = enrollment == null ? "chat.use" : enrollment.use();
         var permissions = template.permissions();
         if (!template.taskScope().equals("own") || !template.projectScope().equals("assigned")
                 || !permissions.contains("platform.use") || permissions.stream().distinct().count() != permissions.size()
-                || permissions.stream().anyMatch(p -> !BASE.contains(p) && !p.equals(use))
-                || enrollment != null && enrollment.enabled() && !permissions.contains(use))
+                || permissions.stream().anyMatch(p -> !BASE.contains(p) && !p.equals(use)))
             throw new IllegalArgumentException("Invalid ordinary member preset");
+        if (enrollment != null && enrollment.enabled() && !permissions.contains(use))
+            throw new IllegalArgumentException("Member creation requires " + use + " in the member preset");
     }
 
     static Map<String, List<String>> checkedGrants(Map<String, List<String>> grants) {
@@ -51,6 +57,10 @@ final class MemberAccess {
             result.put(id, List.copyOf(permissions));
         });
         return Map.copyOf(result);
+    }
+
+    static boolean eligibleExtra(String permission, boolean checks) {
+        return checks || permission.equals("runtime.view");
     }
 
     Role forUser(User user) {
@@ -73,7 +83,7 @@ final class MemberAccess {
             if (allowed) permissions.add(permission);
         }
         for (var permission : scope.extra)
-            if (permission.equals("runtime.view") || scope.checks) permissions.add(permission);
+            if (eligibleExtra(permission, scope.checks)) permissions.add(permission);
         String entry = "/?view=home";
         if (permissions.contains("console.view")) {
             if (permissions.contains("batch-checks.tasks")) entry = "/batch-checks";

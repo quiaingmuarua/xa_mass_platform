@@ -159,6 +159,8 @@ class Workspace:
         p.get_by_role("menuitem", name="XA Mass").click()
         p.get_by_text("用户管理", exact=True).first.click()
         click(p,"角色管理")
+        p.get_by_role("button", name="常用角色", pressed=True).wait_for()
+        click(p, "高级角色")
         click(p,"新增角色")
         p.get_by_placeholder("例如 AI 团队负责人").fill("受限开户")
         p.get_by_placeholder("例如 ai-team-lead").fill("member-issuer")

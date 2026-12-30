@@ -537,11 +537,16 @@ class Pipeline:
         if running is not None:
             return running
         self.prepare()
-        if ((dry_run or not read_only) and self.action == "migrate" and self.previous
-                and not self.resume_migration and (
-                    self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema
-                    or self.db["minimumRuntimeContract"] < 10 and "V17__unified_project_member.sql" in self.schema)):
-            self.account_plan = database.command(c, "plan-accounts")
+        if ((dry_run or not read_only) and self.runtime_change and not self.resume_migration
+                and not (self.op and self.op.get("startIntent"))):
+            if self.action == "init" and c.contract >= 10:
+                database.command(c, "plan-accounts", absolute(c.bootstrap["administrator-seed"]))
+            elif self.action in ("verify", "compatible") and c.contract >= 10:
+                self.account_plan = database.command(c, "plan-accounts", current_accounts=True)
+            elif self.previous and self.action == "migrate" and (
+                    "V17__unified_project_member.sql" in self.schema
+                    or self.db["minimumRuntimeContract"] < 4 and "V10__account_permissions.sql" in self.schema):
+                self.account_plan = database.command(c, "plan-accounts")
         if ((dry_run or not read_only) and self.action == "migrate" and self.previous
                 and self.db["running"] and self.db["minimumRuntimeContract"] < 6
                 and "V12__batch_credits.sql" in self.schema):

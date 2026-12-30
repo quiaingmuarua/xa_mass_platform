@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { permissionLabels as labels, isRole } from "@/access-policy";
 import { computed, reactive, ref } from "vue";
 import { ElDrawer } from "element-plus";
 import { Plus, Refresh, ArrowRight } from "@element-plus/icons-vue";
-import { roles, type Permission, type RoleDefinition } from "@/access-policy";
+import {
+  commonRoleLabels,
+  permissionLabels as labels,
+  isRole,
+  roles,
+  type Permission,
+  type RoleDefinition
+} from "@/access-policy";
 import { consoleIdentity } from "@/console-identity";
 
 const form = reactive({
@@ -19,11 +25,19 @@ const saving = ref(false);
 const error = ref("");
 const notice = ref("");
 const selected = ref<RoleDefinition>();
-const rows = computed(() => {
+const advanced = ref(false);
+const groups = computed(() => {
   const counts = new Map<string, number>();
   for (const user of consoleIdentity.users)
     counts.set(user.role, (counts.get(user.role) ?? 0) + 1);
-  return Object.values(roles).map((r) => ({ ...r, count: counts.get(r.id) ?? 0 }));
+  const common = [];
+  const advancedRoles = [];
+  for (const role of Object.values(roles)) {
+    const row = { ...role, count: counts.get(role.id) ?? 0 };
+    if (commonRoleLabels.has(role.id)) common.push(row);
+    else advancedRoles.push(row);
+  }
+  return { common, advanced: advancedRoles };
 });
 const enrollment = computed(() =>
   consoleIdentity.current.value?.access?.permissions.includes("chat.members.create")
@@ -82,7 +96,10 @@ async function save() {
   <header class="role-header">
     <div>
       <h1>角色管理</h1>
-      <p>{{ rows.length }} 个角色 · {{ consoleIdentity.users.length }} 个用户</p>
+      <p>
+        {{ groups.common.length + groups.advanced.length }} 个角色 ·
+        {{ consoleIdentity.users.length }} 个用户
+      </p>
     </div>
     <div>
       <el-button
@@ -91,9 +108,31 @@ async function save() {
         @click="consoleIdentity.loadDirectory(true)"
         >刷新</el-button
       >
-      <el-button :icon="Plus" type="primary" @click="show()">新增角色</el-button>
     </div>
   </header>
+  <div class="role-groups">
+    <div role="group" aria-label="角色分组">
+      <el-button
+        aria-label="常用角色"
+        :aria-pressed="!advanced"
+        :type="!advanced ? 'primary' : 'default'"
+        plain
+        @click="advanced = false"
+      >
+        常用角色（{{ groups.common.length }}）
+      </el-button>
+      <el-button
+        aria-label="高级角色"
+        :aria-pressed="advanced"
+        :type="advanced ? 'primary' : 'default'"
+        plain
+        @click="advanced = true"
+      >
+        高级角色（{{ groups.advanced.length }}）
+      </el-button>
+    </div>
+    <el-button v-if="advanced" :icon="Plus" @click="show()">新增角色</el-button>
+  </div>
   <el-alert
     v-if="notice"
     type="success"
@@ -101,13 +140,22 @@ async function save() {
     :closable="false"
     role="status"
   />
-  <el-table :data="rows" aria-label="角色列表" row-key="id" @row-click="show">
+  <el-table
+    :data="advanced ? groups.advanced : groups.common"
+    aria-label="角色列表"
+    row-key="id"
+    @row-click="show"
+  >
     <el-table-column label="角色名称" min-width="188"
       ><template #default="{ row }">
         <button class="role-link" @click.stop="show(row)">{{ row.label }}</button>
-        <small>{{
-          row.permissions.includes("platform.use") ? "平台角色" : "受限角色"
-        }}</small>
+        <small
+          v-if="
+            commonRoleLabels.has(row.id) && row.label !== commonRoleLabels.get(row.id)
+          "
+        >
+          {{ commonRoleLabels.get(row.id) }}
+        </small>
       </template></el-table-column
     >
     <el-table-column label="角色 ID" min-width="150"
@@ -158,9 +206,12 @@ async function save() {
       <h2>{{ selected.label }}</h2>
       <code>{{ selected.id }}</code>
       <p>默认入口 {{ selected.home }}</p>
-      <p>
-        {{ selected.taskScope === "all" ? "全部任务" : "本人任务" }} ·
-        {{ selected.projectScope === "all" ? "全部 Project" : "仅显式授权的 Project" }}
+      <p v-if="selected.projectScope === 'all'">
+        默认只管理账号获授权的 Project，任务限本人。勾选全平台管理后才覆盖全部 Project。
+      </p>
+      <p v-else>
+        {{ selected.taskScope === "all" ? "全部任务" : "本人任务" }} · 仅显式授权的
+        Project
       </p>
       <h3>模板能力</h3>
       <p>账号实际权限取决于项目范围与部署授权，请在用户管理中查看。</p>
@@ -275,6 +326,7 @@ async function save() {
 </template>
 <style scoped>
 .role-header,
+.role-groups,
 .permission,
 .tags,
 .home,
@@ -284,6 +336,7 @@ async function save() {
   gap: 10px;
 }
 .role-header,
+.role-groups,
 .permission {
   justify-content: space-between;
   flex-wrap: wrap;

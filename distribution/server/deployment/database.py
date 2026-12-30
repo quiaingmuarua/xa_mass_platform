@@ -9,6 +9,7 @@ import zipfile
 import zlib
 
 import xa_mass_db as db
+from .config import flag
 from .common import ENV, Problem, absolute, atomic, canonical, digest, execute, need, private, read_json, secret
 
 
@@ -172,21 +173,28 @@ def previous_provider_groups(runtime):
         raise Problem("SUPPLIER_SCOPE_UNKNOWN", "Reconcile the previous Runtime Provider groups.") from exc
 
 
-def command(config, action, *args, previous_groups=None):
+def command(config, action, *args, previous_groups=None, current_accounts=False):
     env = config.env()
-    if action in ("migrate", "plan-accounts", "plan-points", "backup-scope"):
+    initial_accounts = action == "plan-accounts" and bool(args)
+    # An installed V17 directory needs only its database binding and the target settings.
+    converting = action == "migrate" or (action == "plan-accounts" and not args and not current_accounts)
+    if converting or action in ("plan-points", "backup-scope"):
         env["XA_MASS_REDIS_URL"] = secret(config.redis)
-    if action in ("migrate", "plan-accounts") and config.contract >= 10:
+    if action in ("init", "migrate", "plan-accounts", "verify", "compatible") and config.contract >= 10:
         try:
-            previous = json.loads(config.runtime.read_bytes())["xa"]["mass"].get("users", {})
-            desired = json.loads(config.settings)["xa"]["mass"].get("users", {})
-            env["XA_MASS_PREVIOUS_ROLE_GRANTS"] = previous.get("role-permission-grants-json", "{}")
-            env["XA_MASS_TARGET_MEMBER_GRANTS"] = desired.get("member-permission-grants-json", "{}")
-            need(isinstance(env["XA_MASS_PREVIOUS_ROLE_GRANTS"], str)
+            target = json.loads(config.settings)["xa"]["mass"]
+            llm = target.get("scenarios", {}).get("llm", {})
+            enabled = flag(llm, "enabled") and flag(llm, "member-creation-enabled")
+            env["XA_MASS_TARGET_MEMBER_CREATION_ENABLED"] = "true" if enabled else "false"
+            env["XA_MASS_TARGET_MEMBER_GRANTS"] = target.get("users", {}).get("member-permission-grants-json", "{}")
+            if converting:
+                previous = json.loads(config.runtime.read_bytes())["xa"]["mass"].get("users", {})
+                env["XA_MASS_PREVIOUS_ROLE_GRANTS"] = previous.get("role-permission-grants-json", "{}")
+            need(isinstance(env.get("XA_MASS_PREVIOUS_ROLE_GRANTS", "{}"), str)
                  and isinstance(env["XA_MASS_TARGET_MEMBER_GRANTS"], str),
                  "MEMBER_GRANTS_FORMAT", "Use JSON strings for permission settings.")
         except (AttributeError, KeyError, TypeError, OSError, ValueError) as exc:
-            raise Problem("MEMBER_SOURCE_UNKNOWN", "Verify the previous runtime.yaml and target member grants.") from exc
+            raise Problem("MEMBER_SOURCE_UNKNOWN", "Verify the previous runtime.yaml and target member settings.") from exc
     if previous_groups is not None:
         env["XA_MASS_PREVIOUS_PROVIDER_GROUPS"] = json.dumps(previous_groups)
     result = execute(
@@ -199,6 +207,11 @@ def command(config, action, *args, previous_groups=None):
     if action == "plan-points":
         need(result.returncode==0, "POINT_CUTOVER_BLOCKED",
              "Check the saved Batch Checks configuration and bound Redis scope. Resolve pending approvals and unconfirmed point receipts with the previous Runtime.")
+        return
+    if initial_accounts:
+        need(result.returncode == 0, "INITIAL_ACCOUNT_PREFLIGHT",
+             "Check the empty database, initial administrator seed and named member IDs. "
+             "XA LLM member creation requires chat.use in the member preset.")
         return
     if action == "plan-accounts":
         summary, conflicts = None, []
@@ -215,8 +228,8 @@ def command(config, action, *args, previous_groups=None):
         need(summary is not None and summary["conflicts"] == len(conflicts), "ACCOUNT_PREFLIGHT_UNAVAILABLE",
              "Verify the bound PG and Redis scope and permissions for the read-only account check.")
         need(not conflicts, "ACCOUNT_CONFLICT",
-             "Review each requiredMemberGrants entry in users.member-permission-grants-json. "
-             "Keep supplier identities separate and reconcile incompatible roles before maintenance.",
+             "Review actual.accounts. Check the member preset against the target enrollment setting, "
+             "reconcile named member grants and keep supplier identities separate before maintenance.",
              actual=dict(**summary, accounts=conflicts))
         need(result.returncode == 0, "ACCOUNT_PREFLIGHT_UNAVAILABLE", "Check the bound PG and Redis scope.")
         return summary

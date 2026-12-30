@@ -26,6 +26,11 @@ public final class XaMassServerApplication {
             return;
         }
         if (args.length > 0 && args[0].equals("db")) {
+            boolean enrollment = switch (System.getenv().getOrDefault("XA_MASS_TARGET_MEMBER_CREATION_ENABLED", "false")) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> throw new IllegalArgumentException("Expected true or false for XA_MASS_TARGET_MEMBER_CREATION_ENABLED");
+            };
             com.xa.mass.server.assembly.controlplane.DatabaseCommand.run(args, connection -> {
                 if (args.length != 4) return;
                 String batch;
@@ -35,7 +40,7 @@ public final class XaMassServerApplication {
                     }
                 } else batch = java.nio.file.Files.readString(java.nio.file.Path.of(args[3]));
                 com.xa.mass.scenario.batchchecks.BatchCheckScenarioConfiguration.initialize(connection, batch);
-            }, System.getenv(), com.xa.mass.shortsse.ChatScenarioConfiguration.enrollment(false),
+            }, System.getenv(), com.xa.mass.shortsse.ChatScenarioConfiguration.enrollment(enrollment),
                     com.xa.mass.scenario.batchchecks.BatchCheckScenarioConfiguration::migratePrices);
             return;
         }

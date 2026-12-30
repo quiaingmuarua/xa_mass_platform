@@ -1,13 +1,17 @@
 package com.xa.mass.server.assembly.controlplane;
 
 import com.xa.mass.kernel.redis.RedisKeyspace;
+import com.xa.mass.server.user.MemberUpgrade;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.user.UserDirectory.EnrollmentPolicy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
 
 /** The account preview is read-only during service. All mutations require the deployment lock. */
@@ -23,19 +27,19 @@ public final class DatabaseCommand {
         void apply(Connection connection) throws Exception;
     }
 
-    public static void run(String[] args, Seed seed, java.util.Map<String,String> env,
-                           UserDirectory.@org.jspecify.annotations.Nullable EnrollmentPolicy policy) throws Exception {
+    public static void run(String[] args, Seed seed, Map<String, String> env,
+                           @Nullable EnrollmentPolicy policy) throws Exception {
         run(args,seed,env,policy,c -> {});
     }
 
-    public static void run(String[] args, Seed seed, java.util.Map<String,String> env,
-                           UserDirectory.@org.jspecify.annotations.Nullable EnrollmentPolicy policy,Seed migratePrices) throws Exception {
+    public static void run(String[] args, Seed seed, Map<String, String> env,
+                           @Nullable EnrollmentPolicy policy,Seed migratePrices) throws Exception {
         if (args.length == 3 && args[1].equals("admin-seed")) {
             UserDirectory.prepareAdministrator(Path.of(args[2]), new ObjectMapper());
             return;
         }
         if (args.length < 2 || !Set.of("init", "migrate", "plan-points", "plan-accounts", "backup-scope", "restore-scope", "verify", "verify-restore", "compatible", "release").contains(args[1]))
-            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | plan-accounts | plan-points | migrate | backup-scope <file> | restore-scope <file> <sha256> | verify | release <stopped-run-id>");
+            throw new IllegalArgumentException("Use db init <user-seed> [batch-configuration] | plan-accounts [user-seed] | plan-points | migrate | backup-scope <file> | restore-scope <file> <sha256> | verify | release <stopped-run-id>");
         var config = new DatabaseProperties(env.get("XA_MASS_DATABASE_URL"), env.get("XA_MASS_DATABASE_USERNAME"),
                 Path.of(env.get("XA_MASS_DATABASE_PASSWORD_FILE")), env.get("XA_MASS_DATABASE_DEPLOYMENT_ID"), 12,
                 env.get("XA_MASS_DATABASE_ROOT_CERTIFICATE"));
@@ -49,18 +53,19 @@ public final class DatabaseCommand {
                 connection.setReadOnly(true);
                 connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                 connection.setAutoCommit(false);
+                if (action.equals("plan-accounts") && args.length == 3) {
+                    initialDirectory(connection, args[2], env, policy);
+                    connection.rollback();
+                    return;
+                }
                 checkDeployment(connection, config.deploymentId(), scope, true);
                 if (action.equals("plan-points")) {
                     if (pointsPending(connection)) {
                         migratePrices.apply(connection);
                         com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"),null);
                     }
-                } else if (!AccountUpgrade.applied(connection)) {
-                    var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
-                            new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"));
-                    AccountUpgrade.inspect(connection, owners, true);
                 } else {
-                    com.xa.mass.server.user.MemberUpgrade.inspect(connection, env, true, policy);
+                    inspectAccounts(connection, scope, env, policy, true);
                 }
                 connection.rollback();
                 return;
@@ -72,13 +77,7 @@ public final class DatabaseCommand {
             boolean recovery = action.equals("verify-restore");
             if (action.equals("init")) {
                 if (args.length < 3 || args.length > 4) throw new IllegalArgumentException("Explicit user seed required");
-                try (var check = connection.createStatement();
-                     var row = check.executeQuery("""
-                            SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                            WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' LIMIT 1
-                            """)) {
-                    if (row.next()) throw new SQLException("Initialization requires an empty database");
-                }
+                var users = initialDirectory(connection, args[2], env, policy);
                 flyway.migrate();
                 flyway.validate();
                 connection.setAutoCommit(false);
@@ -89,13 +88,7 @@ public final class DatabaseCommand {
                     insert.setInt(3, RuntimeDatabase.CONTRACT);
                     insert.executeUpdate();
                 }
-                byte[] users;
-                if ("development".equals(args[2])) {
-                    try (var stream = UserDirectory.class.getResourceAsStream("/users/development-directory.json")) {
-                        users = stream.readAllBytes();
-                    }
-                } else users = Files.readAllBytes(Path.of(args[2]));
-                UserDirectory.initialize(connection, new ObjectMapper(), users, policy);
+                users.apply(connection);
                 seed.apply(connection);
                 grant(connection);
                 connection.commit();
@@ -114,14 +107,8 @@ public final class DatabaseCommand {
                         if (update.executeUpdate() != 1) throw new SQLException("Stopped run ID mismatch");
                     }
                 } else if (action.equals("migrate")) {
-                    if (!AccountUpgrade.applied(connection)) {
-                        var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
-                                new RedisKeyspace(scope),env.get("XA_MASS_REDIS_URL"));
-                        AccountUpgrade.inspect(connection,owners);
-                        flyway = AccountUpgrade.migrations(pool,owners);
-                    } else {
-                        com.xa.mass.server.user.MemberUpgrade.inspect(connection, env, false, policy);
-                    }
+                    var owners = inspectAccounts(connection, scope, env, policy, false);
+                    if (owners != null) flyway = AccountUpgrade.migrations(pool, owners);
                     boolean points=pointsPending(connection);
                     if (points) com.xa.mass.server.credits.LegacyPoints.inspect(new RedisKeyspace(scope),
                             env.get("XA_MASS_REDIS_URL"),null);
@@ -175,9 +162,43 @@ public final class DatabaseCommand {
                 if (!rows.next() || rows.getInt(1) > RuntimeDatabase.CONTRACT || !rows.getBoolean(2))
                     throw new SQLException("Unconfirmed or incompatible deployment schema");
             }
+            if ((action.equals("verify") || action.equals("compatible"))
+                    && (policy != null && policy.enabled() || env.containsKey("XA_MASS_TARGET_MEMBER_GRANTS")))
+                MemberUpgrade.inspect(connection, env, false, policy);
             RuntimeDatabase.unlock(connection);
             System.out.println("Verified PostgreSQL 17 schema and deployment binding.");
         }
+    }
+
+    private static Seed initialDirectory(Connection connection, String source, Map<String, String> env,
+                                         @Nullable EnrollmentPolicy policy) throws SQLException, java.io.IOException {
+        try (var check = connection.createStatement(); var row = check.executeQuery("""
+                SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' LIMIT 1
+                """)) {
+            if (row.next()) throw new SQLException("Initialization requires an empty database");
+        }
+        byte[] users;
+        if ("development".equals(source)) {
+            try (var stream = UserDirectory.class.getResourceAsStream("/users/development-directory.json")) {
+                users = stream.readAllBytes();
+            }
+        } else users = Files.readAllBytes(Path.of(source));
+        return UserDirectory.prepareInitialization(new ObjectMapper(), users, policy,
+                env.getOrDefault("XA_MASS_TARGET_MEMBER_GRANTS", "{}"));
+    }
+
+    // Only a pre-V10 Flyway session needs the verified provider inventory.
+    private static @Nullable Set<String> inspectAccounts(Connection connection, String scope, Map<String, String> env,
+                                                         @Nullable EnrollmentPolicy policy, boolean preview) throws SQLException {
+        if (AccountUpgrade.applied(connection)) {
+            MemberUpgrade.inspect(connection, env, preview, policy);
+            return null;
+        }
+        var owners = com.xa.mass.server.worker.identity.WorkerIdentityService.registeredProviders(
+                new RedisKeyspace(scope), env.get("XA_MASS_REDIS_URL"));
+        AccountUpgrade.inspect(connection, owners, env, policy, preview);
+        return owners;
     }
 
     private static void checkDeployment(Connection connection, String id, String scope, boolean allowStopped)

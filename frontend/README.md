@@ -56,12 +56,19 @@ currently logged-in user's profile is read-only to avoid changing an active call
 its independent credit account can still be adjusted by an administrator.
 [Role policy](src/access-policy.ts) applies the Server-provided labels, permissions,
 Task scope, Project scope and home route. In **用户管理 → 角色管理** a platform administrator
-can inspect templates, add a [capability role](../server_jvm/README.md#capability-roles)
-and assign it from the user form. The four common choices are `admin`, `member`,
-`agent` and `supplier`. Restricted definitions remain under **高级**.
-Choose zero or more Projects for **普通成员**. The editor distinguishes the
-draft Project selection from the saved account's `effectivePermissions` and
-enabled state. Changes take effect from the confirmed Server response.
+sees `admin`, `member`, `agent` and `supplier` under **常用角色**. Switch to
+**高级角色** to inspect restricted templates or add a
+[capability role](../server_jvm/README.md#capability-roles). Both groups
+reuse the loaded directory. A role's group has no effect on authorization.
+Choose zero or more Projects for **普通成员**. The editor applies the same
+Project bindings as Console navigation to the saved `effectivePermissions`.
+The count and labels reflect the saved scope until the Server confirms a change.
+For HTTP 409 code 18031, remove the account from the host's named member grants
+and apply that configuration before changing roles. This conflict preserves
+the original login methods.
+The Console header identifies simulated data or the Runtime API on account
+and wallet pages. Narrow screens keep the signed-in user and logout action
+on a separate row.
 Adding or removing a Project preserves login methods. Role and platform scope
 changes invalidate previous keys and browser sessions. Withdrawing `chat`
 stops new model use while preserving personal Keys and past usage.

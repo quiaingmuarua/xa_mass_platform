@@ -95,7 +95,7 @@ watch(
 const referencePage = computed(() => route.meta.section === "Reference");
 const runtimePage = computed(() => route.meta.section === "Runtime");
 const sourceLabel = computed(() => {
-  if (route.path === "/") return "开发环境";
+  if (route.path === "/") return demo ? "模拟数据" : "Runtime API";
   if (referencePage.value) return "Build reference";
   if (route.meta.section === "Scenarios")
     return demo ? "Mock source" : `${String(route.meta.title)} API`;
@@ -162,14 +162,19 @@ onMounted(() => theme.apply());
           <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
         </el-breadcrumb>
         <div class="runtime-topbar__actions">
-          <BuildInfo
-            ><span class="console-current-user" data-testid="current-user"
-              >{{ identity.displayName }} · {{ identity.userId }}</span
-            ></BuildInfo
-          >
-          <span class="source-badge">{{ identity.access?.label ?? identity.role }}</span
-          ><LoginMethods :user-id="identity.userId" />
-          <el-button @click="consoleIdentity.logout()">退出</el-button>
+          <div class="console-account">
+            <BuildInfo>
+              <span class="console-current-user" data-testid="current-user">
+                <span :title="identity.displayName">{{ identity.displayName }}</span>
+                · {{ identity.userId }}
+              </span>
+            </BuildInfo>
+            <span class="source-badge" :title="identity.access?.label ?? identity.role">
+              {{ identity.access?.label ?? identity.role }}
+            </span>
+            <LoginMethods :user-id="identity.userId" />
+            <el-button @click="consoleIdentity.logout()">退出</el-button>
+          </div>
           <span
             class="source-badge"
             :class="{
@@ -178,7 +183,7 @@ onMounted(() => theme.apply());
             data-testid="source-badge"
           >
             <el-icon aria-hidden="true"><Connection /></el-icon>
-            {{ sourceLabel }}
+            <span>{{ sourceLabel }}</span>
           </span>
           <el-button
             circle
@@ -204,6 +209,9 @@ onMounted(() => theme.apply());
 </template>
 
 <style>
+.console-account {
+  display: contents;
+}
 .console-current-user {
   white-space: nowrap;
 }
@@ -226,9 +234,55 @@ onMounted(() => theme.apply());
   margin-bottom: 0;
 }
 @media (max-width: 760px) {
+  .runtime-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 8px;
+    padding-block: 8px;
+  }
   .el-button.console-menu-toggle {
     display: inline-flex;
-    margin-right: 10px;
+    margin-right: 6px;
+  }
+  .runtime-mobile-brand {
+    margin-right: auto;
+  }
+  .runtime-topbar__actions {
+    display: contents;
+  }
+  .runtime-topbar__actions > .source-badge {
+    min-width: 0;
+    flex-shrink: 1;
+    margin-right: 6px;
+  }
+  .console-account {
+    display: flex;
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+    gap: 8px;
+    align-items: center;
+  }
+  .console-account .build-trigger {
+    min-width: 0;
+    margin-right: auto;
+  }
+  .console-current-user {
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+    font-size: 14px;
+  }
+  .console-account .source-badge {
+    display: block;
+    max-width: 22vw;
+    line-height: 26px;
+  }
+  .console-current-user span,
+  .console-account .source-badge,
+  .runtime-topbar__actions > .source-badge span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 </style>
