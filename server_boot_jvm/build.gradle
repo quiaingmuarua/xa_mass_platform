@@ -52,6 +52,7 @@ tasks.register('scenarioCompositionIntegrationTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'scenario-composition' }
+    maxParallelForks = Math.min(2, Runtime.runtime.availableProcessors())
     outputs.upToDateWhen { false }
     afterSuite { descriptor, result ->
         if (descriptor.parent == null && (result.testCount == 0 || result.skippedTestCount != 0)) {
