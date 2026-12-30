@@ -228,7 +228,10 @@ it("reads the current Mock grants for discovery and refuses revoked and unknown 
     { ...OPERATOR_A, displayName: "A", projectIds: [] },
     OPERATOR_A.userId
   );
-  expect(await source.list()).toEqual([]);
+  expect(
+    (await directory.authenticate(devKey(OPERATOR_A.userId))).role.permissions
+  ).toEqual([]);
+  await expect(source.list()).rejects.toMatchObject({ status: 403 });
   for (const id of ["scenario-workers", "unknown"])
     await expect(source.groups(id)).rejects.toMatchObject({ status: 403 });
 });
@@ -246,18 +249,18 @@ it("separates project observations, platform observations and task ownership in 
     })),
     [
       ...developmentRoles.filter((role) => role.id === "admin"),
-      ...["viewer", "operator"].map((id) => ({
+      ...["viewer", "member"].map((id) => ({
         id,
         label: id,
         permissions:
-          id === "viewer"
-            ? (["runtime.view"] as const)
-            : (["runtime.view", "platform.use"] as const),
+          id === "viewer" ? (["runtime.view"] as const) : (["platform.use"] as const),
         projectScope: "assigned" as const,
         taskScope: "own" as const,
         home: "/runtime/workers"
       }))
-    ]
+    ],
+    undefined,
+    { [OPERATOR_A.userId]: ["runtime.view"] }
   );
   const admin = createProjectSource("/api", "mock", local, directory);
   expect((await admin.list()).map((p) => p.projectId)).toEqual(projects);

@@ -46,7 +46,7 @@ class RuntimeClientTest {
     @Test void meUsesOnlyTheSuppliedCredentialAndReturnsTheCurrentDirectoryRole() {
         var authorization = new AtomicReference<List<String>>();
         var claimedRole = new AtomicReference<String>();
-        var role = new AtomicReference<>("operator");
+        var role = new AtomicReference<>("member");
         server.createContext("/api/v1/me", exchange -> {
             authorization.set(exchange.getRequestHeaders().get("Authorization"));
             claimedRole.set(exchange.getRequestHeaders().getFirst("X-Role"));
@@ -55,7 +55,7 @@ class RuntimeClientTest {
                     "id":"%s","permissions":["tasks.view"],"taskScope":"self","projectScope":"assigned"}}
                     """.formatted(role.get()));
         });
-        assertEquals(new Identity("1001", "Example", "operator", List.of("tasks.view"), "self", "assigned",
+        assertEquals(new Identity("1001", "Example", "member", List.of("tasks.view"), "self", "assigned",
                 List.of("test-project")), client.me());
         role.set("admin");
         assertEquals("admin", client.me().roleId());
@@ -83,7 +83,7 @@ class RuntimeClientTest {
     @Test void providerGrantIsReadAndWrittenIndependentlyOfProjectGrants() {
         server.createContext("/api/v1/me", exchange -> respond(exchange, 200, """
                 {"userId":"1002","displayName":"Provider","projectIds":[],"workerProvider":true,"workerGroupIds":["chat-workers"],
-                "role":{"id":"operator","permissions":[],"taskScope":"own","projectScope":"assigned"}}
+                "role":{"id":"member","permissions":[],"taskScope":"own","projectScope":"assigned"}}
                 """));
         var identity = client.me();
         assertTrue(identity.workerProvider());
@@ -100,9 +100,9 @@ class RuntimeClientTest {
             assertFalse(user.has("workerProvider"));
             respond(exchange, 200, "{}");
         });
-        client.operations().createUser("1002", "Provider", "operator", List.of());
+        client.operations().createUser("1002", "Provider", "member", List.of());
         client.operations().replaceWorkerGroups("1002", List.of("chat-workers"));
-        client.operations().updateUser("1002", "Provider", "operator", List.of());
+        client.operations().updateUser("1002", "Provider", "member", List.of());
         client.operations().replaceWorkerGroups("1002", List.of());
         assertEquals(List.of("POST", "PUT", "PUT", "PUT"), methods);
         assertEquals(List.of("[\"chat-workers\"]", "[]"), grants);
@@ -123,7 +123,7 @@ class RuntimeClientTest {
         ops.createProject("accounts", List.of(Map.of("poolName", "blue", "workerGroupIds", List.of("test group"))), List.of());
         ops.updateProject("project A", List.of(Map.of("poolName", "blue", "workerGroupIds", List.of("test group"))),
                 List.of(Map.of("workerGroupIds", List.of("test group"), "functions", List.of("workerId"))));
-        ops.createUser("1001", "Accounts", "operator", List.of("accounts"));
+        ops.createUser("1001", "Accounts", "member", List.of("accounts"));
         assertEquals("issued-key", ops.issueAccessKey("1001"));
         assertEquals(List.of("POST /api/v1/worker-groups/test%20group:register", "POST /api/v1/pools",
                 "POST /api/v1/projects", "PUT /api/v1/projects/project%20A", "POST /api/v1/users", "POST /api/v1/users/1001/access-key"), paths);
@@ -135,7 +135,7 @@ class RuntimeClientTest {
                 {"poolBindings":[{"poolName":"blue","workerGroupIds":["test group"]}],
                  "targetedBindings":[{"workerGroupIds":["test group"],"functions":["workerId"]}]}
                 """,
-                "{\"userId\":\"1001\",\"displayName\":\"Accounts\",\"role\":\"operator\",\"projectIds\":[\"accounts\"]}");
+                "{\"userId\":\"1001\",\"displayName\":\"Accounts\",\"role\":\"member\",\"projectIds\":[\"accounts\"]}");
         for (int i = 0; i < expected.size(); i++) {
             assertEquals(JsonParser.parseString(expected.get(i)), JsonParser.parseString(bodies.get(i)));
         }

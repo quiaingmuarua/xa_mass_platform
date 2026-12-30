@@ -9,7 +9,12 @@ import "element-plus/es/components/message-box/style/css";
 import UsdAccount from "@/credits/UsdAccount.vue";
 import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
-import { can, scopedRole } from "@/access-policy";
+import {
+  can,
+  customerManagementPreset,
+  type Permission,
+  permissionLabels
+} from "@/access-policy";
 import { normalizeTaskUserId } from "@/task-user-id";
 import "element-plus/es/components/dialog/style/css";
 import { consoleIdentity } from "@/console-identity";
@@ -67,7 +72,7 @@ const error = ref("");
 const form = reactive({
   userId: "",
   displayName: "",
-  role: "operator" as RoleId,
+  role: "member" as RoleId,
   allProjects: false,
   projectIds: [] as string[]
 });
@@ -81,30 +86,30 @@ function showGrants(userId?: string) {
   tab.value = "workers";
 }
 const definition = computed(() => roles[form.role]);
-const effective = computed(
-  () => definition.value && scopedRole(definition.value, form.allProjects)
+const saved = computed(() =>
+  consoleIdentity.users.find((u) => u.userId === editing.value)
 );
+const preset = (permission: Permission) =>
+  !!definition.value?.permissions.includes(permission);
+const customerManagement = computed(() => customerManagementPreset(definition.value));
 const restricted = computed(
-  () =>
-    !definition.value?.permissions.includes("platform.use") &&
-    !can(form, "chat.customers.view")
+  () => !["admin", "member"].includes(form.role) && !customerManagement.value
 );
 const platform = computed(() => can(consoleIdentity.current.value, "platform.manage"));
 const editingAgent = computed(
   () =>
     !!editing.value &&
     consoleIdentity.users.some(
-      (u) => u.userId === editing.value && can(u, "chat.customers.view")
+      (u) => u.userId === editing.value && customerManagementPreset(roles[u.role])
     )
 );
 function roleChanged() {
   form.allProjects = false;
-  form.projectIds = restricted.value && can(form, "chat.use") ? ["chat"] : [];
+  form.projectIds = restricted.value && preset("chat.use") ? ["chat"] : [];
 }
 const purposes = new Map([
   ["admin", "管理员"],
-  ["operator", "平台普通用户"],
-  ["member", "应用成员"],
+  ["member", "普通成员"],
   ["supplier", "供应商"],
   ["agent", "代理商"]
 ]);
@@ -112,8 +117,7 @@ const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
       ([, role]) =>
-        !editing.value ||
-        role.permissions.includes("chat.customers.view") === editingAgent.value
+        !editing.value || customerManagementPreset(role) === editingAgent.value
     )
     .map(([value, role]) => ({
       value,
@@ -123,7 +127,7 @@ const roleOptions = computed(() =>
 const projectOptions = computed(() => [
   ...new Set([
     ...projects.value
-      .filter((p) => !can(form, "chat.customers.view") || p.agentEnrollment)
+      .filter((p) => !customerManagement.value || p.agentEnrollment)
       .map((p) => p.projectId),
     ...(editing.value
       ? (consoleIdentity.users.find(
@@ -167,7 +171,7 @@ function open(user?: ConsoleUser) {
   Object.assign(form, {
     userId: user?.userId ?? "",
     displayName: user?.displayName ?? "",
-    role: user?.role ?? "operator",
+    role: user?.role ?? "member",
     allProjects: user?.allProjects ?? false,
     projectIds: [...(user?.projectIds ?? [])]
   });
@@ -601,41 +605,40 @@ function projectLabel(projectId: string) {
             />
             全平台管理（含账号、角色和共享资源）
           </label>
-          <details v-if="effective" class="permission-details">
-            <summary>有效权限 · {{ effective.permissions.length }} 项</summary>
-            <p>{{ effective.permissions.join(" · ") }}</p>
+          <details v-if="saved?.effectivePermissions" class="permission-details">
+            <summary>
+              {{ saved.enabled ? "当前有效权限" : "启用后的权限" }} ·
+              {{ saved.effectivePermissions.length }} 项
+            </summary>
+            <p>
+              {{
+                saved.effectivePermissions
+                  .map((p) => permissionLabels[p])
+                  .join(" · ") || "当前没有业务权限"
+              }}
+            </p>
           </details>
-          <label v-if="form.role === 'member'">
-            <input
-              v-model="form.projectIds"
-              type="checkbox"
-              value="chat"
-              :disabled="!editing"
-            />
-            允许使用 XA LLM（chat）
-            <small>取消后保留账号、分组和消费历史。模型授权在 XA LLM 中管理。</small>
-          </label>
-          <p v-else-if="restricted">
-            <template v-if="can(form, 'workers.provide')"
+          <p v-if="restricted">
+            <template v-if="preset('workers.provide')"
               >此账号只用于执行资源接入。保存后到「Worker 授权」指定可注册的
               WorkerGroup。</template
             >
             <template v-else>
               {{
-                can(form, "chat.use")
+                preset("chat.use")
                   ? "限 chat 项目，模型仍需单独授权。"
                   : "无需授予 Project。"
               }}
-              {{ can(form, "chat.members.create") ? "允许按授权开通普通成员。" : "" }}
-              {{ can(form, "runtime.view") ? "可跨 Project 查看资源与调度信息。" : "" }}
+              {{ preset("chat.members.create") ? "允许按授权开通普通成员。" : "" }}
+              {{ preset("runtime.view") ? "可跨 Project 查看资源与调度信息。" : "" }}
             </template>
           </p>
           <template v-else>
             <label
               >{{
-                can(form, "chat.customers.view")
+                customerManagement
                   ? "可代理的 Project"
-                  : can(form, "projects.manage")
+                  : preset("projects.manage")
                     ? "管理的 Project"
                     : "支持的 Project"
               }}
@@ -657,12 +660,25 @@ function projectLabel(projectId: string) {
                 />
               </el-select>
             </label>
+            <p v-if="form.role === 'member' && form.projectIds.length">
+              已选项目决定业务入口，任务仅限本人。模型使用还需在 XA LLM 中授权。
+            </p>
+            <p
+              v-if="
+                form.role === 'member' &&
+                saved?.projectIds.includes('chat') &&
+                !form.projectIds.includes('chat')
+              "
+              role="alert"
+            >
+              移除 chat 将停止模型消费，保留账号、分组、个人 Key 和消费历史。
+            </p>
             <p v-if="!allProjects && !form.projectIds.length">
               未选择 Project，该账号不会获得项目权限。
             </p>
-            <p v-if="can(form, 'chat.customers.view')">
+            <p v-if="preset('chat.customers.view')">
               仅列出支持代理业务的项目和已有授权。已有授权可移除。<span
-                v-if="can(form, 'customers.create')"
+                v-if="preset('customers.create')"
                 >可发放的用户组在 XA LLM 配置。</span
               ><span v-else>当前角色只可查看所属客户消费。</span>
             </p>

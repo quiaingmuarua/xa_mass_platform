@@ -36,6 +36,9 @@ export function createConsoleIdentity(
   function freezeUser(user: ConsoleUser, access?: ConsoleUser["access"]): ConsoleUser {
     const copy = {
       ...user,
+      ...(user.effectivePermissions
+        ? { effectivePermissions: Object.freeze([...user.effectivePermissions]) }
+        : {}),
       projectIds: Object.freeze([...user.projectIds]),
       ...(user.workerGroupIds
         ? { workerGroupIds: Object.freeze([...user.workerGroupIds]) }

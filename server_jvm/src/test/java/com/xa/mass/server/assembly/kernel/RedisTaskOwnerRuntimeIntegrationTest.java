@@ -151,7 +151,7 @@ class RedisTaskOwnerRuntimeIntegrationTest {
         rpcChannelRegistry = new com.xa.mass.server.task.directory.TaskRpcChannelRegistry(redisClient, keyspace);
         var users = com.xa.mass.server.testing.TaskCallers.directory(
                 new com.xa.mass.server.user.UserDirectory.User("alice", "Alice", "admin", List.of()),
-                new com.xa.mass.server.user.UserDirectory.User("bobby", "Bobby", "operator", List.of("test-project")),
+                new com.xa.mass.server.user.UserDirectory.User("bobby", "Bobby", "member", List.of("test-project")),
                 new com.xa.mass.server.user.UserDirectory.User("next", "Next", "admin", List.of())
         );
         return new com.xa.mass.server.task.call.TaskRpcPreparationService(workers, catalog, runtime, lifecycle, matching,
@@ -185,7 +185,7 @@ class RedisTaskOwnerRuntimeIntegrationTest {
         assertThat(scoreCore.getScoreStates(List.of(taskId)).get(taskId)).isEqualTo(score);
         assertThat(runtime.loadTaskItems(taskId, List.of("shared-id")).get("shared-id")).isEqualTo(item);
         assertThat(runtime.loadTaskItemResults(taskId, List.of("shared-id")).get("shared-id").opaqueResultPayload()).isEqualTo("Alice");
-        assertThatThrownBy(() -> rpcPreparation().ensureRawChannel(com.xa.mass.server.testing.TaskCallers.caller("bobby", "operator", "test-project"), rpcRequest()))
+        assertThatThrownBy(() -> rpcPreparation().ensureRawChannel(com.xa.mass.server.testing.TaskCallers.caller("bobby", "member", "test-project"), rpcRequest()))
                 .isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThat(rpcPreparation().ensureRawChannel(com.xa.mass.server.testing.TaskCallers.caller("bobby", "admin"), rpcRequestFor("alice")).taskId()).isEqualTo(taskId);
         assertThat(com.xa.mass.server.task.directory.TaskAttribution.require(catalog.loadTaskAllocationDescriptors(List.of(taskId)).get(taskId).metadata())).isEqualTo(order);

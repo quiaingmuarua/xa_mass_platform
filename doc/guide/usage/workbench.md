@@ -4,7 +4,9 @@ Status: current generic Task and direct-call user guide.
 
 控制台的任务工作台（`/runtime/tasks`）需要 `console.view`、`platform.use` 和 `runtime.view`。只获运行观测权限的账号可在 Worker 观察页查看资源。运维账号能看到跨项目的配置，读写项目任务仍须通过 Project 授权和 Task 归属检查。Project 声明了独占输入时，从对应业务入口提交，例如 [Batch Checks](batch-checks.md)。
 
-普通平台账号通过 `GET /api/v1/projects` 查询自己获授权的项目。升级后如果目录变短，或旧项目链接返回 `403`，先用原登录凭据核对 `GET /api/v1/me` 的权限和 Project 范围。重新签发密钥不会增加项目授权。[项目可见范围](../../../server_jvm/README.md#capability-roles)
+在 **用户管理** 选择「普通成员」后，可以暂时不选项目，也可以同时授权多个项目。空账号可以登录、管理登录方式并在符合条件时申请加入项目。只开通 `chat` 时进入 XA LLM。增加 Messages 或 Batch Checks 后，原登录凭据继续有效。撤销 `chat` 会停止新的模型消费，保留原分组、个人 Key 和消费记录。
+
+获授权使用平台业务的普通成员通过 `GET /api/v1/projects` 查询自己获授权的项目。升级后如果目录变短，或旧项目链接返回 `403`，先用原登录凭据核对 `GET /api/v1/me` 的权限和 Project 范围。重新签发密钥不会增加项目授权。[项目可见范围](../../../server_jvm/README.md#capability-roles)
 
 ## 选择执行方式
 

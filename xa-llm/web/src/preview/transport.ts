@@ -198,12 +198,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
 
     // Consumption groups policy & review/commit
     const eligibility = (id: string) => {
-      const { users, roles } = demoDirectory().snapshot();
+      const { users } = demoDirectory().snapshot();
       const u = users.find((v) => v.userId === id);
       if (!u) return "eligible";
       if (
         !(u.allProjects || u.projectIds.includes("chat")) ||
-        !roles.find((r) => r.id === u.role)?.permissions.includes("chat.use")
+        !u.effectivePermissions?.includes("chat.use")
       )
         return "no_project";
       return u.enabled ? "eligible" : "disabled";

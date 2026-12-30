@@ -30,7 +30,7 @@ class CustomerUsageTest {
     static UserDirectory directory(RuntimeDatabase db) throws Exception {
         var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
                 ProjectDefinition.targeted("chat", List.of("g"), null))), List.of());
-        return new UserDirectory(JSON, projects, db,"", ChatScenarioConfiguration.enrollment(true),
+        return new UserDirectory(JSON, projects, db,"","", ChatScenarioConfiguration.enrollment(true),
                 new WorkerProviderAdmission(""));
     }
 
@@ -151,7 +151,7 @@ class CustomerUsageTest {
             assertThat(customers.statistics(a,Map.of()).totals().consumptionUsd()).isEqualTo("0.0435");
             assertThat(q.statistics(ADMIN,Map.of("scope","global","customerKind","other")).totals().consumptionUsd())
                     .isEqualTo("0.029");
-            assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","operator",List.of())))
+            assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","admin",List.of("chat"))))
                     .isInstanceOf(ServerException.class);
             consumption.enroll(ADMIN,"added","Added","","","agenta");
             assertThatThrownBy(() -> customers.list(a,Map.of("snapshot",stats.snapshot()))).isInstanceOf(Failure.class);
@@ -251,15 +251,20 @@ class CustomerUsageTest {
              var c = new Consumption(db, d, () -> users); var store = new UsageStore(db, ZONE)) {
             var service = new com.xa.mass.server.user.Enrollments(db, users, List.of(c));
             var agent = users.authenticate(createAgent(users, "north", "North").accessKey());
-            users.create(ADMIN, new UserDirectory.User("alice","Alice","operator",List.of()));
+            users.create(ADMIN, new UserDirectory.User("alice","Alice","member",List.of()));
             var caller = users.authenticate(users.issueAccessKey(ADMIN,"alice").accessKey());
             var live = new InMemoryCallObserver();
             c.observeActivity(live::checkFirstJoin);
             var request = service.request("chat", caller, "alice","Alice");
+            var pending = service.request("chat", caller, "alice","Alice");
             var option = service.offers("chat", agent).getFirst();
             service.confirm("chat", agent, request.code(), option.id(), option.revision());
             var observed = priced("one","alice",10000);
             live.onStarted("alice", System.currentTimeMillis());
+            assertThatThrownBy(() -> service.confirm("chat", agent, pending.code(), option.id(), option.revision()))
+                    .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode())
+                            .isEqualTo(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT));
+            assertThat(service.status("chat", caller, pending.code(), pending.secret()).state()).isEqualTo("pending");
             assertThatThrownBy(() -> service.request("chat",caller,"alice","Alice")).isInstanceOf(ServerException.class);
             live.onFinished(observed.call());
             assertThatThrownBy(() -> service.claim("chat",caller,request.code(),request.secret(),option.revision()))
@@ -461,11 +466,17 @@ class CustomerUsageTest {
             });
             assertThatThrownBy(() -> service.status("chat", null, expired.code(), expired.secret()))
                     .isInstanceOf(ServerException.class);
-            users.create(ADMIN, new UserDirectory.User("other","Other","operator", List.of()));
+            users.create(ADMIN, new UserDirectory.User("other","Other","member", List.of()));
             var secret = users.issueAccessKey(ADMIN,"other").accessKey();
             var caller = users.authenticate(secret);
             var join = service.request("chat", caller,"other","Other");
             var ungrouped = service.offers("chat", sponsor).getFirst();
+            users.update(ADMIN, "other", new UserDirectory.UpdateUser("Other", "member", List.of("chat")));
+            assertThatThrownBy(() -> service.confirm("chat", sponsor, join.code(), "", ungrouped.revision()))
+                    .isInstanceOfSatisfying(ServerException.class, e -> assertThat(e.errorCode())
+                            .isEqualTo(com.xa.mass.server.error.ServerErrorCode.ENROLLMENT_CONFLICT));
+            assertThat(service.status("chat", caller, join.code(), join.secret()).state()).isEqualTo("pending");
+            users.update(ADMIN, "other", new UserDirectory.UpdateUser("Other", "member", List.of()));
             service.confirm("chat", sponsor, join.code(),"", ungrouped.revision());
             assertThatThrownBy(() -> service.claim("chat", null, join.code(), join.secret(), ungrouped.revision()))
                     .isInstanceOf(ServerException.class);
@@ -517,7 +528,7 @@ class CustomerUsageTest {
             assertThat(consumption.groupedUsers()).containsExactly("alice");
             assertThat(consumption.access("alice").enabled()).isTrue();
             users.setEnabled(ADMIN,"alice", false);
-            assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","operator",List.of())))
+            assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","admin",List.of("chat"))))
                     .isInstanceOf(ServerException.class);
             assertThat(users.findUser("alice").role()).isEqualTo("member");
             assertThat(users.findUser("agenta").hasAccessKey()).isFalse();
@@ -606,20 +617,20 @@ class CustomerUsageTest {
         db.inTransaction(c -> {
             try (var p=c.createStatement()) {
                 p.executeUpdate("""
-                    INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
-                    SELECT 'c'||lpad(i::text,4,'0'),500+i,CASE WHEN i=1 THEN '=2+2,"data"' ELSE 'User '||i END,'member'
-                    FROM generate_series(1,%d) i
-                    """.formatted(size));
-                p.executeUpdate("""
-                    INSERT INTO platform.user_projects(user_id,ordinal,project_id)
-                    SELECT user_id,0,'chat' FROM platform.users WHERE role_id='member'
-                    """);
-                p.executeUpdate("INSERT INTO llm.customers SELECT user_id FROM platform.users WHERE role_id='member'");
-                p.executeUpdate("""
+                    WITH seeded AS (
+                        INSERT INTO platform.users(user_id,ordinal,display_name,role_id)
+                        SELECT 'c'||lpad(i::text,4,'0'),500+i,CASE WHEN i=1 THEN '=2+2,"data"' ELSE 'User '||i END,'member'
+                        FROM generate_series(1,%1$d) i RETURNING user_id
+                    ), projects AS (
+                        INSERT INTO platform.user_projects(user_id,ordinal,project_id)
+                        SELECT user_id,0,'chat' FROM seeded
+                    ), customers AS (
+                        INSERT INTO llm.customers SELECT user_id FROM seeded RETURNING user_id
+                    )
                     INSERT INTO llm.customer_agents(customer_user_id,agent_user_id,created_at,created_by)
-                    SELECT user_id,CASE WHEN %1$d=1 THEN 'agenta' ELSE 'agent'||(1+(substring(user_id,2)::int-1)%%%1$d) END,
-                           100,'1000' FROM platform.users WHERE role_id='member'
-                    """.formatted(agents));
+                    SELECT user_id,CASE WHEN %2$d=1 THEN 'agenta' ELSE 'agent'||(1+(substring(user_id,2)::int-1)%%%2$d) END,
+                           100,'1000' FROM customers
+                    """.formatted(size, agents));
             }
             return null;
         });

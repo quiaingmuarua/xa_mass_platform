@@ -51,7 +51,7 @@ import tools.jackson.databind.ObjectMapper;
 class PoolControllerTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TaskCaller ADMIN = TaskCallers.caller("1000", "admin");
-    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "operator");
+    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "member");
 
     @TempDir Path temp;
 

@@ -12,8 +12,8 @@ import { ApiBatchCheckTaskSource } from "../src/batch-checks/task-source";
 
 const caller = (userId: string, role: TaskCaller["role"]): TaskCaller =>
   Object.freeze(withAccessKey({ userId, role }, `xak_dev_${userId}`));
-const a = caller("testa", "operator");
-const b = caller("testb", "operator");
+const a = caller("testa", "member");
+const b = caller("testb", "member");
 const admin = caller("proofadm", "admin");
 function directory() {
   return new MockUserDirectorySource(
@@ -21,7 +21,7 @@ function directory() {
       ...caller,
       displayName: caller.userId,
       allProjects: caller === admin,
-      projectIds: caller.role === "operator" ? ["batch-checks"] : []
+      projectIds: caller.role === "member" ? ["batch-checks"] : []
     }))
   );
 }

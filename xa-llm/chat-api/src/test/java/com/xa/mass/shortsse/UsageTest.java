@@ -22,7 +22,7 @@ class UsageTest {
     private final UsageController api = new UsageController(channel, memory);
 
     static TaskCaller user(String id, boolean admin, String... permissions) {
-        String role = admin ? "admin" : "operator";
+        String role = admin ? "admin" : "member";
         return TaskCaller.fromDirectory(new UserDirectory.User(id, id, role, List.of("chat")),
                 new UserDirectory.Role(role, role, admin ? java.util.stream.Stream.concat(
                         java.util.Arrays.stream(permissions),java.util.stream.Stream.of("platform.manage","projects.manage")).toList()

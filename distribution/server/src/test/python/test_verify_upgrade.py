@@ -93,7 +93,7 @@ class VerifyUpgradeTest(unittest.TestCase):
         approval = dict(**target, apiProvider="local", definitionId=channel, review=dict(definitionId=channel, fingerprint="v1:"+"a"*64))
         config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
                   "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
-        member = dict(userId="private-user", role="member", projectIds=["chat"], hasAccessKey=False, enabled=True)
+        member = dict(userId="private-user", role="member", effectivePermissions=["chat.use"], projectIds=["chat"], hasAccessKey=False, enabled=True)
         supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=False, enabled=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
@@ -215,7 +215,11 @@ class VerifyUpgradeTest(unittest.TestCase):
                 (manager, dict(enabled=False)), (manager, dict(truncated=True)), (manager, dict(managers=[])),
                 (approval, dict(review=None)), (approval, dict(providerUserId="another")),
                 (team, dict(enabled=False)), (route, dict(models=["b"])), (team, dict(channels={"other": route})), (route, dict(scope="unknown")),
-                (member, dict(role="admin")), (policy, dict(members=[])), (row, dict(receiptVerified=False)),
+                (member, dict(role="admin")), (member, dict(effectivePermissions=[])),
+                (member, dict(effectivePermissions=["chat.use", "runtime.view"])),
+                (member, dict(effectivePermissions=["chat.use", "batch-checks.configuration"])),
+                (member, dict(effectivePermissions=["chat.use", "batch-checks.diagnostics"])),
+                (policy, dict(members=[])), (row, dict(receiptVerified=False)),
                 (row, dict(terminalWritten=False)), (row, dict(writeFailed=True)), (row, dict(startedAt=0)),
                 (row, dict(nativeStop=False)), (row, dict(actualApiProvider="other")),
                 (row, dict(upstreamRequestModel="other")), (row, dict(consumptionKeyId="other")),

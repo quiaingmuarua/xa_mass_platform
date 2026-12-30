@@ -69,7 +69,6 @@ public final class Enrollments {
         if (caller != null) {
             if (!caller.userId().equals(user)) throw denied();
             users.checkJoin(id, user);
-            project.checkExisting(user);
             name = users.findUser(user).displayName();
         } else if (name == null || name.isBlank() || name.length() > 80 || name.chars().anyMatch(Character::isISOControl)) {
             throw new ServerException(ServerErrorCode.INVALID_USER_REQUEST,"enrollments.request", null, null);
@@ -78,6 +77,7 @@ public final class Enrollments {
         var started = new Started(random(9), random(32), System.currentTimeMillis()+LIFETIME);
         String display = name.strip();
         return transact(c -> {
+            if (caller != null) project.checkExisting(user).execute(c);
             try (var clear = c.prepareStatement("DELETE FROM platform.enrollments WHERE expires_at<=?");
                  var insert = c.prepareStatement("""
                     INSERT INTO platform.enrollments(request_id,project_id,user_id,display_name,existing,claim_hash,expires_at)
@@ -105,11 +105,14 @@ public final class Enrollments {
 
     public void confirm(String id, TaskCaller actor, String code, String choice, String revision) {
         approvals.take();
-        var offer = select(offers(id, actor), choice, revision);
+        actor.require("customers.create", id);
+        var project = project(id);
+        var offer = select(project.offers(actor.userId()), choice, revision);
         transact(c -> {
             try (var update=c.prepareStatement("""
                     UPDATE platform.enrollments SET agent_id=?,offer=?,grant_version=?
                      WHERE request_id=? AND project_id=? AND expires_at>? AND agent_id IS NULL AND user_id<>?
+                     RETURNING user_id, existing
                     """)) {
                 update.setString(1, actor.userId());
                 update.setString(2, offer.id());
@@ -118,7 +121,23 @@ public final class Enrollments {
                 update.setString(5, id);
                 update.setLong(6, System.currentTimeMillis());
                 update.setString(7, actor.userId());
-                if (update.executeUpdate() != 1) throw missing();
+                try (var row = update.executeQuery()) {
+                    if (!row.next()) throw missing();
+                    if (row.getBoolean(2)) {
+                        var applicant = row.getString(1);
+                        try {
+                            users.checkJoin(id, applicant);
+                            project.checkExisting(applicant).execute(c);
+                        } catch (ServerException rejected) {
+                            // Roll back this confirmation without disclosing the applicant's history to the sponsor.
+                            switch (rejected.errorCode()) {
+                                case UNAUTHENTICATED, INVALID_USER_REQUEST, ALREADY_IN_PROJECT, EXISTING_CUSTOMER,
+                                        EXISTING_GRANT, EXISTING_USAGE -> throw conflict();
+                                default -> throw rejected;
+                            }
+                        }
+                    }
+                }
             }
             return null;
         });

@@ -1,6 +1,7 @@
 """Offline operation cut points. The package proof exercises real services separately."""
 
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -106,6 +107,49 @@ class MasterCredentialTest(unittest.TestCase):
                     private_master(credentials)
 
 
+class MemberUpgradeTest(unittest.TestCase):
+    def test_target_grants_reject_role_fan_out_and_malformed_member_grants(self):
+        from deployment.config import user_grants
+        role, member = "role-permission-grants-json", "member-permission-grants-json"
+        user_grants({"users": {role: '{"admin":["chat.use"]}', member: '{"ops01":["runtime.view"]}'}})
+        for field, bad in (
+            (role, '{"operator":["runtime.view"]}'), (role, '{"member":["runtime.view"]}'),
+            (member, '{"ops01":["users.manage"]}'), (member, '{"ops01":["chat.use"]}'),
+            (member, '{"ops01":["runtime.view","runtime.view"]}'), (member, '{"ops01":[]}'),
+            (member, '{"ops01":["runtime.view"],"ops01":["batch-checks.configuration"]}'),
+            (member, '{"*":["runtime.view"]}'), (member, "null"), (member, {"ops01": ["runtime.view"]}),
+        ):
+            with self.subTest(field=field, value=bad), self.assertRaises(Problem):
+                user_grants({"users": {field: bad}})
+
+    def test_preflight_uses_the_live_settings_and_only_shows_account_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(database, "secret", return_value="private"):
+            runtime = Path(tmp) / "runtime.yaml"
+            old = '{"operator":["runtime.view"]}'
+            new = '{"ops01":["runtime.view"]}'
+            runtime.write_text(json.dumps({"xa": {"mass": {"users": {"role-permission-grants-json": old}}}}))
+            cfg = SimpleNamespace(runtime=runtime, contract=10, env=dict, jar="server", redis=None,
+                settings=json.dumps({"xa": {"mass": {"users": {"member-permission-grants-json": new}}}}))
+            report = dict(user="ops02", requiredMemberGrants=["runtime.view"])
+            summary = dict(accountTotals=dict(restrictedAccess=1), conflicts=1)
+            output = "\n".join([json.dumps(dict(report, to="SPLIT", unrelated="private")), json.dumps(summary)])
+            with patch.object(database, "execute", return_value=SimpleNamespace(
+                    stdout=output.encode(), returncode=1)) as run:
+                with self.assertRaisesRegex(Problem, "ACCOUNT_CONFLICT") as blocked:
+                    database.command(cfg, "plan-accounts")
+                self.assertEqual(blocked.exception.fields["actual"]["accounts"], [report])
+                self.assertNotIn("private", str(blocked.exception.fields))
+                run.return_value = SimpleNamespace(stdout=b"", returncode=0)
+                database.command(cfg, "migrate")
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs["env"]["XA_MASS_PREVIOUS_ROLE_GRANTS"], old)
+                    self.assertEqual(call.kwargs["env"]["XA_MASS_TARGET_MEMBER_GRANTS"], new)
+                runtime.unlink()
+                with self.assertRaisesRegex(Problem, "MEMBER_SOURCE_UNKNOWN"):
+                    database.command(cfg, "plan-accounts")
+                self.assertEqual(run.call_count, 2)
+
+
 class SchemaTest(unittest.TestCase):
     def test_previous_groups_are_taken_only_from_installed_runtime(self):
         import json
@@ -170,6 +214,25 @@ class SchemaTest(unittest.TestCase):
             current["running"] = True
             with self.assertRaises(ValueError):
                 pg.db.check(migrating_from=prior)
+
+    def test_only_the_committed_member_migration_explains_a_contract_ten_retry(self):
+        from contextlib import nullcontext
+        history = [[15, "15", "SQL", "V15__invitation_enrollment.sql", 15, True]]
+        saved = dict(version=170012, ready=True, deployment="preview", scope="test_preview",
+                     minimumRuntimeContract=8, running=False, history=history, migration=15, validatedRank=15)
+        video = [16, "16", "SQL", "V16__seedance_video_tasks.sql", 16, True]
+        member = [17, "17", "SQL", "V17__unified_project_member.sql", 17, True]
+        current = dict(saved, history=history + [video, member], migration=17, minimumRuntimeContract=10)
+        with patch.object(database.db, "native", return_value=nullcontext({})), \
+             patch.object(database.db, "identity", return_value=dict(deployment="preview", scope="test_preview")), \
+             patch.object(database.db, "query", side_effect=lambda *args: json.dumps(current)):
+            self.assertEqual(database.db.check(migrating_from=saved), current)
+            installed = dict(saved, history=history + [video], migration=16, validatedRank=16, minimumRuntimeContract=9)
+            current["validatedRank"] = 16
+            self.assertEqual(database.db.check(migrating_from=installed), current)
+            current["history"][-1][3] = "V17__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=installed)
 
     def test_confirmed_prefix_and_minimum(self):
         versions = {f"V{i}__migration.sql": i for i in range(1, 4)}
@@ -421,6 +484,26 @@ class InterruptedDeployment(unittest.TestCase):
             result = flow.Pipeline(cfg).run(read_only=True, dry_run=True)
             self.assertEqual(result["accountPreflight"], command.return_value)
             self.assertTrue(flags["live"])
+
+    def test_v17_stops_incompatible_accounts_before_claim_or_drain(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            flow.Pipeline(cfg).run()
+            cfg.contract = 10
+            before = list(calls)
+            stack.enter_context(patch.object(database, "packaged_migrations", return_value={
+                "V1__init.sql": 42, "V17__unified_project_member.sql": 99}))
+            stack.enter_context(patch.object(database, "sql", return_value="1"))
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("ACCOUNT_CONFLICT", "Review named member grants.")))
+            for dry in (True, False):
+                with self.assertRaisesRegex(Problem, "ACCOUNT_CONFLICT"):
+                    flow.Pipeline(cfg).run(read_only=dry, dry_run=dry)
+                command.assert_called_with(cfg, "plan-accounts")
+                self.assertEqual(calls, before)
+                self.assertTrue(flags["live"])
+                self.assertFalse(cfg.op.exists())
+                self.assertFalse((cfg.home / "recovery").exists())
 
     def test_interrupted_grant_conversion_reenters_migrate_with_the_original_groups(self):
         with ExitStack() as stack:
@@ -835,7 +918,7 @@ class FleetTest(unittest.TestCase):
 class CallSelectionTest(unittest.TestCase):
     def setUp(self):
         self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
-        self.users = [dict(userId="member", hasAccessKey=False, enabled=True, role="member",projectIds=["chat"])]
+        self.users = [dict(userId="member", hasAccessKey=False, enabled=True, role="member",effectivePermissions=["chat.use"],projectIds=["chat"])]
         self.rows = [
             dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,
@@ -848,8 +931,6 @@ class CallSelectionTest(unittest.TestCase):
 
     def select(self, selection=None):
         def read(route):
-            if route == "/roles":
-                return [dict(id="member", permissions=["chat.use"])]
             self.assertEqual("/llm/usage/history?scope=global&outcome=completed&limit=100", route)
             return dict(rows=self.rows)
         return select_calls(read, self.activation, self.users, self.path, selection)

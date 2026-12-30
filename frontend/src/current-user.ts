@@ -31,7 +31,7 @@ export function sameAccess(
 }
 
 export const roleId = z.string().refine(isRole);
-const permission = z.enum([
+export const permission = z.enum([
   "platform.use",
   "platform.manage",
   "projects.manage",

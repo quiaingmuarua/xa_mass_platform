@@ -280,7 +280,7 @@ account's issued key. Normal Project and user admission applies.
 1. After Runtime readiness and Group registration, an administrator sends one
    `POST /api/v1/tasks/rpc` with
    `{"projectId":"android-demo","workerGroupId":"android-demo-workers","refill":[]}` (and optional
-   `ownerUserId` if provisioning a channel for an `operator`) and receives the
+   `ownerUserId` if provisioning a channel for a `member`) and receives the
    Server-minted `{"taskId":"<taskId>"}`.
 2. Send one `POST /api/v1/tasks/<taskId>/items:call`:
 

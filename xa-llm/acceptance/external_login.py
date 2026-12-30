@@ -298,14 +298,17 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
 
 
 def verify_existing_login(fixture, ui, run, http, agent):
-    """A platform operator keeps the same Session, ID and existing grants through Project activation."""
+    """An existing Messages member keeps the same Session, ID and existing grants through Project activation."""
     from operator_journey.browser import click
     fixture.subject += 1
-    http("/api/v1/users", dict(userId="joiner", displayName="Joiner", role="operator", projectIds=["messages"]))
+    http("/api/v1/users", dict(userId="joiner", displayName="Joiner", role="member", projectIds=["messages"]))
     account = "/api/v1/credits/accounts/joiner"
     http(account + "/adjustments", dict(requestId=str(uuid.uuid4()), kind="grant", amountUsd="2.75",
                                         reason="isolated enrollment check"))
     platform_key = http("/api/v1/users/joiner/access-key", {})["accessKey"]
+    task = http("/api/v1/messages/tasks", dict(requestId=str(uuid.uuid4()), appId="example-messages",
+        name="Existing member", recipientCountry="CN", body="isolated task without recipients"),
+        key=platform_key, expected=201)["taskId"]
     ctx = ui.browser.new_context(viewport={"width": 1536, "height": 960}, locale="zh-CN")
     page = ctx.new_page()
     page.set_default_timeout(15000)
@@ -324,6 +327,13 @@ def verify_existing_login(fixture, ui, run, http, agent):
     click(page, "使用 GitHub 登录")
     page.get_by_text("当前账号没有 XA LLM 使用权限", exact=False).first.wait_for()
     instance = page.evaluate("async()=> (await (await fetch('/api/v1/auth/session')).json()).instance")
+    def access_statuses():
+        return page.evaluate("""({instance, task}) => Promise.all([
+            'projects/messages/tasks/' + task, 'messages/catalog', 'llm/catalog'
+        ].map(async path => (await fetch('/api/v1/' + path, {headers:{'X-XA-Login':instance}})).status))""",
+            dict(instance=instance, task=task))
+
+    require(access_statuses() == [200, 200, 403], "Messages membership granted premature model access")
     click(page, "申请开通模型服务")
     page.get_by_label("使用已有 XA Mass 账号").check()
     require(page.get_by_label("使用浏览器登录账号", exact=False).is_checked(), "Session was not selectable")
@@ -346,7 +356,9 @@ def verify_existing_login(fixture, ui, run, http, agent):
     grant = next(u for u in http("/api/v1/users") if u["userId"] == "joiner")
     require(http(account)["availableUsd"] == "2.75", "Activation replaced the pre-existing wallet")
     require(grant["enabled"] and not grant["hasAccessKey"] and grant["loginProviders"] == ["github"]
-            and grant["role"] == "operator" and set(grant["projectIds"]) == {"messages", "chat"}
+            and grant["role"] == "member" and set(grant["projectIds"]) == {"messages", "chat"}
+            and set(grant["effectivePermissions"]) == {"platform.use", "console.view", "messages.use", "chat.use"}
+            and access_statuses() == [200, 200, 200]
             and page.evaluate("async()=> (await (await fetch('/api/v1/auth/session')).json()).instance") == instance,
             "Existing user's credentials or previous grants changed")
     ctx.close()

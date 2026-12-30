@@ -53,7 +53,7 @@ class WorkerPoolObservationControllerTest {
     void setup() {
         users = TaskCallers.directory(
                 new UserDirectory.User("admin", "Admin", "admin", List.of()),
-                new UserDirectory.User("operator", "Operator", "operator", List.of())
+                new UserDirectory.User("operator", "Member", "member", List.of("messages"))
         );
         var now = new AtomicLong(1_700_000_000_000L);
         budget = new CandidateBudget();

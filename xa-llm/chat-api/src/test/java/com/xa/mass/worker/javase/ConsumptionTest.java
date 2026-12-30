@@ -30,7 +30,7 @@ class ConsumptionTest {
     private void configure(SupplyDefinitions defs) {
         when(users.containsUser("alice")).thenReturn(true);
         when(users.findUser("alice")).thenReturn(new UserDirectory.UserView("alice","Alice","member",
-                List.of("chat"),false,List.of(),false,false,true,List.of("github")));
+                List.of("chat"),false,List.of(),false,false,true,List.of("github"),List.of("chat.use")));
         when(users.allowed("alice","chat.use","chat")).thenReturn(true);
         when(users.canSupply("supplier")).thenReturn(true);
         for (String id : List.of("one", "two"))
@@ -556,7 +556,7 @@ class ConsumptionTest {
             pg().database.inTransaction(connection -> {
                 LlmRows.update(connection,"""
                     INSERT INTO platform.users(user_id,ordinal,role_id,display_name)
-                    SELECT 'user'||n,100+n,'operator','User'||n FROM generate_series(0,255) n
+                    SELECT 'user'||n,100+n,'member','User'||n FROM generate_series(0,255) n
                     """);
                 var target = DefinitionRows.JSON.fromJson(initial,Consumption.State.class);
                 ConsumptionRows.save(connection,ConsumptionRows.load(connection),target);

@@ -188,7 +188,7 @@ enabled platform manager with an access key.
 | Operation under `/api/v1` | Admission and effect |
 | --- | --- |
 | `GET /me` | Any authenticated account. Single effective role, Project IDs and WorkerGroup grants. |
-| `GET /users` and `GET /roles` | Platform-wide `platform.manage` and `users.manage`. View key presence, scope and role templates. |
+| `GET /users` and `GET /roles` | Platform-wide `platform.manage` and `users.manage`. Users include key presence, scope, enabled state and `effectivePermissions`. Roles list templates. |
 | `POST /roles` | Same management grant. Define a restricted role once. Duplicate and reserved IDs return 409. |
 | `POST /users` and `PUT /users/{userId}` | Same grant. Create without credentials or update another user. Set `allProjects: true` explicitly for a platform administrator. |
 | `POST` and `DELETE /users/{userId}/access-key` | Issue a fresh key and enable the account. DELETE requires a different, configured login method. |
@@ -238,8 +238,30 @@ take effect on restart. See [deployment](../distribution/server/src/main/dist/DE
 
 ### Capability roles
 
-The five everyday roles are administrator (`admin`), platform user (`operator`),
-application member (`member`), supplier (`supplier`) and agent (`agent`).
+The four everyday roles are administrator (`admin`), ordinary member (`member`),
+supplier (`supplier`) and commercial agent (`agent`). The platform requires a
+member template even when no application offers enrollment. New seeds and
+account writes must use `member`. The retired `operator` ID is reserved.
+See the [V17 upgrade](../distribution/server/POSTGRESQL.md#ordinary-member-cutover).
+
+[MemberAccess](src/main/java/com/xa/mass/server/user/MemberAccess.java) binds
+each member to own Tasks and assigned Projects while building the directory.
+Each distinct permission combination is shared inside that snapshot. The
+template caps ordinary access. An independent consumer can declare only
+`platform.use`. The standard template projects the following permissions.
+
+| Assigned Projects | Effective member access |
+| --- | --- |
+| None | Sign in, manage login methods and apply to a supported Project. No business permissions. |
+| `chat` alone | `chat.use` and the XA LLM home. Application policy controls model use and personal balance. |
+| A Project other than `chat` | `platform.use`, `console.view` and `credits.view` for the member's own wallet. |
+| `messages`, `batch-checks` or `chat` in a set | Add `messages.use`, `batch-checks.tasks` or `chat.use` respectively for each granted Project. |
+
+`GET /me` returns the current effective role. Each saved `UserView` includes
+the permissions projected from the same directory snapshot. Check `enabled`
+separately for account suspension. Project edits preserve credentials and
+bindings. Applications check their own membership and revocations on use.
+
 Console groups other directory definitions under advanced roles. Persisted customer
 readers retain only `chat.customers.view`. Delegated issuers are ordinary restricted
 roles. Neither requires a special login path. Operation
@@ -273,10 +295,16 @@ Matching bindings with `workerGroup: null` and skip the shared descriptor read.
 Clients that previously enumerated unrelated Projects using `platform.use`
 alone must restrict discovery to their grants. Upgrades add no observation grants.
 
-`xa.mass.users.role-permission-grants-json` can add a limited list of existing
-application or observation permissions to platform users. Startup rejects
-unrecognized combinations and grants to restricted presets. The installation
-does not rewrite the base templates. Application enrollment is separately enabled.
+`xa.mass.users.role-permission-grants-json` allows additional reviewed
+permissions on `admin` only. Use `xa.mass.users.member-permission-grants-json`
+for exceptions by exact member ID. `runtime.view` requires a platform
+business Project. `batch-checks.configuration` and `batch-checks.diagnostics`
+require `batch-checks`. Revoking the prerequisite Project removes the
+capability on the next request. A disabled login cannot exercise a grant.
+A different role never inherits it. Remove obsolete entries in the host
+configuration before restart. Startup rejects unknown accounts, non-member
+targets, duplicate entries and unsupported permissions. No override changes
+a persisted template or applies to other members.
 
 Create a role with `POST /api/v1/roles` and a JSON object like this.
 
@@ -323,9 +351,12 @@ below remains available for assisted onboarding without gifts.
 The anonymous `GET /api/v1/projects/{projectId}/enrollments/availability` returns
 only `enabled`. Platform management sees `agentEnrollment: true` on enabled
 entries from `GET /api/v1/projects`. Only those Projects can be added to
-an agent account. Existing grants remain removable. An application member
-starts with chat access. Revoking that Project leaves an empty grant list
-and preserves login, application bindings and history for review.
+an agent account. Existing grants remain removable. An enabled `member`
+outside the Project may apply even without any Project grants. The application
+checks first-time eligibility separately, including previous customer
+relationships and activity. Activation adds the Project to an existing account
+without changing its other grants, issuing another key or replacing its wallet.
+Revocation preserves the original identity, application bindings and history.
 
 `POST /api/v1/projects/{projectId}/enrollments/request` returns a 15-minute
 code and a separate claim secret. Only the requester keeps the secret in
@@ -335,7 +366,10 @@ credential fails closed. A request cannot take over an existing login.
 
 An agent with `customers.create` in that Project reads `GET /offers` and
 sends the code, selected offer and its revision to `POST /confirm` under
-the same prefix. The Server binds the authenticated agent. Confirmation
+the same prefix. The Server binds the authenticated agent. For an existing
+account, the confirmation transaction rechecks eligibility and rolls back
+on conflict without revealing customer history. Claim rechecks again before
+publishing any membership or credential. Confirmation
 does not create an account or return credentials. The applicant uses the
 code and secret with `POST /status` and explicitly accepts the reviewed revision
 with `POST /claim`. Only a new account receives a key. If delivery is uncertain,

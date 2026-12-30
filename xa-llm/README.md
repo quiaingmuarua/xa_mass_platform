@@ -900,7 +900,14 @@ groups and membership counts. Only the member editor loads the full
 
 Use [Project enrollment](../server_jvm/README.md#project-enrollment) for
 customer activation. The platform authenticates the account. XA LLM owns
-customer membership, agent affiliation and model grants. A new customer
+customer membership, agent affiliation and model grants. A platform `member`
+may have no relationship with XA LLM. Existing members, including those
+with only Messages or no Projects, can apply without `chat.use`. Approval
+and activation must still pass the application's first-join checks. Revoking
+`chat` suspends new model access and preserves group assignment, Key limits,
+revocations, agent affiliation, video records and Usage. Restoring the Project
+does not reopen a revoked Key or make the user eligible for a second welcome
+grant. A new customer
 starts with restricted `chat.use` on `chat`. A platform or Project administrator
 also needs a separate group grant and personal Key to consume paid models.
 

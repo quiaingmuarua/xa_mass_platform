@@ -23,7 +23,7 @@ class CreditWriterStudyTest {
         try (var db=PgFixture.open(root);var admin=PgFixture.maintenance(root);var s=admin.createStatement()) {
             s.execute("""
                 INSERT INTO platform.users(user_id,ordinal,display_name,role_id,all_projects)
-                SELECT 'load'||i,100+i,'load'||i,'operator',false FROM generate_series(1,10000)i;
+                SELECT 'load'||i,100+i,'load'||i,'member',false FROM generate_series(1,10000)i;
                 INSERT INTO platform.credit_accounts(user_id,balance,updated_at)
                 SELECT 'load'||i,10000000000000000000,1 FROM generate_series(1,10000)i;
                 INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at)

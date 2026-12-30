@@ -114,6 +114,16 @@ def verify_execution(row, *, entry, maker, channel, upstream, since):
         raise ValueError("Incomplete or mismatched execution")
 
 
+def ordinary_member(user):
+    """Discovery and final admission must agree on the saved account, including operational exceptions."""
+    if not user["enabled"] or user["role"] != "member" or "chat" not in user["projectIds"]:
+        return False
+    permissions = set(user["effectivePermissions"])
+    return ("chat.use" in permissions and not user.get("allProjects") and not user.get("workerProvider")
+            and permissions <= {"chat.use", "messages.use", "batch-checks.tasks", "platform.use",
+                                "console.view", "credits.view"})
+
+
 def _journey(calls, reads, fetch, activated_at, *, persistent=False):
     """Check two user-provided Message IDs using only administrator reads. Never copy the rows."""
     definitions = reads["/llm/supply/definitions"]
@@ -146,11 +156,7 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
             raise ValueError("Different personal credentials")
         owner = (user, key)
         member = _one(reads["/users"], userId=user)
-        permissions = set(_one(reads["/roles"], id=member["role"])["permissions"])
-        if ("chat.use" not in permissions or "chat" not in member["projectIds"] or
-                permissions.intersection({"platform.manage", "projects.manage", "workers.provide",
-                                          "chat.members.create", "chat.customers.view"}) or
-                member["enabled"] is not True or user == reads["/me"]["userId"]):
+        if not ordinary_member(member) or user == reads["/me"]["userId"]:
             raise ValueError("Expected an ordinary member")
         group = _one(policy["members"], id=user)["groupId"]
         grants = _one(policy["groups"], id=group, enabled=True)["channels"]
@@ -239,7 +245,8 @@ def verify_llm(base, admin_key, requester, failures, *, llm_checks, calls=None, 
 
     checks = {
         "/me": lambda obj: bool(obj["userId"]) and "platform.manage" in obj["role"]["permissions"],
-        "/roles": lambda obj: isinstance(obj, list) and bool(obj),
+        "/roles": lambda obj: isinstance(obj, list) and any(r["id"] == "member" for r in obj)
+            and all(r["id"] != "operator" for r in obj),
         "/users": lambda obj: isinstance(obj, list) and bool(obj),
         "/llm/catalog": lambda obj: obj["enabled"] is True and obj["consumptionEnabled"] is True
             and obj["requireQualifiedChannels"] is True and isinstance(obj["models"], list) and bool(obj["models"]),

@@ -53,7 +53,7 @@ import org.mockito.ArgumentCaptor;
 
 class TaskRpcPreparationServiceTest {
     private static final TaskCaller ADMIN = TaskCallers.caller("proof", "admin");
-    private static final TaskCaller OPERATOR = TaskCallers.caller("alice", "operator", "test-project");
+    private static final TaskCaller OPERATOR = TaskCallers.caller("alice", "member", "test-project");
     private static final TaskCaller SERVICE = TaskCaller.forProjectService(ProjectDefinition.targeted("example", List.of("phone-tools"), null));
 
     private WorkerMatchingCatalog matching;
@@ -81,8 +81,8 @@ class TaskRpcPreparationServiceTest {
         taskScores = mock(TaskScoreBandCore.class);
         users = TaskCallers.directory(
                 new UserDirectory.User("proof", "Proof", "admin", List.of()),
-                new UserDirectory.User("alice", "Alice", "operator", List.of("test-project")),
-                new UserDirectory.User("bobby", "Bobby", "operator", List.of("other-project"))
+                new UserDirectory.User("alice", "Alice", "member", List.of("test-project")),
+                new UserDirectory.User("bobby", "Bobby", "member", List.of("other-project"))
         );
         stored = new LinkedHashMap<>();
         scoreStates = new LinkedHashMap<>();

@@ -122,7 +122,7 @@ class SupplyControllerTest {
     }
 
     @Test void bothReadsAndWritesRequireAllFourGrants() {
-        for (var identity : List.of(caller("operator", ACCESS, CHAT), caller("llm-admin", ACCESS, CHAT),
+        for (var identity : List.of(caller("member", ACCESS, CHAT), caller("llm-admin", ACCESS, CHAT),
                 caller("admin", List.of("chat.use"), CHAT), caller("admin", List.of("runtime.view"), CHAT),
                 caller("admin", ACCESS, List.of()))) {
             assertThatThrownBy(() -> controller.supply(identity, request(""), response)).isInstanceOf(ServerException.class);
@@ -147,7 +147,7 @@ class SupplyControllerTest {
                 }
                 assertThat(api.directory(admin, request(""), response).modelProviders()).containsOnlyKeys("maker");
                 assertThatThrownBy(() -> api.supply(admin, request(""), response)).hasMessageContaining("not_managed");
-                assertThatThrownBy(() -> api.directory(caller("operator", ACCESS, CHAT), request(""), response))
+                assertThatThrownBy(() -> api.directory(caller("member", ACCESS, CHAT), request(""), response))
                         .isInstanceOf(ServerException.class);
             }
         }

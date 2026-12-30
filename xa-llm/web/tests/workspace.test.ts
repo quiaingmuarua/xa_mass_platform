@@ -393,7 +393,7 @@ async function mount(
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
   directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
-  role = "operator",
+  role = "member",
   demo?: Demo
 ) {
   const host = document.createElement("div");
@@ -2753,7 +2753,7 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
   await vi.waitFor(() => expect(host.textContent).not.toContain("用户汇总"));
   expect(api.preview).not.toHaveBeenCalled();
 });
-it.each(["operator", "member-issuer", "admin"])(
+it.each(["member", "member-issuer", "admin"])(
   "gates detailed supply and local tools for %s",
   async (role) => {
     const fetch = vi

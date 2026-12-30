@@ -207,7 +207,7 @@ vi.mock("@/development-users", async (importOriginal) => {
       {
         userId: "1003",
         displayName: "用户 C",
-        role: "operator",
+        role: "member",
         projectIds: ["batch-checks", "messages"]
       },
       {
@@ -236,7 +236,7 @@ describe("console login and shared task access", () => {
     expect(document.querySelector(".user-management")).toBeNull();
     await login("1000");
     expect(router.currentRoute.value.path).toBe("/batch-checks");
-    expect(consoleIdentity.requireCurrent().role).toBe("operator");
+    expect(consoleIdentity.requireCurrent().role).toBe("member");
   });
 
   it("returns to the login screen when a management write detects revocation", async () => {
@@ -298,7 +298,7 @@ describe("console login and shared task access", () => {
     await settle();
     expect(consoleIdentity.users.find((user) => user.userId === "userc")).toMatchObject(
       {
-        role: "operator",
+        role: "member",
         projectIds: ["messages"],
         workerProvider: false,
         workerGroupIds: [],
@@ -338,7 +338,7 @@ describe("console login and shared task access", () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     const id = (await create.mock.results[0]!.value).taskId as string;
-    expect(create.mock.calls[0]![0]).toEqual({ userId: "userc", role: "operator" });
+    expect(create.mock.calls[0]![0]).toEqual({ userId: "userc", role: "member" });
     expect(document.getElementById("message-task-" + id)).not.toBeNull();
     await login("1001");
     await router.push("/messages");
@@ -369,7 +369,7 @@ describe("console login and shared task access", () => {
     await consoleIdentity.saveUser({
       userId: "noproject",
       displayName: "待分配用户",
-      role: "operator",
+      role: "member",
       projectIds: ["scenario-workers"]
     });
     const noProjectKey = await consoleIdentity.issueAccessKey("noproject");
@@ -503,7 +503,7 @@ describe("console login and shared task access", () => {
     const id = (await create.mock.results[0]!.value).taskId as string;
     expect(create.mock.calls[0]![0]).toMatchObject({
       userId: "1003",
-      role: "operator"
+      role: "member"
     });
     expect(document.getElementById("check-task-" + id)).not.toBeNull();
   });

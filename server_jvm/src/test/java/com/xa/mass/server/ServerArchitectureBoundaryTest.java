@@ -779,12 +779,15 @@ class ServerArchitectureBoundaryTest {
                 controlPlane,
                 taskHistory, credits,
                 userPackage.resolve("PostgresUserDirectoryStore.java"), userPackage.resolve("UserDirectory.java"),
-                userPackage.resolve("Enrollments.java"),
+                userPackage.resolve("Enrollments.java"), userPackage.resolve("MemberUpgrade.java"),
                 projectPackage.resolve("PostgresProjectDirectoryStore.java"),
                 poolPackage.resolve("PostgresPoolDirectoryStore.java")
         ))
                 .doesNotContain("jdbc:sqlite:")
                 .doesNotContain("java.sql.");
+        // V17 inspection is exclusive to the offline database command and its read-only preview.
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane.resolve("DatabaseCommand.java"),
+                userPackage.resolve("MemberUpgrade.java"))).doesNotContain("MemberUpgrade");
         for (Path hotRoot : java.util.List.of(KERNEL_SOURCE, PACER_SOURCE, matchingSource)) {
             assertThat(readSources(hotRoot))
                     .doesNotContain("RuntimeDatabase")

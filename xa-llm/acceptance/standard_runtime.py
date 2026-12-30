@@ -26,7 +26,7 @@ FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 
 def create_user(module, run, witness, user, *, supply=False, projects=()):
     # Only the pinned pre-upgrade study starts a V8 process with its old directory.
-    role = "supplier" if supply and not getattr(run, "v8", False) else "operator"
+    role = "operator" if getattr(run, "v8", False) else ("supplier" if supply else "member")
     module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": role,
                 "projectIds": list(projects)})
     if supply:
@@ -76,8 +76,8 @@ def configure(root, work, admin_key, remote_management=False, high_concurrency=F
         dict(id="admin", label="Admin", taskScope="all", projectScope="all", home="/runtime/workers",
              permissions=["platform.use","platform.manage","projects.manage","projects.observe","console.view", "runtime.view", "users.manage", "messages.use",
                           "batch-checks.tasks", "batch-checks.configuration", "chat.use"]),
-        dict(id="operator", label="Operator", taskScope="own", projectScope="assigned", home="/chat",
-             permissions=["platform.use","console.view", "chat.use"]),
+        dict(id="member", label="Member", taskScope="own", projectScope="assigned", home="/?view=home",
+             permissions=["platform.use", "console.view", "messages.use", "chat.use"]),
     ]
     admin = dict(userId="root1", displayName="Fixture administrator", role="admin", allProjects=True, projectIds=[],
                  accessKeySha256=hashlib.sha256(admin_key.encode()).hexdigest())
@@ -273,6 +273,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         seed = json.loads(path.read_text())
         seed["users"][0].pop("allProjects")
         for role in seed["roles"]:
+            if role["id"] == "member":
+                role["id"] = "operator"
             role["permissions"] = [p for p in role["permissions"] if not p.startswith(("platform.", "projects."))]
         path.write_text(json.dumps(seed))
     if getattr(args, "quota_file", None):

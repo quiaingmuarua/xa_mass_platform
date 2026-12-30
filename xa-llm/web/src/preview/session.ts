@@ -1,16 +1,17 @@
+import { demoStoragePrefix } from "@/access-session";
 import { activeSupplier, resetInProgress, demoDirectory } from "@/demo-directory";
 import type { Demo } from "./data";
 
 // Only the isolated demo entry loads this module. No login or chat contents in the saved business state.
-const key = "xa-mass.demo.v1.business";
+const key = demoStoragePrefix + "business";
 export function loadBusinessDemo(demo: Demo) {
   const raw = sessionStorage.getItem(key);
   if (raw) demo.restore(JSON.parse(raw));
-  const { users, roles } = demoDirectory().snapshot();
+  const { users } = demoDirectory().snapshot();
   for (const user of users) {
     if (
       (user.allProjects || user.projectIds.includes("chat")) &&
-      roles.find((r) => r.id === user.role)?.permissions.includes("chat.use")
+      user.effectivePermissions?.includes("chat.use")
     )
       demo.groups.addMember(user.userId, user.displayName);
   }

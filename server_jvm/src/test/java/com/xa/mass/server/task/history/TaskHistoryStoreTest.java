@@ -59,7 +59,7 @@ class TaskHistoryStoreTest {
         store = new TaskHistoryStore(JsonMapper.builder().build(), database);
         service = new TaskHistoryService(store, space, JsonMapper.builder().build(), new com.xa.mass.server.operation.OperationGuard(), now::get);
         publish(snapshot); // duplicate scan identity must not produce another row
-        var caller = TaskCallers.caller("1001", "operator", "p");
+        var caller = TaskCallers.caller("1001", "member", "p");
         assertThat(service.get(caller, snapshot.historyId()).itemRows()).isEqualTo(2);
         assertThat(service.get(caller, snapshot.historyId()).resultRows()).isEqualTo(1);
         var rows = service.items(caller, snapshot.historyId(), null, 100).entries();
@@ -90,14 +90,14 @@ class TaskHistoryStoreTest {
     @Test void permissionsApplyBeforePaginationAndKnownIdsDoNotCrossScope() throws Exception {
         for (int i = 0; i < 8; i++) publish(snapshot("t" + i, space.base(), "p", i % 2 == 0 ? "1001" : "1002", 1000 + i));
         var other = snapshot("other", "xa_mass:test_other", "p", "1001", 5000); publish(other);
-        var caller = TaskCallers.caller("1001", "operator", "p");
+        var caller = TaskCallers.caller("1001", "member", "p");
         var first = service.list(caller, "p", null, null, null, 2);
         assertThat(first.entries()).extracting(TaskHistoryService.Entry::taskId).containsExactly("t6", "t4");
         var second = service.list(caller, "p", null, null, first.nextCursor(), 2);
         assertThat(second.entries()).extracting(TaskHistoryService.Entry::taskId).containsExactly("t2", "t0");
         assertThat(second.nextCursor()).isNull();
         assertThatThrownBy(() -> service.get(caller, other.historyId())).hasMessageContaining("Task");
-        assertThatThrownBy(() -> service.get(TaskCallers.caller("1002", "operator", "p"), first.entries().getFirst().historyId())).isInstanceOf(com.xa.mass.server.error.ServerException.class);
+        assertThatThrownBy(() -> service.get(TaskCallers.caller("1002", "member", "p"), first.entries().getFirst().historyId())).isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThatThrownBy(() -> service.list(caller, "q", null, null, null, 2)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThatThrownBy(() -> service.items(caller, first.entries().getFirst().historyId(), "invalid cursor", 20)).isInstanceOf(com.xa.mass.server.error.ServerException.class);
     }

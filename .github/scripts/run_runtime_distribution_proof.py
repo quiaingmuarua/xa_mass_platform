@@ -486,7 +486,7 @@ def _prove_access_keys_before_restart(base_url: str, users_file: Path) -> str:
     if status != 401:
         raise RuntimeError("An API request without an access key was admitted")
     status, payload, _ = _request("POST", f"{base_url}/api/v1/users", {
-        "userId": "proofkey", "displayName": "Distribution key proof", "role": "operator", "projectIds": []
+        "userId": "proofkey", "displayName": "Distribution key proof", "role": "member", "projectIds": []
     })
     if status != 200 or json.loads(payload).get("hasAccessKey") is not False or json.loads(payload).get("enabled") is not False:
         raise RuntimeError("Persisted user creation failed")
@@ -509,14 +509,14 @@ def _prove_access_keys_after_restart(base_url: str, access_key: str) -> None:
     status, payload, _ = _request("GET", f"{base_url}/api/v1/me", headers=issued)
     account = json.loads(payload) if status == 200 else {}
     role = account.get("role", {})
-    rights = set(role.get("permissions", ()))
-    if (account.get("userId") != "proofkey" or role.get("projectScope") != "assigned"
-            or "platform.use" not in rights or account.get("projectIds") != []
-            or rights & {"users.manage", "workers.provide", "platform.manage", "customers.create"}):
+    if (account.get("userId") != "proofkey" or role.get("id") != "member"
+            or role.get("projectScope") != "assigned" or role.get("taskScope") != "own"
+            or role.get("permissions") != [] or account.get("projectIds") != []):
         raise RuntimeError("Issued identity or scope changed across Runtime restart")
-    status, _, _ = _request("GET", f"{base_url}/api/v1/users", headers=issued)
-    if status != 403:
-        raise RuntimeError("An ordinary login accessed the account directory")
+    for path in ("users", "projects"):
+        status, _, _ = _request("GET", f"{base_url}/api/v1/{path}", headers=issued)
+        if status != 403:
+            raise RuntimeError("An unassigned member accessed a protected directory")
     status, _, _ = _request("DELETE", f"{base_url}/api/v1/users/proofkey/access-key")
     if status != 409:
         raise RuntimeError("Clearing the sole login did not require explicit disablement")

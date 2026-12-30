@@ -23,7 +23,7 @@ class ConsumerRunnerTest(unittest.TestCase):
             run.seeds(path, "synthetic", mixed=True)
             roles = {r["id"]: r for r in json.loads(path.read_text())["roles"]}
             self.assertEqual({"runtime.view", "console.view"}, set(roles["fleet-reader"]["permissions"]))
-            self.assertEqual({"platform.use", "batch-checks.tasks", "credits.view"}, set(roles["operator"]["permissions"]))
+            self.assertEqual({"platform.use", "batch-checks.tasks", "credits.view"}, set(roles["member"]["permissions"]))
             run.seeds(path, "synthetic")
             self.assertNotIn("fleet-reader", {r["id"] for r in json.loads(path.read_text())["roles"]})
 

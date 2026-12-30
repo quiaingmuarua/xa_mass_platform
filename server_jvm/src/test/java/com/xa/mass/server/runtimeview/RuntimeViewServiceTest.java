@@ -100,8 +100,8 @@ class RuntimeViewServiceTest {
         when(identities.providerOwners("g", List.of("w0"))).thenReturn(
                 CompletableFuture.completedFuture(Map.of("w0", "alice"))).thenReturn(
                 CompletableFuture.failedFuture(new IllegalStateException()));
-        var operator = TaskCaller.fromDirectory(new UserDirectory.User("user1", "Operator", "operator", List.of()),
-                new UserDirectory.Role("operator", "Ops", List.of("runtime.view", "platform.use"), "own", "assigned", "/runtime/workers"));
+        var operator = TaskCaller.fromDirectory(new UserDirectory.User("user1", "Operator", "member", List.of()),
+                new UserDirectory.Role("member", "Ops", List.of("runtime.view", "platform.use"), "own", "assigned", "/runtime/workers"));
         assertThat(service.previewWorkers(operator, "g", 1000, "req").workers().getFirst().providerUserId()).isEqualTo("alice");
         var failed = service.previewWorkers(operator, "g", 1000, "req").workers().getFirst();
         assertThat(failed.providerOwnerStatus()).isEqualTo("unknown");
@@ -110,8 +110,8 @@ class RuntimeViewServiceTest {
 
     @Test
     void platformFleetReadinessKeepsItsFactsButDoesNotReadSuppliersWithoutRuntimeView() {
-        var caller = TaskCaller.fromDirectory(new UserDirectory.User("ops1", "Ops", "operator", List.of()),
-                new UserDirectory.Role("operator", "Ops", List.of("platform.use"), "own", "assigned", "/"));
+        var caller = TaskCaller.fromDirectory(new UserDirectory.User("ops1", "Ops", "member", List.of()),
+                new UserDirectory.Role("member", "Ops", List.of("platform.use"), "own", "assigned", "/"));
         sample(1);
         when(facts.loadWorkerFacts("g", List.of("w0"))).thenReturn(Map.of("w0",
                 new WorkerFacts("w0", "g", Map.of("checkProfile", "ordinary"), Map.of("resource", "internal"))));

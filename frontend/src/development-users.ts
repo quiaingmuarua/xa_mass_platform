@@ -42,18 +42,19 @@ export const developmentRoles: readonly RoleDefinition[] = [
     home: "/runtime/workers"
   },
   {
-    id: "operator",
-    label: "普通用户",
+    id: "member",
+    label: "普通成员",
     permissions: [
       "platform.use",
       "console.view",
       "credits.view",
+      "chat.use",
       "batch-checks.tasks",
       "messages.use"
     ],
     taskScope: "own",
     projectScope: "assigned",
-    home: "/batch-checks"
+    home: "/?view=home"
   },
   {
     id: "supplier",
@@ -85,13 +86,13 @@ export const developmentUsers: readonly ConsoleUser[] = Object.freeze([
   Object.freeze({
     userId: "1001",
     displayName: "用户 A",
-    role: "operator",
+    role: "member",
     projectIds: Object.freeze(["batch-checks", "messages"])
   }),
   Object.freeze({
     userId: "1002",
     displayName: "用户 B",
-    role: "operator",
+    role: "member",
     projectIds: Object.freeze(["batch-checks", "messages"])
   })
 ]);

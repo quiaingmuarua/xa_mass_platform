@@ -37,12 +37,30 @@ class PointCutoverTest {
                         """.formatted(id,scope.scope()));
                 DatabaseCommand.grant(c);
                 RuntimeDatabase.lock(c);
+                assertThatThrownBy(() -> DatabaseCommand.run(new String[]{"db","plan-accounts"}, unused -> {}, env, null))
+                        .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("before V17");
+                sql.executeUpdate("""
+                        INSERT INTO platform.roles VALUES
+                            ('admin',0,'Manager','["platform.use","platform.manage","users.manage"]','all','all','/'),
+                            ('operator',1,'Business','["platform.use","batch-checks.tasks"]','own','assigned','/');
+                        INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256,all_projects) VALUES
+                            ('1000',0,'Manager','admin',repeat('a',64),true),
+                            ('1001',1,'Business','operator',repeat('b',64),false);
+                        INSERT INTO platform.user_projects VALUES ('1001',0,'batch-checks');
+                        """);
+                DatabaseCommand.run(new String[]{"db","plan-accounts"}, unused -> {}, env, null);
                 DatabaseCommand.run(new String[]{"db","plan-points"},unused->{},env,null);
                 assertThat(DatabaseCommand.pointsPending(c)).isTrue();
                 RuntimeDatabase.unlock(c);
                 assertThat(sql.executeUpdate("UPDATE platform.deployment SET run_id=NULL WHERE run_id IS NOT NULL")).isOne();
                 DatabaseCommand.run(new String[]{"db","migrate"},unused->{},env,null);
                 assertThat(DatabaseCommand.pointsPending(c)).isFalse();
+                try (var row = sql.executeQuery("""
+                        SELECT role_id='member' AND access_key_sha256=repeat('b',64) AND enabled
+                        FROM platform.users WHERE user_id='1001'
+                        """)) {
+                    assertThat(row.next() && row.getBoolean(1)).isTrue();
+                }
                 var rerun=new HashMap<>(env);
                 rerun.remove("XA_MASS_REDIS_URL");
                 DatabaseCommand.run(new String[]{"db","migrate"},unused->{},rerun,null);

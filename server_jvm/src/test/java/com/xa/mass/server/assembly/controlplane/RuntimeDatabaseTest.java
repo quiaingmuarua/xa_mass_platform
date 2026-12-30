@@ -9,6 +9,81 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void v17UnifiesOnlyIdentitiesAndReconcilesTheActualOperatorGrants() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId() + "_v16";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var settings = new DatabaseProperties(current.url()+"_v16", migrator.username(), migrator.passwordFile(), id, 12, null);
+        try (var pool = settings.pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("16").load().migrate();
+            sql.execute("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                      VALUES('%s','%s',true,9);
+                    INSERT INTO platform.roles VALUES
+                      ('admin',0,'Manager','["platform.use","platform.manage","users.manage"]','all','all','/'),
+                      ('operator',1,'User','["platform.use","chat.use","runtime.view","batch-checks.tasks"]','own','assigned','/'),
+                      ('member',2,'Customer','["chat.use"]','own','assigned','/llm/'),
+                      ('fleet-reader',3,'Ops','["runtime.view","console.view"]','own','assigned','/runtime/workers');
+                    INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256,enabled,all_projects) VALUES
+                      ('root1',0,'Admin','admin',repeat('a',64),true,true),
+                      ('alice',1,'Personal','member',NULL,true,false),
+                      ('bobby',2,'Blocked','operator',NULL,false,false),
+                      ('chris',3,'Ops','operator',repeat('b',64),true,false),
+                      ('david',4,'Chat','operator',repeat('c',64),true,false);
+                    INSERT INTO platform.external_identities VALUES ('github','old-subject','alice',12,'Original');
+                    INSERT INTO platform.user_projects VALUES ('alice',0,'chat'),('chris',0,'batch-checks'),('david',0,'chat');
+                    INSERT INTO llm.customers VALUES ('alice');
+                    """.formatted(id, id));
+            var old = java.util.Map.of("XA_MASS_PREVIOUS_ROLE_GRANTS","{\"operator\":[\"batch-checks.diagnostics\"]}");
+            assertThatThrownBy(() -> com.xa.mass.server.user.MemberUpgrade.inspect(c, old, true, null))
+                    .isInstanceOf(SQLException.class);
+            var inputs = new java.util.HashMap<>(old);
+            inputs.put("XA_MASS_TARGET_MEMBER_GRANTS", "{\"chris\":[\"runtime.view\",\"batch-checks.diagnostics\"]}");
+            com.xa.mass.server.user.MemberUpgrade.inspect(c, inputs, true, null);
+            inputs.put("XA_MASS_TARGET_MEMBER_GRANTS", "{\"david\":[\"runtime.view\"]}");
+            assertThatThrownBy(() -> com.xa.mass.server.user.MemberUpgrade.inspect(c, inputs, true, null))
+                    .isInstanceOf(SQLException.class);
+            inputs.put("XA_MASS_TARGET_MEMBER_GRANTS", "{\"chris\":[\"runtime.view\",\"batch-checks.diagnostics\"]}");
+            sql.execute("UPDATE platform.roles SET permissions_json='[\"users.manage\"]' WHERE role_id='fleet-reader'");
+            assertThatThrownBy(() -> com.xa.mass.server.user.MemberUpgrade.inspect(c, inputs, true, null))
+                    .isInstanceOf(SQLException.class);
+            sql.execute("UPDATE platform.roles SET permissions_json='[\"runtime.view\",\"console.view\"]' WHERE role_id='fleet-reader'");
+            sql.execute("UPDATE platform.roles SET task_scope='all' WHERE role_id='operator'");
+            assertThatThrownBy(() -> com.xa.mass.server.user.MemberUpgrade.inspect(c, inputs, false, null))
+                    .isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> RuntimeDatabase.migrations(pool).migrate())
+                    .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+            try (var prior = sql.executeQuery("SELECT minimum_runtime_contract FROM platform.deployment")) {
+                assertThat(prior.next() && prior.getInt(1) == 9).isTrue();
+            }
+            sql.execute("UPDATE platform.roles SET task_scope='own' WHERE role_id='operator'");
+            com.xa.mass.server.user.MemberUpgrade.inspect(c, inputs, false, null);
+            var flyway = RuntimeDatabase.migrations(pool);
+            flyway.migrate();
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
+            try (var row = sql.executeQuery("""
+                    SELECT minimum_runtime_contract=10
+                      AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
+                      AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
+                      AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
+                          ='["platform.use","chat.use","batch-checks.tasks"]'::jsonb
+                      AND (SELECT count(*) FROM platform.users WHERE role_id='member')=4
+                      AND (SELECT count(*) FROM platform.user_projects)=3
+                      AND (SELECT user_id FROM llm.customers)='alice'
+                      AND EXISTS (SELECT FROM platform.users WHERE user_id='chris' AND enabled AND access_key_sha256=repeat('b',64))
+                      AND EXISTS (SELECT FROM platform.users WHERE user_id='bobby' AND NOT enabled AND access_key_sha256 IS NULL)
+                      AND EXISTS (SELECT FROM platform.external_identities WHERE user_id='alice' AND provider='github' AND subject='old-subject')
+                    FROM platform.deployment
+                    """)) {
+                assertThat(row.next() && row.getBoolean(1)).isTrue();
+            }
+        }
+    }
+
     @Test void v13PreservesCredentialsAndStartsOnlyNewDebitTracking() throws Exception {
         var current = PgFixture.initialize(directory, null, null, c -> {});
         var migrator = PgFixture.migrator(current);
@@ -22,16 +97,26 @@ class RuntimeDatabaseTest {
             sql.execute("""
                 INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
                     VALUES('%s','%s',true,6);
-                INSERT INTO platform.roles VALUES('fixture',1,'Member','[]','own','all','chat');
-                INSERT INTO platform.users(user_id,ordinal,display_name,role_id) VALUES('alice',1,'Alice','fixture');
+                INSERT INTO platform.roles VALUES
+                    ('admin',0,'Manager','["platform.manage","users.manage","platform.use"]','all','all','/'),
+                    ('operator',1,'Member','["platform.use"]','own','assigned','/');
+                INSERT INTO platform.users(user_id,ordinal,display_name,role_id) VALUES('alice',1,'Alice','operator');
                 INSERT INTO llm.personal_keys VALUES('old','alice','original','Client',8,'2026-01-01T00:00:00Z');
                 INSERT INTO llm.model_providers VALUES('maker','Maker');
                 INSERT INTO llm.key_assignments VALUES('old','maker',NULL);
                 """.formatted(id,id));
             org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("13").load().migrate();
             sql.execute("INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256) "
-                    + "VALUES('bob1',2,'Bob','fixture',repeat('a',64))");
+                    + "VALUES('bob1',2,'Bob','operator',repeat('a',64))");
             RuntimeDatabase.migrations(pool).migrate();
+            try (var row = sql.executeQuery("""
+                    SELECT (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')='["platform.use"]'::jsonb
+                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
+                       AND NOT EXISTS (SELECT FROM llm.customers)
+                       AND (SELECT bool_and(role_id='member') FROM platform.users)
+                    """)) {
+                assertThat(row.next() && row.getBoolean(1)).isTrue();
+            }
             try (var r = sql.executeQuery("SELECT bool_and(enabled=(user_id='bob1')) AND count(*)=2 "
                     + "AND count(access_key_sha256)=1 AND max(access_key_sha256)=repeat('a',64) FROM platform.users")) {
                 assertThat(r.next() && r.getBoolean(1)).isTrue();
@@ -41,7 +126,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=9 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=10 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id
@@ -70,8 +155,10 @@ class RuntimeDatabaseTest {
             org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("6").load().migrate();
             sql.executeUpdate("""
                     INSERT INTO platform.deployment(deployment_id,redis_scope,ready) VALUES('%s','%s',true);
-                    INSERT INTO platform.roles VALUES('fixture',1,'Member','[]','own','all','chat');
-                    INSERT INTO platform.users VALUES('alice',1,'Alice','fixture','test-hash',false);
+                    INSERT INTO platform.roles VALUES
+                        ('admin',0,'Manager','["users.manage"]','all','all','/'),
+                        ('operator',1,'Member','[]','own','assigned','/');
+                    INSERT INTO platform.users VALUES('alice',1,'Alice','operator','test-hash',false);
                     INSERT INTO llm.model_providers VALUES('maker','Maker');
                     INSERT INTO llm.actual_models VALUES('flash','maker','Flash',false);
                     INSERT INTO llm.api_providers VALUES('direct','Direct','host',NULL,'none',1);
@@ -150,7 +237,10 @@ class RuntimeDatabaseTest {
             sql.executeUpdate("""
                     INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
                         VALUES('%s','%s',true,2);
-                    INSERT INTO platform.roles VALUES('llm-agent',1,'Custom','["runtime.view"]','own','assigned','/runtime/workers');
+                    INSERT INTO platform.roles VALUES
+                        ('admin',0,'Manager','["users.manage"]','all','all','/'),
+                        ('operator',1,'Member','[]','own','assigned','/'),
+                        ('llm-agent',2,'Custom','["runtime.view"]','own','assigned','/runtime/workers');
                     INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,input,pricing,
                         amount,multiplier_units,consumption_pricing,consumption_amount)
                     VALUES(gen_random_uuid(),'alice',1,2,3,'completed',1,'estimated',1000000,6000,'estimated',6000000000);

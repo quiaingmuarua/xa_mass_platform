@@ -18,7 +18,7 @@ Use templates/deployment.yaml as the starting point. Replace all examples. Provi
 
 Start with applications.llm.enabled set to true only when deploying XA LLM. To omit the application, use just `llm: {enabled: false}` with no supply flags. Select managed supply, remote supply or both. Remote management requires remote supply. An enabled managed installation needs a configured running instance for acceptance. Prepare the independent master key once, store its backup securely, and never regenerate it on upgrade. The launcher uses an owner-only systemd credential directly. Where systemd presents the credential through an ACL with a group mask, the launcher creates a private 0400 copy in its 0700 RuntimeDirectory under /run. This copy disappears on stop. Keep the source private. When upgrading a host with a local v5.0.0 credential override, retire that override during the stopped maintenance step and verify the effective unit before starting.
 
-For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer, task-rpc, task-retention, users.role-permission-grants-json, the runtime-websocket adapter report queue capacity and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
+For Messages and Batch Checks copy examples/consumer-business/runtime.yaml and worker-groups.json to private operator inputs. Point runtime.host-config and runtime.groups-file to them. Set the application flags and supply initialization.batch-seed only for first initialization of Batch Checks. Declare any Basic Worker groups explicitly with their separate htpasswd file. Preserve the previous service Task declaration on takeover, including candidate count, Pool dimensions, affinity, lease and Worker addresses. Use the host overlay for custom topology. It may contain worker-assembly, worker-matching, project-assembly, kernel-pacer, task-rpc, task-retention, users.role-permission-grants-json, users.member-permission-grants-json, the runtime-websocket adapter report queue capacity and scenarios under xa.mass. Avoid a second copy of settings owned by deployment.yaml.
 
 In the Host tab, remote inference and remote control have separate status.
 For control, enable `applications.llm.remote-management` on the Runtime and
@@ -38,6 +38,31 @@ For a new installation create the initial administrator once. The parent directo
     ./xa-mass admin-seed --output /etc/xa-mass/bootstrap
 
 Set initialization.administrator-seed and acceptance.administrator-key-file to those files. For an existing installation use an authorized existing administrator key. Never put secret values in the YAML. The deployer passes only runtime credentials to the service.
+
+### Ordinary member upgrade
+
+The platform uses `member` for ordinary accounts with zero or more Projects.
+New requests and seeds reject `operator`. For V17 keep the installed runtime.yaml
+untouched. In the target overlay retain only `admin` under role-permission-grants-json.
+Run `deploy --dry-run`. Review `actual.accounts` for `ACCOUNT_CONFLICT` and
+transfer only the listed `requiredMemberGrants` to exact member IDs. For example,
+an installation where only `ops01` has a platform Project and a previous
+runtime observation grant uses this host overlay.
+
+```yaml
+xa:
+  mass:
+    users:
+      member-permission-grants-json: '{"ops01":["runtime.view"]}'
+```
+
+The only other supported exceptions are `batch-checks.configuration` and
+`batch-checks.diagnostics` for members granted `batch-checks`. Reconcile every
+conflict and repeat the preview before maintenance. The installer compares
+both sources again after stopping the service. See tools/POSTGRESQL.md for
+contract 10 and interrupted migration recovery. After startup verify the
+member's `/api/v1/me` and saved `effectivePermissions` in `/api/v1/users`.
+Remove obsolete named grants before restarting with changed account identities.
 
 ## Browser login
 

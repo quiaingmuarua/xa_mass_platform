@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { demoStoragePrefix } from "@/access-session";
 import { MockUserDirectorySource } from "@/user-directory-source";
 import { loadBusinessDemo } from "@/llm/preview/session";
 import { demoDirectory, demoLogins, offerCapacity, resetDemo } from "@/demo-directory";
@@ -12,7 +13,7 @@ describe("Project enrollment using the shared demo directory", () => {
     vi.unstubAllGlobals();
     sessionStorage.removeItem("unrelated");
     for (const key of Object.keys(sessionStorage))
-      if (key.startsWith("xa-mass.demo.v1.")) sessionStorage.removeItem(key);
+      if (key.startsWith(demoStoragePrefix)) sessionStorage.removeItem(key);
   });
   it("requires the original tab, authenticates the new login, and keeps business state free of credentials", async () => {
     vi.stubGlobal("__LLM_DEMO__", true);
@@ -49,6 +50,37 @@ describe("Project enrollment using the shared demo directory", () => {
       id: string;
       revision: string;
     }[];
+    const applicant = { userId: "joiner", displayName: "Joiner", role: "member" };
+    const directory = demoDirectory();
+    await directory.save(admin, { ...applicant, projectIds: ["messages"] });
+    const existingKey = await directory.issueKey(admin, applicant.userId);
+    const existing = (await directory.authenticate(existingKey)).user;
+    const request = (await send(
+      "/enrollments/request",
+      { userId: applicant.userId, displayName: applicant.displayName },
+      existing
+    )) as { code: string; secret: string };
+    await directory.save(
+      admin,
+      { ...applicant, projectIds: ["messages", "chat"] },
+      applicant.userId
+    );
+    await expect(
+      send(
+        "/enrollments/confirm",
+        { code: request.code, offer: offer.id, revision: offer.revision },
+        agent
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await send(
+        "/enrollments/status",
+        { code: request.code, secret: request.secret },
+        existing
+      )
+    ).toMatchObject({
+      state: "pending"
+    });
     const start = (await send("/enrollments/request", {
       userId: "dora",
       displayName: "Dora"
@@ -148,7 +180,7 @@ describe("Project enrollment using the shared demo directory", () => {
     sessionStorage.setItem("unrelated", "kept");
     resetDemo();
     expect(replace).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem("xa-mass.demo.v1.business")).toContain("dora");
+    expect(sessionStorage.getItem(demoStoragePrefix + "business")).toContain("dora");
     resetDemo();
     expect(replace).toHaveBeenCalledWith("/llm/login");
     window.dispatchEvent(new Event("pagehide"));

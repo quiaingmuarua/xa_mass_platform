@@ -177,7 +177,7 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。XA LLM �
 | 能力与资格 | 实际 `platform.worker.events.snapshot`、Group 资源和 Properties | 安装了什么、能否满足业务选择；连接与调度资格不同 |
 | 业务闭环 | 已知 Task／messageId 的状态、结果及导出 | 本次实际工作与答案；不能推广为整个环境长期健康 |
 
-长期 Host 负责正常接任务，systemd 负责进程恢复；常驻 Worker 不持有 operator 密钥，
+长期 Host 负责正常接任务，systemd 负责进程恢复；常驻 Worker 不持有业务调用账号的密钥，
 不定时提交验收任务。小规模检查使用独立消费者的一轮
 [finite round](../../../distribution/worker-simulator/README.md)，或目标版本指定的业务步骤。
 

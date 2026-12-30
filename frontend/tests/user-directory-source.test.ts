@@ -31,6 +31,39 @@ it("explains a concurrent Worker grant edit without retrying the replacement", a
   });
 });
 
+it("uses one member identity and one key for zero, chat-only and mixed grants", async () => {
+  const directory = new MockUserDirectorySource();
+  const account = { userId: "alice", displayName: "Alice", role: "member" };
+  await directory.save(ADMIN, { ...account, projectIds: [] });
+  const key = await directory.issueKey(ADMIN, account.userId);
+  const read = () => directory.authenticate(key);
+  expect((await read()).role.permissions).toEqual([]);
+  directory.join("alice");
+  const model = await read();
+  expect(model.role.permissions).toEqual(["chat.use"]);
+  expect(model.role.home).toBe("/llm/");
+  expect(() => directory.join("alice")).toThrow();
+  const change = (projectIds: string[]) =>
+    directory.save(ADMIN, { ...account, projectIds }, account.userId);
+  const mixed = await change(["chat", "messages"]);
+  expect(mixed.effectivePermissions).toEqual((await read()).role.permissions);
+  expect(mixed.effectivePermissions).toContain("messages.use");
+  expect(mixed.effectivePermissions).not.toContain("batch-checks.tasks");
+  const withoutModel = await change(["messages"]);
+  expect(withoutModel.effectivePermissions).not.toContain("chat.use");
+  await change([]);
+  expect((await read()).role.permissions).toEqual([]);
+  await expect(
+    directory.createRole(ADMIN, {
+      id: "operator",
+      label: "Old",
+      permissions: ["runtime.view"],
+      home: "/runtime/workers"
+    })
+  ).rejects.toThrow();
+  expect((await read()).role.id).toBe("member");
+});
+
 it("separates Worker grants from user edits, key changes and disabled groups", async () => {
   const mock = new MockUserDirectorySource();
   const id = "1002";
@@ -97,7 +130,7 @@ it("a stale directory read cannot remove a just-confirmed user", async () => {
   await identity.saveUser({
     userId: "userc",
     displayName: "C",
-    role: "operator",
+    role: "member",
     projectIds: ["messages"]
   });
   await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
@@ -126,6 +159,10 @@ it("independent API clients authenticate by key and read the shared Server direc
     projectIds: [...entry.projectIds],
     enabled: true,
     loginProviders: [] as string[],
+    effectivePermissions:
+      entry.userId === "1000"
+        ? developmentRoles[0]!.permissions
+        : ["platform.use", "messages.use", "batch-checks.tasks"],
     hasAccessKey: true
   }));
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -146,6 +183,7 @@ it("independent API clients authenticate by key and read the shared Server direc
         ...JSON.parse(String(init.body)),
         enabled: false,
         loginProviders: [],
+        effectivePermissions: ["platform.use", "messages.use"],
         hasAccessKey: false
       };
       users.push(user);
@@ -187,6 +225,9 @@ it("independent API clients authenticate by key and read the shared Server direc
   await first.loadDirectory();
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/roles"))).toHaveLength(1);
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/users"))).toHaveLength(1);
+  const savedMember = first.users.find((u) => u.userId === "1001")!;
+  expect(roles.member?.permissions).toContain("chat.use");
+  expect(can(savedMember, "chat.use")).toBe(false);
   // Another browser links the user after the initial anonymous route and manual login.
   const target = users.find((entry) => entry.userId === "1001")!;
   const links = () =>
@@ -203,7 +244,7 @@ it("independent API clients authenticate by key and read the shared Server direc
   const user = {
     userId: "userc",
     displayName: "C",
-    role: "operator" as const,
+    role: "member" as const,
     projectIds: ["messages"],
     workerProvider: true,
     workerGroupIds: ["chat-workers"]

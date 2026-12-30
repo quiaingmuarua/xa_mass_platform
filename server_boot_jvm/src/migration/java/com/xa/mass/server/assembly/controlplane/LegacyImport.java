@@ -125,11 +125,34 @@ public final class LegacyImport {
         var accounts = new ArrayList<UserDirectory.SeedUser>();
         var legacy = Map.of("llm-agent","agent-reader","llm-admin","member-issuer","llm-member","member");
         boolean old = source.roles().stream().noneMatch(r -> r.permissions().contains("platform.use"));
+        var declared = new HashSet<String>();
+        for (var role : source.roles())
+            if (!declared.add(role.id())) throw new SQLException("Duplicate source role");
+        if (declared.contains("llm-member") && declared.contains("member"))
+            throw new SQLException("Conflicting legacy member presets");
+        boolean hasOperator = declared.contains("operator");
+        boolean hasModelPreset = declared.contains("member") || declared.contains("llm-member");
         for (var role : source.roles()) {
             var id = role.id();
+            if (hasOperator && Set.of("llm-member", "member").contains(id)) {
+                if (!role.permissions().equals(List.of("chat.use")) || !role.taskScope().equals("own")
+                        || !role.projectScope().equals("assigned"))
+                    throw new SQLException("Reconcile incompatible legacy membership");
+                continue;
+            }
             var permissions = new LinkedHashSet<>(role.permissions());
             if (old && Set.of("admin","operator").contains(id)) permissions.add("platform.use");
             if (old && id.equals("admin")) permissions.addAll(List.of("platform.manage","projects.manage","projects.observe"));
+            if (id.equals("operator")) {
+                if (hasModelPreset && !permissions.contains("chat.use")) {
+                    if (source.users().stream().anyMatch(u -> u.role().equals("operator") && u.projectIds().contains("chat")))
+                        throw new SQLException("Cannot expand a legacy operator's chat access");
+                    permissions.add("chat.use");
+                }
+                roles.add(new UserDirectory.Role("member", "普通成员", List.copyOf(permissions),
+                        role.taskScope(), role.projectScope(), "/?view=home"));
+                continue;
+            }
             var label = switch (id) {
                 case "llm-agent" -> "客户只读";
                 case "llm-member" -> "项目成员";
@@ -143,13 +166,17 @@ public final class LegacyImport {
         var consumers = llm == null ? Set.<String>of() : llm.consumerIds();
         for (var user : source.users()) {
             var id = user.userId();
+            if (!declared.contains(user.role())) throw new SQLException("Undeclared source role");
             var role = legacy.getOrDefault(user.role(), user.role());
             var grants = user.projectIds();
+            if (hasOperator && role.equals("member") && grants.stream().anyMatch(project -> !project.equals("chat")))
+                throw new SQLException("Reconcile incompatible legacy member Projects");
             if (remaining.remove(id) || !user.workerGroupIds().isEmpty()) {
                 if (!Set.of("operator","supplier").contains(role) || !grants.isEmpty() || consumers.contains(id)
                         || user.allProjects()) throw new SQLException("Split mixed supplier and business account");
                 role = "supplier";
             }
+            if (role.equals("operator")) role = "member";
             if (user.role().equals("llm-member")) customers.add(id);
             if (user.role().equals("llm-agent") && grants.isEmpty()) grants = List.of("chat");
             accounts.add(new UserDirectory.SeedUser(id, user.displayName(), role, grants, user.accessKeySha256(),

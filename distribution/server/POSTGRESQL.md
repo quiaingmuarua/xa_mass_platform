@@ -49,6 +49,12 @@ For XA LLM managed supply, set `xa.mass.scenarios.llm.encryption.key-file` to an
 
 ## Offline import
 
+The importer maps legacy business users to `member` after separating
+Worker suppliers. Each source account needs a declared role. Resolve
+duplicate presets or a legacy model member with a Project other than `chat`
+before conversion. Only the historic `llm-member` identity supplies that
+legacy customer fact. General platform membership grants no customer relationship.
+
 Stop admissions, drain in-flight calls, the Usage writer and history publication, stop the previous process, and checkpoint the sources. Keep a private recovery point. Work on verified copies. Treat SQLite WAL and journal sidecars as part of the source until checkpointed. Check which user directory and built-in supply were actually active. Do not combine overlapping sources. Use absolute paths in a private JSON manifest. Explicit nulls mean the source was absent.
 
 ```json
@@ -253,6 +259,42 @@ The target launcher lists affected checks before Drain. It rechecks the previous
 stop and activates the authorized prices through the API. A saved price survives
 an interrupted activation. Funding remains a separate operator decision. Back up `batch_checks.task_charges` with
 the shared account and model usage. No automatic conversion, refund or downgrade is available.
+
+## Ordinary member cutover
+
+V17 raises the minimum Runtime contract from 9 to 10. Start with the target
+ZIP and its DEPLOY.md. Keep the existing service configuration, PostgreSQL
+binding, Redis scope, recovery files and master keys together. Preserve the
+installed `runtime.yaml` until the upgrade has completed.
+
+1. In the **target** host overlay remove `operator` from
+   `xa.mass.users.role-permission-grants-json`. Retain any permitted `admin`
+   grants. Run `deploy --dry-run` while the previous Runtime serves traffic.
+2. Check `accountPreflight` for ordinary accounts. Empty and chat-only
+   operators lose platform access. Other members keep their eligible
+   business access within the previous template. The installer compares
+   extra permissions from the stored template and installed configuration
+   with `xa.mass.users.member-permission-grants-json`. For `ACCOUNT_CONFLICT`
+   review `actual.accounts`. Each `requiredMemberGrants` list gives the exact
+   permissions for that user. An empty list means remove that entry. Resolve
+   incompatible role shapes, scope or unsupported configuration on the source
+   before maintenance. Never substitute a shared role grant.
+3. Repeat the preview. The stopped migration rechecks the accounts under
+   the exclusive lock. A changed account or mismatched grant set blocks
+   conversion. Inspect the recovery point's `account-plan.json` for reported
+   differences. Direct `db plan-accounts` and `db migrate` callers must pass
+   the installed role map as `XA_MASS_PREVIOUS_ROLE_GRANTS` and the reviewed
+   member map as `XA_MASS_TARGET_MEMBER_GRANTS` when configured.
+4. V17 changes role references in place and removes the old preset in one
+   transaction. It preserves user IDs, credential hashes and revocations,
+   external identities, Project and WorkerGroup bindings, wallets, Tasks,
+   customer assignments, personal Keys, video and Usage records. It creates
+   no customers. A restart ends in-memory browser sessions.
+5. If interrupted, resume the same operation with the verified ZIP and
+   original recovery point. The committed Flyway history, validation rank
+   and deployment binding govern retry. An older Runtime cannot take over
+   contract 10. Recover the original configuration and database together
+   if returning to the prior version.
 
 ## Invitation enrollment and external identities
 

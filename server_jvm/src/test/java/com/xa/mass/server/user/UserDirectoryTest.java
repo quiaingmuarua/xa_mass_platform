@@ -68,14 +68,14 @@ class UserDirectoryTest {
             }
             client.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":["messages"]}
+                            {"userId":"userc","displayName":"User C","role":"member","projectIds":["messages"]}
                             """))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("userc"))
                     .andExpect(jsonPath("$.workerProvider").value(false))
                     .andExpect(jsonPath("$.hasAccessKey").value(false));
             client.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"displayName":"User C updated","role":"operator","projectIds":["batch-checks"]}
+                            {"displayName":"User C updated","role":"member","projectIds":["batch-checks"]}
                             """))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
             client.perform(get("/api/v1/users").header("Authorization", bearer("1000")))
@@ -94,7 +94,7 @@ class UserDirectoryTest {
         var client = client(builtIn());
         client.perform(get("/api/v1/me").header("Authorization", bearer("1001")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("1001"))
-                .andExpect(jsonPath("$.role.id").value("operator"))
+                .andExpect(jsonPath("$.role.id").value("member"))
                 .andExpect(jsonPath("$.workerProvider").value(false))
                 .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("batch-checks.tasks")))
                 .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
@@ -110,13 +110,13 @@ class UserDirectoryTest {
         try (var state = writable()) {
             var client = client(state);
             String valid = """
-                    {"userId":"userc","displayName":"User C","role":"operator","projectIds":["messages"]}
+                    {"userId":"userc","displayName":"User C","role":"member","projectIds":["messages"]}
                     """;
             client.perform(post("/api/v1/users").header("Authorization", bearer("1001"))
                     .contentType(MediaType.APPLICATION_JSON).content(valid)).andExpect(status().isForbidden());
             client.perform(post("/api/v1/users/1002/access-key").header("Authorization", bearer("1001")))
                     .andExpect(status().isForbidden());
-            for (String invalid : List.of(valid.replace("userc", "1001"), valid.replace("operator", "service"),
+            for (String invalid : List.of(valid.replace("userc", "1001"), valid.replace("member", "service"),
                     valid.replace("messages", "unknown"), valid.replace("userc", "INVALID")))
                 client.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                         .contentType(MediaType.APPLICATION_JSON).content(invalid)).andExpect(status().isBadRequest());
@@ -125,7 +125,7 @@ class UserDirectoryTest {
             assertThat(state.users()).hasSize(3);
             var admin = state.authenticate(devKey("1000"));
             var granted = new java.util.ArrayList<>(List.of("messages"));
-            var user = state.create(admin, new UserDirectory.User("userc", "C", "operator", granted));
+            var user = state.create(admin, new UserDirectory.User("userc", "C", "member", granted));
             granted.add("batch-checks");
             assertThat(user.projectIds()).containsExactly("messages");
             assertThatThrownBy(() -> user.projectIds().add("example")).isInstanceOf(UnsupportedOperationException.class);
@@ -216,7 +216,7 @@ class UserDirectoryTest {
             actor.requireProject("messages");
             assertThatThrownBy(() -> actor.requireProject("other")).isInstanceOf(ServerException.class);
             assertThatThrownBy(() -> actor.selectUser("1002")).isInstanceOf(ServerException.class);
-            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("batch-checks")));
+            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "member", List.of("batch-checks")));
             actor.requireProject("messages");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requireProject("messages")).isInstanceOf(ServerException.class);
             var promote = new UserDirectory.UpdateUser("A","admin",List.of(),null,true);
@@ -228,7 +228,7 @@ class UserDirectoryTest {
             assertThat(promoted.identityKey()).isEqualTo(actor.identityKey());
             promoted.requirePermission("users.manage");
             state.setEnabled(admin,"1001", false);
-            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("messages")));
+            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "member", List.of("messages")));
             promoted.requirePermission("users.manage");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requirePermission("users.manage")).isInstanceOf(ServerException.class);
         }
@@ -251,7 +251,7 @@ class UserDirectoryTest {
             client(state).perform(get("/api/v1/me").header("Authorization", bearer("1000")))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("chat.use")));
-            state.update(admin, "1001", new UserDirectory.UpdateUser("Changed", "operator", List.of("messages")));
+            state.update(admin, "1001", new UserDirectory.UpdateUser("Changed", "member", List.of("messages")));
         }
         try (var reopened = TestDirectory.open(file,projects())) {
             assertThatThrownBy(() -> reopened.authenticate(devKey("1000")).requirePermission("chat.use"))
@@ -264,7 +264,7 @@ class UserDirectoryTest {
         try (var state = writable(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var admin = state.authenticate(devKey("1000"));
             var results = executor.invokeAll(java.util.stream.IntStream.range(0, 8).mapToObj(index -> (java.util.concurrent.Callable<Boolean>) () -> {
-                try { state.create(admin, new UserDirectory.User("userc", "C", "operator", List.of("messages"))); return true; }
+                try { state.create(admin, new UserDirectory.User("userc", "C", "member", List.of("messages"))); return true; }
                 catch (ServerException conflict) { return false; }
             }).toList());
             int winners = 0;
@@ -288,7 +288,7 @@ class UserDirectoryTest {
             try {
                 assertThat(admitted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
                 executor.submit(() -> state.update(state.authenticate(devKey("1000")), "1001",
-                        new UserDirectory.UpdateUser("A changed", "operator", List.of())))
+                        new UserDirectory.UpdateUser("A changed", "member", List.of())))
                         .get(5, java.util.concurrent.TimeUnit.SECONDS);
                 assertThatThrownBy(() -> state.authenticate(devKey("1001")).requireProject("messages")).isInstanceOf(ServerException.class);
             } finally { release.countDown(); }
@@ -308,23 +308,18 @@ class UserDirectoryTest {
         }
     }
 
-    @Test void accessUsesTheSeedRolePolicyRatherThanRoleNameBranches() throws Exception {
-        var roles = builtIn().roles().stream().map(role -> role.id().equals("operator")
-                ? new UserDirectory.Role(role.id(), role.label(), List.of("platform.use", "runtime.view", "users.manage"), "all", "assigned", role.home())
-                : role.id().equals("admin") ? new UserDirectory.Role(role.id(), role.label(), List.of("platform.use","platform.manage","users.manage"), role.taskScope(), role.projectScope(), role.home()) : role).toList();
-        var users = builtIn().users().stream().map(user -> new UserDirectory.SeedUser(user.userId(), user.displayName(), user.role(),
-                user.projectIds(), UserDirectory.hash(devKey(user.userId())),List.of(),user.allProjects())).toList();
-        var state = new UserDirectory(MAPPER, new org.springframework.core.io.ByteArrayResource(
-                MAPPER.writeValueAsBytes(new UserDirectory.Seed(roles, users))),
-                new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of()));
-        var operator = state.authenticate(devKey("1001"));
-        operator.requirePermission("runtime.view");
-        assertThatThrownBy(() -> state.create(operator, new UserDirectory.User("hostb", "Host B", "operator", List.of(), List.of("supply"))))
-                .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
-        assertThat(operator.canRead("1002")).isTrue();
-        assertThat(operator.selectUser("1002")).isEqualTo("1002");
-        assertThatThrownBy(() -> operator.requireProject("unassigned")).isInstanceOf(ServerException.class);
-        assertThatThrownBy(() -> state.authenticate(devKey("1000")).requirePermission("runtime.view")).isInstanceOf(ServerException.class);
+    @Test void anOrdinarySeedCannotGrantAllTasksOrPrivilegedCapabilities() throws Exception {
+        var seed = builtIn();
+        for (var invalid : List.of(
+                new UserDirectory.Role("member", "Test", List.of("platform.use"), "all", "assigned", "/"),
+                new UserDirectory.Role("member", "Test", List.of("platform.use", "users.manage"), "own", "assigned", "/"),
+                new UserDirectory.Role("member", "Test", List.of("platform.use", "runtime.view"), "own", "assigned", "/"))) {
+            var roles = seed.roles().stream().map(role -> role.id().equals("member") ? invalid : role).toList();
+            var input = new UserDirectory.Seed(roles, List.of());
+            assertThatThrownBy(() -> new UserDirectory(MAPPER, new org.springframework.core.io.ByteArrayResource(
+                    MAPPER.writeValueAsBytes(input)), projects())).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ordinary member preset");
+        }
     }
 
     @Test void identicalRoleCanBeBoundToThePlatformOrOnlyAnExplicitProject() throws Exception {
@@ -337,20 +332,20 @@ class UserDirectoryTest {
             for (String permission : List.of("users.manage","runtime.view","platform.use","platform.manage",
                     "workers.provide","credits.manage","customers.create"))
                 assertThat(local.hasPermission(permission)).isFalse();
-            assertThatThrownBy(() -> state.create(local,new UserDirectory.User("more","More","operator",List.of())))
+            assertThatThrownBy(() -> state.create(local,new UserDirectory.User("more","More","member",List.of())))
                     .isInstanceOf(ServerException.class);
             state.update(admin,"local",new UserDirectory.UpdateUser("Local","admin",List.of()));
             var empty=state.findCaller("local");
             assertThat(empty.allowed("projects.manage","messages")).isFalse();
             assertThatThrownBy(empty::requirePlatformManagement).isInstanceOf(ServerException.class);
             assertThat(state.current(empty).role().projectScope()).isEqualTo("assigned");
-            assertThatThrownBy(() -> state.create(admin,new UserDirectory.User("bad1","Bad","operator",List.of(),List.of(),true)))
+            assertThatThrownBy(() -> state.create(admin,new UserDirectory.User("bad1","Bad","member",List.of(),List.of(),true)))
                     .isInstanceOf(ServerException.class);
         }
     }
 
     @Test void businessChecksNeverUseRoleNames() {
-        for (String name : List.of("operator","admin","renamed")) {
+        for (String name : List.of("member","admin","renamed")) {
             var user = new UserDirectory.User("usera","A",name,List.of("messages"));
             var allowed=TaskCaller.fromDirectory(user,new UserDirectory.Role(name,"any",
                     List.of("projects.manage"),"own","assigned","/"));

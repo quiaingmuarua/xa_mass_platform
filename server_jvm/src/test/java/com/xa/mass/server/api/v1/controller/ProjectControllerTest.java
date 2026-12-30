@@ -44,7 +44,7 @@ import tools.jackson.databind.ObjectMapper;
 class ProjectControllerTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TaskCaller ADMIN = TaskCallers.caller("1000", "admin");
-    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "operator");
+    private static final TaskCaller OPERATOR = TaskCallers.caller("1001", "member");
 
     @TempDir Path temp;
 
@@ -101,8 +101,9 @@ class ProjectControllerTest {
             }
         }
         verifyNoInteractions(workers, matching);
-        mvc(directory, OPERATOR).perform(get("/api/v1/projects"))
+        mvc(directory, assigned(List.of(), "projects.observe")).perform(get("/api/v1/projects"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc(directory, OPERATOR).perform(get("/api/v1/projects")).andExpect(status().isForbidden());
     }
 
     @Test
