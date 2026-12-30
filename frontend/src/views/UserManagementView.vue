@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { activeProviders, refreshProviders } from "@/access-session";
 import { runtimeViewerStoreKey } from "@/runtime-context";
-import { consoleMockKey } from "@/console-mock";
+import { taskSessionKey } from "@/task-workbench/session";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue";
 import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
@@ -11,6 +11,8 @@ import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
 import {
   can,
+  canUseConsole,
+  commonRoleLabels,
   customerManagementPreset,
   type Permission,
   permissionLabels
@@ -20,13 +22,6 @@ import "element-plus/es/components/dialog/style/css";
 import { consoleIdentity } from "@/console-identity";
 import { projectEntrypoints, projectScope, roles, type RoleId } from "@/access-policy";
 import type { ConsoleUser } from "@/development-users";
-import { captureTaskCaller } from "@/console-identity";
-import {
-  createProjectSource,
-  projectAccessDenied,
-  type Project
-} from "@/task-management/projects";
-import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
 
 const workerStore = inject(runtimeViewerStoreKey, undefined);
 const canViewWorkers = computed(
@@ -35,18 +30,17 @@ const canViewWorkers = computed(
     can(consoleIdentity.current.value, "runtime.view") &&
     can(consoleIdentity.current.value, "platform.use")
 );
-const config = parseRuntimeViewerConfig(import.meta.env);
-const source = config.ok
-  ? createProjectSource(
-      config.value.apiBaseUrl,
-      config.value.mode,
-      captureTaskCaller(),
-      inject(consoleMockKey, undefined)?.directory
-    )
-  : undefined;
-const projects = ref<Project[]>([]);
-const loading = ref(false);
-const directoryError = ref("");
+const session = inject(taskSessionKey, undefined);
+const directoryError = computed(() =>
+  session ? session.directory.error : "Project 目录配置不可用"
+);
+const projectsUnavailable = computed(
+  () =>
+    !session?.directory.value ||
+    session.directory.loading ||
+    session.directory.stale ||
+    !!directoryError.value
+);
 const notice = ref("");
 const creditTarget = ref("");
 const creditLookup = ref("");
@@ -89,6 +83,12 @@ const definition = computed(() => roles[form.role]);
 const saved = computed(() =>
   consoleIdentity.users.find((u) => u.userId === editing.value)
 );
+const savedPermissions = computed(() => {
+  const user = saved.value;
+  return user?.effectivePermissions?.filter((permission) =>
+    canUseConsole(user, permission)
+  );
+});
 const preset = (permission: Permission) =>
   !!definition.value?.permissions.includes(permission);
 const customerManagement = computed(() => customerManagementPreset(definition.value));
@@ -107,12 +107,6 @@ function roleChanged() {
   form.allProjects = false;
   form.projectIds = restricted.value && preset("chat.use") ? ["chat"] : [];
 }
-const purposes = new Map([
-  ["admin", "管理员"],
-  ["member", "普通成员"],
-  ["supplier", "供应商"],
-  ["agent", "代理商"]
-]);
 const roleOptions = computed(() =>
   Object.entries(roles)
     .filter(
@@ -121,12 +115,12 @@ const roleOptions = computed(() =>
     )
     .map(([value, role]) => ({
       value,
-      label: purposes.get(value) ?? role.label
+      label: commonRoleLabels.get(value) ?? role.label
     }))
 );
 const projectOptions = computed(() => [
   ...new Set([
-    ...projects.value
+    ...(session?.directory.value ?? [])
       .filter((p) => !customerManagement.value || p.agentEnrollment)
       .map((p) => p.projectId),
     ...(editing.value
@@ -137,34 +131,12 @@ const projectOptions = computed(() => [
   ])
 ]);
 let active = true;
-let controller: AbortController | undefined;
-async function loadProjects() {
-  controller?.abort();
-  const request = new AbortController();
-  controller = request;
-  loading.value = true;
-  directoryError.value = "";
-  try {
-    if (!source) throw new Error("Project 目录配置不可用");
-    const value = await source.list(request.signal);
-    if (active && controller === request) projects.value = value;
-  } catch (cause) {
-    if (active && controller === request) {
-      if (projectAccessDenied(cause)) projects.value = [];
-      directoryError.value =
-        cause instanceof Error ? cause.message : "无法读取 Project 目录";
-    }
-  } finally {
-    if (active && controller === request) loading.value = false;
-  }
-}
 onMounted(() => {
-  void loadProjects();
+  if (!directoryError.value) void session?.ensureDirectory();
   void consoleIdentity.loadDirectory();
 });
 onBeforeUnmount(() => {
   active = false;
-  controller?.abort();
 });
 function open(user?: ConsoleUser) {
   editing.value = user?.userId;
@@ -243,6 +215,7 @@ async function refreshUsers() {
   try {
     await Promise.all([
       consoleIdentity.loadDirectory(true),
+      session?.loadDirectory(),
       mock ? undefined : refreshProviders()
     ]);
   } finally {
@@ -364,7 +337,9 @@ function projectLabel(projectId: string) {
       />
       <div v-if="directoryError" role="alert" class="user-management__error">
         {{ directoryError }}
-        <el-button @click="loadProjects">重试 Project 目录</el-button>
+        <el-button v-if="session" @click="session.loadDirectory()"
+          >重试 Project 目录</el-button
+        >
       </div>
       <el-table :data="consoleIdentity.users" row-key="userId" aria-label="用户列表">
         <el-table-column prop="userId" label="userId" min-width="100" />
@@ -519,13 +494,13 @@ function projectLabel(projectId: string) {
         />
       </el-drawer>
       <p class="user-management__note">
-        管理员可使用全部 Project；普通用户仅能在获分配的业务入口管理本人任务。Project
-        不会授予配置管理等管理员权限。
+        管理员默认只管理获授权的 Project，启用全平台管理后才能管理全部 Project。
+        普通成员只能在获授权的 Project 中管理本人任务。
       </p>
       <el-dialog
         :model-value="issued !== null"
         title="访问密钥已签发"
-        width="560px"
+        width="min(560px, 94vw)"
         destroy-on-close
         :close-on-click-modal="false"
         @close="issued = null"
@@ -549,7 +524,7 @@ function projectLabel(projectId: string) {
       <el-dialog
         v-model="opened"
         :title="editing ? '编辑用户' : '新增用户'"
-        width="520px"
+        width="min(520px, 94vw)"
         destroy-on-close
         :close-on-click-modal="!saving"
         :close-on-press-escape="!saving"
@@ -580,24 +555,26 @@ function projectLabel(projectId: string) {
               @change="roleChanged"
             >
               <el-option
-                v-for="role in roleOptions.filter((r) => purposes.has(r.value))"
+                v-for="role in roleOptions.filter((r) => commonRoleLabels.has(r.value))"
                 :key="role.value"
                 :value="role.value"
                 :label="`${role.label} · ${role.value}`"
               />
               <el-option-group
-                v-if="roleOptions.some((r) => !purposes.has(r.value))"
+                v-if="roleOptions.some((r) => !commonRoleLabels.has(r.value))"
                 label="高级 · 自定义及既有受限角色"
               >
                 <el-option
-                  v-for="role in roleOptions.filter((r) => !purposes.has(r.value))"
+                  v-for="role in roleOptions.filter(
+                    (r) => !commonRoleLabels.has(r.value)
+                  )"
                   :key="role.value"
                   :value="role.value"
                   :label="`${role.label} · ${role.value}`"
                 />
               </el-option-group> </el-select
           ></label>
-          <label v-if="definition?.projectScope === 'all'">
+          <label v-if="definition?.projectScope === 'all'" class="platform-scope">
             <input
               v-model="form.allProjects"
               type="checkbox"
@@ -605,16 +582,15 @@ function projectLabel(projectId: string) {
             />
             全平台管理（含账号、角色和共享资源）
           </label>
-          <details v-if="saved?.effectivePermissions" class="permission-details">
+          <details v-if="saved && savedPermissions" class="permission-details">
             <summary>
               {{ saved.enabled ? "当前有效权限" : "启用后的权限" }} ·
-              {{ saved.effectivePermissions.length }} 项
+              {{ savedPermissions.length }} 项
             </summary>
             <p>
               {{
-                saved.effectivePermissions
-                  .map((p) => permissionLabels[p])
-                  .join(" · ") || "当前没有业务权限"
+                savedPermissions.map((p) => permissionLabels[p]).join(" · ") ||
+                "当前没有业务权限"
               }}
             </p>
           </details>
@@ -648,8 +624,8 @@ function projectLabel(projectId: string) {
                 v-model="form.projectIds"
                 multiple
                 aria-label="支持的 Project"
-                :loading="loading"
-                :disabled="loading || !!directoryError"
+                :loading="session?.directory.loading"
+                :disabled="projectsUnavailable"
                 placeholder="选择 Project，可暂不分配"
               >
                 <el-option
@@ -698,7 +674,7 @@ function projectLabel(projectId: string) {
             native-type="submit"
             form="console-user-form"
             :loading="saving"
-            :disabled="!allProjects && (loading || !!directoryError)"
+            :disabled="!allProjects && projectsUnavailable"
             >保存用户</el-button
           ></template
         >
@@ -737,6 +713,7 @@ function projectLabel(projectId: string) {
 }
 .user-management__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -760,6 +737,11 @@ function projectLabel(projectId: string) {
 .user-management__form label {
   display: grid;
   gap: 8px;
+}
+.user-management__form .platform-scope {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
 }
 .user-management__form p {
   margin: 0;

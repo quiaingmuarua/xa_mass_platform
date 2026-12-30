@@ -787,7 +787,8 @@ class ServerArchitectureBoundaryTest {
                 .doesNotContain("java.sql.");
         // V17 inspection is exclusive to the offline database command and its read-only preview.
         assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane.resolve("DatabaseCommand.java"),
-                userPackage.resolve("MemberUpgrade.java"))).doesNotContain("MemberUpgrade");
+                controlPlane.resolve("AccountUpgrade.java"), userPackage.resolve("MemberUpgrade.java")))
+                .doesNotContain("MemberUpgrade");
         for (Path hotRoot : java.util.List.of(KERNEL_SOURCE, PACER_SOURCE, matchingSource)) {
             assertThat(readSources(hotRoot))
                     .doesNotContain("RuntimeDatabase")

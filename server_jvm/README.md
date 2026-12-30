@@ -248,7 +248,9 @@ See the [V17 upgrade](../distribution/server/POSTGRESQL.md#ordinary-member-cutov
 each member to own Tasks and assigned Projects while building the directory.
 Each distinct permission combination is shared inside that snapshot. The
 template caps ordinary access. An independent consumer can declare only
-`platform.use`. The standard template projects the following permissions.
+`platform.use`. Enabling XA LLM member creation requires `chat.use` in the
+template. The [database preflight](../distribution/server/POSTGRESQL.md#ordinary-member-cutover)
+checks the same rule as directory startup. The standard template projects the following permissions.
 
 | Assigned Projects | Effective member access |
 | --- | --- |
@@ -258,8 +260,9 @@ template caps ordinary access. An independent consumer can declare only
 | `messages`, `batch-checks` or `chat` in a set | Add `messages.use`, `batch-checks.tasks` or `chat.use` respectively for each granted Project. |
 
 `GET /me` returns the current effective role. Each saved `UserView` includes
-the permissions projected from the same directory snapshot. Check `enabled`
-separately for account suspension. Project edits preserve credentials and
+the permissions projected from the same directory snapshot. For a Project
+administrator, intersect those capabilities with the requested Project.
+Check `enabled` separately for account suspension. Project edits preserve credentials and
 bindings. Applications check their own membership and revocations on use.
 
 Console groups other directory definitions under advanced roles. Persisted customer
@@ -301,8 +304,11 @@ for exceptions by exact member ID. `runtime.view` requires a platform
 business Project. `batch-checks.configuration` and `batch-checks.diagnostics`
 require `batch-checks`. Revoking the prerequisite Project removes the
 capability on the next request. A disabled login cannot exercise a grant.
-A different role never inherits it. Remove obsolete entries in the host
-configuration before restart. Startup rejects unknown accounts, non-member
+A named grant binds the account to `member` even while dormant. A role change
+returns HTTP 409 with code 18031 before any write or credential invalidation.
+Remove the entry from the host configuration and apply the configuration
+before changing roles. Project removal, suspension and credential revocation
+remain available immediately. Startup rejects unknown accounts, non-member
 targets, duplicate entries and unsupported permissions. No override changes
 a persisted template or applies to other members.
 

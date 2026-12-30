@@ -104,26 +104,66 @@ class ProjectMemberTest {
         }
     }
 
-    @Test void namedGrantsNeverBlockSuspensionOrFollowAnotherIdentity() throws Exception {
+    @Test void namedGrantCannotLeaveACommittedRoleThatFailsOnRestart() throws Exception {
         var file = seed();
         var grants = Map.of("1001", List.of("runtime.view"));
         var providers = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("");
-        try (var db = PgFixture.open(file, file);
-             var directory = new UserDirectory(projects, new PostgresUserDirectoryStore(db, JSON),
-                     Map.of(), CHAT, providers, grants)) {
-            var admin = directory.authenticate(devKey("1000"));
-            assertThat(directory.setEnabled(admin, "1001", false).enabled()).isFalse();
-            assertThatThrownBy(() -> directory.authenticate(devKey("1001"))).isInstanceOf(ServerException.class);
-            assertThatThrownBy(() -> directory.applicationCaller("1001")).isInstanceOf(ServerException.class);
-            var key = directory.issueAccessKey(admin, "1001").accessKey();
-            assertThat(directory.authenticate(key).hasPermission("runtime.view")).isTrue();
-            var supplier = directory.update(admin, "1001", new UpdateUser("Vendor", "supplier", List.of()));
-            assertThat(supplier.effectivePermissions()).containsExactly("workers.provide");
-            assertThat(supplier.enabled()).isFalse();
-            assertThatThrownBy(() -> directory.authenticate(key)).isInstanceOf(ServerException.class);
-            var vendor = directory.authenticate(directory.issueAccessKey(admin, "1001").accessKey());
-            assertThat(vendor.hasPermission("runtime.view")).isFalse();
-            assertThatThrownBy(() -> directory.checkJoin("chat", "1001")).isInstanceOf(ServerException.class);
+        var toSupply = new UpdateUser("Vendor", "supplier", List.of());
+        try (var db = PgFixture.open(file, file)) {
+            String key;
+            try (var directory = new UserDirectory(projects, new PostgresUserDirectoryStore(db, JSON),
+                    Map.of(), CHAT, providers, grants)) {
+                var admin = directory.authenticate(devKey("1000"));
+                directory.loginProviders(new LoginProviders(new org.springframework.mock.env.MockEnvironment()
+                        .withProperty("xa.mass.ingress.portal-origin", "https://example.test")
+                        .withProperty("xa.mass.authentication.public-origin", "https://example.test")
+                        .withProperty("xa.mass.authentication.github.enabled", "true")
+                        .withProperty("xa.mass.authentication.github.client-id", "fixture")
+                        .withProperty("xa.mass.authentication.github.client-secret-file",
+                                Files.writeString(temp.resolve("github"), "fixture").toString())));
+                var identity = new UserDirectory.Identity("github", "fixture", 1, "Member");
+                directory.identity("1001", "github", identity, () -> {});
+                var browser = directory.login(identity, null);
+                var before = directory.findUser("1001");
+                assertThatThrownBy(() -> directory.update(admin, "1001", toSupply))
+                        .isInstanceOfSatisfying(ServerException.class, failure -> assertThat(failure.errorCode().code()).isEqualTo(18031));
+                assertThat(directory.findUser("1001")).isEqualTo(before);
+                assertThat(directory.authenticate(devKey("1001")).hasPermission("runtime.view")).isTrue();
+                assertThat(directory.sessions.lookup(browser.token())).isNotNull();
+                assertThat(directory.clearAccessKey(admin, "1001").enabled()).isTrue();
+                assertThatThrownBy(() -> directory.authenticate(devKey("1001"))).isInstanceOf(ServerException.class);
+
+                var empty = directory.update(admin, "1001", new UpdateUser("Ops", "member", List.of()));
+                assertThat(empty.effectivePermissions()).isEmpty();
+                assertThat(directory.sessions.lookup(browser.token())).isNotNull();
+                assertThat(directory.setEnabled(admin, "1001", false).enabled()).isFalse();
+                assertThat(directory.sessions.lookup(browser.token())).isNull();
+                assertThatThrownBy(() -> directory.applicationCaller("1001")).isInstanceOf(ServerException.class);
+                // Even dormant grants must be removed before changing the account category.
+                assertThatThrownBy(() -> directory.update(admin, "1001", toSupply))
+                        .isInstanceOfSatisfying(ServerException.class, failure -> assertThat(failure.errorCode().code()).isEqualTo(18031));
+            }
+            try (var reopened = new UserDirectory(projects, new PostgresUserDirectoryStore(db, JSON),
+                    Map.of(), CHAT, providers, grants)) {
+                var admin = reopened.authenticate(devKey("1000"));
+                assertThat(reopened.findUser("1001").enabled()).isFalse();
+                assertThat(reopened.findUser("1001").projectIds()).isEmpty();
+                reopened.update(admin, "1001", new UpdateUser("Ops", "member", List.of("messages")));
+                key = reopened.issueAccessKey(admin, "1001").accessKey();
+                assertThat(reopened.authenticate(key).hasPermission("runtime.view")).isTrue();
+            }
+            try (var removed = new UserDirectory(projects, new PostgresUserDirectoryStore(db, JSON),
+                    Map.of(), CHAT, providers, Map.of())) {
+                var admin = removed.authenticate(devKey("1000"));
+                assertThat(removed.authenticate(key).hasPermission("runtime.view")).isFalse();
+                var supplier = removed.update(admin, "1001", toSupply);
+                assertThat(supplier.effectivePermissions()).containsExactly("workers.provide");
+                assertThat(supplier.enabled()).isFalse();
+                assertThatThrownBy(() -> removed.authenticate(key)).isInstanceOf(ServerException.class);
+                var vendor = removed.authenticate(removed.issueAccessKey(admin, "1001").accessKey());
+                assertThat(vendor.hasPermission("runtime.view")).isFalse();
+                assertThatThrownBy(() -> removed.checkJoin("chat", "1001")).isInstanceOf(ServerException.class);
+            }
         }
     }
 

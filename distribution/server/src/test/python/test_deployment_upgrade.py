@@ -129,7 +129,9 @@ class MemberUpgradeTest(unittest.TestCase):
             new = '{"ops01":["runtime.view"]}'
             runtime.write_text(json.dumps({"xa": {"mass": {"users": {"role-permission-grants-json": old}}}}))
             cfg = SimpleNamespace(runtime=runtime, contract=10, env=dict, jar="server", redis=None,
-                settings=json.dumps({"xa": {"mass": {"users": {"member-permission-grants-json": new}}}}))
+                settings=json.dumps({"xa": {"mass": {
+                    "scenarios": {"llm": {"enabled": True, "member-creation-enabled": True}},
+                    "users": {"member-permission-grants-json": new}}}}))
             report = dict(user="ops02", requiredMemberGrants=["runtime.view"])
             summary = dict(accountTotals=dict(restrictedAccess=1), conflicts=1)
             output = "\n".join([json.dumps(dict(report, to="SPLIT", unrelated="private")), json.dumps(summary)])
@@ -144,10 +146,34 @@ class MemberUpgradeTest(unittest.TestCase):
                 for call in run.call_args_list:
                     self.assertEqual(call.kwargs["env"]["XA_MASS_PREVIOUS_ROLE_GRANTS"], old)
                     self.assertEqual(call.kwargs["env"]["XA_MASS_TARGET_MEMBER_GRANTS"], new)
+                    self.assertEqual(call.kwargs["env"]["XA_MASS_TARGET_MEMBER_CREATION_ENABLED"], "true")
                 runtime.unlink()
                 with self.assertRaisesRegex(Problem, "MEMBER_SOURCE_UNKNOWN"):
                     database.command(cfg, "plan-accounts")
                 self.assertEqual(run.call_count, 2)
+                for action in ("init", "verify", "compatible", "plan-accounts"):
+                    args = ["initial.json"] if action == "plan-accounts" else []
+                    database.command(cfg, action, *args)
+                    env = run.call_args.kwargs["env"]
+                    self.assertEqual(env["XA_MASS_TARGET_MEMBER_GRANTS"], new)
+                    self.assertEqual(env["XA_MASS_TARGET_MEMBER_CREATION_ENABLED"], "true")
+                    self.assertNotIn("XA_MASS_PREVIOUS_ROLE_GRANTS", env)
+                self.assertNotIn("XA_MASS_REDIS_URL", env)
+                run.return_value = SimpleNamespace(stdout=b'{"accountTotals":{},"conflicts":0}', returncode=0)
+                database.command(cfg, "plan-accounts", current_accounts=True)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["XA_MASS_TARGET_MEMBER_GRANTS"], new)
+                self.assertNotIn("XA_MASS_PREVIOUS_ROLE_GRANTS", env)
+                self.assertNotIn("XA_MASS_REDIS_URL", env)
+                run.return_value = SimpleNamespace(stdout=b"", returncode=1)
+                with self.assertRaisesRegex(Problem, "INITIAL_ACCOUNT_PREFLIGHT"):
+                    database.command(cfg, "plan-accounts", "initial.json")
+                run.return_value = SimpleNamespace(stdout=b"", returncode=0)
+                for llm in ({}, {"enabled": False, "member-creation-enabled": True},
+                            {"enabled": True, "member-creation-enabled": False}):
+                    cfg.settings = json.dumps({"xa": {"mass": {"scenarios": {"llm": llm}}}})
+                    database.command(cfg, "verify")
+                    self.assertEqual(run.call_args.kwargs["env"]["XA_MASS_TARGET_MEMBER_CREATION_ENABLED"], "false")
 
 
 class SchemaTest(unittest.TestCase):
@@ -504,6 +530,68 @@ class InterruptedDeployment(unittest.TestCase):
                 self.assertTrue(flags["live"])
                 self.assertFalse(cfg.op.exists())
                 self.assertFalse((cfg.home / "recovery").exists())
+
+    def test_initial_account_preflight_precedes_the_operation_fingerprint(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.contract = 10
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("INITIAL_ACCOUNT_PREFLIGHT", "Check the initial directory.")))
+            for dry in (True, False):
+                with self.assertRaisesRegex(Problem, "INITIAL_ACCOUNT_PREFLIGHT"):
+                    flow.Pipeline(cfg).run(read_only=dry, dry_run=dry)
+                command.assert_called_with(cfg, "plan-accounts", cfg.admin)
+                self.assertFalse(cfg.op.exists())
+                self.assertFalse(flags["db"])
+                self.assertEqual(calls, [])
+            cfg.runtime_id = "corrected"
+            command.side_effect = None
+            self.assertEqual(flow.Pipeline(cfg).run()["code"], "ACCEPTED")
+            self.assertEqual(calls.count("init"), 1)
+
+    def test_changed_configuration_rechecks_members_on_an_installed_v17_before_stopping(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            flow.Pipeline(cfg).run()
+            before = list(calls)
+            cfg.contract = 10
+            current = database.inspect(cfg)
+            current.update(minimumRuntimeContract=10, validatedRank=17)
+            current["history"].append([17, "17", "SQL", "V17__unified_project_member.sql", 99, True])
+            stack.enter_context(patch.object(database, "inspect", return_value=current))
+            stack.enter_context(patch.object(database, "packaged_migrations", return_value={
+                "V1__init.sql": 42, "V17__unified_project_member.sql": 99}))
+            stack.enter_context(patch.object(database, "sql", return_value="1"))
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("ACCOUNT_CONFLICT", "Member creation requires chat.use.")))
+            flow.Pipeline(cfg).run(read_only=True, dry_run=True)
+            cfg.runtime_id = "enrollment-enabled"
+            flow.Pipeline(cfg).run(read_only=True)
+            command.assert_not_called()
+            for dry in (True, False):
+                with self.assertRaisesRegex(Problem, "ACCOUNT_CONFLICT"):
+                    flow.Pipeline(cfg).run(read_only=dry, dry_run=dry)
+                command.assert_called_with(cfg, "plan-accounts", current_accounts=True)
+                self.assertEqual(calls, before)
+                self.assertTrue(flags["live"])
+                self.assertFalse(cfg.op.exists())
+                self.assertFalse((cfg.home / "recovery").exists())
+
+    def test_stopped_import_checks_target_members_without_a_previous_installation(self):
+        with ExitStack() as stack:
+            cfg, flags, calls = self.fixture(stack)
+            cfg.contract = 10
+            flags["db"] = True
+            cfg.bootstrap = {"import-manifest": "verified", "confirmation": "accepted"}
+            verify_import = stack.enter_context(patch.object(database, "takeover"))
+            command = stack.enter_context(patch.object(database, "command",
+                side_effect=Problem("ACCOUNT_CONFLICT", "Check the imported members.")))
+            with self.assertRaisesRegex(Problem, "ACCOUNT_CONFLICT"):
+                flow.Pipeline(cfg).run()
+            verify_import.assert_called_once_with(cfg)
+            command.assert_called_once_with(cfg, "plan-accounts", current_accounts=True)
+            self.assertFalse(cfg.op.exists())
+            self.assertEqual(calls, [])
 
     def test_interrupted_grant_conversion_reenters_migrate_with_the_original_groups(self):
         with ExitStack() as stack:

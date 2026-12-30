@@ -649,8 +649,10 @@ The v5.5.0 transition includes empty, disabled, single and multi-Project
 operators, restricted roles, original keys and synthetic GitHub and Google
 bindings. The harness seeds external identities only with the isolated
 source stopped and reads them back through its cold directory. It tests a
-missing named grant before drain, then checks the reviewed grants, continued
-business access, refusal by the old binary and another cold start. See
+missing named grant before drain and an invalid grant during a later
+configuration-only preview. A blocked role edit preserves the member's key
+through another cold start. It checks live Worker connections after restart,
+continued business access and refusal by the old binary. See
 [ordinary member cutover](POSTGRESQL.md#ordinary-member-cutover).
 A separate v5.3.0 price investigation uses `--legacy-prices`. None of these
 tests need a production credential, real upstream or SSH connection.

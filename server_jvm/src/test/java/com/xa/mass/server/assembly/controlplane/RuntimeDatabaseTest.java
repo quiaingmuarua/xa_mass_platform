@@ -84,6 +84,83 @@ class RuntimeDatabaseTest {
         }
     }
 
+    @Test void invalidNamedGrantLeavesANewDatabaseEmptyAndRetryable() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId() + "_retry";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var env = new java.util.HashMap<>(java.util.Map.of(
+                "XA_MASS_DATABASE_URL", current.url() + "_retry", "XA_MASS_DATABASE_USERNAME", migrator.username(),
+                "XA_MASS_DATABASE_PASSWORD_FILE", migrator.passwordFile().toString(), "XA_MASS_DATABASE_DEPLOYMENT_ID", id,
+                "XA_MASS_REDIS_SCOPE", id, "XA_MASS_TARGET_MEMBER_GRANTS", "{\"1000\":[\"runtime.view\"]}"));
+        var preview = new String[]{"db", "plan-accounts", "development"};
+        var init = new String[]{"db", "init", "development"};
+        for (var args : java.util.List.of(preview, init))
+            assertThatThrownBy(() -> DatabaseCommand.run(args, unused -> {}, env, null))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("existing member");
+        env.put("XA_MASS_TARGET_MEMBER_GRANTS", "{\"1001\":[\"runtime.view\"]}");
+        DatabaseCommand.run(preview, unused -> {}, env, null);
+        DatabaseCommand.run(init, unused -> {}, env, null);
+        DatabaseCommand.run(new String[]{"db", "verify"}, unused -> {}, env, null);
+        assertThatThrownBy(() -> DatabaseCommand.run(preview, unused -> {}, env, null))
+                .isInstanceOf(SQLException.class).hasMessageContaining("empty database");
+    }
+
+    @Test void memberPreflightUsesTheTargetEnrollmentPolicyBeforeAndAfterV17() throws Exception {
+        var current = PgFixture.initialize(directory, null, null, c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId()+"_narrow";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var settings = new DatabaseProperties(current.url()+"_narrow", migrator.username(), migrator.passwordFile(), id, 12, null);
+        var chat = new com.xa.mass.server.user.UserDirectory.EnrollmentPolicy("chat", "chat.use", "chat.members.create",
+                "/llm/", true, true, java.util.Set.of(), (db, user, supply) -> false);
+        var env = java.util.Map.of("XA_MASS_DATABASE_URL", settings.url(), "XA_MASS_DATABASE_USERNAME", settings.username(),
+                "XA_MASS_DATABASE_PASSWORD_FILE", settings.passwordFile().toString(), "XA_MASS_DATABASE_DEPLOYMENT_ID", id,
+                "XA_MASS_REDIS_SCOPE", id);
+        try (var pool = settings.pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("16").load().migrate();
+            sql.execute("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                        VALUES('%s','%s',true,9);
+                    INSERT INTO platform.roles VALUES
+                        ('admin',0,'Manager','["platform.use","platform.manage","users.manage"]','all','all','/'),
+                        ('operator',1,'User','["platform.use"]','own','assigned','/');
+                    INSERT INTO platform.users(user_id,ordinal,display_name,role_id,access_key_sha256,enabled,all_projects) VALUES
+                        ('root1',0,'Manager','admin',repeat('a',64),true,true),
+                        ('alice',1,'Alice','operator',repeat('b',64),true,false);
+                    INSERT INTO platform.user_projects VALUES ('alice',0,'raw');
+                    """.formatted(id,id));
+            DatabaseCommand.grant(c);
+            for (String action : java.util.List.of("plan-accounts", "migrate"))
+                assertThatThrownBy(() -> DatabaseCommand.run(new String[]{"db",action}, unused -> {},env,chat))
+                        .isInstanceOf(SQLException.class).hasMessageContaining("chat.use");
+            try (var r = sql.executeQuery("SELECT minimum_runtime_contract FROM platform.deployment")) {
+                assertThat(r.next() && r.getInt(1) == 9).isTrue();
+            }
+            DatabaseCommand.run(new String[]{"db","migrate"}, unused -> {},env,null);
+            for (String action : java.util.List.of("plan-accounts","verify")) {
+                DatabaseCommand.run(new String[]{"db",action}, unused -> {},env,null);
+                assertThatThrownBy(() -> DatabaseCommand.run(new String[]{"db",action}, unused -> {},env,chat))
+                        .isInstanceOf(SQLException.class).hasMessageContaining("chat.use");
+                var named = new java.util.HashMap<>(env);
+                named.put("XA_MASS_TARGET_MEMBER_GRANTS","{\"alice\":[\"runtime.view\"]}");
+                DatabaseCommand.run(new String[]{"db",action}, unused -> {},named,null);
+                for (var invalid : java.util.List.of("root1","unknown")) {
+                    named.put("XA_MASS_TARGET_MEMBER_GRANTS","{\"" + invalid + "\":[\"runtime.view\"]}");
+                    assertThatThrownBy(() -> DatabaseCommand.run(new String[]{"db",action}, unused -> {},named,null))
+                            .isInstanceOf(SQLException.class);
+                }
+            }
+            try (var r = sql.executeQuery("SELECT permissions_json::jsonb='[\"platform.use\"]'::jsonb FROM platform.roles WHERE role_id='member'")) {
+                assertThat(r.next() && r.getBoolean(1)).isTrue();
+            }
+        }
+    }
+
     @Test void v13PreservesCredentialsAndStartsOnlyNewDebitTracking() throws Exception {
         var current = PgFixture.initialize(directory, null, null, c -> {});
         var migrator = PgFixture.migrator(current);
@@ -180,7 +257,7 @@ class RuntimeDatabaseTest {
                 "XA_MASS_REDIS_SCOPE",db);
         // This synthetic V6 database has no Worker scope. Exercise the same preflight with an empty owner inventory.
         try (var pool = legacy.pool(true); var c = pool.getConnection()) {
-            AccountUpgrade.inspect(c, java.util.Set.of());
+            AccountUpgrade.inspect(c, java.util.Set.of(), env, null, false);
             var upgrade = AccountUpgrade.migrations(pool, java.util.Set.of());
             upgrade.migrate();
             upgrade.validate();
@@ -332,15 +409,15 @@ class RuntimeDatabaseTest {
                     INSERT INTO llm.model_prices VALUES('fakemodel',1,'1','2','1','2');
                     """.formatted(id,id));
             var registered = java.util.Set.of("host1");
-            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered)).isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered, java.util.Map.of(), null, false)).isInstanceOf(SQLException.class);
             assertThat(AccountUpgrade.applied(c)).isFalse();
             sql.executeUpdate("DELETE FROM platform.user_projects WHERE user_id='host2'");
             sql.execute("CREATE TABLE platform.enrollments (request_id text)");
             assertThat(AccountUpgrade.applied(c)).isFalse();
-            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered))
+            assertThatThrownBy(() -> AccountUpgrade.inspect(c, registered, java.util.Map.of(), null, false))
                     .isInstanceOf(SQLException.class).hasMessageContaining("Unverified V10");
             sql.execute("DROP TABLE platform.enrollments");
-            AccountUpgrade.inspect(c, registered);
+            AccountUpgrade.inspect(c, registered, java.util.Map.of(), null, false);
             AccountUpgrade.migrations(pool, registered).migrate();
             assertThat(AccountUpgrade.applied(c)).isTrue();
             DatabaseCommand.grant(c);

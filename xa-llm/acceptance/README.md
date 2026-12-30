@@ -126,7 +126,8 @@ the launcher uses an observation-only member and checks committed Native and
 Playground receipts. The harness independently counts upstream deliveries.
 A public Hourly or browser run is unnecessary for target-side acceptance.
 
-Create delegated issuers and observers through the role API. Exercise
+The browser opens **高级角色** to create a delegated issuer. Restricted
+observers can also be created through the role API. Exercise
 customer approval with a separate agent login. The Usage proof additionally
 checks the service account trace under a Project-only administrator and the
 independence of the account roster from the monthly report.

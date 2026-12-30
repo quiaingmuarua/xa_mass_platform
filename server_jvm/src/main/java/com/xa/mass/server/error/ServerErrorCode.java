@@ -33,6 +33,7 @@ public enum ServerErrorCode {
     EXISTING_CUSTOMER(18028, "An existing customer cannot be reassigned"),
     EXISTING_USAGE(18029, "Previous service activity requires account restoration"),
     EXISTING_GRANT(18030, "The account retains model grants"),
+    MEMBER_GRANTS_CONFLICT(18031, "Remove the account from member-permission-grants-json and reload before changing its role"),
     HTTP_ORIGIN_DENIED(18023, "Request origin is not allowed by this deployment"),
     STREAM_CALL_CONFLICT(12016, "Streaming call ID is already active"),
     STREAM_CAPACITY_EXCEEDED(12017, "Streaming call capacity is exhausted"),

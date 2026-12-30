@@ -339,9 +339,15 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         end = time.monotonic() + 100
         while True:
             try:
-                if http("me")["userId"] == "1000" and len(http(
-                        "runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]) >= 16:
-                    return
+                if http("me")["userId"] == "1000":
+                    # Registration survives a restart. Check live connections before the next single-use call.
+                    workers = http("runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]
+                    ids = [w["workerId"] for w in workers if w["endpointManagerId"] == "runtime-websocket"]
+                    if len(ids) == 16:
+                        states = http("runtime-view/endpoint-managers/runtime-websocket/workers:network-observe",
+                                      data=ids)["statesByWorkerId"]
+                        if set(states) == set(ids) and all(v == "connected" for v in states.values()):
+                            return
             except (AssertionError, OSError):
                 pass
             assert time.monotonic() < end, "Fixture did not recover its authenticated Runtime and Workers"
@@ -613,6 +619,22 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         flush=True,
     )
     assert unchanged["code"] == "NO_CHANGE" and pid() == previous
+    if previous_roles:
+        member = http("me", tester)
+        assert "runtime.view" in member["role"]["permissions"]
+        http("users/tester", data=dict(displayName="Vendor", role="supplier", projectIds=[]),
+             method="PUT", expected=409)
+        assert http("me", tester) == member
+
+        # The same V17 schema must also reject a configuration-only change before stopping.
+        installed_host = host_file.read_text()
+        try:
+            host_file.write_text(installed_host.replace('"tester":["runtime.view"]', '"1000":["runtime.view"]'))
+            blocked = run("--dry-run", code=3)
+            assert blocked["code"] == "ACCOUNT_CONFLICT" and pid() == previous
+            assert [row["user"] for row in blocked["actual"]["accounts"]] == ["1000"]
+        finally:
+            host_file.write_text(installed_host)
     assert points == {Path(result["recoveryPoint"])} == set((d / "installed/recovery").iterdir())
     assert pg.sql("SELECT count(*) FROM batch_checks.task_charges").strip() == "1"
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"

@@ -70,6 +70,13 @@ export function customerManagementPreset(role?: RoleDefinition): boolean {
 }
 
 export type RoleId = string;
+// Directory presentation only. This list never grants access.
+export const commonRoleLabels: ReadonlyMap<RoleId, string> = new Map([
+  ["admin", "管理员"],
+  ["member", "普通成员"],
+  ["supplier", "供应商"],
+  ["agent", "代理商"]
+]);
 export const roles = shallowReactive(
   Object.create(null) as Record<RoleId, RoleDefinition>
 );

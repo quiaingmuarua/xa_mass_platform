@@ -82,8 +82,11 @@ for the lifecycle of its physical Tasks.
 The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
 The independent `xa.mass.scenarios.llm.member-creation-enabled` defaults to
 false. Boot registers the application's enrollment policy. Server owns the
-four platform presets. Enabling enrollment makes the restricted member target
-available and adds `chat.members.create` to chat Project management.
+four platform presets. Enabling enrollment requires `chat.use` on the member
+template and adds `chat.members.create` to chat Project management.
+For database commands the installer passes the resolved target policy through
+`XA_MASS_TARGET_MEMBER_CREATION_ENABLED`. See the
+[member upgrade](../distribution/server/POSTGRESQL.md#ordinary-member-cutover).
 [Customer operations](../xa-llm/README.md#customer-operations) use separate
 Project-scoped read and enrollment permissions. The packaged
 workspace serves `/llm/agents` and `/llm/customers` with the same shell.

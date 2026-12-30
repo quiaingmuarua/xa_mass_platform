@@ -17784,7 +17784,7 @@
     },
     "/api/v1/users" : {
       "get" : {
-        "description" : "effectivePermissions includes the Project and deployment grants for this user. Disabled users cannot log in. Only access-key presence is returned.",
+        "description" : "Check effectivePermissions together with enabled, allProjects and projectIds. A Project administrator can use a capability only within the assigned scope. Only access-key presence is returned.",
         "operationId" : "users",
         "responses" : {
           "200" : {
@@ -17982,7 +17982,7 @@
                 }
               }
             },
-            "description" : "Directory is read-only or changed outside this Server"
+            "description" : "Directory is read-only, changed outside this Server, or the account still has named member grants (18031)"
           }
         },
         "security" : [ {

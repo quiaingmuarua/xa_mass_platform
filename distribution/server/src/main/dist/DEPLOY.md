@@ -62,7 +62,22 @@ conflict and repeat the preview before maintenance. The installer compares
 both sources again after stopping the service. See tools/POSTGRESQL.md for
 contract 10 and interrupted migration recovery. After startup verify the
 member's `/api/v1/me` and saved `effectivePermissions` in `/api/v1/users`.
-Remove obsolete named grants before restarting with changed account identities.
+
+XA LLM member creation requires `chat.use` on the member template. If the
+preview reports a narrow template, keep member creation disabled or reconcile
+the template with the source owner. Enabling the feature grants no new access
+to the template. A Runtime configuration change on V17 checks this setting
+and every named member ID before drain and again before starting. The same
+account check runs on the first takeover of a verified V17 import.
+
+For a fresh install the installer checks the initial directory before creating
+an operation or a schema. If `INITIAL_ACCOUNT_PREFLIGHT` appears, check the
+empty database, the initial seed and the named accounts, then repeat the dry run.
+
+An account named by a grant remains a member even when disabled or without
+Projects. For HTTP 409 code 18031 remove its entry in the host overlay, apply
+that change through `deploy` and then change the role. You can immediately
+remove Projects, disable login or revoke a key.
 
 ## Browser login
 
@@ -208,7 +223,9 @@ For a v5.0.0 PostgreSQL deployment the installer reads the previous Provider gro
 
 V8 adds immutable customer assignments and requires Runtime contract 3. Review the customer assignment cutover in `tools/POSTGRESQL.md` before upgrading. Use this package's tools and Runtime together. No existing member is assigned automatically. Create agent accounts in Console and assign their offerable groups in XA LLM after deployment.
 
-When upgrading across V10, inspect `accountPreflight` in the dry run. If
+When upgrading across V10, inspect `accountPreflight` in the dry run. The
+same check covers [V17 grants](#ordinary-member-upgrade) for accounts that
+remain members after separating suppliers. If
 `ACCOUNT_CONFLICT` lists a mixed account, preserve the registered supplier
 ID and separate its business access before stopping the Runtime. If the
 check is unavailable verify access to the bound PG and Redis. Repeat the

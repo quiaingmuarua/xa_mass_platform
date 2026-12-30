@@ -13,6 +13,48 @@ import { ADMIN, OPERATOR_A, devKey } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("explains a named grant conflict without retrying or exposing server details", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ code: 18031, message: "sensitive" }, { status: 409 })
+    )
+    .mockResolvedValueOnce(new Response("unknown", { status: 409 }));
+  vi.stubGlobal("fetch", fetcher);
+  const api = new ApiUserDirectorySource();
+  const edit = () =>
+    api.save(
+      ADMIN,
+      {
+        userId: "1001",
+        displayName: "Host",
+        role: "supplier",
+        projectIds: []
+      },
+      "1001"
+    );
+  await expect(edit()).rejects.toThrow("member-permission-grants-json");
+  expect(fetcher).toHaveBeenCalledOnce();
+  await expect(edit()).rejects.toThrow("目录只读");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("protects named member grants on role changes even after removing all Projects and suspending login", async () => {
+  const directory = new MockUserDirectorySource(undefined, undefined, undefined, {
+    "1001": ["runtime.view"]
+  });
+  const user = { userId: "1001", displayName: "Ops", projectIds: [] };
+  const edit = (role: string) => directory.save(ADMIN, { ...user, role }, user.userId);
+  await expect(edit("supplier")).rejects.toThrow("member-permission-grants-json");
+  expect((await directory.authenticate(devKey("1001"))).role.permissions).toContain(
+    "runtime.view"
+  );
+  expect((await edit("member")).effectivePermissions).toEqual([]);
+  await directory.setEnabled(ADMIN, "1001", false);
+  await expect(edit("supplier")).rejects.toThrow("member-permission-grants-json");
+  await expect(directory.authenticate(devKey("1001"))).rejects.toThrow();
+});
+
 it("explains a concurrent Worker grant edit without retrying the replacement", async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response("{}", { status: 409 }));
   vi.stubGlobal("fetch", fetcher);

@@ -52,8 +52,9 @@ public final class UserController {
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @GetMapping("/users")
     @Operation(summary = "Read account scopes and projected permissions",
-            description = "effectivePermissions includes the Project and deployment grants for this user. "
-                    + "Disabled users cannot log in. Only access-key presence is returned.")
+            description = "Check effectivePermissions together with enabled, allProjects and projectIds. "
+                    + "A Project administrator can use a capability only within the assigned scope. "
+                    + "Only access-key presence is returned.")
     public ResponseEntity<List<UserDirectory.UserView>> users(@Parameter(hidden = true) TaskCaller caller) {
         caller.requirePlatformManagement();
         caller.requirePermission("users.manage");
@@ -145,7 +146,7 @@ public final class UserController {
     @ApiResponse(responseCode = "200", description = "Current directory value")
     @PutMapping("/users/{userId}")
     @Operation(summary = "Update another user's name, role and Projects. Worker grants are managed separately.")
-    @ApiResponse(responseCode = "409", description = "Directory is read-only or changed outside this Server",
+    @ApiResponse(responseCode = "409", description = "Directory is read-only, changed outside this Server, or the account still has named member grants (18031)",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public UserDirectory.UserView update(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId,
             @Valid @RequestBody UserDirectory.UpdateUser input) {

@@ -95,7 +95,7 @@ watch(
 const referencePage = computed(() => route.meta.section === "Reference");
 const runtimePage = computed(() => route.meta.section === "Runtime");
 const sourceLabel = computed(() => {
-  if (route.path === "/") return "开发环境";
+  if (route.path === "/") return demo ? "模拟数据" : "Runtime API";
   if (referencePage.value) return "Build reference";
   if (route.meta.section === "Scenarios")
     return demo ? "Mock source" : `${String(route.meta.title)} API`;
@@ -162,14 +162,22 @@ onMounted(() => theme.apply());
           <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
         </el-breadcrumb>
         <div class="runtime-topbar__actions">
-          <BuildInfo
-            ><span class="console-current-user" data-testid="current-user"
-              >{{ identity.displayName }} · {{ identity.userId }}</span
-            ></BuildInfo
-          >
-          <span class="source-badge">{{ identity.access?.label ?? identity.role }}</span
-          ><LoginMethods :user-id="identity.userId" />
-          <el-button @click="consoleIdentity.logout()">退出</el-button>
+          <div class="console-account">
+            <BuildInfo>
+              <span
+                class="console-current-user"
+                data-testid="current-user"
+                :title="identity.displayName"
+              >
+                <span>{{ identity.displayName }} ·</span> {{ identity.userId }}
+              </span>
+            </BuildInfo>
+            <span class="source-badge" :title="identity.access?.label ?? identity.role">
+              {{ identity.access?.label ?? identity.role }}
+            </span>
+            <LoginMethods :user-id="identity.userId" />
+            <el-button @click="consoleIdentity.logout()">退出</el-button>
+          </div>
           <span
             class="source-badge"
             :class="{
@@ -178,7 +186,7 @@ onMounted(() => theme.apply());
             data-testid="source-badge"
           >
             <el-icon aria-hidden="true"><Connection /></el-icon>
-            {{ sourceLabel }}
+            <span>{{ sourceLabel }}</span>
           </span>
           <el-button
             circle
@@ -204,12 +212,33 @@ onMounted(() => theme.apply());
 </template>
 
 <style>
+.console-account {
+  display: contents;
+}
+.runtime-topbar__actions,
+.console-account .build-trigger {
+  min-width: 0;
+}
 .console-current-user {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
   white-space: nowrap;
 }
 .runtime-topbar__actions .source-badge {
   flex-shrink: 0;
   white-space: nowrap;
+}
+.console-account .source-badge {
+  display: block;
+  max-width: min(22vw, 12em);
+  line-height: 28px;
+}
+.console-current-user span,
+.console-account .source-badge,
+.runtime-topbar__actions > .source-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .el-button.console-menu-toggle {
   display: none;
@@ -225,10 +254,60 @@ onMounted(() => theme.apply());
   color: #fff;
   margin-bottom: 0;
 }
+@media (max-width: 1120px) {
+  .runtime-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 8px;
+    padding-block: 8px;
+  }
+  .runtime-mobile-brand,
+  .runtime-topbar .el-breadcrumb,
+  .console-account .build-trigger {
+    margin-right: auto;
+  }
+  .runtime-topbar__actions {
+    display: contents;
+  }
+  .runtime-topbar__actions > .source-badge {
+    min-width: 0;
+    flex-shrink: 1;
+    margin-right: 6px;
+  }
+  .console-account {
+    display: flex;
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+    gap: 8px;
+    align-items: center;
+  }
+  .console-current-user {
+    font-size: 14px;
+  }
+}
 @media (max-width: 760px) {
   .el-button.console-menu-toggle {
     display: inline-flex;
-    margin-right: 10px;
+    margin-right: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .console-account {
+    gap: 5px;
+  }
+  .console-account .build-trigger {
+    min-width: max-content;
+  }
+  .console-account .source-badge {
+    flex-shrink: 1;
+  }
+  .console-account .methods-trigger,
+  .console-account .el-button {
+    padding-inline: 8px;
+  }
+  .console-current-user span {
+    display: none;
   }
 }
 </style>

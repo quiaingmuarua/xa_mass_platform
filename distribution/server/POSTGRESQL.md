@@ -265,7 +265,9 @@ the shared account and model usage. No automatic conversion, refund or downgrade
 V17 raises the minimum Runtime contract from 9 to 10. Start with the target
 ZIP and its DEPLOY.md. Keep the existing service configuration, PostgreSQL
 binding, Redis scope, recovery files and master keys together. Preserve the
-installed `runtime.yaml` until the upgrade has completed.
+installed `runtime.yaml` until the upgrade has completed. An upgrade from
+before V10 checks the members remaining after the supplier split against V17
+before the first migration. Resolve both kinds of conflict in the same preview.
 
 1. In the **target** host overlay remove `operator` from
    `xa.mass.users.role-permission-grants-json`. Retain any permitted `admin`
@@ -284,7 +286,10 @@ installed `runtime.yaml` until the upgrade has completed.
    conversion. Inspect the recovery point's `account-plan.json` for reported
    differences. Direct `db plan-accounts` and `db migrate` callers must pass
    the installed role map as `XA_MASS_PREVIOUS_ROLE_GRANTS` and the reviewed
-   member map as `XA_MASS_TARGET_MEMBER_GRANTS` when configured.
+   member map as `XA_MASS_TARGET_MEMBER_GRANTS` when configured. Set
+   `XA_MASS_TARGET_MEMBER_CREATION_ENABLED=true` when the target enables
+   XA LLM member creation. The default is `false`. The installer supplies
+   these values from the installed and resolved target settings.
 4. V17 changes role references in place and removes the old preset in one
    transaction. It preserves user IDs, credential hashes and revocations,
    external identities, Project and WorkerGroup bindings, wallets, Tasks,
@@ -295,6 +300,17 @@ installed `runtime.yaml` until the upgrade has completed.
    and deployment binding govern retry. An older Runtime cannot take over
    contract 10. Recover the original configuration and database together
    if returning to the prior version.
+
+For an empty database, `db plan-accounts <user-seed>` checks the initial
+directory and target member settings without creating tables. The installer
+runs this check before recording an operation. `db init` repeats it under
+lock before Flyway. On an installed V17 schema, a Runtime change or the
+first takeover of a verified import checks the current preset and named IDs.
+This account check needs neither the previous host file nor the Redis URL.
+Apply the same target member settings to
+direct `db verify` or `db compatible` calls. Named grants may be deliberately
+changed after migration. Suspended members and members without eligible
+Projects remain valid targets, with the grants dormant.
 
 ## Invitation enrollment and external identities
 

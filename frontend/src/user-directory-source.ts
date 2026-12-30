@@ -84,6 +84,9 @@ const user = z
   .strict();
 const issued = z.object({ userId, accessKey: z.string().refine(isAccessKey) }).strict();
 
+const memberGrantConflict =
+  "账号和凭据未修改。请先从主机配置 member-permission-grants-json 中移除此账号，重新加载配置后再更改角色。";
+
 export class ApiUserDirectorySource implements UserDirectorySource {
   private async request(path: string, options: RequestInit) {
     const response = await fetch("/api/v1/" + path, {
@@ -96,6 +99,10 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       if (response.status === 403) await HttpOriginError.checkDenied(response);
       if (response.status === 409 && path.endsWith("/worker-groups"))
         throw new TaskApiError(409, "Worker 授权已变化，请核对最新分组后再保存。");
+      if (response.status === 409 && options.method === "PUT") {
+        const conflict = await response.json().catch(() => null);
+        if (conflict?.code === 18031) throw new TaskApiError(409, memberGrantConflict);
+      }
       throw new TaskApiError(
         response.status,
         response.status === 401
@@ -551,6 +558,8 @@ export class MockUserDirectorySource implements UserDirectorySource {
     const prior = this.users.find((u) => u.userId === existingUserId);
     if (!definition) throw new Error("未声明的角色");
     this.resolveCaller(caller, undefined, "platform.manage");
+    if (prior && prior.role !== input.role && Object.hasOwn(this.memberGrants, userId))
+      throw new TaskApiError(409, memberGrantConflict);
     if (
       customerManagementPreset(definition) &&
       input.projectIds.some((id) => id !== "chat" && !prior?.projectIds.includes(id))
