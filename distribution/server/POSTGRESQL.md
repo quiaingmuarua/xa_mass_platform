@@ -240,6 +240,29 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Wallet reconciliation cutover
+
+V18 raises the minimum Runtime contract to 11. Stop and drain the old owner, retain
+the normal recovery point and run the packaged migration. It freezes existing
+balances, including debt. The first wallet startup before admission pins the
+effective Usage reporting zone (default Asia/Shanghai), activation time and
+highest existing Usage sequence. Verify the target zone during preflight. Later
+Usage configuration changes do not change the pinned calendar. A stopped upgrade
+before this first startup may have an empty calendar only if it has no new wallet
+activity. Verify grants, schema rank and the original binding after interruption.
+
+Only post-activation movements on the cutover date are covered. Older balances
+start from the preserved baseline. Keep the calendar, accounts, daily balances,
+manual adjustments, Batch Checks purchases, invitation receipts, Usage, credit
+date boundaries, totals and progress in a single database recovery point.
+Never restore a balance or receipt table alone. Use a compatible Runtime after
+new postings and reconcile operations since the recovery point before resuming.
+To rebuild **only** the financial projection, stop the owner, preserve a backup
+and delete the singleton in `llm.credit_progress` as migrator. The existing Usage
+consumer clears derived rows in batches and rebuilds from the activation floor.
+Do not remove `llm.credit_dates`. A disabled application retains its historical
+evidence. Re-enable its consumer for an outstanding rebuild.
+
 ## Batch Checks cutover
 
 V12 sets minimum Runtime contract 6. A dry run calls `db plan-points` against the

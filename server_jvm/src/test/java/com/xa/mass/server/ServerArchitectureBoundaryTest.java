@@ -187,7 +187,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(23L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(24L);
+        assertThat(CONTROLLERS.resolve("WalletReconciliationController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("LoginController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("UsdCreditController.java")).isRegularFile();
         assertThat(CONTROLLERS.resolve("EnrollmentController.java")).isRegularFile();
@@ -754,6 +755,8 @@ class ServerArchitectureBoundaryTest {
         Path poolPackage = SERVER_PACKAGE.resolve("pool");
         Path taskHistory = TASK.resolve("history");
         Path credits = SERVER_PACKAGE.resolve("credits/PlatformWallet.java");
+        Path reconciliation = SERVER_PACKAGE.resolve("credits/WalletReconciliation.java");
+        assertThat(Files.readString(reconciliation)).doesNotContain("llm.", "batch_checks.", "io.lettuce");
         assertThat(Files.readString(credits)).doesNotContain("LegacyPoint", "BatchCharge", "unitPrice",
                 "expectedSeedCount", "checkId", "taskId", "llm.", "batch_checks.", "io.lettuce");
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
@@ -765,7 +768,7 @@ class ServerArchitectureBoundaryTest {
                         "com.xa.mass.matching", "TaskRuntime", "ScoreCore", "KernelPacerRuntime",
                         "WorkerDelivery", "MatchingComposition");
         // Only registered control-plane owners may reference RuntimeDatabase / DatabaseProperties.
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage, taskHistory, credits,
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage, taskHistory, credits, reconciliation,
                 SERVER_PACKAGE.resolve("api/AccessKeyFilter.java")))
                 .doesNotContain("RuntimeDatabase")
                 .doesNotContain("DatabaseProperties");
@@ -777,7 +780,7 @@ class ServerArchitectureBoundaryTest {
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,
                 controlPlane,
-                taskHistory, credits,
+                taskHistory, credits, reconciliation,
                 userPackage.resolve("PostgresUserDirectoryStore.java"), userPackage.resolve("UserDirectory.java"),
                 userPackage.resolve("Enrollments.java"), userPackage.resolve("MemberUpgrade.java"),
                 projectPackage.resolve("PostgresProjectDirectoryStore.java"),

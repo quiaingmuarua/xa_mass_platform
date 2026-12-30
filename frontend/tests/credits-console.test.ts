@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { createApp, nextTick, type App } from "vue";
 import { ElAlert, ElButton, ElTable, ElTableColumn } from "element-plus";
 import UsdAccount from "@/credits/UsdAccount.vue";
@@ -26,6 +27,12 @@ async function mount(userId = "1000", reconciling = false) {
   const host = document.createElement("div");
   document.body.append(host);
   app = createApp(UsdAccount, { userId: "1001" });
+  app.use(
+    createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/", component: UsdAccount }]
+    })
+  );
   app
     .provide(usdSource, async (caller, id, path, input) => {
       if (reconciling && !path) {

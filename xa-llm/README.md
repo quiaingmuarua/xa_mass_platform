@@ -1109,6 +1109,26 @@ Inspect settlement in /usage/storage. Daily reports can lag. After a crash only 
 funds are restored. The platform absorbs lost uncommitted work. Count and time thresholds
 do not guarantee a maximum USD exposure. No automatic historical repricing or deletion.
 
+### Wallet posting evidence
+
+The serialized Writer acquires the storage-state lock before assigning sequence
+numbers. Only positive debits from new inserts participate in the batch wallet
+posting. Its first new debit on a new wallet day establishes the immutable
+`llm.credit_dates` lower bound in that transaction. A range ends at the next
+boundary. Replayed IDs retain their earlier posting date and unused sequence
+numbers carry no information. The activation floor excludes legacy calls.
+Invitation grants use the separate enrollment receipt and the same posting day
+for both accounts. Zero grants have no posting day.
+
+`UsageRollup` reuses its incremental batch to derive `llm.credit_totals` by user,
+posting date and completion date in the pinned wallet zone. The separate committed
+`llm.credit_progress` survives a reporting-zone or format rebuild. Its catch-up
+starts at the wallet floor, including older dates outside the normal Usage window.
+An exact wallet read can combine this prefix with up to 16,384 subsequent Usage
+rows from one snapshot. A raw day check compares the complete paid sequence range
+with the projection. Neither read alters balances, pricing, routing or Key limits.
+See [Server wallet reconciliation](../server_jvm/README.md#wallet-reconciliation).
+
 ## Usage
 
 The [shared deployment database](../distribution/server/POSTGRESQL.md) stores XA LLM

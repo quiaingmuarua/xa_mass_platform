@@ -334,9 +334,10 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             assert result.returncode != 0 and b"Unconfirmed or incompatible deployment schema" in result.stderr, (
                 "The previous binary did not reject the new minimum Runtime contract")
 
-    def start_fixture():
+    def start_fixture(*, before_paid_fixture=False):
         subprocess.run(["systemctl", "start", d.name], check=True, timeout=150)
         end = time.monotonic() + 100
+        observed_hold = False
         while True:
             try:
                 if http("me")["userId"] == "1000":
@@ -346,8 +347,21 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                     if len(ids) == 16:
                         states = http("runtime-view/endpoint-managers/runtime-websocket/workers:network-observe",
                                       data=ids)["statesByWorkerId"]
-                        if set(states) == set(ids) and all(v == "connected" for v in states.values()):
-                            return
+                        if len(states) == 16 and set(states) == set(ids) and all(v == "connected" for v in states.values()):
+                            if not before_paid_fixture:
+                                return
+                            # A connected Worker can still be held by the previous lease.
+                            # Observe the same isolated sample as the Usage restart proof.
+                            # Only the original, single-use request proves actual delivery.
+                            scores = http("runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
+                                          data=ids)["statesByWorkerId"]
+                            if set(scores) == set(ids) and all(v == "hot-score-overdue" for v in scores.values()):
+                                print("PASS reconnected source sample past its HOT deadlines", flush=True)
+                                return
+                            if not observed_hold:
+                                print("WAIT source Workers connected, awaiting scheduling recovery",
+                                      sum(v == "held-hot" for v in scores.values()), flush=True)
+                                observed_hold = True
             except (AssertionError, OSError):
                 pass
             assert time.monotonic() < end, "Fixture did not recover its authenticated Runtime and Workers"
@@ -357,10 +371,11 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     # bindings at rest, then use the original Runtime's own directory as the baseline.
     stop_fixture()
     old_compatibility(True)
+    previous_contract = int(pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip())
     pg.sql("""INSERT INTO platform.external_identities VALUES
               ('github','fixture-subject','mixed',123,'Legacy GitHub'),
               ('google','fixture-google','modelonly',124,'Legacy Google')""")
-    start_fixture()
+    start_fixture(before_paid_fixture=True)
     groups = http("llm/consumption/groups")
     policy = dict(
         revision=groups["revision"],
@@ -640,9 +655,21 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "10"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "11"
+    assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
+    if previous_contract < 11:
+        assert pg.sql("SELECT count(*) FROM batch_checks.task_charges WHERE posting_day IS NOT NULL").strip() == "0"
+        for uid in ("customer","tester"):
+            wallet = http("credits/reconciliation/" + uid)
+            assert wallet["period"]["partialHistory"]
+            amounts = wallet["account"]["amounts"]
+            assert amounts["discrepancyDays"] == 0 and amounts["balanceDifferenceUsd"] == "0"
+            assert amounts["closingUsd"] == http("credits/accounts/" + uid)["settledUsd"]
+            assert Decimal(amounts["openingUsd"]) == Decimal(pg.sql(
+                "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
+        print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(not previous_roles)
+    old_compatibility(previous_contract >= 11)
     start_fixture()
     check_continuity()
     assert "operator" not in {r["id"] for r in http("roles")}

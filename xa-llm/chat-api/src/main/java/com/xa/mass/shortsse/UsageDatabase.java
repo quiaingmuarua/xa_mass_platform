@@ -64,14 +64,20 @@ final class UsageDatabase {
     }
 
     void finish(Long last, Long from, Long to) throws SQLException {
-        try (var db = database.connection()) { state(db, last, from, to, true); }
+        try (var db = database.connection()) { state(db, last, from, to, true, false); }
     }
 
-    private void state(Connection db, Long last, Long from, Long to, boolean clean) throws SQLException {
+    private LocalDate state(Connection db, Long last, Long from, Long to, boolean clean, boolean paid) throws SQLException {
         try (var p = db.prepareStatement("UPDATE llm.storage_state SET last_write=?,gap_from=?,gap_to=?"
-                + (clean ? ",running_since=NULL" : "") + " WHERE id=1")) {
+                + (clean ? ",running_since=NULL" : "") + " WHERE id=1"
+                + (paid ? " RETURNING (SELECT max(posting_day) FROM llm.credit_dates)" : ""))) {
             bind(p, last, from, to);
+            if (paid) try (var row=p.executeQuery()) {
+                if (!row.next()) throw new SQLException("Storage state missing");
+                return row.getObject(1,LocalDate.class);
+            }
             if (p.executeUpdate() != 1) throw new SQLException("Storage state missing");
+            return null;
         }
     }
 
@@ -91,7 +97,7 @@ final class UsageDatabase {
             // Serialize even a reconnect after an uncertain commit before assigning sequences.
             boolean paid=batch.stream().anyMatch(UsageStore.Item::reserved);
             if (paid) database.requireOwner(db);
-            state(db,last,from,to,false);
+            var previousDay=state(db,last,from,to,false,paid);
             try (var p = db.prepareStatement("""
                     INSERT INTO llm.usage_calls (
                     call_id,user_id,started,finished,duration,first_text,requested_model,model,streaming,input_bytes,
@@ -153,7 +159,10 @@ final class UsageDatabase {
                                     .add(call.userId(),LocalDate.ofInstant(Instant.ofEpochMilli(call.finishedAt()),zone),amount);
                         }
                     }
-                    accounts.debit(db,debits);
+                    if (!debits.isEmpty()) {
+                        var day=accounts.debit(db,debits).day();
+                        if (!day.equals(previousDay)) startCreditDay(db,day,batch,counts);
+                    }
                     updateSpend(db,keys);
                 }
             }
@@ -218,6 +227,36 @@ final class UsageDatabase {
             q.setArray(1,db.createArrayOf("text",keys.keySet().toArray()));
             try(var r=q.executeQuery()) {
                 if(r.next()) throw new SQLException("Missing or inconsistent active Key spend");
+            }
+        }
+    }
+
+    // Only the first paid batch of an active day needs another statement. The storage_state
+    // lock precedes sequence allocation. Replays and sequence holes never move a boundary.
+    private static void startCreditDay(Connection db,LocalDate day,List<UsageStore.Item> items,int[] counts)
+            throws SQLException {
+        var ids=new java.util.ArrayList<java.util.UUID>();
+        for (int i=0;i<counts.length;i++) {
+            var item=items.get(i);
+            if (counts[i]==1 && item.reserved() && item.decision().debit().signum()>0)
+                ids.add(java.util.UUID.fromString(item.id()));
+        }
+        try (var q=db.prepareStatement("""
+                INSERT INTO llm.credit_dates(posting_day,first_seq)
+                SELECT ?,min(seq) FROM llm.usage_calls WHERE call_id=ANY(?)
+                HAVING min(seq) > greatest((SELECT usage_floor FROM platform.credit_calendar),
+                                           (SELECT max(first_seq) FROM llm.credit_dates))
+                   AND NOT EXISTS (SELECT FROM llm.credit_dates WHERE posting_day>?)
+                ON CONFLICT (posting_day) DO NOTHING
+                """)) {
+            bind(q,day,db.createArrayOf("uuid",ids.toArray()),day);
+            if (q.executeUpdate()==1) return;
+        }
+        // Another connection may have finished its COMMIT while the state lock was waiting.
+        try (var q=db.prepareStatement("SELECT max(posting_day) FROM llm.credit_dates")) {
+            try (var r=q.executeQuery()) {
+                if (!r.next() || !day.equals(r.getObject(1,LocalDate.class)))
+                    throw new SQLException("Invalid Usage posting order");
             }
         }
     }

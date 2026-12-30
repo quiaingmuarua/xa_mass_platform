@@ -576,6 +576,10 @@ class ServerApplicationContextTest {
         if (path.equals("/api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe")) {
             return Set.of("200", "400", "403");
         }
+        if (path.startsWith("/api/v1/credits/reconciliation")) {
+            assertThat(method).isEqualTo("get");
+            return Set.of("200", "400", "403", "404", "503");
+        }
         if (path.startsWith("/api/v1/credits/accounts/")) return "post".equals(method)
                 ? Set.of("200", "400", "403", "404", "409", "503") : Set.of("200", "400", "403", "404", "503");
         if (path.equals("/api/v1/roles") && "post".equals(method)) return Set.of("201","400","403","409","503");

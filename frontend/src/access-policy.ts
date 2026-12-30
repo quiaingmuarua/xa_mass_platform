@@ -143,6 +143,15 @@ export function canUseConsole(
     (!project || canAccessProject(subject, project))
   );
 }
+export function canReconcileWallets(subject: AccessSubject | null) {
+  return (
+    !!subject &&
+    can(subject, "platform.manage") &&
+    projectScope(subject) === "all" &&
+    can(subject, "credits.view") &&
+    can(subject, "credits.manage")
+  );
+}
 export function consoleHome(subject: ProjectAccessSubject): string {
   if (can(subject, "workers.provide")) return "/?view=supply";
   if (can(subject, "projects.observe") && !can(subject, "platform.manage"))

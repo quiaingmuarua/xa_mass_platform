@@ -184,6 +184,10 @@ def command(config, action, *args, previous_groups=None, current_accounts=False)
         try:
             target = json.loads(config.settings)["xa"]["mass"]
             llm = target.get("scenarios", {}).get("llm", {})
+            if config.contract >= 11:
+                zone = llm.get("usage", {}).get("reporting-zone", "Asia/Shanghai")
+                need(isinstance(zone, str) and bool(zone), "WALLET_ZONE", "Check the target Usage reporting zone.")
+                env["XA_MASS_TARGET_USAGE_ZONE"] = zone
             enabled = flag(llm, "enabled") and flag(llm, "member-creation-enabled")
             env["XA_MASS_TARGET_MEMBER_CREATION_ENABLED"] = "true" if enabled else "false"
             env["XA_MASS_TARGET_MEMBER_GRANTS"] = target.get("users", {}).get("member-permission-grants-json", "{}")

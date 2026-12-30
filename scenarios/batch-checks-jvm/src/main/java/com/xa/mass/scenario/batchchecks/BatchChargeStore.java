@@ -70,12 +70,12 @@ public final class BatchChargeStore {
                 database.requireOwner(c);
                 var prior=find(c,start);
                 if (!prior.status().equals("not_observed")) return new PlatformWallet.Purchase<>(prior,false);
-                if (funded) accounts.debit(c,Map.of(start.userId(),amount));
-                BigDecimal after=accounts.postedIn(c,start.userId());
+                var posted=funded ? accounts.debit(c,Map.of(start.userId(),amount)) : null;
+                BigDecimal after=funded ? posted.balance() : accounts.postedIn(c,start.userId());
                 try (var insert=c.prepareStatement("""
                         INSERT INTO batch_checks.task_charges
-                        (ledger_id,task_id,request_id,user_id,actor,check_id,unit_usd,quantity,amount,charged_task,created_at,balance_before,balance_after)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        (ledger_id,task_id,request_id,user_id,actor,check_id,unit_usd,quantity,amount,charged_task,created_at,balance_before,balance_after,posting_day)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """)) {
                     insert.setObject(1,UUID.fromString(start.ledgerRequestId()));
                     insert.setString(2,b.taskId());
@@ -86,6 +86,7 @@ public final class BatchChargeStore {
                     insert.setString(10,funded ? b.taskId() : null); insert.setLong(11,System.currentTimeMillis());
                     insert.setBigDecimal(12,funded ? after.add(amount) : after);
                     insert.setBigDecimal(13,after);
+                    insert.setObject(14,funded ? posted.day() : null);
                     insert.executeUpdate();
                 }
                 return new PlatformWallet.Purchase<>(find(c,start),funded);

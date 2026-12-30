@@ -269,6 +269,67 @@ class SettlementTest {
         }
     }
 
+    @Test void walletDatesIgnoreSequenceHolesReplaysAndFinishedDaysAndSurviveIndependentRebuild() throws Exception {
+        try (var db=PgFixture.open(root); var owner=PgFixture.maintenance(root); var s=owner.createStatement()) {
+            new PlatformWallet(db);
+            s.execute("UPDATE platform.credit_calendar SET started=started-interval '100 days',first_day=first_day-100");
+            var wallet=new PlatformWallet(db);
+            var reports=new com.xa.mass.server.credits.WalletReconciliation(db,wallet);
+            var zone=ZoneId.of("Asia/Shanghai");
+            var day=reports.overview("admin",null,null,"all",null,null,10).period().to();
+            var before=day.minusDays(80);
+            var ledger=new UsageDatabase(db,wallet,zone);
+            ledger.start(1L);
+            topup(wallet,"10");
+            var original=chargedAt("paid-then","1001",before.atStartOfDay(zone).toInstant().toEpochMilli());
+            ledger.append(List.of(original),1L,null,null);
+            // Controlled prior activity beyond the 62-day service-time bootstrap window.
+            s.execute("UPDATE llm.credit_dates SET posting_day=posting_day-80;"+
+                    "UPDATE platform.credit_adjustments SET posting_day=posting_day-80;"+
+                    "UPDATE platform.credit_accounts SET posting_day=posting_day-80");
+            var late=chargedAt("late-today","1001",before.atStartOfDay(zone).toInstant().toEpochMilli()+1);
+            ledger.append(List.of(original),2L,null,null);
+            assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.credit_dates")).isOne();
+            ledger.append(List.of(original,late),3L,null,null);
+            ledger.append(List.of(late),4L,null,null);
+            assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.credit_dates")).isEqualTo(2);
+            assertThat(UsageDatabase.number(s,"SELECT max(first_seq) FROM llm.credit_dates")).isEqualTo(4);
+            var today=reports.statement("1001",day,day);
+            assertThat(today.account().amounts().finishedOutsideUsd()).isEqualTo("0.0174");
+            assertThat(today.account().amounts().discrepancyDays()).isZero();
+            assertThat(reports.statement("1001",before,before).account().amounts().postedOutsideUsd()).isEqualTo("0.0174");
+            var receipt=reports.receipts("admin","1001",day,"llm",null,20);
+            assertThat(receipt.rows()).hasSize(1);
+            assertThat(receipt.rows().getFirst().id()).isEqualTo(late.id());
+            assertThat(receipt.projectedDebitUsd()).isEqualTo("0.0174");
+            assertThat(reports.receipts("admin","1001",before,"finished",null,20).rows()).hasSize(2);
+            var worker=new UsageRollup(db,zone,()->0);
+            while(worker.advance(true)) { /* drain */ }
+            assertThat(UsageDatabase.number(s,"SELECT sum(calls) FROM llm.credit_totals")).isEqualTo(2);
+            assertThat(reports.statement("1001",day,day).days()).isEqualTo(today.days());
+            s.execute("UPDATE llm.credit_totals SET debited=1");
+            var damaged=reports.receipts("admin","1001",day,"llm",null,20);
+            assertThat(damaged.rawDebitUsd()).isEqualTo("0.0174").isNotEqualTo(damaged.projectedDebitUsd());
+            assertThat(reports.statement("1001",day,day).account().amounts().discrepancyDays()).isOne();
+            s.execute("DELETE FROM llm.credit_progress");
+            while(worker.advance(true)) { /* bounded financial rebuild */ }
+            assertThat(reports.statement("1001",day,day).days()).isEqualTo(today.days());
+            assertThat(reports.statement("1001",before,before).account().amounts().discrepancyDays()).isZero();
+            // The regular Usage projection can move time zones or be rebuilt independently.
+            var changed=new UsageRollup(db,ZoneId.of("UTC"),()->0);
+            while(changed.advance(true)) { /* drain */ }
+            assertThat(UsageDatabase.number(s,"SELECT sum(calls) FROM llm.credit_totals")).isEqualTo(2);
+            s.execute("INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,pricing)"+
+                    " SELECT gen_random_uuid(),'1001',1,1,1,'completed','missing' FROM generate_series(1,16385)");
+            var behind=reports.statement("1001",day,day);
+            assertThat(behind.period().catchingUp()).isTrue();
+            assertThat(behind.account().amounts().outgoingDifferenceUsd()).isNull();
+            assertThat(behind.account().amounts().discrepancyDays()).isZero();
+            while(changed.advance(true)) { /* catch up */ }
+            assertThat(reports.statement("1001",day,day).days()).isEqualTo(today.days());
+        }
+    }
+
     private static UsageStore.Item chargedAt(String id,String owner,long when) {
         var sample=item(id,owner,when,1);
         return new UsageStore.Item(sample.id(),sample.call(),sample.price(),PAID,

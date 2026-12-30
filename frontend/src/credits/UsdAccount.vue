@@ -2,7 +2,7 @@
 import { inject, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { z } from "zod";
 import { captureTaskCaller, identityLabel } from "@/console-identity";
-import { can } from "@/access-policy";
+import { can, canReconcileWallets } from "@/access-policy";
 import {
   usdSource,
   balanceSchema,
@@ -128,6 +128,11 @@ onMounted(() => load());
   <section aria-label="平台钱包" class="usd-account">
     <header>
       <h2>{{ identityLabel(userId) }} · Credits</h2>
+      <router-link
+        v-if="canReconcileWallets(caller) && !busy && !pending"
+        :to="{ path: '/', query: { view: 'reconciliation', userId } }"
+        >期间对账</router-link
+      >
       <el-button :disabled="busy" @click="load()">刷新余额</el-button>
     </header>
     <div v-if="balance" class="balances">

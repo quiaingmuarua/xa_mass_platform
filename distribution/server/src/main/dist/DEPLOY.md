@@ -140,6 +140,16 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+V18 requires Runtime contract 11. Confirm the effective Usage reporting zone
+before first startup (default Asia/Shanghai). This fixes the site wallet
+calendar. Drain paid work and preserve a single stopped recovery point for all
+wallet and application tables. After switching, a platform wallet manager can
+inspect **钱包对账** to verify opening balances and activation time. The first
+date covers only new entries since activation. Check original receipts after
+uncertain responses. Never use a pre-V18 writer on this database or replay a
+charge to repair report coverage. Resume an interrupted migration with the
+original package, operation and recovery point.
+
 When crossing V13, drain the previous Runtime before migration. Existing personal
 API Keys keep their credentials and grants. Daily and total debit tracking starts
 at upgrade. Keep the Usage reporting zone unchanged for a normal restart.

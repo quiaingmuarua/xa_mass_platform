@@ -37,7 +37,7 @@ class PlatformWalletTest {
             var wallets = new PlatformWallet(db);
             wallets.adjust("1001","1000",grant("2"));
             wallets.pending("1001", ONE_USD);
-            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,c -> {
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,c -> null,(c,day) -> {
                 c.createStatement().execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");
                 throw new SQLException("receipt rejected");
             })).hasMessage("receipt rejected");
@@ -46,9 +46,9 @@ class PlatformWalletTest {
             var barrier=new java.util.concurrent.CyclicBarrier(2);
             java.util.concurrent.Callable<Boolean> transfer=() -> {
                 barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                return wallets.transfer("1001","1002",ONE_USD,false,c -> {
+                return wallets.transfer("1001","1002",ONE_USD,false,c -> null,(c,day) -> {
                     try(var q=c.createStatement()){q.execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");}
-                    return null;
+                    assertThat(day).isNotNull();
                 });
             };
             var a=pool.submit(transfer);
@@ -56,7 +56,7 @@ class PlatformWalletTest {
             assertThat(java.util.List.of(a.get(),b.get())).containsExactlyInAnyOrder(true,false);
             assertThat(wallets.balance("1001").availableUsd()).isEqualTo("0");
             assertThat(wallets.balance("1002").availableUsd()).isEqualTo("1");
-            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,false,c -> null))
+            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,false,c -> null,(c,day) -> {}))
                     .isInstanceOf(IllegalArgumentException.class);
         }
         try (var db=PgFixture.open(directory)) {
@@ -78,7 +78,7 @@ class PlatformWalletTest {
                 return null;
             };
             // The recipient FK fails after the application's insert. A second insert must succeed.
-            assertThatThrownBy(() -> wallets.transfer("1001","missing",ONE_USD,false,receipt)).isInstanceOf(SQLException.class);
+            assertThatThrownBy(() -> wallets.transfer("1001","missing",ONE_USD,false,receipt,(c,day) -> {})).isInstanceOf(SQLException.class);
             assertThat(wallets.balance("1001").availableUsd()).isEqualTo("2");
             var real=db.connection();
             var lost=mock(Connection.class,delegatesTo(real));
@@ -87,7 +87,7 @@ class PlatformWalletTest {
                 throw new SQLException("reply lost","40003");
             }).when(lost).commit();
             doReturn(lost).when(owner).connection();
-            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,receipt))
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,receipt,(c,day) -> {}))
                     .isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
             assertThat(owner.admitting()).isFalse();
             assertThat(wallets.balance("1001").reconciling()).isTrue();
@@ -174,6 +174,178 @@ class PlatformWalletTest {
         }
         try (var db = PgFixture.open(directory)) {
             assertThat(new PlatformWallet(db).balance("1001").availableUsd()).isEqualTo("1");
+        }
+    }
+
+    @Test void oneStatementPerBatchEvenWhenOnlySomeUsersCrossTheDay() throws Exception {
+        try (var db=PgFixture.open(directory);var owner=PgFixture.maintenance(directory);var sql=owner.createStatement()) {
+            var wallet=new PlatformWallet(db);
+            sql.execute("""
+                    INSERT INTO platform.users(user_id,ordinal,display_name,role_id,enabled,all_projects)
+                    SELECT 'load'||i,100+i,'User'||i,'member',true,false FROM generate_series(1,100)i;
+                    """);
+            for (int size : new int[]{1,10,100,100}) {
+                var batch=new java.util.LinkedHashMap<String,BigDecimal>();
+                for (int i=size;i>=1;i--) batch.put("load"+i,BigDecimal.ONE);
+                db.inTransaction(c -> {
+                    db.requireOwner(c);
+                    var calls=mock(Connection.class,delegatesTo(c));
+                    wallet.debit(calls,batch);
+                    verify(calls,times(1)).prepareStatement(anyString());
+                    verify(calls,never()).createStatement();
+                    return null;
+                });
+            }
+            try (var r=sql.executeQuery("SELECT count(*) FROM platform.credit_days")) {
+                assertThat(r.next() && r.getInt(1)==0).isTrue();
+            }
+            sql.execute("UPDATE platform.credit_accounts SET posting_day=posting_day-1 WHERE user_id='load7'");
+            db.inTransaction(c -> {
+                db.requireOwner(c);
+                var charges=new java.util.HashMap<String,BigDecimal>();
+                for (int i=1;i<=100;i++) charges.put("load"+i,BigDecimal.ONE);
+                wallet.debit(c,charges);
+                return null;
+            });
+            try (var r=sql.executeQuery("SELECT user_id,outgoing,closing FROM platform.credit_days")) {
+                assertThat(r.next() && r.getString(1).equals("load7") && r.getInt(2)==3 && r.getInt(3)==-3).isTrue();
+                assertThat(r.next()).isFalse();
+            }
+        }
+    }
+
+    @Test void clockIsReadOnlyAfterTheLastContendedAccountIsLocked() throws Exception {
+        try (var db=PgFixture.open(directory);var owner=PgFixture.maintenance(directory);
+             var sql=owner.createStatement();var exec=Executors.newVirtualThreadPerTaskExecutor()) {
+            var wallet=new PlatformWallet(db);
+            wallet.adjust("1001","1000",grant("3"));
+            wallet.adjust("1002","1000",grant("4"));
+            owner.setAutoCommit(false);
+            sql.execute("SELECT FROM platform.credit_accounts WHERE user_id='1002' FOR UPDATE");
+            var writer=exec.submit(() -> db.inTransaction(c -> {
+                db.requireOwner(c);
+                return wallet.debit(c,Map.of("1001",ONE_USD,"1002",ONE_USD));
+            }));
+            long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            long release;
+            try {
+                while (true) {
+                    try (var r=sql.executeQuery("""
+                            SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND locktype='transactionid'
+                              AND transactionid IN (SELECT transactionid FROM pg_locks WHERE pid=pg_backend_pid() AND granted))
+                            """)) {
+                        if (r.next() && r.getBoolean(1)) break;
+                    }
+                    if (System.nanoTime()>end) fail("Expected a blocked transfer");
+                    Thread.sleep(5);
+                }
+                try(var r=sql.executeQuery("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")) {
+                    r.next(); release=r.getLong(1);
+                }
+            } finally { owner.rollback(); }
+            var posting=writer.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            try(var r=sql.executeQuery("SELECT count(DISTINCT updated_at),min(updated_at),min(posting_day) FROM platform.credit_accounts")) {
+                assertThat(r.next() && r.getInt(1)==1 && r.getLong(2)>=release).isTrue();
+                assertThat(r.getObject(3,java.time.LocalDate.class)).isEqualTo(posting.day());
+            }
+        }
+    }
+
+    @Test void oneClockSampleSeparatesLateCommitFromAnActualPostMidnightPosting() throws Exception {
+        try (var db=PgFixture.open(directory);var admin=PgFixture.maintenance(directory);var q=admin.createStatement();
+             var earlier=db.connection();var later=db.connection()) {
+            // Put a real site midnight three seconds ahead, without changing the system
+            // clock, replacing the posting function or installing a production test hook.
+            java.time.Instant midnight;
+            try(var row=q.executeQuery("SELECT clock_timestamp()")) {
+                row.next();
+                midnight=row.getTimestamp(1).toInstant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusSeconds(3);
+            }
+            int displacement=43200-(int)Math.floorMod(midnight.getEpochSecond()+43200,86400L);
+            var offset=java.time.ZoneOffset.ofTotalSeconds(displacement);
+            var day=midnight.atOffset(offset).toLocalDate();
+            var wallet=new PlatformWallet(db,java.util.Optional.of(new PlatformWallet.InitialZone(offset)));
+            wallet.adjust("1001","1000",grant("5"));
+            earlier.setAutoCommit(false); later.setAutoCommit(false);
+            db.requireOwner(earlier);
+            db.requireOwner(later);
+            var before=wallet.debit(earlier,Map.of("1001",ONE_USD));
+            assertThat(before.day()).isEqualTo(day.minusDays(1));
+            try(var r=q.executeQuery("SELECT balance FROM platform.credit_accounts WHERE user_id='1001'")){
+                assertThat(r.next()).isTrue();
+                assertThat(r.getBigDecimal(1)).isEqualByComparingTo(ONE_USD.multiply(BigDecimal.valueOf(5)));
+            }
+            long wait=java.time.Duration.between(java.time.Instant.now(),midnight).toMillis();
+            if(wait>0) Thread.sleep(wait+30);
+            earlier.commit();
+            // The transaction was opened before midnight but its wallet write is later.
+            var after=wallet.debit(later,Map.of("1001",ONE_USD));
+            assertThat(after.day()).isEqualTo(day);
+            later.commit();
+            try(var r=q.executeQuery("SELECT posting_day,closing,version FROM platform.credit_days")) {
+                assertThat(r.next() && r.getObject(1,java.time.LocalDate.class).equals(before.day())).isTrue();
+                assertThat(r.getBigDecimal(2)).isEqualByComparingTo(ONE_USD.multiply(BigDecimal.valueOf(4)));
+                assertThat(r.getInt(3)).isEqualTo(2);
+            }
+        }
+    }
+
+    @Test void hotAccountSettlesWhileTheSameUserAdjustsAndTransfers() throws Exception {
+        try (var db=PgFixture.open(directory); var workers=Executors.newVirtualThreadPerTaskExecutor();
+             var admin=PgFixture.maintenance(directory);var sql=admin.createStatement()) {
+            var wallet=new PlatformWallet(db);
+            wallet.adjust("1001","1000",grant("500"));
+            int n=100;
+            var barrier=new java.util.concurrent.CyclicBarrier(3);
+            var debits=workers.submit(()->{
+                barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                for (int i=0;i<n;i++) {
+                    wallet.pending("1001",ONE_USD);
+                    db.inTransaction(c -> {
+                        db.requireOwner(c);
+                        wallet.debit(c,Map.of("1001",ONE_USD));
+                        return null;
+                    });
+                    wallet.confirmed("1001",ONE_USD);
+                }
+                return true;
+            });
+            var transfers=workers.submit(()->{
+                barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                for (int i=0;i<n;i++) assertThat(wallet.transfer("1001","1002",ONE_USD,false,
+                        c -> null,(c,day) -> assertThat(day).isNotNull())).isTrue();
+                return true;
+            });
+            var adjustments=workers.submit(()->{
+                barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                for (int i=0;i<n;i++)
+                    assertThat(wallet.adjust("1001","1000",grant("1")).applied()).isTrue();
+                return true;
+            });
+            int waits=0;
+            long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+            while (!(adjustments.isDone() && transfers.isDone() && debits.isDone())) {
+                if (System.nanoTime()>deadline) fail("Contended wallet failed to drain");
+                try(var r=sql.executeQuery("""
+                        SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+                        WHERE NOT l.granted AND a.datname=current_database()
+                        """)) {
+                    r.next(); waits+=r.getInt(1);
+                }
+                Thread.sleep(5);
+            }
+            assertThat(adjustments.get() && transfers.get() && debits.get()).isTrue();
+            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("400");
+            assertThat(wallet.balance("1002").settledUsd()).isEqualTo("100");
+            assertThat(wallet.balance("1001").pendingUsd()).isEqualTo("0");
+            try (var r=sql.executeQuery("SELECT balance,incoming,outgoing,version FROM platform.credit_accounts WHERE user_id='1001'")) {
+                assertThat(r.next()).isTrue();
+                assertThat(PlatformWallet.usd(r.getBigDecimal(1))).isEqualTo("400");
+                assertThat(PlatformWallet.usd(r.getBigDecimal(2))).isEqualTo("600");
+                assertThat(PlatformWallet.usd(r.getBigDecimal(3))).isEqualTo("200");
+                assertThat(r.getLong(4)).isEqualTo(301);
+            }
+            System.out.println("HOT_WALLET transactions=300 sampleIntervalMs=5 waitingLocksObserved="+waits);
         }
     }
 
