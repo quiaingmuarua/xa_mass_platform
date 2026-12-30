@@ -371,14 +371,16 @@ Backend/Redis listeners and internal Adapter APIs remain private. The current
 slice supports an external Java Host; Android SDK credential transport is tested,
 but Android App provisioning is a separate slice. Secrets remain outside archives.
 
-The existing Runtime Distribution Linux lane runs the actual Nginx/TLS contract
-proof and a packaged Runtime with the same-build Worker Simulator kit as its external Java
-Host; its finite rounds use an ordinary caller assigned only to the fixture Project. Its fleet diagnostics explicitly require `runtime.view`. Use
-`--staging-ingress --simulator-home <extracted kit root>` on the existing proof runner;
-HTTP/2-enabled Nginx, OpenSSL, htpasswd and JDK 21 must be installed. The same
-gateway proof checks JDK stream limits, POST receipt across GOAWAY and HTTP/1.1 fallback;
-these mock transport checks establish no Runtime throughput. The normal Windows Runtime proof
-still checks its original boundaries; it does not pretend to prove Linux ingress.
+The [full Linux distribution suite](../../doc/testing/proof-registry.md#runtime_distribution)
+runs the Nginx/TLS contract and the packaged Runtime on separate gateways.
+It uses the same-build Worker Simulator kit as the external Java Host.
+Finite rounds use a member scoped to the fixture Project with an explicit
+`runtime.view` grant for fleet diagnostics. For local ingress checks add
+`--staging-ingress --simulator-home <extracted kit root>` to the
+[Runtime proof runner](../../.github/scripts/run_runtime_distribution_proof.py).
+Install HTTP/2-enabled Nginx 1.19.7 or newer, OpenSSL, htpasswd and JDK 21.
+The installation subset and ordinary Windows launch checks omit Linux ingress.
+
 The [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.

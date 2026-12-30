@@ -72,16 +72,17 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 python .github/scripts/explain_proof_selection.py --base origin/main
 ```
 
-命令直接比较指定基线和 HEAD 两棵已提交的源码树。PR 使用实际受测的合并提交，
-核对双亲后与事件基线比较。开发分支落后主线时，本地预览可能包括主线的其他修改。
-选路说明不执行验证，也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
-[Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明。
-即使 `selectedLanes=none`，也要查看选路作业负责的 `llm_capacity_checks`。
-已有 Preview 时，产品共存作业复用浏览器和已验证的 Host 运行选中的 Usage 验收。缺少 Preview 时由 Chat Provider 执行。完整供给验证使用同一个[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。普通 Gateway 改动直接使用候选 Runtime 和 SDK，同时验收产品共存时复用 Preview 里的 Host。
-Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过，局部检查只能证明已执行的部分。
+命令根据基线和 HEAD 之间的已提交差异解释选路。PR 使用受测的合并提交与事件基线比较。
+本地分支落后于主线时，预览可能多出其他人的修改。未提交改动按[实际影响](../../TESTING.md#selection-decision)选择检查。
 
-纯说明改动使用 Docs Contract 与站点检查；修改构建、打包或执行行为时，
-仍按既有 claim-based 路径选择对应检查。文档站不新增第二套运行时正确性体系。
+先看 `selectedLanes` 和各项 `reason`，再看[所选作业的阶段](../../TESTING.md#reading-the-selected-stages)。
+例如，纯说明改动也可能打印 `android_suite=all`。没有选中 `android_emulator`，就不会启动模拟器。
+即使显示 `selectedLanes=none`，仍要看 `llm_capacity_checks` 是否交给选路作业执行。
+
+判断一次运行证明了什么，要读具体步骤和回执。只改 Usage 验收入口时，Chat Provider
+可以通过而没有执行[跨 Host 修复](../../xa-llm/acceptance/README.md#consumer-repair)。
+Runtime Distribution 选中安装子集时，仍会检查导入、安装和启动。
+核对外部 Worker 交付时，另查完整路径的[网关与 Simulator 证据](../testing/proof-registry.md#runtime_distribution)。
 
 ## Release Preview 的现场证据
 
@@ -108,6 +109,18 @@ GCP 消费已发布制品并验证真实部署。
 也不要仅因历史失败继续启动已决定停止的实验。
 发布准入与等待按 [CI Gate](../../TESTING.md#ci-gate)和[等待规则](../../TESTING.md#long-running-commands-and-ci-waiting)执行。
 文档清理保留原始状态与必要证据，完成的调查只保留结论和边界，不产生重跑义务。
+
+## 重构时保留什么
+
+先说清楚用户可能遇到的错误，再用一组正确变化和错误变化检验断言。
+以[业务对账](../../xa-llm/acceptance/README.md#persistent-usage)为例，列表换序后，按调用身份仍应能找到原凭证。
+如果同一代理商的另一笔调用被打开，或实际实例、实扣金额、钱包记账日有一项不符，验收就应失败。
+改版可以替换表格、抽屉和提示语。若用户需要从业务报表进入钱包，仍须在浏览器中核对到达的用户和日期范围。
+
+判断两条证明是否重复，要看它们能否在相同的故障条件和边界发现同一个错误。
+可以共用候选 ZIP，同时保留安装、重启和外部消费者各自独立的判断。
+验收收敛效果时，分别看等待时间和所有作业用时之和。并行可以缩短等待，重复准备环境仍会增加总开销。
+比较前先核对触发方式、所选阶段、测试数据和所用制品。
 
 ## 如何审查看似正常的运行
 

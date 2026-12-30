@@ -976,9 +976,9 @@ These checks do not establish answer quality, capacity or Provider affinity.
 
 ### Standard Runtime candidate
 
-The [Chat Provider job](../../.github/workflows/proof-ci.yml) runs the
-extracted Java application against the selected Runtime ZIP. For a local
-controlled run, use the candidate Host built from the matching Worker SDK and
+During [provider delivery](../../TESTING.md#reading-the-selected-stages),
+Chat Provider runs the extracted Java application against the selected Runtime ZIP.
+For a local controlled run, use the candidate Host built from the matching Worker SDK and
 its gateway fixture. Use `--redis-image ''` for an owned local Redis process.
 
 ```sh
@@ -988,8 +988,7 @@ python xa-llm/acceptance/repair_task.py \
   --gateway-cli "$DEST/xa-llm-check/bin/xa-llm-check" --output "$OUTPUT/summary.json"
 ```
 
-The job runs this single task whenever Chat Provider is selected. Read
-`messages` for actual Provider identities, per-request outcomes and the
+Read `messages` for actual Provider identities, per-request outcomes and the
 independent judge verdicts. A missing or stale Java receipt, incomplete
 Redis observation or failed cleanup fails the job.
 
@@ -1075,7 +1074,7 @@ upstream model, account debits, personal Usage and terminal receipts.
 Check the Redis privacy witness. Do not extrapolate to commercial
 subscriptions, third-party refresh cadences or multi-account routing.
 
-The regular Chat Provider job runs the controlled HTTPS gateway proof in
+The provider delivery stage runs the controlled HTTPS gateway proof in
 an isolated Linux network alongside its existing offline proofs. It
 does not install Magpie. Use the controlled gateway and JVM contract
 tests for stale, malformed, ambiguous, unauthorized and concurrent
@@ -1110,7 +1109,7 @@ It does not contact suppliers or verify acceptance of live credentials.
 receipt, gateway fixture and two independently installed copies of the
 candidate Host as the repair fixture. Use its `--candidate`, `--runtime-zip`,
 `--candidate-host` and `--gateway-fixture` arguments. No Java client path
-is needed. The existing Chat Provider job retains `quota.json`.
+is needed. During provider delivery, Chat Provider retains `quota.json`.
 
 A controlled HTTPS origin meters requests across two models, publishes
 an atomic snapshot and advances synthetic 5h and weekly resets. Hold
@@ -1127,8 +1126,8 @@ without establishing a hard cap on spend or a live supplier contract.
 ### Provider Simulator
 
 The [standalone console](../provider-simulator/README.md) also works as
-a loopback test origin. The existing Chat Provider job runs its standard
-library tests and [simulator_proof.py](simulator_proof.py). From the
+a loopback test origin. Chat Provider runs its standard library tests.
+Provider delivery adds [simulator_proof.py](simulator_proof.py). From the
 repository root use the same Python environment, Linux prerequisites
 and candidate inputs as the quota proof above.
 
@@ -1625,6 +1624,11 @@ of the saved revision on restart. A measured time includes request processing
 and the management observation. It is not a guaranteed refill latency.
 
 ## Persistent usage
+
+In Proof CI, check [which job owns Usage](../../TESTING.md#reading-the-selected-stages)
+and the result of its [Usage step](../../.github/scripts/run_usage_receipts.sh).
+A Usage-only change can exercise this journey without the cross-Host repair,
+quota or video workloads.
 
 Use the [managed refill](#managed-refill) prerequisites in a private Linux
 network namespace. Use only synthetic credentials and the controlled origin.

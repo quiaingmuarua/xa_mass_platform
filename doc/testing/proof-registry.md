@@ -439,11 +439,20 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## runtime_distribution
 
-Installer-only changes run the import, systemd and both Runtime profile checks.
-Other inputs and manual Proof include the full staging gateway and Simulator kit.
-The independent raw socket and packaged Worker use separate gateways, logs and
-ports. Both keep their 65-second windows. Require gateway success before loaded
-diagnostics or Performance measurement, including the discarded warmup.
+Both [distribution suites](../../TESTING.md#reading-the-selected-stages) check
+offline import, systemd installation and the two packaged Runtime profiles.
+The full suite additionally exercises two independent gateways. The raw
+socket and packaged Worker checks use separate ports and logs. Their
+65-second observation windows can overlap. The raw gateway check must pass
+before the packaged workload starts its load diagnostic or performance warmup.
+
+The [packaged performance entry](../../distribution/server/staging_runtime_proof.py)
+must complete one open-loop run each for Any, Targeted and Direct at an
+offered 500/s, with measurement intervals, confirmed disconnection and cleanup.
+A recorded `saturated` or `invalid` case retains that verdict even if the kit
+check passes. Read [case validity](../../integrations/worker-call-performance/README.md#case-status-and-validity)
+before comparing rates. [Worker Call Performance](#worker_call_performance)
+owns source trends and A/B comparisons.
 
 The [Forward Upgrade job](../../distribution/server/README.md#forward-upgrade-proof)
 resolves the immutable source tag and checks release ID, commits, ZIP hashes and
@@ -484,7 +493,22 @@ file, and verifies committed history across restart without repeating inference.
 - **Targeted extensions:** pass an independent LLM Host JAR to the same proof for browser login, two registered Managers, controlled HTTPS calls and historical receipts. `--scale` additionally measures an isolated million-row synthetic backup, restore and no-change path. The v4.29.0 [legacy proof](../../xa-llm/acceptance/postgres_legacy_proof.py) with `--deploy-import` hands the verified import to the packaged installer. With an independent Host JAR, the proof also holds ordinary traffic closed across repeated deployment and a real Runtime restart, then rechecks the same two committed calls. These are separate claims from the base CI lane.
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
-- **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves using an explicitly seeded PostgreSQL test database that a created user starts disabled, the issued platform key authenticates after Runtime restart, clearing a sole login returns 409 without revoking it, and explicit account suspension makes the key unusable. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under a member granted only the fixture Project `staging-runtime-proof`. The private diagnostic login also has `runtime.view` to check fleet readiness and cleanup. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
+- **Both suites:** launch from extracted artifacts without a checkout fallback.
+  In the seeded PostgreSQL consumer profile, a new user starts disabled.
+  The issued key survives restart. Clearing the only login returns 409 and
+  leaves the key valid. Suspension makes it unusable.
+- **Full suite, gateway:** prove Nginx/TLS refusal, administrator access-key
+  forwarding, Worker credential separation, request and connection limits,
+  and revocation after restart. The JDK fixture checks HTTP/2 negotiation,
+  default stream-limit refusal, declared capacity above 128 streams, original
+  POST bodies received once across GOAWAY, an explicit SNI-selected administrator
+  reuse budget and HTTP/1.1 fallback.
+- **Full suite, packaged Runtime:** the extracted same-build Simulator kit
+  connects as an external Java Host through its own gateway. Use the shipped
+  round command with a member scoped to `staging-runtime-proof` and an explicit
+  `runtime.view` grant for fleet diagnostics. Independently check each Task's
+  owner and terminal state. Keep CA trust and hostname verification enabled
+  and internal delivery endpoints private.
 - **Staging nonclaims:** The Runtime authenticates administrator access keys.
   Trusted gateway credentials alone cannot prove which Worker executed a call.
   Android SDK and App changes use their local/CI proofs. The
@@ -576,13 +600,12 @@ and restores both stopped and online snapshots without clearing the run marker.
 
 ## chat_provider
 
-Changes to the Usage and invitation entry points exercise the packaged
-[Usage journey](../../xa-llm/acceptance/README.md#persistent-usage) with the
-selected Host and a loopback-only synthetic origin. If Preview is selected,
-Product Coexistence reuses its Chromium and verified Host with the standard
-Runtime. Otherwise Chat Provider supplies both. Proof Gate requires exactly
-one successful Usage step from the selected consumer. Manual Proof runs both
-Usage and provider delivery. No live model call is required.
+The [stage decisions](../../TESTING.md#reading-the-selected-stages) distinguish
+the packaged [Usage journey](../../xa-llm/acceptance/README.md#persistent-usage)
+from provider delivery. They can run independently or together. The Usage
+journey uses the standard Runtime, a verified Host and a loopback-only origin.
+Require exactly one successful Usage step from the selected job. Manual Proof
+includes both stages. Neither requires a live model call.
 
 The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
 uses the official Ark Python SDK against the candidate ZIP and an isolated
@@ -642,7 +665,7 @@ The optional [mixed usage study](../../xa-llm/acceptance/README.md#reporting-at-
 compares V8 and the candidate using the same synthetic members, real Hosts
 and protected gateway. Neither replaces consumer repair or live evaluation.
 
-**PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
+**Provider delivery.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
 on a candidate Runtime with two independently registered Java Hosts.
 An ordinary member obtains two keys and changes groups X → Y → X. The official Java
 client must finish a real read, edit and test cycle while the preferred Host
@@ -672,8 +695,8 @@ endpoint, single GET, network ranges, mapping review and partial saves.
 The [Magpie subscription lab](../../xa-llm/acceptance/README.md#magpie-subscription-lab)
 is a local check with a pinned CLI, four synthetic accounts and 16 real
 replicas. Verify a shared gateway's cache against account identity, window
-freshness, distinct channel occupancy and Usage. The normal Chat Provider
-lane consumes the standard candidate in the isolated HTTPS gateway test. JVM contracts
+freshness, distinct channel occupancy and Usage. Provider delivery exercises
+the standard candidate in the isolated HTTPS gateway test. JVM contracts
 exercise identity, window admission, stale and failed reads, and shared
 requests. No real Magpie installation is required in PR CI.
 
@@ -773,7 +796,11 @@ accounting, provenance and publishing tests once. Performance scores do not gate
 
 ## product_coexistence
 
-Product Coexistence consumes the verified Preview ZIP, checks its producer commit, attempt and digest, and launches an isolated Runtime. Its manual small run builds a candidate locally. The manual Messages sending workload stages the product from source.
+Product Coexistence checks the Preview ZIP's producer commit, attempt and
+digest before launching an isolated Runtime. Its standalone manual small run
+builds a candidate locally. The manual Messages sending workload stages the
+product from source. When CI also assigns [Usage](#chat_provider) here, that
+journey starts a separate standard Runtime from the same run's verified ZIP.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional
