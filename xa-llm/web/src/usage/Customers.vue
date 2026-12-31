@@ -11,7 +11,7 @@ import {
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { agentDirectory, agentName, type Agent } from "../shared/agents";
 import { pagePaths, customerTab, customerTabs } from "../pages";
-import { periods, until, usd } from "./history";
+import { periods, until, points } from "./history";
 import { number, percent } from "./usage";
 import {
   activities,
@@ -657,7 +657,7 @@ onBeforeUnmount(() => {
                 <th>分组状态</th>
                 <th>成功 / 请求</th>
                 <th>Token</th>
-                <th>实际消费 · USD</th>
+                <th>实际消费 · 积分</th>
                 <th>计价覆盖率</th>
                 <th>最近调用</th>
               </template>
@@ -689,10 +689,10 @@ onBeforeUnmount(() => {
                   {{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}
                 </td>
                 <td>{{ number(r.usage.tokens) }}</td>
-                <td :title="usd(r.usage.consumptionUsd, true)">
-                  <b>{{ usd(r.usage.consumptionUsd) }}</b>
-                  <small v-if="r.usage.debitedUsd != null"
-                    >扣款 {{ usd(r.usage.debitedUsd, true) }}</small
+                <td :title="points(r.usage.consumptionPoints, true)">
+                  <b>{{ points(r.usage.consumptionPoints) }}</b>
+                  <small v-if="r.usage.debitedPoints != null"
+                    >扣款 {{ points(r.usage.debitedPoints, true) }}</small
                   >
                   <small v-if="!r.usage.requests">无调用</small>
                   <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
@@ -758,7 +758,7 @@ onBeforeUnmount(() => {
               <th>缓存读取</th>
               <th>缓存写入</th>
               <th>模型输出</th>
-              <th>消费价值 / 扣款 · USD</th>
+              <th>消费价值 / 扣款 · 积分</th>
               <th>计价</th>
               <th>结果</th>
             </tr>
@@ -777,8 +777,8 @@ onBeforeUnmount(() => {
               <td>{{ number(r.cacheWrite) }}</td>
               <td>{{ number(r.output) }}</td>
               <td>
-                {{ usd(r.consumptionUsd, true)
-                }}<small>扣款 {{ usd(r.debitedUsd, true) }}</small>
+                {{ points(r.consumptionPoints, true)
+                }}<small>扣款 {{ points(r.debitedPoints, true) }}</small>
               </td>
               <td>{{ customerPrices[r.consumptionPricing] }}</td>
               <td :class="{ unassigned: r.outcome !== 'completed' }">

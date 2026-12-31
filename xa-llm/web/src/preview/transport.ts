@@ -90,12 +90,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
             token: link?.token ?? token(),
             enabled: link?.enabled ?? true,
             group: group.id,
-            giftUsd: manager ? "0" : String(body.giftUsd),
-            budgetUsd: body.budgetUsd == null ? null : String(body.budgetUsd),
+            giftPoints: manager ? "0" : String(body.giftPoints),
+            budgetPoints: body.budgetPoints == null ? null : String(body.budgetPoints),
             maxEnrollments:
               body.maxEnrollments == null ? null : Number(body.maxEnrollments),
             enrolled: 0,
-            grantedUsd: "0",
+            grantedPoints: "0",
             status: "ready"
           };
         } else if (link) {
@@ -114,7 +114,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       }
       return {
         direct: manager,
-        availableUsd: manager ? null : "100",
+        availablePoints: manager ? null : "100",
         configured: true,
         reconciling: false,
         options,
@@ -182,6 +182,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         for (const [model, maker] of Object.entries(channel.models)) {
           const rates = suggested(suggestions(reference, maker, model));
           prices[model] = {
+            currency: "USD",
             revision: rates ? Number(reference.date.replaceAll("-", "")) : 0,
             rates
           };
@@ -485,11 +486,11 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const group = demo.groups.groupFor(userId);
       return {
         balance: {
-          currency: "USD",
-          availableUsd: "0",
-          settledUsd: "0",
-          pendingUsd: "0",
-          reservedUsd: "0",
+          currency: "POINTS",
+          availablePoints: "0",
+          settledPoints: "0",
+          pendingPoints: "0",
+          reservedPoints: "0",
           reconciling: false
         },
         chargeCredits: !!group?.chargeCredits,

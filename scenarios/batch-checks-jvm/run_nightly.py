@@ -234,7 +234,7 @@ def create_import_approve(
     require(
         quote["itemCount"] == expected_items
         and quote["seedCount"] == len(seeds)
-        and Decimal(quote["amountUsd"]) == quote["seedCount"] * Decimal(quote["unitPriceUsd"]),
+        and Decimal(quote["amountPoints"]) == quote["seedCount"] * Decimal(quote["unitPricePoints"]),
         f"Credit quote mismatch for {request_id}: {quote}",
     )
     api(
@@ -242,7 +242,7 @@ def create_import_approve(
         f"/api/v1/credits/accounts/{ADMIN_USER}/adjustments",
         {
             "requestId": str(uuid.uuid4()),
-            "kind": "grant", "amountUsd": quote["amountUsd"],
+            "kind": "grant", "amountPoints": quote["amountPoints"],
             "reason": f"Batch Checks nightly funding ({request_id})",
         },
         timeout=30,
@@ -256,7 +256,7 @@ def create_import_approve(
             "credits": {
                 "requestId": str(uuid.uuid4()),
                 "expectedSeedCount": quote["seedCount"],
-                "expectedAmountUsd": quote["amountUsd"],
+                "expectedAmountPoints": quote["amountPoints"],
             },
         },
         timeout=30,
@@ -267,7 +267,7 @@ def create_import_approve(
         "checkId": check_id,
         "seedCount": len(seeds),
         "itemCount": expected_items,
-        "amount": quote["amountUsd"],
+        "amount": quote["amountPoints"],
         "importSeconds": round(import_seconds, 3),
         "approvedAt": approve_started,
     }
@@ -607,7 +607,7 @@ def run_nightly(args: argparse.Namespace) -> dict:
 
                 # ── Phase 2: Fixed-Window Saturation & Cross-Window Recovery ──────────────
                 stage = "window-saturation"
-                balance_before = api(run.url, f"/api/v1/credits/accounts/{ADMIN_USER}", timeout=30)["availableUsd"]
+                balance_before = api(run.url, f"/api/v1/credits/accounts/{ADMIN_USER}", timeout=30)["availablePoints"]
                 app_a_numbers = phone_seeds(13800000000, args.registration_count)
                 app_b_numbers = phone_seeds(13900000000, args.registration_count)
 
@@ -634,7 +634,7 @@ def run_nightly(args: argparse.Namespace) -> dict:
                 )
                 window_elapsed = round(time.monotonic() - window_started, 2)
 
-                balance_after = api(run.url, f"/api/v1/credits/accounts/{ADMIN_USER}", timeout=30)["availableUsd"]
+                balance_after = api(run.url, f"/api/v1/credits/accounts/{ADMIN_USER}", timeout=30)["availablePoints"]
                 require(balance_after == balance_before, "Exact credit funding minus debit balance drift detected")
 
                 window_task_summaries = {}

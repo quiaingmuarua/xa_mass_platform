@@ -1,4 +1,4 @@
-import { micros } from "./usd";
+import { micros } from "./points";
 import type { WorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
 import { rangeExamples, type CheckType } from "./model";
 import {
@@ -18,7 +18,7 @@ export interface CheckEditorDraft {
   checkId: string;
   label: string;
   checkType: string;
-  unitPriceUsd: string;
+  unitPricePoints: string;
   seedsPerItem: number;
   workerGroupId: string;
   eventCode: string;
@@ -189,7 +189,7 @@ export function createBlankCheckDraft(
     checkId: "",
     label: "",
     checkType,
-    unitPriceUsd: "",
+    unitPricePoints: "",
     seedsPerItem: 1,
     workerGroupId,
     eventCode,
@@ -339,7 +339,7 @@ export function checkToEditorDraft(
     checkId: resolvedCheckId,
     label: resolvedLabel,
     checkType: check.checkType,
-    unitPriceUsd: check.unitPriceUsd,
+    unitPricePoints: check.unitPricePoints,
     seedsPerItem: check.execution.seedsPerItem,
     workerGroupId: check.workerGroupId,
     eventCode: check.execution.eventCode,
@@ -474,7 +474,7 @@ export function buildCheckEntryFromDraft(draft: CheckEditorDraft): CheckEntry {
   const label = draft.label.trim();
   const workerGroupId = draft.workerGroupId.trim();
   const eventCode = draft.eventCode.trim();
-  const unitPriceUsd = draft.unitPriceUsd.trim();
+  const unitPricePoints = draft.unitPricePoints.trim();
   const seedsPerItem = Math.trunc(draft.seedsPerItem);
 
   let refill: CheckEntry["execution"]["refill"];
@@ -542,7 +542,7 @@ export function buildCheckEntryFromDraft(draft: CheckEditorDraft): CheckEntry {
 
   const entry: CheckEntry = {
     label,
-    unitPriceUsd,
+    unitPricePoints,
     workerGroupId,
     checkType,
     execution: {
@@ -586,8 +586,8 @@ export function validateEditorDraft(
   const contract = checkTypes.find((c) => c.id === draft.checkType.trim());
   const maxSeeds = contract?.maxSeedsPerItem ?? 100;
 
-  if (!(micros(draft.unitPriceUsd.trim()) > 0)) {
-    errors.push("单价 unitPriceUsd 必须大于零，最多六位小数");
+  if (!(micros(draft.unitPricePoints.trim()) > 0)) {
+    errors.push("单价 unitPricePoints 必须大于零，最多六位小数");
   }
   if (
     !Number.isInteger(draft.seedsPerItem) ||

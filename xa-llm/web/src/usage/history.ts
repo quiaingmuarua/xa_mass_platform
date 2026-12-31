@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Call } from "./usage";
 import { priceSchema, multiplierSchema } from "../shared/pricing";
 import { count, consumptionAmount as consumption, freshness } from "../shared/agents";
-export { usd } from "../shared/pricing";
+export { points } from "../shared/pricing";
 
 export const periods = {
   today: "今天",
@@ -24,8 +24,9 @@ const optional = z
 const portion = z.object({
   tokens: count.nullish(),
   samples: count,
-  valueUsd: money,
-  consumptionUsd: consumption
+  valuePoints: consumption,
+  priorValueUsd: money,
+  consumptionPoints: consumption
 });
 const bucket = z.object({
   id: z.string().nullish(),
@@ -35,8 +36,9 @@ const bucket = z.object({
   requests: count,
   completed: count,
   tokens: count.nullish(),
-  valueUsd: money,
-  consumptionUsd: consumption
+  valuePoints: consumption,
+  priorValueUsd: money,
+  consumptionPoints: consumption
 });
 export const reportSchema = z.object({
   freshness,
@@ -57,26 +59,29 @@ export const reportSchema = z.object({
     estimated: count,
     unpriced: count,
     incomplete: count,
-    valueUsd: money,
-    estimatedUsd: money,
-    consumptionUsd: consumption,
-    debitedUsd: consumption,
+    valuePoints: consumption,
+    priorValueUsd: money,
+    estimatedPoints: consumption,
+    priorEstimatedUsd: money,
+    priorFailedUsd: money,
+    consumptionPoints: consumption,
+    debitedPoints: consumption,
     debitCount: count.optional(),
-    consumptionEstimatedUsd: consumption,
+    consumptionEstimatedPoints: consumption,
     consumptionValued: count,
     consumptionEstimated: count,
     free: count,
     consumptionUnpriced: count,
     consumptionIncomplete: count,
     legacy: count,
-    failedConsumptionUsd: consumption,
+    failedConsumptionPoints: consumption,
     failedConsumptionValued: count,
     input: portion,
     output: portion,
     cacheRead: portion,
     cacheWrite: portion,
     failedTokens: count.nullish(),
-    failedUsd: money,
+    failedPoints: consumption,
     failedSamples: count,
     failedValued: count,
     cacheRatio: z.number().nullable().optional(),
@@ -179,7 +184,7 @@ const line = z.object({
   groupId: optional,
   groupName: optional,
   multiplier: multiplierSchema.nullish(),
-  debitedUsd: consumption,
+  debitedPoints: consumption,
   chargeCredits: z.boolean().nullish(),
   debitStatus: z
     .enum([
@@ -201,9 +206,10 @@ const line = z.object({
     "not_applicable",
     "legacy"
   ]),
-  consumptionUsd: consumption,
+  consumptionPoints: consumption,
   pricing: z.enum(["priced", "estimated", "unpriced", "incomplete", "not_applicable"]),
-  valueUsd: money
+  valuePoints: consumption,
+  originalValue: money
 });
 export const debitLabels = {
   charged: "已扣款",

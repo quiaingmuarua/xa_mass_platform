@@ -84,7 +84,7 @@ export interface CheckMappingView {
   checkId: string;
   label: string;
   seedType?: SeedType;
-  unitPriceUsd: string;
+  unitPricePoints: string;
   seedsPerItem: number;
   maxSeedsPerItem?: number;
   diffStatus: CheckDiffStatus;
@@ -208,7 +208,7 @@ function checkIdentity(
   const resolved = resolveParameters(check, typeDefaults);
   return settingsIdentity({
     label: check.label,
-    unitPriceUsd: check.unitPriceUsd,
+    unitPricePoints: check.unitPricePoints,
     workerGroupId: check.workerGroupId,
     execution: check.execution,
     checkType: check.checkType,
@@ -510,7 +510,7 @@ export function buildCheckMappings(
         checkId,
         label: check.label,
         seedType: contract?.seedType,
-        unitPriceUsd: check.unitPriceUsd,
+        unitPricePoints: check.unitPricePoints,
         seedsPerItem: check.execution.seedsPerItem,
         maxSeedsPerItem: contract?.maxSeedsPerItem,
         diffStatus,

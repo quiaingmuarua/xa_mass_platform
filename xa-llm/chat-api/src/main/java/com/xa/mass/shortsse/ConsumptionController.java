@@ -72,9 +72,9 @@ public final class ConsumptionController {
     ResponseEntity<SupplyController.SupplyError> invalid() { return failure(new Failure(400, "invalid_request")); }
 
     public record KeyForm(String name, Map<String,String> assignments, String authorization,
-            String expiresAt, String dailyLimitUsd, String totalLimitUsd, Integer maxConcurrency) {}
+            String expiresAt, String dailyLimitPoints, String totalLimitPoints, Integer maxConcurrency) {}
     public record KeyChange(long revision, String name, Map<String,String> assignments, String authorization,
-            String expiresAt, String dailyLimitUsd, String totalLimitUsd, Integer maxConcurrency) {}
+            String expiresAt, String dailyLimitPoints, String totalLimitPoints, Integer maxConcurrency) {}
     public record GroupDraft(String id, String name, String description, long revision, boolean enabled,
                              boolean recommended, Map<String, ModelGroups.Grant> channels, Map<String,String> defaults) {}
     public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
@@ -87,7 +87,7 @@ public final class ConsumptionController {
     @Capability("chat.use")
     @GetMapping("/consumption")
     @Operation(summary = "Read own group, channel multipliers and eligible model prices",
-            description = "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project.")
+            description = "Point prices per million tokens. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Offers channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
@@ -123,7 +123,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
+    @Operation(summary = "Edit a personal key and its maker routes without rotating the token", description = "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. Point amounts accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")

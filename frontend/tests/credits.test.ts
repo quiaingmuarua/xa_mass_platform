@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockUserDirectorySource } from "@/user-directory-source";
 import { MockCreditSource } from "@/credits/mock-source";
-import { apiUsd } from "@/credits/usd";
+import { apiPoints } from "@/credits/points";
 import {
   transactionSchema,
   MAX_CREDITS,
@@ -151,8 +151,8 @@ describe("credit account facts", () => {
     ).toBe(true);
   });
 });
-it("uses authenticated USD requests, exact decimals and reports an unconfirmed write", async () => {
-  const send = apiUsd("/api");
+it("uses authenticated 积分 requests, exact decimals and reports an unconfirmed write", async () => {
+  const send = apiPoints("/api");
   const fetcher = vi
     .fn()
     .mockRejectedValueOnce(new Error("lost"))
@@ -161,7 +161,7 @@ it("uses authenticated USD requests, exact decimals and reports an unconfirmed w
   const body = {
     requestId: crypto.randomUUID(),
     kind: "grant" as const,
-    amountUsd: "1.000001",
+    amountPoints: "1.000001",
     reason: "test",
     reference: ""
   };

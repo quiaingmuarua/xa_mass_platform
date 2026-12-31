@@ -114,7 +114,7 @@ final class RegistrationCanary {
 
         canary.phase("batch-quote");
         var quote = client.batchChecks().quote(taskId);
-        evidence.put("creditsBefore", quote.balanceUsd().toPlainString());
+        evidence.put("creditsBefore", quote.balancePoints().toPlainString());
         verifyQuote(quote, config.rpcOwner(), receipt.itemCount(), count);
         canary.complete();
 
@@ -144,8 +144,8 @@ final class RegistrationCanary {
         canary.phase("batch-debit");
         var settled = client.batchChecks().quote(taskId, debitId);
         verifyDebit(settled, taskId, config.rpcOwner(), debitId, quote.amount());
-        evidence.put("creditsCharged", BatchChecks.usd(quote.amount()));
-        evidence.put("creditsRemaining", settled.balanceUsd().toPlainString());
+        evidence.put("creditsCharged", BatchChecks.points(quote.amount()));
+        evidence.put("creditsRemaining", settled.balancePoints().toPlainString());
         evidence.put("passed", true);
         canary.complete();
     }
@@ -157,7 +157,7 @@ final class RegistrationCanary {
         var check = entries.getFirst();
         var execution = object(check.get("execution"));
         require(TYPE.equals(check.get("checkType")) && GROUP.equals(check.get("workerGroupId"))
-                && "0.000001".equals(check.get("unitPriceUsd")) && EVENT.equals(execution.get("eventCode")) && number(execution,"seedsPerItem") == 1
+                && "0.000001".equals(check.get("unitPricePoints")) && EVENT.equals(execution.get("eventCode")) && number(execution,"seedsPerItem") == 1
                 && Map.of("executorName", SELECTOR,"input", Map.of()).equals(execution.get("workerSelector")), "Invalid registration check binding");
         var refill = rows(execution.get("refill"));
         require(refill.size() == 1, "Expected one registration supply Pool");
@@ -188,7 +188,7 @@ final class RegistrationCanary {
                 && GROUP.equals(task.get("workerGroupId")) && "CLOSE_WHEN_IDLE".equals(task.get("idleDisposition"))
                 && CHECK.equals(meta.get("checkId")) && TYPE.equals(meta.get("checkType")) && EVENT.equals(meta.get("eventCode"))
                 && binding.label().equals(meta.get("checkLabel")) && "CN".equals(meta.get("country"))
-                && "phonenumber".equals(meta.get("seedType")) && "1".equals(meta.get("seedsPerItem")) && "0.000001".equals(meta.get("unitPriceUsd"))
+                && "phonenumber".equals(meta.get("seedType")) && "1".equals(meta.get("seedsPerItem")) && "0.000001".equals(meta.get("unitPricePoints"))
                 && PARAMETERS.equals(jsonObject(meta,"contractParameters")),
                 "Registration Task did not freeze the expected ownership, execution or billing");
         String salt = string(meta,"salt");
@@ -284,7 +284,7 @@ final class RegistrationCanary {
     static void verifyQuote(BatchChecks.Quote quote, String owner, long items, int count) {
         require(quote.userId().equals(owner) && quote.unitPrice() == 1 && quote.itemCount() == items
                 && quote.seedCount() == count && quote.amount() == count, "Task quote or owner mismatch");
-        require(quote.balanceUsd().compareTo(java.math.BigDecimal.valueOf(quote.amount(),6))>=0, "Insufficient operator credits");
+        require(quote.balancePoints().compareTo(java.math.BigDecimal.valueOf(quote.amount(),6))>=0, "Insufficient operator credits");
     }
 
     static void verifyDebit(BatchChecks.Quote settled, String id, String owner, String debit, long amount) {
@@ -293,10 +293,10 @@ final class RegistrationCanary {
         var transaction = object(settled.transaction());
         var business = transaction;
         require(owner.equals(transaction.get("userId")) && owner.equals(transaction.get("actorUserId"))
-                && number(transaction,"sequence") > 0 && BatchChecks.usd(amount).equals(transaction.get("amountUsd"))
-                && new java.math.BigDecimal((String)transaction.get("balanceBeforeUsd")).subtract(java.math.BigDecimal.valueOf(amount,6))
-                        .compareTo(new java.math.BigDecimal((String)transaction.get("balanceAfterUsd")))==0
+                && number(transaction,"sequence") > 0 && BatchChecks.points(amount).equals(transaction.get("amountPoints"))
+                && new java.math.BigDecimal((String)transaction.get("balanceBeforePoints")).subtract(java.math.BigDecimal.valueOf(amount,6))
+                        .compareTo(new java.math.BigDecimal((String)transaction.get("balanceAfterPoints")))==0
                 && id.equals(business.get("taskId")) && CHECK.equals(business.get("checkId"))
-                && "0.000001".equals(business.get("unitPriceUsd")) && number(business,"quantity") == amount, "Ledger differs from approved registration Task");
+                && "0.000001".equals(business.get("unitPricePoints")) && number(business,"quantity") == amount, "Ledger differs from approved registration Task");
     }
 }

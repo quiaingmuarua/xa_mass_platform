@@ -50,7 +50,7 @@ public final class InvitationController {
 
     @PostMapping("/llm/invitations")
     @Capability({"projects.manage","customers.create"})
-    @Operation(summary="Create or edit my invitation. Use revision zero to create. Shared wallet USD amounts are decimal strings.")
+    @Operation(summary="Create or edit my invitation. Use revision zero to create. Shared wallet point amounts are decimal strings.")
     public ResponseEntity<Invitations.InvitationManagement> saveInvitation(@Parameter(hidden=true) TaskCaller caller,
             @RequestBody Invitations.InvitationSettings input) {
         return result(invitations.save(caller,input));

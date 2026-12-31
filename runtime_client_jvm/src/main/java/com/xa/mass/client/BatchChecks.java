@@ -54,18 +54,18 @@ public final class BatchChecks {
                 row.count("addedCount"), row.count("existingCount"));
     }
 
-    public static String usd(long micros) {
+    public static String points(long micros) {
         return java.math.BigDecimal.valueOf(micros,6).stripTrailingZeros().toPlainString();
     }
 
-    public static long micros(String usd) {
-        try {return new java.math.BigDecimal(usd).movePointRight(6).longValueExact();}
+    public static long micros(String points) {
+        try {return new java.math.BigDecimal(points).movePointRight(6).longValueExact();}
         catch (ArithmeticException | NumberFormatException e) {throw RuntimeClient.malformed(200,false);}
     }
 
-    /** Pricing and approval use integer micro-USD. The shared balance can have 16 decimals. */
+    /** Pricing and approval use integer millionths of one point. The shared balance can have 16 decimals. */
     public record Quote(String taskId, String userId, long unitPrice, long itemCount, long seedCount, long amount,
-                        java.math.BigDecimal balanceUsd, String status, String requestId, String requestStatus,
+                        java.math.BigDecimal balancePoints, String status, String requestId, String requestStatus,
                         String rejectionCode, Map<?, ?> transaction) {}
 
     public Quote quote(String taskId) {
@@ -79,8 +79,8 @@ public final class BatchChecks {
         if (!taskId.equals(row.string("taskId"))) throw RuntimeClient.malformed(200, false);
         Object transaction = row.data.get("transaction");
         if (transaction != null && !(transaction instanceof Map<?, ?>)) throw RuntimeClient.malformed(200, false);
-        return new Quote(taskId, row.string("userId"), micros(row.string("unitPriceUsd")), row.count("itemCount"),
-                row.count("seedCount"), micros(row.string("amountUsd")), new java.math.BigDecimal(row.string("balanceUsd")), row.string("status"),
+        return new Quote(taskId, row.string("userId"), micros(row.string("unitPricePoints")), row.count("itemCount"),
+                row.count("seedCount"), micros(row.string("amountPoints")), new java.math.BigDecimal(row.string("balancePoints")), row.string("status"),
                 row.optionalString("requestId"), row.string("requestStatus"), row.optionalString("rejectionCode"), (Map<?, ?>) transaction);
     }
 
@@ -88,7 +88,7 @@ public final class BatchChecks {
                                        long expectedSeedCount, long expectedAmount) {
         var result = client.post("/api/v1/tasks/" + RuntimeClient.segment(taskId) + "/approve",
                 Map.of("expectedItemCount", expectedItemCount, "credits", Map.of(
-                        "requestId", debitRequestId, "expectedSeedCount", expectedSeedCount, "expectedAmountUsd", usd(expectedAmount))));
+                        "requestId", debitRequestId, "expectedSeedCount", expectedSeedCount, "expectedAmountPoints", points(expectedAmount))));
         switch (new Fields(result, 200, true).string("status")) {
             case "applied", "unchanged" -> { return result; }
             case "rejected" -> {

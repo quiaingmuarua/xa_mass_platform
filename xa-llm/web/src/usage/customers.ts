@@ -8,26 +8,26 @@ const amounts = {
   output: count.nullish(),
   cacheRead: count.nullish(),
   cacheWrite: count.nullish(),
-  consumptionUsd: consumptionAmount
+  consumptionPoints: consumptionAmount
 };
 const totals = {
   requests: count,
   completed: count,
   tokens: count.nullish(),
-  consumptionUsd: consumptionAmount
+  consumptionPoints: consumptionAmount
 };
 const metrics = z.strictObject({
   ...totals,
   ...amounts,
-  debitedUsd: consumptionAmount,
+  debitedPoints: consumptionAmount,
   valued: count,
   free: count,
   estimated: count,
-  estimatedUsd: consumptionAmount,
+  estimatedPoints: consumptionAmount,
   unpriced: count,
   incomplete: count,
   legacy: count,
-  failedUsd: consumptionAmount,
+  failedPoints: consumptionAmount,
   failedTokens: count.nullish(),
   failedSamples: count,
   lastCall: count.nullish()
@@ -83,7 +83,7 @@ export const detailsSchema = z.strictObject({
     z.strictObject({
       ...person,
       ...amounts,
-      debitedUsd: consumptionAmount,
+      debitedPoints: consumptionAmount,
       debitStatus: z.string().optional(),
       finishedAt: count,
       model: z.string().nullish(),
@@ -118,7 +118,7 @@ export const orders = {
   recent: "最近调用"
 };
 export const series = {
-  consumptionUsd: "实际消费",
+  consumptionPoints: "实际消费",
   tokens: "Token",
   requests: "请求数"
 };

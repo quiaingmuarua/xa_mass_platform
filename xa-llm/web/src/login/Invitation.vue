@@ -153,9 +153,10 @@ onMounted(() => {
       <h1>{{ done ? "开通成功" : uncertain ? "核对开户结果" : "开通模型服务" }}</h1>
       <template v-if="done">
         <p>
-          已加入 {{ plan?.group }}。<template v-if="done.giftUsd !== '0'"
+          已加入 {{ plan?.group }}。<template v-if="done.giftPoints !== '0'"
             >已获得
-            <strong>${{ done.giftUsd }}</strong> Credits，存入你的平台钱包。</template
+            <strong>{{ done.giftPoints }} 积分</strong>
+            Credits，存入你的平台钱包。</template
           >
         </p>
         <template v-if="signedIn">
@@ -201,8 +202,8 @@ onMounted(() => {
             >{{ plan.playground ? "支持 Playground" : "仅支持客户端接入" }} ·
             {{ plan.chargeCredits ? "按实际使用扣款" : "仅统计，不扣款" }}</small
           >
-          <div v-if="plan.giftUsd !== '0'" class="gift">
-            首次开通赠送 ${{ plan.giftUsd }} Credits
+          <div v-if="plan.giftPoints !== '0'" class="gift">
+            首次开通赠送 {{ plan.giftPoints }} 积分
           </div>
           <small v-else-if="plan.chargeCredits">付费模型需要钱包有可用余额。</small>
         </div>

@@ -255,15 +255,15 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert cli()[0]["code"] == "ACCEPTED"
         old_pid = pid()
         dry = run("--dry-run")
-        assert dry["databaseAction"] == "migrate" and dry["requiredInputs"] == ["batchChecks.pricesUsd"]
+        assert dry["databaseAction"] == "migrate" and dry["requiredInputs"] == ["batchChecks.pricesPoints"]
         assert run(code=3)["code"] == "DECISIONS_REQUIRED" and pid() == old_pid
         assert http("me", admin, source="127.0.0.2")["userId"] == "1000"
         doc = dry["inputTemplate"]
-        assert doc["batchChecks"]["pricesUsd"] == {"android-md5-prefix": None}
-        doc["batchChecks"]["pricesUsd"]["android-md5-prefix"] = "0.000003"
+        assert doc["batchChecks"]["pricesPoints"] == {"android-md5-prefix": None}
+        doc["batchChecks"]["pricesPoints"]["android-md5-prefix"] = "0.000003"
         result = run("--inputs", write(d / "prices.json", json.dumps(doc)))
-        assert result["traffic"] == "open" and result["pricesUsd"] == {"android-md5-prefix": "0.000003"}
-        assert http("batch-checks/catalog")["checks"][0]["unitPriceUsd"] == "0.000003"
+        assert result["traffic"] == "open" and result["pricesPoints"] == {"android-md5-prefix": "0.000003"}
+        assert http("batch-checks/catalog")["checks"][0]["unitPricePoints"] == "0.000003"
         task = http(
             "batch-checks/tasks",
             data=dict(requestId=str(uuid4()), checkId="android-md5-prefix"),
@@ -271,12 +271,12 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         )
         path = "batch-checks/tasks/" + task["taskId"]
         http(path + "/seeds:import", data=b"synthetic\n", extra={"Content-Type": "text/plain"})
-        assert http(path + "/credits")["amountUsd"] == "0.000003"
+        assert http(path + "/credits")["amountPoints"] == "0.000003"
         after = pid()
         assert run()["code"] == "NO_CHANGE" and pid() == after
         assert pg.sql("SELECT count(*) FROM batch_checks.legacy_configuration").strip() == "1"
         assert pg.sql("SELECT count(*) FROM platform.credit_adjustments").strip() == "0"
-        print("PASS real V9 old points, saved and live USD through HTTPS, quoted task, no grants", flush=True)
+        print("PASS real V9 old points, saved and live points through HTTPS, quoted task, no grants", flush=True)
         return dict(passed=True, legacyPrices=True, source=args.origin, target=args.destination)
 
     initial_file = Path(config["initialization"]["administrator-seed"])
@@ -471,6 +471,14 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         ),
     )
     assert paid["status"] == "applied"
+    # A second finite Task straddles the wire change. Its Redis metadata must still
+    # authorize its original quote, without modifying the already charged task.
+    waiting = http("batch-checks/tasks", tester,
+                   dict(requestId=str(uuid4()), checkId="android-md5-prefix"), expected=201)["taskId"]
+    waiting_route = "batch-checks/tasks/" + waiting
+    http(waiting_route + "/seeds:import", tester, b"before-upgrade\n", extra={"Content-Type": "text/plain"})
+    old_quote = http(waiting_route + "/credits", tester)
+    assert old_quote["amountUsd"] == "0.000001"
 
     def pool():
         data = http(
@@ -479,11 +487,23 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         )
         return [(b["dimensions"], b["readyEntries"], b["deferredEntries"]) for b in data["buckets"]]
 
+    # Translate the source package's wire names only. Compare every value at its original precision.
+    def point_fields(value):
+        if isinstance(value, list):
+            return [point_fields(row) for row in value]
+        if isinstance(value, dict):
+            return {(name[:-3]+"Points" if name.endswith("Usd") else name):point_fields(v)
+                    for name,v in value.items()}
+        return value
+
     def business_state(*, source=False):
+        def read(*args, **kwargs):
+            data=http(*args, **kwargs)
+            return point_fields(data) if source and previous_contract<13 else data
         http("me", revoked, expected=401)
         http("llm/v1/models", dropped["token"], expected=401)
         assert http("me", login)["userId"] == "customer"
-        active = http("llm/keys", login)
+        active = read("llm/keys", login)
         assert active[0]["keyId"] == kept["key"]["keyId"] and active[0]["maxConcurrency"] == 2
         assert http("llm/v1/models", kept["token"])["data"]
         policy = http("llm/consumption/groups")
@@ -509,8 +529,8 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 channel.setdefault("protocol", "anthropic_messages")
         approvals = http("llm/supply/approvals")["approvals"]
         assert customer["agentId"] == "reseller"
-        original = http(route + "/credits?requestId=" + debit, tester)
-        assert original["transaction"] and original["balanceUsd"] == "0.999999"
+        original = read(route + "/credits?requestId=" + debit, tester)
+        assert original["transaction"] and original["balancePoints"] == "0.999999"
 
         (row,) = original_usage()
         if source and previous_contract < 12:
@@ -518,10 +538,15 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             # and require explicit unknowns on the target, never inferred historical data.
             for name in ("finalOutput", "pricingReason", "postingDay", "agency"):
                 row.setdefault(name, None)
-        debit_amount = Decimal(row["debitedUsd"])
+        if source and previous_contract < 13:
+            row=point_fields(row)
+            row["originalValue"]=row.pop("valuePoints", None)
+            row["valuePoints"]=None
+            row["price"].update(currency="USD")
+        debit_amount = Decimal(row["debitedPoints"])
         assert debit_amount > 0 and row["call"]["receiptVerified"]
-        assert Decimal(active[0]["spend"]["totalUsd"]) == debit_amount
-        assert Decimal(http("credits/accounts/customer")["settledUsd"]) + debit_amount == 1
+        assert Decimal(active[0]["spend"]["totalPoints"]) == debit_amount
+        assert Decimal(read("credits/accounts/customer")["settledPoints"]) + debit_amount == 1
         return dict(
             customer=customer,
             identities=identities,
@@ -532,11 +557,11 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             channels=definitions["apiProviders"],
             approvals=sorted(json.dumps(a, sort_keys=True) for a in approvals),
             usage=row,
-            total_limit=active[0]["totalLimitUsd"],
-            daily_limit=active[0]["dailyLimitUsd"],
+            total_limit=active[0]["totalLimitPoints"],
+            daily_limit=active[0]["dailyLimitPoints"],
             transaction=original["transaction"],
-            balance=http("credits/accounts/tester")["settledUsd"],
-            checks=http("batch-checks/catalog")["checks"],
+            balance=read("credits/accounts/tester")["settledPoints"],
+            checks=read("batch-checks/catalog")["checks"],
             workers=sorted(
                 w["workerId"]
                 for w in http("runtime-view/worker-groups/chat-workers/workers:preview", data=1000)["workers"]
@@ -619,7 +644,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         stored, = http("llm/usage/history?scope=global&callId=" + receipt["callId"])["rows"]
         assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == entry
         verify_history(live, stored)
-        assert stored["debitStatus"]=="observation_only" and Decimal(stored.get("debitedUsd") or "0") == 0
+        assert stored["debitStatus"]=="observation_only" and Decimal(stored.get("debitedPoints") or "0") == 0
         assert stored["finalOutput"] is True
     hosts = result["externalHosts"]
     assert hosts["verifiedManagers"] == 2
@@ -665,7 +690,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "12"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "13"
     assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
     if previous_contract < 12:
         assert pg.sql("SELECT count(*) FROM llm.usage_calls WHERE final_output IS NULL").strip() == "3"
@@ -677,13 +702,13 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             wallet = http("credits/reconciliation/" + uid)
             assert wallet["period"]["partialHistory"]
             amounts = wallet["account"]["amounts"]
-            assert amounts["discrepancyDays"] == 0 and amounts["balanceDifferenceUsd"] == "0"
-            assert amounts["closingUsd"] == http("credits/accounts/" + uid)["settledUsd"]
-            assert Decimal(amounts["openingUsd"]) == Decimal(pg.sql(
+            assert amounts["discrepancyDays"] == 0 and amounts["balanceDifferencePoints"] == "0"
+            assert amounts["closingPoints"] == http("credits/accounts/" + uid)["settledPoints"]
+            assert Decimal(amounts["openingPoints"]) == Decimal(pg.sql(
                 "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
         print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(previous_contract >= 12)
+    old_compatibility(previous_contract >= 13)
     start_fixture()
     check_continuity()
     assert "operator" not in {r["id"] for r in http("roles")}
@@ -713,6 +738,15 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert "runtime.view" not in me["role"]["permissions"] and "batch-checks.tasks" in me["role"]["permissions"]
     assert http("batch-checks/catalog", fresh)["checks"]
     assert pg.sql("SELECT count(*) FROM llm.customers WHERE user_id IN ('fresh','modelonly','pending','tester','mixed','reader','issuer')").strip() == "0"
+    waiting_quote = http(waiting_route + "/credits",tester)
+    assert waiting_quote["amountPoints"] == old_quote["amountUsd"]
+    assert waiting_quote["unitPricePoints"] == old_quote["unitPriceUsd"]
+    approved = http("tasks/"+waiting+"/approve",tester,dict(
+        expectedItemCount=old_quote["itemCount"], credits=dict(requestId=str(uuid4()),
+        expectedSeedCount=old_quote["seedCount"],expectedAmountPoints=old_quote["amountUsd"])))
+    assert approved["status"]=="applied" and http("credits/accounts/tester")["settledPoints"]=="0.999998"
+    assert pg.sql("SELECT count(*) FROM batch_checks.task_charges").strip()=="2"
+    print("PASS pre-cutover pending quote approved unchanged and prior purchase retained",flush=True)
     print(
         "PASS clean target CLI, preserved PG and Worker identities, two calls, cleanup, NO_CHANGE", flush=True
     )

@@ -11,7 +11,7 @@ import {
   type Line,
   agencyName,
   debitLabels,
-  usd,
+  points,
   pricingLabels,
   consumptionLabels
 } from "./history";
@@ -221,14 +221,14 @@ const reasons: Record<string, string> = {
           {{
             call.outcome === "completed" ? "实际消费价值" : "失败或中断已观察消费价值"
           }}
-          · {{ usd(line.consumptionUsd, true) }}
+          · {{ points(line.consumptionPoints, true) }}
         </h3>
         <p>{{ consumptionLabels[line.consumptionPricing] }} · 按准入时的价格折算</p>
         <dl>
           <dt>实际扣款</dt>
           <dd>
             {{ debitLabels[line.debitStatus ?? "legacy"] }} ·
-            {{ usd(line.debitedUsd, true) }}
+            {{ points(line.debitedPoints, true) }}
           </dd>
           <template v-if="line.agency">
             <dt>业务归属</dt>
@@ -242,7 +242,13 @@ const reasons: Record<string, string> = {
           </template>
           <dt>官方标准参考价值</dt>
           <dd>
-            {{ usd(line.valueUsd, true) }} · {{ pricingLabels[line.pricing] }}
+            {{ points(line.valuePoints, true) }} · {{ pricingLabels[line.pricing] }}
+            <small v-if="line.originalValue != null">
+              官方原价 {{ line.originalValue }} {{ line.price.currency ?? "USD" }}
+              <template v-if="line.valuePoints == null">
+                · 切换前记录，保留原币种</template
+              ><template v-else> · 价卡数值直接计积分</template>
+            </small>
             <small v-if="line.price.conditional"
               >按基础费率计算，未包含阶梯和特殊条件。</small
             >

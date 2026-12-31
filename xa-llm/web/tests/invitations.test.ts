@@ -27,7 +27,7 @@ it("opens an anonymous invitation without leaking the token to the router, login
       models: ["Flash"],
       playground: true,
       chargeCredits: true,
-      giftUsd: "1.25",
+      giftPoints: "1.25",
       revision: 2,
       status: "ready"
     },
@@ -39,7 +39,7 @@ it("opens an anonymous invitation without leaking the token to the router, login
   const host = document.createElement("div");
   app.mount(host);
   try {
-    await vi.waitFor(() => expect(host.textContent).toContain("$1.25"));
+    await vi.waitFor(() => expect(host.textContent).toContain("1.25 积分"));
     expect(location.hash).toBe("");
     expect(takeInvitation()).toBeFalsy();
     expect(request).toHaveBeenCalledTimes(1);
@@ -98,12 +98,12 @@ it("uses the current agent's own preview offers and invalidates stale edits", as
     revision: 0,
     group: option.id,
     authorization: option.authorization,
-    giftUsd: "1.25",
+    giftPoints: "1.25",
     maxEnrollments: 5
   };
   const created = await read(draft);
   await expect(read(draft)).rejects.toMatchObject({ status: 409 });
   const rotated = await read({ revision: 1 }, "/rotate");
   expect(rotated.invitation?.token).not.toBe(created.invitation?.token);
-  expect(rotated.invitation?.giftUsd).toBe("1.25");
+  expect(rotated.invitation?.giftPoints).toBe("1.25");
 });

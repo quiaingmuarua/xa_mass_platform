@@ -5,7 +5,7 @@
       "label": "MD5 prefix match (example)",
       "checkType": "md5-prefix-demo-v1",
       "workerGroupId": "example-workers",
-      "unitPriceUsd": "0.000001",
+      "unitPricePoints": "0.000001",
       "parameters": {},
       "execution": {
         "eventCode": "extension.worker.string.md5",

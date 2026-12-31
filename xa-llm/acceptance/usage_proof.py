@@ -37,7 +37,7 @@ def verify_wallet(console, wallet, run, http):
     report = console.get_by_role("region", name="钱包对账")
     report.get_by_role("table", name="按日核对").wait_for()
     data = http(path + "/alice")
-    day = next(d["day"] for d in data["days"] if d["amounts"]["sourcesUsd"].get("topup") == "10")
+    day = next(d["day"] for d in data["days"] if d["amounts"]["sourcesPoints"].get("topup") == "10")
     require(data["account"]["amounts"]["discrepancyDays"] == 0, "Incorrect wallet opening")
     click(report, "全平台")
     report.get_by_role("table", name="按用户核对").wait_for()
@@ -81,9 +81,9 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
     require(first["nextCursor"] and len(first["rows"]) == 1 and not first["differences"]
             and totals == first["users"] == first["agents"] == first["instances"]
             and totals["requests"] == len(calls) == len(upstream), "Incomplete three-view reconciliation")
-    require(Decimal(totals["valueUsd"]) == sum(Decimal(r.get("valueUsd") or 0) for r in calls)
-            and Decimal(totals["consumptionUsd"]) == sum(Decimal(r.get("consumptionUsd") or 0) for r in calls)
-            and Decimal(totals["debitedUsd"]) == sum(Decimal(r["debitedUsd"]) for r in calls),
+    require(Decimal(totals["valuePoints"]) == sum(Decimal(r.get("valuePoints") or 0) for r in calls)
+            and Decimal(totals["consumptionPoints"]) == sum(Decimal(r.get("consumptionPoints") or 0) for r in calls)
+            and Decimal(totals["debitedPoints"]) == sum(Decimal(r["debitedPoints"]) for r in calls),
             "Business values differ from immutable receipts")
     expected = Counter((ACTUAL[r["account"]], r["input"], r["output"], r["stream"]) for r in upstream)
     observed = Counter((c["provider"], c["tokens"]["input"], c["tokens"]["output"], c["streaming"])
@@ -123,14 +123,14 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
     day = voucher["postingDay"]
     raw = http("/api/v1/credits/reconciliation/alice/receipts?source=llm&day=" + day)
     debit, = (row for row in raw["rows"] if row["id"] == paid["callId"])
-    require(Decimal(debit["amountUsd"]) == -Decimal(paid["debitedUsd"]), "Wrong wallet receipt")
+    require(Decimal(debit["amountPoints"]) == -Decimal(paid["debitedPoints"]), "Wrong wallet receipt")
     report.get_by_role("row").filter(has_text=call["messageId"]).click()
     panel = page.get_by_role("dialog").filter(has_text=paid["callId"])
     panel.wait_for()
     shown = panel.inner_text()
     require(all(v in shown for v in (call["messageId"], "alice", "agenta", call["provider"], day)),
             "Opened a different delivery, instance or posting day")
-    require(any("已扣款" in line and line.rstrip().endswith("$" + paid["debitedUsd"])
+    require(any("已扣款" in line and line.rstrip().endswith(paid["debitedPoints"]+" 积分")
                 for line in shown.splitlines()), "Displayed debit differs from the receipt")
     page.keyboard.press("Escape")
     panel.wait_for(state="hidden")
@@ -288,10 +288,13 @@ def verify(args, root):
 
         def verify_value(row, rate, multiplier):
             tokens = row["call"]["tokens"]
-            expected = (rate * tokens["input"] + 5 * tokens["output"]) / Decimal(1000000)
-            require(row["pricing"] == "estimated" and expected == Decimal(row["valueUsd"]), "Incorrect valuation")
+            original = (rate * tokens["input"] + 5 * tokens["output"]) / Decimal(1000000)
+            require(row["price"]["currency"]=="USD"
+                    and Decimal(row["originalValue"])==original,"Lost original reference")
+            expected = original
+            require(row["pricing"] == "estimated" and expected == Decimal(row["valuePoints"]), "Incorrect valuation")
             require(row["consumptionPricing"] == "estimated" and Decimal(row["multiplier"]) == Decimal(multiplier)
-                    and Decimal(row["consumptionUsd"]) == expected * Decimal(multiplier), "Incorrect consumption")
+                    and Decimal(row["consumptionPoints"]) == expected * Decimal(multiplier), "Incorrect consumption")
             return expected
 
         if args.import_from:
@@ -319,12 +322,14 @@ def verify(args, root):
             for before in values:
                 after = by_id[before["callId"]]
                 require(not any(after.get(k) is not None for k in
-                                ("groupIdentity","groupId","groupName","multiplier","consumptionUsd"))
+                                ("groupIdentity","groupId","groupName","multiplier","consumptionPoints"))
                         and after["consumptionPricing"]=="legacy", "Guessed consumption on imported row")
-                require(all(before.get(k)==after.get(k) for k in ("pricing","price","valueUsd"))
+                require(before["pricing"]==after["pricing"] and before.get("valueUsd")==after.get("originalValue")
+                        and after.get("valuePoints") is None
+                        and all(before["price"].get(k)==after["price"].get(k) for k in ("revision","rates","conditional"))
                         and before["call"]["tokens"]==after["call"]["tokens"],"Historical amount changed")
             totals=http(STATS+"?scope=global&view=analysis&group=legacy")["totals"]
-            require(totals["legacy"]==len(values) and totals.get("consumptionUsd") is None,
+            require(totals["legacy"]==len(values) and totals.get("consumptionPoints") is None,
                     "Unknown historical consumption turned into zero")
             require(http(API+"/consumption")["channels"]["remote-a"]["multiplier"]=="1.0000",
                     "Missing standard grant after cutover")
@@ -347,7 +352,7 @@ def verify(args, root):
                                                         multiplier=second_rate)}))
         ui = Workspace(stack, gate)
         if args.invitations_only:
-            # Two deterministic output tokens at 100000 USD per million give exactly 0.20 USD.
+            # Two deterministic output tokens at 100000 points per million give exactly 0.20 points.
             sim.control("behavior",account="max",fault="normal",once=False,chunks=2)
             verify_invitations(fixture, ui, run, http, policy, ready, fixed=True)
             restore_pricing(run,runtime[0],work)
@@ -382,7 +387,7 @@ def verify(args, root):
         require(http(STATS,key=bob)["totals"]["completed"]==1,"Recovered wrong customer total")
         print("PASS blocked daily reports, account changes, real inference, durable receipt and catch-up",flush=True)
         http(API+"/customers",key=previous_west,expected=401)
-        require(unpriced["pricing"] == "unpriced" and not unpriced.get("valueUsd"), "Unpriced call")
+        require(unpriced["pricing"] == "unpriced" and not unpriced.get("valuePoints"), "Unpriced call")
         page = ui.login(api.key, console=True)
         console = ui.browser.new_context(viewport={"width":1536,"height":960},locale="zh-CN").new_page()
         console.set_default_timeout(12000)
@@ -392,8 +397,8 @@ def verify(args, root):
         console.get_by_text("用户管理", exact=True).first.click()
         console.get_by_label("查询余额 userId").fill("alice")
         click(console,"查询钱包")
-        wallet = console.locator(".usd-account")
-        wallet.get_by_label("金额 · USD").fill("10")
+        wallet = console.locator(".points-account")
+        wallet.get_by_label("金额 · 积分").fill("10")
         wallet.get_by_label("调整原因").fill("isolated acceptance")
         click(wallet,"核对调整")
         click(wallet,"确认调整")
@@ -401,7 +406,7 @@ def verify(args, root):
         verify_wallet(console,wallet,run,http)
         console.context.close()
         account = "/api/v1/credits/accounts/alice"
-        require(http(account)["availableUsd"]=="10", "Unexpected opening balance")
+        require(http(account)["availablePoints"]=="10", "Unexpected opening balance")
         http(account,key=east,expected=403)
         page.goto(run.url + "/llm/providers?tab=actual-models")
         page.get_by_label("价格状态").select_option("official")
@@ -467,7 +472,7 @@ def verify(args, root):
         editor.get_by_label("Lab B 的消费倍率").fill("0.7")
         direct = editor.locator(".maker").filter(has_text="Lab A")
         direct.locator(".quote summary").click()
-        direct.locator(".price-table").get_by_text("$0.5",exact=True).wait_for()
+        direct.locator(".price-table").get_by_text("0.5 积分",exact=True).wait_for()
         direct.locator(".quote summary").click()
         click(editor,"核对变更")
         editor.get_by_text("消费价格变化",exact=True).wait_for()
@@ -519,8 +524,8 @@ def verify(args, root):
         http(API+"/v1/models",key=old_secret,expected=401)
         http(API+"/v1/models",key=alt["token"],expected=403)
         active = http(alt_path+"/enabled",dict(revision=alt["key"]["revision"],enabled=True),key=alice)
-        alt["key"] = http(alt_path+"/configure",dict(revision=active["revision"],dailyLimitUsd="0.000001",
-                          maxConcurrency=2,totalLimitUsd="30"),key=alice)
+        alt["key"] = http(alt_path+"/configure",dict(revision=active["revision"],dailyLimitPoints="0.000001",
+                          maxConcurrency=2,totalLimitPoints="30"),key=alice)
         alternate = turn(alt["token"])
         require(alternate["call"]["actualApiProvider"]=="remote-b", "Personal channel selection lost")
         amount += verify_value(alternate,1,"0.7")
@@ -542,7 +547,7 @@ def verify(args, root):
             staff.locator(".channel-quote").first.wait_for(state="hidden")
         free = turn(other, "reasoning")
         require(free["call"]["actualApiProvider"] == "remote-b" and free["groupId"]=="staff"
-                and free["consumptionPricing"]=="free" and free["consumptionUsd"]=="0"
+                and free["consumptionPricing"]=="free" and free["consumptionPoints"]=="0"
                 and free["pricing"]=="unpriced", "Free model without reference must remain free")
         policy(userId="bobb",groupId="lab")
         staff.goto(run.url+"/llm/usage?messageId="+free["call"]["messageId"])
@@ -572,7 +577,7 @@ def verify(args, root):
         (play,) = history(alice, entrypoint="playground")
         amount += verify_value(play, 1, "0.5")
         run.wait_for(lambda: http(STATS, key=alice)["totals"]["completed"]==6, 8, "member day projection")
-        require(Decimal(http(STATS, key=alice)["totals"]["valueUsd"]) == amount, "Member totals")
+        require(Decimal(http(STATS, key=alice)["totals"]["valuePoints"]) == amount, "Member totals")
         member = ui.login(alice)
         def safe_status(response):
             if response.status >= 400 and "/usage/" in response.url:
@@ -585,21 +590,21 @@ def verify(args, root):
                 "Missing personal detail or response schema mismatch")
         require("简化估值" in member.locator(".usage-detail").inner_text(), "Browser price details")
         require("0.3000" in member.locator(".usage-detail").inner_text() and
-                personal["consumptionUsd"] in member.locator(".usage-detail").inner_text(),"Missing historical price")
+                personal["consumptionPoints"] in member.locator(".usage-detail").inner_text(),"Missing historical price")
         member.goto(run.url+"/llm/keys")
         click(member,"创建 Key")
         form=member.locator("#key-assignment")
         form.locator(".route-row").filter(has_text="Lab A").locator(".key-prices summary").click()
         form.locator(".price-table").first.wait_for()
-        form.locator(".price-table").get_by_text("$0.5",exact=True).wait_for()
+        form.locator(".price-table").get_by_text("0.5 积分",exact=True).wait_for()
         require("0.5 ×" in form.inner_text() and "0.7 ×" in form.inner_text(), "Missing channel comparison")
         member.goto(run.url+"/llm/")
         for key_id, rate in ((alt["key"]["keyId"],"0.7"),(personal["call"]["consumptionKeyId"],"0.5")):
             member.get_by_label("模型授权范围").select_option(key_id)
             flash = member.locator(".model-card").filter(has_text="flash").first
-            flash.locator(".model-price").filter(has_text="输入 $"+rate).wait_for()
+            flash.locator(".model-price").filter(has_text="输入 "+rate+" 积分").wait_for()
         click(flash,"立即试用")
-        member.locator(".chat-price summary").filter(has_text="输入 $0.5").wait_for()
+        member.locator(".chat-price summary").filter(has_text="输入 0.5 积分").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")
         click(page,"核对本次累计")
@@ -639,16 +644,16 @@ def verify(args, root):
         by_group = http(STATS+"?scope=global&view=analysis&groupBy=group&sort=consumption")
         require(len(by_group["ranking"])==3 and by_group["totals"]["free"]==1 and
                 by_group["totals"]["consumptionValued"]==8,"Missing group totals")
-        actual = sum(Decimal(r["consumptionUsd"]) for r in persisted if r.get("consumptionUsd") is not None)
-        require(Decimal(by_group["totals"]["consumptionUsd"])==actual, "Group value differs from detail")
+        actual = sum(Decimal(r["consumptionPoints"]) for r in persisted if r.get("consumptionPoints") is not None)
+        require(Decimal(by_group["totals"]["consumptionPoints"])==actual, "Group value differs from detail")
         paid = [r for r in persisted if r["call"]["userId"] == "alice"]
-        debit = sum(Decimal(r["debitedUsd"]) for r in paid)
+        debit = sum(Decimal(r["debitedPoints"]) for r in paid)
         require(len(paid)==6 and debit>0 and all(r["debitStatus"]=="charged"
-                and r["debitedUsd"]==r["consumptionUsd"] for r in paid),"Incorrect member charges")
-        require(Decimal(http(API+"/credits",key=alice)["balance"]["availableUsd"])==10-debit
-                and Decimal(totals()["debitedUsd"])==debit and totals()["debitCount"]==6,
+                and r["debitedPoints"]==r["consumptionPoints"] for r in paid),"Incorrect member charges")
+        require(Decimal(http(API+"/credits",key=alice)["balance"]["availablePoints"])==10-debit
+                and Decimal(totals()["debitedPoints"])==debit and totals()["debitCount"]==6,
                 "Posted and available balances do not reconcile")
-        require(free["debitStatus"]=="free" and free["debitedUsd"]=="0","Accidental debit")
+        require(free["debitStatus"]=="free" and free["debitedPoints"]=="0","Accidental debit")
         print("PASS Console topup, two personal keys, native, desktop and playground debits",flush=True)
         east_active = verify_scope(ui, gate, witness, api.key, east, west, persisted)
         upstream = sim.control()["recent"]
@@ -674,22 +679,22 @@ def verify(args, root):
         run.wait_for(lambda: totals()["requests"] == 11, 5, "failed request")
         expected = totals()
         east_totals = http(API + "/customers/statistics", key=east_active)["totals"]
-        require(expected["completed"] == 9 and Decimal(expected["valueUsd"]) == amount + regular_amount
-                and Decimal(expected["consumptionUsd"])==actual,"Failed call entered main value")
+        require(expected["completed"] == 9 and Decimal(expected["valuePoints"]) == amount + regular_amount
+                and Decimal(expected["consumptionPoints"])==actual,"Failed call entered main value")
         def meters():
             listing = http(API + "/keys",key=alice)
             require(len(listing)==2, "Unexpected Key count")
             for key in listing:
                 meter = key["spend"]
-                due = sum(Decimal(r["debitedUsd"]) for r in paid if r["call"]["consumptionKeyId"]==key["keyId"])
-                require(meter["available"] and Decimal(meter["totalUsd"])==due and meter["activeCalls"]==0,
+                due = sum(Decimal(r["debitedPoints"]) for r in paid if r["call"]["consumptionKeyId"]==key["keyId"])
+                require(meter["available"] and Decimal(meter["totalPoints"])==due and meter["activeCalls"]==0,
                         "Personal Key debit differs from wallet facts")
             return {k["keyId"]:k for k in listing}
 
         snapshot = meters()
         require(snapshot[alt_id]["spend"]["lastUsedAt"] and snapshot[alt_id]["maxConcurrency"]==2 and
-                snapshot[alt_id]["secretResetAt"] and snapshot[alt_id]["dailyLimitUsd"]=="0.000001" and
-                Decimal(snapshot[alt_id]["spend"]["dailyUsd"])>=Decimal("0.000001"), "Missing lifecycle or spend")
+                snapshot[alt_id]["secretResetAt"] and snapshot[alt_id]["dailyLimitPoints"]=="0.000001" and
+                Decimal(snapshot[alt_id]["spend"]["dailyPoints"])>=Decimal("0.000001"), "Missing lifecycle or spend")
         # Stop owned suppliers before restarting the Runtime. Reuse the exact local
         # files and credentials, then check the previous registered execution ID.
         for _, child in children.values():
@@ -698,7 +703,7 @@ def verify(args, root):
         for start, _ in children.values():
             start()
         require(totals() == expected, "History changed across restart")
-        require(Decimal(http(account)["availableUsd"])==10-debit and http(account)["pendingUsd"]=="0",
+        require(Decimal(http(account)["availablePoints"])==10-debit and http(account)["pendingPoints"]=="0",
                 "Failed execution, restart or price change altered balance")
         http(API + "/customers", key=east, expected=401)
         require(http(API + "/customers/statistics", key=east_active)["totals"] == east_totals,
@@ -720,11 +725,11 @@ def verify(args, root):
         signed.goto(run.url+"/llm/usage?messageId="+mid)
         saved = signed.locator(".usage-detail")
         saved.filter(has_text="0.3000").wait_for()
-        require(personal["consumptionUsd"] in saved.inner_text(),"Historical amount changed after login")
+        require(personal["consumptionPoints"] in saved.inner_text(),"Historical amount changed after login")
         signed.goto(run.url+"/llm/")
         signed.get_by_label("模型授权范围").select_option(personal["call"]["consumptionKeyId"])
         signed.locator(".model-card").filter(has_text="flash").first.locator(".model-price").filter(
-            has_text="输入 $1 ·").wait_for()
+            has_text="输入 1 积分 ·").wait_for()
         print("PASS free quotes, frozen member group and reference change after login",flush=True)
         page.goto(run.url+"/llm/scheduling?tab=traces")
         click(page,"全局调用")
@@ -779,7 +784,7 @@ def verify(args, root):
         config = signed.locator("#key-assignment")
         config.get_by_label("每日消费上限").fill("10")
         click(signed,"确认修改")
-        card.locator(".figures").filter(has_text="$10").wait_for()
+        card.locator(".figures").filter(has_text="10 积分").wait_for()
         click(card,"暂停使用")
         card.get_by_text("已暂停",exact=True).wait_for()
         click(card,"恢复使用")
@@ -789,7 +794,7 @@ def verify(args, root):
         signed.locator(".one-time").wait_for()
         click(signed,"我已保存")
         http(API+"/v1/models",key=alt["token"],expected=401)
-        require(meters()[alt_id]["spend"]["totalUsd"]==snapshot[alt_id]["spend"]["totalUsd"],"Browser rotation lost spend")
+        require(meters()[alt_id]["spend"]["totalPoints"]==snapshot[alt_id]["spend"]["totalPoints"],"Browser rotation lost spend")
         card.get_by_role("link",name="查看消费明细").click()
         table = signed.locator(".calls tbody tr")
         success = table.filter(has=signed.locator(".result.completed"))
@@ -861,34 +866,34 @@ def verify(args, root):
                 sim.control("behavior",account=account_id,fault=fault,once=False,firstMs=10,intervalMs=5,chunks=2)
 
         def spend(kid):
-            return Decimal(next(k["spend"]["totalUsd"] for k in http(API+"/keys",key=alice) if k["keyId"]==kid))
+            return Decimal(next(k["spend"]["totalPoints"] for k in http(API+"/keys",key=alice) if k["keyId"]==kid))
         def funds():
-            return Decimal(http(account)["availableUsd"])
+            return Decimal(http(account)["availablePoints"])
 
         start_funds, start_spend = funds(),spend(primary_id)
         behavior("cache_read")
         missing_rate=delivered(secret,False)
         require(missing_rate["call"]["tokens"]["cacheRead"]==7 and missing_rate["call"]["reason"]=="missing_cache_read_price"
-                and missing_rate["debitStatus"]=="unbillable" and Decimal(missing_rate["debitedUsd"])==0,
+                and missing_rate["debitStatus"]=="unbillable" and Decimal(missing_rate["debitedPoints"])==0,
                 "Nonzero cache hit without a rate was mispriced")
         behavior("normal")
         _, free_token = create("meterfree","staff",None)
         _, observed_token = create("meterobs","lab",None)
         for token in (free_token, observed_token):
             valid = turn(token)
-            require(valid["finalOutput"] and valid["pricing"]=="estimated" and Decimal(valid["valueUsd"])>0,
+            require(valid["finalOutput"] and valid["pricing"]=="estimated" and Decimal(valid["valuePoints"])>0,
                     "Non-paying stream lost a real final meter")
         behavior("missing_final_usage")
         for token, charge, pricing in ((free_token,"free","free"),(observed_token,"observation_only","incomplete")):
             missing = turn(token)
-            require(not missing["finalOutput"] and missing["pricing"]=="incomplete" and missing.get("valueUsd") is None
+            require(not missing["finalOutput"] and missing["pricing"]=="incomplete" and missing.get("valuePoints") is None
                     and missing["pricingReason"]=="missing_final_usage" and missing["debitStatus"]==charge
-                    and missing["consumptionPricing"]==pricing and missing["debitedUsd"]=="0"
-                    and (pricing!="free" or missing["consumptionUsd"]=="0"), "Group changed the standard meter")
+                    and missing["consumptionPricing"]==pricing and missing["debitedPoints"]=="0"
+                    and (pricing!="free" or missing["consumptionPoints"]=="0"), "Group changed the standard meter")
         for _ in range(5):
             missing=delivered(secret)
             require(missing["call"]["reason"]=="missing_final_usage" and missing["debitStatus"]=="unbillable"
-                    and Decimal(missing["debitedUsd"])==0,"Missing stream evidence must not debit")
+                    and Decimal(missing["debitedPoints"])==0,"Missing stream evidence must not debit")
         last=missing["call"]["messageId"]
         live,=http(API+"/usage?messageId="+last,key=alice)["recent"]
         require(live["reason"]=="missing_final_usage" and not live.get("provider"),"Live reason or visibility differs")
@@ -907,7 +912,7 @@ def verify(args, root):
         print("PASS identical missing final usage for observation, free and paid, with paid-only pause", flush=True)
         paid_json=delivered(secret,False)
         paid_other=delivered(token_b)
-        charges=[Decimal(r["debitedUsd"]) for r in (paid_json,paid_other)]
+        charges=[Decimal(r["debitedPoints"]) for r in (paid_json,paid_other)]
         require(min(charges)>0 and funds()==start_funds-sum(charges) and spend(primary_id)==start_spend+charges[0]
                 and spend(secondary)==charges[1],"Unrelated channel or JSON did not settle normally")
         lead=ui.login(chief)

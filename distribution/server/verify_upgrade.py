@@ -97,7 +97,7 @@ def verify_history(row, line):
     usage = actual["tokens"]
     if (any(type(usage.get(k)) is not int or usage[k] < 0 for k in ("input","output"))
             or line["pricing"] not in ("priced","estimated","unpriced","incomplete")
-            or (line["pricing"] in ("priced","estimated")) != (line.get("valueUsd") is not None)):
+            or (line["pricing"] in ("priced","estimated")) != (line.get("valuePoints") is not None)):
         raise ValueError("Incomplete historical evidence")
 
 

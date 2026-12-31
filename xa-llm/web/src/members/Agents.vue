@@ -5,7 +5,7 @@ import { ElDialog } from "element-plus";
 import { Refresh, Search } from "@element-plus/icons-vue";
 import { agentDirectory, agentMonths, agentName, type Agent } from "../shared/agents";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
-import { usd } from "../shared/pricing";
+import { points } from "../shared/pricing";
 import { pagePaths } from "../pages";
 
 const props = defineProps<{ base: string; canEnroll: boolean; platform: boolean }>();
@@ -21,8 +21,8 @@ const offers = z.strictObject({
     .strictObject({
       enabled: z.boolean(),
       enrolled: z.number().int(),
-      giftUsd: z.string(),
-      grantedUsd: z.string()
+      giftPoints: z.string(),
+      grantedPoints: z.string()
     })
     .nullish(),
   revision: z.string(),
@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
               <th>状态</th>
               <th>名下客户</th>
               <th>本月活跃</th>
-              <th>本月实际消费 · USD</th>
+              <th>本月实际消费 · 积分</th>
               <th>管理</th>
             </tr>
           </thead>
@@ -219,8 +219,8 @@ onBeforeUnmount(() => {
                     path: pagePaths.customers,
                     query: { agentId: a.userId, period: 'month' }
                   }"
-                  :title="usd(a.month?.consumptionUsd, true)"
-                  >{{ usd(a.month?.consumptionUsd) }}</router-link
+                  :title="points(a.month?.consumptionPoints, true)"
+                  >{{ points(a.month?.consumptionPoints) }}</router-link
                 >
                 <small v-if="a.month && a.month.valued < a.month.completed"
                   >{{ a.month.completed - a.month.valued }} 次未计入</small
@@ -268,9 +268,9 @@ onBeforeUnmount(() => {
         <p v-if="policy?.invitation">
           邀请开关{{ policy.invitation.enabled ? "已开启" : "已暂停" }} · 已开户
           {{ policy.invitation.enrolled }} 人 · 每人赠送 ${{
-            policy.invitation.giftUsd
+            policy.invitation.giftPoints
           }}
-          · 累计赠送 ${{ policy.invitation.grantedUsd }}
+          · 累计赠送 {{ policy.invitation.grantedPoints }} 积分
         </p>
         <p>
           邀请链接仅能选择已获准的有效组。撤销后重新授权需要代理商重新确认邀请方案。人工开户仍可暂不分组。

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { balanceSchema, categories, usd } from "./usd";
+import { balanceSchema, categories, points } from "./points";
 import {
   callerHeaders,
   requireCaller,
@@ -35,17 +35,17 @@ const period = z.object({
   gapTo: z.number().nullish()
 });
 const amounts = z.object({
-  openingUsd: usd.nullish(),
-  incomingUsd: usd.nullish(),
-  outgoingUsd: usd.nullish(),
-  closingUsd: usd.nullish(),
-  sourcesUsd: z.record(z.string(), usd),
-  incomingDifferenceUsd: usd.nullish(),
-  outgoingDifferenceUsd: usd.nullish(),
-  expectedClosingUsd: usd.nullish(),
-  balanceDifferenceUsd: usd.nullish(),
-  finishedOutsideUsd: usd.nullish(),
-  postedOutsideUsd: usd.nullish(),
+  openingPoints: points.nullish(),
+  incomingPoints: points.nullish(),
+  outgoingPoints: points.nullish(),
+  closingPoints: points.nullish(),
+  sourcesPoints: z.record(z.string(), points),
+  incomingDifferencePoints: points.nullish(),
+  outgoingDifferencePoints: points.nullish(),
+  expectedClosingPoints: points.nullish(),
+  balanceDifferencePoints: points.nullish(),
+  finishedOutsidePoints: points.nullish(),
+  postedOutsidePoints: points.nullish(),
   discrepancyDays: z.number(),
   brokenContinuity: z.boolean()
 });
@@ -75,14 +75,14 @@ const receipts = z.object({
   userId: z.string(),
   source: z.string(),
   nextCursor: z.string().nullish(),
-  rawDebitUsd: usd.nullish(),
-  projectedDebitUsd: usd.nullish(),
+  rawDebitPoints: points.nullish(),
+  projectedDebitPoints: points.nullish(),
   dayAmounts: amounts.nullish(),
   rows: z.array(
     z.object({
       source: z.string(),
       id: z.string(),
-      amountUsd: usd,
+      amountPoints: points,
       occurredAt: z.number(),
       postingDay: date.nullish(),
       related: z.string().nullish()
@@ -95,7 +95,7 @@ export type Receipts = z.infer<typeof receipts>;
 export type Amounts = z.infer<typeof amounts>;
 export type Period = z.infer<typeof period>;
 
-export function formatUsd(value?: string | null) {
+export function formatPoints(value?: string | null) {
   if (value == null) return "—";
   const [whole, part] = value.split(".");
   return whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? "." + part : "");

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { consoleMockKey } from "@/console-mock";
-import { usdSource, apiUsd } from "@/credits/usd";
+import { pointsSource, apiPoints } from "@/credits/points";
 import ConsoleLayout from "./ConsoleLayout.vue";
 import { historySourceKey, historySessionsKey } from "@/task-history/context";
 import { ApiTaskHistorySource } from "@/task-history/source";
@@ -52,10 +52,10 @@ if (configResult.ok) {
   );
   provide(historySessionsKey, new Map());
   provide(
-    usdSource,
+    pointsSource,
     configResult.value.mode === "mock"
-      ? mock!.usd
-      : apiUsd(configResult.value.apiBaseUrl)
+      ? mock!.points
+      : apiPoints(configResult.value.apiBaseUrl)
   );
   const connectionSource =
     configResult.value.mode === "mock"

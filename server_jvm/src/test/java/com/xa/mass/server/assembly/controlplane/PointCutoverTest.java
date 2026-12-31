@@ -59,7 +59,7 @@ class PointCutoverTest {
             DatabaseCommand.run(migrate, unused -> {},env,null);
             DatabaseCommand.run(migrate, unused -> {},env,null);
             try (var row=sql.executeQuery("""
-                    SELECT minimum_runtime_contract=12 AND
+                    SELECT minimum_runtime_contract=13 AND
                        (SELECT role_id='supplier' FROM platform.users WHERE user_id='host1') AND
                        (SELECT role_id='member' FROM platform.users WHERE user_id='ops01') AND
                        (SELECT user_id FROM llm.customers)='buyer' AND
@@ -76,7 +76,7 @@ class PointCutoverTest {
         }
     }
 
-    @Test void dryRunThenStopAndArchiveWithoutIssuingUsd(@TempDir Path dir) throws Exception {
+    @Test void dryRunThenStopAndArchiveWithoutIssuingPoints(@TempDir Path dir) throws Exception {
         var scope=RedisTestScope.create("point_cutover");
         var client=RedisClient.create(REDIS_URL);
         try (var redis=client.connect()) {

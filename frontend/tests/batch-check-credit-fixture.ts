@@ -54,6 +54,6 @@ export async function approveCheck(
   return source.approveTask!(caller, taskId, expectedCount, {
     requestId: randomUUID(),
     expectedSeedCount: quote.seedCount,
-    expectedAmountUsd: quote.amountUsd
+    expectedAmountPoints: quote.amountPoints
   });
 }

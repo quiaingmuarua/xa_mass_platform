@@ -121,7 +121,7 @@ determine ownership.
 - **Runtime Data.** Redis Owners retain their state transitions and atomic
   operations, including long-lived Worker registrations and the Batch Checks approval intent.
 - **Platform Wallet.** Each user has one wallet. Authorized applications share its
-  USD-denominated service Credits. The platform issues Credits and maintains the
+  service points (one point represents CNY 1 of service). The platform issues Credits and maintains the
   balance. Applications set prices, choose when to charge and explain each debit.
   The [wallet and application](server_jvm/README.md#user-credit-accounts) commit the
   balance delta and the corresponding consumption fact in one PostgreSQL transaction.

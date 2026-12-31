@@ -29,7 +29,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public static final String PROPERTY = "llm.qualifiedApiProvider";
     public record PersonalKey(String keyId, String name, long revision, String createdAt,
                               Map<String,String> assignments, Set<String> unavailable,
-                              boolean enabled, String expiresAt, String dailyLimitUsd, String totalLimitUsd,
+                              boolean enabled, String expiresAt, String dailyLimitPoints, String totalLimitPoints,
                               Integer maxConcurrency, long secretRevision, String secretResetAt) {
         public PersonalKey(String keyId, String name, long revision, String createdAt,
                            Map<String,String> assignments, Set<String> unavailable) {
@@ -45,8 +45,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             if (maxConcurrency != null && (maxConcurrency < 1 || maxConcurrency > 1024)) throw invalid("maxConcurrency");
             expiresAt = instant(expiresAt);
             secretResetAt = instant(secretResetAt);
-            dailyLimitUsd = limit(dailyLimitUsd);
-            totalLimitUsd = limit(totalLimitUsd);
+            dailyLimitPoints = limit(dailyLimitPoints);
+            totalLimitPoints = limit(totalLimitPoints);
             assignments = Map.copyOf(ModelGroups.selections(assignments));
             unavailable = Set.copyOf(unavailable);
             if (!Collections.disjoint(assignments.keySet(), unavailable) || revision < 1) throw invalid("key");
@@ -61,7 +61,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private static String limit(Object value) {
         if (value == null) return null;
         if (!(value instanceof String v) || !v.matches("(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?"))
-            throw invalid("limitUsd");
+            throw invalid("limitPoints");
         return new BigDecimal(v).stripTrailingZeros().toPlainString();
     }
     private static Integer concurrency(Object value) {
@@ -390,11 +390,11 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     private Issued issue(String owner, String id, Map<String,Object> input, State state, SupplyDefinitions.Directory d) {
         PersonalKey existing = null;
         if (id == null) {
-            fields(input, "name", "assignments", "authorization", "expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency");
+            fields(input, "name", "assignments", "authorization", "expiresAt", "dailyLimitPoints", "totalLimitPoints", "maxConcurrency");
             if (snapshot().keysOf(owner).size() >= 32)
                 throw new Failure(409, "key_limit");
         } else {
-            fields(input, "revision", "name", "assignments", "authorization", "expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency");
+            fields(input, "revision", "name", "assignments", "authorization", "expiresAt", "dailyLimitPoints", "totalLimitPoints", "maxConcurrency");
             existing = owned(state, owner, id);
             version(input, existing.revision);
         }
@@ -428,8 +428,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 prior == null ? clock.instant().toString() : prior.key.createdAt, assignments, unavailable,
                 existing == null || existing.enabled,
                 instant(input.getOrDefault("expiresAt", existing == null ? null : existing.expiresAt)),
-                limit(input.getOrDefault("dailyLimitUsd", existing == null ? null : existing.dailyLimitUsd)),
-                limit(input.getOrDefault("totalLimitUsd", existing == null ? null : existing.totalLimitUsd)),
+                limit(input.getOrDefault("dailyLimitPoints", existing == null ? null : existing.dailyLimitPoints)),
+                limit(input.getOrDefault("totalLimitPoints", existing == null ? null : existing.totalLimitPoints)),
                 input.containsKey("maxConcurrency") ? concurrency(input.get("maxConcurrency")) :
                         existing == null ? null : existing.maxConcurrency,
                 existing == null ? 1 : existing.secretRevision, existing == null ? null : existing.secretResetAt);
@@ -461,7 +461,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             if (!reset && key.enabled == enabled) return new Issued(key,null);
             String token = reset ? newSecret() : null;
             var next = new PersonalKey(id, key.name, key.revision+1, key.createdAt, key.assignments, key.unavailable,
-                    reset ? key.enabled : enabled, key.expiresAt, key.dailyLimitUsd, key.totalLimitUsd, key.maxConcurrency,
+                    reset ? key.enabled : enabled, key.expiresAt, key.dailyLimitPoints, key.totalLimitPoints, key.maxConcurrency,
                     reset ? key.secretRevision+1 : key.secretRevision, reset ? clock.instant().toString() : key.secretResetAt);
             saveKey(id, new Credential(owner, reset ? hash(token) : state.keys.get(id).hash, next));
             return new Issued(next, token);
@@ -881,7 +881,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     if (updated == state.keys) updated = new HashMap<>(state.keys);
                     updated.put(entry.getKey(), new Credential(c.owner, c.hash, new PersonalKey(c.key.keyId,
                             c.key.name, c.key.revision + 1, c.key.createdAt, chosen, lost,
-                            c.key.enabled, c.key.expiresAt, c.key.dailyLimitUsd, c.key.totalLimitUsd,
+                            c.key.enabled, c.key.expiresAt, c.key.dailyLimitPoints, c.key.totalLimitPoints,
                             c.key.maxConcurrency, c.key.secretRevision, c.key.secretResetAt)));
                 }
             }

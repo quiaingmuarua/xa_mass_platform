@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ArrowRight } from "@element-plus/icons-vue";
-import { usd } from "../shared/pricing";
+import { points } from "../shared/pricing";
 import { number, percent } from "./usage";
 import { series, type Overview, type CustomerPoint } from "./customers";
 
@@ -10,7 +10,7 @@ const emit = defineEmits<{
   drill: [key: "model" | "user", id: string];
   open: [tab: "list" | "history"];
 }>();
-const metric = ref<keyof typeof series>("consumptionUsd");
+const metric = ref<keyof typeof series>("consumptionPoints");
 const totals = computed(() => props.report.totals);
 const coverage = computed(() =>
   totals.value.completed ? totals.value.valued / totals.value.completed : undefined
@@ -25,14 +25,14 @@ const bins = computed(() => {
       ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const }
       : { month: "numeric", day: "numeric" })
   });
-  const points = props.report.trend;
-  const peak = Math.max(0, ...points.map((p) => Number(p[metric.value] ?? 0)));
-  return points.map((p) => {
+  const trend = props.report.trend;
+  const peak = Math.max(0, ...trend.map((p) => Number(p[metric.value] ?? 0)));
+  return trend.map((p) => {
     const value = p[metric.value];
     const label = fmt.format(Number(p.id));
     const info =
-      metric.value === "consumptionUsd"
-        ? usd(p.consumptionUsd, true)
+      metric.value === "consumptionPoints"
+        ? points(p.consumptionPoints, true)
         : number(Number(value));
     return {
       label,
@@ -64,9 +64,9 @@ const parts = {
 <template>
   <section class="llm-panel overview-figures">
     <div>
-      <span>实际消费 · USD</span
-      ><strong :title="usd(totals.consumptionUsd, true)">{{
-        usd(totals.consumptionUsd)
+      <span>实际消费 · 积分</span
+      ><strong :title="points(totals.consumptionPoints, true)">{{
+        points(totals.consumptionPoints)
       }}</strong>
       <small
         >计价覆盖率 {{ percent(coverage)
@@ -211,7 +211,9 @@ const parts = {
               </td>
               <td>{{ number(p.completed) }}</td>
               <td>{{ number(p.tokens) }}</td>
-              <td :title="usd(p.consumptionUsd, true)">{{ usd(p.consumptionUsd) }}</td>
+              <td :title="points(p.consumptionPoints, true)">
+                {{ points(p.consumptionPoints) }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -222,7 +224,8 @@ const parts = {
   </div>
   <div class="llm-panel breakdown">
     <span
-      >简化估值 {{ totals.estimated }} 次 · {{ usd(totals.estimatedUsd, true) }}</span
+      >简化估值 {{ totals.estimated }} 次 ·
+      {{ points(totals.estimatedPoints, true) }}</span
     >
     <span
       >失败及中断 {{ number(totals.requests - totals.completed) }} 次
@@ -230,7 +233,7 @@ const parts = {
         · 已报告 {{ number(totals.failedTokens) }} Token（{{
           number(totals.failedSamples)
         }}
-        次） · 已观察消费 {{ usd(totals.failedUsd, true) }}
+        次） · 已观察消费 {{ points(totals.failedPoints, true) }}
       </template></span
     >
     <button v-if="!user" class="llm-text" @click="emit('open', 'history')">

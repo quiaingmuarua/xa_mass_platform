@@ -6,7 +6,7 @@ import {
   consumptionRate,
   multiplierLabel,
   trim,
-  usd,
+  points,
   type Category,
   type Rates
 } from "./pricing";
@@ -41,7 +41,7 @@ const date = computed(() =>
   <div class="price-table">
     <div class="price-caption">
       <strong v-if="multiplier != null">{{ multiplierLabel(multiplier) }}</strong>
-      <span>USD / 1M Tokens</span>
+      <span>积分 / 百万 Token</span>
       <span v-if="revision && revision >= 20000101">参考快照 {{ date }}</span>
       <span v-else-if="revision">价格修订 {{ revision }}</span>
     </div>
@@ -51,7 +51,7 @@ const date = computed(() =>
           <tr>
             <th scope="col">类型</th>
             <th v-if="tokens" scope="col">Token</th>
-            <th scope="col">标准单价</th>
+            <th scope="col">标准单价（按价卡原值）</th>
             <th scope="col">{{ historical ? "消费单价" : "适用单价" }}</th>
             <th v-if="tokens" scope="col">消费金额</th>
           </tr>
@@ -60,9 +60,11 @@ const date = computed(() =>
           <tr v-for="row in rows" :key="row.id">
             <th scope="row">{{ captions[row.id] }}</th>
             <td v-if="tokens">{{ row.tokens?.toLocaleString() ?? "—" }}</td>
-            <td>{{ usd(row.standard == null ? null : trim(row.standard), true) }}</td>
-            <td>{{ usd(row.rate, true) }}</td>
-            <td v-if="tokens">{{ usd(row.amount, true) }}</td>
+            <td>
+              {{ points(row.standard == null ? null : trim(row.standard), true) }}
+            </td>
+            <td>{{ points(row.rate, true) }}</td>
+            <td v-if="tokens">{{ points(row.amount, true) }}</td>
           </tr>
         </tbody>
       </table>

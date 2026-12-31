@@ -138,7 +138,7 @@ describe("customer workspace", () => {
     const overview = overviewSchema.parse(await get("/customers/statistics"));
     expect(overview.customers).toBe(1);
     expect(overview.totals.legacy).toBeGreaterThan(0);
-    expect(overview.totals.consumptionUsd).toBeUndefined();
+    expect(overview.totals.consumptionPoints).toBeUndefined();
     const result = rosterSchema(false).parse(await get("/customers"));
     expect(result.rows.map((r) => r.userId)).toEqual(["alice"]);
     expect(
@@ -153,7 +153,7 @@ describe("customer workspace", () => {
     const details = detailsSchema.parse(await get("/customers/history?user=alice"));
     expect(details.rows.length).toBeGreaterThan(0);
     for (const field of [
-      "valueUsd",
+      "valuePoints",
       "groupName",
       "keyId",
       "channel",

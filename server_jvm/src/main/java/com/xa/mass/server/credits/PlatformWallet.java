@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
-/** One Platform Wallet per stable user. All applications share its USD Credits. Amounts inside this class are integer 10^-16 USD. */
+/** One Platform Wallet per stable user. All applications share its service points. Amounts inside this class are integer 10^-16 points. */
 @Service
 public final class PlatformWallet {
     private final RuntimeDatabase database;
@@ -82,19 +82,19 @@ public final class PlatformWallet {
     }
 
     private Wallet wallet(String user) { return accounts.computeIfAbsent(user, ignored -> new Wallet()); }
-    public static String usd(BigDecimal units) { return units.movePointLeft(16).stripTrailingZeros().toPlainString(); }
+    public static String points(BigDecimal units) { return units.movePointLeft(16).stripTrailingZeros().toPlainString(); }
     boolean reconciling(String user) {
         var w=accounts.get(user);
         if (w==null) return false;
         synchronized (w) { return w.uncertain; }
     }
-    public record Balance(String currency, String availableUsd, String settledUsd, String pendingUsd,
-                          String reservedUsd, boolean reconciling) {}
+    public record Balance(String currency, String availablePoints, String settledPoints, String pendingPoints,
+                          String reservedPoints, boolean reconciling) {}
     public Balance balance(String user) {
         var w = wallet(user);
         synchronized (w) {
-            return new Balance("USD", w.uncertain ? null : usd(w.available()), usd(w.posted),
-                    usd(w.pending), usd(w.reserved), w.uncertain);
+            return new Balance("POINTS", w.uncertain ? null : points(w.available()), points(w.posted),
+                    points(w.pending), points(w.reserved), w.uncertain);
         }
     }
 
@@ -160,15 +160,15 @@ public final class PlatformWallet {
         }
     }
 
-    public record Adjustment(String requestId, String kind, String amountUsd, String reason, String reference) {}
-    public record Receipt(String requestId,String userId,String actor,String kind,String amountUsd,String reason,
-                          String reference,String beforeUsd,String afterUsd,boolean applied,long createdAt) {}
+    public record Adjustment(String requestId, String kind, String amountPoints, String reason, String reference) {}
+    public record Receipt(String requestId,String userId,String actor,String kind,String amountPoints,String reason,
+                          String reference,String beforePoints,String afterPoints,boolean applied,long createdAt) {}
     public record History(List<Receipt> rows, String nextCursor) {}
 
     private static Receipt receipt(ResultSet r) throws SQLException {
         return new Receipt(r.getString("request_id"), r.getString("user_id"), r.getString("actor"), r.getString("kind"),
-                usd(r.getBigDecimal("delta")),r.getString("reason"),r.getString("reference"),usd(r.getBigDecimal("balance_before")),
-                usd(r.getBigDecimal("balance_after")),r.getBoolean("applied"),r.getLong("created_at"));
+                points(r.getBigDecimal("delta")),r.getString("reason"),r.getString("reference"),points(r.getBigDecimal("balance_before")),
+                points(r.getBigDecimal("balance_after")),r.getBoolean("applied"),r.getLong("created_at"));
     }
     private static Receipt find(Connection c, UUID id) throws SQLException {
         try (var q=c.prepareStatement("SELECT * FROM platform.credit_adjustments WHERE request_id=?")) {
@@ -211,11 +211,11 @@ public final class PlatformWallet {
         var id=UUID.fromString(requestId(input.requestId()));
         String ref=input.reference()==null ? "" : input.reference().strip();
         if (input.kind()==null || !Set.of("topup","grant","return","correction").contains(input.kind())
-                || input.amountUsd()==null || !input.amountUsd().matches("-?(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?")
+                || input.amountPoints()==null || !input.amountPoints().matches("-?(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?")
                 || input.reason()==null || input.reason().isBlank() || input.reason().length()>200 || ref.length()>128
                 || (input.reason()+ref).chars().anyMatch(Character::isISOControl))
             throw invalid("Invalid adjustment");
-        var amount=new BigDecimal(input.amountUsd()).movePointRight(16).setScale(0);
+        var amount=new BigDecimal(input.amountPoints()).movePointRight(16).setScale(0);
         if (amount.signum()==0 || amount.signum()<0 && !input.kind().equals("correction"))
             throw invalid("Invalid amount");
         var w=wallet(user);
@@ -234,7 +234,7 @@ public final class PlatformWallet {
                     var prior=find(c,id);
                     if (prior!=null) {
                         if (!prior.userId.equals(user) || !prior.actor.equals(actor) || !prior.kind.equals(input.kind())
-                                || !prior.amountUsd.equals(usd(amount)) || !prior.reference.equals(ref)
+                                || !prior.amountPoints.equals(points(amount)) || !prior.reference.equals(ref)
                                 || !prior.reason.equals(input.reason().strip()))
                             throw new ServerException(ServerErrorCode.CREDIT_ADJUSTMENT_CONFLICT,"credits.adjust",null,null);
                         return prior;

@@ -725,17 +725,23 @@ function revoke(key: PersonalKey) {
       </header>
       <dl class="figures">
         <div>
-          <dt>今日扣款 · USD</dt>
+          <dt>今日扣款 · 积分</dt>
           <dd>
-            {{ amount(key.spend?.dailyUsd) }}
-            <span>/ {{ key.dailyLimitUsd ? amount(key.dailyLimitUsd) : "不限" }}</span>
+            {{ amount(key.spend?.dailyPoints) }}
+            <span
+              >/
+              {{ key.dailyLimitPoints ? amount(key.dailyLimitPoints) : "不限" }}</span
+            >
           </dd>
         </div>
         <div>
-          <dt>累计扣款 · USD</dt>
+          <dt>累计扣款 · 积分</dt>
           <dd>
-            {{ amount(key.spend?.totalUsd) }}
-            <span>/ {{ key.totalLimitUsd ? amount(key.totalLimitUsd) : "不限" }}</span>
+            {{ amount(key.spend?.totalPoints) }}
+            <span
+              >/
+              {{ key.totalLimitPoints ? amount(key.totalLimitPoints) : "不限" }}</span
+            >
           </dd>
         </div>
         <div>
@@ -844,8 +850,8 @@ function revoke(key: PersonalKey) {
           :open="
             !!(
               prior?.expiresAt ||
-              prior?.dailyLimitUsd ||
-              prior?.totalLimitUsd ||
+              prior?.dailyLimitPoints ||
+              prior?.totalLimitPoints ||
               prior?.maxConcurrency
             )
           "
@@ -881,21 +887,21 @@ function revoke(key: PersonalKey) {
                 placeholder="不限 · 1～1024"
             /></label>
             <label
-              >每日消费上限（USD）<input
+              >每日消费上限（积分）<input
                 v-model.trim="limits.daily"
                 inputmode="decimal"
                 placeholder="不限"
               /><small v-if="prior"
-                >今日已扣 {{ amount(prior.spend?.dailyUsd) }}</small
+                >今日已扣 {{ amount(prior.spend?.dailyPoints) }}</small
               ></label
             >
             <label
-              >累计消费上限（USD）<input
+              >累计消费上限（积分）<input
                 v-model.trim="limits.total"
                 inputmode="decimal"
                 placeholder="不限"
               /><small v-if="prior"
-                >累计已扣 {{ amount(prior.spend?.totalUsd) }}</small
+                >累计已扣 {{ amount(prior.spend?.totalPoints) }}</small
               ></label
             >
           </fieldset>

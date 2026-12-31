@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { priceUsd } from "./usd";
+import { pricePoints } from "./points";
 const money = z.string().regex(/^-?\d+(?:\.\d{1,16})?$/);
 const transactionSchema = z.object({
   sequence: z.number().int().positive(),
@@ -9,22 +9,22 @@ const transactionSchema = z.object({
   createdAtMillis: z.number().int(),
   taskId: z.string(),
   checkId: z.string(),
-  unitPriceUsd: priceUsd,
+  unitPricePoints: pricePoints,
   quantity: z.number().int().positive(),
-  amountUsd: money,
-  balanceBeforeUsd: money,
-  balanceAfterUsd: money
+  amountPoints: money,
+  balanceBeforePoints: money,
+  balanceAfterPoints: money
 });
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const checkCreditsSchema = z.object({
   taskId: z.string(),
   userId: z.string(),
-  unitPriceUsd: priceUsd,
+  unitPricePoints: pricePoints,
   itemCount: count,
   seedCount: count,
-  amountUsd: money,
-  balanceUsd: money.nullable(),
+  amountPoints: money,
+  balancePoints: money.nullable(),
   status: z.enum([
     "ready",
     "rejected",
@@ -42,7 +42,7 @@ export type CheckCredits = z.infer<typeof checkCreditsSchema>;
 export interface CheckCreditConfirmation {
   readonly requestId: string;
   readonly expectedSeedCount: number;
-  readonly expectedAmountUsd: string;
+  readonly expectedAmountPoints: string;
 }
 export class CheckStartUnconfirmed extends Error {
   constructor() {

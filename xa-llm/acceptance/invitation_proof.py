@@ -20,11 +20,11 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
         return http("/api/v1/users/"+uid+"/access-key", {})["accessKey"]
 
     def grant(uid, amount):
-        http(ACCOUNTS+uid+"/adjustments", dict(kind="grant", requestId=str(uuid.uuid4()), amountUsd=amount,
+        http(ACCOUNTS+uid+"/adjustments", dict(kind="grant", requestId=str(uuid.uuid4()), amountPoints=amount,
                                                reason="isolated invitation test"))
 
     def funds(uid):
-        return Decimal(http(ACCOUNTS+uid)["availableUsd"])
+        return Decimal(http(ACCOUNTS+uid)["availablePoints"])
 
     for group, rate in (("intro", "1"), ("trial", "0")):
         policy(group=dict(id=group, name=group.title(), enabled=True, revision=0, description="",
@@ -56,8 +56,8 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
     http(BASE+"/credits",key=agent,expected=403)
     direct = http(LINKS)
     option = next(x for x in direct["options"] if x["id"]=="trial")
-    draft = dict(revision=0,group="trial",authorization=option["authorization"],giftUsd="0")
-    http(LINKS,dict(draft,giftUsd="1"),expected=403)
+    draft = dict(revision=0,group="trial",authorization=option["authorization"],giftPoints="0")
+    http(LINKS,dict(draft,giftPoints="1"),expected=403)
     public = http(LINKS,draft)["invitation"]
 
     def first_use(invitation, provider, paid, *, defer_key=False):
@@ -77,7 +77,7 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
         result=response.json()
         receipt=result["receipt"]
         uid=receipt["userId"]
-        require(result["signedIn"] and receipt["giftUsd"]==("1" if paid else "0") and funds(uid)==int(paid),
+        require(result["signedIn"] and receipt["giftPoints"]==("1" if paid else "0") and funds(uid)==int(paid),
                 "First login or grant mismatch")
         profile=next(v for v in http("/api/v1/users") if v["userId"]==uid)
         require(profile["enabled"] and profile["role"]=="member" and profile["projectIds"]==["chat"]
@@ -127,7 +127,7 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
             if fixed:
                 require(debit==Decimal("0.20") and funds(uid)==Decimal("0.80"),"Fixed first-call debit mismatch")
             rows=http(BASE+"/customers/history?user="+uid,key=agent)["rows"]
-            require(len(rows)==1 and Decimal(rows[0]["debitedUsd"])==debit and "balance" not in rows[0],
+            require(len(rows)==1 and Decimal(rows[0]["debitedPoints"])==debit and "balance" not in rows[0],
                     "Agent could not verify the customer's first usage")
         else:
             http(BASE+"/customers/history?user="+uid,key=agent,expected=404)
@@ -184,22 +184,22 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
     require(sorted(statuses)==[200,409],"Last dollar of budget did not serialize")
     key, candidate=candidates[statuses.index(409)]
     current=http(LINKS,key=agent)["invitation"]
-    require(current["enrolled"]==3 and current["grantedUsd"]=="3" and current["status"]=="budget"
+    require(current["enrolled"]==3 and current["grantedPoints"]=="3" and current["status"]=="budget"
             and funds("promoter")==97 and funds(candidate["userId"])==0
             and http("/api/v1/me",key=key)["projectIds"]==["messages"], "Rejected signup left partial state")
     summary=http(offers)["invitation"]
-    require(summary==dict(enabled=True,enrolled=3,giftUsd="1",grantedUsd="3"),
+    require(summary==dict(enabled=True,enrolled=3,giftPoints="1",grantedPoints="3"),
             "Project manager saw the wrong totals or private link data")
     rotated=http(LINKS+"/rotate",{"revision":link["revision"]},key=agent)["invitation"]
-    require(rotated["token"]!=link["token"] and rotated["grantedUsd"]=="3","Rotation reset totals")
+    require(rotated["token"]!=link["token"] and rotated["grantedPoints"]=="3","Rotation reset totals")
     http(JOIN+"preview",dict(token=link["token"]),expected=404)
     edit=dict(group="intro",authorization=http(LINKS,key=agent)["options"][0]["authorization"],
-              revision=rotated["revision"],giftUsd="1",maxEnrollments=3)
+              revision=rotated["revision"],giftPoints="1",maxEnrollments=3)
     capped=http(LINKS,edit,key=agent)["invitation"]
     require(capped["status"]=="full","Cumulative registration cap lost")
     open_link=http(LINKS,dict(edit,maxEnrollments=4,revision=capped["revision"]),key=agent)["invitation"]
     stale=application(candidate["userId"],open_link)
-    unfunded=http(LINKS,dict(edit,maxEnrollments=4,revision=open_link["revision"],giftUsd="98"),key=agent)["invitation"]
+    unfunded=http(LINKS,dict(edit,maxEnrollments=4,revision=open_link["revision"],giftPoints="98"),key=agent)["invitation"]
     submit(key,stale,409)
     submit(key,application(candidate["userId"],unfunded),409)
     require(funds("promoter")==97 and funds(candidate["userId"])==0 and
@@ -227,8 +227,8 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
     http(report, key=agent, expected=403)
     outgoing = http(report+"/promoter")["account"]["amounts"]
     scope = http(report)
-    require(outgoing["sourcesUsd"]["transfer_out"]=="-3" and outgoing["discrepancyDays"]==0
-            and scope["totals"]["sourcesUsd"]["transfer_in"]=="3"
-            and scope["totals"]["sourcesUsd"]["transfer_out"]=="-3"
+    require(outgoing["sourcesPoints"]["transfer_out"]=="-3" and outgoing["discrepancyDays"]==0
+            and scope["totals"]["sourcesPoints"]["transfer_in"]=="3"
+            and scope["totals"]["sourcesPoints"]["transfer_out"]=="-3"
             and scope["discrepancies"]==0, "Wallet transfers or source receipts did not reconcile after restart")
     print("PASS repeat claims, existing account, concurrent last budget, link rotation, quotas, revoked offer and restart",flush=True)

@@ -181,8 +181,8 @@ function changeKey(event: Event) {
       ><CopyValue :value="url" label="Base URL" caption />
     </div>
     <p>
-      内测仅记录视频生成 Token，平台钱包扣款为
-      $0。生成可能产生上游费用，提交结果不确定时先在视频任务中核对。
+      内测仅记录视频生成 Token，平台钱包扣款为 0
+      积分。生成可能产生上游费用，提交结果不确定时先在视频任务中核对。
     </p>
     <p v-if="provider?.videoDeleteSupported === false" class="llm-hint">
       当前渠道暂不支持取消或删除。提交前请核对参数，提交后可用原 Key

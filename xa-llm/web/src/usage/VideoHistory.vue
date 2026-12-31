@@ -191,7 +191,9 @@ function date(seconds: number) {
     <header>
       <div>
         <h2>{{ global ? "应用视频任务" : "我的视频任务" }}</h2>
-        <p>内测仅记录生成 Token · XA Mass 钱包扣款 $0 · 任务进度约每 10 秒核对一次</p>
+        <p>
+          内测仅记录生成 Token · XA Mass 钱包扣款 0 积分 · 任务进度约每 10 秒核对一次
+        </p>
       </div>
       <div class="llm-inline">
         <button

@@ -55,7 +55,7 @@ Worker returns years later.
 | State | Authoritative location | Owner and consistency boundary |
 | --- | --- | --- |
 | Accounts, roles, Access Key hashes, grants, external Projects, dynamic Pool definitions, refill policies and deployment binding | PostgreSQL 17 · `platform` | Server validates changes, commits and publishes snapshots. Explicit initialization seeds accounts. Host Project bootstrap runs once. |
-| USD Credits, adjustments and daily balances | PostgreSQL · `platform` | Server applies deltas in the same transaction as the charging application. The Runtime keeps only current balances and pending amounts. |
+| Service points, adjustments and daily balances | PostgreSQL · `platform` | Server applies deltas in the same transaction as the charging application. The Runtime keeps only current balances and pending amounts. |
 | Frozen finite Task archives | PostgreSQL · `history` | Server preserves raw rows, publishes a verified archive and rechecks publication before allowing Redis release. Pending rows stay private. |
 | Saved checks | PostgreSQL · `batch_checks` | Batch Checks saves the validated document and fingerprint. Activation checks live dependencies separately. |
 | Models, routes, approvals, groups, personal Key hashes, managed instances, [video tasks](../xa-llm/video-api/README.md), per-call prices and Usage | PostgreSQL · `llm` | XA LLM owns its relations. The deployed reference supplies new estimates independently of authorization. A bounded writer appends completed calls asynchronously. |
@@ -410,27 +410,27 @@ Inspect the original receipt before taking further action.
 ### User credit accounts
 
 **Platform Wallet** gives each stable user ID one wallet. Credits represent service
-entitlements, expressed as a single shared USD balance. A missing row starts at zero.
+entitlements, expressed as a single shared point balance. A missing row starts at zero.
 The platform owns issuance, adjustments, available funds and exact balance updates.
 Each authorized application owns its pricing, timing and consumption receipts.
 A wallet operation accepts a user and amount. It does not interpret Tokens, seeds,
 products or discounts. The application makes its consumption record idempotent and
 commits the debit with that record. Sharing Credits grants no new application access.
 There are no separate pools of funds or application-specific entitlements in this version.
-`GET /api/v1/credits/accounts/{userId}` reads USD decimal strings, settled and pending amounts
+`GET /api/v1/credits/accounts/{userId}` reads point decimal strings, settled and pending amounts
 and current availability. Self reads require `credits.view`. Cross-user reads and writes require
 platform management and `credits.manage`. The XA LLM self projection requires a login with
 `chat.use` in chat. Customers and Project managers cannot inspect another user's shared funds
 through application scopes.
 
 POST `/adjustments` under the account with a canonical UUID requestId, kind (topup, grant,
-return or correction), amountUsd (at most six decimals), reason and optional reference.
+return or correction), amountPoints (at most six decimals), reason and optional reference.
 Only corrections allow a negative amount, subject to available balance. GET the same path
 with a requestId suffix to reconcile the outcome, or without a suffix for a descending page.
 Replay the original input after response loss. A rejected correction stays rejected.
 A return is a manual adjustment and does not change original receipts.
 
-Amounts are integers in units of 10^-16 USD. Each application identifies the rows its transaction
+Amounts are integers in units of 10^-16 points. Each application identifies the rows its transaction
 actually inserted and passes the corresponding positive debit totals by user to
 `PlatformWallet.debit`. The connection, commit and reconciliation belong to that application.
 Never save an absolute cached balance. Manual adjustments and prepaid purchases share a
@@ -453,6 +453,11 @@ application transaction boundary. A potentially changed wallet reports
 verify the sole Runtime owner and reload committed balances on a controlled restart.
 Connection loss during COMMIT can also close Runtime admission under the existing
 ownership contract. Never regenerate a request ID to resolve an uncertain result.
+
+Every user keeps one wallet. One point represents CNY 1 of service.
+V20 preserves the numeric value of all existing Preview balances, receipts and limits.
+Applications use each reference price as the point tariff. The wallet processes exact
+amounts and never interprets currencies, model Tokens or multipliers.
 
 #### Wallet reconciliation
 
@@ -501,7 +506,7 @@ For a finite Batch Checks Task, Server stores the operator's approval intent in 
 deployment's Redis scope and removes it at Task cleanup. The application
 checks its identity and reads the PostgreSQL receipt on replay. A confirmed debit
 can continue approval with no further balance mutation. The user ID comes from the Task.
-The application revalidates the exact seed count and the Task's USD unit price.
+The application revalidates the exact seed count and the Task's unit price in points.
 The account reserves that amount only if it fits after all pending model charges.
 The application uses the same PostgreSQL transaction for its immutable decision in
 `batch_checks.task_charges` and the shared balance delta. Only a confirmed purchase
@@ -510,7 +515,7 @@ and at most one successful debit. An interrupted approval uses the existing inte
 and original receipt. Closing a Task does not refund a purchase. Retention removes
 the transient intent and leaves the PostgreSQL receipt intact.
 
-There is no conversion between historical points and USD. For a previous installation
+There is no conversion between the retired Redis ledger and the current wallet. For a previous installation
 follow the [V12 cutover](../distribution/server/POSTGRESQL.md#batch-checks-cutover).
 
 ### Projects and explicit RPC Tasks

@@ -37,7 +37,7 @@ export const permissionLabels: Record<Permission, string> = {
   "customers.create": "开通获授权项目的客户",
   "users.manage": "用户管理",
   "credits.manage": "平台钱包管理",
-  "credits.view": "查看 USD 余额",
+  "credits.view": "查看 积分 余额",
   "tasks.retention.manage": "任务留存",
   "messages.use": "消息任务",
   "batch-checks.tasks": "批量检查",

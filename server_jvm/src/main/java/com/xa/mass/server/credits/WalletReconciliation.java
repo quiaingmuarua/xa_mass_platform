@@ -19,25 +19,25 @@ import java.util.*;
 import java.util.concurrent.Semaphore;
 
 import static com.xa.mass.server.credits.PlatformWallet.invalid;
-import static com.xa.mass.server.credits.PlatformWallet.usd;
+import static com.xa.mass.server.credits.PlatformWallet.points;
 
 /** A fresh, read-only committed cut for every report. No writer lock, long-lived snapshot or result cache. */
 @Service
 public final class WalletReconciliation {
     public record Period(LocalDate from,LocalDate to,String zone,Long fixedSeconds,long asOf,long enabledAt,LocalDate coveredFrom,
                          boolean partialHistory,boolean catchingUp,boolean missingEvidence,Long gapFrom,Long gapTo) {}
-    public record Amounts(String openingUsd,String incomingUsd,String outgoingUsd,String closingUsd,
-                          Map<String,String> sourcesUsd,String incomingDifferenceUsd,String outgoingDifferenceUsd,
-                          String expectedClosingUsd,String balanceDifferenceUsd,String finishedOutsideUsd,
-                          String postedOutsideUsd,int discrepancyDays,boolean brokenContinuity) {}
+    public record Amounts(String openingPoints,String incomingPoints,String outgoingPoints,String closingPoints,
+                          Map<String,String> sourcesPoints,String incomingDifferencePoints,String outgoingDifferencePoints,
+                          String expectedClosingPoints,String balanceDifferencePoints,String finishedOutsidePoints,
+                          String postedOutsidePoints,int discrepancyDays,boolean brokenContinuity) {}
     public record Account(String userId,Amounts amounts,boolean reconciling) {}
     public record Day(LocalDate day,Amounts amounts) {}
     public record Overview(Period period,Amounts totals,int accounts,int discrepancies,int reconciling,
                            int matches,List<Account> rows,String nextCursor) {}
     public record Statement(Period period,Account account,List<Day> days,PlatformWallet.Balance live) {}
-    public record Receipt(String source,String id,String amountUsd,long occurredAt,LocalDate postingDay,String related) {}
+    public record Receipt(String source,String id,String amountPoints,long occurredAt,LocalDate postingDay,String related) {}
     public record Receipts(Period period,String userId,String source,List<Receipt> rows,String nextCursor,
-                           String rawDebitUsd,String projectedDebitUsd,Amounts dayAmounts) {}
+                           String rawDebitPoints,String projectedDebitPoints,Amounts dayAmounts) {}
 
     private static final int TAIL=16_384;
     private static final Set<String> SOURCES=Set.of("all","llm","finished","batch","transfer_in","transfer_out",
@@ -408,7 +408,7 @@ public final class WalletReconciliation {
                 }
                 p.setInt(i,limit+1);
                 try (var r=p.executeQuery()) {
-                    while (r.next()) page.add(new Receipt(r.getString(1),r.getString(2),usd(r.getBigDecimal(3)),
+                    while (r.next()) page.add(new Receipt(r.getString(1),r.getString(2),points(r.getBigDecimal(3)),
                             r.getLong(4),r.getObject(5,LocalDate.class),r.getString(6)));
                 }
             }
@@ -427,9 +427,9 @@ public final class WalletReconciliation {
                 // paginated rows and the projection being checked.
                 try (var p=c.prepareStatement("SELECT coalesce(sum(debited),0) FROM platform.credit_calls WHERE user_id=? AND "+calls)) {
                     bind(p,user,day,day);
-                    try (var r=p.executeQuery()) { r.next(); raw=usd(r.getBigDecimal(1)); }
+                    try (var r=p.executeQuery()) { r.next(); raw=points(r.getBigDecimal(1)); }
                 }
-                if (cut.complete()) projected=usd(summary.sources.getOrDefault("llm",BigDecimal.ZERO).negate());
+                if (cut.complete()) projected=points(summary.sources.getOrDefault("llm",BigDecimal.ZERO).negate());
             }
             return new Receipts(cut.period,user,source,page,next,raw,projected,
                     summary==null ? null : summary.result(cut.complete()));

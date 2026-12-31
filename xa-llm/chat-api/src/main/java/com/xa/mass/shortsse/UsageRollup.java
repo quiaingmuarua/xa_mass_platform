@@ -232,7 +232,7 @@ final class UsageRollup implements AutoCloseable {
                    debit_status,CASE WHEN nullif(instance,'') IS NOT NULL THEN nullif(host,'') END AS host,
                    CASE WHEN nullif(host,'') IS NOT NULL THEN nullif(instance,'') END AS instance,
                    input,output,cache_read,cache_write,pricing,amount,consumption_pricing,consumption_amount,
-                   debited,multiplier_units,input_value,output_value,read_value,write_value
+                   debited,multiplier_units,price_currency,input_value,output_value,read_value,write_value
             FROM llm.usage_calls
             """;
 

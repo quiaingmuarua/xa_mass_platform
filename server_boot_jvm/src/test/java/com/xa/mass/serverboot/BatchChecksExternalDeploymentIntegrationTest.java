@@ -48,7 +48,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat(send("GET", "/api/v1/messages/catalog", null, "application/json").statusCode()).isEqualTo(404);
             assertThat(send("GET", "/api/v1/sms/catalog", null, "application/json").statusCode()).isEqualTo(404);
             worker.start();
-            call("POST", "/api/v1/credits/accounts/1000/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountUsd", "0.00002", "reason", "External file proof"));
+            call("POST", "/api/v1/credits/accounts/1000/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountPoints", "0.00002", "reason", "External file proof"));
             first = execute(server, worker, A, "first-check", "first-request", EVENT);
             original = call("GET", "/api/v1/projects/batch-checks/tasks/" + first, null);
             var saved = (Map<String,Object>) call("GET", "/api/v1/batch-checks/configuration", null).get("saved");
@@ -70,7 +70,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat((List<?>) call("GET", "/api/v1/batch-checks/tasks/" + first + "/results", null).get("results")).hasSize(3);
             worker.start();
             execute(server, worker, B, "second-check", "second-request", EVENT);
-            assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availableUsd", "0.000014");
+            assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availablePoints", "0.000014");
         }
     }
 
@@ -87,7 +87,7 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat((List<?>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).hasSize(2);
             assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(A);
             assertThat(call("GET", "/api/v1/projects/batch-checks/tasks/" + originalId, null).get("task")).isEqualTo(original.get("task"));
-            assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availableUsd", "0.000017");
+            assertThat(call("GET", "/api/v1/credits/accounts/1000", null)).containsEntry("availablePoints", "0.000017");
         }
         writeHost(List.of(A, B));
         var changedProtocol = new LinkedHashMap<>(check(B));
@@ -124,12 +124,12 @@ class BatchChecksExternalDeploymentIntegrationTest {
                 "configuration", document))).containsEntry("restartRequired", true);
     }
     private void fund() throws Exception {
-        call("POST", "/api/v1/credits/accounts/1000/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountUsd", "0.00002", "reason", "Configuration replacement proof"));
+        call("POST", "/api/v1/credits/accounts/1000/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "kind", "grant", "amountPoints", "0.00002", "reason", "Configuration replacement proof"));
     }
 
     private Map<String,Object> check(String group) {
         return Map.of("label", "External digest " + group, "checkType", "string-digest-md5-prefix-v1", "workerGroupId", group,
-                "unitPriceUsd", "0.000001", "parameters", Map.of(), "execution", Map.of("eventCode", EVENT, "seedsPerItem", 1,
+                "unitPricePoints", "0.000001", "parameters", Map.of(), "execution", Map.of("eventCode", EVENT, "seedsPerItem", 1,
                 "refill", List.of(Map.of("poolName", POOL, "target", Map.of(), "count", 100)),
                 "workerSelector", Map.of("executorName", QUERY, "input", Map.of())));
     }
@@ -195,8 +195,8 @@ class BatchChecksExternalDeploymentIntegrationTest {
         var imported = send("POST", "/api/v1/batch-checks/tasks/" + id + "/seeds:import", "a\nabc\n中文", "text/plain; charset=utf-8");
         assertThat(imported.statusCode()).isEqualTo(200);
         assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("addedCount", 3L);
-        assertThat(call("GET", "/api/v1/batch-checks/tasks/" + id + "/credits", null)).containsEntry("amountUsd", "0.000003");
-        var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", 3, "expectedAmountUsd", "0.000003"));
+        assertThat(call("GET", "/api/v1/batch-checks/tasks/" + id + "/credits", null)).containsEntry("amountPoints", "0.000003");
+        var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", 3, "expectedAmountPoints", "0.000003"));
         call("POST", "/api/v1/tasks/" + id + "/approve", approval);
         call("POST", "/api/v1/tasks/" + id + "/approve", approval);
         await(() -> "terminal".equals(call("GET", "/api/v1/projects/batch-checks/tasks/" + id, null).get("scoreBand")));

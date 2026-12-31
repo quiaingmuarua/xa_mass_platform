@@ -32,7 +32,7 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 
 任务列表、基础详情、统计、批准、关闭、目录确认及原始结果/导出使用
 [共同 Server Task API](../../server_jvm/README.md#access-key-front-door)。Batch Checks 批准请求包含
-`expectedItemCount` 和 `credits:{requestId,expectedSeedCount,expectedAmountUsd}`，先核对实际输入及
+`expectedItemCount` 和 `credits:{requestId,expectedSeedCount,expectedAmountPoints}`，先核对实际输入及
 [启动扣款](#启动扣款)，确认扣款后才进入共同批准操作。待审核核对正数，
 已批准的同次启动不重复扣款，终态不重开。
 
@@ -278,7 +278,7 @@ Preview 的 App A/B 引用只读侧 `batch-check-target` TargetPool（`country` 
 ## 模块内配置存储
 
 跨 V12 时，[Batch Checks 升级代码](deployment/batch_checks_upgrade.py)读取受影响的检查项，
-接收本次明确批准的 USD 单价，按原配置指纹经正式 API 保存、激活并核对有效目录。
+接收本次明确批准的 积分 单价，按原配置指纹经正式 API 保存、激活并核对有效目录。
 不从旧积分推算新价格，不发放 Credits。正常版本切换无需重复提供价格。
 
 `BatchCheckConfigurationStore` 管理 PostgreSQL 中唯一的配置行。Server 提供事务边界。
@@ -305,7 +305,7 @@ App A/B 注册使用原 60000 ms/10 次窗口和模拟参数；其余三项绑�
   },
   "checks": {"app-a-registration": {
     "label": "App A", "workerGroupId": "app-a-sim",
-    "checkType": "simulated-registration-v1", "unitPriceUsd": "0.000001",
+    "checkType": "simulated-registration-v1", "unitPricePoints": "0.000001",
     "execution": {
       "eventCode": "extension.worker.app.registration.check",
       "refill": [{"poolName": "batch-check-target", "target": {}, "count": 100}],
@@ -329,7 +329,7 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 并发编辑冲突返回 409。同内容保存不推进修订。A→B→A 后指纹仍为 A。
 非法配置返回 400。数据库故障或提交结果不确定返回 503，请重新读取确认。
 已激活快照保持独立，运行时配置丢失不会自动重建。
-从旧积分环境跨 V12 升级且启用 Batch Checks 时，[随包工具](../../distribution/server/src/main/dist/DEPLOY.md#agent-handoff)在停机前列出存量检查项。按本次批准的美元单价填写 `batchChecks.pricesUsd`。工具只替换价格，按原指纹保存，激活后核对已保存文档、生效指纹和实际目录。保存已完成时接着激活，已生效时跳过写入。钱包发放和任务批准各自需要明确授权。
+从旧积分环境跨 V12 升级且启用 Batch Checks 时，[随包工具](../../distribution/server/src/main/dist/DEPLOY.md#agent-handoff)在停机前列出存量检查项。按本次批准的美元单价填写 `batchChecks.pricesPoints`。工具只替换价格，按原指纹保存，激活后核对已保存文档、生效指纹和实际目录。保存已完成时接着激活，已生效时跳过写入。钱包发放和任务批准各自需要明确授权。
 
 同一部署只允许一个 Runtime 管理配置。数据损坏时按[数据库恢复流程](../../distribution/server/POSTGRESQL.md#upgrades-and-recovery)处理。
 `checkTypes` 给出静态注册类型、种子类型、说明、参数/输入/结果示例。`restartRequired=true` 表示已保存指纹与当前生效指纹不同，可显式激活。旧 `poolGroups` 字段拒绝，窗口变更说明归 Group 生效绑定视图。
@@ -475,9 +475,9 @@ summary 保存 Server/Host/Frontend 和观察器指纹、Java/系统信息以及
 
 ## 启动扣款
 
-每个 check 的 `unitPriceUsd` 是每个种子的 USD 十进制字符串，最多六位小数。
+每个 check 的 `unitPricePoints` 是每个种子的 积分 十进制字符串，最多六位小数。
 示例配置为 "0.000001"。旧单价原样归档，迁移后为空。管理员须设置单价并生效才能新建任务。
-只有原有 Task 的运行状态及启动意图保存在 Redis。用户与 XA LLM 共用同一个平台钱包（Platform Wallet），以 USD 计量 Credits。
+只有原有 Task 的运行状态及启动意图保存在 Redis。用户与 XA LLM 共用同一个平台钱包（Platform Wallet），以 积分 计量 Credits。
 启动时扣除待结算模型消费后，可用余额必须覆盖整笔报价。Batch Checks 负责种子数核对、单价、消费金额和回执。
 扣款和回执在同一 PostgreSQL 事务中提交。已确认的扣款在重试批准时直接复用。
 单价随首次 Task 创建写入 metadata，新单价生效后用于后续新建 Task；原创建请求
@@ -491,7 +491,7 @@ Item 数量乘分组上限推算费用。查询会保留去重 ID 集合，并�
 仍调用共同 `/api/v1/tasks/{taskId}/approve`，请求示例：
 
 ```json
-{"expectedItemCount":3,"credits":{"requestId":"c759709a-fc81-47b2-a24c-4b5ea7799939","expectedSeedCount":23,"expectedAmountUsd":"0.000023"}}
+{"expectedItemCount":3,"credits":{"requestId":"c759709a-fc81-47b2-a24c-4b5ea7799939","expectedSeedCount":23,"expectedAmountPoints":"0.000023"}}
 ```
 
 服务端重算金额，并将启动快照关联持久保存后，扣任务所有者的账户；管理员代为
@@ -508,5 +508,5 @@ started/closed 区分输入报价、扣款结论及独立 Task 状态；charged 
 
 本片不处理终止返还，也不按成功、不匹配或运行错误重新结算。没有冻结余额、
 逐条账务、退款接口、计费定时任务或 Kernel 计费机制。启动关联随 Task 最终清理，
-应用回执继续保留。源码及 ZIP 证明通过人工调账为具名 fixture 用户准备 USD，
+应用回执继续保留。源码及 ZIP 证明通过人工调账为具名 fixture 用户准备 积分，
 产品与 Mock 的普通新账户仍从零余额开始。

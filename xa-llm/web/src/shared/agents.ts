@@ -25,7 +25,7 @@ export const agentMonth = z.strictObject({
   completed: count,
   freshness,
   activeCustomers: count,
-  consumptionUsd: consumptionAmount,
+  consumptionPoints: consumptionAmount,
   valued: count,
   gap: z.boolean()
 });

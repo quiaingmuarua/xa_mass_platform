@@ -61,7 +61,7 @@ Release Preview 只走[一套升级与验收步骤](../distribution/server/READM
 
 - [Desktop 兼容入口](README.md#desktop-gateway-and-discovery)按厂商限定客户端名称，仅个人消费模式开放。发现与推理复用模型资格检查。按实际模型核对用途、渠道资格、亲和和执行，禁止跨厂商映射、Native 别名回退及未经验证的能力声明。改指须确认新旧目标和新建会话风险。
 - 本人撤销单把个人 Key 时，原子移除受保护的凭据记录和认证索引。提交和交付均需复核。不得把撤销解释为中断已经授权的发送或抹去历史 Usage。恢复旧备份须核对撤销记录。
-- [消费倍率](README.md#personal-api-keys)归属用户组与全局 API 渠道，统一使用 USD。最终准入时固定分组、倍率和模型标准价。纯调价保持 Key 授权，Worker 与上游不接收消费价格。历史详情和汇总只读[当次记录](README.md#historical-usage-and-standard-value)，旧调用不按当前用户组补算。
+- [消费倍率](README.md#personal-api-keys)归属用户组与全局 API 渠道，统一使用服务积分，标准价数值直接按积分使用，原始币种只说明来源。最终准入时固定分组、倍率和模型标准价。纯调价保持 Key 授权，Worker 与上游不接收消费价格。历史详情和汇总只读[当次记录](README.md#historical-usage-and-standard-value)，旧调用不按当前用户组补算。
 
 - [实例调度冷却](README.md#instance-scheduling-cooldown)按当前可信 Worker 集合设置平台属性。连接、实例启用、人工 Pause、执行租约保持独立。截止时间只限制 TARGET 可用资格，禁止用断连或停用模拟冷却，禁止从页面样本推断全量副本。
 
@@ -107,11 +107,11 @@ SSE 原生终态、执行回执和消费者写出分别取证。忽略纯注释�
 
 [独立 Host](README.md#standalone-worker-host) 使用 Java 21 和同一份已核验 JAR。根示例只引用凭据文件，`--check` 仅作离线检查。双 Qwen 参考安装在包内 `reference/`。默认整机复用一个 JavaWorkerManager，显式启用[远程管理](deployment/README.md#remote-instance-management)后按启用实例共享 SDK 资源、分批 Prepare，整机合并状态快照。管理 Worker 独立于推理副本，按供给身份和 Worker ID 定向。冲突或结果未知时重新读取主机配置，新修订不得沿用旧编辑内容。SDK 管连接、保活、重连、取消投递、截止时间及回执，Host 管启动、冷却后重启及就绪等待。保留独立单副本入口，不另建 WebSocket 或重连循环。
 
-USD 账户由 Server 持有。收费组在模型提交前读取内存余额，完成时固定唯一消费事实，先扣可用额再释放并发。同一 Writer 只对本批新增调用在同一事务更新 PG 余额，不能依靠报表累计扣款。核对[收费规则](README.md#usd-credits)。
+平台积分账户由 Server 持有。收费组在模型提交前读取内存余额，完成时固定唯一消费事实，先扣可用额再释放并发。同一 Writer 只对本批新增调用在同一事务更新 PG 余额，不能依靠报表累计扣款。核对[收费规则](README.md#service-points)。
 
 [个人 Key](README.md#personal-api-keys) 的稳定 ID、认证代际和配置修订分开核对。统一在执行准入处检查启停、期限和并发，金额限制只约束新的付费调用。结算只累计实际扣款，和 Usage、钱包增量使用同一批新增事实和同一事务。重置密钥保留配置、在途和累计。撤销不影响已发生的结算。
 
-[计量保护](README.md#usd-credits)仅作用于实际模型、全局渠道和输出方式对应的新付费请求。完整交付且无法计量时保留具体原因、用量和零扣款。按单调时钟核对窗口与固定截止时间，已在途结果不改变暂停期限。实例证据仅供诊断，禁止据此改写 Worker 资格或重放请求。
+[计量保护](README.md#service-points)仅作用于实际模型、全局渠道和输出方式对应的新付费请求。完整交付且无法计量时保留具体原因、用量和零扣款。按单调时钟核对窗口与固定截止时间，已在途结果不改变暂停期限。实例证据仅供诊断，禁止据此改写 Worker 资格或重放请求。
 
 [长期用量](README.md#historical-usage-and-standard-value)由应用独立持有。标准价格和消费倍率在准入时固定，完成时只投递一份有界调用事实。明细按调用身份异步追加，基础累计按用户和报告日增量计算。累计和进度共同提交，允许延迟和重建。明细、账号管理及推理独立于统计。成功与部分消耗分列。不得记录输入、输出、工具内容、会话或凭据，不以统计反推历史身份或影响本次推理。恢复、备份及异常窗口见[部署合同](deployment/README.md#usage-storage)。
 

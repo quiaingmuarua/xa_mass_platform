@@ -22,7 +22,7 @@ class PlatformWalletTest {
         return new PlatformWallet.Adjustment(UUID.randomUUID().toString(),"grant",value,"trial",null);
     }
 
-    private static final BigDecimal ONE_USD = new BigDecimal("10000000000000000");
+    private static final BigDecimal ONE_POINT = new BigDecimal("10000000000000000");
 
     // Use real PG transactions. Inject only the connection or the missing JDBC reply.
     private static RuntimeDatabase withConnection(RuntimeDatabase db, Connection next) throws Exception {
@@ -36,17 +36,17 @@ class PlatformWalletTest {
         try (var db = PgFixture.open(directory); var pool=Executors.newVirtualThreadPerTaskExecutor()) {
             var wallets = new PlatformWallet(db);
             wallets.adjust("1001","1000",grant("2"));
-            wallets.pending("1001", ONE_USD);
-            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,c -> null,(c,day) -> {
+            wallets.pending("1001", ONE_POINT);
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_POINT,false,c -> null,(c,day) -> {
                 c.createStatement().execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");
                 throw new SQLException("receipt rejected");
             })).hasMessage("receipt rejected");
-            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("1");
-            assertThat(wallets.balance("1002").availableUsd()).isEqualTo("0");
+            assertThat(wallets.balance("1001").availablePoints()).isEqualTo("1");
+            assertThat(wallets.balance("1002").availablePoints()).isEqualTo("0");
             var barrier=new java.util.concurrent.CyclicBarrier(2);
             java.util.concurrent.Callable<Boolean> transfer=() -> {
                 barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                return wallets.transfer("1001","1002",ONE_USD,false,c -> null,(c,day) -> {
+                return wallets.transfer("1001","1002",ONE_POINT,false,c -> null,(c,day) -> {
                     try(var q=c.createStatement()){q.execute("INSERT INTO llm.customers(user_id) VALUES ('1002')");}
                     assertThat(day).isNotNull();
                 });
@@ -54,15 +54,15 @@ class PlatformWalletTest {
             var a=pool.submit(transfer);
             var b=pool.submit(transfer);
             assertThat(java.util.List.of(a.get(),b.get())).containsExactlyInAnyOrder(true,false);
-            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("0");
-            assertThat(wallets.balance("1002").availableUsd()).isEqualTo("1");
-            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_USD,false,c -> null,(c,day) -> {}))
+            assertThat(wallets.balance("1001").availablePoints()).isEqualTo("0");
+            assertThat(wallets.balance("1002").availablePoints()).isEqualTo("1");
+            assertThatThrownBy(() -> wallets.transfer("1001","1001",ONE_POINT,false,c -> null,(c,day) -> {}))
                     .isInstanceOf(IllegalArgumentException.class);
         }
         try (var db=PgFixture.open(directory)) {
             var wallets=new PlatformWallet(db);
-            assertThat(wallets.balance("1001").settledUsd()).isEqualTo("1");
-            assertThat(wallets.balance("1002").settledUsd()).isEqualTo("1");
+            assertThat(wallets.balance("1001").settledPoints()).isEqualTo("1");
+            assertThat(wallets.balance("1002").settledPoints()).isEqualTo("1");
         }
     }
 
@@ -78,8 +78,8 @@ class PlatformWalletTest {
                 return null;
             };
             // The recipient FK fails after the application's insert. A second insert must succeed.
-            assertThatThrownBy(() -> wallets.transfer("1001","missing",ONE_USD,false,receipt,(c,day) -> {})).isInstanceOf(SQLException.class);
-            assertThat(wallets.balance("1001").availableUsd()).isEqualTo("2");
+            assertThatThrownBy(() -> wallets.transfer("1001","missing",ONE_POINT,false,receipt,(c,day) -> {})).isInstanceOf(SQLException.class);
+            assertThat(wallets.balance("1001").availablePoints()).isEqualTo("2");
             var real=db.connection();
             var lost=mock(Connection.class,delegatesTo(real));
             doAnswer(call -> {
@@ -87,7 +87,7 @@ class PlatformWalletTest {
                 throw new SQLException("reply lost","40003");
             }).when(lost).commit();
             doReturn(lost).when(owner).connection();
-            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_USD,false,receipt,(c,day) -> {}))
+            assertThatThrownBy(() -> wallets.transfer("1001","1002",ONE_POINT,false,receipt,(c,day) -> {}))
                     .isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
             assertThat(owner.admitting()).isFalse();
             assertThat(wallets.balance("1001").reconciling()).isTrue();
@@ -95,8 +95,8 @@ class PlatformWalletTest {
         }
         try (var db=PgFixture.open(directory); var c=db.connection(); var q=c.createStatement()) {
             var wallets=new PlatformWallet(db);
-            assertThat(wallets.balance("1001").settledUsd()).isEqualTo("1");
-            assertThat(wallets.balance("1002").settledUsd()).isEqualTo("1");
+            assertThat(wallets.balance("1001").settledPoints()).isEqualTo("1");
+            assertThat(wallets.balance("1002").settledPoints()).isEqualTo("1");
             try (var rows=q.executeQuery("SELECT COUNT(*) FROM llm.customers WHERE user_id='1002'")) {
                 assertThat(rows.next()).isTrue();
                 assertThat(rows.getInt(1)).isOne();
@@ -111,29 +111,29 @@ class PlatformWalletTest {
             var busy = withConnection(db, null);
             doThrow(new java.sql.SQLTransientConnectionException("No connection", "08001"))
                     .when(busy).connection();
-            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> busy.inTransaction(c -> {
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_POINT, funded -> busy.inTransaction(c -> {
                 throw new AssertionError("Connection acquisition failed");
             }))).isInstanceOf(java.sql.SQLTransientConnectionException.class);
             assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.READY);
-            assertThat(wallet.balance("1001").reservedUsd()).isEqualTo("0");
+            assertThat(wallet.balance("1001").reservedPoints()).isEqualTo("0");
 
             // A statement error with no SQLState used to freeze the entire shared wallet.
-            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> db.inTransaction(c -> {
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_POINT, funded -> db.inTransaction(c -> {
                 assertThat(funded).isTrue();
-                wallet.debit(c, Map.of("1001", ONE_USD));
+                wallet.debit(c, Map.of("1001", ONE_POINT));
                 throw new SQLException("before commit");
             }))).hasMessage("before commit");
-            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("2");
-            assertThat(wallet.adjust("1001", "1000", grant("1")).afterUsd()).isEqualTo("3");
-            boolean paid = wallet.prepay("1001", ONE_USD, funded -> db.inTransaction(c -> {
-                wallet.debit(c, Map.of("1001", ONE_USD));
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("2");
+            assertThat(wallet.adjust("1001", "1000", grant("1")).afterPoints()).isEqualTo("3");
+            boolean paid = wallet.prepay("1001", ONE_POINT, funded -> db.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_POINT));
                 return new PlatformWallet.Purchase<>(funded, true);
             }));
             assertThat(paid).isTrue();
-            assertThat(wallet.balance("1001").settledUsd()).isEqualTo("2");
+            assertThat(wallet.balance("1001").settledPoints()).isEqualTo("2");
         }
         try (var db = PgFixture.open(directory)) {
-            assertThat(new PlatformWallet(db).balance("1001").settledUsd()).isEqualTo("2");
+            assertThat(new PlatformWallet(db).balance("1001").settledPoints()).isEqualTo("2");
         }
     }
 
@@ -149,11 +149,11 @@ class PlatformWalletTest {
                 throw new SQLException("failed to return to pool", "08006");
             }).when(after).close();
             var cleanup = withConnection(db, after);
-            wallet.prepay("1001", ONE_USD, funded -> cleanup.inTransaction(c -> {
-                wallet.debit(c, Map.of("1001", ONE_USD));
+            wallet.prepay("1001", ONE_POINT, funded -> cleanup.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_POINT));
                 return new PlatformWallet.Purchase<>(true, true);
             }));
-            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("2");
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("2");
 
             var underlying = db.connection();
             var lost = mock(Connection.class, delegatesTo(underlying));
@@ -162,18 +162,18 @@ class PlatformWalletTest {
                 throw new SQLException("no commit confirmation", "40003");
             }).when(lost).commit();
             var uncertain = withConnection(db, lost);
-            assertThatThrownBy(() -> wallet.prepay("1001", ONE_USD, funded -> uncertain.inTransaction(c -> {
-                wallet.debit(c, Map.of("1001", ONE_USD));
+            assertThatThrownBy(() -> wallet.prepay("1001", ONE_POINT, funded -> uncertain.inTransaction(c -> {
+                wallet.debit(c, Map.of("1001", ONE_POINT));
                 return new PlatformWallet.Purchase<>(true, true);
             }))).isInstanceOf(RuntimeDatabase.UnconfirmedCommit.class);
             assertThat(wallet.balance("1001").reconciling()).isTrue();
-            assertThat(wallet.balance("1001").availableUsd()).isNull();
+            assertThat(wallet.balance("1001").availablePoints()).isNull();
             assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.RECONCILING);
             assertThatThrownBy(() -> wallet.adjust("1001","1000",grant("5"))).isInstanceOf(ServerException.class);
             assertThat(wallet.admission("1002")).isEqualTo(PlatformWallet.Admission.READY);
         }
         try (var db = PgFixture.open(directory)) {
-            assertThat(new PlatformWallet(db).balance("1001").availableUsd()).isEqualTo("1");
+            assertThat(new PlatformWallet(db).balance("1001").availablePoints()).isEqualTo("1");
         }
     }
 
@@ -224,7 +224,7 @@ class PlatformWalletTest {
             sql.execute("SELECT FROM platform.credit_accounts WHERE user_id='1002' FOR UPDATE");
             var writer=exec.submit(() -> db.inTransaction(c -> {
                 db.requireOwner(c);
-                return wallet.debit(c,Map.of("1001",ONE_USD,"1002",ONE_USD));
+                return wallet.debit(c,Map.of("1001",ONE_POINT,"1002",ONE_POINT));
             }));
             long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
             long release;
@@ -269,22 +269,22 @@ class PlatformWalletTest {
             earlier.setAutoCommit(false); later.setAutoCommit(false);
             db.requireOwner(earlier);
             db.requireOwner(later);
-            var before=wallet.debit(earlier,Map.of("1001",ONE_USD));
+            var before=wallet.debit(earlier,Map.of("1001",ONE_POINT));
             assertThat(before.day()).isEqualTo(day.minusDays(1));
             try(var r=q.executeQuery("SELECT balance FROM platform.credit_accounts WHERE user_id='1001'")){
                 assertThat(r.next()).isTrue();
-                assertThat(r.getBigDecimal(1)).isEqualByComparingTo(ONE_USD.multiply(BigDecimal.valueOf(5)));
+                assertThat(r.getBigDecimal(1)).isEqualByComparingTo(ONE_POINT.multiply(BigDecimal.valueOf(5)));
             }
             long wait=java.time.Duration.between(java.time.Instant.now(),midnight).toMillis();
             if(wait>0) Thread.sleep(wait+30);
             earlier.commit();
             // The transaction was opened before midnight but its wallet write is later.
-            var after=wallet.debit(later,Map.of("1001",ONE_USD));
+            var after=wallet.debit(later,Map.of("1001",ONE_POINT));
             assertThat(after.day()).isEqualTo(day);
             later.commit();
             try(var r=q.executeQuery("SELECT posting_day,closing,version FROM platform.credit_days")) {
                 assertThat(r.next() && r.getObject(1,java.time.LocalDate.class).equals(before.day())).isTrue();
-                assertThat(r.getBigDecimal(2)).isEqualByComparingTo(ONE_USD.multiply(BigDecimal.valueOf(4)));
+                assertThat(r.getBigDecimal(2)).isEqualByComparingTo(ONE_POINT.multiply(BigDecimal.valueOf(4)));
                 assertThat(r.getInt(3)).isEqualTo(2);
             }
         }
@@ -300,19 +300,19 @@ class PlatformWalletTest {
             var debits=workers.submit(()->{
                 barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
                 for (int i=0;i<n;i++) {
-                    wallet.pending("1001",ONE_USD);
+                    wallet.pending("1001",ONE_POINT);
                     db.inTransaction(c -> {
                         db.requireOwner(c);
-                        wallet.debit(c,Map.of("1001",ONE_USD));
+                        wallet.debit(c,Map.of("1001",ONE_POINT));
                         return null;
                     });
-                    wallet.confirmed("1001",ONE_USD);
+                    wallet.confirmed("1001",ONE_POINT);
                 }
                 return true;
             });
             var transfers=workers.submit(()->{
                 barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);
-                for (int i=0;i<n;i++) assertThat(wallet.transfer("1001","1002",ONE_USD,false,
+                for (int i=0;i<n;i++) assertThat(wallet.transfer("1001","1002",ONE_POINT,false,
                         c -> null,(c,day) -> assertThat(day).isNotNull())).isTrue();
                 return true;
             });
@@ -335,14 +335,14 @@ class PlatformWalletTest {
                 Thread.sleep(5);
             }
             assertThat(adjustments.get() && transfers.get() && debits.get()).isTrue();
-            assertThat(wallet.balance("1001").availableUsd()).isEqualTo("400");
-            assertThat(wallet.balance("1002").settledUsd()).isEqualTo("100");
-            assertThat(wallet.balance("1001").pendingUsd()).isEqualTo("0");
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("400");
+            assertThat(wallet.balance("1002").settledPoints()).isEqualTo("100");
+            assertThat(wallet.balance("1001").pendingPoints()).isEqualTo("0");
             try (var r=sql.executeQuery("SELECT balance,incoming,outgoing,version FROM platform.credit_accounts WHERE user_id='1001'")) {
                 assertThat(r.next()).isTrue();
-                assertThat(PlatformWallet.usd(r.getBigDecimal(1))).isEqualTo("400");
-                assertThat(PlatformWallet.usd(r.getBigDecimal(2))).isEqualTo("600");
-                assertThat(PlatformWallet.usd(r.getBigDecimal(3))).isEqualTo("200");
+                assertThat(PlatformWallet.points(r.getBigDecimal(1))).isEqualTo("400");
+                assertThat(PlatformWallet.points(r.getBigDecimal(2))).isEqualTo("600");
+                assertThat(PlatformWallet.points(r.getBigDecimal(3))).isEqualTo("200");
                 assertThat(r.getLong(4)).isEqualTo(301);
             }
             System.out.println("HOT_WALLET transactions=300 sampleIntervalMs=5 waitingLocksObserved="+waits);
@@ -353,10 +353,10 @@ class PlatformWalletTest {
         var first=grant("10");
         try (var db=PgFixture.open(directory); var pool=Executors.newVirtualThreadPerTaskExecutor()) {
             var accounts=new PlatformWallet(db);
-            assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0");
+            assertThat(accounts.balance("1001").availablePoints()).isEqualTo("0");
             var requests=java.util.stream.IntStream.range(0,12).mapToObj(i ->
                     pool.submit(() -> accounts.adjust("1001","1000",first))).toList();
-            for (var result : requests) assertThat(result.get().afterUsd()).isEqualTo("10");
+            for (var result : requests) assertThat(result.get().afterPoints()).isEqualTo("10");
             assertThatThrownBy(() -> accounts.adjust("1001","1002",first)).isInstanceOf(ServerException.class);
             var debit=new BigDecimal("20000000000000001");
             accounts.pending("1001",debit);
@@ -364,22 +364,22 @@ class PlatformWalletTest {
             assertThat(accounts.adjust("1001","1000",correction).applied()).isFalse();
             accounts.adjust("1001","1000",grant("20"));
             assertThat(accounts.adjust("1001","1000",correction).applied()).isFalse();
-            assertThat(accounts.balance("1001").availableUsd()).isEqualTo("27.9999999999999999");
+            assertThat(accounts.balance("1001").availablePoints()).isEqualTo("27.9999999999999999");
             assertThatThrownBy(() -> db.inTransaction(c -> {
                 accounts.debit(c,Map.of("1001",debit));
                 throw new SQLException("rollback");
             })).isInstanceOf(SQLException.class);
             db.inTransaction(c -> { accounts.debit(c,Map.of("1001",debit)); return null; });
             accounts.confirmed("1001",debit);
-            assertThat(accounts.balance("1001").pendingUsd()).isEqualTo("0");
+            assertThat(accounts.balance("1001").pendingPoints()).isEqualTo("0");
             var page=accounts.history("1001",null,2);
             assertThat(page.rows()).hasSize(2);
             assertThat(accounts.history("1001",page.nextCursor(),2).rows()).hasSize(1);
         }
         try (var db=PgFixture.open(directory)) {
             var accounts=new PlatformWallet(db);
-            assertThat(accounts.adjust("1001","1000",first).afterUsd()).isEqualTo("10");
-            assertThat(accounts.balance("1001").availableUsd()).isEqualTo("27.9999999999999999");
+            assertThat(accounts.adjust("1001","1000",first).afterPoints()).isEqualTo("10");
+            assertThat(accounts.balance("1001").availablePoints()).isEqualTo("27.9999999999999999");
         }
     }
 }

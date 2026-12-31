@@ -95,7 +95,7 @@ class BatchCheckContractsTest {
         };
         var registry = new BatchCheckContracts(List.of(alternative, BatchCheckContracts.registration()));
         var config = BatchCheckSettings.parse(Map.of("common", Map.of("typeDefaults", Map.of(alternative.id(), Map.of())),
-                "checks", Map.of("arbitrary-app", Map.of("unitPriceUsd", "0.000001", "label", "Proof", "workerGroupId", "other-group",
+                "checks", Map.of("arbitrary-app", Map.of("unitPricePoints", "0.000001", "label", "Proof", "workerGroupId", "other-group",
                         "checkType", alternative.id(), "execution", Map.of("eventCode", "extension.worker.vendor.lookup",
                                 "refill", List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)),
                                 "workerSelector", Map.of("executorName", "worker.any", "input", Map.of()))))), registry);

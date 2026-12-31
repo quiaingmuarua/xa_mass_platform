@@ -21,8 +21,8 @@ public final class CustomerUsage {
             "consumptionPricing","snapshot","agentId","customerKind");
     private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
     public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
-                          Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
-                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall,String debitedUsd) {}
+                          Long tokens,String consumptionPoints,long valued,long free,long estimated,String estimatedPoints,
+                          long unpriced,long incomplete,long legacy,String failedPoints,Long failedTokens,long failedSamples,Long lastCall,String debitedPoints) {}
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
@@ -31,12 +31,12 @@ public final class CustomerUsage {
                             UsageQueries.Freshness freshness) implements CustomerList {}
     public record CustomerChoice(String userId,String displayName) {}
     public record CustomerDirectory(long total,List<CustomerChoice> rows) implements CustomerList {}
-    public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionUsd) {}
+    public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionPoints) {}
     public record Overview(long from,long to,String zone,String snapshot,boolean gap,int customers,long activeCustomers,
                            Metrics totals,List<Point> trend,List<Point> users,List<Point> models,
                            UsageQueries.Freshness freshness) {}
     public record Detail(String userId,String displayName,long finishedAt,String model,Long input,Long output,
-                         Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome,String debitedUsd,String debitStatus) {}
+                         Long cacheRead,Long cacheWrite,String consumptionPoints,String consumptionPricing,String outcome,String debitedPoints,String debitStatus) {}
     public record Details(long from,long to,String zone,String snapshot,boolean gap,List<Detail> rows,String nextCursor) {}
 
     record Person(String id,String name,boolean grouped,String agentId,String agentName) {}
@@ -126,7 +126,7 @@ public final class CustomerUsage {
                 usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"),usd(r.getBigDecimal("debited"),16));
     }
 
-    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap,
+    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionPoints, boolean gap,
                              UsageQueries.Freshness freshness) {}
     record Month(Map<String,AgentMonth> totals,boolean gap,UsageQueries.Freshness freshness) {
         AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,gap,freshness)); }
@@ -216,7 +216,7 @@ public final class CustomerUsage {
     }
 
     private static Point point(String id,String name,Metrics m) {
-        return new Point(id,name,m.requests,m.completed,m.tokens,m.consumptionUsd);
+        return new Point(id,name,m.requests,m.completed,m.tokens,m.consumptionPoints);
     }
 
     Details history(TaskCaller caller, Map<String,String> params) {

@@ -239,7 +239,7 @@ it("uses an explicitly configured text demo without country or CSV fields", asyn
   const saved = (await source.loadConfiguration(CALLER)).saved;
   const configuration = structuredClone(saved.configuration);
   configuration.checks["text-proof"] = {
-    unitPriceUsd: "0.000001",
+    unitPricePoints: "0.000001",
     label: "Text proof fixture",
     workerGroupId: "app-a-sim",
     checkType: "md5-prefix-demo-v1",
@@ -1218,7 +1218,7 @@ describe("Batch Checks product workspace", () => {
       24000,
       expect.objectContaining({
         expectedSeedCount: 24000,
-        expectedAmountUsd: "0.024",
+        expectedAmountPoints: "0.024",
         requestId: expect.any(String)
       })
     );

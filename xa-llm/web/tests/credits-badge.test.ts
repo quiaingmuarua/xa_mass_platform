@@ -14,9 +14,9 @@ it("withholds a stale posted balance until the wallet is reconciled", async () =
     maxConcurrentCalls: 4,
     settlementStatus: "ready",
     balance: {
-      availableUsd: reconciling ? null : "7",
-      pendingUsd: "0",
-      settledUsd: reconciling ? "12.34" : "7",
+      availablePoints: reconciling ? null : "7",
+      pendingPoints: "0",
+      settledPoints: reconciling ? "12.34" : "7",
       reconciling
     }
   }));
@@ -29,7 +29,9 @@ it("withholds a stale posted balance until the wallet is reconciled", async () =
     expect(document.body.textContent).not.toContain("12.34");
     reconciling = false;
     document.querySelector<HTMLButtonElement>(".credits button")!.click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("已结算 $7"));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("已结算 7 积分")
+    );
     expect(document.body.textContent).not.toContain("付费调用暂停");
   } finally {
     app.unmount();

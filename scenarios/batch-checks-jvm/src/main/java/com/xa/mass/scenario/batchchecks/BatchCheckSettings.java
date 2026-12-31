@@ -31,14 +31,14 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
         public Check {
             BatchCheckSpecification.text(label, 128);
             if (unitPrice < 0 || unitPrice > BatchCharge.MAX_MICROS)
-                throw new IllegalArgumentException("unitPriceUsd: 单价超出范围");
+                throw new IllegalArgumentException("unitPricePoints: 单价超出范围");
             BatchCheckSpecification.text(workerGroupId, 128); BatchCheckSpecification.text(checkType, 128);
             Objects.requireNonNull(execution, "execution");
             if (parameters != null) parameters = BatchCheckSettings.parameters(parameters, "parameters");
         }
         public Map<String, Object> toMap() {
             var value = new LinkedHashMap<String, Object>();
-            value.put("unitPriceUsd", unitPrice==0 ? "" : BatchCharge.usd(unitPrice)); value.put("label", label); value.put("workerGroupId", workerGroupId);
+            value.put("unitPricePoints", unitPrice==0 ? "" : BatchCharge.points(unitPrice)); value.put("label", label); value.put("workerGroupId", workerGroupId);
             value.put("execution", execution.toMap()); value.put("checkType", checkType);
             if (parameters != null) value.put("parameters", parameters);
             return Collections.unmodifiableMap(value);
@@ -82,7 +82,7 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
             String path = "checks." + entry.getKey();
             try {
                 String checkId = BatchCheckSpecification.text(entry.getKey(), 128);
-                var app = object(entry.getValue(), Set.of("label", "workerGroupId", "execution", "checkType", "unitPriceUsd"), Set.of("parameters"), path);
+                var app = object(entry.getValue(), Set.of("label", "workerGroupId", "execution", "checkType", "unitPricePoints"), Set.of("parameters"), path);
                 String id = BatchCheckSpecification.text(app.get("checkType"), 128);
                 var contract = contracts.require(id);
                 var execution = execution(app.get("execution"), path + ".execution");
@@ -91,7 +91,7 @@ public record BatchCheckSettings(Map<String, Map<String, Object>> typeDefaults,
                 var selected = app.containsKey("parameters") ? normalize(contracts, id, app.get("parameters"), path + ".parameters") : null;
                 if (selected == null && !defaults.containsKey(id)) throw new IllegalArgumentException("parameters: 缺少参数及共同默认值");
                 apps.put(checkId, new Check(BatchCheckSpecification.text(app.get("label"), 128),
-                        BatchCheckSpecification.text(app.get("workerGroupId"), 128), execution, id, selected, "".equals(app.get("unitPriceUsd")) ? 0L : BatchCharge.micros(BatchCheckSpecification.text(app.get("unitPriceUsd"),24))));
+                        BatchCheckSpecification.text(app.get("workerGroupId"), 128), execution, id, selected, "".equals(app.get("unitPricePoints")) ? 0L : BatchCharge.micros(BatchCheckSpecification.text(app.get("unitPricePoints"),24))));
             } catch (IllegalArgumentException invalid) { throw at(path, invalid); }
         }
         return new BatchCheckSettings(defaults, apps);

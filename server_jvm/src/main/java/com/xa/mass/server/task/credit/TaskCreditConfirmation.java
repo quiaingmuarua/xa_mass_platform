@@ -9,15 +9,15 @@ import tools.jackson.databind.JsonNode;
 public record TaskCreditConfirmation(
         @io.swagger.v3.oas.annotations.media.Schema(format = "uuid", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String requestId,
         @io.swagger.v3.oas.annotations.media.Schema(minimum = "1", maximum = "9007199254740991", requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) long expectedSeedCount,
-        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String expectedAmountUsd) {
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED) String expectedAmountPoints) {
     public TaskCreditConfirmation {
         requestId = PlatformWallet.requestId(requestId);
         if (expectedSeedCount < 1 || expectedSeedCount > 9_007_199_254_740_991L
-                || expectedAmountUsd == null || expectedAmountUsd.isBlank() || expectedAmountUsd.length() > 40)
+                || expectedAmountPoints == null || expectedAmountPoints.isBlank() || expectedAmountPoints.length() > 40)
             throw new IllegalArgumentException("Invalid approval confirmation");
     }
     @JsonCreator public static TaskCreditConfirmation fromJson(@JsonProperty("requestId") String requestId,
-            @JsonProperty("expectedSeedCount") JsonNode count, @JsonProperty("expectedAmountUsd") JsonNode amount) {
+            @JsonProperty("expectedSeedCount") JsonNode count, @JsonProperty("expectedAmountPoints") JsonNode amount) {
         return new TaskCreditConfirmation(requestId, positive(count), amount!=null && amount.isString() ? amount.asString() : null);
     }
     private static long positive(JsonNode value) {

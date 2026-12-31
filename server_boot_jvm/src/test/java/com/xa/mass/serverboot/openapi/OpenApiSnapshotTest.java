@@ -65,7 +65,7 @@ class OpenApiSnapshotTest {
                 .isEqualTo("binary");
         assertThat(reference.at("/components/schemas/Detail/properties").propertyNames()).containsExactlyInAnyOrder(
                 "userId","displayName","model","finishedAt","outcome","input","output","cacheRead","cacheWrite",
-                "consumptionPricing","consumptionUsd","debitedUsd","debitStatus");
+                "consumptionPricing","consumptionPoints","debitedPoints","debitStatus");
         assertThat(paths.path("/api/v1/llm/credits").has("get")).isTrue();
         assertThat(paths.path("/api/v1/credits/accounts/{userId}/adjustments").propertyNames())
                 .containsExactlyInAnyOrder("get","post");
@@ -90,8 +90,8 @@ class OpenApiSnapshotTest {
         assertThat(reference.at("/components/schemas/KeyAccess/properties/spend/$ref").asText())
                 .isEqualTo("#/components/schemas/KeySpendView");
         assertThat(reference.at("/components/schemas/KeySpendView/properties").propertyNames())
-                .containsExactlyInAnyOrder("trackingSince","reportingDay","reportingZone","dailyUsd",
-                        "totalUsd","activeCalls","lastUsedAt","available");
+                .containsExactlyInAnyOrder("trackingSince","reportingDay","reportingZone","dailyPoints",
+                        "totalPoints","activeCalls","lastUsedAt","available");
         for (var endpoint : List.of("v1/messages","desktop/{modelProvider}/v1/messages","playground/messages"))
             assertThat(paths.path("/api/v1/llm/" + endpoint).at("/post/responses").propertyNames())
                     .contains("402", "403", "429", "503");

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { usd } from "./history";
+import { points } from "./history";
 import { number } from "./usage";
 import { coverage, tokenLabels, tokens, type BusinessTotals } from "./business";
 defineProps<{ totals: BusinessTotals; precise: boolean }>();
@@ -9,14 +9,15 @@ defineProps<{ totals: BusinessTotals; precise: boolean }>();
     <div class="metrics">
       <div>
         <span>官方标准参考价值</span
-        ><strong>{{ usd(totals.valueUsd, precise) }}</strong>
+        ><strong>{{ points(totals.valuePoints, precise) }}</strong>
         <small
-          >精确 {{ usd(totals.exactUsd, precise) }} · 估算
-          {{ usd(totals.estimatedUsd, precise) }}</small
+          >精确 {{ points(totals.exactPoints, precise) }} · 估算
+          {{ points(totals.estimatedPoints, precise) }}</small
         >
       </div>
       <div>
-        <span>消费计价</span><strong>{{ usd(totals.consumptionUsd, precise) }}</strong>
+        <span>消费计价</span
+        ><strong>{{ points(totals.consumptionPoints, precise) }}</strong>
         <small
           >零倍率免费 {{ number(totals.free) }} · 仅统计
           {{ number(totals.observationOnly) }}</small
@@ -24,7 +25,7 @@ defineProps<{ totals: BusinessTotals; precise: boolean }>();
       </div>
       <div>
         <span>实际扣款 · 按完成日</span
-        ><strong>{{ usd(totals.debitedUsd, precise) }}</strong>
+        ><strong>{{ points(totals.debitedPoints, precise) }}</strong>
         <small
           >扣款 {{ number(totals.debitCount) }} · 无法计费
           {{ number(totals.unbillable) }}</small
@@ -38,6 +39,16 @@ defineProps<{ totals: BusinessTotals; precise: boolean }>();
         >
       </div>
     </div>
+    <p
+      v-if="totals.priorValueUsd != null || totals.priorFailedUsd != null"
+      class="caution"
+    >
+      切换前标准价值 {{ totals.priorValueUsd ?? "—" }} USD（精确
+      {{ totals.priorExactUsd ?? "—" }}，估算
+      {{ totals.priorEstimatedUsd ?? "—" }}），未成功
+      {{ totals.priorFailedUsd ?? "—" }}
+      USD。与新标准积分分列，历史消费和实扣按原数值计入积分。
+    </p>
     <div class="tokens">
       <div v-for="(label, key) in tokenLabels" :key="key">
         <span>{{ label }}</span> <b>{{ tokens(totals[key].tokens) }}</b
@@ -61,15 +72,15 @@ defineProps<{ totals: BusinessTotals; precise: boolean }>();
     </div>
     <p v-if="totals.legacyMeter || totals.legacy || totals.legacyDebit" class="caution">
       历史未验证流式计量 {{ number(totals.legacyMeter) }} 次，原记录标准价值
-      {{ usd(totals.legacyValueUsd, true) }}，已包含在已知合计中。 历史未启用消费计价
+      {{ totals.legacyValueUsd ?? "—" }} USD。 历史未启用消费计价
       {{ number(totals.legacy) }} 次，未记录扣款 {{ number(totals.legacyDebit) }} 次。
     </p>
     <small v-if="totals.failures || totals.interruptions"
       >失败与中断单列 · 观察到 {{ tokens(totals.failedTokens.tokens) }} Token（{{
         number(totals.failedTokens.samples)
       }}
-      次报告） · 标准价值 {{ usd(totals.failedUsd, precise) }} · 消费计价
-      {{ usd(totals.failedConsumptionUsd, precise) }}</small
+      次报告） · 标准价值 {{ points(totals.failedPoints, precise) }} · 消费计价
+      {{ points(totals.failedConsumptionPoints, precise) }}</small
     >
     <small
       >成功服务按当时厂商直供基础费率计算，含

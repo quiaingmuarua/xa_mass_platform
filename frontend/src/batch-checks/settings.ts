@@ -1,4 +1,4 @@
-import { priceUsd } from "./usd";
+import { pricePoints } from "./points";
 import { z } from "zod";
 import { simulationSchema, checkTypeSchema, executionSchema } from "./model";
 
@@ -28,7 +28,7 @@ export const settingsSchema = z.strictObject({
       name,
       z.strictObject({
         label: name,
-        unitPriceUsd: priceUsd,
+        unitPricePoints: pricePoints,
         workerGroupId: name,
         execution: executionSchema,
         checkType: name,

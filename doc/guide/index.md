@@ -28,8 +28,8 @@ XA Mass 将一批工作交给 Java 或 Android Worker 执行，记录进度、�
 | 持续调用已准备的 RPC 通道 | [RPC 工作台或 HTTP API](usage/workbench.md#选择执行方式)，程序也可用 [Java SDK](../../examples/runtime-client/README.md#raw-rpc-on-an-existing-any-enabled-project) | 通道归属、可用资源及逐项 `messageId` |
 | 对指定 Worker 或 Adapter 发一次诊断调用 | [Worker 观察页的 Direct Debug 或 Direct Call API](usage/workbench.md#选择执行方式) | 页面选择单个 Worker，API 可指定 Adapter 或其下的 Worker，结果随本次调用返回 |
 | 查询有限 Task 的历史输入与结果 | [Storage 任务历史](usage/workbench.md#有限任务的-runtime-与-storage) | 管理员可查询当前 scope 已发布的归档，operator 从业务入口查看有权访问的历史 |
-| 管理用户、密钥、USD 余额、Project 绑定与 Worker 接入 | [配置与数据归属](operations/configuration.md) | 用户的 Project 授权与 Project 可用的 Pool／定向查询分别配置 |
-| 导入号码或文本、报价、批准扣费、导出分类 CSV | [Batch Checks](usage/batch-checks.md) 或 [Java SDK 示例](../../examples/runtime-client/README.md#batch-checks-on-local-preview) | 已启用 Scenario，检查配置、用户USD 余额、Group 资源和实际 Handler |
+| 管理用户、密钥、积分 余额、Project 绑定与 Worker 接入 | [配置与数据归属](operations/configuration.md) | 用户的 Project 授权与 Project 可用的 Pool／定向查询分别配置 |
+| 导入号码或文本、报价、批准扣费、导出分类 CSV | [Batch Checks](usage/batch-checks.md) 或 [Java SDK 示例](../../examples/runtime-client/README.md#batch-checks-on-local-preview) | 已启用 Scenario，检查配置、用户积分 余额、Group 资源和实际 Handler |
 | 发送消息并查看送达、已读和回复 | [Messages](usage/messages.md) | 已启用 Scenario，应用已绑定 Group，接收端具备相应能力 |
 | 接入模型推理或编码 | [标准 SDK](../../xa-llm/README.md#standard-sdk-without-session-headers)、[Claude Code](../../xa-llm/README.md#personal-development-session) 或 [Desktop](../../xa-llm/README.md#desktop-gateway-and-discovery) | 从 `/llm` 取得 Base URL 和模型 ID，使用本人的消费密钥。需有 `chat.use`、`chat` Project 和模型权限。普通调用无需 Session ID |
 | 在受信机器上提供模型资源 | [独立 Worker Host](../../xa-llm/README.md#standalone-worker-host) | 核对 Worker 接入地址与身份、模型上游凭据、模型集合和实际并行额度 |

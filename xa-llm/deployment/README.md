@@ -49,7 +49,7 @@ Video uses managed built-in instances exclusively.
 
 ## Usage storage
 
-Check [USD Credits](../README.md#usd-credits) separately from reporting freshness.
+Check [Service points](../README.md#service-points) separately from reporting freshness.
 Stop new paid work and verify no reserved or waiting settlements before taking a release
 recovery point. Confirm the deployed model reference and rates for each charging group.
 Never refill a balance from a daily report or resend an inference to repair a missing receipt.
@@ -83,7 +83,7 @@ snapshot once at startup. There is no scheduled sync or inference-time lookup
 over the network.
 
 The [admission and pricing rules](../README.md#personal-api-keys) apply
-to each authorized group and global channel in USD. Before upgrading, see
+to each authorized group and global channel in points. Before upgrading, see
 the [V7 compatibility boundary](../../distribution/server/POSTGRESQL.md#group-pricing-cutover).
 After migration check one existing grant at 1×, a known historical standard
 amount and the absence of consumption values on pre-V7 calls. New calls

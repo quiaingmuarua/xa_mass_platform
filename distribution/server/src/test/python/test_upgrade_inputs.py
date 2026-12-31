@@ -79,18 +79,18 @@ class Decisions(unittest.TestCase):
         self.assertFalse(required["ready"])
         doc = required["inputTemplate"]
         for price in [0, "0", "0.0000001", "9007199254.740992", "1e4", None]:
-            doc["batchChecks"]["pricesUsd"]["demo"] = price
+            doc["batchChecks"]["pricesPoints"]["demo"] = price
             with self.assertRaisesRegex(Problem, "BATCH_PRICE"):
                 business.plan(self.cfg, self.prior, doc, False, batch)
-        doc["batchChecks"]["pricesUsd"]["demo"] = "0.000001"
+        doc["batchChecks"]["pricesPoints"]["demo"] = "0.000001"
         self.assertTrue(business.plan(self.cfg, self.prior, doc, False, batch)["ready"])
         batch["checks"]["demo"]["unitPrice"] = 99
         with self.assertRaisesRegex(Problem, "BATCH_PRICE_SCOPE"):
             business.plan(self.cfg, self.prior, doc, False, batch)
 
     def test_save_response_loss_and_live_activation(self):
-        old = dict(common={}, checks={"x": {"unitPriceUsd": "", "label": "fixed"}})
-        op = dict(batchShape=batch.shape(old), inputs={"batchChecks": {"pricesUsd": {"x": "0.000001"}}})
+        old = dict(common={}, checks={"x": {"unitPricePoints": "", "label": "fixed"}})
+        op = dict(batchShape=batch.shape(old), inputs={"batchChecks": {"pricesPoints": {"x": "0.000001"}}})
         view = {"saved": {"configuration": old, "fingerprint": "old"}, "effective": {"fingerprint": "old"}}
         actions = []
 
@@ -117,11 +117,11 @@ class Decisions(unittest.TestCase):
         self.assertEqual(view["saved"]["configuration"]["checks"]["x"]["label"], "fixed")
         self.assertEqual(op["priceFingerprint"], "new")
         self.assertEqual(
-            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="0.000001")]}),
+            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPricePoints="0.000001")]}),
             {"x": "0.000001"},
         )
         with self.assertRaisesRegex(Problem, "BATCH_EFFECTIVE"):
-            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPriceUsd="1")]})
+            batch.check_catalog(view, {"checks": [dict(checkId="x", unitPricePoints="1")]})
 
     def test_send_intent_survives_client_death_and_no_receipt_never_replays(self):
         state = {"keyId": "123", "calls": {}}
@@ -196,7 +196,7 @@ class Decisions(unittest.TestCase):
             messageId="mid",
         )
         line = dict(
-            callId=str(uuid4()), debitStatus="observation_only", debitedUsd="0", pricing="unpriced", call=row
+            callId=str(uuid4()), debitStatus="observation_only", debitedPoints="0", pricing="unpriced", call=row
         )
         return state, line
 
@@ -218,7 +218,7 @@ class Decisions(unittest.TestCase):
         # Observation-only delivery may lack metering. A debit is never authorized.
         partial = dict(line, pricing="incomplete", call=dict(row, tokens={"input": 1}))
         self.assertEqual(line["callId"], acceptance.verify_row(partial, request, selection, state, since))
-        for delta in (dict(debitedUsd="0.000001"), dict(debitStatus="charged")):
+        for delta in (dict(debitedPoints="0.000001"), dict(debitStatus="charged")):
             with self.assertRaisesRegex(Problem, "CALL_MISMATCH"):
                 acceptance.verify_row(dict(partial, **delta), request, selection, state, since)
         with patch.object(acceptance, "api", return_value={"rows": [line]}) as api:

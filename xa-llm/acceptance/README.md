@@ -1693,7 +1693,7 @@ Two suppliers and two members exercise Native, Desktop and Playground on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
 The registered `flash` ID resolves through the unique official request name
 for `general/flash-1214`. Check the library filter and canonical price source.
-Calculate standard and effective USD amounts independently with Decimal.
+Calculate standard and effective point amounts using the frozen reference number directly independently with Decimal.
 Change VIP rates in the browser, force a different instance on the same
 channel, use a second Key on another channel and move a member to a free
 group with no standard rate. Open the quote in both card and list views.
@@ -1729,7 +1729,7 @@ customer assignment and login hash without printing any credential material.
 
 The same run exercises two independent agent logins, a direct customer,
 customers sharing a consumption group across agents, and a zero-call
-customer. It compares the actual USD total against the original ledger,
+customer. It compares the actual point total against the original ledger,
 uses a real browser to open the three agent views and download the CSV,
 checks scoped pagination and cross-agent denials, disables a login and
 confirms that the former key stays disabled after reissue and restart.

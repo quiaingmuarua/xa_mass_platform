@@ -160,7 +160,7 @@ binding. Remote video Hosts are outside this pilot.
 
 The supplier pays its actual upstream charges. This pilot records provider-reported
 completion and total tokens separately, with unknown usage left unknown. No chat
-Usage, personal USD spending or wallet debit is generated. Key and user concurrent
+Usage, personal point spending or wallet debit is generated. Key and user concurrent
 submission limits still apply. `max-pending` is the separate Runtime-wide ceiling
 for unconfirmed or active videos. It does not reserve a dollar budget.
 

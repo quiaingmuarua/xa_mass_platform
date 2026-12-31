@@ -41,8 +41,8 @@ final class CustomerCsv {
         var header = new ArrayList<>(List.of("开始日期","结束日期","报告时区","客户 ID","客户名称"));
         if (!delegated) header.addAll(List.of("归属类型","代理商 ID","代理商名称"));
         header.addAll(List.of("请求数","成功调用","普通输入 Token","缓存读取 Token","缓存写入 Token","输出 Token",
-                "总 Token","实际消费 USD","其中简化估值 USD","免费调用","未计价调用","计价不完整调用","历史未启用",
-                "消费计价覆盖率","失败及中断已观察消费 USD","统计缺口"));
+                "总 Token","实际消费积分","其中简化估值积分","免费调用","未计价调用","计价不完整调用","历史未启用",
+                "消费计价覆盖率","失败及中断已观察消费积分","统计缺口"));
         write(header);
     }
 
@@ -54,8 +54,8 @@ final class CustomerCsv {
         String coverage = m.completed() == 0 ? null : BigDecimal.valueOf(m.valued()).movePointRight(2)
                 .divide(BigDecimal.valueOf(m.completed()),4,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+"%";
         Collections.addAll(fields,m.requests(),m.completed(),m.input(),m.cacheRead(),m.cacheWrite(),m.output(),
-                m.tokens(),m.consumptionUsd(),m.estimatedUsd(),m.free(),m.unpriced(),m.incomplete(),m.legacy(),
-                coverage,m.failedUsd(),gap ? "可能不完整" : "无已知缺口");
+                m.tokens(),m.consumptionPoints(),m.estimatedPoints(),m.free(),m.unpriced(),m.incomplete(),m.legacy(),
+                coverage,m.failedPoints(),gap ? "可能不完整" : "无已知缺口");
         write(fields);
     }
 

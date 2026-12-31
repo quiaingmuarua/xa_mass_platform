@@ -37,7 +37,7 @@ const entry = {
       checkType: "md5-prefix-demo-v1",
       checkLabel: "MD5 prefix",
       seedType: "text",
-      unitPriceUsd: "0.000001",
+      unitPricePoints: "0.000001",
       seedsPerItem: "1",
       eventCode: "extension.worker.string.md5",
       workerSelector: JSON.stringify({ executorName: "worker.any", input: {} }),

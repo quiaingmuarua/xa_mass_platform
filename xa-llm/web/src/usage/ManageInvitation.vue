@@ -27,8 +27,8 @@ function startEdit() {
   group.value =
     prior?.group ??
     (value.value?.options.length === 1 ? value.value.options[0].id : "");
-  gift.value = prior?.giftUsd ?? "0";
-  budget.value = prior?.budgetUsd ?? "";
+  gift.value = prior?.giftPoints ?? "0";
+  budget.value = prior?.budgetPoints ?? "";
   max.value = prior?.maxEnrollments?.toString() ?? "";
   edit.value = true;
 }
@@ -64,8 +64,8 @@ function save() {
     revision: link.value?.revision ?? 0,
     group: choice.value.id,
     authorization: choice.value.authorization,
-    giftUsd: props.direct ? "0" : gift.value,
-    budgetUsd: props.direct ? null : budget.value || null,
+    giftPoints: props.direct ? "0" : gift.value,
+    budgetPoints: props.direct ? null : budget.value || null,
     maxEnrollments: max.value ? Number(max.value) : null
   });
 }
@@ -108,9 +108,9 @@ onBeforeUnmount(close);
         <p v-if="!direct" class="funds">
           我的平台钱包 · 可用
           <strong>{{
-            value.reconciling || value.availableUsd == null
+            value.reconciling || value.availablePoints == null
               ? "暂待核对"
-              : "$" + value.availableUsd
+              : value.availablePoints + " 积分"
           }}</strong>
         </p>
         <template v-if="link">
@@ -122,8 +122,10 @@ onBeforeUnmount(close);
             </div>
             <div v-if="!direct">
               累计赠送<strong
-                >${{ link.grantedUsd }} /
-                {{ link.budgetUsd == null ? "不限" : "$" + link.budgetUsd }}</strong
+                >{{ link.grantedPoints }} 积分 /
+                {{
+                  link.budgetPoints == null ? "不限" : link.budgetPoints + " 积分"
+                }}</strong
               >
             </div>
           </div>
@@ -139,7 +141,9 @@ onBeforeUnmount(close);
               {{
                 value.options.find((o) => o.id === link?.group)?.name || "方案待核对"
               }}
-              <template v-if="!direct"> · 每位新客户赠送 ${{ link.giftUsd }}</template>
+              <template v-if="!direct">
+                · 每位新客户赠送 {{ link.giftPoints }} 积分</template
+              >
             </p>
             <footer>
               <button
@@ -189,14 +193,14 @@ onBeforeUnmount(close);
           </p>
           <template v-if="!direct">
             <label
-              >每位新客户赠送 (USD)<input
+              >每位新客户赠送 (积分)<input
                 v-model.trim="gift"
                 inputmode="decimal"
                 required
                 pattern="(0|[1-9][0-9]{0,17})([.][0-9]{1,6})?"
             /></label>
             <label
-              >累计赠送预算 (USD)<input
+              >累计赠送预算 (积分)<input
                 v-model.trim="budget"
                 inputmode="decimal"
                 placeholder="不限"

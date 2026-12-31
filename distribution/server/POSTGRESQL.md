@@ -157,7 +157,7 @@ There is no online update or delete. V10 replaces the old role presets while kee
 If the deployment uses XA LLM customer reporting, check that the platform
 administrator can open `/llm/agents` and that existing members are direct.
 With an authorized agent login, open `/llm/customers`. Compare the customer
-list, successful USD amount and CSV against the administrator's view filtered
+list, successful point amount and CSV against the administrator's view filtered
 to that agent. An agent with no assignments should see an empty list. The
 model catalog and global Usage must remain inaccessible to that login.
 Use existing evidence. These checks require no inference or credential rotation.
@@ -183,7 +183,7 @@ share one checkpoint. No ledger scan runs during migration. Check the writer and
 the separate `rollup` status at `GET /api/v1/llm/usage/storage` over HTTPS.
 While totals are building, verify an existing receipt by Call ID or Message
 ID in the workspace. Wait for the checkpoint to catch up before comparing
-counts and USD amounts. During backfill `rollup.coveredFrom` is the earliest
+counts and point amounts. During backfill `rollup.coveredFrom` is the earliest
 complete date. A ready checkpoint without that boundary covers the retained history.
 Wallet catch-up has its own progress and can run during this rebuild.
 
@@ -248,6 +248,17 @@ platform.credit_adjustments, llm.usage_calls and their policy together with the 
 Wait for paid batches to settle before a planned cutover. Verify the restored balances
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
+
+## Service points cutover
+
+V20 requires contract 13. Upgrade the matching Console, XA LLM, JVM client and
+Batch Checks consumers together. Preserve the wallet, invitation amounts, budgets,
+Key limits, and all prior usage and task receipts at their exact numeric values.
+The original USD reference remains on old Messages calls. A nullable currency on new calls identifies the cutover without updating the old heap.
+Historical references remain in the USD aggregates. New `service_points` sums use
+the unchanged price numbers and the current group-channel multiplier only affects
+consumption. Check original receipts, limits, open quotes and daily balances.
+Resume validation with the same package and recovery point.
 
 ## Wallet reconciliation cutover
 

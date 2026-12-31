@@ -37,19 +37,19 @@ class UsageReconciliationTest {
                     FROM generate_series(1001,1127)n;
                 INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,host,instance,prior_host,prior_instance,
                     outcome,input,output,cache_read,cache_write,pricing,amount,consumption_pricing,consumption_amount,
-                    debit_status,debited,streaming,final_output,conditional_price)
+                    debit_status,debited,streaming,final_output,conditional_price,price_currency)
                 SELECT gen_random_uuid(),'usr'||n,%1$d,%1$d+n,1,CASE WHEN n<1130 THEN 'host'||n END,
                     CASE WHEN n<1130 THEN 'same' END,'wanted','not-used','completed',1,2,3,0,
-                    'priced',1000000000000,'priced',6000000000000000,'observation_only',0,true,true,n=1128
+                    'priced',1000000000000,'priced',6000000000000000,'observation_only',0,true,true,n=1128,'USD'
                 FROM generate_series(1001,1130)n
                 """.formatted(ms));
             var first=reports.report(MANAGER,Map.of("limit","100"));
             assertThat(first.matches()).isEqualTo(130);
             assertThat(first.rows()).hasSize(100);
             assertThat(first.global().requests()).isEqualTo(130);
-            assertThat(first.global().valueUsd()).isEqualTo("130");
-            assertThat(first.global().consumptionUsd()).isEqualTo("78");
-            assertThat(first.global().debitedUsd()).isEqualTo("0");
+            assertThat(first.global().valuePoints()).isEqualTo("130");
+            assertThat(first.global().consumptionPoints()).isEqualTo("78");
+            assertThat(first.global().debitedPoints()).isEqualTo("0");
             assertThat(first.global().conditionalCount()).isOne();
             assertThat(first.global().cacheWrite()).isEqualTo(new UsageReconciliation.Portion("0",130));
             assertThat(first.global().unattributed()).isOne();
@@ -74,7 +74,7 @@ class UsageReconciliationTest {
             var roster=reports.report(MANAGER,Map.of("groupBy","agent","agentId","1000"));
             assertThat(roster.matches()).isEqualTo(126);
             assertThat(roster.selected().totals().requests()).isEqualTo(126);
-            assertThat(roster.trend().getLast().totals().valueUsd()).isEqualTo("126");
+            assertThat(roster.trend().getLast().totals().valuePoints()).isEqualTo("126");
             var instances=reports.report(MANAGER,Map.of("groupBy","instance","search","host1128"));
             assertThat(instances.matches()).isOne();
             assertThat(instances.rows().getFirst().subject().instance()).isEqualTo("same");
@@ -106,7 +106,7 @@ class UsageReconciliationTest {
             assertThat(broken.differences()).anySatisfy(d->{
                 assertThat(d.day()).isEqualTo(today);
                 assertThat(d.view()).isEqualTo("instance");
-                assertThat(d.field()).isEqualTo("dollars");
+                assertThat(d.field()).isEqualTo("service_points");
                 assertThat(d.actual()).isEqualTo("129");
             });
         }
@@ -150,12 +150,13 @@ class UsageReconciliationTest {
                 assertThat(first.global().legacyValueUsd()).isEqualTo("0.000000278545");
                 assertThat(first.global().legacyDebit()).isEqualTo(16385);
                 assertThat(first.global().input().samples()).isOne();
-                assertThat(first.global().debitedUsd()).isEqualTo("0");
+                assertThat(first.global().debitedPoints()).isEqualTo("0");
                 var raw=q.history(OWNER,Map.of("reconciliation",first.snapshot(),"issue","legacy","limit","2"));
                 assertThat(raw.rows()).hasSize(2).allSatisfy(line->{
                     assertThat(line.finalOutput()).isNull();
-                    assertThat(line.valueUsd()).isEqualTo("0.000000000017");
-                    assertThat(line.debitedUsd()).isNull();
+                    assertThat(line.valuePoints()).isNull();
+                assertThat(line.originalValue()).isEqualTo("0.000000000017");
+                    assertThat(line.debitedPoints()).isNull();
                 });
                 var other=item("today",USER,System.currentTimeMillis(),1);
                 ledger.append(List.of(other),1L,null,null);
@@ -212,12 +213,12 @@ class UsageReconciliationTest {
                 var report=q.reconciliation.report(OWNER,filter);
                 var movement=report.wallet();
                 assertThat(movement.status()).isEqualTo("ready");
-                assertThat(movement.businessUsd()).isEqualTo("1");
-                assertThat(movement.completedUsd()).isEqualTo("2");
-                assertThat(movement.postedUsd()).isEqualTo("3");
-                assertThat(movement.calendarDifferenceUsd()).isEqualTo("1");
-                assertThat(movement.postedFromOutsideUsd()).isEqualTo("1");
-                assertThat(movement.postingDifferenceUsd()).isEqualTo("1");
+                assertThat(movement.businessPoints()).isEqualTo("1");
+                assertThat(movement.completedPoints()).isEqualTo("2");
+                assertThat(movement.postedPoints()).isEqualTo("3");
+                assertThat(movement.calendarDifferencePoints()).isEqualTo("1");
+                assertThat(movement.postedFromOutsidePoints()).isEqualTo("1");
+                assertThat(movement.postingDifferencePoints()).isEqualTo("1");
                 assertThat(q.history(OWNER,Map.of("reconciliation",report.snapshot(),"user",USER))
                         .rows().getFirst().postingDay()).isEqualTo(day);
                 assertThat(q.reconciliation.report(MANAGER,filter).wallet()).isNull();
@@ -226,7 +227,7 @@ class UsageReconciliationTest {
                 sql.execute("UPDATE llm.usage_instance_day SET dollars=dollars+"+
                         "CASE WHEN report_day=date '"+day+"' THEN 1 ELSE -1 END");
                 var both=q.reconciliation.report(OWNER,Map.of("from",day.minusDays(1).toString(),"to",day.plusDays(1).toString()));
-                assertThat(both.global().valueUsd()).isEqualTo(both.instances().valueUsd());
+                assertThat(both.global().valuePoints()).isEqualTo(both.instances().valuePoints());
                 assertThat(both.differences()).filteredOn(d->d.field().equals("dollars"))
                         .extracting(UsageReconciliation.Difference::day).containsExactly(day.minusDays(1),day);
             }

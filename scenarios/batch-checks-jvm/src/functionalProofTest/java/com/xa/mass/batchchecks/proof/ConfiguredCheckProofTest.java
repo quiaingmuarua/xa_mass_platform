@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ConfiguredCheckProofTest {
     @Test void arbitraryCheckNamesPreserveTheExistingDocumentAndPinBothQueryAndSupply() {
-        var baseline = Map.of("workerGroupId", GROUP, "label", "Baseline", "checkType", TYPE, "unitPriceUsd", "0.000001",
+        var baseline = Map.of("workerGroupId", GROUP, "label", "Baseline", "checkType", TYPE, "unitPricePoints", "0.000001",
                 "execution", Map.of("eventCode", EVENT, "refill", refill(Map.of()), "workerSelector", selector(Map.of()), "seedsPerItem", 1L));
         var fixture = Map.<String,Object>of("common", Map.of("typeDefaults", Map.of()), "checks", Map.of(BASELINE, baseline));
         for (String id : List.of("first-name", "another-name")) {

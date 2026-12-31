@@ -112,7 +112,7 @@ final class ConsumptionRows {
             var id = r.getString(1);
             keys.put(id,new Credential(r.getString(2),r.getString(3),new PersonalKey(id,r.getString(4),
                     r.getLong(5),r.getString(6),choices.getOrDefault(id,Map.of()),unavailable.getOrDefault(id,Set.of()),
-                    r.getBoolean(7), instant(r,8), usd(r,9), usd(r,10), r.getObject(11)==null ? null : Math.toIntExact(r.getLong(11)),
+                    r.getBoolean(7), instant(r,8), points(r,9), points(r,10), r.getObject(11)==null ? null : Math.toIntExact(r.getLong(11)),
                     r.getLong(12), instant(r,13))));
         });
         read(c,"SELECT user_id,host,local_id,definition,review FROM llm.remote_approvals ORDER BY 1,2,3",r ->
@@ -194,9 +194,9 @@ final class ConsumptionRows {
     private static Long epoch(String time) {
         return time == null ? null : java.time.Instant.parse(time).toEpochMilli();
     }
-    private static String usd(ResultSet r,int column) throws SQLException {
+    private static String points(ResultSet r,int column) throws SQLException {
         var units = r.getBigDecimal(column);
-        return units == null ? null : KeySpend.usd(units);
+        return units == null ? null : KeySpend.points(units);
     }
 
     static Map<String,KeySpend> loadSpend(Connection c, java.time.Clock clock, State state) throws SQLException {
@@ -252,8 +252,8 @@ final class ConsumptionRows {
                         enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt(),
-                    key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitUsd()),
-                    KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
+                    key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitPoints()),
+                    KeySpend.units(key.totalLimitPoints()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
             revision(update(c,"INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES(?,?,?)",
                     id,credential.owner(),epoch(key.createdAt())));
         } else {
@@ -264,7 +264,7 @@ final class ConsumptionRows {
                       daily_limit=?,total_limit=?,max_concurrency=?,secret_revision=?,secret_reset_at=?
                     WHERE id=? AND user_id=? AND revision=? AND credential_hash=?
                     """,credential.hash(),key.name(),key.revision(),key.enabled(),epoch(key.expiresAt()),
-                    KeySpend.units(key.dailyLimitUsd()),KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),
+                    KeySpend.units(key.dailyLimitPoints()),KeySpend.units(key.totalLimitPoints()),key.maxConcurrency(),
                     key.secretRevision(),epoch(key.secretResetAt()),id,credential.owner(),prior.key().revision(),prior.hash()));
             if (prior.key().assignments().equals(key.assignments()) && prior.key().unavailable().equals(key.unavailable())) return;
         }

@@ -17,16 +17,16 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @Tag(name=ApiTags.USERS)
-@ApiResponse(responseCode="200", description="Confirmed USD account response", useReturnTypeSchema=true)
+@ApiResponse(responseCode="200", description="Confirmed point account response", useReturnTypeSchema=true)
 @ApiResponse(responseCode="400", description="Invalid adjustment or cursor", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
 @ApiResponse(responseCode="403", description="Account access denied", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
 @ApiResponse(responseCode="404", description="Unknown user or adjustment", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
 @ApiResponse(responseCode="503", description="Reconcile the original requestId before retrying", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
 @RequestMapping("/api/v1/credits/accounts/{userId}")
-public final class UsdCreditController {
+public final class CreditAccountController {
     private final PlatformWallet accounts;
     private final UserDirectory users;
-    public UsdCreditController(PlatformWallet accounts, UserDirectory users) {
+    public CreditAccountController(PlatformWallet accounts, UserDirectory users) {
         this.accounts=accounts;
         this.users=users;
     }
@@ -42,13 +42,13 @@ public final class UsdCreditController {
     }
 
     @GetMapping
-    @Operation(summary="Read available, settled and pending USD credits")
+    @Operation(summary="Read available, settled and pending points")
     public PlatformWallet.Balance read(@Parameter(hidden=true) TaskCaller caller,@PathVariable String userId) {
         return accounts.balance(target(caller,userId,false));
     }
 
     @GetMapping("/adjustments")
-    @Operation(summary="Read manual USD adjustments, most recent first")
+    @Operation(summary="Read manual point adjustments, most recent first")
     public PlatformWallet.History history(@Parameter(hidden=true) TaskCaller caller,@PathVariable String userId,
             @RequestParam(required=false) String cursor,@RequestParam(defaultValue="50") int limit) {
         return accounts.history(target(caller,userId,false),cursor,limit);
@@ -56,14 +56,14 @@ public final class UsdCreditController {
 
     @PostMapping("/adjustments")
     @ApiResponse(responseCode="409", description="Adjustment identity conflict", content=@Content(schema=@Schema(implementation=ApiErrorResponse.class)))
-    @Operation(summary="Apply a USD adjustment once by requestId. A rejected correction retains its original result.")
+    @Operation(summary="Apply a point adjustment once by requestId. A rejected correction retains its original result.")
     public PlatformWallet.Receipt adjust(@Parameter(hidden=true) TaskCaller caller,@PathVariable String userId,
                                      @RequestBody PlatformWallet.Adjustment input) {
         return accounts.adjust(target(caller,userId,true),caller.userId(),input);
     }
 
     @GetMapping("/adjustments/{requestId}")
-    @Operation(summary="Look up the immutable USD adjustment receipt. Absence does not prove rollback.")
+    @Operation(summary="Look up the immutable point adjustment receipt. Absence does not prove rollback.")
     public PlatformWallet.Receipt receipt(@Parameter(hidden=true) TaskCaller caller,@PathVariable String userId,
                                       @PathVariable String requestId) {
         return accounts.find(target(caller,userId,false),requestId);

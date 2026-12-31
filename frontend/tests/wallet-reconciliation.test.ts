@@ -3,7 +3,7 @@ import { developmentUsers } from "@/development-users";
 import { routeAllowed } from "@/router/access";
 import { consoleRoutes } from "@/router";
 import { siteDay, siteTime } from "@/report-calendar";
-import { formatUsd, walletReports } from "@/credits/reconciliation";
+import { formatPoints, walletReports } from "@/credits/reconciliation";
 import { ADMIN } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,10 +38,10 @@ it("only admits platform managers with both wallet permissions", () => {
 });
 
 it("leaves exact credits as text and uses the site calendar across DST", () => {
-  expect(formatUsd("-10000000000000001.0000000000000001")).toBe(
+  expect(formatPoints("-10000000000000001.0000000000000001")).toBe(
     "-10,000,000,000,000,001.0000000000000001"
   );
-  expect(formatUsd(null)).toBe("—");
+  expect(formatPoints(null)).toBe("—");
   expect(siteDay(Date.parse("2026-03-09T03:59:59Z"), "America/New_York")).toBe(
     "2026-03-08"
   );
@@ -98,12 +98,12 @@ it("fetches independent cuts, preserving evidence flags and scoped pagination", 
         userId: "1001",
         source: "llm",
         dayAmounts: {
-          incomingUsd: "7",
-          outgoingUsd: "0.0000000000000001",
-          openingUsd: "0",
-          closingUsd: "6.9999999999999999",
-          sourcesUsd: { topup: "7", llm: "-0.0000000000000001" },
-          incomingDifferenceUsd: "0",
+          incomingPoints: "7",
+          outgoingPoints: "0.0000000000000001",
+          openingPoints: "0",
+          closingPoints: "6.9999999999999999",
+          sourcesPoints: { topup: "7", llm: "-0.0000000000000001" },
+          incomingDifferencePoints: "0",
           discrepancyDays: 0,
           brokenContinuity: false
         },
@@ -111,7 +111,7 @@ it("fetches independent cuts, preserving evidence flags and scoped pagination", 
           {
             source: "llm",
             id: "original",
-            amountUsd: "-0.0000000000000001",
+            amountPoints: "-0.0000000000000001",
             occurredAt: 1,
             postingDay: "2026-12-30"
           }
@@ -133,9 +133,9 @@ it("fetches independent cuts, preserving evidence flags and scoped pagination", 
     { day: period.from, source: "llm" },
     signal
   );
-  expect(receipts.rows[0]?.amountUsd).toBe("-0.0000000000000001");
-  expect(receipts.dayAmounts?.sourcesUsd.topup).toBe("7");
-  expect(receipts.projectedDebitUsd).toBeUndefined();
+  expect(receipts.rows[0]?.amountPoints).toBe("-0.0000000000000001");
+  expect(receipts.dayAmounts?.sourcesPoints.topup).toBe("7");
+  expect(receipts.projectedDebitPoints).toBeUndefined();
   await expect(reader.statement("1001", {}, signal)).rejects.toMatchObject({
     status: 403
   });

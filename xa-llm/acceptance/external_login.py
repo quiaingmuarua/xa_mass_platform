@@ -252,7 +252,7 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
     require(result["status"] == 200, "Session Playground failed")
     def spent():
         listing = fetch("/llm/keys", google)["body"]
-        return next(k["spend"]["totalUsd"] for k in listing if k["keyId"] == kid)
+        return next(k["spend"]["totalPoints"] for k in listing if k["keyId"] == kid)
     run.wait_for(lambda: funds() < before and float(spent()) > 0, 10, "session-only consumption")
     http("/api/v1/users/alice/enabled", {"enabled": False})
     require(fetch("/me", google)["status"] == 401 and send(issued["token"], stream=False)[0] == 401,
@@ -303,7 +303,7 @@ def verify_existing_login(fixture, ui, run, http, agent):
     fixture.subject += 1
     http("/api/v1/users", dict(userId="joiner", displayName="Joiner", role="member", projectIds=["messages"]))
     account = "/api/v1/credits/accounts/joiner"
-    http(account + "/adjustments", dict(requestId=str(uuid.uuid4()), kind="grant", amountUsd="2.75",
+    http(account + "/adjustments", dict(requestId=str(uuid.uuid4()), kind="grant", amountPoints="2.75",
                                         reason="isolated enrollment check"))
     platform_key = http("/api/v1/users/joiner/access-key", {})["accessKey"]
     task = http("/api/v1/messages/tasks", dict(requestId=str(uuid.uuid4()), appId="example-messages",
@@ -354,7 +354,7 @@ def verify_existing_login(fixture, ui, run, http, agent):
     click(page, "登录工作台")
     page.locator(".gateway").wait_for()
     grant = next(u for u in http("/api/v1/users") if u["userId"] == "joiner")
-    require(http(account)["availableUsd"] == "2.75", "Activation replaced the pre-existing wallet")
+    require(http(account)["availablePoints"] == "2.75", "Activation replaced the pre-existing wallet")
     require(grant["enabled"] and not grant["hasAccessKey"] and grant["loginProviders"] == ["github"]
             and grant["role"] == "member" and set(grant["projectIds"]) == {"messages", "chat"}
             and set(grant["effectivePermissions"]) == {"platform.use", "console.view", "messages.use", "chat.use"}

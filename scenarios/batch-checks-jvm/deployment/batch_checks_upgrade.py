@@ -14,7 +14,7 @@ def check_price(value):
         and re.fullmatch(r"(0|[1-9][0-9]{0,9})(\.[0-9]{1,6})?", value)
         and 0 < Decimal(value) <= Decimal("9007199254.740991"),
         "BATCH_PRICE",
-        "Supply a positive USD string with at most six decimal places for each affected check.",
+        "Supply a positive point amount with at most six decimal places for each affected check.",
     )
     return format(Decimal(value).normalize(), "f")
 
@@ -30,7 +30,7 @@ def shape(config):
     # V12 intentionally renames and clears the price. Nothing else is authorized to change.
     data = dict(config)
     data["checks"] = {
-        key: {k: v for k, v in check.items() if k not in ("unitPrice", "unitPriceUsd")}
+        key: {k: v for k, v in check.items() if k not in ("unitPrice", "unitPricePoints")}
         for key, check in config["checks"].items()
     }
     return digest(canonical(data))
@@ -38,7 +38,7 @@ def shape(config):
 
 def price_input(batch):
     return dict(
-        configurationSha256=digest(canonical(batch)), pricesUsd={k: None for k in sorted(batch["checks"])}
+        configurationSha256=digest(canonical(batch)), pricesPoints={k: None for k in sorted(batch["checks"])}
     )
 
 
@@ -47,12 +47,12 @@ def validate(decision, template):
         isinstance(decision, dict)
         and decision.keys() == template.keys()
         and decision["configurationSha256"] == template["configurationSha256"]
-        and isinstance(decision["pricesUsd"], dict)
-        and decision["pricesUsd"].keys() == template["pricesUsd"].keys(),
+        and isinstance(decision["pricesPoints"], dict)
+        and decision["pricesPoints"].keys() == template["pricesPoints"].keys(),
         "BATCH_PRICE_SCOPE",
         "Review the current configuration and every affected check.",
     )
-    for value in decision["pricesUsd"].values():
+    for value in decision["pricesPoints"].values():
         check_price(value)
 
 
@@ -74,7 +74,7 @@ def apply_prices(svc, op, save):
     view = api(svc, path)
     saved = view["saved"]
     doc = saved["configuration"]
-    prices = {k: check_price(v) for k, v in decision["pricesUsd"].items()}
+    prices = {k: check_price(v) for k, v in decision["pricesPoints"].items()}
     need(
         doc["checks"].keys() == prices.keys() and shape(doc) == op["batchShape"],
         "BATCH_DRIFT",
@@ -82,11 +82,11 @@ def apply_prices(svc, op, save):
     )
     intended = {
         **doc,
-        "checks": {key: {**row, "unitPriceUsd": prices[key]} for key, row in doc["checks"].items()},
+        "checks": {key: {**row, "unitPricePoints": prices[key]} for key, row in doc["checks"].items()},
     }
     if doc != intended:
         need(
-            all(row.get("unitPriceUsd") == "" for row in doc["checks"].values()),
+            all(row.get("unitPricePoints") == "" for row in doc["checks"].values()),
             "BATCH_DRIFT",
             "Review existing prices before proceeding. No overwrite attempted.",
         )
@@ -105,8 +105,8 @@ def apply_prices(svc, op, save):
 
 def check_catalog(view, catalog):
     saved, effective = view["saved"], view["effective"]
-    actual = {c["checkId"]: c["unitPriceUsd"] for c in catalog["checks"]}
-    target = {k: v["unitPriceUsd"] for k, v in saved["configuration"]["checks"].items()}
+    actual = {c["checkId"]: c["unitPricePoints"] for c in catalog["checks"]}
+    target = {k: v["unitPricePoints"] for k, v in saved["configuration"]["checks"].items()}
     need(
         target
         and saved["fingerprint"]
@@ -132,4 +132,4 @@ def verify(read, activation, accepted):
     if not read("/projects/batch-checks"):
         pending("Check the Batch Checks Project.")
     if not accepted:
-        activation["effectivePricesUsd"] = prices
+        activation["effectivePricesPoints"] = prices

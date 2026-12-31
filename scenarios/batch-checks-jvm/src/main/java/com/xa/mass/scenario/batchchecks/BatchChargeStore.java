@@ -23,8 +23,8 @@ public final class BatchChargeStore {
         }
     }
     public record Charge(String requestId, String taskId, String checkId, String userId, String actorUserId,
-                         long quantity, String unitPriceUsd, String amountUsd, long createdAtMillis, long sequence,
-                         String balanceBeforeUsd, String balanceAfterUsd) {}
+                         long quantity, String unitPricePoints, String amountPoints, long createdAtMillis, long sequence,
+                         String balanceBeforePoints, String balanceAfterPoints) {}
     public record Payment(String status, Charge transaction, String rejectionCode) {}
 
     private final RuntimeDatabase database;
@@ -53,9 +53,9 @@ public final class BatchChargeStore {
                         || units(start).compareTo(r.getBigDecimal("amount"))!=0) throw new SQLException("Conflicting purchase");
                 if(r.getString("charged_task")==null) return new Payment("rejected",null,"insufficient_balance");
                 return new Payment("applied",new Charge(start.ledgerRequestId(),b.taskId(),
-                        b.checkId(), start.userId(),start.actorUserId(),b.quantity(),b.unitPriceUsd(),
-                        PlatformWallet.usd(units(start)),r.getLong("created_at"),r.getLong("sequence"),
-                        PlatformWallet.usd(r.getBigDecimal("balance_before")),PlatformWallet.usd(r.getBigDecimal("balance_after"))),null);
+                        b.checkId(), start.userId(),start.actorUserId(),b.quantity(),b.unitPricePoints(),
+                        PlatformWallet.points(units(start)),r.getLong("created_at"),r.getLong("sequence"),
+                        PlatformWallet.points(r.getBigDecimal("balance_before")),PlatformWallet.points(r.getBigDecimal("balance_after"))),null);
             }
         }
     }

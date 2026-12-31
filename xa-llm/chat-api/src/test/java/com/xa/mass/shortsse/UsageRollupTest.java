@@ -155,7 +155,7 @@ class UsageRollupTest {
                 var report=q.statistics(me,Map.of("period","month"));
                 assertThat(report.totals().completed()).isEqualTo(UsageQueries.MAX_ANALYSIS+1);
                 assertThat(report.totals().firstP90()).isNull();
-                assertThat(report.totals().consumptionUsd()).isNull();
+                assertThat(report.totals().consumptionPoints()).isNull();
                 maintenance.rollback();
                 assertThat(q.history(me,Map.of("limit","1")).rows()).hasSize(1);
             }

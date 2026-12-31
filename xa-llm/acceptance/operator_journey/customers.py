@@ -12,7 +12,7 @@ from .client import BASE, ManagementClient
 AGENTS = BASE + "/agents"
 CUSTOMERS = BASE + "/customers"
 SAFE_LINE = {"userId", "displayName", "finishedAt", "model", "input", "output", "cacheRead",
-             "cacheWrite", "consumptionUsd", "consumptionPricing", "outcome", "debitStatus", "debitedUsd"}
+             "cacheWrite", "consumptionPoints", "consumptionPricing", "outcome", "debitStatus", "debitedPoints"}
 
 
 def onboard(ui, gate, witness, admin_key):
@@ -59,9 +59,9 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
                            for k in (key, other_key, admin_key))
     stats = agent.request(CUSTOMERS + "/statistics")
     expected = [r for r in rows if r["call"]["userId"] == "alice"]
-    amount = sum(Decimal(r["consumptionUsd"]) for r in expected if r.get("consumptionUsd") is not None)
+    amount = sum(Decimal(r["consumptionPoints"]) for r in expected if r.get("consumptionPoints") is not None)
     require(stats["customers"] == 2 and stats["activeCustomers"] == 1
-            and Decimal(stats["totals"]["consumptionUsd"]) == amount, "Agent amount or population changed")
+            and Decimal(stats["totals"]["consumptionPoints"]) == amount, "Agent amount or population changed")
     require({r["userId"] for r in other.request(CUSTOMERS)["rows"]} == {"bobb", "charlie"},
             "Group membership broadened another agent")
     snap = stats["snapshot"]
@@ -71,7 +71,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     require(len(page["rows"]) == 1 and page.get("nextCursor"), "Missing customer cursor")
     calls = page["rows"] + agent.request(CUSTOMERS + "/history?user=alice&cursor=" + page["nextCursor"])["rows"]
     require(len(calls) == len(expected) and all(set(c) <= SAFE_LINE and c["userId"] == "alice" for c in calls)
-            and sum(Decimal(c["consumptionUsd"]) for c in calls) == amount, "Customer detail projection")
+            and sum(Decimal(c["consumptionPoints"]) for c in calls) == amount, "Customer detail projection")
     other.request(CUSTOMERS + "/history?user=bobb&cursor=" + page["nextCursor"], expected=400)
     other.request(CUSTOMERS + "?snapshot=" + snap, expected=400)
     for path in ("", "/statistics", "/history", "/export"):
@@ -83,7 +83,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     global_rank = admin.request(BASE + "/usage/statistics?scope=global&groupBy=agent&sort=consumption")
     by_agent = {r["id"]: r for r in global_rank["ranking"]}
     require(set(by_agent) == {"agent:agenta", "agent:agentb"} and
-            Decimal(by_agent["agent:agenta"]["consumptionUsd"]) == amount, "Incorrect administrator ranking")
+            Decimal(by_agent["agent:agenta"]["consumptionPoints"]) == amount, "Incorrect administrator ranking")
     require({u["userId"] for u in admin.request(CUSTOMERS + "?customerKind=direct")["rows"]} >= {"david"},
             "Direct customer missing")
     status, body, _ = gate.request("localhost", "GET", CUSTOMERS + "/export?snapshot=" + snap, key)
@@ -91,7 +91,7 @@ def verify_scope(ui, gate, witness, admin_key, key, other_key, rows):
     exported = list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
     require(len(exported) == 2 and {r["客户 ID"] for r in exported} == {"alice", "eric"}
             and not any("代理商" in c or "渠道" in c or "Key" in c for c in exported[0])
-            and Decimal(next(r["实际消费 USD"] for r in exported if r["客户 ID"] == "alice")) == amount,
+            and Decimal(next(r["实际消费积分"] for r in exported if r["客户 ID"] == "alice")) == amount,
             "Export escaped the verified roster or changed the amount")
     all_customers = admin.request(CUSTOMERS)
     status, body_admin, _ = gate.request("localhost", "GET", CUSTOMERS + "/export?snapshot=" +

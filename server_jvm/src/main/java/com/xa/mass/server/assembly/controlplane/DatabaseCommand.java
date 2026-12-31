@@ -277,6 +277,9 @@ public final class DatabaseCommand {
     private static void verifyWallet(Connection connection) throws SQLException {
         try (var q=connection.createStatement(); var r=q.executeQuery("""
                 SELECT NOT has_table_privilege('xa_mass_runtime','platform.credit_days','UPDATE,DELETE')
+                   AND has_column_privilege('xa_mass_runtime','llm.usage_calls','price_currency','INSERT')
+                   AND has_column_privilege('xa_mass_runtime','llm.usage_user_day','service_points','UPDATE')
+                   AND has_column_privilege('xa_mass_runtime','llm.usage_instance_day','service_points','UPDATE')
                    AND NOT has_table_privilege('xa_mass_runtime','platform.credit_calendar','UPDATE,DELETE')
                    AND NOT has_table_privilege('xa_mass_runtime','llm.credit_dates','UPDATE,DELETE')
                    AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')

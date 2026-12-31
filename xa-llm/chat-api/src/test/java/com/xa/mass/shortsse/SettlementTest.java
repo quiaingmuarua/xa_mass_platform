@@ -68,9 +68,9 @@ class SettlementTest {
                 assertThat(result.global().output().samples()).isZero();
                 assertThat(result.global().output().tokens()).isNull();
                 assertThat(result.global().input().samples()).isEqualTo(4);
-                assertThat(result.global().valueUsd()).isNull();
-                assertThat(result.global().consumptionUsd()).isEqualTo("0");
-                assertThat(result.global().debitedUsd()).isEqualTo("0");
+                assertThat(result.global().valuePoints()).isNull();
+                assertThat(result.global().consumptionPoints()).isEqualTo("0");
+                assertThat(result.global().debitedPoints()).isEqualTo("0");
                 assertThat(result.differences()).isEmpty();
             }
             try(var c=db.connection();var sql=c.createStatement()){
@@ -108,7 +108,7 @@ class SettlementTest {
                     ticket.complete(UUID.randomUUID().toString(),fact,good.price(),PAID,null);
                 }
                 assertThat(gate.active("1001")).isZero();
-                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("1");
+                assertThat(accounts.balance("1001").availablePoints()).isEqualTo("1");
                 for(int i=0;i<5;i++){
                     var ticket = gate.admit("1001","model","channel",true,good.price(),PAID);
                     ticket.complete(UsageStoreTest.callId("missing-"+i),missing(good),good.price(),PAID,null);
@@ -117,7 +117,7 @@ class SettlementTest {
                         .hasMessageContaining("metering_unavailable");
                 var other = gate.admit("1001","model","other",true,good.price(),PAID);
                 other.complete(good.id(),good.call(),good.price(),PAID,null);
-                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.9826");
+                assertThat(accounts.balance("1001").availablePoints()).isEqualTo("0.9826");
             }
             try(var c=db.connection(); var query=c.createStatement()){
                 assertThat(UsageDatabase.number(query,"SELECT count(*) FROM llm.usage_calls WHERE outcome='interrupted' AND debited=0")).isEqualTo(5);
@@ -172,13 +172,13 @@ class SettlementTest {
                 var other=item("other","1001",now,1);
                 gate.admit("1001","model","other",true,two,terms).complete(other.id(),other.call(),two,terms,null);
                 assertThat(store.health().metering().paused()).isOne();
-                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("97");
+                assertThat(accounts.balance("1001").availablePoints()).isEqualTo("97");
             }
         }
         try(var db=PgFixture.open(root); var c=db.connection(); var s=c.createStatement();
             var store=new UsageStore(db,ZoneId.of("UTC"),new PlatformWallet(db))) {
             assertThat(store.health().metering().total()).isZero();
-            assertThat(store.balance("1001").settledUsd()).isEqualTo("97");
+            assertThat(store.balance("1001").settledPoints()).isEqualTo("97");
             assertThat(UsageDatabase.number(s,"""
                 SELECT count(*) FROM llm.usage_calls WHERE reason='metering_unavailable' AND outcome='rejected'
                 AND debit_status='not_admitted' AND debited=0 AND NOT submitted
@@ -233,8 +233,8 @@ class SettlementTest {
                     sql.execute("LOCK TABLE platform.credit_accounts IN ACCESS EXCLUSIVE MODE");
                     first.complete(sample.id(),sample.call(),sample.price(),PAID,null);
                     first.complete(sample.id(),sample.call(),sample.price(),PAID,null);
-                    assertThat(accounts.balance("1001").availableUsd()).isEqualTo("-0.0074");
-                    assertThat(accounts.balance("1001").pendingUsd()).isEqualTo("0.0174");
+                    assertThat(accounts.balance("1001").availablePoints()).isEqualTo("-0.0074");
+                    assertThat(accounts.balance("1001").pendingPoints()).isEqualTo("0.0174");
                     assertThatThrownBy(()->gate.admit("1001","model","channel",true,sample.price(),PAID))
                             .hasMessageContaining("insufficient_credits");
                     clock.set(5_000_000_000L);
@@ -250,13 +250,13 @@ class SettlementTest {
                 }
                 long deadline=System.nanoTime()+5_000_000_000L;
                 while (store.settlementHealth().waiting()>0 && System.nanoTime()<deadline) Thread.sleep(10);
-                assertThat(accounts.balance("1001").settledUsd()).isEqualTo("-0.0074");
+                assertThat(accounts.balance("1001").settledPoints()).isEqualTo("-0.0074");
                 topup(accounts,"1");
-                assertThat(accounts.balance("1001").availableUsd()).isEqualTo("0.9926");
+                assertThat(accounts.balance("1001").availablePoints()).isEqualTo("0.9926");
             }
         }
         try (var db=PgFixture.open(root)) {
-            assertThat(new PlatformWallet(db).balance("1001").availableUsd()).isEqualTo("0.9926");
+            assertThat(new PlatformWallet(db).balance("1001").availablePoints()).isEqualTo("0.9926");
         }
     }
 
@@ -354,13 +354,13 @@ class SettlementTest {
             assertThat(UsageDatabase.number(s,"SELECT count(*) FROM llm.credit_dates")).isEqualTo(2);
             assertThat(UsageDatabase.number(s,"SELECT max(first_seq) FROM llm.credit_dates")).isEqualTo(4);
             var today=reports.statement("1001",day,day);
-            assertThat(today.account().amounts().finishedOutsideUsd()).isEqualTo("0.0174");
+            assertThat(today.account().amounts().finishedOutsidePoints()).isEqualTo("0.0174");
             assertThat(today.account().amounts().discrepancyDays()).isZero();
-            assertThat(reports.statement("1001",before,before).account().amounts().postedOutsideUsd()).isEqualTo("0.0174");
+            assertThat(reports.statement("1001",before,before).account().amounts().postedOutsidePoints()).isEqualTo("0.0174");
             var receipt=reports.receipts("admin","1001",day,"llm",null,20);
             assertThat(receipt.rows()).hasSize(1);
             assertThat(receipt.rows().getFirst().id()).isEqualTo(late.id());
-            assertThat(receipt.projectedDebitUsd()).isEqualTo("0.0174");
+            assertThat(receipt.projectedDebitPoints()).isEqualTo("0.0174");
             assertThat(reports.receipts("admin","1001",before,"finished",null,20).rows()).hasSize(2);
             var worker=new UsageRollup(db,zone,()->0);
             while(worker.advance(true)) { /* drain */ }
@@ -368,7 +368,7 @@ class SettlementTest {
             assertThat(reports.statement("1001",day,day).days()).isEqualTo(today.days());
             s.execute("UPDATE llm.credit_totals SET debited=1");
             var damaged=reports.receipts("admin","1001",day,"llm",null,20);
-            assertThat(damaged.rawDebitUsd()).isEqualTo("0.0174").isNotEqualTo(damaged.projectedDebitUsd());
+            assertThat(damaged.rawDebitPoints()).isEqualTo("0.0174").isNotEqualTo(damaged.projectedDebitPoints());
             assertThat(reports.statement("1001",day,day).account().amounts().discrepancyDays()).isOne();
             s.execute("DELETE FROM llm.credit_progress");
             while(worker.advance(true)) { /* bounded financial rebuild */ }
@@ -382,7 +382,7 @@ class SettlementTest {
                     " SELECT gen_random_uuid(),'1001',1,1,1,'completed','missing' FROM generate_series(1,16385)");
             var behind=reports.statement("1001",day,day);
             assertThat(behind.period().catchingUp()).isTrue();
-            assertThat(behind.account().amounts().outgoingDifferenceUsd()).isNull();
+            assertThat(behind.account().amounts().outgoingDifferencePoints()).isNull();
             assertThat(behind.account().amounts().discrepancyDays()).isZero();
             while(changed.advance(true)) { /* catch up */ }
             assertThat(reports.statement("1001",day,day).days()).isEqualTo(today.days());

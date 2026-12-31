@@ -279,8 +279,8 @@ continue to validate the affected configuration together.
 | --- | --- |
 | `expiresAt` | Absolute ISO instant. Discovery and admission close at this server time. Extend an expired key to use it again. |
 | `maxConcurrency` | 1–1024 active calls across Native, Desktop and Playground. The shared charging group limit still applies. |
-| `dailyLimitUsd` | Nonnegative USD decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
-| `totalLimitUsd` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
+| `dailyLimitPoints` | Nonnegative point decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
+| `totalLimitPoints` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
 
 Limits use actual wallet debits, including pending settlement. Zero blocks new paid
 calls. Explicitly free and observation-only calls still require an enabled, unexpired
@@ -934,7 +934,7 @@ after the platform key is cleared. Disabling the account suspends new calls.
 group with at least one free or observation-only Playground route. Direct
 enrollment sends no Credits. For an agent, grant a group under **可发放方案**.
 An enabled agent with customer creation rights can use **邀请客户** to set
-the offer and USD gift per first enrollment, optionally capping total gifts
+the offer and point gift per first enrollment, optionally capping total gifts
 and successful signups. Share the copied link privately. Anyone with it may
 apply. Rotate a leaked link or pause new signups. Edits and rotation retain
 the cumulative totals and do not change existing customers. A changed offer
@@ -1004,11 +1004,11 @@ platform account changes or issuance of customer credentials.
 | Operation under `/api/v1/llm` | Result |
 | --- | --- |
 | `GET /agents` | Project directory with enabled state, enrollment ability and assigned counts. |
-| `GET /agents/statistics?period=month` | Successful USD consumption, active customers and freshness by agent ID. |
+| `GET /agents/statistics?period=month` | Successful consumption in points, active customers and freshness by agent ID. |
 | `GET` and `POST /agents/{id}/offers` | Inspect or replace offerable groups using the reviewed policy revision. The saved grant binds the group's stable identity. |
 | `GET /customers/statistics` | Totals, daily trend and top 100 customers. A customer is active after at least one complete success in the period. Model analysis requires `user` and `view=analysis`. |
 | `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
-| `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, four reported Token counts, actual USD amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
+| `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, four reported Token counts, actual point amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
 | `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current basic `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
 
 An agent logs in at `/llm/` and lands on **客户概览**. The other views
@@ -1044,12 +1044,12 @@ after a roster change or restart. The snapshot binds the caller, roster,
 time range, filters and corresponding committed sequence. The overview shows
 the reported Token count for interrupted and failed calls and how many
 supplied evidence. Successful calls alone
-contribute to the main USD value. Free calls show zero, unavailable amounts
+contribute to the main point total. Free calls show zero, unavailable amounts
 stay blank, estimates and failed observations are separate. A gap warning
 applies to both the view and export. These statistics do not issue charges,
 convert currency, allocate supplier costs or settle commissions.
 
-## USD Credits
+## Service points
 
 XA LLM and Batch Checks share the same [Platform Wallet](../server_jvm/README.md#user-credit-accounts)
 for each platform user. XA LLM determines the billable outcome and amount. The Usage Writer
@@ -1098,7 +1098,7 @@ Check the [settlement panel](deployment/README.md#usage-storage) before retrying
 `GET /api/v1/llm/credits` shows the member's own balance and policy. An insufficient balance
 returns 402. Exceeding the shared concurrency limit returns 429. Missing prices,
 unavailable metering or paused settlement return 503. Inspect X-XA-Access-Reason. No rejected request switches channels or runs for free.
-The Usage detail carries debitStatus and debitedUsd separately from consumptionUsd. Older calls
+The Usage detail carries debitStatus and debitedPoints separately from consumptionPoints. Older calls
 remain legacy. Customer reports expose only the scoped application debits.
 
 A paid call reserves space, never money. The single writer commits the new call rows and
@@ -1107,7 +1107,7 @@ aggregated account deltas in one transaction. Admission pauses at 2,048 unsettle
 An unresolved paid batch stays with the writer. A confirmed replay cannot debit twice.
 Inspect settlement in /usage/storage. Daily reports can lag. After a crash only committed
 funds are restored. The platform absorbs lost uncommitted work. Count and time thresholds
-do not guarantee a maximum USD exposure. No automatic historical repricing or deletion.
+do not guarantee a maximum point exposure. No automatic historical repricing or deletion.
 
 ### Wallet posting evidence
 
@@ -1207,12 +1207,15 @@ Neither missing nor failed evidence implies zero supplier charges.
 The four standard unit prices share one multiplier. For example, 10,000
 ordinary input, 2,000 output, 90,000 cache reads and zero cache writes at
 USD 1, 5, 0.10 and 1.25 per million give USD 0.029 in standard value.
-At 0.6× the consumption value is USD 0.0174. Both values describe consumption. Only an opted-in group can debit the platform USD account.
-There is no currency conversion or supplier-cost calculation.
-
-`price`, `pricing` and `valueUsd` retain their standard meanings.
-`consumptionUsd` is the integer standard amount multiplied by the factor
-in ten-thousandths, stored in `NUMERIC(25,0)` at 10^-16 USD resolution.
+The number on the price card is the point price. A reference of 0.029
+gives 0.029 standard points. At 0.6× the customer consumes 0.0174 points.
+Source currency describes the reference only. No currency conversion is applied.
+Only a charging group can debit the wallet.
+`price` retains the original reference and currency. `originalValue` is the
+source amount. `valuePoints` uses the same number. `consumptionPoints` applies
+the multiplier once in units of 10^-16 points, without any intermediate rounding.
+`priorValueUsd` and its coverage splits contain only pre-V20 references.
+Historical consumption and actual debits retain their original numeric values in points.
 Aggregates use PostgreSQL exact sums. Prices and amounts on the wire are
 decimal strings. `consumptionPricing` normally follows the standard status.
 A zero multiplier gives `free` and known zero even with no reference or
@@ -1236,7 +1239,7 @@ Under `/api/v1/llm` the new endpoints are:
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /usage/statistics` | Personal by default. Global requires `projects.manage` on `chat`. Basic totals and daily trends share both USD sums. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
+| `GET /usage/statistics` | Personal by default. Global requires `projects.manage` on `chat`. Basic totals and daily trends keep pre-cutover USD separate from service points. Global can rank the top 100 users or agents. Sort by `consumption`, `value` (standard), `tokens` or `requests`. |
 | `GET /usage/history` | Latest committed page by default. Filter on requestedChannel and streaming=true or false to isolate SSE or JSON. Pass an optional statistics snapshot for page one, then nextCursor as cursor. Default 50, maximum 100. The opaque boundary binds the authenticated scope, execution visibility and filters. Refresh after restart. |
 | `GET /usage/storage` | Storage state, last committed batch, backlog, known drops, potential gaps and bytes. Requires the same secure admin access as definitions. |
 | `GET /supply/model-reference` | Administrator access. Read the installed reference used for model details and Usage. |

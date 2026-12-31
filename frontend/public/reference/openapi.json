@@ -65,7 +65,7 @@
       },
       "Adjustment" : {
         "properties" : {
-          "amountUsd" : {
+          "amountPoints" : {
             "type" : "string"
           },
           "kind" : {
@@ -114,7 +114,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionUsd" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
           "freshness" : {
@@ -132,44 +132,44 @@
       },
       "Amounts" : {
         "properties" : {
-          "balanceDifferenceUsd" : {
+          "balanceDifferencePoints" : {
             "type" : "string"
           },
           "brokenContinuity" : {
             "type" : "boolean"
           },
-          "closingUsd" : {
+          "closingPoints" : {
             "type" : "string"
           },
           "discrepancyDays" : {
             "format" : "int32",
             "type" : "integer"
           },
-          "expectedClosingUsd" : {
+          "expectedClosingPoints" : {
             "type" : "string"
           },
-          "finishedOutsideUsd" : {
+          "finishedOutsidePoints" : {
             "type" : "string"
           },
-          "incomingDifferenceUsd" : {
+          "incomingDifferencePoints" : {
             "type" : "string"
           },
-          "incomingUsd" : {
+          "incomingPoints" : {
             "type" : "string"
           },
-          "openingUsd" : {
+          "openingPoints" : {
             "type" : "string"
           },
-          "outgoingDifferenceUsd" : {
+          "outgoingDifferencePoints" : {
             "type" : "string"
           },
-          "outgoingUsd" : {
+          "outgoingPoints" : {
             "type" : "string"
           },
-          "postedOutsideUsd" : {
+          "postedOutsidePoints" : {
             "type" : "string"
           },
-          "sourcesUsd" : {
+          "sourcesPoints" : {
             "additionalProperties" : {
               "type" : "string"
             },
@@ -310,22 +310,22 @@
       },
       "Balance" : {
         "properties" : {
-          "availableUsd" : {
+          "availablePoints" : {
             "type" : "string"
           },
           "currency" : {
             "type" : "string"
           },
-          "pendingUsd" : {
+          "pendingPoints" : {
             "type" : "string"
           },
           "reconciling" : {
             "type" : "boolean"
           },
-          "reservedUsd" : {
+          "reservedPoints" : {
             "type" : "string"
           },
-          "settledUsd" : {
+          "settledPoints" : {
             "type" : "string"
           }
         },
@@ -341,7 +341,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionUsd" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
           "groupId" : {
@@ -353,6 +353,9 @@
           "name" : {
             "type" : "string"
           },
+          "priorValueUsd" : {
+            "type" : "string"
+          },
           "requests" : {
             "format" : "int64",
             "type" : "integer"
@@ -361,7 +364,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "valueUsd" : {
+          "valuePoints" : {
             "type" : "string"
           }
         },
@@ -1286,16 +1289,16 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionPricing" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
-          "consumptionUsd" : {
+          "consumptionPricing" : {
             "type" : "string"
           },
           "debitStatus" : {
             "type" : "string"
           },
-          "debitedUsd" : {
+          "debitedPoints" : {
             "type" : "string"
           },
           "displayName" : {
@@ -2014,7 +2017,7 @@
       },
       "InvitationLink" : {
         "properties" : {
-          "budgetUsd" : {
+          "budgetPoints" : {
             "type" : "string"
           },
           "enabled" : {
@@ -2024,10 +2027,10 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "giftUsd" : {
+          "giftPoints" : {
             "type" : "string"
           },
-          "grantedUsd" : {
+          "grantedPoints" : {
             "type" : "string"
           },
           "group" : {
@@ -2060,7 +2063,7 @@
       },
       "InvitationManagement" : {
         "properties" : {
-          "availableUsd" : {
+          "availablePoints" : {
             "type" : "string"
           },
           "configured" : {
@@ -2121,7 +2124,7 @@
           "direct" : {
             "type" : "boolean"
           },
-          "giftUsd" : {
+          "giftPoints" : {
             "type" : "string"
           },
           "group" : {
@@ -2151,7 +2154,7 @@
       },
       "InvitationReceipt" : {
         "properties" : {
-          "giftUsd" : {
+          "giftPoints" : {
             "type" : "string"
           },
           "requestId" : {
@@ -2204,10 +2207,10 @@
           "authorization" : {
             "type" : "string"
           },
-          "budgetUsd" : {
+          "budgetPoints" : {
             "type" : "string"
           },
-          "giftUsd" : {
+          "giftPoints" : {
             "type" : "string"
           },
           "group" : {
@@ -2233,10 +2236,10 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "giftUsd" : {
+          "giftPoints" : {
             "type" : "string"
           },
-          "grantedUsd" : {
+          "grantedPoints" : {
             "type" : "string"
           }
         },
@@ -2287,7 +2290,7 @@
           "createdAt" : {
             "type" : "string"
           },
-          "dailyLimitUsd" : {
+          "dailyLimitPoints" : {
             "type" : "string"
           },
           "effectiveAssignments" : {
@@ -2329,7 +2332,7 @@
           "spend" : {
             "$ref" : "#/components/schemas/KeySpendView"
           },
-          "totalLimitUsd" : {
+          "totalLimitPoints" : {
             "type" : "string"
           },
           "unavailable" : {
@@ -2353,7 +2356,7 @@
           "authorization" : {
             "type" : "string"
           },
-          "dailyLimitUsd" : {
+          "dailyLimitPoints" : {
             "type" : "string"
           },
           "expiresAt" : {
@@ -2370,7 +2373,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "totalLimitUsd" : {
+          "totalLimitPoints" : {
             "type" : "string"
           }
         },
@@ -2399,7 +2402,7 @@
           "authorization" : {
             "type" : "string"
           },
-          "dailyLimitUsd" : {
+          "dailyLimitPoints" : {
             "type" : "string"
           },
           "expiresAt" : {
@@ -2412,7 +2415,7 @@
           "name" : {
             "type" : "string"
           },
-          "totalLimitUsd" : {
+          "totalLimitPoints" : {
             "type" : "string"
           }
         },
@@ -2436,7 +2439,7 @@
           "available" : {
             "type" : "boolean"
           },
-          "dailyUsd" : {
+          "dailyPoints" : {
             "type" : "string"
           },
           "lastUsedAt" : {
@@ -2448,7 +2451,7 @@
           "reportingZone" : {
             "type" : "string"
           },
-          "totalUsd" : {
+          "totalPoints" : {
             "type" : "string"
           },
           "trackingSince" : {
@@ -2535,17 +2538,17 @@
           "chargeCredits" : {
             "type" : "boolean"
           },
-          "consumptionPricing" : {
-            "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
+          "consumptionPoints" : {
             "type" : "string"
           },
-          "consumptionUsd" : {
+          "consumptionPricing" : {
+            "enum" : [ "priced", "estimated", "free", "unpriced", "incomplete", "not_applicable", "legacy" ],
             "type" : "string"
           },
           "debitStatus" : {
             "type" : "string"
           },
-          "debitedUsd" : {
+          "debitedPoints" : {
             "type" : "string"
           },
           "finalOutput" : {
@@ -2563,6 +2566,9 @@
           "multiplier" : {
             "type" : "string"
           },
+          "originalValue" : {
+            "type" : "string"
+          },
           "postingDay" : {
             "format" : "date",
             "type" : "string"
@@ -2577,7 +2583,7 @@
           "pricingReason" : {
             "type" : "string"
           },
-          "valueUsd" : {
+          "valuePoints" : {
             "type" : "string"
           }
         },
@@ -3125,17 +3131,20 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionUsd" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
-          "debitedUsd" : {
+          "debitedPoints" : {
             "type" : "string"
           },
           "estimated" : {
             "format" : "int64",
             "type" : "integer"
           },
-          "estimatedUsd" : {
+          "estimatedPoints" : {
+            "type" : "string"
+          },
+          "failedPoints" : {
             "type" : "string"
           },
           "failedSamples" : {
@@ -3145,9 +3154,6 @@
           "failedTokens" : {
             "format" : "int64",
             "type" : "integer"
-          },
-          "failedUsd" : {
-            "type" : "string"
           },
           "free" : {
             "format" : "int64",
@@ -3661,7 +3667,7 @@
           "createdAt" : {
             "type" : "string"
           },
-          "dailyLimitUsd" : {
+          "dailyLimitPoints" : {
             "type" : "string"
           },
           "enabled" : {
@@ -3691,7 +3697,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "totalLimitUsd" : {
+          "totalLimitPoints" : {
             "type" : "string"
           },
           "unavailable" : {
@@ -3710,7 +3716,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionUsd" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
           "id" : {
@@ -4051,7 +4057,10 @@
       },
       "Portion" : {
         "properties" : {
-          "consumptionUsd" : {
+          "consumptionPoints" : {
+            "type" : "string"
+          },
+          "priorValueUsd" : {
             "type" : "string"
           },
           "samples" : {
@@ -4062,7 +4071,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "valueUsd" : {
+          "valuePoints" : {
             "type" : "string"
           }
         },
@@ -4072,6 +4081,9 @@
         "properties" : {
           "conditional" : {
             "type" : "boolean"
+          },
+          "currency" : {
+            "type" : "string"
           },
           "rates" : {
             "$ref" : "#/components/schemas/Rates"
@@ -4284,16 +4296,16 @@
           "actor" : {
             "type" : "string"
           },
-          "afterUsd" : {
+          "afterPoints" : {
             "type" : "string"
           },
-          "amountUsd" : {
+          "amountPoints" : {
             "type" : "string"
           },
           "applied" : {
             "type" : "boolean"
           },
-          "beforeUsd" : {
+          "beforePoints" : {
             "type" : "string"
           },
           "createdAt" : {
@@ -4329,10 +4341,10 @@
           "period" : {
             "$ref" : "#/components/schemas/Period"
           },
-          "projectedDebitUsd" : {
+          "projectedDebitPoints" : {
             "type" : "string"
           },
-          "rawDebitUsd" : {
+          "rawDebitPoints" : {
             "type" : "string"
           },
           "rows" : {
@@ -5331,7 +5343,7 @@
       },
       "TaskCreditConfirmation" : {
         "properties" : {
-          "expectedAmountUsd" : {
+          "expectedAmountPoints" : {
             "type" : "string"
           },
           "expectedSeedCount" : {
@@ -5345,7 +5357,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "expectedAmountUsd", "expectedSeedCount", "requestId" ],
+        "required" : [ "expectedAmountPoints", "expectedSeedCount", "requestId" ],
         "type" : "object"
       },
       "TaskHistoryEntry" : {
@@ -5742,19 +5754,19 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionEstimatedUsd" : {
+          "consumptionEstimatedPoints" : {
             "type" : "string"
           },
           "consumptionIncomplete" : {
             "format" : "int64",
             "type" : "integer"
           },
+          "consumptionPoints" : {
+            "type" : "string"
+          },
           "consumptionUnpriced" : {
             "format" : "int64",
             "type" : "integer"
-          },
-          "consumptionUsd" : {
-            "type" : "string"
           },
           "consumptionValued" : {
             "format" : "int64",
@@ -5764,22 +5776,25 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "debitedUsd" : {
+          "debitedPoints" : {
             "type" : "string"
           },
           "estimated" : {
             "format" : "int64",
             "type" : "integer"
           },
-          "estimatedUsd" : {
+          "estimatedPoints" : {
             "type" : "string"
           },
-          "failedConsumptionUsd" : {
+          "failedConsumptionPoints" : {
             "type" : "string"
           },
           "failedConsumptionValued" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "failedPoints" : {
+            "type" : "string"
           },
           "failedSamples" : {
             "format" : "int64",
@@ -5788,9 +5803,6 @@
           "failedTokens" : {
             "format" : "int64",
             "type" : "integer"
-          },
-          "failedUsd" : {
-            "type" : "string"
           },
           "failedValued" : {
             "format" : "int64",
@@ -5834,6 +5846,15 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "priorEstimatedUsd" : {
+            "type" : "string"
+          },
+          "priorFailedUsd" : {
+            "type" : "string"
+          },
+          "priorValueUsd" : {
+            "type" : "string"
+          },
           "requests" : {
             "format" : "int64",
             "type" : "integer"
@@ -5850,7 +5871,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "valueUsd" : {
+          "valuePoints" : {
             "type" : "string"
           }
         },
@@ -6121,38 +6142,38 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "consumptionUsd" : {
+          "consumptionPoints" : {
             "type" : "string"
           },
           "debitCount" : {
             "format" : "int64",
             "type" : "integer"
           },
-          "debitedUsd" : {
+          "debitedPoints" : {
             "type" : "string"
           },
           "estimated" : {
             "format" : "int64",
             "type" : "integer"
           },
-          "estimatedUsd" : {
+          "estimatedPoints" : {
             "type" : "string"
           },
-          "exactUsd" : {
+          "exactPoints" : {
             "type" : "string"
           },
-          "failedConsumptionUsd" : {
+          "failedConsumptionPoints" : {
             "type" : "string"
           },
           "failedConsumptionValued" : {
             "format" : "int64",
             "type" : "integer"
           },
+          "failedPoints" : {
+            "type" : "string"
+          },
           "failedTokens" : {
             "$ref" : "#/components/schemas/UsageBusinessPortion"
-          },
-          "failedUsd" : {
-            "type" : "string"
           },
           "failedValued" : {
             "format" : "int64",
@@ -6207,6 +6228,18 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "priorEstimatedUsd" : {
+            "type" : "string"
+          },
+          "priorExactUsd" : {
+            "type" : "string"
+          },
+          "priorFailedUsd" : {
+            "type" : "string"
+          },
+          "priorValueUsd" : {
+            "type" : "string"
+          },
           "refused" : {
             "format" : "int64",
             "type" : "integer"
@@ -6230,7 +6263,7 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "valueUsd" : {
+          "valuePoints" : {
             "type" : "string"
           },
           "valued" : {
@@ -6242,29 +6275,29 @@
       },
       "UsageBusinessWallet" : {
         "properties" : {
-          "businessUsd" : {
+          "businessPoints" : {
             "type" : "string"
           },
-          "calendarDifferenceUsd" : {
+          "calendarDifferencePoints" : {
             "type" : "string"
           },
-          "completedUsd" : {
+          "completedPoints" : {
             "type" : "string"
           },
           "enabledAt" : {
             "format" : "int64",
             "type" : "integer"
           },
-          "postedFromOutsideUsd" : {
+          "postedFromOutsidePoints" : {
             "type" : "string"
           },
-          "postedLaterUsd" : {
+          "postedLaterPoints" : {
             "type" : "string"
           },
-          "postedUsd" : {
+          "postedPoints" : {
             "type" : "string"
           },
-          "postingDifferenceUsd" : {
+          "postingDifferencePoints" : {
             "type" : "string"
           },
           "status" : {
@@ -7842,7 +7875,7 @@
                 }
               }
             },
-            "description" : "Confirmed USD account response"
+            "description" : "Confirmed point account response"
           },
           "400" : {
             "content" : {
@@ -7900,7 +7933,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Read available, settled and pending USD credits",
+        "summary" : "Read available, settled and pending points",
         "tags" : [ "Development Users" ]
       }
     },
@@ -7940,7 +7973,7 @@
                 }
               }
             },
-            "description" : "Confirmed USD account response"
+            "description" : "Confirmed point account response"
           },
           "400" : {
             "content" : {
@@ -7998,7 +8031,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Read manual USD adjustments, most recent first",
+        "summary" : "Read manual point adjustments, most recent first",
         "tags" : [ "Development Users" ]
       },
       "post" : {
@@ -8030,7 +8063,7 @@
                 }
               }
             },
-            "description" : "Confirmed USD account response"
+            "description" : "Confirmed point account response"
           },
           "400" : {
             "content" : {
@@ -8098,7 +8131,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Apply a USD adjustment once by requestId. A rejected correction retains its original result.",
+        "summary" : "Apply a point adjustment once by requestId. A rejected correction retains its original result.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -8129,7 +8162,7 @@
                 }
               }
             },
-            "description" : "Confirmed USD account response"
+            "description" : "Confirmed point account response"
           },
           "400" : {
             "content" : {
@@ -8187,7 +8220,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Look up the immutable USD adjustment receipt. Absence does not prove rollback.",
+        "summary" : "Look up the immutable point adjustment receipt. Absence does not prove rollback.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -9071,7 +9104,7 @@
     },
     "/api/v1/llm/consumption" : {
       "get" : {
-        "description" : "USD per million tokens. Final prices use admission-time terms. Requires chat.use and chat Project.",
+        "description" : "Point prices per million tokens. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.",
         "operationId" : "channels",
         "responses" : {
           "200" : {
@@ -9560,7 +9593,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Read only the logged-in member's USD balance and XA LLM charging conditions",
+        "summary" : "Read only the logged-in member's point balance and XA LLM charging conditions",
         "tags" : [ "Tasks" ]
       }
     },
@@ -9660,7 +9693,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Export all matching customer summaries in USD",
+        "summary" : "Export all matching customer summaries in points",
         "tags" : [ "Tasks" ]
       }
     },
@@ -9764,7 +9797,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Customer totals, trend and rankings in USD",
+        "summary" : "Customer totals, trend and rankings in points",
         "tags" : [ "Tasks" ]
       }
     },
@@ -9859,7 +9892,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
+            "description" : "Insufficient service points or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {
@@ -10087,7 +10120,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Create or edit my invitation. Use revision zero to create. Shared wallet USD amounts are decimal strings.",
+        "summary" : "Create or edit my invitation. Use revision zero to create. Shared wallet point amounts are decimal strings.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -10382,7 +10415,7 @@
     },
     "/api/v1/llm/keys/{keyId}/configure" : {
       "post" : {
-        "description" : "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. USD strings accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
+        "description" : "Requires chat.use and chat Project. Send revision and changes. Omitted controls stay unchanged. Null clears a limit or expiry. Point amounts accept up to six decimal places. Zero blocks new paid calls. Already admitted work may exceed limits.",
         "operationId" : "configure",
         "parameters" : [ {
           "in" : "path",
@@ -10974,7 +11007,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
+            "description" : "Insufficient service points or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {
@@ -13656,7 +13689,7 @@
     },
     "/api/v1/llm/usage/history" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters inspect up to 50000 candidates. Business detail returns a continuation when a scan is incomplete.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). Amounts in points. Original reference values keep the source currency. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Sparse filters inspect up to 50000 candidates. Business detail returns a continuation when a scan is incomplete.",
         "operationId" : "history_1",
         "parameters" : [ {
           "description" : "Short-lived cache for unpinned first pages only",
@@ -13864,7 +13897,7 @@
     },
     "/api/v1/llm/usage/statistics" : {
       "get" : {
-        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
+        "description" : "Requires chat.use and chat Project. scope=me or global (projects.manage for chat). period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. Exact messageId or callId without a period searches all history. Filter by user (global only), key, model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), consumptionPricing, group (global only, historical UUID or legacy/unassigned). Amounts in points. Original reference values keep the source currency. Global only: agentId or customerKind (direct, managed or other). host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters. Basic uses user-day results. Only user, agentId and customerKind filters and user/agent rankings apply. Analysis supports period=15m, all dimensions and percentiles. At most 50000 indexed candidates. A superseded basic snapshot requires refresh. History accepts the previous boundary for reconciliation.",
         "operationId" : "statistics",
         "parameters" : [ {
           "in" : "query",
@@ -14175,7 +14208,7 @@
             "description" : "Access key is missing or invalid"
           },
           "402" : {
-            "description" : "Insufficient USD Credits or personal Key daily or total debit limit reached"
+            "description" : "Insufficient service points or personal Key daily or total debit limit reached"
           },
           "403" : {
             "content" : {

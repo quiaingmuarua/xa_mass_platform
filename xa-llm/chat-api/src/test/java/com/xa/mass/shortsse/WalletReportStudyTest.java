@@ -78,18 +78,18 @@ class WalletReportStudyTest {
                 tick=System.nanoTime();
                 var period=reports.overview("root",start,end,"difference",null,null,20);
                 all[i]=(System.nanoTime()-tick)/1000000;
-                assertThat(period.totals().outgoingUsd()).isEqualTo("1240");
-                assertThat(period.totals().expectedClosingUsd()).isEqualTo("198760");
+                assertThat(period.totals().outgoingPoints()).isEqualTo("1240");
+                assertThat(period.totals().expectedClosingPoints()).isEqualTo("198760");
                 assertThat(period.discrepancies()).isZero();
                 tick=System.nanoTime();
                 var one=reports.statement("load1000",start,end);
                 account[i]=(System.nanoTime()-tick)/1000000;
                 assertThat(one.days()).hasSize(62);
-                assertThat(one.account().amounts().outgoingUsd()).isEqualTo("0.62");
+                assertThat(one.account().amounts().outgoingPoints()).isEqualTo("0.62");
                 tick=System.nanoTime();
                 var raw=reports.receipts("root","load1000",end,"llm",null,20);
                 detail[i]=(System.nanoTime()-tick)/1000000;
-                assertThat(raw.rawDebitUsd()).isEqualTo("0.01").isEqualTo(raw.projectedDebitUsd());
+                assertThat(raw.rawDebitPoints()).isEqualTo("0.01").isEqualTo(raw.projectedDebitPoints());
                 assertThat(raw.nextCursor()).isNotNull();
             }
             Arrays.sort(all);Arrays.sort(account);Arrays.sort(detail);

@@ -1,12 +1,12 @@
 import { can } from "@/access-policy";
-import type { UsdTransport, receiptSchema } from "./usd";
+import type { PointsTransport, receiptSchema } from "./points";
 import type { z } from "zod";
 
 import type { MockCreditSource } from "./mock-source";
 import { CreditSubmissionUnknown } from "./model";
 
-// Console and Batch Checks share this single demo account. Integer units are micro-USD.
-export function mockUsd(accounts: MockCreditSource): UsdTransport {
+// Console and Batch Checks share this single demo account. Integer units are micro-积分.
+export function mockPoints(accounts: MockCreditSource): PointsTransport {
   const receipts = new Map<string, z.infer<typeof receiptSchema>>();
   const money = (value: bigint) =>
     (value / 1000000n).toString() +
@@ -21,11 +21,11 @@ export function mockUsd(accounts: MockCreditSource): UsdTransport {
     const value = BigInt((await accounts.account(caller, id)).balance);
     if (!path)
       return {
-        currency: "USD",
-        availableUsd: money(value),
-        settledUsd: money(value),
-        pendingUsd: "0",
-        reservedUsd: "0",
+        currency: "POINTS",
+        availablePoints: money(value),
+        settledPoints: money(value),
+        pendingPoints: "0",
+        reservedPoints: "0",
         reconciling: false
       };
     if (input) {
@@ -34,7 +34,7 @@ export function mockUsd(accounts: MockCreditSource): UsdTransport {
         if (
           prev.userId !== id ||
           prev.actor !== caller.userId ||
-          prev.amountUsd !== input.amountUsd ||
+          prev.amountPoints !== input.amountPoints ||
           prev.kind !== input.kind ||
           prev.reason !== input.reason ||
           prev.reference !== input.reference
@@ -42,10 +42,10 @@ export function mockUsd(accounts: MockCreditSource): UsdTransport {
           throw new Error("HTTP 409");
         return prev;
       }
-      const [whole, decimal = ""] = input.amountUsd.replace("-", "").split(".");
+      const [whole, decimal = ""] = input.amountPoints.replace("-", "").split(".");
       const delta =
         Number(whole + decimal.padEnd(6, "0")) *
-        (input.amountUsd.startsWith("-") ? -1 : 1);
+        (input.amountPoints.startsWith("-") ? -1 : 1);
       let lost = false;
       try {
         await accounts.adjust(caller, id, {
@@ -69,8 +69,8 @@ export function mockUsd(accounts: MockCreditSource): UsdTransport {
         ...input,
         userId: id,
         actor: caller.userId,
-        beforeUsd: money(value),
-        afterUsd: money(applied ? next : value),
+        beforePoints: money(value),
+        afterPoints: money(applied ? next : value),
         createdAt: Date.now(),
         applied
       };

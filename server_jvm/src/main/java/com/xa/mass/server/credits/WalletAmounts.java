@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.xa.mass.server.credits.PlatformWallet.usd;
+import static com.xa.mass.server.credits.PlatformWallet.points;
 import static java.math.BigDecimal.ZERO;
 
 /** Fold each account/day before combining users. Discrepancy counts never cancel. */
@@ -49,13 +49,13 @@ final class WalletAmounts {
 
     WalletReconciliation.Amounts result(boolean complete) {
         var rows=new LinkedHashMap<String,String>();
-        sources.forEach((k,v)->rows.put(k,usd(v)));
+        sources.forEach((k,v)->rows.put(k,points(v)));
         var expected=complete && opening!=null ? opening.add(receiptIn).subtract(receiptOut) : null;
-        return new WalletReconciliation.Amounts(opening==null ? null : usd(opening),
-                missingActivity ? null : usd(in),missingActivity ? null : usd(out),closing==null ? null : usd(closing),rows,
-                missingActivity ? null : usd(in.subtract(receiptIn)),complete && !missingActivity ? usd(out.subtract(receiptOut)) : null,
-                expected==null ? null : usd(expected),expected==null || closing==null ? null : usd(closing.subtract(expected)),
-                complete ? usd(outsideFinish) : null,complete ? usd(outsidePosting) : null,
+        return new WalletReconciliation.Amounts(opening==null ? null : points(opening),
+                missingActivity ? null : points(in),missingActivity ? null : points(out),closing==null ? null : points(closing),rows,
+                missingActivity ? null : points(in.subtract(receiptIn)),complete && !missingActivity ? points(out.subtract(receiptOut)) : null,
+                expected==null ? null : points(expected),expected==null || closing==null ? null : points(closing.subtract(expected)),
+                complete ? points(outsideFinish) : null,complete ? points(outsidePosting) : null,
                 discrepancies.size(),broken);
     }
 }

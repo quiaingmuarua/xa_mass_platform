@@ -27,7 +27,7 @@ final class BatchCheckConfigurationStore {
         effective = read();
     }
 
-    // V12 deliberately leaves all imported prices unset until the operator saves a USD price.
+    // V12 deliberately leaves all imported prices unset until the operator saves a points price.
     static String migratePrices(String document) {
         var original=Jsons.parseObject(document);
         var settings=new LinkedHashMap<String,Object>(original);
@@ -37,9 +37,9 @@ final class BatchCheckConfigurationStore {
             var fields=new TreeMap<String,Object>();
             ((Map<?,?>)entry.getValue()).forEach((key,value)->fields.put((String)key,value));
             if (fields.containsKey("unitPrice")) {
-                if (fields.containsKey("unitPriceUsd") || BatchCheckSpecification.integer(fields.remove("unitPrice"))<1)
+                if (fields.containsKey("unitPricePoints") || BatchCheckSpecification.integer(fields.remove("unitPrice"))<1)
                     throw new IllegalArgumentException("Ambiguous legacy pricing");
-                fields.put("unitPriceUsd","");
+                fields.put("unitPricePoints","");
             }
             checks.put((String)entry.getKey(),fields);
         }
@@ -199,9 +199,19 @@ final class BatchCheckConfigurationStore {
         try (var query = connection.createStatement();
              var rows = query.executeQuery("SELECT document,fingerprint FROM batch_checks.configuration WHERE singleton")) {
             if (!rows.next()) return null;
-            var saved = new Snapshot(BatchCheckSettings.parse(Jsons.parseObject(rows.getString(1)), contracts));
-            if (!saved.fingerprint().equals(rows.getString(2))) throw new SQLException("Batch Checks fingerprint mismatch");
-            return saved;
+            // Keep the original CAS identity until the first explicit edit. V12–V19 prices
+            // are already in the correct numerical units, only the public field name changed.
+            var document=Jsons.parseObject(rows.getString(1));
+            var fingerprint=rows.getString(2);
+            if (!fingerprintOfMap(document).equals(fingerprint)) throw new SQLException("Batch Checks fingerprint mismatch");
+            if (document.get("checks") instanceof Map<?,?> checks) {
+                for (var item : checks.values()) if (item instanceof Map<?,?> check && check.containsKey("unitPriceUsd")) {
+                    if (check.containsKey("unitPricePoints")) throw new SQLException("Ambiguous Batch Checks price");
+                    @SuppressWarnings("unchecked") var fields=(Map<String,Object>)check;
+                    fields.put("unitPricePoints",fields.remove("unitPriceUsd"));
+                }
+            }
+            return new Snapshot(fingerprint, BatchCheckSettings.parse(document, contracts));
         }
     }
 

@@ -132,8 +132,8 @@ class BatchChecksTest {
         assertEquals("一\n二\n二\n三", body);
         assertTrue(contentType.startsWith("text/plain"));
         response = """
-                {"taskId":"t","userId":"owner","unitPriceUsd":"0.000007","itemCount":2,"seedCount":3,"amountUsd":"0.000021",
-                 "balanceUsd":"0.0000090000000001","status":"charged","requestId":"a/b","requestStatus":"applied"}
+                {"taskId":"t","userId":"owner","unitPricePoints":"0.000007","itemCount":2,"seedCount":3,"amountPoints":"0.000021",
+                 "balancePoints":"0.0000090000000001","status":"charged","requestId":"a/b","requestStatus":"applied"}
                 """;
         var quote = checks.quote("t", "a/b");
         assertEquals("/api/v1/batch-checks/tasks/t/credits?requestId=a%2Fb", path);
@@ -141,7 +141,7 @@ class BatchChecksTest {
         response = "{\"status\":\"unchanged\"}";
         checks.approve("t", receipt.itemCount(), "a/b", quote.seedCount(), quote.amount());
         assertEquals(JsonParser.parseString("""
-                {"expectedItemCount":2,"credits":{"requestId":"a/b","expectedSeedCount":3,"expectedAmountUsd":"0.000021"}}
+                {"expectedItemCount":2,"credits":{"requestId":"a/b","expectedSeedCount":3,"expectedAmountPoints":"0.000021"}}
                 """), JsonParser.parseString(body));
     }
 
