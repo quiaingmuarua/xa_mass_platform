@@ -325,7 +325,7 @@ class ReleasePromotionTest(unittest.TestCase):
         notes = release.release_contract("5.4.0")
         self.assertTrue(notes.startswith("# XA Mass v5.4.0"))
         for expected in ("v5.3.0", "PostgreSQL 17", "V10", "V11", "V12", "V13", "V14", "V15",
-                         "minimum_runtime_contract", "unitPricePoints", "GitHub", "Google", "invitation",
+                         "minimum_runtime_contract", "unitPriceUsd", "GitHub", "Google", "invitation",
                          "xa-mass deploy", "--accept-calls", "NO_CHANGE"):
             self.assertIn(expected, notes)
 
