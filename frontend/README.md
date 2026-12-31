@@ -476,6 +476,15 @@ late preparation/call responses stay attached to their original operation.
 SDK guide and task history. Enter through the model or personal Key. Personal
 history can request temporary media links for its owner. Global account
 tracing exposes no customer media. The Preview uses synthetic task rows only.
+In **用户组** review the mapped video prices, multiplier, affected users and
+Keys before activating a channel. Permission withdrawal preserves accepted
+work and saved Key selections. **视频接入指南** quotes an owned Key on demand.
+**视频任务** separates the original reservation from the confirmed charge and
+can filter unresolved tasks. Managers can recheck the original account. Only
+a platform wallet manager who also manages chat can record a waiver.
+Show video reservations within reserved points and Key occupancy. Customer
+lists, exports, trends and agent months separate Messages and video pricing,
+generation counts and actual debits. A video's tokens never enter text totals.
 
 In a [local Preview](../distribution/server/PREVIEW.md#console-chat), use the printed
 HTTP origin for both workspaces in the same tab. The integration guide uses the

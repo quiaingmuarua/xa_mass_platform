@@ -277,6 +277,13 @@ public final class DatabaseCommand {
     private static void verifyWallet(Connection connection) throws SQLException {
         try (var q=connection.createStatement(); var r=q.executeQuery("""
                 SELECT NOT has_table_privilege('xa_mass_runtime','platform.credit_days','UPDATE,DELETE')
+                   AND NOT has_table_privilege('xa_mass_runtime','llm.video_receipts','UPDATE,DELETE')
+                   AND has_table_privilege('xa_mass_runtime','llm.customer_videos','SELECT')
+                   AND NOT has_table_privilege('xa_mass_runtime','llm.customer_videos','INSERT,UPDATE,DELETE')
+                   AND NOT has_column_privilege('xa_mass_runtime','llm.video_tasks','quote','UPDATE')
+                   AND has_column_privilege('xa_mass_runtime','llm.video_tasks','review_code','UPDATE')
+                   AND has_table_privilege('xa_mass_runtime','platform.credit_holds','DELETE')
+                   AND NOT has_table_privilege('xa_mass_runtime','platform.credit_holds','UPDATE')
                    AND has_column_privilege('xa_mass_runtime','llm.usage_calls','price_currency','INSERT')
                    AND has_column_privilege('xa_mass_runtime','llm.usage_user_day','service_points','UPDATE')
                    AND has_column_privilege('xa_mass_runtime','llm.usage_instance_day','service_points','UPDATE')
@@ -313,6 +320,18 @@ public final class DatabaseCommand {
             statement.execute("GRANT USAGE ON SCHEMA platform, history, llm, batch_checks TO xa_mass_runtime");
             statement.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA history,llm,batch_checks TO xa_mass_runtime");
             statement.execute("REVOKE UPDATE,DELETE ON llm.usage_calls FROM xa_mass_runtime");
+            try (var tables=statement.executeQuery("SELECT to_regclass('llm.video_receipts') IS NOT NULL")) {
+                tables.next();
+                if (tables.getBoolean(1)) {
+                    statement.execute("REVOKE UPDATE,DELETE ON llm.video_receipts,llm.video_tasks FROM xa_mass_runtime");
+                    statement.execute("REVOKE INSERT,UPDATE,DELETE ON llm.video_statement,llm.video_holds,llm.customer_videos FROM xa_mass_runtime");
+                    statement.execute("""
+                        GRANT UPDATE (host,instance,upstream_id,state,created_at,updated_at,details,completion_tokens,
+                                      total_tokens,error_code,deleted_at,finished_at,review_code,checked_at,late_evidence)
+                        ON llm.video_tasks TO xa_mass_runtime
+                        """);
+                }
+            }
             try(var tables=connection.getMetaData().getTables(null,"batch_checks","task_charges",null)){
                 if(tables.next()){
                     statement.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA batch_checks TO xa_mass_runtime");

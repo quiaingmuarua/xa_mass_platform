@@ -42,8 +42,8 @@ The catalog alone cannot serve requests. Configure [personal consumption](#perso
 [remote management](#remote-instance-management) only where needed. The
 Provider user authenticates each Worker. The Host key identifies a deployment.
 
-For the [Seedance pilot](../video-api/README.md), configure the
-[qualified host dimensions and test users](../../distribution/server/src/main/dist/examples/xa-llm/README.md#video-pilot).
+For the [Seedance service](../video-api/README.md), configure the
+[qualified host dimensions and group access](../../distribution/server/src/main/dist/examples/xa-llm/README.md#video-service).
 The personal client base URL is `https://<console>/api/v1/llm/ark/v3`.
 Video uses managed built-in instances exclusively.
 

@@ -84,6 +84,14 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             this(groupIdentity,groupId,groupName,multiplierUnits,false,4);
         }
     }
+    /** Called once after a durable resolution or a known failed create. Revocation is permanent. */
+    public void resolveVideo(String user,String key,BigDecimal held,BigDecimal debit,long finished) {
+        var index=snapshot();
+        var meter=index.meters.get(key);
+        var credential=index.state.keys.get(key);
+        if (meter!=null && credential!=null && user.equals(credential.owner())) meter.resolve(held,debit,finished);
+    }
+
     public record Billing(boolean chargeCredits, int userConcurrency) {}
     public Billing billing(String user) {
         var group=snapshot().state.policy.forUser(user);
@@ -243,8 +251,10 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             for (var selection : credential.key.assignments.entrySet()) {
                 String id = selection.getValue();
                 var provider = d.apiProviders().get(id);
-                if (group == null || provider == null || provider.modelMapping().keySet().stream().noneMatch(model ->
-                        group.covers(id, model, d) && selection.getKey().equals(d.actualModels().get(model).modelProvider())))
+                // A paused channel remains a valid saved selection, never a live grant.
+                var grant=group==null?null:group.channels().get(id);
+                if (provider == null || grant == null || grant.covered(provider).stream().noneMatch(model ->
+                        selection.getKey().equals(d.actualModels().get(model).modelProvider())))
                     throw invalid("assignments");
             }
         }
@@ -345,9 +355,17 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         var index = snapshot();
         var group = index.state.policy.forUser(owner);
         boolean active = group != null && group.enabled();
+        var choices=active ? group.choices(definitions.routing()) : Map.of();
         return index.keysOf(owner).stream()
-                .map(key -> new KeyAccess(key, active ? key.assignments : Map.of(),
+                .map(key -> new KeyAccess(key, effective(key,choices),
                         expired(key), index.meters.get(key.keyId).view())).toList();
+    }
+
+    private static Map<String,String> effective(PersonalKey key, Map<?,?> choices) {
+        if (choices.keySet().containsAll(key.assignments.values())) return key.assignments;
+        var retained=new TreeMap<>(key.assignments);
+        retained.values().retainAll(choices.keySet());
+        return Map.copyOf(retained);
     }
 
     public void validateQueries(java.util.function.Consumer<com.xa.mass.kernel.assignment.WorkerQuery> validator) {
@@ -365,7 +383,10 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         if (group == null || !group.enabled())
             return new Access(group == null ? "" : group.name(), false, Map.of(), Map.of(), "");
         var d = definitions.routing();
-        return new Access(group.name(), true, group.choices(d), group.defaults(), authorization(group, d));
+        var choices=group.choices(d);
+        var defaults=new TreeMap<>(group.defaults());
+        defaults.values().removeIf(id->!choices.containsKey(id));
+        return new Access(group.name(), true, choices, defaults, authorization(group, d));
     }
 
     public Set<String> allowedModels(String owner, SupplyDefinitions.Directory d) {
@@ -830,8 +851,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 bound.add(member);
             }
             var previous = before == null || !before.enabled() ? Map.<String,EligibleChannel>of() : before.choices(d);
-            var retained = after == null ? Map.<String,EligibleChannel>of() : after.choices(d);
-            var following = after == null || !after.enabled() ? Map.<String,EligibleChannel>of() : retained;
+            var retained = after == null ? Map.<String,EligibleChannel>of() : after.choices(d,true);
+            var following = after == null || !after.enabled() ? Map.<String,EligibleChannel>of() : after.choices(d);
             var changes = changes(previous, following);
             var multipliers = new ArrayList<MultiplierChange>();
             if (after != null) after.channels().forEach((channel, grant) -> {
@@ -1133,6 +1154,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
 
         // A single request holds its original meter, even after rotation, reconfiguration or removal.
         public void admit(Terms expected, boolean paid, Runnable reserve) {
+            admit(expected,paid,reserve,BigDecimal.ZERO);
+        }
+        public void admitVideo(Terms expected,BigDecimal units) {
+            admit(expected,units.signum()>0,()->{},units);
+        }
+        private void admit(Terms expected,boolean paid,Runnable reserve,BigDecimal units) {
             var meter = snapshot().meters.get(key.keyId);
             if (meter == null) throw new Failure(403, "key_required");
             synchronized (meter) {
@@ -1144,6 +1171,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     throw new Failure(403,"channel_changed");
                 if (held != null) throw new IllegalStateException("Duplicate Key admission");
                 meter.acquire(latest,paid,reserve);
+                if (units.signum()>0) meter.hold(units);
                 held = meter;
             }
         }

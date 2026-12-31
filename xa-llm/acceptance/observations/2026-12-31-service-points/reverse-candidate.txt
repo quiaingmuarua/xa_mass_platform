@@ -1,0 +1,8 @@
+CREDITS users=1 keys=1 cpuMs=3600 paid=false n=10000 elapsed=10.040 visibleP99=102 peak=100 wal=10253296
+ADMIT users=1 keys=1 n=10000 p50ns=1737 p95ns=39019 p99ns=189402 alloc50=152 alloc95=216
+CREDITS users=1 keys=1 cpuMs=3020 paid=true n=10000 elapsed=10.010 visibleP99=104 peak=100 wal=10196416
+ADMIT users=1 keys=3 n=10000 p50ns=668 p95ns=8565 p99ns=30759 alloc50=96 alloc95=96
+CREDITS users=1 keys=3 cpuMs=1230 paid=true n=10000 elapsed=10.007 visibleP99=104 peak=100 wal=10221488
+CREDITS users=1000 keys=3000 cpuMs=2090 paid=false n=10000 elapsed=10.005 visibleP99=105 peak=100 wal=10581632
+ADMIT users=1000 keys=3000 n=10000 p50ns=1101 p95ns=9016 p99ns=45009 alloc50=56 alloc95=104
+CREDITS users=1000 keys=3000 cpuMs=1750 paid=true n=10000 elapsed=10.008 visibleP99=105 peak=100 wal=15321176

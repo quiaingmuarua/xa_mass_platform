@@ -44,6 +44,90 @@ class CustomerUsageTest {
         return new UsageStore.Item(e.id(),e.call(),PRICE,terms(units==3000 ? "VIP" : "Standard",units));
     }
 
+    @Test void onlyFinalVideoReceiptsEnterTheAuthorizedCustomersCombinedStatement() throws Exception {
+        try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
+             var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
+            var partner=users.authenticate(createAgent(users,"agenta","East").accessKey());
+            var other=users.authenticate(createAgent(users,"agentb","West").accessKey());
+            consumption.enroll(ADMIN,"alice","Alice","","","agenta");
+            consumption.enroll(ADMIN,"bobby","Bob","","","agenta");
+            consumption.enroll(ADMIN,"david","David","","","agentb");
+            var ledger=new UsageDatabase(db);
+            ledger.append(List.of(priced("aaa","alice",3000)),System.currentTimeMillis(),null,null);
+            awaitProjection(store);
+            var q=new UsageQueries(store,users);
+            var reports=new CustomerUsage(store,q,users,Set::of);
+            var initial=reports.list(partner,Map.of());
+            long now=System.currentTimeMillis();
+            receipt(db,"david","hidden",now);
+            assertThat(reports.list(partner,Map.of("snapshot",initial.snapshot())).total()).isEqualTo(2);
+            assertThat(reports.statistics(other,Map.of()).totals().consumptionPoints()).isEqualTo("2.035404");
+            receipt(db,"bobby","first",now);
+            receipt(db,"alice","second",now);
+            assertThatThrownBy(()->reports.list(partner,Map.of("snapshot",initial.snapshot())))
+                    .hasMessageContaining("usage_snapshot_changed");
+            var totals=reports.statistics(partner,Map.of());
+            var m=totals.totals();
+            assertThat(totals.activeCustomers()).isEqualTo(2);
+            assertThat(m.requests()).isOne();
+            assertThat(m.tokens()).isEqualTo(102000);
+            assertThat(m.services().videoTasks()).isEqualTo(2);
+            assertThat(m.services().videoTokens()).isEqualTo(161540);
+            assertThat(m.services().messageConsumptionPoints()).isEqualTo("0.0087");
+            assertThat(m.services().videoConsumptionPoints()).isEqualTo("4.070808");
+            assertThat(m.consumptionPoints()).isEqualTo("4.079508");
+            assertThat(m.debitedPoints()).isEqualTo("4.070808");
+            assertThat(CustomerUsage.monthly(store).forAgent("agenta").consumptionPoints()).isEqualTo(m.consumptionPoints());
+            assertThat(totals.trend()).filteredOn(p->p.services()!=null&&p.services().videoTasks()>0).hasSize(1);
+            assertThat(reports.list(partner,Map.of("activity","unused")).rows()).isEmpty();
+            assertThat(reports.list(partner,Map.of("activity","active")).rows())
+                    .extracting(CustomerUsage.Customer::userId).containsExactly("alice","bobby");
+            var analysis=reports.statistics(partner,Map.of("user","alice","view","analysis","model","movie"));
+            assertThat(analysis.totals().requests()).isZero();
+            assertThat(analysis.models()).extracting(CustomerUsage.Point::consumptionPoints).containsExactly("2.035404");
+            var history=reports.history(partner,Map.of("user","alice","limit","1"));
+            assertThat(history.rows()).singleElement().satisfies(v->{
+                assertThat(v.service()).isEqualTo("video");
+                assertThat(v.input()).isNull();
+                assertThat(v.videoTokens()).isEqualTo(80770);
+                assertThat(v.debitedPoints()).isEqualTo("2.035404");
+            });
+            var next=Map.of("user","alice","limit","1","cursor",history.nextCursor());
+            assertThat(reports.history(partner,next).rows()).extracting(CustomerUsage.Detail::service).containsExactly("messages");
+            var out=new MockHttpServletResponse();
+            reports.export(partner,Map.of("snapshot",totals.snapshot()),new CustomerCsv(out));
+            assertThat(out.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("视频实扣积分","实扣合计积分","2.035404","2.044104","80770").doesNotContain("david","hidden");
+            assertThat(JSON.writeValueAsString(List.of(totals,history,analysis))).doesNotContain("david","private",
+                    "channel","upstream","host","multiplier","wallet","keyId","requestId","groupIdentity");
+            receipt(db,"alice","late",now);
+            assertThatThrownBy(()->reports.history(partner,next)).hasMessageContaining("usage_snapshot_changed");
+            assertThat(reports.history(partner,Map.of("user","alice")).rows()).hasSize(3);
+            assertThat(q.statistics(ADMIN,Map.of("scope","global")).totals().consumptionPoints()).isEqualTo("0.0087");
+        }
+    }
+
+    private static void receipt(RuntimeDatabase db,String owner,String id,long now) throws Exception {
+        db.inTransaction(c->{
+            try(var q=c.prepareStatement("""
+                    INSERT INTO llm.video_tasks(id,user_id,key_id,model,requested_model,channel,host,instance,
+                         upstream_id,state,submitted_at,created_at,updated_at,completion_tokens)
+                      VALUES (?,?,'private','movie','alias','private','private','private',?,'succeeded',?,0,0,80770)
+                    """)){
+                UsageDatabase.bind(q,id,owner,id,now);
+                q.executeUpdate();
+            }
+            try(var q=c.prepareStatement("""
+                    INSERT INTO llm.video_receipts(task_id,status,finished,recorded_at,standard,consumption,debited,posting_day)
+                      VALUES (?,'settled',?,?,22615600000000000,20354040000000000,20354040000000000,current_date)
+                    """)){
+                UsageDatabase.bind(q,id,now,now);
+                q.executeUpdate();
+            }
+            return null;
+        });
+    }
+
     @Test void theSameGroupsCanCrossCustomersWhileOnlyTheCallerRosterIsReadable() throws Exception {
         try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
              var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {

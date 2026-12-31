@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ServiceBreakdown from "../shared/ServiceBreakdown.vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { z } from "zod";
 import { ElDialog } from "element-plus";
@@ -188,7 +189,7 @@ onBeforeUnmount(() => {
               <th>状态</th>
               <th>名下客户</th>
               <th>本月活跃</th>
-              <th>本月实际消费 · 积分</th>
+              <th>本月消费计价合计 · 积分</th>
               <th>管理</th>
             </tr>
           </thead>
@@ -222,6 +223,10 @@ onBeforeUnmount(() => {
                   :title="points(a.month?.consumptionPoints, true)"
                   >{{ points(a.month?.consumptionPoints) }}</router-link
                 >
+                <small v-if="a.month"
+                  >实扣合计 {{ points(a.month.debitedPoints, true) }}</small
+                >
+                <ServiceBreakdown :value="a.month?.services" />
                 <small v-if="a.month && a.month.valued < a.month.completed"
                   >{{ a.month.completed - a.month.valued }} 次未计入</small
                 >
@@ -250,7 +255,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <p class="llm-muted">
-      活跃客户指本月至少有一次成功调用的客户。账期按平台报告时区划分。
+      活跃客户指本月至少有一次成功对话或已结算成功视频的客户。账期按平台报告时区划分。
     </p>
     <ElDialog
       :model-value="!!target"

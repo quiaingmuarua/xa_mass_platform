@@ -21,14 +21,14 @@ class VideoTaskStoreTest {
                     """);
                 return null;
             });
-            var store = new VideoTaskStore(db,2);
-            var a = store.begin("pilot","key-a","movie","alias","channel",Map.of("duration",5));
-            var b = store.begin("pilot","key-b","movie","alias","channel",Map.of());
+            var store = new VideoTaskStore(db,2,null,null,null);
+            var a = store.begin("pilot","key-a","movie","alias","channel",Map.of("duration",5),null,null,4,()->{});
+            var b = store.begin("pilot","key-b","movie","alias","channel",Map.of(),null,null,4,()->{});
             var first = store.submitted(a,ORIGIN,"up-one",null);
             assertThat(store.submitted(a,ORIGIN,"up-one",null)).isEqualTo(first);
-            assertThatThrownBy(() -> store.begin("pilot","key-a","movie","alias","channel",Map.of()))
+            assertThatThrownBy(() -> store.begin("pilot","key-a","movie","alias","channel",Map.of(),null,null,4,()->{}))
                     .isInstanceOfSatisfying(Failure.class, e -> assertThat(e.status).isEqualTo(429));
-            var restored = new VideoTaskStore(db,2).restore();
+            var restored = new VideoTaskStore(db,2,null,null,null).restore();
             assertThat(restored).extracting(VideoTaskStore.Task::state).containsExactlyInAnyOrder("uncertain","queued");
             assertThat(restored).filteredOn(t -> t.id().equals(b.id())).extracting(VideoTaskStore.Task::upstream).containsOnlyNulls();
             assertThatThrownBy(() -> store.owned("pilot","key-b",a.id())).isInstanceOf(Failure.class);

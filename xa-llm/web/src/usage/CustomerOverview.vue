@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ServiceBreakdown from "../shared/ServiceBreakdown.vue";
 import { computed, ref } from "vue";
 import { ArrowRight } from "@element-plus/icons-vue";
 import { points } from "../shared/pricing";
@@ -31,12 +32,17 @@ const bins = computed(() => {
     const value = p[metric.value];
     const label = fmt.format(Number(p.id));
     const info =
-      metric.value === "consumptionPoints"
-        ? points(p.consumptionPoints, true)
+      metric.value === "consumptionPoints" || metric.value === "debitedPoints"
+        ? points(p[metric.value], true)
         : number(Number(value));
     return {
       label,
-      value: value == null ? (p.requests ? "未知" : "无调用") : info,
+      value:
+        value == null
+          ? p.requests || p.services?.videoTasks
+            ? "未知"
+            : "无调用"
+          : info,
       height: peak > 0 ? (Number(value ?? 0) / peak) * 100 : 0
     };
   });
@@ -64,23 +70,28 @@ const parts = {
 <template>
   <section class="llm-panel overview-figures">
     <div>
-      <span>实际消费 · 积分</span
+      <span>消费计价合计 · 积分</span
       ><strong :title="points(totals.consumptionPoints, true)">{{
         points(totals.consumptionPoints)
       }}</strong>
+      <small>实扣合计 {{ points(totals.debitedPoints, true) }} 积分</small>
+      <ServiceBreakdown :value="totals.services" />
       <small
-        >计价覆盖率 {{ percent(coverage)
+        >对话计价覆盖率 {{ percent(coverage)
         }}<template v-if="totals.free">
           · 免费 {{ number(totals.free) }} 次</template
         ></small
       >
     </div>
     <div>
-      <span>Token 用量</span><strong>{{ number(totals.tokens) }}</strong
-      ><small>成功调用已报告用量</small>
+      <span>对话 Token</span><strong>{{ number(totals.tokens) }}</strong
+      ><small>成功对话已报告用量</small
+      ><small v-if="totals.services?.videoTasks"
+        >视频生成 {{ number(totals.services.videoTokens) }} Token</small
+      >
     </div>
     <div>
-      <span>成功调用</span><strong>{{ number(totals.completed) }}</strong
+      <span>成功对话</span><strong>{{ number(totals.completed) }}</strong
       ><small>共 {{ number(totals.requests) }} 次请求</small>
     </div>
     <div v-if="!user">
@@ -124,7 +135,10 @@ const parts = {
           </button>
         </div>
       </header>
-      <div v-if="totals.requests && bins.length" class="chart">
+      <div
+        v-if="(totals.requests || totals.services?.videoTasks) && bins.length"
+        class="chart"
+      >
         <div class="chart-value" aria-live="polite">
           <template v-if="current">{{ current.label }} · {{ current.value }}</template>
           <template v-else>{{ series[metric] }} · {{ report.zone }}</template>
@@ -185,16 +199,16 @@ const parts = {
         >
           全部客户 <ArrowRight />
         </button>
-        <small v-else>按实际消费降序</small>
+        <small v-else>按消费计价合计降序</small>
       </header>
       <div v-if="g.items.length" class="scroll">
         <table>
           <thead>
             <tr>
               <th>{{ g.field === "user" ? "客户" : "实际模型" }}</th>
-              <th>成功调用</th>
-              <th>Token</th>
-              <th>实际消费</th>
+              <th>成功对话</th>
+              <th>对话 Token</th>
+              <th>消费计价合计 · 积分</th>
             </tr>
           </thead>
           <tbody>
@@ -213,6 +227,8 @@ const parts = {
               <td>{{ number(p.tokens) }}</td>
               <td :title="points(p.consumptionPoints, true)">
                 {{ points(p.consumptionPoints) }}
+                <small>实扣 {{ points(p.debitedPoints, true) }}</small>
+                <ServiceBreakdown :value="p.services" />
               </td>
             </tr>
           </tbody>

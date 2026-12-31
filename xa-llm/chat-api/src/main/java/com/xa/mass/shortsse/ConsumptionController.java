@@ -87,15 +87,19 @@ public final class ConsumptionController {
     @Capability("chat.use")
     @GetMapping("/consumption")
     @Operation(summary = "Read own group, channel multipliers and eligible model prices",
-            description = "Point prices per million tokens. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.")
+            description = "Messages point prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Offers channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
         var access = enabled().access(caller.userId());
         var prices = new TreeMap<String,UsagePricing.Price>();
-        access.channels().values().forEach(channel -> channel.models().forEach((model, maker) ->
-                prices.computeIfAbsent(model, id -> reference.price(maker, id))));
+        // Messages has one four-token tariff. Video requires actual request parameters.
+        for (var channel:access.channels().values()) {
+            if (channel.videoDeleteSupported()!=null) continue;
+            channel.models().forEach((model,maker) ->
+                    prices.computeIfAbsent(model, id -> reference.price(maker, id)));
+        }
         return new Offers(access, prices);
     }
 

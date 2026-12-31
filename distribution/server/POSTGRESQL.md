@@ -249,6 +249,24 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Video settlement cutover
+
+V21 requires Runtime contract 14. It adds active `platform.credit_holds`,
+the group-channel generation switch, nullable evidence on `llm.video_tasks`,
+append-only `llm.video_receipts` and read-only customer and wallet projections.
+It never rewrites the Messages heap. Preserve all prior tasks as unbilled,
+including in-flight tasks. Existing group grants and stable Key assignments
+remain saved with generation paused. Use the group editor to open a channel.
+The target migration owns its indexes and grants. Resume `db migrate` and
+verification with the same archive if interrupted before validation.
+
+Restore the entire database at one consistent recovery point, including the
+wallet, active holds, application receipts, Key meters and pending task
+identities. Preserve the encryption key and the matching Redis Runtime state.
+After any new operation, repair forward. Never restore a balance, hold or
+video table independently. Review uncertain work on its original account.
+Restoration and verification do not require a billable call.
+
 ## Service points cutover
 
 V20 requires contract 13. Upgrade the matching Console, XA LLM, JVM client and

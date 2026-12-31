@@ -18,7 +18,7 @@ export function protectionChange(
     (form.daily && !valid.test(form.daily)) ||
     (form.total && !valid.test(form.total))
   )
-    throw new Error("请输入非负美元金额，整数最多 18 位，小数最多 6 位。");
+    throw new Error("请输入非负积分数，整数最多 18 位，小数最多 6 位。");
   if (
     form.concurrency &&
     (!/^[1-9][0-9]{0,3}$/.test(form.concurrency) || Number(form.concurrency) > 1024)

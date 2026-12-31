@@ -146,7 +146,10 @@ onMounted(() => load());
         待结算消费<b>{{ balance.pendingPoints }}</b>
       </div>
       <div v-if="balance.reservedPoints !== '0'">
-        处理中<b>{{ balance.reservedPoints }}</b>
+        预留合计<b>{{ balance.reservedPoints }}</b>
+        <small v-if="balance.heldPoints && balance.heldPoints !== '0'"
+          >含视频预留 {{ balance.heldPoints }}</small
+        >
       </div>
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>

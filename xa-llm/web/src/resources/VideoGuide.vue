@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
 import { eligible, useKeys } from "../consumption/keys";
+import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
+import { quoteSchema, type VideoQuote } from "../usage/video";
 import type { ChatCatalog } from "../chat/source";
 
 const props = defineProps<{ catalog: ChatCatalog; base: string; model: string }>();
@@ -33,6 +35,64 @@ watch([selected, () => props.model], () => {
   draftExample.value = false;
 });
 if (props.catalog.videoEnabled) void run(load);
+const api = useWorkspaceApi();
+const resolution = ref("480p"),
+  ratio = ref("16:9"),
+  duration = ref(4),
+  reference = ref(false);
+const quote = ref<VideoQuote>(),
+  quoteError = ref(""),
+  quoting = ref(false);
+let request: AbortController | undefined;
+function clearQuote() {
+  request?.abort();
+  quoting.value = false;
+  quote.value = undefined;
+  quoteError.value = "";
+}
+watch(
+  [selected, () => props.model, draftExample, resolution, ratio, duration, reference],
+  clearQuote
+);
+onBeforeUnmount(clearQuote);
+async function estimate() {
+  if (!selected.value || quoting.value) return;
+  clearQuote();
+  const controller = (request = new AbortController());
+  quoting.value = true;
+  try {
+    const data = await api.request(
+      props.base,
+      controller.signal,
+      "/usage/videos/quote",
+      {
+        model: props.model,
+        resolution: draftExample.value ? "480p" : resolution.value,
+        ratio: ratio.value,
+        duration: duration.value,
+        ...(canDraft.value && draftExample.value ? { draft: true } : {}),
+        content: reference.value
+          ? [
+              {
+                type: "video_url",
+                role: "reference_video",
+                video_url: { url: "https://example.com/reference.mp4" }
+              }
+            ]
+          : [{ type: "text", text: "预估" }]
+      },
+      undefined,
+      selected.value.keyId
+    );
+    if (!controller.signal.aborted) quote.value = quoteSchema.parse(data);
+  } catch (e) {
+    if (!controller.signal.aborted)
+      quoteError.value =
+        e instanceof WorkspaceApiError ? e.message : "无法取得报价，请核对参数。";
+  } finally {
+    if (!controller.signal.aborted) quoting.value = false;
+  }
+}
 const modes = ["Python SDK", "cURL", "视频 API"] as const;
 const mode = ref<(typeof modes)[number]>("Python SDK");
 const sample = computed(() => {
@@ -43,6 +103,7 @@ const sample = computed(() => {
     return `base=${address}
 curl -sS "$base/contents/generations/tasks" \\
   -H "Authorization: Bearer $XA_LLM_API_KEY" \\
+  -H "Idempotency-Key: $XA_VIDEO_REQUEST_ID" \\
   -H 'Content-Type: application/json' \\
   -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":4,"resolution":"480p","ratio":"16:9","generate_audio":false,"watermark":false${draft ? ',"draft":true' : ""}}'
 
@@ -59,6 +120,7 @@ client = Ark(
 )
 tasks = client.content_generation.tasks
 job = tasks.create(
+    extra_headers={"Idempotency-Key": os.environ["XA_VIDEO_REQUEST_ID"]},
     model=${model},
     content=[{"type": "text", "text": "一只蓝色纸船漂过湖面"}],
     duration=4, resolution="480p", ratio="16:9", generate_audio=False, watermark=False,${draft ? "\n    draft=True," : ""}
@@ -169,9 +231,7 @@ function changeKey(event: Event) {
       </button>
       <router-link to="/llm/keys">管理 Key</router-link>
     </div>
-    <p v-if="!catalog.videoEnabled">
-      视频内测需要部署者明确授权。本账号可查看接入方法。
-    </p>
+    <p v-if="!catalog.videoEnabled">当前服务未装配视频能力，本账号可查看接入方法。</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else-if="!busy && !selected">
       请选择有此型号和渠道权限的个人 Key。重置密钥后请更新客户端配置。
@@ -181,9 +241,60 @@ function changeKey(event: Event) {
       ><CopyValue :value="url" label="Base URL" caption />
     </div>
     <p>
-      内测仅记录视频生成 Token，平台钱包扣款为 0
-      积分。生成可能产生上游费用，提交结果不确定时先在视频任务中核对。
+      付费任务创建时预留积分，成功后按实际生成 Token
+      结算。提交结果不确定时先在视频任务中核对。
     </p>
+    <details v-if="selected" class="estimate">
+      <summary>预估视频积分</summary>
+      <div class="settings">
+        <label
+          >分辨率<select v-if="!draftExample" v-model="resolution">
+            <option v-for="r in ['480p', '720p', '1080p', '4k']" :key="r">
+              {{ r }}
+            </option></select
+          ><span v-else>480p 样片</span></label
+        >
+        <label
+          >比例<select v-model="ratio">
+            <option
+              v-for="r in ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive']"
+              :key="r"
+            >
+              {{ r }}
+            </option>
+          </select></label
+        >
+        <label
+          >时长<select v-model="duration">
+            <option :value="-1">智能</option>
+            <option v-for="n in 27" :key="n" :value="n + 3">{{ n + 3 }} 秒</option>
+          </select></label
+        >
+        <label><input v-model="reference" type="checkbox" />含参考视频</label>
+        <button type="button" class="llm-button" :disabled="quoting" @click="estimate">
+          查询预留
+        </button>
+      </div>
+      <small
+        >报价不创建任务，也不占用积分。实际价格以提交时的规格和用户组设置为准。</small
+      >
+      <p v-if="quoteError" role="alert">{{ quoteError }}</p>
+      <p v-if="quote" role="status">
+        <strong>预计占用 {{ quote.reservedPoints }} 积分</strong> ·
+        {{ quote.mode === "paid" ? "付费" : quote.mode === "free" ? "免费" : "仅统计" }}
+        <template v-if="quote.estimatedTokens != null">
+          · 预估 {{ quote.estimatedTokens.toLocaleString() }} Token · 每百万
+          {{ quote.unitPricePoints }} 积分 × {{ quote.multiplier }}
+          <span v-if="quote.videoInput">
+            · 参考视频合计按 {{ quote.inputSecondsLimit }} 秒上限</span
+          >
+          <span v-if="quote.automaticDuration">
+            · 输出按 {{ quote.outputSecondsLimit }} 秒上限</span
+          >
+        </template>
+        <span v-else> · 缺少标准价</span>
+      </p>
+    </details>
     <p v-if="provider?.videoDeleteSupported === false" class="llm-hint">
       当前渠道暂不支持取消或删除。提交前请核对参数，提交后可用原 Key
       查询任务和下载成片。
@@ -202,7 +313,8 @@ function changeKey(event: Event) {
     <template v-if="mode !== '视频 API'">
       <div v-if="canDraft" class="line">
         <label
-          ><input v-model="draftExample" type="checkbox" /> 示例使用 480p 样片</label
+          ><input v-model="draftExample" name="video-draft" type="checkbox" /> 示例使用
+          480p 样片</label
         >
         <small>仅修改示例。实际提交样片会产生上游费用，暂不支持转为正式片。</small>
       </div>
@@ -212,8 +324,10 @@ function changeKey(event: Event) {
         ><CopyValue :value="sample" label="示例" caption />
       </div>
       <p>
-        将个人密钥保存在环境变量 <code>XA_LLM_API_KEY</code> 中。可关闭 SDK
-        自动重试，避免断线时重复创建。
+        个人密钥使用环境变量
+        <code>XA_LLM_API_KEY</code>。每次新建任务前，将唯一请求编号（例如 UUID）保存到
+        <code>XA_VIDEO_REQUEST_ID</code>。关闭 SDK
+        自动重试，同一任务重试须沿用原编号和原参数。 未提供编号的请求会分别创建任务。
       </p>
       <pre><code>{{sample}}</code></pre>
     </template>
@@ -264,8 +378,8 @@ function changeKey(event: Event) {
         Authorization。过期后重新查询任务详情。
       </p>
       <p>
-        403 请核对内测资格、个人 Key 和渠道授权。404 请核对创建时使用的 Key 与任务
-        ID。429 请等待已有任务结束。提交超时或收到 video_submission_unknown 时保存
+        403 请核对个人 Key、用户组和渠道授权。404 请核对创建时使用的 Key 与任务 ID。429
+        请等待已有任务结束。提交超时或收到 video_submission_unknown 时保存
         X-XA-Video-Id，先核对任务列表或联系管理员，避免重复费用。
       </p>
     </details>

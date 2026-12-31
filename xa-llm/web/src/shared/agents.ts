@@ -10,6 +10,16 @@ export const consumptionAmount = z
   .string()
   .regex(/^\d+(\.\d{1,16})?$/)
   .nullish();
+export const services = z.strictObject({
+  messageConsumptionPoints: consumptionAmount,
+  messageDebitedPoints: consumptionAmount,
+  videoTasks: count,
+  videoTokens: count.nullish(),
+  videoUnpriced: count,
+  videoConsumptionPoints: consumptionAmount,
+  videoDebitedPoints: consumptionAmount
+});
+export type Services = z.infer<typeof services>;
 const agentStatus = z.strictObject({
   userId,
   displayName: z.string().min(1),
@@ -26,6 +36,8 @@ export const agentMonth = z.strictObject({
   freshness,
   activeCustomers: count,
   consumptionPoints: consumptionAmount,
+  debitedPoints: consumptionAmount,
+  services: services.nullish(),
   valued: count,
   gap: z.boolean()
 });

@@ -190,6 +190,14 @@ final class UsageDatabase {
         }
     }
 
+    void videoSpend(Connection db,String owner,String key,long finished,BigDecimal amount) throws SQLException {
+        var delta=new KeyDelta(owner);
+        delta.add(owner,LocalDate.ofInstant(Instant.ofEpochMilli(finished),zone),amount);
+        var byKey=new HashMap<String,KeyDelta>();
+        byKey.put(key,delta);
+        updateSpend(db,byKey);
+    }
+
     private void updateSpend(Connection db, Map<String,KeyDelta> keys) throws SQLException {
         if (keys.isEmpty()) return;
         int n = keys.size();

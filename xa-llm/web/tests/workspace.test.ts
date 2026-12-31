@@ -1861,7 +1861,9 @@ it.each([false, true])(
     expect(host.textContent).toContain("base64.b64encode");
     expect(host.textContent).toContain("reference_audio");
     expect(host.textContent).toContain("last_frame_url");
-    const toggle = '.video-guide input[type="checkbox"]';
+    expect(host.querySelector("pre")?.textContent).toContain("Idempotency-Key");
+    expect(host.querySelector("pre")?.textContent).toContain("max_retries=0");
+    const toggle = '.video-guide input[name="video-draft"]';
     expect(!!host.querySelector(toggle)).toBe(supportsDraft);
     expect(host.querySelector("pre")?.textContent).not.toContain("draft=True");
     if (supportsDraft) {

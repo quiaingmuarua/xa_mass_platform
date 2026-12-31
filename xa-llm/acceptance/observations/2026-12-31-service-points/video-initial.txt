@@ -1,0 +1,6 @@
+VIDEO paid=false active=1 intentUs=1605/1605/1605 linkUs=1405/1405/1405 finishUs=1920/1920/1920 restoreUs=3827 createWal=2064 finishWal=1720 reportUs=0 drillUs=0
+VIDEO paid=true active=1 intentUs=3763/3763/3763 linkUs=2112/2112/2112 finishUs=4953/4953/4953 restoreUs=5769 createWal=2584 finishWal=2216 reportUs=6481 drillUs=18183
+VIDEO paid=false active=100 intentUs=1706/2683/8579 linkUs=1499/2342/2894 finishUs=2131/2941/3802 restoreUs=6102 createWal=2380 finishWal=1798 reportUs=0 drillUs=0
+VIDEO paid=true active=100 intentUs=1916/3265/3649 linkUs=1435/2129/3285 finishUs=3755/5441/6117 restoreUs=6261 createWal=2716 finishWal=2208 reportUs=5382 drillUs=6502
+VIDEO paid=false active=1000 intentUs=1327/2168/2876 linkUs=1233/1955/2525 finishUs=1768/2819/3749 restoreUs=17790 createWal=2362 finishWal=1766 reportUs=0 drillUs=0
+VIDEO paid=true active=1000 intentUs=1532/2421/3094 linkUs=1187/1854/2354 finishUs=3638/5318/9764 restoreUs=17720 createWal=2699 finishWal=2226 reportUs=13960 drillUs=21703

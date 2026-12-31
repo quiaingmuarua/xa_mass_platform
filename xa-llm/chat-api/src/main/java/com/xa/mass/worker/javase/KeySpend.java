@@ -9,11 +9,12 @@ import java.time.LocalDate;
 /** One live Key, shared across policy revisions. No I/O or historical queries under this monitor. */
 public final class KeySpend {
     public record KeySpendView(String trackingSince, String reportingDay, String reportingZone, String dailyPoints,
-                       String totalPoints, int activeCalls, String lastUsedAt, boolean available) {}
+                       String totalPoints, String reservedPoints, int activeCalls, String lastUsedAt, boolean available) {}
 
     private final Clock clock;
     private final long since;
     private BigDecimal total, daily;
+    private BigDecimal held=BigDecimal.ZERO;
     private LocalDate day;
     private int active;
     private Instant lastUsed;
@@ -40,7 +41,7 @@ public final class KeySpend {
     synchronized KeySpendView view() {
         var today = LocalDate.now(clock);
         return new KeySpendView(total == null ? null : Instant.ofEpochMilli(since).toString(),today.toString(),
-                clock.getZone().getId(),total == null ? null : points(on(today)),total == null ? null : points(total),
+                clock.getZone().getId(),total == null ? null : points(on(today)),total == null ? null : points(total),points(held),
                 active,lastUsed == null ? null : lastUsed.toString(),total != null);
     }
     void acquire(Consumption.PersonalKey key, boolean paid, Runnable reserve) {
@@ -53,13 +54,20 @@ public final class KeySpend {
                 totalLimit = units(key.totalLimitPoints());
                 revision = key.revision();
             }
-            if (totalLimit != null && total.compareTo(totalLimit)>=0) throw new Failure(402,"key_total_limit_reached");
-            if (dailyLimit != null && on(LocalDate.ofInstant(now,clock.getZone())).compareTo(dailyLimit)>=0)
+            if (totalLimit != null && occupied(total).compareTo(totalLimit)>=0) throw new Failure(402,"key_total_limit_reached");
+            if (dailyLimit != null && occupied(on(LocalDate.ofInstant(now,clock.getZone()))).compareTo(dailyLimit)>=0)
                 throw new Failure(402,"key_daily_limit_reached");
         }
         reserve.run();
         active++;
         lastUsed = now;
+    }
+    private BigDecimal occupied(BigDecimal spend) { return held.signum()==0?spend:spend.add(held); }
+    synchronized void hold(BigDecimal units) { held=held.add(units); }
+    synchronized void resolve(BigDecimal release,BigDecimal debit,long finished) {
+        if (release.signum()<0 || held.compareTo(release)<0) throw new IllegalStateException("Unmatched Key reservation");
+        held=held.subtract(release);
+        if (debit.signum()>0 && total!=null) debit(finished,debit);
     }
     synchronized void debit(long finished, BigDecimal amount) {
         LocalDate date = LocalDate.ofInstant(Instant.ofEpochMilli(finished),clock.getZone());

@@ -310,7 +310,7 @@ const existing = computed(() =>
       <ProtocolField v-if="!video" show-options />
       <p v-else>
         Seedance Native · 方舟和 Krill 使用 /api/v3，CheAPI 主站使用
-        /doubao/api/v3。内测只记录视频用量，实际生成可能消耗上游额度。
+        /doubao/api/v3。保存后需在用户组确认开放和倍率。生成可能消耗上游额度。
       </p>
       <details :open="collision || !validId(id)">
         <summary>高级设置 · 渠道 ID</summary>

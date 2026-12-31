@@ -756,6 +756,9 @@ function revoke(key: PersonalKey) {
           <dd>{{ key.expiresAt ? date(key.expiresAt) : "永久" }}</dd>
         </div>
       </dl>
+      <p v-if="key.spend?.reservedPoints && key.spend.reservedPoints !== '0'">
+        在途视频预留 {{ amount(key.spend.reservedPoints) }} 积分 · 占用限额，未计入已用
+      </p>
       <p v-for="maker in key.unavailable" :key="maker" class="llm-warning">
         {{ makerName(maker) }} 原渠道授权已移除，请编辑 Key 重新选择。
       </p>
@@ -766,7 +769,7 @@ function revoke(key: PersonalKey) {
           {{ key.keyId.slice(0, 8) }}
         </summary>
         <p v-if="videoModel(key)">
-          Seedance 视频内测 · 记录生成 Token，平台钱包不扣款。
+          Seedance 视频预留计入后续付费准入。完成后按实际用量结算。
         </p>
         <code>{{ key.keyId }}</code
         ><CopyValue :value="key.keyId" label=" ID" caption />
@@ -1025,8 +1028,12 @@ function revoke(key: PersonalKey) {
                   row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
                 }}</small>
               </details>
+              <small v-if="choices[row.channel]?.videoDeleteSupported != null"
+                >视频按实际生成 Token
+                计价。保存后在视频接入指南中核对规格与预留。</small
+              >
               <details
-                v-if="choices[row.channel]"
+                v-else-if="choices[row.channel]"
                 class="key-prices"
                 @toggle="
                   openPrices[row.maker] = ($event.target as HTMLDetailsElement).open

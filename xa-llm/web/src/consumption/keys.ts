@@ -33,6 +33,7 @@ export const personal = z.strictObject({
       reportingDay: z.string(),
       reportingZone: z.string(),
       dailyPoints: z.string().nullish(),
+      reservedPoints: z.string().optional(),
       totalPoints: z.string().nullish(),
       activeCalls: revision,
       lastUsedAt: z.string().nullish(),

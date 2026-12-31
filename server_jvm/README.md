@@ -459,6 +459,22 @@ V20 preserves the numeric value of all existing Preview balances, receipts and l
 Applications use each reference price as the point tariff. The wallet processes exact
 amounts and never interprets currencies, model Tokens or multipliers.
 
+#### Durable application holds
+
+A stable application and business ID identify one `platform.credit_holds` row.
+Admission subtracts pending spend, transient reservations and live holds
+from settled points. `reservedPoints` includes `heldPoints`. Never subtract
+both fields from the displayed balance. No hold or release writes a day row.
+Creation commits alongside the application intent. Confirmation removes the
+hold, posts the full amount even when it exceeds the hold and records the
+application receipt in one transaction. On replay the application must read
+the original receipt and reject conflicting identity or disposition. Only
+the owner of an active hold can finish it. The separate account control lock
+never spans an upstream call. No database operation holds the inference monitor.
+Restart restores settled balances and live holds only. A lost commit reply
+keeps the account fenced until recovery from durable facts.
+See [video pricing and settlement](../xa-llm/video-api/README.md#video-pricing-and-settlement).
+
 #### Wallet reconciliation
 
 For a committed posting, the Server locks the batch in stable user order and takes
@@ -484,8 +500,10 @@ inclusive `from` and `to` (1–62 dates through today). The root returns full to
 and a page of users filtered by optional `userId` and `filter` (all, difference or
 incomplete). Append `/{userId}` for daily figures and a separate live balance.
 Append `/{userId}/receipts?day=YYYY-MM-DD` to inspect original receipt IDs.
-`source=llm` selects posted calls and `source=finished` selects paid calls by
-completion date. A cursor is scoped to the caller and selection. Every read uses
+`source=llm` selects posted Messages, `source=video` selects posted videos
+and `source=finished` selects both by completion date. Only Messages have a
+derived daily debit projection to compare with raw calls. Videos use original
+receipts through `platform.credit_videos`. A cursor is scoped to the caller and selection. Every read uses
 a new read-only repeatable-read snapshot. Each posting-day page returns the full
 `dayAmounts` for that user and day from the same snapshot, across all sources and
 pages. The completion-date view omits this summary. For fixed-offset calendars

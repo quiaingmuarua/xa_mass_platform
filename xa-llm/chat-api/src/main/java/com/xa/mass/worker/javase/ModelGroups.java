@@ -20,7 +20,10 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         return BigDecimal.valueOf(units, 4).toPlainString();
     }
 
-    public record Grant(String scope, Set<String> models, String multiplier) {
+    public record Grant(String scope, Set<String> models, String multiplier,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                        boolean videoEnabled) {
+        public Grant(String scope,Set<String> models,String multiplier) { this(scope,models,multiplier,false); }
         public Grant(String scope, Set<String> models) { this(scope, models, STANDARD); }
 
         public Grant {
@@ -35,7 +38,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         }
         int units() { return new BigDecimal(multiplier).unscaledValue().intValueExact(); }
         boolean sameAccess(Grant other) {
-            return other != null && scope.equals(other.scope) && models.equals(other.models);
+            return other != null && scope.equals(other.scope) && models.equals(other.models) && videoEnabled==other.videoEnabled;
         }
         public Set<String> covered(SupplyDefinitions.ApiProvider target) {
             return scope.equals("all") ? target.modelMapping().keySet() : models;
@@ -73,14 +76,22 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         boolean covers(String channel, String model, Directory d) {
             var grant = channels.get(channel);
             var target = d.apiProviders().get(channel);
-            return grant != null && target != null && grant.includes(model) && target.modelMapping().containsKey(model);
+            return grant != null && target != null && (!target.video() || grant.videoEnabled()) && grant.includes(model) && target.modelMapping().containsKey(model);
         }
 
         Map<String, Consumption.EligibleChannel> choices(Directory d) {
+            return choices(d,false);
+        }
+
+        // Keep the configured route while stopped. Existing Keys retain their selection,
+        // but discovery, new Key validation and execution all use the effective choices.
+        Map<String, Consumption.EligibleChannel> choices(Directory d,boolean includeStopped) {
             var result = new TreeMap<String, Consumption.EligibleChannel>();
             channels.forEach((channel, grant) -> {
                 var target = d.apiProviders().get(channel);
                 if (target == null) throw new Failure(409, "invalid_group_mapping");
+                if (!target.video() && grant.videoEnabled()) throw invalid("videoEnabled");
+                if (target.video() && !grant.videoEnabled() && !includeStopped) return;
                 var models = new TreeMap<String,String>();
                 for (String id : grant.covered(target)) {
                     var actual = d.actualModels().get(id);
@@ -97,7 +108,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         }
 
         void validate(Directory d) {
-            var options = choices(d);
+            var options = choices(d,true);
             defaults.forEach((maker, channel) -> {
                 var choice = options.get(channel);
                 if (choice == null || !choice.models().containsValue(maker)) throw invalid("defaults");
@@ -167,7 +178,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         var channels = new TreeMap<String, Grant>();
         raw.forEach((channel, value) -> {
             if (!(value instanceof Map<?, ?> grant)) throw invalid("grant");
-            fields(grant, "scope", "models", "multiplier");
+            fields(grant, "scope", "models", "multiplier","videoEnabled");
             var old = prior == null ? null : prior.channels.get(channel);
             var multiplier = old == null ? STANDARD : old.multiplier;
             if (grant.containsKey("multiplier")) {
@@ -179,7 +190,9 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                 if (!(grant.get("models") instanceof List<?> models)) throw invalid("models");
                 for (Object model : models) if (!ids.add(text(model))) throw invalid("duplicate model");
             }
-            channels.put(text(channel), new Grant(text(grant.get("scope")), ids, multiplier));
+            Object enabledVideo=grant.containsKey("videoEnabled")?grant.get("videoEnabled"):old!=null && old.videoEnabled();
+            if (!(enabledVideo instanceof Boolean permitted)) throw invalid("videoEnabled");
+            channels.put(text(channel), new Grant(text(grant.get("scope")), ids, multiplier,permitted));
         });
         String name = text(input.get("name")).strip();
         var defaults = selections(input.get("defaults"));

@@ -85,7 +85,7 @@ const differences = computed(() => {
   ];
 });
 const positive = ["topup", "grant", "return", "correction_in", "transfer_in"];
-const negative = ["llm", "batch", "correction_out", "transfer_out"];
+const negative = ["llm", "video", "batch", "correction_out", "transfer_out"];
 function nonzero(v?: string | null) {
   return v != null && v !== "0";
 }
@@ -298,7 +298,7 @@ onBeforeUnmount(() => request?.abort());
           相邻记录不连续，无法确认的余额、收支和差额显示为“—”。
         </p>
         <p v-if="period.catchingUp">
-          XA LLM 汇总追赶中。实扣和相关差额暂不下结论，请稍后刷新。
+          Messages 汇总追赶中。实扣和相关差额暂不下结论，请稍后刷新。
         </p>
         <p v-if="period.missingEvidence">缺少完整的记账证据，暂时无法确认全部实扣。</p>
         <p v-if="period.gapFrom != null">
@@ -467,7 +467,14 @@ onBeforeUnmount(() => request?.abort());
             }}</span
           >
           <span>待结算 {{ money(statement.live.pendingPoints) }}</span>
-          <span>预留 {{ money(statement.live.reservedPoints) }}</span>
+          <span
+            >预留 {{ money(statement.live.reservedPoints) }}
+            <template
+              v-if="statement.live.heldPoints && statement.live.heldPoints !== '0'"
+            >
+              · 含视频 {{ money(statement.live.heldPoints) }}</template
+            >
+          </span>
           <span>可用 {{ money(statement.live.availablePoints) }}</span>
         </aside>
         <section v-if="statement.days.length" class="panel">
@@ -564,7 +571,9 @@ onBeforeUnmount(() => request?.abort());
           <p>
             本次读取截至 {{ stamp(receipts.period.asOf, receipts.period) }} ·
             {{
-              source === "finished" ? "按完成日筛选，仅含已实扣的调用" : "按记账日筛选"
+              source === "finished"
+                ? "按完成日筛选，仅含已实扣的对话和视频"
+                : "按记账日筛选"
             }}
           </p>
           <p
@@ -575,7 +584,7 @@ onBeforeUnmount(() => request?.abort());
                 receipts.projectedDebitPoints !== receipts.rawDebitPoints
             }"
           >
-            XA LLM 当日原始实扣 {{ money(receipts.rawDebitPoints) }} · 汇总实扣
+            Messages 当日原始实扣 {{ money(receipts.rawDebitPoints) }} · 汇总实扣
             {{ money(receipts.projectedDebitPoints) }}
             <strong
               v-if="
@@ -608,7 +617,7 @@ onBeforeUnmount(() => request?.abort());
                     {{ row.postingDay ?? "证据不足" }}
                     <b
                       v-if="
-                        row.source === 'llm' &&
+                        (row.source === 'llm' || row.source === 'video') &&
                         row.postingDay &&
                         siteDay(
                           row.occurredAt,

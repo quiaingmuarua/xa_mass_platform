@@ -14,6 +14,25 @@ const id = z.string().refine(validId);
 const model = z.string().refine(validModel);
 const optionalId = z.union([id, z.literal("")]);
 const path = "/consumption/groups";
+const price = z.string().regex(/^\d+(?:\.\d{1,6})?$/);
+const tier = z.strictObject({ base: price, reference: price });
+const rates = z.strictObject({
+  version: z.string(),
+  definitionRevision: revision,
+  channels: z.record(
+    id,
+    z.record(
+      model,
+      z.strictObject({
+        upstreamModel: model,
+        standard: tier,
+        fullHd: tier.nullish(),
+        ultraHd: tier.nullish(),
+        draft: z.boolean()
+      })
+    )
+  )
+});
 const groups = z.strictObject({
   revision,
   definitionRevision: revision,
@@ -33,6 +52,7 @@ const groups = z.strictObject({
         z.strictObject({
           scope: z.enum(["all", "selected"]),
           multiplier: multiplierSchema,
+          videoEnabled: z.boolean().optional(),
           models: z.array(model)
         })
       ),
@@ -121,7 +141,13 @@ export async function loadPolicy(
       }
     };
   }
-  return { ...policy, directory, inspect };
+  async function videoPrices() {
+    const result = rates.parse(await transport(base, signal, "/usage/videos/prices"));
+    if (result.definitionRevision !== definitionRevision)
+      throw new WorkspaceApiError("revision_conflict");
+    return result;
+  }
+  return { ...policy, directory, inspect, videoPrices };
 }
 export function policyError(e: unknown) {
   return e instanceof WorkspaceApiError

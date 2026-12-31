@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { userId } from "@/current-user";
-import { consumptionAmount, count, freshness } from "../shared/agents";
+import { consumptionAmount, count, freshness, services } from "../shared/agents";
 import { consumptionLabels } from "./history";
 
 const amounts = {
@@ -14,12 +14,13 @@ const totals = {
   requests: count,
   completed: count,
   tokens: count.nullish(),
+  services: services.nullish(),
+  debitedPoints: consumptionAmount,
   consumptionPoints: consumptionAmount
 };
 const metrics = z.strictObject({
   ...totals,
   ...amounts,
-  debitedPoints: consumptionAmount,
   valued: count,
   free: count,
   estimated: count,
@@ -85,6 +86,8 @@ export const detailsSchema = z.strictObject({
       ...amounts,
       debitedPoints: consumptionAmount,
       debitStatus: z.string().optional(),
+      service: z.enum(["messages", "video"]).optional(),
+      videoTokens: count.nullish(),
       finishedAt: count,
       model: z.string().nullish(),
       consumptionPricing: z.enum(customerPricesKeys()),
@@ -107,18 +110,19 @@ export type Details = z.infer<typeof detailsSchema>;
 export type CustomerPoint = z.infer<typeof point>;
 export const activities = {
   all: "全部客户",
-  active: "有成功调用",
+  active: "有成功服务",
   unused: "无调用",
   unassigned: "未分组"
 };
 export const orders = {
-  consumption: "实际消费",
-  tokens: "Token",
-  completed: "成功调用",
+  consumption: "消费计价合计",
+  tokens: "对话 Token",
+  completed: "成功对话",
   recent: "最近调用"
 };
 export const series = {
-  consumptionPoints: "实际消费",
-  tokens: "Token",
-  requests: "请求数"
+  consumptionPoints: "消费计价合计",
+  debitedPoints: "实扣合计",
+  tokens: "对话 Token",
+  requests: "对话请求数"
 };

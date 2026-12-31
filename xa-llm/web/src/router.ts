@@ -61,12 +61,16 @@ function fields(page: Page, query: LocationQuery) {
   if (page === "usage") {
     Object.assign(values, usageSelection(query));
     take("kind", /^video$/);
-    if (values.kind)
+    if (values.kind) {
+      take(
+        "billing",
+        /^(reserved|settled|released|waived|review|free|observation_only|legacy)$/
+      );
       take(
         "status",
         /^(submitting|uncertain|rejected|queued|running|succeeded|expired|failed|cancelled)$/
       );
-    else take("window", /^runtime$/);
+    } else take("window", /^runtime$/);
   }
   if (page === "scheduling") take("tab", /^traces$/);
   if (values.tab === "traces") take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);

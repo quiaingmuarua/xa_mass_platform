@@ -85,8 +85,9 @@ public final class UsageQueries {
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
 
-    record Boundary(long high, long from, long to, long time, long seq, long rosterCalls) {
-        Boundary(long high, long from, long to, long time, long seq) { this(high,from,to,time,seq,-1); }
+    record Boundary(long high, long from, long to, long time, long seq, long rosterCalls, long videoReceipts) {
+        Boundary(long high, long from, long to, long time, long seq, long calls) { this(high,from,to,time,seq,calls,-1); }
+        Boundary(long high, long from, long to, long time, long seq) { this(high,from,to,time,seq,-1,-1); }
     }
     static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
 
@@ -96,8 +97,8 @@ public final class UsageQueries {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,cursorKey);
             cipher.updateAAD(scope);
-            var bytes = ByteBuffer.allocate(48).putLong(b.high).putLong(b.from).putLong(b.to)
-                    .putLong(b.time).putLong(b.seq).putLong(b.rosterCalls).array();
+            var bytes = ByteBuffer.allocate(56).putLong(b.high).putLong(b.from).putLong(b.to)
+                    .putLong(b.time).putLong(b.seq).putLong(b.rosterCalls).putLong(b.videoReceipts).array();
             var result = cipher.doFinal(bytes);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(
                     ByteBuffer.allocate(12+result.length).put(cipher.getIV()).put(result).array());
@@ -107,12 +108,12 @@ public final class UsageQueries {
     Boundary open(String ticket, byte[] scope) {
         try {
             var input = Base64.getUrlDecoder().decode(ticket);
-            if (input.length != 76) throw invalid();
+            if (input.length != 84) throw invalid();
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE,cursorKey,new GCMParameterSpec(128,input,0,12));
             cipher.updateAAD(scope);
             var b = ByteBuffer.wrap(cipher.doFinal(input,12,input.length-12));
-            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
+            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
         } catch (GeneralSecurityException | IllegalArgumentException invalidCursor) { throw invalid(); }
     }
 
@@ -130,10 +131,12 @@ public final class UsageQueries {
         final String indexedWhere;
         final int indexedArgs;
         final boolean guardPage;
+        final CustomerUsage.Videos videos;
 
         Filter(Connection db, TaskCaller caller, Map<String,String> params, CustomerUsage.Roster customers, View view) throws SQLException {
             daily=view==View.BASIC;
-            source=daily ? "llm.usage_user_day" : "llm.usage_calls";
+            source=daily ? "llm.usage_user_day" : customers!=null && view==View.HISTORY
+                    ? CustomerUsage.CUSTOMER_HISTORY : "llm.usage_calls";
             access = customers == null ? UsageController.Visibility.of(caller) : UsageController.Visibility.PERSONAL;
             var options = new TreeMap<>(params);
             if (view!=View.HISTORY) options.remove("view");
@@ -227,6 +230,9 @@ public final class UsageQueries {
                 } catch (IllegalArgumentException malformed) { throw invalid(); }
             }
             where = sql.toString();
+            // Only customer reports read video rows. An immutable receipt count on the
+            // authorized roster catches late completions independently of the Messages writer.
+            videos=customers==null?null:new CustomerUsage.Videos(db,customers,boundary,view,where,args);
             if (view==View.ANALYSIS) checkCandidates(db,options,user);
             long calls=-1;
             if (daily && customers!=null && (token==null || boundary.high!=state.high())) {
@@ -241,7 +247,7 @@ public final class UsageQueries {
             if (daily && boundary.high!=state.high() &&
                     (boundary.high>state.high() || calls<0 || boundary.rosterCalls!=calls))
                 throw new Failure(409,"usage_snapshot_changed");
-            snapshot = token!=null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0,calls),scope);
+            snapshot = token!=null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0,calls,videos==null?-1:videos.count),scope);
         }
 
         private void checkCandidates(Connection db,Map<String,String> options,String user) throws SQLException {
@@ -266,8 +272,10 @@ public final class UsageQueries {
             // by the report so PG can choose a bitmap heap scan instead of serial visibility
             // probes. Keep the time order for the global range and very active users.
             // Reuse the report's user, dates and committed sequence even when changing dimensions.
+            long budget=MAX_ANALYSIS-(videos==null?0:videos.count);
+            if (budget<0) throw new Failure(422,"usage_analysis_too_large");
             var sql="SELECT "+(singleUser ? "amount" : "1")+" FROM "+source+indexedWhere+index+
-                    (index.isEmpty() ? RECENT : "")+" LIMIT 1 OFFSET "+MAX_ANALYSIS;
+                    (index.isEmpty() ? RECENT : "")+" LIMIT 1 OFFSET "+budget;
             try (var q=db.prepareStatement(sql)) {
                 bind(q,args.subList(0,indexedArgs).toArray());
                 if (value!=null) q.setObject(indexedArgs+1,value);
@@ -410,7 +418,7 @@ public final class UsageQueries {
                 if (f.guardPage && r.getLong("candidate_no")>MAX_ANALYSIS)
                     throw new Failure(422,"usage_history_too_sparse");
                 if (rows.size() == limit) {
-                    next = seal(new Boundary(b.high,b.from,b.to,time,seq),f.scope);
+                    next = seal(new Boundary(b.high,b.from,b.to,time,seq,-1,f.videos==null?-1:f.videos.count),f.scope);
                     break;
                 }
                 time = r.getLong("finished");

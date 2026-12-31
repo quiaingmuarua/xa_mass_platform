@@ -35,6 +35,7 @@ function seed(prepared: boolean, video: boolean): SavedGroup[] {
     for (const r of Object.values(routes))
       (channels[r.channel] ??= {
         scope: "selected",
+        ...(r.channel === "video" ? { videoEnabled: true } : {}),
         models: [],
         multiplier: standardMultiplier
       }).models.push(...r.models);
@@ -132,7 +133,9 @@ export function createGroupAccess(
     const dir = data.value.directory;
     const result: Choices = Object.create(null);
     if (!group?.enabled) return result;
-    for (const { channel: id, models, multiplier } of grants(group, dir)) {
+    for (const { channel: id, models, multiplier } of grants(group, dir).filter(
+      (g) => !g.stopped
+    )) {
       const channel = dir.apiProviders[id];
       if (!channel) continue;
       for (const model of models) {
@@ -237,6 +240,7 @@ export function createGroupAccess(
       Object.entries(next.channels).every(
         ([id, g]) =>
           prior.channels[id]?.scope === g.scope &&
+          !!prior.channels[id]?.videoEnabled === !!g.videoEnabled &&
           JSON.stringify(prior.channels[id].models) === JSON.stringify(g.models)
       )
     )

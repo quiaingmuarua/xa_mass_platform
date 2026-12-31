@@ -65,7 +65,12 @@ class OpenApiSnapshotTest {
                 .isEqualTo("binary");
         assertThat(reference.at("/components/schemas/Detail/properties").propertyNames()).containsExactlyInAnyOrder(
                 "userId","displayName","model","finishedAt","outcome","input","output","cacheRead","cacheWrite",
-                "consumptionPricing","consumptionPoints","debitedPoints","debitStatus");
+                "consumptionPricing","consumptionPoints","debitedPoints","debitStatus","service","videoTokens");
+        assertThat(reference.at("/components/schemas/CustomerServices/properties").propertyNames())
+                .containsExactlyInAnyOrder("messageConsumptionPoints","messageDebitedPoints","videoConsumptionPoints",
+                        "videoDebitedPoints","videoTasks","videoTokens","videoUnpriced");
+        assertThat(reference.at("/components/schemas/Balance/properties").propertyNames())
+                .contains("availablePoints","heldPoints","reservedPoints","settledPoints","pendingPoints");
         assertThat(paths.path("/api/v1/llm/credits").has("get")).isTrue();
         assertThat(paths.path("/api/v1/credits/accounts/{userId}/adjustments").propertyNames())
                 .containsExactlyInAnyOrder("get","post");
@@ -91,7 +96,7 @@ class OpenApiSnapshotTest {
                 .isEqualTo("#/components/schemas/KeySpendView");
         assertThat(reference.at("/components/schemas/KeySpendView/properties").propertyNames())
                 .containsExactlyInAnyOrder("trackingSince","reportingDay","reportingZone","dailyPoints",
-                        "totalPoints","activeCalls","lastUsedAt","available");
+                        "totalPoints","reservedPoints","activeCalls","lastUsedAt","available");
         for (var endpoint : List.of("v1/messages","desktop/{modelProvider}/v1/messages","playground/messages"))
             assertThat(paths.path("/api/v1/llm/" + endpoint).at("/post/responses").propertyNames())
                     .contains("402", "403", "429", "503");
@@ -114,8 +119,18 @@ class OpenApiSnapshotTest {
         assertThat(paths.path(video).propertyNames()).contains("get", "post");
         assertThat(paths.path(video + "/{id}").propertyNames()).contains("get", "delete");
         assertThat(paths.path(video).path("post").path("security").toString()).doesNotContain("browserSession");
-        assertThat(paths.path("/api/v1/llm/usage/videos").has("get")).isTrue();
-        assertThat(paths.path("/api/v1/llm/usage/videos/{id}/media").has("get")).isTrue();
+        assertThat(paths.path(video).path("post").at("/parameters/0/name").asText()).isEqualTo("Idempotency-Key");
+        var videos="/api/v1/llm/usage/videos";
+        for(var read:List.of("","/prices","/{id}","/{id}/media"))
+            assertThat(paths.path(videos+read).propertyNames()).containsExactly("get");
+        for(var write:List.of("/quote","/{id}/recheck","/{id}/waive"))
+            assertThat(paths.path(videos+write).propertyNames()).containsExactly("post");
+        assertThat(paths.path(videos+"/quote").at("/post/parameters/0/name").asText()).isEqualTo("X-XA-Consumption-Key-Id");
+        assertThat(reference.at("/components/schemas/WaiveInput/properties").propertyNames())
+                .containsExactlyInAnyOrder("requestId","reason");
+        assertThat(reference.at("/components/schemas/VideoRow/properties").propertyNames())
+                .contains("quote","receipt","billing","review","lateEvidence","submittedAt")
+                .doesNotContain("content","upstreamId","prompt","apiKey","requestDigest","links");
         var usage = paths.path("/api/v1/llm/usage").path("get");
         assertChatResponses(usage, Set.of("200", "400", "401", "403"));
         assertThat(usage.path("parameters").valueStream().map(x -> x.path("name").asText()).toList())

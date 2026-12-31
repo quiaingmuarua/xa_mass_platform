@@ -117,11 +117,17 @@
           "consumptionPoints" : {
             "type" : "string"
           },
+          "debitedPoints" : {
+            "type" : "string"
+          },
           "freshness" : {
             "$ref" : "#/components/schemas/Freshness"
           },
           "gap" : {
             "type" : "boolean"
+          },
+          "services" : {
+            "$ref" : "#/components/schemas/CustomerServices"
           },
           "valued" : {
             "format" : "int64",
@@ -314,6 +320,9 @@
             "type" : "string"
           },
           "currency" : {
+            "type" : "string"
+          },
+          "heldPoints" : {
             "type" : "string"
           },
           "pendingPoints" : {
@@ -1002,6 +1011,59 @@
         },
         "type" : "object"
       },
+      "CreditAdjustmentHistory" : {
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CreditAdjustmentReceipt"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CreditAdjustmentReceipt" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "afterPoints" : {
+            "type" : "string"
+          },
+          "amountPoints" : {
+            "type" : "string"
+          },
+          "applied" : {
+            "type" : "boolean"
+          },
+          "beforePoints" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Credits" : {
         "properties" : {
           "activeCalls" : {
@@ -1096,6 +1158,35 @@
             "type" : "array"
           },
           "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CustomerServices" : {
+        "properties" : {
+          "messageConsumptionPoints" : {
+            "type" : "string"
+          },
+          "messageDebitedPoints" : {
+            "type" : "string"
+          },
+          "videoConsumptionPoints" : {
+            "type" : "string"
+          },
+          "videoDebitedPoints" : {
+            "type" : "string"
+          },
+          "videoTasks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "videoTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "videoUnpriced" : {
             "format" : "int64",
             "type" : "integer"
           }
@@ -1322,8 +1413,15 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "service" : {
+            "type" : "string"
+          },
           "userId" : {
             "type" : "string"
+          },
+          "videoTokens" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1703,6 +1801,9 @@
           },
           "scope" : {
             "type" : "string"
+          },
+          "videoEnabled" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2451,6 +2552,9 @@
           "reportingZone" : {
             "type" : "string"
           },
+          "reservedPoints" : {
+            "type" : "string"
+          },
           "totalPoints" : {
             "type" : "string"
           },
@@ -3183,6 +3287,9 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "services" : {
+            "$ref" : "#/components/schemas/CustomerServices"
+          },
           "tokens" : {
             "format" : "int64",
             "type" : "integer"
@@ -3719,6 +3826,9 @@
           "consumptionPoints" : {
             "type" : "string"
           },
+          "debitedPoints" : {
+            "type" : "string"
+          },
           "id" : {
             "type" : "string"
           },
@@ -3728,6 +3838,9 @@
           "requests" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "services" : {
+            "$ref" : "#/components/schemas/CustomerServices"
           },
           "tokens" : {
             "format" : "int64",
@@ -4286,77 +4399,6 @@
             "type" : "string"
           },
           "output" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "Receipt" : {
-        "properties" : {
-          "actor" : {
-            "type" : "string"
-          },
-          "afterPoints" : {
-            "type" : "string"
-          },
-          "amountPoints" : {
-            "type" : "string"
-          },
-          "applied" : {
-            "type" : "boolean"
-          },
-          "beforePoints" : {
-            "type" : "string"
-          },
-          "createdAt" : {
-            "format" : "int64",
-            "type" : "integer"
-          },
-          "kind" : {
-            "type" : "string"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "reference" : {
-            "type" : "string"
-          },
-          "requestId" : {
-            "type" : "string"
-          },
-          "userId" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "Receipts" : {
-        "properties" : {
-          "dayAmounts" : {
-            "$ref" : "#/components/schemas/Amounts"
-          },
-          "nextCursor" : {
-            "type" : "string"
-          },
-          "period" : {
-            "$ref" : "#/components/schemas/Period"
-          },
-          "projectedDebitPoints" : {
-            "type" : "string"
-          },
-          "rawDebitPoints" : {
-            "type" : "string"
-          },
-          "rows" : {
-            "items" : {
-              "$ref" : "#/components/schemas/Receipt"
-            },
-            "type" : "array"
-          },
-          "source" : {
-            "type" : "string"
-          },
-          "userId" : {
             "type" : "string"
           }
         },
@@ -6592,8 +6634,32 @@
         },
         "type" : "object"
       },
+      "VideoCatalogue" : {
+        "properties" : {
+          "channels" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "$ref" : "#/components/schemas/VideoTariff"
+              },
+              "type" : "object"
+            },
+            "type" : "object"
+          },
+          "definitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "VideoPage" : {
         "properties" : {
+          "canWaive" : {
+            "type" : "boolean"
+          },
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/VideoRow"
@@ -6607,10 +6673,119 @@
         },
         "type" : "object"
       },
+      "VideoQuote" : {
+        "properties" : {
+          "automaticDuration" : {
+            "type" : "boolean"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "draft" : {
+            "type" : "boolean"
+          },
+          "estimatedTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupIdentity" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "inputSecondsLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minimumTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "multiplier" : {
+            "type" : "string"
+          },
+          "outputSecondsLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "pixels" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ratio" : {
+            "type" : "string"
+          },
+          "reservedPoints" : {
+            "type" : "string"
+          },
+          "resolution" : {
+            "type" : "string"
+          },
+          "unitPricePoints" : {
+            "type" : "string"
+          },
+          "upstreamModel" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "videoInput" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "VideoReceipt" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "consumptionPoints" : {
+            "type" : "string"
+          },
+          "debitedPoints" : {
+            "type" : "string"
+          },
+          "postingDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "recordedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "valuePoints" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "VideoRow" : {
         "properties" : {
+          "billing" : {
+            "type" : "string"
+          },
           "channel" : {
             "type" : "string"
+          },
+          "checkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "completionTokens" : {
             "format" : "int64",
@@ -6620,12 +6795,19 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "deleted" : {
+            "type" : "boolean"
+          },
           "details" : {
             "additionalProperties" : { },
             "type" : "object"
           },
           "error" : {
             "type" : "string"
+          },
+          "finishedAt" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "host" : {
             "type" : "string"
@@ -6639,11 +6821,27 @@
           "keyId" : {
             "type" : "string"
           },
+          "lateEvidence" : {
+            "type" : "boolean"
+          },
           "model" : {
+            "type" : "string"
+          },
+          "quote" : {
+            "$ref" : "#/components/schemas/VideoQuote"
+          },
+          "receipt" : {
+            "$ref" : "#/components/schemas/VideoReceipt"
+          },
+          "review" : {
             "type" : "string"
           },
           "status" : {
             "type" : "string"
+          },
+          "submittedAt" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "totalTokens" : {
             "format" : "int64",
@@ -6687,6 +6885,37 @@
           "uncertain" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "VideoTariff" : {
+        "properties" : {
+          "draft" : {
+            "type" : "boolean"
+          },
+          "fullHd" : {
+            "$ref" : "#/components/schemas/VideoTier"
+          },
+          "standard" : {
+            "$ref" : "#/components/schemas/VideoTier"
+          },
+          "ultraHd" : {
+            "$ref" : "#/components/schemas/VideoTier"
+          },
+          "upstreamModel" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "VideoTier" : {
+        "properties" : {
+          "base" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6744,6 +6973,111 @@
             "type" : "array"
           },
           "upstreamAccess" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WaiveInput" : {
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          },
+          "requestId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WalletOverview" : {
+        "properties" : {
+          "accounts" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "discrepancies" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "matches" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "period" : {
+            "$ref" : "#/components/schemas/Period"
+          },
+          "reconciling" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Account"
+            },
+            "type" : "array"
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/Amounts"
+          }
+        },
+        "type" : "object"
+      },
+      "WalletReceipt" : {
+        "properties" : {
+          "amountPoints" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "postingDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "related" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WalletReceipts" : {
+        "properties" : {
+          "dayAmounts" : {
+            "$ref" : "#/components/schemas/Amounts"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "period" : {
+            "$ref" : "#/components/schemas/Period"
+          },
+          "projectedDebitPoints" : {
+            "type" : "string"
+          },
+          "rawDebitPoints" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WalletReceipt"
+            },
+            "type" : "array"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "userId" : {
             "type" : "string"
           }
         },
@@ -7969,7 +8303,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/History"
+                  "$ref" : "#/components/schemas/CreditAdjustmentHistory"
                 }
               }
             },
@@ -8059,7 +8393,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Receipt"
+                  "$ref" : "#/components/schemas/CreditAdjustmentReceipt"
                 }
               }
             },
@@ -8158,7 +8492,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Receipt"
+                  "$ref" : "#/components/schemas/CreditAdjustmentReceipt"
                 }
               }
             },
@@ -8280,7 +8614,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Overview"
+                  "$ref" : "#/components/schemas/WalletOverview"
                 }
               }
             },
@@ -8492,7 +8826,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Receipts"
+                  "$ref" : "#/components/schemas/WalletReceipts"
                 }
               }
             },
@@ -8774,7 +9108,7 @@
     },
     "/api/v1/llm/ark/v3/contents/generations/tasks" : {
       "get" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Last 7 days, newest first. Repeat filter.task_ids. Read task detail to renew a media link.",
+        "description" : "Seedance Native. Requires an enabled xllm_ personal Bearer, chat.use and an active video grant. Paid requests reserve points until confirmed. Only the originating Key can access the native task. An optional Idempotency-Key identifies retries of the same request. Media links are temporary. Last 7 days, newest first. Repeat filter.task_ids. Read task detail to renew a media link.",
         "operationId" : "listVideos",
         "parameters" : [ {
           "in" : "query",
@@ -8840,8 +9174,12 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Use draft=true with resolution=480p only on models in the channel's videoDraftModels. Callbacks, asset IDs and draft_task references are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
+        "description" : "Seedance Native. Requires an enabled xllm_ personal Bearer, chat.use and an active video grant. Paid requests reserve points until confirmed. Only the originating Key can access the native task. An optional Idempotency-Key identifies retries of the same request. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Use draft=true with resolution=480p only on models in the channel's videoDraftModels. Callbacks, asset IDs and draft_task references are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
         "operationId" : "createVideo",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key"
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -8893,7 +9231,7 @@
     },
     "/api/v1/llm/ark/v3/contents/generations/tasks/{id}" : {
       "delete" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only Beijing Ark supports queued cancellation. Krill requires a terminal task. CheAPI cannot cancel or delete. Usage facts remain after deletion.",
+        "description" : "Seedance Native. Requires an enabled xllm_ personal Bearer, chat.use and an active video grant. Paid requests reserve points until confirmed. Only the originating Key can access the native task. An optional Idempotency-Key identifies retries of the same request. Media links are temporary. Only Beijing Ark supports queued cancellation. Krill requires a terminal task. CheAPI cannot cancel or delete. Usage facts remain after deletion.",
         "operationId" : "deleteVideo",
         "parameters" : [ {
           "in" : "path",
@@ -8943,7 +9281,7 @@
         "tags" : [ "Tasks" ]
       },
       "get" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary.",
+        "description" : "Seedance Native. Requires an enabled xllm_ personal Bearer, chat.use and an active video grant. Paid requests reserve points until confirmed. Only the originating Key can access the native task. An optional Idempotency-Key identifies retries of the same request. Media links are temporary.",
         "operationId" : "getVideo",
         "parameters" : [ {
           "in" : "path",
@@ -9104,7 +9442,7 @@
     },
     "/api/v1/llm/consumption" : {
       "get" : {
-        "description" : "Point prices per million tokens. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.",
+        "description" : "Messages point prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.",
         "operationId" : "channels",
         "responses" : {
           "200" : {
@@ -14026,7 +14364,7 @@
     },
     "/api/v1/llm/usage/videos" : {
       "get" : {
-        "description" : "scope=me or global (chat projects.manage). No media links. Optional key, model, status, host, instance, page and size. Host and instance require management.",
+        "description" : "scope=me or global (chat projects.manage). No media links. Optional key, model, status, billing, host, instance, page and size. Host and instance require management.",
         "operationId" : "videoHistory",
         "responses" : {
           "200" : {
@@ -14065,7 +14403,170 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Observe video usage across personal Keys",
+        "summary" : "Observe video usage across personal Keys, including the receipts of deleted videos",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/prices" : {
+      "get" : {
+        "operationId" : "prices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoCatalogue"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Review available Seedance model mappings and standard point rates per million completion tokens",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/quote" : {
+      "post" : {
+        "operationId" : "quote",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "X-XA-Consumption-Key-Id",
+          "required" : true
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Creation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoQuote"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Quote a native video using X-XA-Consumption-Key-Id, without creating or reserving",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/{id}" : {
+      "get" : {
+        "operationId" : "detail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "scope",
+          "required" : false,
+          "schema" : {
+            "default" : "me",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoRow"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Inspect the original video quote and point receipt",
         "tags" : [ "Tasks" ]
       }
     },
@@ -14121,6 +14622,120 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Get temporary media links for one of the caller's successful videos",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/{id}/recheck" : {
+      "post" : {
+        "operationId" : "recheck",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoRow"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Recheck unresolved usage using the original provider account",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage/videos/{id}/waive" : {
+      "post" : {
+        "operationId" : "waive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WaiveInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VideoRow"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Waive an unresolved charge after review. Never enter an amount or tokens.",
         "tags" : [ "Tasks" ]
       }
     },

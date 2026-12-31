@@ -756,6 +756,58 @@ class ConsumptionTest {
         }
     }
 
+    @Test void videoOccupancyFollowsTheKeyAcrossMidnightWithoutDoubleCountingText() throws Exception {
+        var clock=mock(java.time.Clock.class);
+        var before=java.time.Instant.parse("2026-12-31T15:59:59Z");
+        var after=before.plusSeconds(2);
+        when(clock.getZone()).thenReturn(java.time.ZoneId.of("Asia/Shanghai"));
+        when(clock.instant()).thenReturn(before);
+        when(clock.millis()).thenAnswer(invocation->clock.instant().toEpochMilli());
+        try(var defs=definitions();var c=new Consumption(pg().database,defs,()->users,clock)) {
+            configure(defs);
+            assign(c,"direct");
+            var id=issue(c,Map.of("name","shared")).key().keyId();
+            c.issue("alice",id,Map.of("revision",1L,"dailyLimitPoints","10","totalLimitPoints","30"));
+            var scope=c.scope("alice",id);
+            var text=c.new Selection("alice",scope,"flash");
+            var video=c.new Selection("alice",scope,"flash");
+            var terms=text.requireActive();
+            text.admit(terms,true,()->{});
+            text.debit(clock.millis(),KeySpend.units("8"));
+            text.release();
+            video.admitVideo(terms,KeySpend.units("5"));
+            video.release();
+            var spend=c.keyAccess("alice").getFirst().spend();
+            assertThat(spend.dailyPoints()).isEqualTo("8");
+            assertThat(spend.reservedPoints()).isEqualTo("5");
+            assertThat(spend.activeCalls()).isZero();
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            assertThatThrownBy(()->video.admitVideo(terms,KeySpend.units("1"))).hasMessageContaining("key_daily_limit_reached");
+            text.admit(terms,false,()->{});
+            text.release();
+            c.resolveVideo("alice",id,KeySpend.units("5"),KeySpend.units("1"),clock.millis());
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("9");
+            video.admitVideo(terms,KeySpend.units("11"));
+            video.release();
+            when(clock.instant()).thenReturn(after);
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("0");
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            c.resolveVideo("alice",id,KeySpend.units("11"),KeySpend.units("1"),before.toEpochMilli());
+            text.admit(terms,true,()->{});
+            text.release();
+            spend=c.keyAccess("alice").getFirst().spend();
+            assertThat(spend.dailyPoints()).isEqualTo("0");
+            assertThat(spend.totalPoints()).isEqualTo("10");
+            assertThat(spend.reservedPoints()).isEqualTo("0");
+            video.admitVideo(terms,KeySpend.units("20"));
+            video.release();
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
+            c.revoke("alice",id,Map.of("revision",2L));
+            c.resolveVideo("alice",id,KeySpend.units("20"),KeySpend.units("22"),clock.millis());
+            assertThat(c.keyAccess("alice")).isEmpty();
+        }
+    }
+
     @Test void midnightAndLateDebitsNeverResetTheLifetimeLimit() throws Exception {
         var clock=mock(java.time.Clock.class);
         when(clock.getZone()).thenReturn(java.time.ZoneId.of("Asia/Shanghai"));

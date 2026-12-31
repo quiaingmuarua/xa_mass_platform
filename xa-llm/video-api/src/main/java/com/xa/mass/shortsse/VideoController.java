@@ -27,8 +27,9 @@ import static com.xa.mass.worker.javase.Consumption.VIDEO_TASKS;
 @RestController
 public final class VideoController implements AutoCloseable {
     private static final String USAGE = "/api/v1/llm/usage/videos";
-    private static final String NATIVE = "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. "
-            + "Only the originating Key can access a video. No XA wallet charge. Media links are temporary.";
+    private static final String NATIVE = "Seedance Native. Requires an enabled xllm_ personal Bearer, chat.use and an active video grant. "
+            + "Paid requests reserve points until confirmed. Only the originating Key can access the native task. "
+            + "An optional Idempotency-Key identifies retries of the same request. Media links are temporary.";
     private final VideoTasks video;
     VideoController(VideoTasks video) { this.video = video; }
 
@@ -47,7 +48,9 @@ public final class VideoController implements AutoCloseable {
 
     @Capability("chat.use")
     @PostMapping(value=VIDEO_TASKS, consumes="application/json")
-    @Operation(summary="Create an Ark video generation task", description=NATIVE +
+    @Operation(summary="Create an Ark video generation task",
+            parameters=@Parameter(name="Idempotency-Key",in=io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER),
+            description=NATIVE +
             " Native text, image_url, audio_url and video_url input where supported. Use draft=true with resolution=480p only on models in the channel's videoDraftModels. Callbacks, asset IDs and draft_task references are unavailable. "
             + "X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
             requestBody=@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
@@ -142,18 +145,20 @@ public final class VideoController implements AutoCloseable {
         return row;
     }
 
-    public record VideoRow(String id, String keyId, String model, String channel, String status, long createdAt,
+    public record VideoRow(String id, String keyId, String model, String channel, String status, long submittedAt, long createdAt,
                            long updatedAt, Map<String,Object> details, Long completionTokens, Long totalTokens,
-                           String error, String userId, String host, String instance) {}
-    public record VideoPage(long total, List<VideoRow> items) {}
+                           String error, String userId, String host, String instance,String billing,
+                           VideoPricing.Quote quote,VideoTaskStore.Receipt receipt,String review,Long checkedAt,
+                           Long finishedAt,boolean lateEvidence,boolean deleted) {}
+    public record VideoPage(long total, List<VideoRow> items,boolean canWaive) {}
 
     @Capability("chat.use")
     @GetMapping(USAGE)
-    @Operation(summary="Observe video usage across personal Keys", description="scope=me or global (chat projects.manage). "
-            + "No media links. Optional key, model, status, host, instance, page and size. Host and instance require management.")
+    @Operation(summary="Observe video usage across personal Keys, including the receipts of deleted videos", description="scope=me or global (chat projects.manage). "
+            + "No media links. Optional key, model, status, billing, host, instance, page and size. Host and instance require management.")
     public VideoPage videoHistory(@Parameter(hidden=true) TaskCaller caller, HttpServletRequest req, HttpServletResponse res) {
         authorize(caller, res);
-        if (!Set.of("scope","key","model","status","host","instance","page","size").containsAll(req.getParameterMap().keySet()))
+        if (!Set.of("scope","key","model","status","host","instance","page","size","billing").containsAll(req.getParameterMap().keySet()))
             throw invalid();
         var scope = field(req,"scope");
         boolean global = "global".equals(scope);
@@ -161,15 +166,87 @@ public final class VideoController implements AutoCloseable {
         else {
             if (scope != null && !"me".equals(scope) || req.getParameter("host") != null || req.getParameter("instance") != null)
                 throw invalid();
-            video.requirePilot(caller);
         }
         var result = video.store.list(new Filter(global ? null : caller.userId(), field(req,"key"), field(req,"model"),
                 field(req,"status"), null, List.of(), field(req,"host"), field(req,"instance"), false,
-                page(req,"page",1,1000000), page(req,"size",25,100)));
-        return new VideoPage(result.total(),result.items().stream().map(t -> new VideoRow(t.id(), t.key(), t.model(),
-                t.channel(), t.state(), t.created(), t.updated(), t.details(), t.completion(), t.total(), t.error(),
-                global ? t.user() : null, global && t.origin() != null ? t.origin().host() : null,
-                global && t.origin() != null ? t.origin().instance() : null)).toList());
+                page(req,"page",1,1000000), page(req,"size",25,100)),field(req,"billing"));
+        boolean audit=global && mayWaive(caller);
+        return new VideoPage(result.total(),result.items().stream().map(t->view(t,global,audit)).toList(),audit);
+    }
+
+    private static boolean mayWaive(TaskCaller caller) {
+        return caller.managesPlatform() && caller.hasPermission("credits.manage");
+    }
+
+    private static VideoRow view(Task t,boolean global,boolean audit) {
+        var receipt=t.receipt();
+        if (!audit && receipt!=null)
+            receipt=new VideoTaskStore.Receipt(receipt.status(),receipt.valuePoints(),receipt.consumptionPoints(),
+                    receipt.debitedPoints(),receipt.postingDay(),receipt.recordedAt(),null,null,null);
+        return new VideoRow(t.id(),t.key(),t.model(),t.channel(),t.state(),t.submitted(),t.created(),t.updated(),t.details(),
+                t.completion(),t.total(),t.error(),global?t.user():null,
+                global && t.origin()!=null?t.origin().host():null,global && t.origin()!=null?t.origin().instance():null,
+                t.billing(),global || t.quote()==null?t.quote():t.quote().personal(),receipt,t.review(),t.checked(),t.finished(),t.late(),t.deleted());
+    }
+
+    @Capability("chat.use")
+    @GetMapping(USAGE+"/prices")
+    @Operation(summary="Review available Seedance model mappings and standard point rates per million completion tokens")
+    public VideoPricing.Catalogue prices(@Parameter(hidden=true) TaskCaller caller,HttpServletResponse res) {
+        authorize(caller,res);
+        caller.require("projects.manage",ChatChannel.PROJECT);
+        return video.prices();
+    }
+
+    @Capability("chat.use")
+    @PostMapping(value=USAGE+"/quote",consumes="application/json")
+    @Operation(summary="Quote a native video using X-XA-Consumption-Key-Id, without creating or reserving",
+            parameters=@Parameter(name=ConsumptionController.SELECTOR,required=true,
+                    in=io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER),
+            requestBody=@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
+                    content=@Content(schema=@Schema(implementation=Creation.class))))
+    public VideoPricing.Quote quote(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res)
+            throws IOException {
+        authorize(caller,res);
+        return video.quote(caller,req).personal();
+    }
+
+    @Capability("chat.use")
+    @GetMapping(USAGE+"/{id}")
+    @Operation(summary="Inspect the original video quote and point receipt")
+    public VideoRow detail(@Parameter(hidden=true) TaskCaller caller,@PathVariable String id,
+                           @RequestParam(defaultValue="me") String scope,HttpServletResponse response) {
+        authorize(caller,response);
+        if ("me".equals(scope)) return view(video.store.statement(caller.userId(),id),false,false);
+        if (!"global".equals(scope)) throw invalid();
+        caller.require("projects.manage",ChatChannel.PROJECT);
+        return view(video.store.get(id),true,mayWaive(caller));
+    }
+
+    @Capability("chat.use")
+    @PostMapping(USAGE+"/{id}/recheck")
+    @Operation(summary="Recheck unresolved usage using the original provider account")
+    public VideoRow recheck(@Parameter(hidden=true) TaskCaller caller,@PathVariable String id,HttpServletResponse response) {
+        authorize(caller,response);
+        caller.require("projects.manage",ChatChannel.PROJECT);
+        return view(video.lookup.recheck(video.store.get(id)),true,mayWaive(caller));
+    }
+
+    public record WaiveInput(java.util.UUID requestId,String reason) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void rejectAdditionalField(String key,Object value) { throw invalid(); }
+    }
+    @Capability("chat.use")
+    @PostMapping(USAGE+"/{id}/waive")
+    @Operation(summary="Waive an unresolved charge after review. Never enter an amount or tokens.")
+    public VideoRow waive(@Parameter(hidden=true) TaskCaller caller,@PathVariable String id,
+                          @RequestBody WaiveInput input,HttpServletResponse response) {
+        authorize(caller,response);
+        caller.require("projects.manage",ChatChannel.PROJECT);
+        caller.requirePlatformManagement();
+        caller.requirePermission("credits.manage");
+        var waiver=new VideoTaskStore.Waiver(input.requestId(),caller.userId(),input.reason());
+        return view(video.lookup.waive(video.store.get(id),waiver),true,true);
     }
 
     @Capability("chat.use")
@@ -178,7 +255,6 @@ public final class VideoController implements AutoCloseable {
     public Map<String,String> videoMedia(@Parameter(hidden=true) TaskCaller caller, @PathVariable String id,
                                            HttpServletResponse res) {
         authorize(caller, res);
-        video.requirePilot(caller);
         var task = video.store.owned(caller.userId(), null, id);
         var links = video.lookup.media(task, true);
         if (task.state().equals("succeeded") && links.isEmpty()) throw new Failure(503, "video_media_unavailable");
@@ -196,7 +272,11 @@ public final class VideoController implements AutoCloseable {
             case "video_state_changed" -> "Task status changed. Read it again before deciding whether to delete it.";
             case "video_cancel_unconfirmed", "video_delete_unconfirmed" -> "Outcome unconfirmed. Check the task before taking another action.";
             case "video_capacity" -> "Wait for active video tasks to finish.";
-            case "video_pilot_required" -> "Video generation requires an explicit pilot grant.";
+            case "video_request_conflict" -> "The Idempotency-Key already identifies a different request.";
+            case "video_recheck_required" -> "Recheck the original provider before waiving.";
+            case "video_price_unavailable" -> "No approved price for this model and resolution.";
+            case "insufficient_credits" -> "Insufficient available points for the reservation.";
+            case "key_daily_limit_reached","key_total_limit_reached" -> "Key spending including reservations reached its limit.";
             case "video_model_unavailable" -> "This provider does not expose the selected model to this account.";
             case "video_supply_forbidden", "video_supply_auth", "video_supply_balance" -> "The upstream account cannot accept this request. Contact the operator.";
             case "video_parameter_rejected" -> "The provider rejected a generation parameter.";

@@ -56,7 +56,7 @@ public class ChatScenarioConfiguration {
     private Consumption consumption;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private VideoPilot video = VideoPilot.OFF;
+    private VideoLimits video = VideoLimits.DEFAULT;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ChatResources.Rotation rotation = new ChatResources.Rotation(false, Duration.ofHours(6));
@@ -164,9 +164,7 @@ public class ChatScenarioConfiguration {
         var tasks = rotations.bind(TaskCaller.forProjectService(project), resources.channelId(), request,
                 rotation.enabled(), rotation.interval());
         var channel = new ChatChannel(tasks, project, resources, affinity, consumption);
-        if (video.enabled()) {
-            if (!affinity || consumption == null || !resources.usageEnabled())
-                throw new IllegalArgumentException("Video needs personal consumption, usage and host/provider TARGET dimensions");
+        if (affinity && consumption!=null && resources.usageEnabled()) {
             targets.normalizeQuery(group, VideoExchange.selector("model", "channel", "host", Set.of("account")));
         }
         channel.video = video;
@@ -277,10 +275,11 @@ public class ChatScenarioConfiguration {
     @Bean VideoController videoController(ChatChannel channel, TaskRpcStreamService streams,
             java.util.Optional<com.xa.mass.server.assembly.controlplane.RuntimeDatabase> database,
             java.util.Optional<ManagedBuiltInChatHost> host, java.util.Optional<UsageStore> store) {
-        if (!video.enabled()) return new VideoController(null);
-        if (database.isEmpty() || host.isEmpty() || store.isEmpty())
-            throw new IllegalArgumentException("Video pilot requires PostgreSQL, managed built-in supply and usage");
-        return new VideoController(new VideoTasks(channel, streams, host.get(), database.get(), store.get().settlement));
+        if (!channel.providerAffinity || channel.consumption==null || database.isEmpty() || host.isEmpty() ||
+                store.isEmpty() || store.get().wallet()==null) return new VideoController(null);
+        var tasks=new VideoTasks(channel,streams,host.get(),database.get(),store.get());
+        channel.videoAvailable=true;
+        return new VideoController(tasks);
     }
 
     @Bean UsageController usageController(ChatChannel channel) {

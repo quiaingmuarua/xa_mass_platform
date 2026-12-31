@@ -16,7 +16,8 @@ export const sourceNames: Record<string, string> = {
   transfer_in: "邀请转入",
   transfer_out: "邀请转出",
   correction_out: "负向纠错",
-  llm: "XA LLM",
+  llm: "XA LLM · Messages",
+  video: "XA LLM · 视频",
   batch: "Batch Checks"
 };
 const date = z.iso.date();

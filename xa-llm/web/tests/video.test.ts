@@ -4,6 +4,8 @@ import { createDemo } from "@/llm/preview/data";
 import { directorySchema } from "@/llm/supply/definitions";
 import { videoAddress, messagesAddress } from "@/llm/supply/draft";
 import { canRemoveAccount, managementSchema } from "@/llm/supply/managed";
+import { quoteSchema } from "@/llm/usage/video";
+import { loadPolicy } from "@/llm/consumption/policy";
 import { destination } from "@/llm/router";
 import { asManager } from "./preview-manager";
 import { operation } from "./http-operations";
@@ -81,10 +83,12 @@ describe("Seedance consumer and operator surfaces", () => {
       requestedModels(catalog!, { destination: "guide", model: id, client: "http" })
     ).toMatchObject([{ id, maker: "ByteDance" }]);
     const login = destination(
-      "/llm/usage?kind=video&status=succeeded&model=" + id + "&token=xllm_secret"
+      "/llm/usage?kind=video&status=succeeded&billing=review&model=" +
+        id +
+        "&token=xllm_secret"
     );
     expect(login).toMatchObject({
-      query: { kind: "video", status: "succeeded", model: id }
+      query: { kind: "video", status: "succeeded", billing: "review", model: id }
     });
     expect(JSON.stringify(login)).not.toContain("xllm_secret");
   });
@@ -119,6 +123,33 @@ describe("Seedance consumer and operator surfaces", () => {
       name: "Video",
       assignments: { ByteDance: "video" }
     })) as { key: { keyId: string } };
+    const policy = await loadPolicy(base, signal, request);
+    const rates = await policy.videoPrices();
+    expect(rates.channels.video[id].standard).toEqual({ base: "37", reference: "22" });
+    const body = {
+      model: id,
+      duration: 4,
+      resolution: "480p",
+      ratio: "16:9",
+      content: [{ type: "text", text: "estimate" }]
+    };
+    await expect(request(base, signal, "/usage/videos/quote", body)).rejects.toThrow();
+    const offer = quoteSchema.parse(
+      await request(
+        base,
+        signal,
+        "/usage/videos/quote",
+        body,
+        undefined,
+        issue.key.keyId
+      )
+    );
+    expect(offer).toMatchObject({
+      estimatedTokens: 40595,
+      unitPricePoints: "37",
+      mode: "observation_only",
+      reservedPoints: "0"
+    });
     const suffix = "/usage/videos?key=" + issue.key.keyId;
     const data = (await request(base, signal, suffix)) as {
       total: number;

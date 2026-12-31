@@ -1,6 +1,6 @@
 # XA LLM · Model resource scheduling
 
-XA LLM serves Anthropic Messages and the opt-in [Seedance video API](video-api/README.md)
+XA LLM serves Anthropic Messages and the group-authorized [Seedance video API](video-api/README.md)
 over shared model resources.
 Clients choose a model. XA LLM checks access and expresses the request's
 requirements and optional Provider preference. XA Mass selects and claims
@@ -235,7 +235,7 @@ rechecks that choice and model use before private delivery.
 In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
 model discovery, Messages on Native or enabled Desktop paths, and the
-[opt-in video task operations](video-api/README.md). Use [browser login](../server_jvm/README.md#browser-login) or the platform
+[group-authorized video task operations](video-api/README.md). Use [browser login](../server_jvm/README.md#browser-login) or the platform
 `xak_` key for the workspace. Keep supplier credentials on the Host. The SDK
 example below reads the personal `xllm_` token from `XA_MASS_API_KEY`. Leave other SDK credentials
 unset. The gateway rejects mixed credentials.
@@ -282,7 +282,9 @@ continue to validate the affected configuration together.
 | `dailyLimitPoints` | Nonnegative point decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
 | `totalLimitPoints` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
 
-Limits use actual wallet debits, including pending settlement. Zero blocks new paid
+Limits use actual wallet debits including pending settlement, plus active video
+reservations. `spend.reservedPoints` stays separate from daily and lifetime
+debited points. Holds survive midnight and service restart. Zero blocks new paid
 calls. Explicitly free and observation-only calls still require an enabled, unexpired
 key, a concurrency slot and current grants. Each call counts on its completion day.
 Already admitted work may take spending above either threshold. Pausing, expiry,
@@ -1008,8 +1010,22 @@ platform account changes or issuance of customer credentials.
 | `GET` and `POST /agents/{id}/offers` | Inspect or replace offerable groups using the reviewed policy revision. The saved grant binds the group's stable identity. |
 | `GET /customers/statistics` | Totals, daily trend and top 100 customers. A customer is active after at least one complete success in the period. Model analysis requires `user` and `view=analysis`. |
 | `GET /customers` | Current customers including those without calls. Search by name or ID, filter `activity=active`, `unused` (no matching requests) or `unassigned`. Sort by `consumption`, `tokens`, `completed` or `recent`. Pages start at 1, default 50, maximum 100. |
-| `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, four reported Token counts, actual point amount, pricing status and outcome. Reuse `nextCursor` as `cursor`. |
+| `GET /customers/history` | Choose one customer with `user`. Read completion time, actual model, service, metering, consumption, debit and outcome. Reuse `nextCursor` as `cursor`. |
 | `GET /customers/export` | All filtered **customer totals** as UTF-8 CSV with BOM. Pass the current basic `snapshot` and filters without `page` or `limit`. The UI checks the row count and complete record boundary before saving. |
+
+Customer totals include successful Messages and successful videos with a
+final pricing receipt, grouped by service completion time. `consumptionPoints`
+and `debitedPoints` are combined known amounts. `services` reports each part
+separately, including video count, reported generation tokens and missing prices.
+Message request counts and four token fields remain text-only. A video-only
+customer is active. The CSV uses the same roster, sums, scope and cutoff as
+the list. A late video receipt within that roster and period invalidates the
+snapshot even when the Messages checkpoint is unchanged. Unfinished holds,
+unpriced historical pilots and submitted requests with uncertain execution
+never become customer charges. Personal video evidence stays in the
+[video statement](video-api/README.md#video-pricing-and-settlement).
+The agent receives no task identifiers, Key, supplier, tariff, hold or wallet
+details. Messages reconciliation continues to use Messages alone.
 
 An agent logs in at `/llm/` and lands on **客户概览**. The other views
 are **客户列表** and **消费明细**. Agents with `customers.create` can approve
@@ -1063,8 +1079,11 @@ changes to wallet charging and the per-user concurrency limit even when the chan
 and multipliers stay the same. Changes apply to new calls. Already admitted calls
 retain their terms. In charging groups the limit defaults to four concurrent calls per
 user (1–1024), shared across personal credentials, Native, Desktop and Playground.
-Free calls in those groups share the same limit. Observation-only groups do not apply
-this billing limit.
+Free calls in those groups share the same limit. Observation-only Messages do not apply
+this billing limit. [Video submissions](video-api/README.md#video-pricing-and-settlement)
+use the configured concurrency ceiling for all modes and release the submission
+slot after the upstream create returns. Long-running video jobs have a separate
+in-flight count and do not occupy text execution slots.
 A zero multiplier permits free use without a positive balance. Paid admission checks the
 current balance locally before submission. Already admitted work can finish below zero.
 Missing prices block paid submission. An incomplete billable meter or unsuccessful delivery

@@ -10,6 +10,7 @@ export const balanceSchema = z.object({
   settledPoints: points,
   pendingPoints: points,
   reservedPoints: points,
+  heldPoints: points.optional(),
   reconciling: z.boolean()
 });
 export const categories = {

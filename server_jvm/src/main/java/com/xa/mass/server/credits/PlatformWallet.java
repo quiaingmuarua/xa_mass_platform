@@ -1,5 +1,6 @@
 package com.xa.mass.server.credits;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.task.directory.TaskUserId;
 import com.xa.mass.server.error.ServerErrorCode;
@@ -20,9 +21,14 @@ public final class PlatformWallet {
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private static final class Wallet {
         final ReentrantLock control = new ReentrantLock(); // serializes low-frequency operations only
-        BigDecimal posted = ZERO, pending = ZERO, reserved = ZERO;
+        BigDecimal posted = ZERO, pending = ZERO, reserved = ZERO, held = ZERO;
         boolean uncertain;
-        BigDecimal available() { return posted.subtract(pending).subtract(reserved); }
+        BigDecimal available() {
+            BigDecimal amount = posted;
+            if (pending.signum()!=0) amount=amount.subtract(pending);
+            if (reserved.signum()!=0) amount=amount.subtract(reserved);
+            return held.signum()==0 ? amount : amount.subtract(held);
+        }
     }
 
     public record InitialZone(ZoneId zone) {}
@@ -69,6 +75,9 @@ public final class PlatformWallet {
                 try (var r = s.executeQuery("SELECT user_id,balance FROM platform.credit_accounts WHERE balance<>0")) {
                     while (r.next()) wallet(r.getString(1)).posted = r.getBigDecimal(2);
                 }
+                try (var r=s.executeQuery("SELECT user_id,sum(amount) FROM platform.credit_holds GROUP BY user_id")) {
+                    while (r.next()) wallet(r.getString(1)).held = r.getBigDecimal(2);
+                }
             }
             return persisted;
         });
@@ -89,12 +98,12 @@ public final class PlatformWallet {
         synchronized (w) { return w.uncertain; }
     }
     public record Balance(String currency, String availablePoints, String settledPoints, String pendingPoints,
-                          String reservedPoints, boolean reconciling) {}
+                          String reservedPoints, String heldPoints, boolean reconciling) {}
     public Balance balance(String user) {
         var w = wallet(user);
         synchronized (w) {
             return new Balance("POINTS", w.uncertain ? null : points(w.available()), points(w.posted),
-                    points(w.pending), points(w.reserved), w.uncertain);
+                    points(w.pending), points(w.reserved.add(w.held)), points(w.held), w.uncertain);
         }
     }
 
@@ -161,8 +170,10 @@ public final class PlatformWallet {
     }
 
     public record Adjustment(String requestId, String kind, String amountPoints, String reason, String reference) {}
+    @Schema(name="CreditAdjustmentReceipt")
     public record Receipt(String requestId,String userId,String actor,String kind,String amountPoints,String reason,
                           String reference,String beforePoints,String afterPoints,boolean applied,long createdAt) {}
+    @Schema(name="CreditAdjustmentHistory")
     public record History(List<Receipt> rows, String nextCursor) {}
 
     private static Receipt receipt(ResultSet r) throws SQLException {
@@ -311,6 +322,113 @@ public final class PlatformWallet {
         }
     }
 
+    /** Stable application identity, independent of transient request, Worker and Key lifetimes. */
+    public record Hold(String application,String businessId,String user,BigDecimal units) {
+        public Hold {
+            if (application==null || application.isBlank() || businessId==null || businessId.isBlank()
+                    || user==null || user.isBlank() || units==null || units.signum()<=0
+                    || units.scale()!=0 || units.precision()>38) throw invalid("Invalid hold");
+        }
+    }
+
+    /**
+     * The application creates its unique intent here, before network I/O. A replay must
+     * read that intent instead of creating another one. Admission sees the temporary
+     * reservation immediately. The control lock never protects an upstream call.
+     */
+    public <T> T reserve(Hold h, RuntimeDatabase.SqlTransaction<T> intent) throws SQLException {
+        var w=wallet(h.user());
+        w.control.lock();
+        try {
+            synchronized (w) {
+                if (w.uncertain || !database.admitting()) throw unavailable(null);
+                if (w.available().compareTo(h.units())<0)
+                    throw new ServerException(ServerErrorCode.CREDIT_BALANCE_INSUFFICIENT,"credits.reserve",null,null);
+                w.reserved=h.units();
+            }
+            try {
+                var result=database.inTransaction(c -> {
+                    database.requireOwner(c);
+                    try (var q=c.prepareStatement("""
+                            INSERT INTO platform.credit_holds(application,business_id,user_id,amount)
+                            VALUES(?,?,?,?)
+                            """)) {
+                        bindHold(q,h);
+                        q.executeUpdate();
+                    }
+                    return intent.execute(c);
+                });
+                synchronized (w) {
+                    w.held=w.held.add(h.units());
+                    w.reserved=ZERO;
+                }
+                return result;
+            } catch (RuntimeDatabase.UnconfirmedCommit lost) {
+                synchronized (w) { w.uncertain=true; }
+                throw lost;
+            } finally {
+                synchronized (w) { w.reserved=ZERO; }
+            }
+        } finally { w.control.unlock(); }
+    }
+
+    private static void bindHold(PreparedStatement q, Hold h) throws SQLException {
+        q.setString(1,h.application());
+        q.setString(2,h.businessId());
+        q.setString(3,h.user());
+        q.setBigDecimal(4,h.units());
+    }
+
+    /** With no matching hold, the application must verify an existing final receipt. */
+    public interface Resolution<T> {
+        T finish(Connection c,boolean first,LocalDate day) throws SQLException;
+    }
+
+    public <T> T release(Hold hold, Resolution<T> receipt) throws SQLException {
+        return settle(hold,ZERO,receipt);
+    }
+
+    public <T> T settle(Hold h, BigDecimal debit, Resolution<T> receipt) throws SQLException {
+        if (debit==null || debit.signum()<0 || debit.scale()!=0 || debit.precision()>38) throw invalid("Invalid debit");
+        var w=wallet(h.user());
+        w.control.lock();
+        try {
+            synchronized (w) {
+                if (w.uncertain || !database.admitting()) throw unavailable(null);
+                // A confirmed service may exceed its estimate. Block any subsequent admission
+                // from spending that excess while the final transaction is in progress.
+                w.reserved=debit.subtract(h.units()).max(ZERO);
+            }
+            try {
+                boolean[] first={false};
+                var result=database.inTransaction(c -> {
+                    database.requireOwner(c);
+                    try(var q=c.prepareStatement("""
+                            DELETE FROM platform.credit_holds
+                            WHERE application=? AND business_id=? AND user_id=? AND amount=?
+                            """)) {
+                        bindHold(q,h);
+                        first[0]=q.executeUpdate()==1;
+                    }
+                    var posting=first[0] && debit.signum()>0 ? debit(c,Map.of(h.user(),debit)) : null;
+                    return receipt.finish(c,first[0],posting==null?null:posting.day());
+                });
+                synchronized (w) {
+                    if (first[0]) {
+                        w.held=w.held.subtract(h.units());
+                        w.posted=w.posted.subtract(debit);
+                        if (w.held.signum()<0) w.uncertain=true;
+                    }
+                    w.reserved=ZERO;
+                }
+                return result;
+            } catch(RuntimeDatabase.UnconfirmedCommit lost) {
+                synchronized (w) { w.uncertain=true; }
+                throw lost;
+            } finally { synchronized (w) { w.reserved=ZERO; } }
+        } finally { w.control.unlock(); }
+    }
+
     @FunctionalInterface public interface TransferReceipt {
         void insert(Connection c,LocalDate day) throws SQLException;
     }
@@ -361,7 +479,7 @@ public final class PlatformWallet {
             }
         } finally {
             if (creatingRecipient && !published) synchronized (to) {
-                if (!to.uncertain && to.posted.signum()==0 && to.pending.signum()==0 && to.reserved.signum()==0)
+                if (!to.uncertain && to.posted.signum()==0 && to.pending.signum()==0 && to.reserved.signum()==0 && to.held.signum()==0)
                     accounts.remove(recipient,to);
             }
             second.control.unlock();

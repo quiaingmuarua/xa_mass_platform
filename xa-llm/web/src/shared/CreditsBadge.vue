@@ -10,6 +10,7 @@ const schema = z.object({
   balance: z.object({
     availablePoints: amount.nullish(),
     pendingPoints: amount,
+    heldPoints: amount.optional(),
     settledPoints: amount,
     reconciling: z.boolean()
   }),
@@ -84,6 +85,9 @@ function label(raw?: string | null) {
         >已结算 {{ value.balance.settledPoints }} 积分</span
       >
       <span>待结算消费 {{ value.balance.pendingPoints }} 积分</span>
+      <span v-if="value.balance.heldPoints && value.balance.heldPoints !== '0'"
+        >视频预留 {{ value.balance.heldPoints }} 积分</span
+      >
       <span v-if="value.chargeCredits"
         >已启用扣款 · 所有 Key 共享 {{ value.activeCalls }} /
         {{ value.maxConcurrentCalls }} 并发</span

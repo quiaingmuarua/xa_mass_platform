@@ -304,7 +304,7 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     };
     const endpoint = "https://video.example.com/api/v3/contents/generations/tasks";
     directory.apiProviders.video = {
-      displayName: "Seedance 内测",
+      displayName: "Seedance 视频",
       addressMode: "fixed",
       authentication: "bearer",
       protocol: "seedance",

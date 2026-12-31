@@ -43,7 +43,8 @@ const cards = computed(() => {
     .flatMap((g) => {
       if (status.value && (status.value === "enabled") !== g.enabled) return [];
       const pairs = grants(g, directory.value).map(
-        ({ channel: id, models, scope, multiplier }) => ({
+        ({ channel: id, models, scope, multiplier, stopped }) => ({
+          stopped,
           id,
           multiplier,
           models,
@@ -107,6 +108,7 @@ function open(
       grants[service.channel] = {
         scope: "selected",
         models: [...new Set([...(prior?.models ?? []), ...service.models])],
+        videoEnabled: prior?.videoEnabled,
         multiplier: prior?.multiplier ?? standardMultiplier
       };
   }
@@ -227,8 +229,9 @@ onMounted(() => {
         <p v-if="g.description">{{ g.description }}</p>
         <div class="makers">
           <span v-for="p in pairs.slice(0, 6)" :key="p.id"
-            >{{ p.channel }} · {{ p.scope === "all" ? "全部" : "限定" }}
-            {{ p.models.length }} · {{ multiplierLabel(p.multiplier) }}</span
+            >{{ p.channel }}{{ p.stopped ? " · 视频未开放" : "" }} ·
+            {{ p.scope === "all" ? "全部" : "限定" }} {{ p.models.length }} ·
+            {{ multiplierLabel(p.multiplier) }}</span
           ><span v-if="pairs.length > 6">+ {{ pairs.length - 6 }}</span>
         </div>
         <button
@@ -245,7 +248,10 @@ onMounted(() => {
         >
         <div v-if="expanded === g.id" class="info">
           <div v-for="p in pairs" :key="p.id">
-            <strong>{{ p.channel }} · {{ multiplierLabel(p.multiplier) }}</strong>
+            <strong
+              >{{ p.channel }}{{ p.stopped ? " · 视频未开放" : "" }} ·
+              {{ multiplierLabel(p.multiplier) }}</strong
+            >
             <small>{{ p.id }}</small>
             <small>{{
               p.models

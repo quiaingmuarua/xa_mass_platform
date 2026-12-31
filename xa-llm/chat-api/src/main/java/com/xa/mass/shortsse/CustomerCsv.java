@@ -41,8 +41,10 @@ final class CustomerCsv {
         var header = new ArrayList<>(List.of("开始日期","结束日期","报告时区","客户 ID","客户名称"));
         if (!delegated) header.addAll(List.of("归属类型","代理商 ID","代理商名称"));
         header.addAll(List.of("请求数","成功调用","普通输入 Token","缓存读取 Token","缓存写入 Token","输出 Token",
-                "总 Token","实际消费积分","其中简化估值积分","免费调用","未计价调用","计价不完整调用","历史未启用",
-                "消费计价覆盖率","失败及中断已观察消费积分","统计缺口"));
+                "对话总 Token","消费计价合计积分","其中对话简化估值积分","免费调用","未计价调用","计价不完整调用","历史未启用",
+                "对话消费计价覆盖率","失败及中断已观察消费积分","统计缺口",
+                "对话消费计价积分","对话实扣积分","视频任务","视频生成 Token","视频未计价任务",
+                "视频消费计价积分","视频实扣积分","实扣合计积分"));
         write(header);
     }
 
@@ -56,6 +58,10 @@ final class CustomerCsv {
         Collections.addAll(fields,m.requests(),m.completed(),m.input(),m.cacheRead(),m.cacheWrite(),m.output(),
                 m.tokens(),m.consumptionPoints(),m.estimatedPoints(),m.free(),m.unpriced(),m.incomplete(),m.legacy(),
                 coverage,m.failedPoints(),gap ? "可能不完整" : "无已知缺口");
+        var services=m.services();
+        Collections.addAll(fields,services.messageConsumptionPoints(),services.messageDebitedPoints(),
+                services.videoTasks(),services.videoTokens(),services.videoUnpriced(),services.videoConsumptionPoints(),
+                services.videoDebitedPoints(),m.debitedPoints());
         write(fields);
     }
 

@@ -32,6 +32,51 @@ class PlatformWalletTest {
         return wrapper;
     }
 
+    @Test void durableHoldsCoexistWithTransientPurchasesAndResolveExactlyOnce() throws Exception {
+        var h=new PlatformWallet.Hold("test","job-1","1001",ONE_POINT.multiply(BigDecimal.TWO));
+        var h2=new PlatformWallet.Hold("test","job-2","1001",ONE_POINT);
+        try(var db=PgFixture.open(directory)) {
+            var wallet=new PlatformWallet(db);
+            wallet.adjust("1001","1000",grant("3"));
+            assertThatThrownBy(()->wallet.reserve(h,c->{throw new SQLException("intent");})).isInstanceOf(SQLException.class);
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("3");
+            wallet.reserve(h,c->true);
+            assertThat(wallet.balance("1001").heldPoints()).isEqualTo("2");
+            assertThat(wallet.balance("1001").settledPoints()).isEqualTo("3");
+            var purchase=wallet.prepay("1001",ONE_POINT,funded->new PlatformWallet.Purchase<>(funded,false));
+            assertThat(purchase).isTrue();
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("1");
+            try (var pool=Executors.newFixedThreadPool(2)) {
+                var results=pool.invokeAll(java.util.stream.Stream.of(h2,new PlatformWallet.Hold("test","job-3","1001",ONE_POINT))
+                        .<java.util.concurrent.Callable<PlatformWallet.Hold>>map(hold->()->{
+                            try { return wallet.reserve(hold,c->hold); }
+                            catch (ServerException denied) { return null; }
+                        }).toList());
+                var accepted=java.util.stream.Stream.of(results.get(0).get(),results.get(1).get()).filter(java.util.Objects::nonNull).toList();
+                assertThat(accepted).hasSize(1);
+                assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.INSUFFICIENT);
+                boolean released=wallet.release(accepted.getFirst(),(c,fresh,day)->fresh&&day==null);
+                assertThat(released).isTrue();
+            }
+        }
+        try(var db=PgFixture.open(directory)) {
+            var wallet=new PlatformWallet(db);
+            assertThat(wallet.balance("1001").availablePoints()).isEqualTo("1");
+            var actual=new BigDecimal("32000000000000000");
+            assertThatThrownBy(()->wallet.settle(h,actual,(c,fresh,day)->{throw new SQLException("receipt");}))
+                    .isInstanceOf(SQLException.class);
+            assertThat(wallet.balance("1001").heldPoints()).isEqualTo("2");
+            boolean fresh=wallet.settle(h,actual,(c,first,day)->first&&day!=null);
+            assertThat(fresh).isTrue();
+            boolean duplicate=wallet.settle(h,actual,(c,first,day)->first);
+            assertThat(duplicate).isFalse();
+            assertThat(wallet.balance("1001").settledPoints()).isEqualTo("-0.2");
+            assertThat(wallet.admission("1001")).isEqualTo(PlatformWallet.Admission.INSUFFICIENT);
+            wallet.adjust("1001","1000",grant("1"));
+            assertThat(new PlatformWallet(db).balance("1001").availablePoints()).isEqualTo("0.8");
+        }
+    }
+
     @Test void transferSharesTheReceiptTransactionAndSerializesTheLastAvailableDollar() throws Exception {
         try (var db = PgFixture.open(directory); var pool=Executors.newVirtualThreadPerTaskExecutor()) {
             var wallets = new PlatformWallet(db);

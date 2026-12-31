@@ -5,7 +5,12 @@ import { multiplierSchema } from "../shared/pricing";
 
 export type Grants = Record<
   string,
-  { scope: "all" | "selected"; models: string[]; multiplier: string }
+  {
+    scope: "all" | "selected";
+    models: string[];
+    multiplier: string;
+    videoEnabled?: boolean;
+  }
 >;
 export type ModelGroup = {
   id: string;
@@ -34,6 +39,7 @@ export function grants(group: ModelGroup | undefined, d: Directory) {
   return Object.entries(group?.channels ?? {}).map(([channel, g]) => ({
     channel,
     scope: g.scope,
+    stopped: d.apiProviders[channel]?.protocol === "seedance" && !g.videoEnabled,
     multiplier: g.multiplier,
     models:
       g.scope === "all"
@@ -42,7 +48,13 @@ export function grants(group: ModelGroup | undefined, d: Directory) {
   }));
 }
 export function groupModels(group: ModelGroup | undefined, d: Directory) {
-  return [...new Set(grants(group, d).flatMap((r) => r.models))];
+  return [
+    ...new Set(
+      grants(group, d)
+        .filter((r) => !r.stopped)
+        .flatMap((r) => r.models)
+    )
+  ];
 }
 export function routeChanges(
   before: ModelGroup | undefined,
@@ -51,9 +63,9 @@ export function routeChanges(
 ) {
   const rows = (g: ModelGroup | undefined) =>
     g?.enabled
-      ? grants(g, d).flatMap((r) =>
-          r.models.map((model) => ({ model, channel: r.channel }))
-        )
+      ? grants(g, d)
+          .filter((r) => !r.stopped)
+          .flatMap((r) => r.models.map((model) => ({ model, channel: r.channel })))
       : [];
   const diff = (a: typeof left, b: typeof left) =>
     a.filter((x) => !b.some((y) => y.model === x.model && y.channel === x.channel));
@@ -152,6 +164,7 @@ export function coversService(
   return (
     group.enabled &&
     !!offered &&
+    !offered.stopped &&
     !!service.models.length &&
     service.models.every((m) => offered.models.includes(m))
   );

@@ -20,6 +20,10 @@ final class VideoLookup implements AutoCloseable {
     private static final int BATCH = 20;
     private final VideoTaskStore store;
     private final VideoExchange exchange;
+    // Only the identifiers known after the one provider call survive a local link failure.
+    // Never retain the input or reissue a create. A restart recovers an unlinked intent as uncertain.
+    private record LinkAttempt(Task intent, Origin origin,String upstream,String error) {}
+    private final Map<String,LinkAttempt> unlinked = new ConcurrentHashMap<>();
     private final Map<String,Task> pending = new ConcurrentHashMap<>();
     private final Map<String,Task> uncertain = new ConcurrentHashMap<>();
     private final Map<String,Integer> missing = new ConcurrentHashMap<>();
@@ -53,19 +57,34 @@ final class VideoLookup implements AutoCloseable {
         timer.scheduleWithFixedDelay(this::tick, 10, 10, TimeUnit.SECONDS);
     }
 
+    Task submitted(Task task,Origin origin,String upstream,String error) {
+        try {
+            var linked=store.submitted(task,origin,upstream,error);
+            watch(linked);
+            return linked;
+        }
+        catch (Failure failure) {
+            if ("video_storage_unavailable".equals(failure.reason))
+                unlinked.put(task.id(),new LinkAttempt(task,origin,upstream,error));
+            throw failure;
+        }
+    }
+
     void watch(Task task) {
         if (task.active()) pending.put(task.id(), task);
-        else if ("uncertain".equals(task.state())) uncertain.put(task.id(), task);
+        else if (task.unresolved() || "uncertain".equals(task.state()) && task.receipt()==null) uncertain.put(task.id(), task);
     }
 
     private ManagedBuiltInChatHost.VideoStatus status(String id, boolean stopped) {
         int queued = 0, running = 0, unknown = 0;
         for (var task : pending.values()) {
             if (!task.origin().instance().equals(id)) continue;
-            if (task.error() != null) unknown++;
+            if (task.error() != null || task.review()!=null) unknown++;
             else if (task.state().equals("queued")) queued++;
             else running++;
         }
+        for (var operation:unlinked.values())
+            if (operation.origin!=null && id.equals(operation.origin.instance())) unknown++;
         for (var task : uncertain.values())
             if (task.origin() != null && id.equals(task.origin().instance())) unknown++;
         var account = accounts.get(id);
@@ -75,6 +94,14 @@ final class VideoLookup implements AutoCloseable {
     }
 
     void tick() {
+        if (!unlinked.isEmpty()) {
+            for (var attempt:unlinked.values()) {
+                try {
+                    watch(store.submitted(attempt.intent,attempt.origin,attempt.upstream,attempt.error));
+                    unlinked.remove(attempt.intent.id(),attempt);
+                } catch (RuntimeException unavailable) { break; }
+            }
+        }
         if (pending.isEmpty()) return;
         // One lane per original account. No concurrent poll of the same IDs, even if one supplier stalls.
         var groups = new LinkedHashMap<String,Map<Origin,List<Task>>>();
@@ -131,13 +158,24 @@ final class VideoLookup implements AutoCloseable {
 
     private void lookup(Account account, Origin origin, List<Task> tasks) {
         var ids = tasks.stream().map(Task::upstream).toList();
-        var reply = exchange.query(origin, "batch", ids);
+        VideoExchange.Reply reply;
+        try { reply = exchange.query(origin, "batch", ids); }
+        catch (Failure unavailable) {
+            tasks.forEach(t -> unavailable(t,false));
+            throw unavailable;
+        }
         if (!reply.success() && reply.status() != 400 && reply.status() != 404) {
+            tasks.forEach(t -> unavailable(t,false));
             defer(account, Math.max(10, reply.retryAfter()));
             return;
         }
-        Map<String,SeedanceProtocol.Status> results = reply.success()
-                ? SeedanceProtocol.results(reply.body(), true, Set.copyOf(ids), account::ignored) : Map.of();
+        Map<String,SeedanceProtocol.Status> results;
+        try {
+            results=reply.success()?SeedanceProtocol.results(reply.body(),true,Set.copyOf(ids),account::ignored):Map.of();
+        } catch (Failure invalid) {
+            tasks.forEach(t -> unavailable(t,false));
+            throw invalid;
+        }
         account.largestBatch = Math.max(account.largestBatch, results.size());
         // Process all valid batch results first. A single missing item must not starve its peers.
         for (var task : tasks) {
@@ -152,21 +190,38 @@ final class VideoLookup implements AutoCloseable {
         }
     }
 
+    // Record one durable review reason only after repeated failed observations.
+    // Missing responses, account withdrawal and throttling never imply a free task.
+    private void unavailable(Task task,boolean absent) {
+        if (!task.active() || task.receipt()!=null || task.error()!=null || !absent && !task.funded()) return;
+        if (missing.merge(task.id(),1,Integer::sum)<3) return;
+        var marked=store.advance(task,new SeedanceProtocol.Status(task.state(),task.created(),task.updated(),
+                Map.of(),null,null,absent?"video_lookup_missing":"video_lookup_unavailable",Map.of()));
+        pending.replace(task.id(),marked);
+    }
+
     private SeedanceProtocol.Status exact(Account account, Task task) {
-        var reply = exchange.query(task.origin(), "lookup", List.of(task.upstream()));
-        if (reply.status() == 404 && task.active()) {
-            if (missing.merge(task.id(), 1, Integer::sum) >= 3 && task.error() == null)
-                pending.put(task.id(), store.advance(task, new SeedanceProtocol.Status(task.state(),
-                        task.created(), task.updated(), Map.of(), null, null, "video_lookup_missing", Map.of())));
-            return null;
+        VideoExchange.Reply reply;
+        try { reply=exchange.query(task.origin(), "lookup", List.of(task.upstream())); }
+        catch (Failure failure) {
+            unavailable(task,false);
+            throw failure;
         }
         if (!reply.success()) {
-            defer(account, Math.max(10, reply.retryAfter()));
+            unavailable(task,reply.status()==404);
+            if (reply.status()!=404) defer(account, Math.max(10, reply.retryAfter()));
             return null;
         }
-        var result = SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream()), account::ignored)
-                .get(task.upstream());
+        SeedanceProtocol.Status result;
+        try {
+            result=SeedanceProtocol.results(reply.body(),false,Set.of(task.upstream()),account::ignored)
+                    .get(task.upstream());
+        } catch (Failure invalid) {
+            unavailable(task,false);
+            throw invalid;
+        }
         if (result != null) account.largestBatch = Math.max(1, account.largestBatch);
+        else unavailable(task,false);
         return result;
     }
 
@@ -174,11 +229,63 @@ final class VideoLookup implements AutoCloseable {
         var next = store.advance(task, result);
         account.lastSuccess = System.currentTimeMillis();
         missing.remove(task.id());
-        if (next.active()) pending.replace(task.id(), next);
+        if (next.unresolved() && next.state().equals("succeeded")) {
+            // No change to the confirmed execution. A missing meter gets one more
+            // exact lookup on operator request, never another create.
+            pending.remove(task.id());
+            uncertain.put(task.id(),next);
+        } else if (next.active()) pending.replace(task.id(), next);
         else {
             if (next.state().equals("succeeded") && !result.links().isEmpty()) remember(task.id(), result.links());
             pending.remove(task.id());
         }
+    }
+
+    Task recheck(Task input) {
+        if (input.upstream()==null || input.origin()==null) {
+            if (!input.unresolved()) throw new Failure(409,"video_state_changed");
+            return store.checked(input);
+        }
+        var account=account(input.origin());
+        account.lock.lock();
+        try {
+            var task=store.get(input.id());
+            if (!task.unresolved() && (task.receipt()==null || !"waived".equals(task.receipt().status())))
+                throw new Failure(409,"video_state_changed");
+            if (!eligible(account)) throw new Failure(503,"video_lookup_delayed");
+            SeedanceProtocol.Status result;
+            try { result=exact(account,task); }
+            catch(Failure failure) {
+                if (!Set.of("video_supply_unavailable","video_exchange_unavailable","video_receipt","video_response")
+                        .contains(failure.reason)) throw failure;
+                defer(account,10);
+                result=null;
+            }
+            // A check attempted after the backoff can itself be inconclusive. Preserve
+            // its timestamp even when the provider applies a new rate limit.
+            if (task.receipt()!=null) {
+                if (result!=null && result.completion()!=null && result.state().equals("succeeded"))
+                    return store.late(task);
+                return task;
+            }
+            if (result!=null) apply(account,task,result);
+            var now=store.get(task.id());
+            if (!now.unresolved()) { uncertain.remove(task.id()); return now; }
+            if (result!=null && !result.state().equals("succeeded")) throw new Failure(409,"video_state_changed");
+            return store.checked(now);
+        } finally { account.lock.unlock(); }
+    }
+
+    Task waive(Task task,VideoTaskStore.Waiver decision) {
+        var account=task.origin()==null ? null : account(task.origin());
+        if(account!=null) account.lock.lock();
+        try {
+            var result=store.waive(task,decision);
+            uncertain.remove(task.id());
+            if (result.active()) pending.replace(task.id(),result);
+            else pending.remove(task.id());
+            return result;
+        } finally { if(account!=null) account.lock.unlock(); }
     }
 
     private synchronized void remember(String id, Map<String,String> content) {
@@ -205,6 +312,10 @@ final class VideoLookup implements AutoCloseable {
             if (value != null) return value;
             if (!eligible(account)) throw new Failure(503, "video_lookup_delayed");
             var result = exact(account, task);
+            if (result!=null) {
+                if (task.unresolved()) apply(account,task,result);
+                else if (task.receipt()!=null) store.advance(task,result);
+            }
             value = result == null ? Map.of() : result.links();
             remember(task.id(), value);
             return value;
@@ -212,6 +323,7 @@ final class VideoLookup implements AutoCloseable {
     }
 
     void delete(Task task) {
+        if (task.unresolved()) throw new Failure(409,"video_state_changed");
         if (exchange.singleLookup(task.channel())) throw new Failure(409, "video_delete_unsupported");
         boolean cancel = task.state().equals("queued") && exchange.cancelsQueued(task.origin());
         if (task.active() && !cancel) throw new Failure(400, "video_not_terminal");

@@ -140,6 +140,15 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+V21 requires Runtime contract 14. Managed XA LLM with qualified supply and
+Usage includes the [video service](examples/xa-llm/README.md#video-service).
+Existing video grants initially pause new generation. Review eligible models,
+group members, Keys, multiplier and charge mode before opening each group
+in the workspace. No restart or deployment user list is required. Historical
+video tasks remain unbilled. Restore wallet, holds, Keys and application
+receipts from the same database point. Keep original provider identities
+for accepted tasks. Do not generate a video as an upgrade check.
+
 V20 requires Runtime contract 13. Preview balances, adjustments, limits and existing charges
 keep their numeric values as service points. Deploy the matching clients with the server.
 One point represents CNY 1 of service. All model price numbers are used directly as
