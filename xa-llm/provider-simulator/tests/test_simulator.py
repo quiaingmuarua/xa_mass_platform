@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent / "acceptance"))
 from simulator.accounts import Call, Problem, Simulation
 from simulator.server import Server
-from simulator.video import DOUBAO, FAST, PATH as VIDEO
+from simulator.video import DOUBAO, DRAFT_MODEL, FAST, PATH as VIDEO
 import export_simulator_quota as exporter
 
 FLASH = "fake-flash"
@@ -88,7 +88,7 @@ class ClockTest(unittest.TestCase):
 
         def request(method, path=VIDEO):
             return video.request(
-                A, method, path, dict(model="fake-seedance", content=["demo"]), "http://local"
+                A, method, path, dict(model="fake-seedance", content=[dict(type="text", text="demo")]), "http://local"
             )
 
         path = VIDEO + "/" + request("POST")["id"]
@@ -232,6 +232,24 @@ class HTTPTest(unittest.TestCase):
         self.assertIs(row["generate_audio"], False)
         self.assertEqual(row["content"]["video_url"], self.server.origin + "/demo.mp4")
         self.assertNotIn(MARKER, repr(self.server.sim.videos.tasks))
+
+    def test_doubao_draft_is_a_separate_480p_task_without_conversion(self):
+        body = dict(model=DRAFT_MODEL, content=[dict(type="text", text=MARKER)], draft=True, resolution="480p")
+        for route, request in (
+            (VIDEO, body), (DOUBAO, dict(body, model=FAST)),
+            (DOUBAO, dict(body, model="doubao-seedance-2-5-flash-261115")),
+            (DOUBAO, dict(body, resolution="720p")),
+            (DOUBAO, dict(body, draft=False, content=[dict(type="draft_task", draft_task={"id": "other"})])),
+        ):
+            self.assertEqual(self.query(route, request)[0], 400)
+        self.assertEqual(self.read()["videos"]["count"], 0)
+        self.control("video", account=A, mode="succeeded")
+        code, raw = self.query(DOUBAO, body)
+        self.assertEqual(code, 200)
+        task = self.read(DOUBAO + "/" + json.loads(raw)["id"])
+        self.assertIs(task["draft"], True)
+        self.assertEqual(task["resolution"], "480p")
+        self.assertEqual(self.read()["videos"]["count"], 1)
 
     def test_model_access_and_key_headers(self):
         self.assertEqual(self.query("/v1/models", who=None, headers={"x-api-key": "sk-fake-pro-a"})[0], 200)

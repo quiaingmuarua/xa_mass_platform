@@ -50,7 +50,8 @@ final class VideoTasks implements AutoCloseable {
             if (model == null || !scope.directory().actualModels().get(model.modelId()).video())
                 throw new Failure(400, "video_model_required");
             var selection = channel.consumption.new Selection(caller.userId(), scope, model.modelId(), true);
-            String raw = input.resolve(model.modelId(), admission);
+            var provider = scope.directory().apiProviders().get(selection.channel);
+            String raw = input.resolve(model.modelId(), provider, admission);
             var terms = selection.requireActive();
             var call = exchange.new Submission(model.modelId(), selection.channel);
             selection.admit(terms, false, () -> {});

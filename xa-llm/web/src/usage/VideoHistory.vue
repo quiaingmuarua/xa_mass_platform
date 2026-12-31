@@ -311,6 +311,7 @@ function date(seconds: number) {
                 }}</small>
               </td>
               <td>
+                <strong v-if="row.details.draft === true">样片 · </strong>
                 {{ row.details.resolution || "—" }} · {{ row.details.ratio || "—"
                 }}<small
                   >{{ row.details.duration ? row.details.duration + " 秒" : "—"

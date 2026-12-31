@@ -57,8 +57,11 @@ terminal deletion, queued cancellation on a simulated official endpoint,
 wrong-Key rejection, stopped and disabled supply, throttled lookups, incomplete
 batches, unrelated task identities, revocation and restart. The CheAPI
 fixture verifies the mapped upstream model through the catalog and checks
-native parameters and image roles. It rejects upstream list or deletion
-attempts, verifies original-account lookups across restart, and confirms
+native parameters, omitted nulls, image roles, mixed references and tail
+frame URLs. It checks 480p draft eligibility by upstream mapping, rejects
+unsupported drafts before dispatch and reads back confirmed draft status
+after restart. It rejects upstream list or deletion attempts, verifies
+original-account lookups and confirms
 that the wallet and Key spend remain unchanged. The standard Ark channel
 receives a near-8-MiB synthetic Base64 field to check private delivery and rejects a larger one before the provider. This checks
 the encoded request size, not the supplier's image decoder. It never needs

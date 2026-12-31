@@ -101,6 +101,9 @@ have no video access. Only use the fake credentials on loopback.
 The CheAPI mount at `/doubao/api/v3/contents/generations/tasks` accepts
 the same native POST and individual GET. List and DELETE return 405.
 The main site's task IDs are isolated from the standard Ark mount.
+Only `doubao-seedance-2-5-260628` on this path accepts `draft=true` and
+explicit `resolution="480p"` together. Its receipt includes the draft flag.
+The simulator rejects `draft_task` conversion requests.
 Eligible accounts see the video models on Bearer `GET /v1/models`.
 An Anthropic version or `x-api-key` keeps the Messages-only catalog.
 Synthetic media does not establish actual supplier output quality or billing.

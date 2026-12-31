@@ -146,6 +146,12 @@ export function createGroupAccess(
           multiplier,
           models: Object.create(null)
         }).models[model] = maker;
+        if (
+          channel.protocol === "seedance" &&
+          singleVideoLookup(channel.endpoint) &&
+          channel.modelMapping[model] === "doubao-seedance-2-5-260628"
+        )
+          (result[id].videoDraftModels ??= []).push(model);
       }
     }
     return result;

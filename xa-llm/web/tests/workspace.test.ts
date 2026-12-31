@@ -1825,46 +1825,64 @@ it.each([true, false])(
     expect(host.textContent).not.toContain("xllm_");
   }
 );
-it("uses the selected video Key's channel options for native examples and supported operations", async () => {
-  const demo = createDemo({ strict: true });
-  const model = "doubao-seedance-2-0-fast-260128";
-  const video = demo.data.value.directory.apiProviders.video;
-  video.endpoint = "https://cheapi.cc/doubao/api/v3/contents/generations/tasks";
-  const catalog = await demo
-    .source("first", false, false)
-    .catalog(new AbortController().signal);
-  vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
-    userId: "first",
-    role: "member",
-    projectIds: ["chat"],
-    displayName: "First"
-  } as ReturnType<typeof llmIdentity.requireCurrent>);
-  const result = demo.consumer("first", "/keys", {
-    name: "Motion",
-    assignments: { ByteDance: "video" }
-  }) as { key: { keyId: string } };
-  const { host } = await mount(
-    "/guide?model=" + model + "&keyId=" + result.key.keyId,
-    false,
-    source(),
-    vi.fn(),
-    catalog,
-    "member",
-    demo
-  );
-  await vi.waitFor(() => expect(host.textContent).toContain("暂不支持取消或删除"));
-  expect(host.querySelector("pre")?.textContent).toContain('resolution="480p"');
-  expect(host.querySelector("pre")?.textContent).toContain("duration=4");
-  expect(host.textContent).toContain("base64.b64encode");
-  byLabel(host, "cURL").click();
-  await nextTick();
-  expect(host.querySelector("pre")?.textContent).toContain('"duration":4');
-  expect(host.querySelector("pre")?.textContent).toContain("/ark/v3");
-  expect(host.textContent).not.toContain("cheapi.cc");
-  byLabel(host, "视频 API").click();
-  await nextTick();
-  expect(host.textContent).not.toContain("DELETE");
-});
+it.each([false, true])(
+  "shows only the selected Key's native operations and draft eligibility (%s)",
+  async (supportsDraft) => {
+    const demo = createDemo({ strict: true });
+    const model = "doubao-seedance-2-0-fast-260128";
+    const video = demo.data.value.directory.apiProviders.video;
+    video.endpoint = "https://cheapi.cc/doubao/api/v3/contents/generations/tasks";
+    if (supportsDraft) video.modelMapping[model] = "doubao-seedance-2-5-260628";
+    const catalog = await demo
+      .source("first", false, false)
+      .catalog(new AbortController().signal);
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first",
+      role: "member",
+      projectIds: ["chat"],
+      displayName: "First"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
+    const result = demo.consumer("first", "/keys", {
+      name: "Motion",
+      assignments: { ByteDance: "video" }
+    }) as { key: { keyId: string } };
+    const { host } = await mount(
+      "/guide?model=" + model + "&keyId=" + result.key.keyId,
+      false,
+      source(),
+      vi.fn(),
+      catalog,
+      "member",
+      demo
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("暂不支持取消或删除"));
+    expect(host.querySelector("pre")?.textContent).toContain('resolution="480p"');
+    expect(host.querySelector("pre")?.textContent).toContain("duration=4");
+    expect(host.textContent).toContain("base64.b64encode");
+    expect(host.textContent).toContain("reference_audio");
+    expect(host.textContent).toContain("last_frame_url");
+    const toggle = '.video-guide input[type="checkbox"]';
+    expect(!!host.querySelector(toggle)).toBe(supportsDraft);
+    expect(host.querySelector("pre")?.textContent).not.toContain("draft=True");
+    if (supportsDraft) {
+      checkField(host, toggle);
+      await nextTick();
+      expect(host.querySelector("pre")?.textContent).toContain("draft=True");
+      expect(host.textContent).not.toContain("doubao-seedance-2-5-260628");
+    }
+    byLabel(host, "cURL").click();
+    await nextTick();
+    expect(host.querySelector("pre")?.textContent).toContain('"duration":4');
+    expect(host.querySelector("pre")?.textContent?.includes('"draft":true')).toBe(
+      supportsDraft
+    );
+    expect(host.querySelector("pre")?.textContent).toContain("/ark/v3");
+    expect(host.textContent).not.toContain("cheapi.cc");
+    byLabel(host, "视频 API").click();
+    await nextTick();
+    expect(host.textContent).not.toContain("DELETE");
+  }
+);
 it("respects a pinned key, hides stale output and never expands an empty Pi subset", async () => {
   const demo = createDemo();
   const directory = await demo

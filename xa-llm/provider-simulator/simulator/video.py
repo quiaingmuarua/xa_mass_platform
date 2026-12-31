@@ -11,11 +11,12 @@ from . import Problem
 PATH = "/api/v3/contents/generations/tasks"
 DOUBAO = "/doubao" + PATH
 FAST = "doubao-seedance-2-0-fast-260128"
+DRAFT_MODEL = "doubao-seedance-2-5-260628"
 MODELS = (
     "fake-seedance",
     FAST,
     "doubao-seedance-2-0-260128",
-    "doubao-seedance-2-5-260628",
+    DRAFT_MODEL,
     "doubao-seedance-2-5-flash-261115",
     "doubao-seedance-2-0-mini-260615",
 )
@@ -107,7 +108,15 @@ class Videos:
                     or not data["content"]
                 ):
                     raise Problem(400, "invalid_video")
-                if data.get("callback_url") or data.get("draft"):
+                if data.get("callback_url") is not None or any(
+                    not isinstance(part, dict) or part.get("type") == "draft_task" for part in data["content"]
+                ):
+                    raise Problem(400, "unsupported_video_option")
+                if data.get("draft") is not None and type(data["draft"]) is not bool:
+                    raise Problem(400, "invalid_video")
+                if data.get("draft") and (
+                    not doubao or data["model"] != DRAFT_MODEL or data.get("resolution") != "480p"
+                ):
                     raise Problem(400, "unsupported_video_option")
                 if len(self.tasks) >= LIMIT:
                     for old in self.tasks.values():
@@ -128,6 +137,10 @@ class Videos:
                         options[field] = data[field]
                 if type(data.get("generate_audio")) is bool:
                     options["generate_audio"] = data["generate_audio"]
+                if doubao:
+                    options["draft"] = data.get("draft") is True
+                if data.get("return_last_frame") is True:
+                    options["return_last_frame"] = True
                 if data.get("service_tier") in ("default", "flex"):
                     options["service_tier"] = data["service_tier"]
                 # Raw prompts, media, incoming headers, safety IDs and callbacks are never retained.

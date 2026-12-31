@@ -53,6 +53,7 @@ const channels = z.record(
     displayName: z.string(),
     multiplier: multiplierSchema,
     videoDeleteSupported: z.boolean().optional(),
+    videoDraftModels: z.array(z.string().refine(validModel)).optional(),
     models: z.record(z.string().refine(validModel), id)
   })
 );
