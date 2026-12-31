@@ -40,9 +40,9 @@ const sample: BusinessTotals = {
   failedTokens: empty,
   failedValued: 0,
   failedConsumptionValued: 0,
-  consumptionUsd: "0",
-  valueUsd: null,
-  debitedUsd: "0"
+  consumptionPoints: "0",
+  valuePoints: null,
+  debitedPoints: "0"
 };
 function result(id: string): Report {
   return {
@@ -107,7 +107,7 @@ describe("business report", () => {
       app.mount(host);
       await vi.waitFor(() => expect(button("first")).toBeTruthy());
       expect(host.textContent).toContain("缺最终用量 1");
-      expect(host.textContent).toContain("$0.00");
+      expect(host.textContent).toContain("0.00 积分");
       expect(host.textContent).toContain("—");
       button("下一页").click();
       await vi.waitFor(() => expect(button("renewed")).toBeTruthy());

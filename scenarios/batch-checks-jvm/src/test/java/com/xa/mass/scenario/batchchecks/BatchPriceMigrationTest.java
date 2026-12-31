@@ -18,7 +18,7 @@ class BatchPriceMigrationTest {
         var checks=(java.util.Map<?,?>)original.get("checks");
         for(var check:checks.values()) {
             var row=(java.util.Map<String,Object>)check;
-            row.remove("unitPriceUsd");
+            row.remove("unitPricePoints");
             row.put("unitPrice",23L);
         }
         String document=Jsons.toJson(original);
@@ -49,7 +49,7 @@ class BatchPriceMigrationTest {
                 assertThat(rows.getString(2)).isEqualTo(digest);
                 assertThat(Jsons.parseObject(rows.getString(3))).isEqualTo(
                         Jsons.parseObject(BatchCheckConfigurationStore.migratePrices(document)));
-                assertThat(rows.getString(3)).doesNotContain("\"unitPrice\"").contains("\"unitPriceUsd\":\"\"");
+                assertThat(rows.getString(3)).doesNotContain("\"unitPrice\"").contains("\"unitPricePoints\":\"\"");
                 assertThat(rows.getLong(4)).isEqualTo(4);
             }
             c.rollback();

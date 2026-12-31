@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ServiceBreakdown from "../shared/ServiceBreakdown.vue";
 import { computed, ref, shallowRef, watch, onBeforeUnmount, onMounted } from "vue";
 import { useRouter, useRoute, type LocationQueryRaw } from "vue-router";
 import {
@@ -11,7 +12,7 @@ import {
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { agentDirectory, agentName, type Agent } from "../shared/agents";
 import { pagePaths, customerTab, customerTabs } from "../pages";
-import { periods, until, usd } from "./history";
+import { periods, until, points } from "./history";
 import { number, percent } from "./usage";
 import {
   activities,
@@ -645,7 +646,9 @@ onBeforeUnmount(() => {
     <section v-else-if="directory" class="llm-panel">
       <header class="result-head">
         <h2>{{ number(directory.total) }} 位客户</h2>
-        <small v-if="roster">金额与 Token 仅统计成功调用</small>
+        <small v-if="roster"
+          >消费合计含成功对话和已有结算凭证的成功视频。预留不计入消费。</small
+        >
       </header>
       <div v-if="directory.rows.length" class="scroll">
         <table>
@@ -655,10 +658,10 @@ onBeforeUnmount(() => {
               <template v-if="roster">
                 <th v-if="admin">归属</th>
                 <th>分组状态</th>
-                <th>成功 / 请求</th>
+                <th>对话成功 / 请求</th>
                 <th>Token</th>
-                <th>实际消费 · USD</th>
-                <th>计价覆盖率</th>
+                <th>消费计价合计 · 积分</th>
+                <th>对话计价覆盖率</th>
                 <th>最近调用</th>
               </template>
               <th>操作</th>
@@ -688,14 +691,27 @@ onBeforeUnmount(() => {
                 <td>
                   {{ number(r.usage.completed) }} / {{ number(r.usage.requests) }}
                 </td>
-                <td>{{ number(r.usage.tokens) }}</td>
-                <td :title="usd(r.usage.consumptionUsd, true)">
-                  <b>{{ usd(r.usage.consumptionUsd) }}</b>
-                  <small v-if="r.usage.debitedUsd != null"
-                    >扣款 {{ usd(r.usage.debitedUsd, true) }}</small
+                <td>
+                  对话 {{ number(r.usage.tokens)
+                  }}<small v-if="r.usage.services?.videoTasks"
+                    >视频 {{ number(r.usage.services.videoTokens) }}</small
                   >
-                  <small v-if="!r.usage.requests">无调用</small>
-                  <small v-else-if="r.usage.free && r.usage.free === r.usage.completed"
+                </td>
+                <td :title="points(r.usage.consumptionPoints, true)">
+                  <b>{{ points(r.usage.consumptionPoints) }}</b>
+                  <small v-if="r.usage.debitedPoints != null"
+                    >扣款 {{ points(r.usage.debitedPoints, true) }}</small
+                  >
+                  <ServiceBreakdown :value="r.usage.services" />
+                  <small v-if="!r.usage.requests && !r.usage.services?.videoTasks"
+                    >无调用</small
+                  >
+                  <small
+                    v-else-if="
+                      !r.usage.services?.videoTasks &&
+                      r.usage.free &&
+                      r.usage.free === r.usage.completed
+                    "
                     >免费</small
                   >
                   <small v-else-if="r.usage.valued < r.usage.completed"
@@ -758,7 +774,7 @@ onBeforeUnmount(() => {
               <th>缓存读取</th>
               <th>缓存写入</th>
               <th>模型输出</th>
-              <th>消费价值 / 扣款 · USD</th>
+              <th>消费价值 / 扣款 · 积分</th>
               <th>计价</th>
               <th>结果</th>
             </tr>
@@ -771,14 +787,22 @@ onBeforeUnmount(() => {
                   {{ r.displayName }}</button
                 ><small>{{ r.userId }}</small>
               </td>
-              <td>{{ r.model || "—" }}</td>
-              <td>{{ number(r.input) }}</td>
-              <td>{{ number(r.cacheRead) }}</td>
-              <td>{{ number(r.cacheWrite) }}</td>
-              <td>{{ number(r.output) }}</td>
               <td>
-                {{ usd(r.consumptionUsd, true)
-                }}<small>扣款 {{ usd(r.debitedUsd, true) }}</small>
+                {{ r.model || "—"
+                }}<small>{{ r.service === "video" ? "视频" : "对话" }}</small>
+              </td>
+              <td v-if="r.service === 'video'" colspan="4">
+                视频生成 {{ number(r.videoTokens) }} Token
+              </td>
+              <template v-else>
+                <td>{{ number(r.input) }}</td>
+                <td>{{ number(r.cacheRead) }}</td>
+                <td>{{ number(r.cacheWrite) }}</td>
+                <td>{{ number(r.output) }}</td>
+              </template>
+              <td>
+                {{ points(r.consumptionPoints, true)
+                }}<small>扣款 {{ points(r.debitedPoints, true) }}</small>
               </td>
               <td>{{ customerPrices[r.consumptionPricing] }}</td>
               <td :class="{ unassigned: r.outcome !== 'completed' }">
@@ -812,7 +836,8 @@ onBeforeUnmount(() => {
     </section>
     <p v-if="report" class="llm-muted">
       {{ date(report.from) }} 至 {{ date(report.to - 1) }} · {{ report.zone }} ·
-      金额为调用时确定的实际消费价值，单位为美元。— 表示没有可确认的数据。
+      消费计价按服务受理时的价格计算，实扣按结算凭证统计，单位均为积分。—
+      表示缺少可确认的数据。
     </p>
   </div>
 </template>

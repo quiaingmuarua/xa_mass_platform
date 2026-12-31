@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import com.xa.mass.shortsse.CallObserver.Outcome;
 import com.xa.mass.shortsse.CallObserver.Tokens;
 
-/** USD per million in the directory. Integer trillionths of USD on a call. */
+/** The models.dev price is quoted in USD. Its number directly names the point tariff per million Tokens. */
 public final class UsagePricing {
     private UsagePricing() {}
     private static final Pattern RATE = Pattern.compile("(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?");
@@ -26,14 +26,15 @@ public final class UsagePricing {
         }
     }
 
-    public record Price(long revision, Rates rates, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean conditional) {
+    public record Price(long revision, Rates rates, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean conditional, String currency) {
         Price(long revision, Rates rates) { this(revision, rates, null); }
+        Price(long revision, Rates rates, Boolean conditional) { this(revision, rates, conditional, "USD"); }
     }
     static final Price NONE = new Price(0, null);
     public enum Status { priced, estimated, unpriced, incomplete, not_applicable }
     public enum ConsumptionStatus { priced, estimated, free, unpriced, incomplete, not_applicable, legacy }
 
-    /** Amount is an exact integer in 10^-16 USD. Missing admission is distinct from legacy data. */
+    /** Amount is an exact integer in 10^-16 points. Missing admission is distinct from legacy data. */
     record Charge(ConsumptionStatus status, BigDecimal amount) {}
 
     static Charge charge(Value standard, Terms terms) {

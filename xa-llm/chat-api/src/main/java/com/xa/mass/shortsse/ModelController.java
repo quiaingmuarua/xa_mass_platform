@@ -127,10 +127,10 @@ public final class ModelController {
         var live = channel.consumption == null ? null : channel.consumption.catalog();
         var allowed = live == null || caller.allowed("projects.manage", ChatChannel.PROJECT) ? null
                 : channel.consumption.allowedModels(caller.userId(), live.directory());
-        boolean video = channel.video.users().contains(caller.userId());
+        boolean video = channel.videoAvailable;
         var visible = (live == null ? channel.resources.models() : live.models()).stream()
-                 .filter(m -> allowed == null || allowed.contains(m.modelId())
-                        && (video || !live.directory().actualModels().get(m.modelId()).video())).toList();
+                 .filter(m -> (allowed == null || allowed.contains(m.modelId()))
+                        && (video || live==null || !live.directory().actualModels().get(m.modelId()).video())).toList();
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var videos = live == null ? List.<String>of() : models.stream().filter(id ->
                 live.directory().actualModels().get(id).video()).toList();

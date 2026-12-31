@@ -2,8 +2,8 @@ import { afterEach, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createApp, nextTick, type App } from "vue";
 import { ElAlert, ElButton, ElTable, ElTableColumn } from "element-plus";
-import UsdAccount from "@/credits/UsdAccount.vue";
-import { usdSource } from "@/credits/usd";
+import PointAccount from "@/credits/PointAccount.vue";
+import { pointsSource } from "@/credits/points";
 import { consoleIdentity } from "@/console-identity";
 import { consoleMockKey, createConsoleMock } from "@/console-mock";
 import { MockUserDirectorySource } from "@/user-directory-source";
@@ -26,26 +26,26 @@ async function mount(userId = "1000", reconciling = false) {
   await consoleIdentity.login(devKey(userId));
   const host = document.createElement("div");
   document.body.append(host);
-  app = createApp(UsdAccount, { userId: "1001" });
+  app = createApp(PointAccount, { userId: "1001" });
   app.use(
     createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: "/", component: UsdAccount }]
+      routes: [{ path: "/", component: PointAccount }]
     })
   );
   app
-    .provide(usdSource, async (caller, id, path, input) => {
+    .provide(pointsSource, async (caller, id, path, input) => {
       if (reconciling && !path) {
         return {
-          currency: "USD",
-          availableUsd: null,
-          settledUsd: "12.50",
-          pendingUsd: "0",
-          reservedUsd: "0",
+          currency: "POINTS",
+          availablePoints: null,
+          settledPoints: "12.50",
+          pendingPoints: "0",
+          reservedPoints: "0",
           reconciling: true
         };
       }
-      return mock.usd(caller, id, path, input);
+      return mock.points(caller, id, path, input);
     })
     .provide(consoleMockKey, mock);
   for (const component of [ElAlert, ElButton, ElTable, ElTableColumn])
@@ -54,7 +54,7 @@ async function mount(userId = "1000", reconciling = false) {
   await flush();
   return { mock, host };
 }
-it("preserves the original USD request after a response loss, including double click", async () => {
+it("preserves the original 积分 request after a response loss, including double click", async () => {
   const { mock, host } = await mount();
   const [amount, reason] = host.querySelectorAll("input");
   amount!.value = "1.000001";

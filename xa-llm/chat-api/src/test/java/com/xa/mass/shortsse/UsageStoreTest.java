@@ -199,21 +199,21 @@ class UsageStoreTest {
             var t = q.statistics(caller,Map.of()).totals();
             assertThat(t.requests()).isEqualTo(4);
             assertThat(t.completed()).isEqualTo(2);
-            assertThat(t.valueUsd()).isEqualTo("0.02");
+            assertThat(t.valuePoints()).isEqualTo("0.02");
             assertThat(t.estimated()).isOne();
-            assertThat(t.failedUsd()).isEqualTo("0.006");
-            assertThat(t.failedConsumptionUsd()).isEqualTo("0.0018");
+            assertThat(t.failedPoints()).isEqualTo("0.006");
+            assertThat(t.failedConsumptionPoints()).isEqualTo("0.0018");
             assertThat(t.failedConsumptionValued()).isOne();
-            assertThat(t.consumptionUsd()).isEqualTo("0.012");
-            assertThat(t.consumptionEstimatedUsd()).isEqualTo("0.012");
+            assertThat(t.consumptionPoints()).isEqualTo("0.012");
+            assertThat(t.consumptionEstimatedPoints()).isEqualTo("0.012");
             assertThat(t.consumptionEstimated()).isOne();
             assertThat(t.consumptionValued()).isEqualTo(2);
             assertThat(t.free()).isOne();
-            assertThat(q.history(caller,Map.of("consumptionPricing","free")).rows().getFirst().valueUsd()).isNull();
+            assertThat(q.history(caller,Map.of("consumptionPricing","free")).rows().getFirst().valuePoints()).isNull();
             var denied = q.history(caller,Map.of("consumptionPricing","not_applicable")).rows();
             assertThat(denied).singleElement().satisfies(row -> {
                 assertThat(row.groupName()).isNull();
-                assertThat(row.consumptionUsd()).isNull();
+                assertThat(row.consumptionPoints()).isNull();
             });
             assertThat(t.cacheRatio()).isNull();
             assertThat(t.unpriced()).isOne();
@@ -256,8 +256,9 @@ class UsageStoreTest {
             var q = new UsageQueries(store,null);
             var r = q.statistics(admin,Map.of("scope","global","groupBy","group","sort","consumption","view","analysis"));
             assertThat(r.totals().completed()).isEqualTo(5);
-            assertThat(r.totals().valueUsd()).isEqualTo("0.116");
-            assertThat(r.totals().consumptionUsd()).isEqualTo("0.0522");
+            assertThat(r.totals().valuePoints()).isEqualTo("0.087");
+            assertThat(r.totals().priorValueUsd()).isEqualTo("0.029");
+            assertThat(r.totals().consumptionPoints()).isEqualTo("0.0522");
             assertThat(r.totals().consumptionValued()).isEqualTo(4);
             assertThat(r.totals().legacy()).isOne();
             assertThat(r.totals().free()).isOne();
@@ -265,17 +266,17 @@ class UsageStoreTest {
                     .containsExactly(id.toString(),rebuilt.groupIdentity().toString(),"legacy");
             assertThat(r.ranking().getFirst().groupId()).isEqualTo("vip");
             assertThat(r.ranking().getFirst().name()).isEqualTo("Renamed");
-            assertThat(r.ranking().getFirst().consumptionUsd()).isEqualTo("0.0522");
-            assertThat(r.ranking().get(1).consumptionUsd()).isEqualTo("0");
-            assertThat(r.ranking().getLast().consumptionUsd()).isNull();
+            assertThat(r.ranking().getFirst().consumptionPoints()).isEqualTo("0.0522");
+            assertThat(r.ranking().get(1).consumptionPoints()).isEqualTo("0");
+            assertThat(r.ranking().getLast().consumptionPoints()).isNull();
             var f = Map.of("scope","global","group",id.toString(),"consumptionPricing","priced");
             var totals = q.statistics(admin,analysis(f));
-            assertThat(totals.totals().input().consumptionUsd()).isEqualTo("0.018");
-            assertThat(totals.totals().cacheRead().consumptionUsd()).isEqualTo("0.0162");
-            assertThat(totals.trend()).filteredOn(b -> b.completed()>0).extracting(UsageQueries.Bucket::consumptionUsd)
+            assertThat(totals.totals().input().consumptionPoints()).isEqualTo("0.018");
+            assertThat(totals.totals().cacheRead().consumptionPoints()).isEqualTo("0.0162");
+            assertThat(totals.trend()).filteredOn(b -> b.completed()>0).extracting(UsageQueries.Bucket::consumptionPoints)
                     .containsExactly("0.0522");
             var page = q.history(admin,f);
-            assertThat(page.rows()).extracting(UsageQueries.Line::consumptionUsd).containsExactly("0.0145","0.0232","0.0145");
+            assertThat(page.rows()).extracting(UsageQueries.Line::consumptionPoints).containsExactly("0.0145","0.0232","0.0145");
             assertThat(page.rows()).extracting(UsageQueries.Line::multiplier).containsExactly("0.5000","0.8000","0.5000");
             assertThatThrownBy(() -> q.history(admin,Map.of("scope","global","group","legacy","snapshot",page.snapshot())))
                     .isInstanceOf(Failure.class);
@@ -287,7 +288,7 @@ class UsageStoreTest {
                 assertThat(row.groupId()).isNull();
                 assertThat(row.groupName()).isEqualTo("Previous");
             });
-            assertThat(q.statistics(user,Map.of("consumptionPricing","legacy","view","analysis")).totals().consumptionUsd()).isNull();
+            assertThat(q.statistics(user,Map.of("consumptionPricing","legacy","view","analysis")).totals().consumptionPoints()).isNull();
         }
     }
 
@@ -302,11 +303,11 @@ class UsageStoreTest {
             var q = new UsageQueries(store,null);
             awaitCalls(q,me,Map.of(),2);
             var r = q.statistics(me,analysis(Map.of()));
-            assertThat(r.totals().valueUsd()).isEqualTo("18000000");
-            assertThat(r.totals().input().valueUsd()).isEqualTo("18000000");
-            assertThat(r.totals().consumptionUsd()).isEqualTo("1800000000");
-            assertThat(r.totals().input().consumptionUsd()).isEqualTo("1800000000");
-            assertThat(r.ranking().getFirst().consumptionUsd()).isEqualTo("1800000000");
+            assertThat(r.totals().valuePoints()).isEqualTo("18000000");
+            assertThat(r.totals().input().valuePoints()).isEqualTo("18000000");
+            assertThat(r.totals().consumptionPoints()).isEqualTo("1800000000");
+            assertThat(r.totals().input().consumptionPoints()).isEqualTo("1800000000");
+            assertThat(r.ranking().getFirst().consumptionPoints()).isEqualTo("1800000000");
         }
     }
 
@@ -339,7 +340,7 @@ class UsageStoreTest {
             assertThat(report.gap()).isFalse();
             assertThat(report.trend()).hasSize(24);
             assertThat(report.trend().getFirst().completed()).isEqualTo(2);
-            assertThat(report.totals().valueUsd()).isEqualTo("0.058");
+            assertThat(report.totals().valuePoints()).isEqualTo("0.058");
             assertThat(report.totals().cacheRatio()).isEqualTo(0.9);
             assertThat(report.totals().speedP50()).isEqualTo(1500);
             assertThat(report.totals().firstP90()).isEqualTo(200);
@@ -435,9 +436,9 @@ class UsageStoreTest {
             var me = UsageTest.user(USER,false,"chat.use");
             var r = q.statistics(me,Map.of("view","analysis","model","model","channel","channel","key","key-"+USER));
             assertThat(r.totals().completed()).isEqualTo(10001);
-            assertThat(r.totals().valueUsd()).isEqualTo("0.00010001");
-            assertThat(r.totals().consumptionUsd()).isEqualTo("0.000000010001");
-            assertThat(r.totals().input().valueUsd()).isEqualTo(r.totals().valueUsd());
+            assertThat(r.totals().valuePoints()).isEqualTo("0.00010001");
+            assertThat(r.totals().consumptionPoints()).isEqualTo("0.000000010001");
+            assertThat(r.totals().input().valuePoints()).isEqualTo(r.totals().valuePoints());
             assertThat(q.history(me,Map.of("messageId","msg-0")).rows()).hasSize(1);
         }
     }

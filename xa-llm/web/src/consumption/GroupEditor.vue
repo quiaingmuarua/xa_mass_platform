@@ -68,15 +68,29 @@ const titleOf = (id: string) => directory.actualModels[id]?.displayName || id;
 const channels = Object.entries(directory.apiProviders).map(([id, provider]) => ({
   id,
   name: provider.displayName || id,
+  video: provider.protocol === "seedance",
   models: Object.keys(provider.modelMapping).filter(
     (m) => !!directory.actualModels[m]?.modelProvider
   )
 }));
+const videoPrices = shallowRef<Awaited<ReturnType<LivePolicy["videoPrices"]>>>();
+const priceError = ref(false);
+if (!props.removing && channels.some((c) => c.video))
+  void props.live
+    .videoPrices()
+    .then((p) => (videoPrices.value = p))
+    .catch(() => (priceError.value = true));
+const videoGrants = computed(() =>
+  channels.filter((c) => c.video && draft.value.channels[c.id])
+);
+function tariff(channel: string, model: string) {
+  return videoPrices.value?.channels[channel]?.[model];
+}
 const pricing = computed(() => {
   const entries = channels.filter((c) => Object.hasOwn(draft.value.channels, c.id));
   const paid = new Set(
     entries
-      .filter((c) => Number(draft.value.channels[c.id].multiplier) > 0)
+      .filter((c) => !c.video && Number(draft.value.channels[c.id].multiplier) > 0)
       .flatMap(modelsFor)
   );
   const missing = [...paid].filter((m) => !rates(m));
@@ -219,6 +233,20 @@ if (props.confirmOnly) check();
           }}
           · {{ review.bound }} 位成员 · {{ review.boundKeys }} 把 Key
         </p>
+        <div v-if="!removing && videoGrants.length" class="impact">
+          <strong>视频生成 · 保存后对本组生效</strong>
+          <div v-for="c in videoGrants" :key="c.id">
+            <b
+              >{{ c.name }} ·
+              {{ draft.enabled && draft.channels[c.id].videoEnabled ? "开放" : "暂停" }}
+              · {{ multiplierLabel(draft.channels[c.id].multiplier) }}</b
+            >
+            <small>{{ modelsFor(c).map(titleOf).join("、") }}</small>
+          </div>
+          <small
+            >钱包扣款设置同时适用于本组的对话和视频。暂停仅限制新提交，已受理任务沿用原价。</small
+          >
+        </div>
         <p v-if="removing">
           此组没有成员。删除后将移除分组及其授权配置，无法恢复。原有 API
           渠道和模型保留。
@@ -265,7 +293,9 @@ if (props.confirmOnly) check();
             {{ review.users.length }} 位成员、{{ review.keys }} 把 Key</strong
           >
           <p v-if="review.users.length">{{ review.users.join("、") }}</p>
-          <p>移除授权后，失效渠道需本人重新选择。只修改默认渠道不会改变已有 Key。</p>
+          <p>
+            移除渠道后需本人重新选择。暂停视频保留原设置，重新开放后原 Key 继续生效。
+          </p>
           <p v-if="review.changes.some((c) => c.to && c.from)">
             外部客户端可能再次发送历史消息，请提醒成员在切换后新建会话。
           </p>
@@ -295,22 +325,26 @@ if (props.confirmOnly) check();
             ><input v-model="draft.chargeCredits" type="checkbox" />
             从平台钱包扣款</label
           >
+          <label v-if="draft.chargeCredits || videoGrants.length"
+            >每用户最大并发
+            <input
+              v-model.number="draft.userConcurrency"
+              type="number"
+              min="1"
+              max="1024"
+              step="1"
+          /></label>
+          <small v-if="videoGrants.length"
+            >同一用户的多把 Key
+            共享并发上限。视频提交后，在途任务数也受这一上限约束，等待成片不占用对话席位。</small
+          >
           <template v-if="draft.chargeCredits">
-            <label
-              >每用户最大并发
-              <input
-                v-model.number="draft.userConcurrency"
-                type="number"
-                min="1"
-                max="1024"
-                step="1"
-            /></label>
             <small
-              >同一用户的所有 Key
-              共享并发。付费调用需要正余额，完整交付后按实际消耗扣款，可能产生负余额。</small
+              >所有 Key
+              共享余额。视频创建时预留积分，已受理的服务按实际用量结算，余额可能为负。</small
             >
             <small
-              >正倍率模型 {{ pricing.total }} 个 · 有参考价
+              >正倍率对话模型 {{ pricing.total }} 个 · 有参考价
               {{ pricing.total - pricing.missing.length }} 个 · 零倍率渠道
               {{ pricing.free }} 个</small
             >
@@ -361,6 +395,49 @@ if (props.confirmOnly) check();
               </select>
             </div>
             <template v-if="Object.hasOwn(draft.channels, c.id)">
+              <div v-if="c.video" class="impact">
+                <label class="pick"
+                  ><input
+                    v-model="draft.channels[c.id].videoEnabled"
+                    type="checkbox"
+                  />允许本组提交视频任务</label
+                >
+                <small v-if="!draft.channels[c.id].videoEnabled"
+                  >当前暂停新提交，保留原有型号选择与任务记录。</small
+                >
+                <small v-if="priceError" role="alert"
+                  >无法取得视频价卡，请刷新后核对渠道与映射。</small
+                >
+                <small v-else-if="!videoPrices">正在读取视频价卡…</small>
+                <template v-else>
+                  <small
+                    >{{ videoPrices.version }} · 每百万生成 Token
+                    的标准积分，依次为无参考视频 / 有参考视频。缺档不接付费。</small
+                  >
+                  <div v-for="m in modelsFor(c)" :key="m">
+                    <b>{{ titleOf(m) }}</b>
+                    <template v-if="tariff(c.id, m)">
+                      <small
+                        >{{ tariff(c.id, m)?.upstreamModel
+                        }}{{ tariff(c.id, m)?.draft ? " · 支持 480p 样片" : "" }}</small
+                      >
+                      <small
+                        >480p / 720p · {{ tariff(c.id, m)?.standard.base }} /
+                        {{ tariff(c.id, m)?.standard.reference }}
+                        <template v-if="tariff(c.id, m)?.fullHd">
+                          · 1080p · {{ tariff(c.id, m)?.fullHd?.base }} /
+                          {{ tariff(c.id, m)?.fullHd?.reference }}</template
+                        >
+                        <template v-if="tariff(c.id, m)?.ultraHd">
+                          · 4K · {{ tariff(c.id, m)?.ultraHd?.base }} /
+                          {{ tariff(c.id, m)?.ultraHd?.reference }}</template
+                        >
+                      </small>
+                    </template>
+                    <small v-else class="llm-warning">无适用价卡，无法付费生成</small>
+                  </div>
+                </template>
+              </div>
               <div class="multiplier-editor">
                 <label
                   >消费倍率
@@ -400,6 +477,7 @@ if (props.confirmOnly) check();
               </div>
               <details
                 v-if="
+                  !c.video &&
                   example(c) &&
                   multiplierSchema.safeParse(draft.channels[c.id].multiplier).success
                 "

@@ -25,14 +25,17 @@ final class UsageSums {
         RAW.put("interruptions",count("outcome='interrupted'"));
         RAW.put("last_call","max(finished)");
         RAW.put("tokens",sum(TOKENS,SUCCESS+" AND "+HAS_TOKENS));
-        RAW.put("dollars",sum("amount",SUCCESS));
+        RAW.put("dollars",sum("amount",SUCCESS+" AND price_currency IS NULL"));
+        RAW.put("service_points",sum("amount",SUCCESS+" AND price_currency IS NOT NULL"));
         RAW.put("debited","sum(debited)");
         RAW.put("debit_count",count("debited>0"));
         RAW.put("consumption",sum("consumption_amount",SUCCESS));
         for (String status : new String[]{"priced","estimated","incomplete","unpriced"})
             RAW.put(status,count(SUCCESS+" AND pricing='"+status+"'"));
-        RAW.put("estimates",sum("amount",SUCCESS+" AND pricing='estimated'"));
-        RAW.put("failed_usd",sum("amount","outcome!='completed'"));
+        RAW.put("estimates",sum("amount",SUCCESS+" AND pricing='estimated' AND price_currency IS NULL"));
+        RAW.put("estimated_points",sum("amount",SUCCESS+" AND price_currency IS NOT NULL AND pricing='estimated'"));
+        RAW.put("failed_usd",sum("amount","outcome!='completed' AND price_currency IS NULL"));
+        RAW.put("failed_points",sum("amount","outcome!='completed' AND price_currency IS NOT NULL"));
         RAW.put("failed_valued",count("outcome!='completed' AND amount IS NOT NULL"));
         RAW.put("valued",count(SUCCESS+" AND consumption_amount IS NOT NULL"));
         RAW.put("estimated_amount",sum("consumption_amount",SUCCESS+" AND consumption_pricing='estimated'"));
@@ -55,7 +58,8 @@ final class UsageSums {
         BASIC=RAW.keySet().toArray(String[]::new);
         RAW.put("first_start","min(started)");
         RAW.put("last_seq","max(seq)");
-        RAW.put("exact_value",sum("amount",SUCCESS+" AND pricing='priced'"));
+        RAW.put("exact_value",sum("amount",SUCCESS+" AND pricing='priced' AND price_currency IS NULL"));
+        RAW.put("exact_points",sum("amount",SUCCESS+" AND price_currency IS NOT NULL AND pricing='priced'"));
         RAW.put("observed_only",count(SUCCESS+" AND debit_status='observation_only'"));
         RAW.put("unbillable",count(SUCCESS+" AND debit_status='unbillable'"));
         RAW.put("missing_final",count(SUCCESS+" AND pricing_reason='missing_final_usage'"));
@@ -75,7 +79,8 @@ final class UsageSums {
         String delivered=field.equals("output")?SUCCESS+" AND "+FINAL_OUTPUT:SUCCESS;
         RAW.put(field,sum(field,delivered));
         RAW.put(field+"_samples",count(delivered+" AND "+field+" IS NOT NULL"));
-        RAW.put(value,sum(value,SUCCESS));
+        RAW.put(value,sum(value,SUCCESS+" AND price_currency IS NULL"));
+        RAW.put(value.replace("_value","_points"),sum(value,SUCCESS+" AND price_currency IS NOT NULL"));
         RAW.put("actual_"+value,sum("CASE WHEN multiplier_units=0 THEN 0 ELSE "+value+"::numeric*multiplier_units END",
                 delivered+" AND consumption_amount IS NOT NULL AND "+field+" IS NOT NULL"));
     }
@@ -97,7 +102,7 @@ final class UsageSums {
 
     static String totals(boolean daily) { return projection(daily,BASIC); }
     static String ranking(boolean daily) {
-        return projection(daily,"requests","completed","tokens","dollars","consumption");
+        return projection(daily,"requests","completed","tokens","dollars","service_points","consumption");
     }
     static String customers(boolean daily) {
         return projection(daily,"requests","completed","tokens","consumption","debited","valued","free","actual_estimated",

@@ -170,7 +170,7 @@ class VerifyUpgradeTest(unittest.TestCase):
             call, = replies["/llm/usage?scope=global&messageId="+mid]["recent"]
             call["tokens"] = dict(input=31,output=47)
             stored = dict(callId=f"11111111-2222-4333-8444-00000000000{i}",call=call.copy(),
-                          pricing="estimated",valueUsd="0.0001")
+                          pricing="estimated",valuePoints="0.0001")
             history = replies["/llm/usage/history?scope=global&messageId="+mid] = dict(rows=[stored])
         self.assertEqual(len(check(True,persistent=True)["callIds"]),2)
         with patch.dict(history,rows=[]):

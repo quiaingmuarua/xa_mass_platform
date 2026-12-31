@@ -19,6 +19,77 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class CustomerScaleTest {
     @TempDir Path tmp;
 
+    /** Synthetic receipt projections only, independent of wallet reconciliation. */
+    @org.junit.jupiter.api.Test void closedVideoStatements() throws Exception {
+        try(var db=PgFixture.open(tmp);var initial=directory(db)) {
+            var credential=createAgent(initial,"agenta","East").accessKey();
+            seedCustomers(db,2000,1);
+            long start=LocalDate.now(ZONE).minusDays(61).atStartOfDay(ZONE).toInstant().toEpochMilli();
+            try(var c=db.connection();var q=c.prepareStatement("""
+                WITH jobs AS (
+                  INSERT INTO llm.video_tasks(id,user_id,key_id,model,requested_model,channel,host,instance,
+                       upstream_id,state,submitted_at,created_at,updated_at,finished_at,completion_tokens)
+                  SELECT user_id||'-'||n,user_id,'private','movie','movie','video','host','first',
+                       user_id||'-'||n,'succeeded',day,day/1000,day/1000,day,821
+                  FROM llm.customers CROSS JOIN (SELECT n,?::bigint+n*86400000::bigint AS day FROM generate_series(?,?) n) days
+                  RETURNING id,finished_at
+                )
+                INSERT INTO llm.video_receipts(task_id,status,finished,recorded_at,standard,consumption,debited,posting_day)
+                  SELECT id,'settled',finished_at,finished_at,303770000000000,303770000000000,
+                         303770000000000,(to_timestamp(finished_at/1000) AT TIME ZONE 'Asia/Shanghai')::date
+                  FROM jobs
+                """)) {
+                for(int i=0;i<62;i+=2) {
+                    UsageDatabase.bind(q,start,i,i+1);
+                    assertThat(q.executeUpdate()).isEqualTo(4000);
+                }
+            }
+            try(var c=PgFixture.maintenance(tmp);var q=c.createStatement()) {
+                q.execute("ANALYZE llm.video_tasks; ANALYZE llm.video_receipts");
+            }
+            try(var users=directory(db);var store=new UsageStore(db,ZONE)) {
+                awaitProjection(store);
+                var partner=users.authenticate(credential);
+                var today=LocalDate.now(ZONE);
+                var period=Map.of("from",today.minusDays(61).toString(),"to",today.plusDays(1).toString());
+                var reports=new CustomerUsage(store,new UsageQueries(store,users),users,Set::of);
+                var summary=new ArrayList<Long>();
+                var pages=new ArrayList<Long>();
+                var exports=new ArrayList<Long>();
+                var history=new ArrayList<Long>();
+                for(int i=0;i<7;i++) {
+                    long then=System.nanoTime();
+                    var report=reports.statistics(partner,period);
+                    summary.add(ms(then));
+                    assertThat(report.activeCustomers()).isEqualTo(2000);
+                    assertThat(report.totals().requests()).isZero();
+                    assertThat(report.totals().services().videoTasks()).isEqualTo(124000);
+                    assertThat(report.totals().debitedPoints()).isEqualTo("3766.748");
+                    var filters=new HashMap<>(period);
+                    filters.put("snapshot",report.snapshot());
+                    then=System.nanoTime();
+                    assertThat(reports.list(partner,filters).total()).isEqualTo(2000);
+                    pages.add(ms(then));
+                    then=System.nanoTime();
+                    var export=new MockHttpServletResponse();
+                    reports.export(partner,filters,new CustomerCsv(export));
+                    exports.add(ms(then));
+                    assertThat(export.getHeader("X-XA-Export-Rows")).isEqualTo("2000");
+                    then=System.nanoTime();
+                    var personal=new HashMap<>(period);
+                    personal.put("user","c0001");
+                    personal.put("limit","50");
+                    var first=reports.history(partner,personal);
+                    history.add(ms(then));
+                    assertThat(first.rows()).hasSize(50);
+                    assertThat(first.nextCursor()).isNotBlank();
+                }
+                System.out.printf("VIDEO_CUSTOMERS tasks=124000 customers=2000 days=62 overviewMs=%s pageMs=%s csvMs=%s first50Ms=%s%n",
+                        summary,pages,exports,history);
+            }
+        }
+    }
+
     @ParameterizedTest @ValueSource(booleans={false,true})
     void reports(boolean skew) throws Exception {
         var start = LocalDate.now(ZONE).minusDays(30);

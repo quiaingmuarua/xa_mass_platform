@@ -44,13 +44,23 @@ final class VideoExchange {
 
     final class Submission {
         private volatile String instance;
-        private final String model, definition;
+        private final String model, definition, upstreamModel;
         private final Set<String> eligible;
 
-        Submission(String model, String definition) {
+        Submission(String model, String definition, String upstreamModel) {
+            this.upstreamModel = upstreamModel;
             this.model = model;
             this.definition = definition;
             eligible = host.videoInstances(definition, model);
+        }
+
+        boolean matchesTariff() {
+            var current=channel.consumption.catalog().directory().apiProviders().get(definition);
+            return current!=null && current.video() && upstreamModel.equals(current.modelMapping().get(model));
+        }
+
+        void requireSupply() {
+            if (!matchesTariff()) throw new Failure(409,"channel_changed");
             if (eligible.isEmpty()) throw new Failure(503, "video_supply_unavailable");
         }
 
@@ -59,7 +69,7 @@ final class VideoExchange {
         Reply create(String id, TaskCaller caller, String raw, Consumption.Selection selection,
                      MessageInputs.Admission admission) {
             var guard = Consumption.videoRoute(definition, model, host.hostKey(), eligible,
-                    current -> host.videoEnabled(current, definition, model, true), selection, current -> instance = current);
+                    current -> matchesTariff() && host.videoEnabled(current, definition, model, true), selection, current -> instance = current);
             return run(caller, id, selector(model, definition, host.hostKey(), eligible),
                     () -> admission.transfer(Map.of("operation", "create", "model", model, "body", raw), guard));
         }

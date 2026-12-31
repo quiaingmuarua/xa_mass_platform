@@ -6,7 +6,7 @@ import {
   suggestions,
   suggested
 } from "@/llm/reference/pricing";
-import { usd, until } from "@/llm/usage/history";
+import { points, until } from "@/llm/usage/history";
 import {
   componentAmount,
   consumptionRate,
@@ -60,12 +60,12 @@ it("prices a unique official upstream only when no exact identity is shadowed", 
   expect(db.actual.has("deepseek:deepseek-flash")).toBe(false);
 });
 
-it("keeps USD exact down to 10^-16 and separates free, zero and absent offers", () => {
+it("keeps points exact down to 10^-16 and separates free, zero and absent offers", () => {
   expect(consumptionRate("0.000001", "0.0001")).toBe("0.0000000001");
   expect(componentAmount("0.0000000001", 1)).toBe("0.0000000000000001");
-  expect(usd("0.0000000000000001")).toBe("$0.0000000000000001");
-  expect(usd("9007199254740993.505")).toBe("$9,007,199,254,740,993.51");
-  expect(usd("0")).toBe("$0.00");
+  expect(points("0.0000000000000001")).toBe("0.0000000000000001 积分");
+  expect(points("9007199254740993.505")).toBe("9,007,199,254,740,993.51 积分");
+  expect(points("0")).toBe("0.00 积分");
   expect(consumptionRate("0", "0.5000")).toBe("0");
   expect(consumptionRate(undefined, "0.0000")).toBe("0");
   expect(consumptionRate(undefined, "1")).toBeUndefined();
@@ -119,7 +119,15 @@ it("only offers matching lab prices, keeping zero and missing fields distinct", 
   expect(referenceModel(db, "Anthropic", "copilot/haiku")).toBeUndefined();
   expect(suggested([offer])?.cacheRead).toBe("0");
   expect(suggested([offer])?.cacheWrite).toBeUndefined();
-  expect(usd("0.000000000001")).toBe("$0.000000000001");
-  expect(usd(null)).toBe("—");
+  expect(points("0.000000000001")).toBe("0.000000000001 积分");
+  expect(points(null)).toBe("—");
   expect(until("2024-02-29")).toBe("2024-03-01");
+});
+
+it("uses the card number directly, regardless of the currency label", () => {
+  expect(consumptionRate("1", "1")).toBe("1");
+  expect(consumptionRate("1", "0.6")).toBe("0.6");
+  expect(priceSummary({ input: "1", output: "5" }, "1")).toContain(
+    "输入 1 积分 · 输出 5 积分"
+  );
 });

@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, inject } from "vue
 import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/message-box/style/css";
-import UsdAccount from "@/credits/UsdAccount.vue";
+import PointAccount from "@/credits/PointAccount.vue";
 import WorkerGrants from "./WorkerGrants.vue";
 import RoleManagement from "./RoleManagement.vue";
 import {
@@ -479,14 +479,14 @@ function projectLabel(projectId: string) {
       </form>
       <el-drawer
         v-model="creditOpen"
-        title="平台钱包 · USD"
+        title="平台钱包 · 积分"
         size="min(100vw, 1000px)"
         destroy-on-close
         :close-on-click-modal="!creditUnsettled"
         :close-on-press-escape="!creditUnsettled"
         :show-close="!creditUnsettled"
       >
-        <UsdAccount
+        <PointAccount
           v-if="creditOpen"
           :key="creditTarget"
           :user-id="creditTarget"

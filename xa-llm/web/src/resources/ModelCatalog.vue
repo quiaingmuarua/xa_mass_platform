@@ -294,7 +294,7 @@ function tone(name: string | undefined) {
               ><CopyValue :value="alias" label="别名"
             /></span>
           </div>
-          <small v-if="m.video">Seedance · 文生视频与多模态参考 · 内测只记录用量</small>
+          <small v-if="m.video">Seedance · 文生视频与多模态参考 · 按组授权与计价</small>
           <small v-else-if="m.offer && choices[m.offer]">
             {{ choices[m.offer].displayName }} ·
             {{ multiplierLabel(choices[m.offer].multiplier) }}

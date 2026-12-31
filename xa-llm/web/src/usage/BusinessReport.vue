@@ -4,7 +4,7 @@ import { ArrowLeft, Refresh, Search } from "@element-plus/icons-vue";
 import { siteTime } from "@/report-calendar";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { number } from "./usage";
-import { historySchema, until, usd, type Line, type Page } from "./history";
+import { historySchema, until, points, type Line, type Page } from "./history";
 import {
   businessSchema,
   coverage,
@@ -74,8 +74,8 @@ const dirty = computed(
 );
 const money = (value?: string | null) =>
   value?.startsWith("-")
-    ? "−" + usd(value.slice(1), precise.value)
-    : usd(value, precise.value);
+    ? "−" + points(value.slice(1), precise.value)
+    : points(value, precise.value);
 function label(row: BusinessRow) {
   const id = title(row.subject);
   return row.name && row.name !== id ? row.name + " · " + id : id;
@@ -316,15 +316,15 @@ const checks = computed(() =>
       ] as const)
     : []
 );
-const metric = ref<"valueUsd" | "consumptionUsd" | "debitedUsd" | "requests">(
-  "valueUsd"
+const metric = ref<"valuePoints" | "consumptionPoints" | "debitedPoints" | "requests">(
+  "valuePoints"
 );
 const bars = computed(() => {
   const values = report.value?.trend.map((d) => d.totals[metric.value]) ?? [];
   // Only the height is approximate. Keep the original decimal string for all amounts.
   const max = Math.max(0, ...values.map((n) => Number(n)));
   return values.map((n) => ({
-    label: typeof n === "number" ? number(n) : usd(n, true),
+    label: typeof n === "number" ? number(n) : points(n, true),
     unknown: n == null,
     height: n == null || !max ? 0 : (100 * Number(n)) / max
   }));
@@ -412,7 +412,7 @@ onBeforeUnmount(() => current?.abort());
         <div class="line">
           <h2>
             {{ report.selected ? label(report.selected) : "全局业务" }}
-            <small>USD</small>
+            <small>积分</small>
           </h2>
           <div class="line">
             <button
@@ -471,9 +471,14 @@ onBeforeUnmount(() => current?.abort());
                   <td data-label="请求">{{ number(t.requests) }}</td>
                   <td data-label="成功">{{ number(t.completed) }}</td>
                   <td data-label="已知 Token">{{ tokens(t.tokens) }}</td>
-                  <td data-label="标准价值">{{ money(t.valueUsd) }}</td>
-                  <td data-label="消费计价">{{ money(t.consumptionUsd) }}</td>
-                  <td data-label="实际扣款">{{ money(t.debitedUsd) }}</td>
+                  <td data-label="标准价值">
+                    {{ money(t.valuePoints)
+                    }}<small v-if="t.priorValueUsd != null"
+                      >历史 {{ t.priorValueUsd }} USD</small
+                    >
+                  </td>
+                  <td data-label="消费计价">{{ money(t.consumptionPoints) }}</td>
+                  <td data-label="实际扣款">{{ money(t.debitedPoints) }}</td>
                   <td data-label="异常或缺证">{{ number(t.anomalies) }}</td>
                 </tr>
               </tbody>
@@ -522,23 +527,23 @@ onBeforeUnmount(() => current?.abort());
         <p v-if="wallet.status !== 'ready'" class="notice">
           {{ walletStates[wallet.status] }}
         </p>
-        <template v-if="wallet.status === 'ready' || wallet.completedUsd != null">
+        <template v-if="wallet.status === 'ready' || wallet.completedPoints != null">
           <div class="line amounts">
             <span
-              >业务完成日 <b>{{ money(wallet.businessUsd) }}</b></span
+              >业务完成日 <b>{{ money(wallet.businessPoints) }}</b></span
             >
             <span
-              >钱包日历完成日 <b>{{ money(wallet.completedUsd) }}</b></span
+              >钱包日历完成日 <b>{{ money(wallet.completedPoints) }}</b></span
             >
             <span
-              >实际入账日 <b>{{ money(wallet.postedUsd) }}</b></span
+              >实际入账日 <b>{{ money(wallet.postedPoints) }}</b></span
             >
           </div>
           <small v-if="wallet.status === 'ready'"
-            >日历差额 {{ money(wallet.calendarDifferenceUsd) }} · 期外完成期内入账
-            {{ money(wallet.postedFromOutsideUsd) }} · 期内完成期外入账
-            {{ money(wallet.postedLaterUsd) }} · 入账差额
-            {{ money(wallet.postingDifferenceUsd) }}</small
+            >日历差额 {{ money(wallet.calendarDifferencePoints) }} · 期外完成期内入账
+            {{ money(wallet.postedFromOutsidePoints) }} · 期内完成期外入账
+            {{ money(wallet.postedLaterPoints) }} · 入账差额
+            {{ money(wallet.postingDifferencePoints) }}</small
           >
         </template>
       </section>
@@ -546,9 +551,9 @@ onBeforeUnmount(() => current?.abort());
         <div class="line">
           <h2>每日趋势</h2>
           <select v-model="metric" aria-label="趋势指标">
-            <option value="valueUsd">标准价值</option>
-            <option value="consumptionUsd">消费计价</option>
-            <option value="debitedUsd">实际扣款</option>
+            <option value="valuePoints">标准价值</option>
+            <option value="consumptionPoints">消费计价</option>
+            <option value="debitedPoints">实际扣款</option>
             <option value="requests">请求数</option>
           </select>
         </div>
@@ -594,9 +599,14 @@ onBeforeUnmount(() => current?.abort());
                   <td data-label="成功 / 请求">
                     {{ number(d.totals.completed) }} / {{ number(d.totals.requests) }}
                   </td>
-                  <td data-label="标准价值">{{ money(d.totals.valueUsd) }}</td>
-                  <td data-label="消费计价">{{ money(d.totals.consumptionUsd) }}</td>
-                  <td data-label="实际扣款">{{ money(d.totals.debitedUsd) }}</td>
+                  <td data-label="标准价值">
+                    {{ money(d.totals.valuePoints)
+                    }}<small v-if="d.totals.priorValueUsd != null"
+                      >历史 {{ d.totals.priorValueUsd }} USD</small
+                    >
+                  </td>
+                  <td data-label="消费计价">{{ money(d.totals.consumptionPoints) }}</td>
+                  <td data-label="实际扣款">{{ money(d.totals.debitedPoints) }}</td>
                   <td data-label="覆盖率">{{ coverage(d.totals) }}</td>
                   <td data-label="异常或缺证">
                     <button
@@ -676,9 +686,14 @@ onBeforeUnmount(() => current?.abort());
                   {{ number(r.totals.completed) }} / {{ number(r.totals.requests) }}
                 </td>
                 <td data-label="Token">{{ tokens(r.totals.tokens) }}</td>
-                <td data-label="标准价值">{{ money(r.totals.valueUsd) }}</td>
-                <td data-label="消费计价">{{ money(r.totals.consumptionUsd) }}</td>
-                <td data-label="实际扣款">{{ money(r.totals.debitedUsd) }}</td>
+                <td data-label="标准价值">
+                  {{ money(r.totals.valuePoints)
+                  }}<small v-if="r.totals.priorValueUsd != null"
+                    >历史 {{ r.totals.priorValueUsd }} USD</small
+                  >
+                </td>
+                <td data-label="消费计价">{{ money(r.totals.consumptionPoints) }}</td>
+                <td data-label="实际扣款">{{ money(r.totals.debitedPoints) }}</td>
                 <td data-label="覆盖率">{{ coverage(r.totals) }}</td>
                 <td data-label="异常或缺证" :class="{ bad: r.totals.anomalies }">
                   {{ number(r.totals.anomalies) }}

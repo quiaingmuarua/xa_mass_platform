@@ -1192,8 +1192,8 @@ it("manages invitations through application routes and previews on the chat Proj
             revision,
             enabled: body.enabled !== false,
             enrolled: 0,
-            giftUsd: "0",
-            grantedUsd: "0",
+            giftPoints: "0",
+            grantedPoints: "0",
             status: body.enabled === false ? "paused" : "ready",
             token: String(revision).repeat(43)
           }
@@ -1241,8 +1241,8 @@ async function memberSettings() {
   const spend = {
     reportingDay: "2026-12-29",
     reportingZone: "Asia/Shanghai",
-    dailyUsd: "2.45",
-    totalUsd: "20",
+    dailyPoints: "2.45",
+    totalPoints: "20",
     activeCalls: 1,
     available: true
   };
@@ -1265,9 +1265,9 @@ async function memberSettings() {
     if (path === "/credits")
       return Response.json({
         balance: {
-          availableUsd: "80",
-          pendingUsd: "0",
-          settledUsd: "80",
+          availablePoints: "80",
+          pendingPoints: "0",
+          settledPoints: "80",
           reconciling: false
         },
         chargeCredits: true,
@@ -1300,7 +1300,7 @@ async function memberSettings() {
   await vi.waitFor(() =>
     expect(host.querySelector("article")?.textContent).toContain("Agent A")
   );
-  expect(host.textContent).toContain("$80.00");
+  expect(host.textContent).toContain("80.00 积分");
   const start = api.mock.calls.length;
   const operations = () =>
     api.mock.calls
@@ -1345,7 +1345,7 @@ it("edits Key settings, pauses and rotates using only the target revision and re
   await nextTick();
   change.dispatchEvent(new Event("submit", { cancelable: true }));
   await vi.waitFor(() =>
-    expect(host.querySelector("article")?.textContent).toContain("$10")
+    expect(host.querySelector("article")?.textContent).toContain("10 积分")
   );
   byLabel(host, "暂停使用").click();
   await vi.waitFor(() => expect(byLabel(host, "恢复使用")).toBeTruthy());
@@ -1360,10 +1360,10 @@ it("edits Key settings, pauses and rotates using only the target revision and re
   byLabel(host, "我已保存").click();
   await nextTick();
   expect(host.textContent).not.toContain(secret);
-  expect(host.querySelector("article")?.textContent).toMatch(/\$2\.45.*\$20/);
+  expect(host.querySelector("article")?.textContent).toMatch(/2\.45 积分.*20 积分/);
   expect(operations()).toEqual([
     ["POST", base + "/configure", { revision: 2, name: "Build Agent" }],
-    ["POST", base + "/configure", { revision: 3, dailyLimitUsd: "10" }],
+    ["POST", base + "/configure", { revision: 3, dailyLimitPoints: "10" }],
     ["POST", base + "/enabled", { revision: 4, enabled: false }],
     ["POST", base + "/enabled", { revision: 5, enabled: true }],
     ["POST", base + "/reset", { revision: 6 }]
@@ -1861,7 +1861,9 @@ it.each([false, true])(
     expect(host.textContent).toContain("base64.b64encode");
     expect(host.textContent).toContain("reference_audio");
     expect(host.textContent).toContain("last_frame_url");
-    const toggle = '.video-guide input[type="checkbox"]';
+    expect(host.querySelector("pre")?.textContent).toContain("Idempotency-Key");
+    expect(host.querySelector("pre")?.textContent).toContain("max_retries=0");
+    const toggle = '.video-guide input[name="video-draft"]';
     expect(!!host.querySelector(toggle)).toBe(supportsDraft);
     expect(host.querySelector("pre")?.textContent).not.toContain("draft=True");
     if (supportsDraft) {
@@ -2149,7 +2151,7 @@ it("keeps one member Key across history, analysis, recent calls and navigation",
         if (line.call.outcome === "completed")
           Object.assign(line, {
             debitStatus: "charged",
-            debitedUsd: line.call.consumptionKeyId === a ? "20" : "80"
+            debitedPoints: line.call.consumptionKeyId === a ? "20" : "80"
           });
       }
     return Response.json(response);
@@ -5371,8 +5373,8 @@ it("issues a key with explicit routes bound to the current authorization", async
       name: "Editor",
       assignments: { DeepSeek: "direct" },
       authorization: "version",
-      dailyLimitUsd: null,
-      totalLimitUsd: null,
+      dailyLimitPoints: null,
+      totalLimitPoints: null,
       maxConcurrency: null,
       expiresAt: null
     }

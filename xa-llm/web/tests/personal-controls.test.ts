@@ -10,8 +10,8 @@ it("preserves stable identity, controls and paused state when rotating a persona
     demo.consumer("first", "/keys", {
       name: "Tool",
       assignments: { DeepSeek: "direct" },
-      dailyLimitUsd: "0",
-      totalLimitUsd: "10",
+      dailyLimitPoints: "0",
+      totalLimitPoints: "10",
       maxConcurrency: 2
     })
   );
@@ -38,19 +38,19 @@ it("preserves stable identity, controls and paused state when rotating a persona
   const before = {
     ...key,
     enabled: true,
-    dailyLimitUsd: "10",
-    spend: { ...key.spend!, dailyUsd: "9.9999999999999999" }
+    dailyLimitPoints: "10",
+    spend: { ...key.spend!, dailyPoints: "9.9999999999999999" }
   };
   expect(statuses(before, true)).toBe("使用中");
   expect(
     statuses(
-      { ...before, spend: { ...before.spend, dailyUsd: "10.0000000000000001" } },
+      { ...before, spend: { ...before.spend, dailyPoints: "10.0000000000000001" } },
       true
     )
   ).toBe("今日达限");
 });
 
-it("distinguishes zero, clearing and unchanged expiry without rounding USD", () => {
+it("distinguishes zero, clearing and unchanged expiry without rounding 积分", () => {
   const data = {
     ...protection(),
     daily: "0",
@@ -59,14 +59,14 @@ it("distinguishes zero, clearing and unchanged expiry without rounding USD", () 
     concurrency: "1024"
   };
   expect(protectionChange(data, 0)).toEqual({
-    dailyLimitUsd: "0",
-    totalLimitUsd: "0.000001",
+    dailyLimitPoints: "0",
+    totalLimitPoints: "0.000001",
     expiresAt: "1970-01-08T00:00:00.000Z",
     maxConcurrency: 1024
   });
   expect(protectionChange({ ...protection(), expiry: "keep" })).toEqual({
-    dailyLimitUsd: null,
-    totalLimitUsd: null,
+    dailyLimitPoints: null,
+    totalLimitPoints: null,
     maxConcurrency: null
   });
   for (const daily of ["-1", "0.0000001", "1e4", "NaN"])

@@ -1,6 +1,6 @@
 import type { InjectionKey } from "vue";
 import { MockTaskHistorySource } from "@/task-history/source";
-import { mockUsd } from "@/credits/mock-usd";
+import { mockPoints } from "@/credits/mock-points";
 import { MockCreditSource } from "@/credits/mock-source";
 import { MockBatchCheckTaskSource } from "@/batch-checks/mock-task-source";
 import { MockMessageTaskSource } from "@/message-campaigns/mock-task-source";
@@ -16,7 +16,7 @@ export function createConsoleMock(directory: MockUserDirectorySource) {
   return {
     directory,
     credits,
-    usd: mockUsd(credits),
+    points: mockPoints(credits),
     history,
     workerConnectionControl: new MockWorkerConnectionControlSource(directory),
     workerGroupManagement: new MockWorkerGroupManagementSource(),

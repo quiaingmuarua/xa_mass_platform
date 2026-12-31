@@ -1,5 +1,7 @@
 """Mixed chat/video capacity study using the regular ingress and built-in workers. No live supplier."""
 
+from decimal import Decimal
+from uuid import uuid4
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -68,6 +70,24 @@ def prepare(change, admin, origin, host, video_models, accounts, stock):
 
 def measure(args, sdk, run, admin, alice, key, origin, submit, model):
     count = args.scale
+    mode = args.scale_mode
+    paid = mode == "paid"
+    if mode != "observe":
+        # Private disposable PG accounts only. Keep Messages at zero multiplier in both cases.
+        admin.request("/api/v1/credits/accounts/alice/adjustments",
+                      dict(requestId=str(uuid4()), kind="topup", amountPoints="5000",
+                           reason="isolated mixed comparison", reference="mixed"))
+    def check_points(complete):
+        if mode == "observe":
+            return
+        balance = admin.request("/api/v1/credits/accounts/alice")
+        meter = alice.request(BASE + "/keys")[0]["spend"]
+        # 5 seconds, 24 fps, 864 x 496, one boundary frame, rounded up.
+        hold = Decimal(50639 * 37 * count) / 1000000 if paid and not complete else Decimal(0)
+        debit = Decimal(821 * 37 * count) / 1000000 if paid and complete else Decimal(0)
+        require(Decimal(balance["heldPoints"]) == Decimal(meter["reservedPoints"]) == hold and
+                Decimal(meter["totalPoints"]) == debit and Decimal(balance["settledPoints"]) == 5000 - debit and
+                Decimal(balance["availablePoints"]) == 5000 - debit - hold, "Mixed wallet and Key evidence")
     elapsed = []
     delays = []
     stop = threading.Event()
@@ -151,6 +171,7 @@ def measure(args, sdk, run, admin, alice, key, origin, submit, model):
                 sum(s["installedWorkers"] for s in original.values() if s.get("video")) == args.accounts + 1,
                 "Video replica mismatch",
             )
+            check_points(False)
             finish = time.monotonic()
             origin.hold.set()
 
@@ -172,6 +193,9 @@ def measure(args, sdk, run, admin, alice, key, origin, submit, model):
         finally:
             stop.set()
         messages.result()
+    check_points(True)
+    require(run.postgres.sql("SELECT count(*) FROM llm.video_receipts").strip() == str(count),
+            "Missing final disposition")
     largest = max(len(ids) for _, ids in origin.batches)
     require(largest <= 20 and not origin.bad_route and not origin.singles, "Misrouted or oversized lookup")
     require(all(len(ids) == len(set(ids)) for _, ids in origin.batches), "Duplicate item in a batch")
@@ -190,6 +214,7 @@ def measure(args, sdk, run, admin, alice, key, origin, submit, model):
         "Mixed proof",
         json.dumps(
             dict(
+                mode=mode,
                 videos=count,
                 videoInstances=args.accounts,
                 chatWorkers=100,

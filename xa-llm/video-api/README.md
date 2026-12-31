@@ -2,7 +2,7 @@
 
 ## Connect an existing Ark client
 
-The pilot must be enabled for the signed-in user. In **模型广场 → 视频** select the
+The user group must authorize generation on the selected channel. In **模型广场 → 视频** select the
 actual model and **视频接入指南**. In **个人 API Key** choose a channel authorized
 for that model's maker. Keep the SDK and request format. Replace the base URL
 with the one shown on this deployment and set the credential to a personal
@@ -21,6 +21,7 @@ client = Ark(
 )
 tasks = client.content_generation.tasks
 ticket = tasks.create(
+    extra_headers={"Idempotency-Key": os.environ["XA_VIDEO_REQUEST_ID"]},
     model="doubao-seedance-2-0-fast-260128",
     content=[{"type": "text", "text": "A blue paper boat drifts across a quiet lake."}],
     resolution="480p", ratio="16:9", duration=4, generate_audio=False, watermark=False,
@@ -39,10 +40,13 @@ while True:
 ```
 
 The verified Python consumer uses `volcengine-ark-runtime==5.0.65`.
-The SDK's normal retry settings are compatible with the API. Setting
-`max_retries=0` also protects against the SDK repeating a billable creation
-when it never receives an HTTP response. No request-body deduplication is
-performed. Two independent creates with identical input are two tasks.
+Generate a unique `XA_VIDEO_REQUEST_ID` (for example a UUID) and save it
+before each new order. Keep `max_retries=0`. The optional `Idempotency-Key`
+header accepts 1–128 ASCII letters, digits, dots, colons, underscores or hyphens.
+A user and personal Key can recover the original task with the same request
+identifier and content. Changing the body for that identifier returns HTTP 409.
+A missing upstream ID remains unconfirmed. Never issue another generation to
+recover it. Separate requests without this header create separate tasks.
 
 | Operation below the base URL | Behavior |
 | --- | --- |
@@ -107,7 +111,7 @@ A supported preview has its own task ID. Read it using the original Key.
 The returned `draft` flag and the history label reflect the supplier's
 receipt. Unsupported models, other channels and missing or incorrect
 resolutions fail before dispatch. Turning a preview into another billable
-generation with `draft_task` is outside the pilot. No supplier-side task ID
+generation with `draft_task` is unsupported. No supplier-side task ID
 or library asset ID is accepted as a reference.
 
 XA LLM serves the customer's list from owned task records. It only sends
@@ -116,13 +120,15 @@ deletion return HTTP 409 locally. The guide uses `videoDeleteSupported`
 for the selected Key's channel. A submission with an unknown outcome must
 be reconciled on the original account before considering another order.
 
-## Enable a pilot
+## Enable a video channel
 
-Use the [packaged topology](../../distribution/server/src/main/dist/examples/xa-llm/README.md#video-pilot)
-and a managed built-in account. The default allow-list is empty. An enabled
-feature requires a qualified pool with model, global provider, host and
-instance dimensions. Keep the original encryption master key and deployment
-binding. Remote video Hosts are outside this pilot.
+Use the [packaged topology](../../distribution/server/src/main/dist/examples/xa-llm/README.md#video-service)
+and a managed built-in account. The Runtime installs video operations alongside
+Usage, personal consumption, PostgreSQL and the qualified model, global provider,
+Host and instance dimensions. Remote Hosts cannot execute video tasks. Keep
+the original encryption master key and deployment binding. No deployment user
+list participates in authorization. Existing grants stay paused at upgrade and
+historical tasks retain their original treatment, including pending ones.
 
 1. Create a video model with its maker and stable ID, or register it during
    service creation. Select **模型服务 → 自定义服务 → 视频 · Seedance Native**.
@@ -135,11 +141,13 @@ binding. Remote video Hosts are outside this pilot.
 2. Add a separate built-in account. Verification reads one page of tasks
    for the standard Ark path or the model catalog for CheAPI. It never
    generates a video. Enable the account after checking the result.
-3. Grant the model and channel to a test group. Each member must be on the
-   deployment pilot list, authorized for `chat` with `chat.use`, and have an
-   enabled unexpired personal Key choosing the right channel. One Key selects
-   one channel per maker. Use separate Keys if the same maker needs different
-   chat and video channels.
+3. In **用户组** select the channel and models. Check the mapped standard
+   point prices, multiplier, group-wide charging mode and affected users and
+   Keys. Check **允许本组提交视频任务** and confirm the reviewed change. Leaving
+   it unchecked preserves the saved assignments and immediately prevents new
+   submissions. These edits require no service restart. Members need `chat.use`
+   on `chat` and a valid personal Key. One Key selects one channel per maker.
+   Use separate Keys for different channels from the same maker.
 4. Use **使用情况 → 视频任务** for the member's own history across Keys. A new
    secret for the same Key keeps the original tasks. Another Key, even for
    the same person, cannot list, download or delete them through the native API.
@@ -158,11 +166,76 @@ binding. Remote video Hosts are outside this pilot.
    account could invalidate all its task IDs. Add a replacement instance.
    Retiring an account prevents link renewal even for an older successful result.
 
-The supplier pays its actual upstream charges. This pilot records provider-reported
-completion and total tokens separately, with unknown usage left unknown. No chat
-Usage, personal USD spending or wallet debit is generated. Key and user concurrent
-submission limits still apply. `max-pending` is the separate Runtime-wide ceiling
-for unconfirmed or active videos. It does not reserve a dollar budget.
+## Video pricing and settlement
+
+XA LLM uses the original numbers of the domestic [Ark tariff](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh)
+as points per million generation tokens. The supplier's discounts have no
+effect on the standard value. The charge uses the accepted group's multiplier
+exactly once. The following snapshot was reviewed on 2026-12-31 and ships as
+`ark-cn-20261231.1` in [VideoPricing](src/main/java/com/xa/mass/shortsse/VideoPricing.java).
+Each pair lists the base price followed by the price with reference video.
+The 480p 2.5 preview uses the 2.5 base tariff and has its own task and receipt.
+
+| Upstream ID | 480p or 720p | 1080p | 4K |
+| --- | --- | --- | --- |
+| `doubao-seedance-2-0-260128` | 46 / 28 | 51 / 31 | 26 / 16 |
+| `doubao-seedance-2-0-fast-260128` | 37 / 22 | — | — |
+| `doubao-seedance-2-0-mini-260615` | 23 / 14 | — | — |
+| `doubao-seedance-2-5-260628` | 70 / 42 | 77 / 46 | 31 / 19 |
+| `doubao-seedance-2-5-flash-261115` | 46 / 28 | — | — |
+
+`GET /api/v1/llm/usage/videos/prices` uses the actual directory revision.
+An unknown mapping, a conflict between known model identities or an unsupported
+price tier prevents a positive-rate paid generation. Explicit zero multipliers
+and observation-only groups never reserve points. Unavailable value evidence
+stays unknown. Keep both generation and total counters from the supplier.
+For 80,770 generation tokens on the standard 2.0 reference tier, 28 points
+per million give 2.26156 standard points and 2.035404 at a 0.9 multiplier.
+
+In the guide, **预估视频积分** calls `POST /api/v1/llm/usage/videos/quote` with
+a signed-in account, an owned `X-XA-Consumption-Key-Id` and the native body.
+It never creates, reserves or fetches customer media. Direct SDK submission
+requires no quote request. At submission, pin the selected mapping, price
+tier, input type, output geometry, estimated tokens, group and multiplier.
+The estimate uses [model sizes and durations](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
+and the [reference video floors](https://bytedance.larkoffice.com/wiki/FXaYwxzJ5i5Zdik32ipcWzt7nxd?table=tblheIYDXXwYM43b&view=vew2CR2JYM).
+Use 24 frames per second and one conservative boundary frame, multiply by
+the output pixel count and round up after division by 1,024. Use the larger
+of that estimate and the reference floor. For adaptive ratios use the largest
+eligible area. Unverified reference videos share one total upper bound of
+15 seconds on 2.0 or 30 seconds on 2.5. Automatic duration takes the output
+upper bound. Ignore client assertions of input duration.
+
+Write the task intent and active `platform.credit_holds` row in one transaction
+before delivery. On reliable success use `usage.completion_tokens` from the
+original account. In one transaction delete the hold, debit the actual amount,
+record the wallet posting day, advance any surviving Key's usage by completion
+day and append one `llm.video_receipts` record. A confirmed rejection or
+non-billable failure releases the hold. Holds never change settled assets.
+An overrun can make the balance negative and stops further funded work.
+The first request may exceed a Key's soft limit. Unresolved holds participate
+in both daily and lifetime checks across midnight. Only a confirmed debit
+becomes spent. Revoking a Key cannot erase the accepted task or restore that Key.
+
+Each user's Key and group concurrency still limit submission. The same group
+limit bounds unfinished videos across the user's Keys. Waiting for completion
+frees the submission slot. `max-pending` limits all pending tasks at this
+Runtime. Capacity is restored from durable tasks, then tracked in memory
+without serializing unrelated customers' inserts or counting history on create.
+The shared Messages Writer, token metrics and three-view reconciliation remain
+independent. Customer reports include settled successful videos separately.
+
+**使用情况 → 视频任务** displays one business charge per task. Use the
+`billing=review` filter to inspect uncertain delivery, repeated lookup failure
+or missing final usage. `GET /api/v1/llm/usage/videos/{id}` returns the charge
+evidence, including for retained receipts after deletion. No customer media
+appears in the management projection. With `projects.manage` and `chat.use` on
+`chat`, `POST .../{id}/recheck` queries only the original account where an
+upstream identifier exists. After an inconclusive check, `POST .../{id}/waive`
+also requires platform management and `credits.manage`. Submit a stable UUID
+`requestId` and a nonempty `reason`. Preserve the actor, original reserve,
+time and task. Manual amounts and token counts are never settlement inputs.
+A later conflicting observation flags the task and cannot charge it again.
 
 ## Execution and recovery
 
@@ -176,8 +249,8 @@ instance at matching and again immediately before delivery. No caller chooses a
 Worker or credentials. Each HTTP operation releases its Worker after the normal
 stream receipt. The video itself runs asynchronously at the provider.
 
-One fixed-delay lookup runs per enabled Runtime. It restores only unfinished
-records at startup, has no idle database scan and groups work by account and
+One fixed-delay lookup runs per enabled Runtime. It restores unfinished
+tasks and unresolved settlement evidence at startup, has no idle database scan and groups work by account and
 model. At most four accounts poll concurrently. Standard Ark batches use up to 20 task IDs.
 The CheAPI route supports exact reads only. Each round visits at most
 20 IDs per account, one request per ID, resuming after the last attempted
@@ -192,7 +265,7 @@ cannot replace a confirmed terminal result.
 
 | Symptom | Action |
 | --- | --- |
-| 403 or 404 | Check pilot membership, Project, Key lifecycle and originating Key. A deleted or foreign task returns the same 404 as an unknown ID. |
+| 403 or 404 | Check group activation, Project, Key lifecycle and originating Key. A deleted or foreign task returns the same 404 as an unknown ID. |
 | 413 or 429 | Check total encoded input size, group and Key concurrency, unfinished count or rate-limit response. Status reads do not consume a creation slot. |
 | `video_not_dispatched` | Check enabled accounts, matching dimensions, delivery and refill coverage. No private delivery was confirmed. |
 | `video_submission_unknown`, interrupted POST or missing response | Save `X-XA-Video-Id` if present. Inspect the owner history and original account before deciding whether to make a new request. Do not automatically repeat the POST. |
@@ -205,4 +278,4 @@ The regular [supply policy](../README.md#shared-model-capacity) still governs
 stock. Use a measured shared count that covers the local fleet and a channel
 target for rare supply. Coverage is not a reservation. See the
 [mixed-load evidence](../acceptance/README.md#seedance-video) before choosing
-the pilot concurrency and stock size.
+the concurrency and stock size.

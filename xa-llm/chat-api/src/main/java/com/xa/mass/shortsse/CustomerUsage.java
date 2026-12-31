@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import static com.xa.mass.shortsse.UsageDatabase.lng;
 import static com.xa.mass.shortsse.UsagePricing.usd;
 import static com.xa.mass.shortsse.UsageQueries.invalid;
@@ -20,9 +21,13 @@ public final class CustomerUsage {
     private static final Set<String> COMMON = Set.of("period","from","to","user","model","outcome",
             "consumptionPricing","snapshot","agentId","customerKind");
     private static final Set<String> LIST = Set.of("search","activity","sort","page","limit");
+    /** Amounts at the top level cover both services. Calls and four token counts remain Messages only. */
+    @Schema(name="CustomerServices")
+    public record Services(String messageConsumptionPoints,String messageDebitedPoints,long videoTasks,
+                           Long videoTokens,long videoUnpriced,String videoConsumptionPoints,String videoDebitedPoints) {}
     public record Metrics(long requests,long completed,Long input,Long output,Long cacheRead,Long cacheWrite,
-                          Long tokens,String consumptionUsd,long valued,long free,long estimated,String estimatedUsd,
-                          long unpriced,long incomplete,long legacy,String failedUsd,Long failedTokens,long failedSamples,Long lastCall,String debitedUsd) {}
+                          Long tokens,String consumptionPoints,long valued,long free,long estimated,String estimatedPoints,
+                          long unpriced,long incomplete,long legacy,String failedPoints,Long failedTokens,long failedSamples,Long lastCall,String debitedPoints,Services services) {}
     public record Customer(String userId,String displayName,boolean grouped,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String agentId,Metrics usage) {}
@@ -31,12 +36,12 @@ public final class CustomerUsage {
                             UsageQueries.Freshness freshness) implements CustomerList {}
     public record CustomerChoice(String userId,String displayName) {}
     public record CustomerDirectory(long total,List<CustomerChoice> rows) implements CustomerList {}
-    public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionUsd) {}
+    public record Point(String id,String name,long requests,long completed,Long tokens,String consumptionPoints,String debitedPoints,Services services) {}
     public record Overview(long from,long to,String zone,String snapshot,boolean gap,int customers,long activeCustomers,
                            Metrics totals,List<Point> trend,List<Point> users,List<Point> models,
                            UsageQueries.Freshness freshness) {}
     public record Detail(String userId,String displayName,long finishedAt,String model,Long input,Long output,
-                         Long cacheRead,Long cacheWrite,String consumptionUsd,String consumptionPricing,String outcome,String debitedUsd,String debitStatus) {}
+                         Long cacheRead,Long cacheWrite,String consumptionPoints,String consumptionPricing,String outcome,String debitedPoints,String debitStatus,String service,Long videoTokens) {}
     public record Details(long from,long to,String zone,String snapshot,boolean gap,List<Detail> rows,String nextCursor) {}
 
     record Person(String id,String name,boolean grouped,String agentId,String agentName) {}
@@ -118,18 +123,74 @@ public final class CustomerUsage {
         return new Roster(delegated,result);
     }
 
-    private static Metrics metrics(ResultSet r) throws SQLException {
-        return new Metrics(r.getLong("requests"),r.getLong("completed"),lng(r,"input"),lng(r,"output"),
-                lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("consumption"),16),
-                r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
-                r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
-                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"last_call"),usd(r.getBigDecimal("debited"),16));
+    // Negative receipt ordinals cannot collide with positive Messages sequences.
+    // The shared cursor orders by (finished,seq), without exporting either ordinal.
+    static final String CUSTOMER_HISTORY="""
+            (SELECT seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,
+                    debited,debit_status,consumption_pricing,outcome,NULL::bigint AS video_tokens
+               FROM llm.usage_calls
+             UNION ALL
+             SELECT seq,finished,user_id,model,NULL,NULL,NULL,NULL,consumption_amount,
+                    debited,debit_status,consumption_pricing,outcome,video_tokens
+               FROM llm.customer_videos) AS customer_events
+            """;
+
+    static final class Videos {
+        final String where;
+        final List<Object> args;
+        final long count;
+        Videos(Connection db,Roster roster,UsageQueries.Boundary b,UsageQueries.View view,
+               String filters,List<Object> values) throws SQLException {
+            // The raw projection shares the filters, including timestamps. A daily
+            // Messages report uses local dates instead, so bind its epoch bounds here.
+            boolean daily=view==UsageQueries.View.BASIC;
+            where=daily?" WHERE finished>=? AND finished<? AND user_id=ANY(?)":filters;
+            args=daily?List.of(b.from(),b.to(),db.createArrayOf("text",roster.ids())):values;
+            try (var q=db.prepareStatement("SELECT count(*) FROM llm.customer_videos"+where)) {
+                UsageDatabase.bind(q,args.toArray());
+                try(var r=q.executeQuery()) { r.next();count=r.getLong(1); }
+            }
+            if (b.videoReceipts()>=0 && count!=b.videoReceipts()) throw new Failure(409,"usage_snapshot_changed");
+        }
     }
 
-    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionUsd, boolean gap,
+    private static final String VIDEO_SUMS="""
+            count(*) AS video_count,sum(video_tokens) AS video_tokens,
+            count(*) FILTER(WHERE consumption_amount IS NULL) AS video_unpriced,
+            sum(consumption_amount) AS video_amount,sum(debited) AS video_debit,max(finished) AS video_last
+            """;
+    private static final String COMBINED="""
+            CASE WHEN consumption IS NOT NULL OR video_amount IS NOT NULL
+                THEN coalesce(consumption,0)+coalesce(video_amount,0) END AS combined,
+            CASE WHEN debited IS NOT NULL OR video_debit IS NOT NULL
+                THEN coalesce(debited,0)+coalesce(video_debit,0) END AS charged
+            """;
+
+    private static Services services(ResultSet r) throws SQLException {
+        return new Services(usd(r.getBigDecimal("consumption"),16),usd(r.getBigDecimal("debited"),16),
+                r.getLong("video_count"),lng(r,"video_tokens"),r.getLong("video_unpriced"),
+                usd(r.getBigDecimal("video_amount"),16),usd(r.getBigDecimal("video_debit"),16));
+    }
+
+    private static int bind(PreparedStatement q,UsageQueries.Filter filter) throws SQLException {
+        UsageDatabase.bind(q,filter.args.toArray());
+        int i=filter.args.size();
+        for(var arg:filter.videos.args) q.setObject(++i,arg);
+        return i;
+    }
+
+    private static Metrics metrics(ResultSet r) throws SQLException {
+        return new Metrics(r.getLong("requests"),r.getLong("completed"),lng(r,"input"),lng(r,"output"),
+                lng(r,"cache_read"),lng(r,"cache_write"),lng(r,"tokens"),usd(r.getBigDecimal("combined"),16),
+                r.getLong("valued"),r.getLong("free"),r.getLong("actual_estimated"),usd(r.getBigDecimal("estimated_amount"),16),
+                r.getLong("actual_unpriced"),r.getLong("actual_incomplete"),r.getLong("legacy"),
+                usd(r.getBigDecimal("failed_amount"),16),lng(r,"failed_tokens"),r.getLong("failed_samples"),lng(r,"latest"),usd(r.getBigDecimal("charged"),16),services(r));
+    }
+
+    public record AgentMonth(long activeCustomers, long completed, long valued, String consumptionPoints, String debitedPoints,Services services, boolean gap,
                              UsageQueries.Freshness freshness) {}
     record Month(Map<String,AgentMonth> totals,boolean gap,UsageQueries.Freshness freshness) {
-        AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,gap,freshness)); }
+        AgentMonth forAgent(String id) { return totals.getOrDefault(id,new AgentMonth(0,0,0,null,null,null,gap,freshness)); }
     }
 
     // Read all agent summaries in one bounded report. The account picker never runs this query.
@@ -140,18 +201,31 @@ public final class CustomerUsage {
             var window = UsageQueries.range(Map.of("period","month"),store.zone,progress.high());
             boolean gap = store.uncertain(window.from(),window.to());
             try (var q = db.prepareStatement("""
-                    WITH per_user AS (
-                        SELECT user_id,sum(completed) AS completed,sum(valued) AS valued,sum(consumption) AS consumption
+                    WITH messages AS (
+                        SELECT user_id,sum(completed) AS completed,sum(valued) AS valued,
+                               sum(consumption) AS consumption,sum(debited) AS debited
                         FROM llm.usage_user_day WHERE completed>0 AND report_day>=? AND report_day<?
                         GROUP BY user_id
-                    )
-                    SELECT agent_user_id,count(*),sum(completed),sum(valued),sum(consumption)
-                    FROM per_user JOIN llm.customer_agents ON customer_user_id=user_id GROUP BY agent_user_id
-                    """)) {
-                UsageDatabase.bind(q,UsageQueries.date(window.from(),store.zone),UsageQueries.date(window.to(),store.zone));
+                    ), videos AS (
+                       SELECT user_id,
+                    """+VIDEO_SUMS+"""
+                        FROM llm.customer_videos WHERE finished>=? AND finished<? GROUP BY user_id
+                    ), per_agent AS (
+                       SELECT agent_user_id,count(*) AS clients,sum(completed) AS completed,sum(valued) AS valued,
+                              sum(consumption) AS consumption,sum(debited) AS debited,sum(video_count) AS video_count,
+                              sum(video_tokens) AS video_tokens,sum(video_unpriced) AS video_unpriced,
+                              sum(video_amount) AS video_amount,sum(video_debit) AS video_debit
+                       FROM messages FULL JOIN videos USING(user_id)
+                       JOIN llm.customer_agents ON customer_user_id=user_id GROUP BY agent_user_id
+                    ) SELECT *,
+                    """+COMBINED+" FROM per_agent")) {
+                UsageDatabase.bind(q,UsageQueries.date(window.from(),store.zone),UsageQueries.date(window.to(),store.zone),
+                        window.from(),window.to());
                 try (var r=q.executeQuery()) {
                     while (r.next()) results.put(r.getString(1),new AgentMonth(
-                            r.getLong(2),r.getLong(3),r.getLong(4),usd(r.getBigDecimal(5),16),gap,progress.freshness()));
+                            r.getLong("clients"),r.getLong("completed"),r.getLong("valued"),
+                            usd(r.getBigDecimal("combined"),16),usd(r.getBigDecimal("charged"),16),
+                            services(r),gap,progress.freshness()));
                 }
             }
             return new Month(results,gap,progress.freshness());
@@ -166,20 +240,16 @@ public final class CustomerUsage {
             var f = queries.new Filter(db,caller,params,people,mode);
             var b = f.boundary;
             var time = queries.timeline(b,f.daily);
-            // Only an explicit single-customer analysis reads calls or ranks models.
-            var model=f.daily ? "null::text" : "model";
-            var kind=f.daily ? "" : "WHEN grouping(model)=0 THEN 'model' ";
-            var groups=f.daily ? "" : ",(model)";
-            var sql = """
-                    WITH grouped AS (
-                      SELECT CASE WHEN grouping(user_id)=0 THEN 'user'
-                    """+kind+" WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,user_id,"+model+
-                    " AS model,bin,"+UsageSums.customers(f.daily)+
-                    " FROM (SELECT *,"+time.expression()+" AS bin FROM "+f.source+f.where+
-                    ") calls GROUP BY GROUPING SETS ((),(user_id),(bin)"+groups+")"+"""
-                    ), ranked AS (
-                      SELECT *,count(*) FILTER(WHERE kind='user' AND completed>0) OVER() AS active,
-                             row_number() OVER (PARTITION BY kind ORDER BY consumption DESC NULLS LAST,user_id,model) AS position
+            // Group each source once, then combine matching buckets before ranking.
+            // Daily Messages rows never join individual videos or multiply their value.
+            var bounds=time.starts().stream().map(Object::toString).collect(java.util.stream.Collectors.joining(","));
+            var videos="width_bucket(finished,ARRAY["+bounds+"]::bigint[])";
+            var sql = "WITH messages AS ("+buckets(f.source,f.where,time.expression(),UsageSums.customers(f.daily),f.daily)+
+                    "), videos AS ("+buckets("llm.customer_videos",f.videos.where,videos,VIDEO_SUMS,f.daily)+
+                    "), grouped AS (SELECT *,greatest(last_call,video_last) AS latest,"+COMBINED+
+                    " FROM messages FULL JOIN videos USING(kind,bucket)), ranked AS ("+"""
+                      SELECT *,count(*) FILTER(WHERE kind='user' AND (completed>0 OR video_count>0)) OVER() AS active,
+                             row_number() OVER (PARTITION BY kind ORDER BY combined DESC NULLS LAST,bucket) AS position
                       FROM grouped
                     )
                     SELECT * FROM ranked WHERE position<=100 ORDER BY kind,position
@@ -187,23 +257,23 @@ public final class CustomerUsage {
             var clients = new ArrayList<Point>();
             var models = new ArrayList<Point>();
             var trend = new ArrayList<Point>();
-            for (long start : time.starts()) trend.add(new Point(Long.toString(start),null,0,0,null,null));
+            for (long start : time.starts()) trend.add(new Point(Long.toString(start),null,0,0,null,null,null,null));
             Metrics totals=null;
             long active=0;
             try (var q=db.prepareStatement(sql)) {
-                UsageDatabase.bind(q,f.args.toArray());
+                bind(q,f);
                 try (var r=q.executeQuery()) {
                     while (r.next()) {
                         var metrics=metrics(r);
                         switch (r.getString("kind")) {
                             case "total" -> { totals=metrics; active=r.getLong("active"); }
                             case "user" -> {
-                                var user=people.entries.get(r.getString("user_id"));
+                                var user=people.entries.get(r.getString("bucket"));
                                 clients.add(point(user.id,user.name,metrics));
                             }
-                            case "model" -> models.add(point(r.getString("model"),null,metrics));
+                            case "model" -> models.add(point(r.getString("bucket"),null,metrics));
                             case "time" -> {
-                                int index=r.getInt("bin")-1;
+                                int index=r.getInt("bucket")-1;
                                 trend.set(index,point(trend.get(index).id,null,metrics));
                             }
                         }
@@ -215,8 +285,19 @@ public final class CustomerUsage {
         });
     }
 
+    private static String buckets(String source,String where,String bin,String sums,boolean daily) {
+        var model=daily?"":"WHEN grouping(model)=0 THEN 'model' ";
+        var name=daily?"":"WHEN grouping(model)=0 THEN model ";
+        return "SELECT CASE WHEN grouping(user_id)=0 THEN 'user' "+model+
+                "WHEN grouping(bin)=0 THEN 'time' ELSE 'total' END AS kind,"+
+                "CASE WHEN grouping(user_id)=0 THEN user_id "+name+
+                "WHEN grouping(bin)=0 THEN bin::text ELSE '' END AS bucket,"+sums+
+                " FROM (SELECT *,"+bin+" AS bin FROM "+source+where+
+                ") events GROUP BY GROUPING SETS ((),(user_id),(bin)"+(daily?"":",(model)")+")";
+    }
+
     private static Point point(String id,String name,Metrics m) {
-        return new Point(id,name,m.requests,m.completed,m.tokens,m.consumptionUsd);
+        return new Point(id,name,m.requests,m.completed,m.tokens,m.consumptionPoints,m.debitedPoints,m.services);
     }
 
     Details history(TaskCaller caller, Map<String,String> params) {
@@ -226,13 +307,13 @@ public final class CustomerUsage {
             var f = queries.new Filter(db,caller,params,people,UsageQueries.View.HISTORY);
             var b = f.boundary;
             var page = queries.page(db,f,params,"""
-                    seq,finished,user_id,model,input,output,cache_read,cache_write,consumption_amount,debited,coalesce(debit_status,'legacy') AS debit_status,
+                    seq,finished,user_id,model,input,output,cache_read,cache_write,video_tokens,consumption_amount,debited,coalesce(debit_status,'legacy') AS debit_status,
                     coalesce(consumption_pricing,'legacy') AS status,
                     """ + OUTCOME + " AS result", (r,n) -> {
                 var user=people.entries.get(r.getString("user_id"));
                 return new Detail(user.id,user.name,r.getLong("finished"),r.getString("model"),lng(r,"input"),
                         lng(r,"output"),lng(r,"cache_read"),lng(r,"cache_write"),
-                        usd(r.getBigDecimal("consumption_amount"),16),r.getString("status"),r.getString("result"),usd(r.getBigDecimal("debited"),16),r.getString("debit_status"));
+                        usd(r.getBigDecimal("consumption_amount"),16),r.getString("status"),r.getString("result"),usd(r.getBigDecimal("debited"),16),r.getString("debit_status"),r.getLong("seq")<0?"video":"messages",lng(r,"video_tokens"));
             });
             return new Details(b.from(),b.to(),store.zone.getId(),f.snapshot,store.uncertain(b.from(),b.to()),
                     page.rows(),page.nextCursor());
@@ -278,16 +359,16 @@ public final class CustomerUsage {
     private Customers query(TaskCaller caller,Map<String,String> params,CustomerCsv csv) {
         int limit=positive(params,"limit",50,100), page=positive(params,"page",1,Integer.MAX_VALUE);
         String order = switch (params.getOrDefault("sort","consumption")) {
-            case "consumption" -> "consumption";
+            case "consumption" -> "combined";
             case "tokens" -> "tokens";
             case "completed" -> "completed";
-            case "recent" -> "last_call";
+            case "recent" -> "latest";
             default -> throw invalid();
         };
         String activity = switch (params.getOrDefault("activity","all")) {
             case "all","unassigned" -> "";
-            case "active" -> " WHERE completed>0";
-            case "unused" -> " WHERE requests IS NULL";
+            case "active" -> " WHERE completed>0 OR video_count>0";
+            case "unused" -> " WHERE requests IS NULL AND video_count IS NULL";
             default -> throw invalid();
         };
         var opts = new HashMap<>(params);
@@ -297,15 +378,17 @@ public final class CustomerUsage {
             var f = queries.new Filter(db,caller,opts,people,UsageQueries.View.BASIC);
             var b = f.boundary;
             var rows = new ArrayList<Customer>();
-            var sql = "WITH ledger AS (SELECT user_id,"+UsageSums.customers(true)+" FROM "+f.source+f.where+
-                    " GROUP BY user_id) SELECT customer_id,ledger.*,count(*) OVER() AS total FROM unnest(?::text[]) AS roster(customer_id)"+
+            var sql = "WITH messages AS (SELECT user_id,"+UsageSums.customers(true)+" FROM "+f.source+f.where+
+                    " GROUP BY user_id), videos AS (SELECT user_id,"+VIDEO_SUMS+" FROM llm.customer_videos"+
+                    f.videos.where+" GROUP BY user_id), ledger AS (SELECT *,greatest(last_call,video_last) AS latest,"+
+                    COMBINED+" FROM messages FULL JOIN videos USING(user_id))"+
+                    " SELECT customer_id,ledger.*,count(*) OVER() AS total FROM unnest(?::text[]) AS roster(customer_id)"+
                     " LEFT JOIN ledger ON customer_id=user_id"+activity+" ORDER BY "+order+" DESC NULLS LAST,customer_id"+
                     (csv == null ? " LIMIT ? OFFSET ?" : " LIMIT "+(CustomerCsv.MAX_ROWS+1));
             long total=0;
             boolean gap=store.uncertain(b.from(),b.to());
             try (var q=db.prepareStatement(sql)) {
-                UsageDatabase.bind(q,f.args.toArray());
-                int i=f.args.size();
+                int i=bind(q,f);
                 q.setArray(++i,db.createArrayOf("text",people.ids()));
                 if (csv == null) {
                     q.setInt(++i,limit);

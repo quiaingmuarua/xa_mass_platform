@@ -10,6 +10,8 @@ import ssl
 import tempfile
 import threading
 import time
+import uuid
+from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from volcenginesdkarkruntime import Ark
@@ -203,16 +205,17 @@ def denied(status, action):
 
 
 def client(url, token, stack, live=False):
-    # Only connection values differ for the normal SDK path. Disable transport retries for paid live proof.
+    # The isolated proof also exercises the server's no-retry response with SDK defaults.
     sdk = Ark(base_url=url + NATIVE, api_key=token, **({"max_retries": 0} if live else {}))
     stack.callback(sdk.close)
     return sdk.content_generation.tasks
 
 
-def submit(tasks, model=MODEL, content=None, duration=5, resolution="480p"):
+def submit(tasks, model=MODEL, content=None, duration=5, resolution="480p", request=None):
     return tasks.create(
         model=model,
         content=content or [{"type": "text", "text": PROMPT}],
+        extra_headers={"Idempotency-Key": request} if request else None,
         resolution=resolution,
         ratio="16:9",
         duration=duration,
@@ -313,13 +316,16 @@ def exercise(args, root, runtime, live=None):
             group=dict(
                 id="pilot",
                 name="Pilot",
+                userConcurrency=args.scale + 1 if args.scale else 4,
+                chargeCredits=args.scale_mode != "observe",
                 description="",
                 enabled=True,
                 revision=0,
                 recommended=False,
                 channels={
-                    "film": dict(scope="selected", models=models),
-                    **({"text": dict(scope="selected", models=[video_mixed.CHAT])} if args.scale else {}),
+                    "film": dict(scope="selected", models=models, multiplier="0" if args.scale_mode=="free" else "1"),
+                    **({"text": dict(scope="selected", models=[video_mixed.CHAT],
+                                     multiplier="1" if args.scale_mode=="observe" else "0")} if args.scale else {}),
                 },
                 defaults={},
             )
@@ -347,6 +353,21 @@ def exercise(args, root, runtime, live=None):
             witness.add_credentials({label: issued["token"]})
             return issued, client(run.url, issued["token"], stack, live)
 
+        def configure(group_id, enabled, paid=False, multiplier="1"):
+            groups = admin.request(BASE + "/consumption/groups")["groups"]
+            group = next(g for g in groups if g["id"] == group_id)
+            group.pop("groupIdentity", None)
+            group.update(recommended=False, chargeCredits=paid)
+            group["channels"]["film"].update(videoEnabled=enabled, multiplier=multiplier)
+            save(group=group)
+
+        require("film" not in alice.request(BASE + "/consumption")["channels"],
+                "An unconfirmed video grant was activated")
+        prices = admin.request(BASE + "/usage/videos/prices")
+        if models[0] == MODEL:
+            require(prices["channels"]["film"][MODEL]["standard"] == dict(base="37", reference="22"),
+                    "Operator tariff missing")
+        configure("pilot", True, args.scale_mode!="observe", "0" if args.scale_mode=="free" else "1")
         key, tasks = issue(alice, "First")
         require(
             models[0] not in alice.request(BASE + "/catalog")["playgroundModels"],
@@ -359,8 +380,14 @@ def exercise(args, root, runtime, live=None):
             return video_mixed.measure(args, tasks, run, admin, alice, key, origin, submit, MODEL)
         other, second = issue(alice, "Second")
         _, bob = issue(join("bobby"), "Other")
-        _, outside = issue(join("outsider"), "Outside")
+        # The inherited profile contains no entry for this user. Group access alone controls generation.
+        member = join("outsider")
+        outside_key, outside = issue(member, "Outside")
+        configure("pilot", False)
         denied(403, lambda: submit(outside))
+        denied(403, lambda: submit(tasks))
+        configure("pilot", True)
+        require("film" in member.request(BASE + "/consumption")["channels"], "Failed to re-enable the group")
         denied(
             400,
             lambda: tasks.create(
@@ -468,7 +495,9 @@ def exercise(args, root, runtime, live=None):
             alice.request(BASE + "/usage/videos/" + ticket + "/media")["video_url"] == done.content.video_url,
             "Owner media",
         )
-        admin.request(BASE + "/usage/videos/" + ticket + "/media", expected=403)
+        # Service availability is independent of membership. Foreign media and unknown IDs are indistinguishable.
+        admin.request(BASE + "/usage/videos/" + ticket + "/media", expected=404)
+        admin.request(BASE + "/usage/videos/cgt-" + "f" * 32 + "/media", expected=404)
         if args.browser:
             ui = browser_proof(stack, gate, api.key, logins["alice"], ticket, key["key"]["keyId"], args)
         reset = alice.request(
@@ -533,7 +562,7 @@ def exercise(args, root, runtime, live=None):
                 enabled=True,
                 revision=0,
                 recommended=False,
-                channels={"official": dict(scope="selected", models=[MODEL])},
+                channels={"official": dict(scope="selected", models=[MODEL], videoEnabled=True)},
                 defaults={},
             )
         )
@@ -558,6 +587,8 @@ def exercise(args, root, runtime, live=None):
             "PASS Official Ark SDK, isolated video identities, batch, restart, media and deletion", flush=True
         )
         doubao_proof(change, origin, buyer, save, stack, run, witness, official)
+        points_proof(gate, logins["outsider"], admin, member, outside, outside_key["key"],
+                     origin, run, save, configure, witness, ui if args.browser else None, api.key, args.screenshots)
         if args.browser:
             from playwright.sync_api import expect
 
@@ -597,8 +628,8 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     probe = change.edit("/instances/studio/verify", model=local)
     require(probe["passed"] and origin.catalog_reads == 1, "Expected one mapped model discovery")
     change.edit("/instances/studio/enable")
-    save(group=dict(id="studio", name="Studio", description="", enabled=True, revision=0,
-                    recommended=False, channels={"studio": dict(scope="all", models=[])}, defaults={}))
+    save(group=dict(id="studio", name="Studio", description="", enabled=True, userConcurrency=8, revision=0,
+                    recommended=False, channels={"studio": dict(scope="all", models=[], videoEnabled=True)}, defaults={}))
     save(userId="bobby", groupId="studio")
     access = buyer.request(BASE + "/consumption")
     require(access["channels"]["studio"]["videoDeleteSupported"] is False, "Guide offered unsupported deletion")
@@ -676,6 +707,164 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     print("PASS CheAPI native: model probe, unset fields, references, returned frame, 480p draft, recovery", flush=True)
 
 
+def points_proof(gate, login, admin, member, tasks, key, origin, run, save, configure, witness, ui, operator, screenshots):
+    """An existing key outside the old deployment list. This function is isolated-only."""
+    user = "outsider"
+    wallet = "/api/v1/credits/accounts/" + user
+    videos = BASE + "/usage/videos"
+    key_path = BASE + "/keys/" + key["keyId"]
+    before = len(origin.creates)
+    save(group=dict(id="video-paid", name="Video paid", description="", enabled=True, revision=0,
+                    recommended=False, chargeCredits=True, userConcurrency=2,
+                    channels={"film":dict(scope="selected", models=[MODEL], multiplier="0.9", videoEnabled=True)},
+                    defaults={}))
+    save(userId=user, groupId="video-paid")
+    member.request(key_path + "/configure", dict(revision=key["revision"], dailyLimitPoints="1"))
+    status, raw, _ = gate.request(
+        "localhost", "POST", videos + "/quote", login,
+        headers={"X-XA-Consumption-Key-Id":key["keyId"], "Content-Type":"application/json"},
+        body=json.dumps(dict(model=MODEL, duration=4, ratio="16:9", resolution="480p",
+                             content=[dict(type="text", text=PROMPT)])))
+    require(status == 200, f"Video quote returned {status}")
+    offer = json.loads(raw)
+    # 864 x 496, four 24fps seconds and the conservative end frame.
+    held = Decimal(40595 * 37 * 9) / 10000000
+    require(Decimal(offer["reservedPoints"]) == held and offer["mode"] == "paid",
+            "Quote did not use the selected group price")
+    require(len(origin.creates) == before and member.request(videos)["total"] == 0,
+            "Quote created a task")
+    denied(402, lambda: submit(tasks, duration=4))
+    require(len(origin.creates) == before, "Unfunded video reached the provider")
+    admin.request(wallet + "/adjustments", dict(requestId=str(uuid.uuid4()), kind="topup",
+                  reason="isolated video fixture", reference="video", amountPoints="10"))
+    for account in ("primary", "second"):
+        origin.video.configure(account, "queued")
+    request = str(uuid.uuid4())
+    task = submit(tasks, duration=4, request=request)
+    require(submit(tasks, duration=4, request=request) == task, "Retry returned a different task")
+    denied(409, lambda: submit(tasks, duration=5, request=request))
+    denied(402, lambda: submit(tasks, duration=4))
+    require(len(origin.creates) == before + 1, "Idempotency or soft limit failure")
+
+    def pending():
+        balance = admin.request(wallet)
+        spend = member.request(BASE + "/keys")[0]["spend"]
+        require(Decimal(balance["heldPoints"]) == held and Decimal(balance["availablePoints"]) == 10 - held
+                and balance["settledPoints"] == "10" and Decimal(spend["reservedPoints"]) == held
+                and spend["totalPoints"] == "0", "Hold counted incorrectly")
+
+    pending()
+    configure("video-paid", False, True, "0.5")
+    require(submit(tasks, duration=4, request=request) == task, "Withdrawal lost a retained receipt")
+    denied(403, lambda: submit(tasks))
+    run.restart()
+    pending()
+    require(tasks.get(task_id=task).id == task, "Withdrawal hid an accepted task")
+    for account in ("primary", "second"):
+        origin.video.configure(account, "succeeded")
+    run.wait_for(lambda: tasks.get(task_id=task).status == "succeeded", 45, "paid completion")
+    detail = member.request(videos + "/" + task)
+    receipt = detail["receipt"]
+    debit = Decimal(821 * 37 * 9) / 10000000
+    require(detail["billing"] == "settled" and receipt["postingDay"] and
+            Decimal(receipt["valuePoints"]) == Decimal("0.030377") and
+            Decimal(receipt["consumptionPoints"]) == debit == Decimal(receipt["debitedPoints"]),
+            "Accepted video was repriced, omitted or counted twice")
+    spend = member.request(BASE + "/keys")[0]["spend"]
+    balance = admin.request(wallet)
+    require(Decimal(spend["totalPoints"]) == debit and spend["reservedPoints"] == "0" and
+            Decimal(balance["settledPoints"]) == 10 - debit and balance["heldPoints"] == "0", "Bad debit")
+    report = "/api/v1/credits/reconciliation/" + user
+    row, = admin.request(report + "/receipts?source=video&day=" + receipt["postingDay"])["rows"]
+    require(row["id"] == task and Decimal(row["amountPoints"]) == -debit, "Wrong video voucher")
+    require(not admin.request(report)["account"]["amounts"]["discrepancyDays"], "Independent balance mismatch")
+    if ui:
+        from operator_journey.browser import click
+        from playwright.sync_api import expect
+
+        # With generation still paused, the buyer must be able to read the original
+        # tariff and debit. A projection using the current 0.5 multiplier fails here.
+        buyer = ui.login(login)
+        buyer.goto(run.url + "/llm/usage?kind=video")
+        line = buyer.get_by_role("row").filter(has_text=task)
+        click(line, "已结算")
+        panel = buyer.get_by_role("dialog").filter(has_text=task)
+        for label in (f"创建时预留 {held} 积分", "实际生成 821 Token", "倍率 0.9",
+                      "标准价值 0.030377", f"消费计价 {debit}", f"钱包实扣 {debit} 积分",
+                      "记账日 " + receipt["postingDay"]):
+            expect(panel).to_contain_text(label)
+        if screenshots:
+            buyer.screenshot(path=str(screenshots / "video-receipt.png"), animations="disabled")
+        buyer.context.close()
+        page = ui.login(operator)
+        page.goto(run.url + "/llm/providers?tab=model-groups")
+        card = page.locator(".group-panel article").filter(has_text="Video paid")
+        expect(card).to_contain_text("视频未开放")
+        click(card, "编辑")
+        editor = page.locator(".access-group-editor:visible")
+        expect(editor).to_contain_text("37 / 22")
+        editor.get_by_role("checkbox", name="允许本组提交视频任务").check()
+        click(editor, "核对变更")
+        expect(editor).to_contain_text("需重新配置 0 把 Key")
+        expect(editor).to_contain_text("1 位成员")
+        click(editor, "确认编辑分组")
+        expect(card).not_to_contain_text("视频未开放")
+        day = receipt["postingDay"]
+        page.goto(run.url + f"/?view=reconciliation&userId={user}&from={day}&to={day}")
+        report = page.get_by_role("region", name="钱包对账")
+        daily = report.get_by_role("table", name="按日核对")
+        click(daily.get_by_role("row").filter(has_text=day), "凭证")
+        report.get_by_label("凭证来源").select_option("video")
+        vouchers = report.get_by_role("table", name="原始凭证").locator("tbody tr")
+        expect(vouchers).to_have_count(1)
+        for label in ("XA LLM · 视频", task, str(-debit), day):
+            expect(vouchers).to_contain_text(label)
+        if screenshots:
+            vouchers.scroll_into_view_if_needed()
+            page.screenshot(path=str(screenshots / "wallet-video.png"))
+        page.context.close()
+        print("PASS buyer receipt while paused and Console video posting by the same task ID", flush=True)
+    else:
+        configure("video-paid", True, True, "0.5")
+    require(submit(tasks, duration=4, request=request) == task, "Restart lost a task identity")
+    origin.next_failure = "disconnect"
+    denied(502, lambda: submit(tasks, duration=4, request=str(uuid.uuid4())))
+    pending_task, = admin.request(videos + "?scope=global&billing=review")["items"]
+    require(pending_task["billing"] == "review" and pending_task["review"] == "submission_unknown",
+            "An uncertain response silently released the reservation")
+    item = videos + "/" + pending_task["id"]
+    waiver = dict(requestId=str(uuid.uuid4()), reason="No upstream identifier after original account check")
+    member.request(videos + "?scope=global", expected=403)
+    member.request(videos + "/prices", expected=403)
+    member.request(item + "/waive", waiver, expected=403)
+    admin.request("/api/v1/users", dict(userId="chief", displayName="Project lead", role="admin",
+                  projectIds=["chat"], allProjects=False))
+    project_key = admin.request("/api/v1/users/chief/access-key", {})["accessKey"]
+    witness.add_credentials({"projectManager": project_key})
+    manager = ManagementClient(gate, project_key)
+    require(manager.request(videos + "?scope=global")["canWaive"] is False, "Project scope leaked wallet authority")
+    manager.request(item + "/waive", waiver, expected=403)
+    member.request(item + "/recheck", {}, expected=403)
+    admin.request(item + "/waive", waiver, expected=409)
+    manager.request(item + "/recheck", {})
+    manager.request(item + "/waive", waiver, expected=403)
+    admin.request(item + "/waive", dict(waiver, amountPoints="123"), expected=400)
+    waived = admin.request(item + "/waive", waiver)
+    require(waived["billing"] == "waived" and waived["receipt"]["requestId"] == waiver["requestId"],
+            "Missing waiver evidence")
+    require(admin.request(item + "/waive", waiver) == waived, "Repeated waiver changed the receipt")
+    require(admin.request(wallet) == balance and len(origin.creates) == before + 2,
+            "Uncertain video was charged or resubmitted")
+    require(not member.request(item)["receipt"].get("reason") and
+            not member.request(item)["quote"].get("groupIdentity") and
+            not manager.request(item + "?scope=global")["receipt"].get("reason"), "Private settlement evidence exposed")
+    tasks.delete(task_id=task)
+    denied(404, lambda: tasks.get(task_id=task))
+    retained = member.request(videos + "/" + task)
+    require(retained["deleted"] and retained["receipt"] == receipt, "Deletion erased a paid receipt")
+    print("PASS video quote, soft limit, held points, restart, original price, wallet, idempotency and waiver", flush=True)
+
+
 def submit_doubao(tasks, case, model):
     frames = []
     if case in ("first", "ends"):
@@ -702,6 +891,9 @@ def browser_proof(stack, gate, admin, member, ticket, key_id, args):
     expect(page.get_by_role("heading", name="Seedance 视频 API")).to_be_visible()
     expect(page.get_by_text(ui.url + NATIVE, exact=True)).to_be_visible()
     expect(page.get_by_text("渠道 · Video", exact=True)).to_be_visible()
+    page.get_by_text("预估视频积分", exact=True).click()
+    click(page, "查询预留")
+    expect(page.get_by_text("预计占用 0 积分", exact=True)).to_be_visible()
     click(page, "cURL")
     expect(page.get_by_text(re.compile(r"curl -sS")).first).to_be_visible()
     click(page, "Python SDK")
@@ -712,6 +904,10 @@ def browser_proof(stack, gate, admin, member, ticket, key_id, args):
     expect(row).to_contain_text("821")
     expect(row).to_contain_text("First")
     expect(page.get_by_role("combobox", name="个人 Key", exact=True)).to_have_value(key_id)
+    click(row, "仅统计")
+    panel = page.get_by_role("dialog").filter(has_text=ticket)
+    expect(panel).to_contain_text("钱包实扣 0 积分")
+    page.keyboard.press("Escape")
     click(row, "获取下载链接")
     expect(row.get_by_role("link", name="下载视频 ↗")).to_be_visible()
     if args.screenshots:
@@ -987,6 +1183,8 @@ def main():
     group.add_argument(
         "--scale", type=int, choices=(100, 1000), help="Optional isolated mixed supply workload"
     )
+    parser.add_argument("--scale-mode", choices=("observe", "paid", "free"), default="observe",
+                        help="Isolated --scale only. Compare funded and zero-multiplier video with free Messages.")
     parser.add_argument("--submitters", type=int, choices=(1, 2, 4), default=4)
     parser.add_argument("--rate", type=int, choices=(2, 4, 8, 16), default=16)
     parser.add_argument("--stock", type=int, choices=(1, 8, 32, 112), default=32)
@@ -1012,6 +1210,8 @@ def main():
     parser.add_argument("--commit")
     parser.add_argument("--version")
     args = parser.parse_args()
+    if args.scale_mode != "observe" and not args.scale:
+        parser.error("--scale-mode requires isolated --scale")
     if not args.runtime_zip:
         parser.error("--runtime-zip is required")
     official = os.environ.pop("ARK_API_KEY", "").strip()

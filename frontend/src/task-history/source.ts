@@ -192,7 +192,7 @@ type MockTask = {
   checkTypeLabel?: string;
   seedType?: string;
   country?: string;
-  unitPriceUsd?: string;
+  unitPricePoints?: string;
   seedsPerItem?: number;
   eventCode?: string;
 };
@@ -270,8 +270,8 @@ export class MockTaskHistorySource implements TaskHistorySource {
     if (task.checkTypeLabel) metadata.checkTypeLabel = task.checkTypeLabel;
     if (task.seedType) metadata.seedType = task.seedType;
     if (task.country) metadata.country = task.country;
-    if (task.unitPriceUsd !== undefined)
-      metadata.unitPriceUsd = String(task.unitPriceUsd);
+    if (task.unitPricePoints !== undefined)
+      metadata.unitPricePoints = String(task.unitPricePoints);
     if (task.seedsPerItem !== undefined)
       metadata.seedsPerItem = String(task.seedsPerItem);
     if (task.eventCode) metadata.eventCode = task.eventCode;
@@ -375,7 +375,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
                 checkLabel: "MD5 前缀命中（演示）",
                 checkType: "md5-prefix-demo-batch-v1",
                 seedType: "text",
-                unitPriceUsd: "0.000001",
+                unitPricePoints: "0.000001",
                 totalCount: 1,
                 succeededCount: 1,
                 failedCount: 0,

@@ -1,0 +1,7 @@
+POINTS migration rows=1000000 elapsedMs=73
+VIDEO paid=false active=1 intentUs=2555/2555/2555 linkUs=1807/1807/1807 finishUs=2646/2646/2646 restoreUs=5329 createWal=2048 finishWal=1696 reportUs=0 drillUs=0
+VIDEO paid=true active=1 intentUs=2841/2841/2841 linkUs=1934/1934/1934 finishUs=5145/5145/5145 restoreUs=5810 createWal=2592 finishWal=2216 reportUs=7931 drillUs=17728
+VIDEO paid=false active=100 intentUs=1863/3065/8567 linkUs=1690/2686/4566 finishUs=1744/2608/4177 restoreUs=6521 createWal=2387 finishWal=1790 reportUs=0 drillUs=0
+VIDEO paid=true active=100 intentUs=2036/3329/21213 linkUs=1497/2145/2942 finishUs=3950/6025/9860 restoreUs=5813 createWal=2702 finishWal=2202 reportUs=6966 drillUs=10832
+VIDEO paid=false active=1000 intentUs=1461/2470/3447 linkUs=1352/2224/3240 finishUs=1670/2644/3656 restoreUs=26838 createWal=2353 finishWal=1774 reportUs=0 drillUs=0
+VIDEO paid=true active=1000 intentUs=1553/2595/3673 linkUs=1199/1923/3083 finishUs=2829/5482/7848 restoreUs=15955 createWal=2697 finishWal=2235 reportUs=11656 drillUs=15726

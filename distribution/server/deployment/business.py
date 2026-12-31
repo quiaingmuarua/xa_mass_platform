@@ -47,7 +47,7 @@ def plan(cfg, previous, doc, auto, batch=None, *, grant=None):
         missing.append("acceptance.authorized")
     if batch:
         template["batchChecks"] = batch_checks_upgrade.price_input(batch)
-        missing.append("batchChecks.pricesUsd")
+        missing.append("batchChecks.pricesPoints")
     if doc is not None:
         need(
             set(doc) == set(template) and all(doc[k] == v for k, v in binding.items()),

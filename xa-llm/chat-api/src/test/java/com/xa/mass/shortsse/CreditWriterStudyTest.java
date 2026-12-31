@@ -67,6 +67,8 @@ class CreditWriterStudyTest {
             var latency=new ArrayList<Long>();
             var futures=new ArrayList<Future<?>>();
             var os=(com.sun.management.OperatingSystemMXBean)java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            var alloc=(com.sun.management.ThreadMXBean)java.lang.management.ManagementFactory.getThreadMXBean();
+            long[] admission=new long[n],allocated=new long[n];
             long cpu=os.getProcessCpuTime();
             long start=System.nanoTime();
             int peak=0;
@@ -80,8 +82,14 @@ class CreditWriterStudyTest {
                         String owner="load"+(k%users+1);
                         var call=UsageStoreTest.item(paid+"-"+users+"-"+keys+"-"+k,owner,System.currentTimeMillis(),
                                 1,"key-"+owner+"-"+(k/users%keys));
-                        if (paid) store.settlement.admit(owner,"model","channel",true,call.price(),terms)
-                                .complete(call.id(),call.call(),call.price(),terms,null);
+                        if (paid) {
+                            long memory=alloc.getCurrentThreadAllocatedBytes();
+                            long before=System.nanoTime();
+                            var ticket=store.settlement.admit(owner,"model","channel",true,call.price(),terms);
+                            admission[k]=System.nanoTime()-before;
+                            allocated[k]=alloc.getCurrentThreadAllocatedBytes()-memory;
+                            ticket.complete(call.id(),call.call(),call.price(),terms,null);
+                        }
                         else store.offer(new UsageStore.Item(call.id(),call.call(),call.price(),terms));
                     }));
                 }
@@ -92,6 +100,13 @@ class CreditWriterStudyTest {
                 }
             }
             for(var f:futures) f.get();
+            if(paid) {
+                Arrays.sort(admission);
+                Arrays.sort(allocated);
+                System.out.printf("ADMIT users=%d keys=%d n=%d p50ns=%d p95ns=%d p99ns=%d alloc50=%d alloc95=%d%n",
+                        users,users*keys,n,admission[n/2],admission[n*95/100],admission[n*99/100],
+                        allocated[n/2],allocated[n*95/100]);
+            }
             latency.sort(null);
             assertThat(latency).hasSize(n);
             assertThat(store.health().dropped()).isZero();

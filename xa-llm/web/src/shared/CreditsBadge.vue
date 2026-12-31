@@ -8,9 +8,10 @@ const props = defineProps<{ base: string; epoch: number; page: string }>();
 const amount = z.string().regex(/^-?\d+(\.\d{1,16})?$/);
 const schema = z.object({
   balance: z.object({
-    availableUsd: amount.nullish(),
-    pendingUsd: amount,
-    settledUsd: amount,
+    availablePoints: amount.nullish(),
+    pendingPoints: amount,
+    heldPoints: amount.optional(),
+    settledPoints: amount,
     reconciling: z.boolean()
   }),
   chargeCredits: z.boolean(),
@@ -60,8 +61,8 @@ function label(raw?: string | null) {
     /[1-9]/.test(fraction) &&
     /^0000/.test(fraction)
   )
-    return raw.startsWith("-") ? "欠费" : "< $0.0001";
-  return "$" + whole + "." + fraction.padEnd(2, "0").slice(0, 4);
+    return raw.startsWith("-") ? "欠费" : "< 0.0001 积分";
+  return whole + "." + fraction.padEnd(2, "0").slice(0, 4) + " 积分";
 }
 </script>
 <template>
@@ -70,19 +71,23 @@ function label(raw?: string | null) {
       ><button
         class="llm-text credit-badge"
         type="button"
-        :title="value.balance.availableUsd ?? '核对中'"
+        :title="value.balance.availablePoints ?? '核对中'"
       >
-        <span>可用余额</span> {{ label(value.balance.availableUsd) }}
+        <span>可用余额</span> {{ label(value.balance.availablePoints) }}
       </button></template
     >
     <div class="credits">
       <strong
-        >平台钱包 · 可用余额 · USD {{ value.balance.availableUsd ?? "核对中" }}</strong
+        >平台钱包 · 可用余额 · 积分
+        {{ value.balance.availablePoints ?? "核对中" }}</strong
       >
       <span v-if="!value.balance.reconciling"
-        >已结算 ${{ value.balance.settledUsd }}</span
+        >已结算 {{ value.balance.settledPoints }} 积分</span
       >
-      <span>待结算消费 ${{ value.balance.pendingUsd }}</span>
+      <span>待结算消费 {{ value.balance.pendingPoints }} 积分</span>
+      <span v-if="value.balance.heldPoints && value.balance.heldPoints !== '0'"
+        >视频预留 {{ value.balance.heldPoints }} 积分</span
+      >
       <span v-if="value.chargeCredits"
         >已启用扣款 · 所有 Key 共享 {{ value.activeCalls }} /
         {{ value.maxConcurrentCalls }} 并发</span
@@ -100,10 +105,10 @@ function label(raw?: string | null) {
       <span
         v-else-if="
           value.chargeCredits &&
-          (value.balance.availableUsd === '0' ||
-            value.balance.availableUsd?.startsWith('-'))
+          (value.balance.availablePoints === '0' ||
+            value.balance.availablePoints?.startsWith('-'))
         "
-        >余额不足，请联系管理员为平台钱包补充 Credits。</span
+        >余额不足，请联系管理员为平台钱包补充积分。</span
       >
       <button type="button" class="llm-text" @click="load">刷新余额</button>
     </div>

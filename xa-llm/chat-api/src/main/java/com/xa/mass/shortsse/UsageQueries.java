@@ -20,24 +20,25 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class UsageQueries {
     public record Freshness(String status, Long updatedAt) {}
     public record Line(String callId, UsageController.RecentCall call, UsagePricing.Price price,
-                       UsagePricing.Status pricing, String valueUsd,
+                       UsagePricing.Status pricing, String valuePoints, String originalValue,
                        String groupIdentity, String groupId, String groupName, String multiplier,
-                       UsagePricing.ConsumptionStatus consumptionPricing, String consumptionUsd, Boolean chargeCredits,
-                       String debitStatus, String debitedUsd, Boolean finalOutput, String pricingReason,
+                       UsagePricing.ConsumptionStatus consumptionPricing, String consumptionPoints, Boolean chargeCredits,
+                       String debitStatus, String debitedPoints, Boolean finalOutput, String pricingReason,
                        LocalDate postingDay, String agency) {}
     public record History(List<Line> rows, String snapshot, String nextCursor, boolean gap, boolean scanLimited, long readAt) {}
-    public record Portion(Long tokens, long samples, String valueUsd, String consumptionUsd) {}
+    public record Portion(Long tokens, long samples, String valuePoints, String consumptionPoints, String priorValueUsd) {}
     public record Totals(long requests, long completed, long failures, long interruptions, long activeUsers, long priced, long estimated,
-                         long unpriced, long incomplete, String valueUsd, String estimatedUsd,
+                         long unpriced, long incomplete, String valuePoints, String estimatedPoints,
                          Portion input, Portion output, Portion cacheRead, Portion cacheWrite,
-                         Long failedTokens, String failedUsd, long failedSamples, long failedValued,
+                         Long failedTokens, String failedPoints, long failedSamples, long failedValued,
                          Double cacheRatio, long cacheSamples, Double firstP90, long firstSamples,
                          Double speedP50, long speedSamples,
-                         String consumptionUsd, String consumptionEstimatedUsd, long consumptionValued,
+                         String consumptionPoints, String consumptionEstimatedPoints, long consumptionValued,
                          long consumptionEstimated, long free, long consumptionUnpriced, long consumptionIncomplete,
-                         long legacy, String failedConsumptionUsd, long failedConsumptionValued,String debitedUsd,long debitCount) {}
-    public record Bucket(String id, String name, long requests, long completed, Long tokens, String valueUsd,
-                         String consumptionUsd, String groupId, Long activeCustomers) {}
+                         long legacy, String failedConsumptionPoints, long failedConsumptionValued,String debitedPoints,long debitCount,
+                         String priorValueUsd, String priorEstimatedUsd, String priorFailedUsd) {}
+    public record Bucket(String id, String name, long requests, long completed, Long tokens, String valuePoints,
+                         String consumptionPoints, String groupId, Long activeCustomers, String priorValueUsd) {}
     public record Report(String snapshot, long from, long to, String zone, Integer fixedSeconds, long createdAt, boolean gap,
                          Totals totals, List<Bucket> trend, List<Bucket> ranking, boolean truncated, Freshness freshness) {}
 
@@ -84,8 +85,9 @@ public final class UsageQueries {
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
 
-    record Boundary(long high, long from, long to, long time, long seq, long rosterCalls) {
-        Boundary(long high, long from, long to, long time, long seq) { this(high,from,to,time,seq,-1); }
+    record Boundary(long high, long from, long to, long time, long seq, long rosterCalls, long videoReceipts) {
+        Boundary(long high, long from, long to, long time, long seq, long calls) { this(high,from,to,time,seq,calls,-1); }
+        Boundary(long high, long from, long to, long time, long seq) { this(high,from,to,time,seq,-1,-1); }
     }
     static Failure invalid() { return new Failure(400,"invalid_usage_query"); }
 
@@ -95,8 +97,8 @@ public final class UsageQueries {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,cursorKey);
             cipher.updateAAD(scope);
-            var bytes = ByteBuffer.allocate(48).putLong(b.high).putLong(b.from).putLong(b.to)
-                    .putLong(b.time).putLong(b.seq).putLong(b.rosterCalls).array();
+            var bytes = ByteBuffer.allocate(56).putLong(b.high).putLong(b.from).putLong(b.to)
+                    .putLong(b.time).putLong(b.seq).putLong(b.rosterCalls).putLong(b.videoReceipts).array();
             var result = cipher.doFinal(bytes);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(
                     ByteBuffer.allocate(12+result.length).put(cipher.getIV()).put(result).array());
@@ -106,12 +108,12 @@ public final class UsageQueries {
     Boundary open(String ticket, byte[] scope) {
         try {
             var input = Base64.getUrlDecoder().decode(ticket);
-            if (input.length != 76) throw invalid();
+            if (input.length != 84) throw invalid();
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE,cursorKey,new GCMParameterSpec(128,input,0,12));
             cipher.updateAAD(scope);
             var b = ByteBuffer.wrap(cipher.doFinal(input,12,input.length-12));
-            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
+            return new Boundary(b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong(),b.getLong());
         } catch (GeneralSecurityException | IllegalArgumentException invalidCursor) { throw invalid(); }
     }
 
@@ -129,10 +131,12 @@ public final class UsageQueries {
         final String indexedWhere;
         final int indexedArgs;
         final boolean guardPage;
+        final CustomerUsage.Videos videos;
 
         Filter(Connection db, TaskCaller caller, Map<String,String> params, CustomerUsage.Roster customers, View view) throws SQLException {
             daily=view==View.BASIC;
-            source=daily ? "llm.usage_user_day" : "llm.usage_calls";
+            source=daily ? "llm.usage_user_day" : customers!=null && view==View.HISTORY
+                    ? CustomerUsage.CUSTOMER_HISTORY : "llm.usage_calls";
             access = customers == null ? UsageController.Visibility.of(caller) : UsageController.Visibility.PERSONAL;
             var options = new TreeMap<>(params);
             if (view!=View.HISTORY) options.remove("view");
@@ -226,6 +230,9 @@ public final class UsageQueries {
                 } catch (IllegalArgumentException malformed) { throw invalid(); }
             }
             where = sql.toString();
+            // Only customer reports read video rows. An immutable receipt count on the
+            // authorized roster catches late completions independently of the Messages writer.
+            videos=customers==null?null:new CustomerUsage.Videos(db,customers,boundary,view,where,args);
             if (view==View.ANALYSIS) checkCandidates(db,options,user);
             long calls=-1;
             if (daily && customers!=null && (token==null || boundary.high!=state.high())) {
@@ -240,7 +247,7 @@ public final class UsageQueries {
             if (daily && boundary.high!=state.high() &&
                     (boundary.high>state.high() || calls<0 || boundary.rosterCalls!=calls))
                 throw new Failure(409,"usage_snapshot_changed");
-            snapshot = token!=null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0,calls),scope);
+            snapshot = token!=null ? token : seal(new Boundary(boundary.high,boundary.from,boundary.to,0,0,calls,videos==null?-1:videos.count),scope);
         }
 
         private void checkCandidates(Connection db,Map<String,String> options,String user) throws SQLException {
@@ -265,8 +272,10 @@ public final class UsageQueries {
             // by the report so PG can choose a bitmap heap scan instead of serial visibility
             // probes. Keep the time order for the global range and very active users.
             // Reuse the report's user, dates and committed sequence even when changing dimensions.
+            long budget=MAX_ANALYSIS-(videos==null?0:videos.count);
+            if (budget<0) throw new Failure(422,"usage_analysis_too_large");
             var sql="SELECT "+(singleUser ? "amount" : "1")+" FROM "+source+indexedWhere+index+
-                    (index.isEmpty() ? RECENT : "")+" LIMIT 1 OFFSET "+MAX_ANALYSIS;
+                    (index.isEmpty() ? RECENT : "")+" LIMIT 1 OFFSET "+budget;
             try (var q=db.prepareStatement(sql)) {
                 bind(q,args.subList(0,indexedArgs).toArray());
                 if (value!=null) q.setObject(indexedArgs+1,value);
@@ -409,7 +418,7 @@ public final class UsageQueries {
                 if (f.guardPage && r.getLong("candidate_no")>MAX_ANALYSIS)
                     throw new Failure(422,"usage_history_too_sparse");
                 if (rows.size() == limit) {
-                    next = seal(new Boundary(b.high,b.from,b.to,time,seq),f.scope);
+                    next = seal(new Boundary(b.high,b.from,b.to,time,seq,-1,f.videos==null?-1:f.videos.count),f.scope);
                     break;
                 }
                 time = r.getLong("finished");
@@ -421,8 +430,8 @@ public final class UsageQueries {
     }
 
     private static Portion portion(ResultSet r, String field, String value) throws SQLException {
-        return new Portion(lng(r,field),r.getLong(field+"_samples"),usd(r.getBigDecimal(value),12),
-                usd(r.getBigDecimal("actual_"+value),16));
+        return new Portion(lng(r,field),r.getLong(field+"_samples"),usd(r.getBigDecimal(value.replace("_value","_points")),12),
+                usd(r.getBigDecimal("actual_"+value),16),usd(r.getBigDecimal(value),12));
     }
 
     static Totals totals(Connection db, Filter f) throws SQLException {
@@ -443,15 +452,16 @@ public final class UsageQueries {
             return new Totals(r.getLong("requests"),r.getLong("completed"),r.getLong("failures"),
                     r.getLong("interruptions"),r.getLong("active_users"),
                     r.getLong("priced"),r.getLong("estimated"),r.getLong("unpriced"),r.getLong("incomplete"),
-                    usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("estimates"),12),portion(r,"input","input_value"),
+                    usd(r.getBigDecimal("service_points"),12),usd(r.getBigDecimal("estimated_points"),12),portion(r,"input","input_value"),
                     portion(r,"output","output_value"),portion(r,"cache_read","read_value"),portion(r,"cache_write","write_value"),
-                    lng(r,"failed_tokens"),usd(r.getBigDecimal("failed_usd"),12),r.getLong("failed_samples"),r.getLong("failed_valued"),
+                    lng(r,"failed_tokens"),usd(r.getBigDecimal("failed_points"),12),r.getLong("failed_samples"),r.getLong("failed_valued"),
                     inputs > 0 ? (double)r.getLong("reads")/inputs : null,r.getLong("cache_samples"),
                     firsts==0 ? null : r.getLong("p90")/1e6,firsts,speeds==0 ? null : r.getDouble("p50"),speeds,
                     usd(r.getBigDecimal("consumption"),16),usd(r.getBigDecimal("estimated_amount"),16),
                     r.getLong("valued"),r.getLong("actual_estimated"),r.getLong("free"),r.getLong("actual_unpriced"),
                     r.getLong("actual_incomplete"),r.getLong("legacy"),usd(r.getBigDecimal("failed_amount"),16),
-                    r.getLong("failed_actual"),usd(r.getBigDecimal("debited"),16),r.getLong("debit_count"));
+                    r.getLong("failed_actual"),usd(r.getBigDecimal("debited"),16),r.getLong("debit_count"),
+                    usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("estimates"),12),usd(r.getBigDecimal("failed_usd"),12));
         }
     }
 
@@ -478,8 +488,8 @@ public final class UsageQueries {
                     if (owner != null) name = owner.displayName();
                 }
                 out.add(new Bucket(id,name,r.getLong(3),r.getLong(4),
-                    lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),usd(r.getBigDecimal("consumption"),16),
-                    r.getString("group_code"),agent && !"other".equals(id) ? r.getLong("active_customers") : null));
+                    lng(r,"tokens"),usd(r.getBigDecimal("service_points"),12),usd(r.getBigDecimal("consumption"),16),
+                    r.getString("group_code"),agent && !"other".equals(id) ? r.getLong("active_customers") : null,usd(r.getBigDecimal("dollars"),12)));
             }
         }
         return out;
@@ -492,7 +502,7 @@ public final class UsageQueries {
                 SELECT CASE WHEN agent_user_id IS NOT NULL THEN 'agent:'||agent_user_id
                             WHEN clients.user_id IS NOT NULL THEN 'direct' ELSE 'other' END AS bucket_id,
                        null AS label,sum(requests) AS requests,sum(completed) AS completed,sum(tokens) AS tokens,
-                       sum(dollars) AS dollars,sum(consumption) AS consumption,
+                       sum(dollars) AS dollars,sum(service_points) AS service_points,sum(consumption) AS consumption,
                        null AS group_code,count(*) FILTER(WHERE completed>0) AS active_customers
                 FROM per_user LEFT JOIN llm.customer_agents ON customer_user_id=user_id
                 LEFT JOIN llm.customers AS clients ON clients.user_id=per_user.user_id
@@ -532,12 +542,12 @@ public final class UsageQueries {
             while (r.next()) {
                 int bin = r.getInt("bin") - 1;
                 grouped.put(bin,new Bucket(starts.get(bin).toString(),null,r.getLong("requests"),
-                        r.getLong("completed"),lng(r,"tokens"),usd(r.getBigDecimal("dollars"),12),
-                        usd(r.getBigDecimal("consumption"),16),null,null));
+                        r.getLong("completed"),lng(r,"tokens"),usd(r.getBigDecimal("service_points"),12),
+                        usd(r.getBigDecimal("consumption"),16),null,null,usd(r.getBigDecimal("dollars"),12)));
             }
         }
         for (int i=0; i<starts.size(); i++)
-            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null,null,null,null)));
+            bins.add(grouped.getOrDefault(i,new Bucket(starts.get(i).toString(),null,0,0,null,null,null,null,null,null)));
         return bins;
     }
 
@@ -549,7 +559,7 @@ public final class UsageQueries {
         if (by!=null && (!GROUPS.contains(by) || Set.of("user","group","agent").contains(by) && !global ||
                 mode==View.BASIC && !Set.of("user","agent").contains(by))) throw invalid();
         String sort = switch (params.getOrDefault("sort","consumption")) {
-            case "value" -> "dollars";
+            case "value" -> "service_points";
             case "consumption" -> "consumption";
             case "tokens" -> "tokens";
             case "requests" -> "requests";

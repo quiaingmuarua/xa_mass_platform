@@ -22,11 +22,11 @@ public final class RuntimeExample {
               me
               prepare-rpc <projectId> <workerGroupId> <ownerUserId>
               call <rpcTaskId> <messageId> <text>
-              fund <userId> <requestId> <amountUsd>
+              fund <userId> <requestId> <amountPoints>
               create <requestId>
               import <taskId> <UTF-8 seed file>
               quote <taskId> [debitRequestId]
-              approve <taskId> <debitRequestId> <itemCount> <seedCount> <amountUsd>
+              approve <taskId> <debitRequestId> <itemCount> <seedCount> <amountPoints>
               status <taskId>
               export <taskId> <CSV output file>
             """;
@@ -94,8 +94,8 @@ public final class RuntimeExample {
             case "quote" -> {
                 if (args.length != 2 && args.length != 3) throw new IllegalArgumentException(USAGE);
                 var quote = checks.quote(args[1], args.length == 3 ? args[2] : null);
-                System.out.printf("taskId=%s itemCount=%d seedCount=%d amountUsd=%s requestStatus=%s%n",
-                        args[1], quote.itemCount(), quote.seedCount(), com.xa.mass.client.BatchChecks.usd(quote.amount()), quote.requestStatus());
+                System.out.printf("taskId=%s itemCount=%d seedCount=%d amountPoints=%s requestStatus=%s%n",
+                        args[1], quote.itemCount(), quote.seedCount(), com.xa.mass.client.BatchChecks.points(quote.amount()), quote.requestStatus());
             }
             case "approve" -> {
                 requireArgs(args, 6);

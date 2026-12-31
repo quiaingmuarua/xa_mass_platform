@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const usd = z.string().regex(/^-?\d+(?:\.\d{1,16})?$/);
+const points = z.string().regex(/^-?\d+(?:\.\d{1,16})?$/);
 const terms = {
   models: z.array(z.string()),
   playground: z.boolean(),
@@ -8,7 +8,7 @@ const terms = {
 };
 export const management = z.object({
   direct: z.boolean(),
-  availableUsd: usd.nullish(),
+  availablePoints: points.nullish(),
   reconciling: z.boolean(),
   configured: z.boolean(),
   options: z.array(
@@ -26,11 +26,11 @@ export const management = z.object({
       token: z.string().regex(/^[\w-]{43}$/),
       enabled: z.boolean(),
       group: z.string().nullish(),
-      giftUsd: usd,
-      budgetUsd: usd.nullish(),
+      giftPoints: points,
+      budgetPoints: points.nullish(),
       maxEnrollments: z.number().int().nullish(),
       enrolled: z.number().int(),
-      grantedUsd: usd,
+      grantedPoints: points,
       status: z.string()
     })
     .nullish()
@@ -41,7 +41,7 @@ export const review = z.object({
     group: z.string(),
     direct: z.boolean(),
     sponsor: z.string(),
-    giftUsd: usd,
+    giftPoints: points,
     revision: z.number().int(),
     status: z.string()
   }),
@@ -52,7 +52,7 @@ export const review = z.object({
 export const receipt = z.object({
   requestId: z.string().uuid(),
   userId: z.string(),
-  giftUsd: usd
+  giftPoints: points
 });
 export const activated = z.object({ receipt, signedIn: z.boolean() });
 export const reasons: Record<string, string> = {

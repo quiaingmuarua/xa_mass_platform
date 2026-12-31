@@ -16,7 +16,7 @@ import {
   consumptionLabels,
   groupName,
   periods,
-  usd,
+  points,
   until
 } from "./history";
 import { number, stamp, percent, duration, entryNames, results } from "./usage";
@@ -158,15 +158,15 @@ const bins = computed(() => {
   return r.trend.map((row) => {
     const time = fmt.format(Number(row.id) + (r.fixedSeconds ?? 0) * 1000);
     const v = {
-      consumption: row.consumptionUsd,
-      value: row.valueUsd,
+      consumption: row.consumptionPoints,
+      value: row.valuePoints,
       tokens: row.tokens,
       requests: row.requests
     }[metric.value];
     return {
       time,
       amount: v == null ? null : Number(v),
-      display: typeof v === "string" ? usd(v, true) : number(v)
+      display: typeof v === "string" ? points(v, true) : number(v)
     };
   });
 });
@@ -620,7 +620,7 @@ onBeforeUnmount(() => {
           · {{ report.zone }}</span
         >
         <span
-          >USD · 消费价值与实际扣款分别统计 · 历史起始 {{ day(report.createdAt) }} ·
+          >积分 · 消费价值与实际扣款分别统计 · 历史起始 {{ day(report.createdAt) }} ·
           {{ number(stats.requests) }} 次请求</span
         >
       </div>
@@ -648,10 +648,12 @@ onBeforeUnmount(() => {
         <section class="summary llm-panel">
           <div>
             <small>实际扣款 · {{ stats.debitCount ?? 0 }} 笔</small>
-            <strong :title="stats.debitedUsd ?? ''">{{ usd(stats.debitedUsd) }}</strong>
+            <strong :title="stats.debitedPoints ?? ''">{{
+              points(stats.debitedPoints)
+            }}</strong>
             <small>实际消费价值</small>
-            <strong :title="stats.consumptionUsd ?? ''">{{
-              usd(stats.consumptionUsd)
+            <strong :title="stats.consumptionPoints ?? ''">{{
+              points(stats.consumptionPoints)
             }}</strong>
             <small
               >计价覆盖率 {{ percent(coverage)
@@ -660,7 +662,11 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <small>官方标准价值</small
-            ><strong :title="stats.valueUsd ?? ''">{{ usd(stats.valueUsd) }}</strong
+            ><strong :title="stats.valuePoints ?? ''"
+              >{{ points(stats.valuePoints)
+              }}<small v-if="stats.priorValueUsd != null"
+                >历史 {{ stats.priorValueUsd }} USD</small
+              ></strong
             ><small
               >标准价覆盖率
               {{
@@ -684,7 +690,7 @@ onBeforeUnmount(() => {
             <small>成功调用</small><strong>{{ number(stats.completed) }}</strong
             ><small v-if="stats.consumptionEstimated"
               >其中简化估值 {{ stats.consumptionEstimated }} 次 ·
-              {{ usd(stats.consumptionEstimatedUsd) }}</small
+              {{ points(stats.consumptionEstimatedPoints) }}</small
             >
             <small v-else>已计价 {{ number(stats.consumptionValued) }} 次</small>
           </div>
@@ -777,8 +783,13 @@ onBeforeUnmount(() => {
                 <tr v-for="(caption, k) in tokenNames" :key="k">
                   <td>{{ caption }}</td>
                   <td>{{ number(stats[k].tokens) }}</td>
-                  <td>{{ usd(stats[k].valueUsd) }}</td>
-                  <td>{{ usd(stats[k].consumptionUsd) }}</td>
+                  <td>
+                    {{ points(stats[k].valuePoints)
+                    }}<small v-if="stats[k].priorValueUsd != null"
+                      >历史 {{ stats[k].priorValueUsd }} USD</small
+                    >
+                  </td>
+                  <td>{{ points(stats[k].consumptionPoints) }}</td>
                   <td>{{ stats[k].samples }}</td>
                 </tr>
               </tbody>
@@ -864,9 +875,14 @@ onBeforeUnmount(() => {
                     <td v-if="group === 'agent'">{{ number(r.activeCustomers) }}</td>
                     <td>{{ number(r.completed) }} / {{ number(r.requests) }}</td>
                     <td>{{ number(r.tokens) }}</td>
-                    <td>{{ usd(r.valueUsd) }}</td>
                     <td>
-                      <b>{{ usd(r.consumptionUsd) }}</b>
+                      {{ points(r.valuePoints)
+                      }}<small v-if="r.priorValueUsd != null"
+                        >历史 {{ r.priorValueUsd }} USD</small
+                      >
+                    </td>
+                    <td>
+                      <b>{{ points(r.consumptionPoints) }}</b>
                     </td>
                   </tr>
                 </tbody>
@@ -902,8 +918,8 @@ onBeforeUnmount(() => {
       <details v-if="stats.requests > stats.completed" class="llm-panel exceptions">
         <summary>
           失败 {{ stats.failures }} 次 · 中断 {{ stats.interruptions }} 次 · 已观察消费
-          {{ usd(stats.failedConsumptionUsd) }} · 标准价值
-          {{ usd(stats.failedUsd) }}（未计入成功金额）
+          {{ points(stats.failedConsumptionPoints) }} · 标准价值
+          {{ points(stats.failedPoints) }}（未计入成功金额）
         </summary>
         <p>
           已报告 {{ number(stats.failedTokens) }} Token ·

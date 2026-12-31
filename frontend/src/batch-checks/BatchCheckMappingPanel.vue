@@ -111,8 +111,8 @@ const parameterSourceLabels: Record<CheckMappingView["parameterSource"], string>
         <dl class="checks-mapping-dl">
           <dt>种子格式</dt>
           <dd>{{ seedTypeLabel(mapping.seedType) }}</dd>
-          <dt>USD 单价</dt>
-          <dd>{{ mapping.unitPriceUsd || "待设置" }} USD／种子（启动时预扣）</dd>
+          <dt>积分 单价</dt>
+          <dd>{{ mapping.unitPricePoints || "待设置" }} 积分／种子（启动时预扣）</dd>
           <dt>打包粒度</dt>
           <dd>
             每执行项 {{ quantity(mapping.seedsPerItem) }} 种子

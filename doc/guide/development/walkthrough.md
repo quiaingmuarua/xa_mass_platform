@@ -58,7 +58,7 @@ Group 的 Pool/query 启用关系不由 Project 或检查页面生成。
 
 [Preview 检查配置](../../../scenarios/batch-checks-jvm/src/main/resources/batch-checks/preview-configuration.json)
 把 `md5-prefix` 绑定到该契约、Demo Group、批量事件与 Any 查询。
-`seedsPerItem=10`、`unitPriceUsd="0.000001"` 是这个示例的配置值，不是平台通用法则。
+`seedsPerItem=10`、`unitPricePoints="0.000001"` 是这个示例的配置值，不是平台通用法则。
 Task 首次创建保存有效配置；后续保存配置不会重写旧 Task。
 
 修改这一层先读

@@ -54,13 +54,14 @@ public class ChatConfiguration {
         }
     }
 
+    // Old deployment documents may still bind users. It grants no authority.
     record Video(java.util.Set<String> users, @DefaultValue("32") int maxPending,
                  @DefaultValue("4194304") int maxRequestBytes) {}
 
-    @Bean com.xa.mass.shortsse.VideoPilot videoPilot(Settings settings) {
+    @Bean com.xa.mass.shortsse.VideoLimits videoLimits(Settings settings) {
         var config = settings.video();
-        return config == null ? com.xa.mass.shortsse.VideoPilot.OFF :
-                new com.xa.mass.shortsse.VideoPilot(config.users(), config.maxPending(), config.maxRequestBytes());
+        return config == null ? com.xa.mass.shortsse.VideoLimits.DEFAULT :
+                new com.xa.mass.shortsse.VideoLimits(config.maxPending(), config.maxRequestBytes());
     }
 
     record Encryption(Path keyFile) {}

@@ -62,7 +62,16 @@ frame URLs. It checks 480p draft eligibility by upstream mapping, rejects
 unsupported drafts before dispatch and reads back confirmed draft status
 after restart. It rejects upstream list or deletion attempts, verifies
 original-account lookups and confirms
-that the wallet and Key spend remain unchanged. The standard Ark channel
+that the wallet and Key spend remain unchanged in observation mode.
+A separate paid fixture checks disabled grants, runtime group activation,
+the guide quote and a real SDK order. It retries the same request, changes
+the multiplier, disables generation, restarts during a hold and checks the
+original tariff, Key limit, released hold, committed debit, posting day and
+wallet receipt. With `--browser`, the member reads the settled video during a
+pause. The administrator reopens the group and drills into that same task's
+debit by posting date and source in Console. A disconnected request must remain held through an owner
+recheck and an audited, idempotent waiver. No live credentials are required.
+The standard Ark channel
 receives a near-8-MiB synthetic Base64 field to check private delivery and rejects a larger one before the provider. This checks
 the encoded request size, not the supplier's image decoder. It never needs
 external credentials.
@@ -72,8 +81,14 @@ For a separate controlled study add `--scale 100 --accounts 1 --stock 112
 --submitters 4 --rate 16`. The script creates 100 chat replicas, one video
 account with two replicas, and one replica for each additional account.
 The stock option configures shared refill. A separate video target covers
-the pilot replicas. At less than 32 shared candidates the balance is set as
+the video replicas. At less than 32 shared candidates the balance is set as
 a text target. All generation calls reach an isolated synthetic HTTPS server.
+Add `--scale-mode free` or `--scale-mode paid` to hold all topology and
+submission settings fixed while comparing a zero video multiplier with full
+reservation and settlement. Both modes use the same isolated opening points,
+free Messages and the same group concurrency. They verify Key and wallet
+occupancy before and after all terminal receipts. The default `observe` retains
+the original observation-only workload. These options cannot select a live origin.
 
 The 2026-12-29 local study used a 5-second item lifetime. At 16 scheduled
 creates/s, four submitters and two video replicas, 80/100 were dispatched with
@@ -1679,8 +1694,10 @@ the simulator ledger before and after denials. Edit limits, pause, resume,
 rotate and open Key-filtered history in the member workspace. Compare credential
 rows and counters across backup and restore. Use `XA_CREDITS_STUDY=1` with
 `CreditWriterStudyTest` for the optional isolated completion study. It covers
-one vs. many Keys and reconciles the committed counters. It measures the Writer
-only and does not establish a Gateway throughput result.
+one vs. many Keys and reconciles the committed counters. The opt-in admission,
+posting and video cost studies measure the JVM and local database paths.
+See the [service point and video samples](observations/2026-12-31-service-points/summary.md)
+for the scopes and observed variability. They do not establish Gateway throughput.
 
 Use the controlled simulator to return a complete SSE delivery without final
 usage, or nonzero cache reads without an installed rate. Check durable reasons,
@@ -1693,7 +1710,7 @@ Two suppliers and two members exercise Native, Desktop and Playground on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
 The registered `flash` ID resolves through the unique official request name
 for `general/flash-1214`. Check the library filter and canonical price source.
-Calculate standard and effective USD amounts independently with Decimal.
+Calculate standard and effective point amounts using the frozen reference number directly independently with Decimal.
 Change VIP rates in the browser, force a different instance on the same
 channel, use a second Key on another channel and move a member to a free
 group with no standard rate. Open the quote in both card and list views.
@@ -1729,7 +1746,7 @@ customer assignment and login hash without printing any credential material.
 
 The same run exercises two independent agent logins, a direct customer,
 customers sharing a consumption group across agents, and a zero-call
-customer. It compares the actual USD total against the original ledger,
+customer. It compares the actual point total against the original ledger,
 uses a real browser to open the three agent views and download the CSV,
 checks scoped pagination and cross-agent denials, disables a login and
 confirms that the former key stays disabled after reissue and restart.

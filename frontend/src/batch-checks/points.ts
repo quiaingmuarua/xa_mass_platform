@@ -7,8 +7,10 @@ export function micros(value: string) {
   const n = Number(whole + part.padEnd(6, "0"));
   return Number.isSafeInteger(n) ? n : NaN;
 }
-export const priceUsd = z.string().refine((value) => value === "" || micros(value) > 0);
-export function usd(units: number) {
+export const pricePoints = z
+  .string()
+  .refine((value) => value === "" || micros(value) > 0);
+export function points(units: number) {
   if (!Number.isSafeInteger(units) || units < 0) throw new Error("金额超出范围");
   const digits = String(units).padStart(7, "0");
   const fraction = digits.slice(-6).replace(/0+$/, "");

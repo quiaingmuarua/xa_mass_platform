@@ -107,7 +107,7 @@ async function loadCreditQuote(reconcile = false) {
         credits: Object.freeze({
           requestId: value.requestId,
           expectedSeedCount: value.seedCount,
-          expectedAmountUsd: value.amountUsd
+          expectedAmountPoints: value.amountPoints
         }),
         uncertain: true
       });
@@ -176,7 +176,7 @@ async function perform(action: "approve" | "close") {
           credits: Object.freeze({
             requestId: crypto.randomUUID(),
             expectedSeedCount: quote.seedCount,
-            expectedAmountUsd: quote.amountUsd
+            expectedAmountPoints: quote.amountPoints
           }),
           uncertain: false
         };
@@ -307,11 +307,11 @@ onBeforeUnmount(() => {
           <dt>实际种子数</dt>
           <dd>{{ quantity(creditQuote.seedCount) }}</dd>
           <dt>固定单价</dt>
-          <dd>{{ creditQuote.unitPriceUsd }} USD／种子</dd>
+          <dd>{{ creditQuote.unitPricePoints }} 积分／种子</dd>
           <dt>本次总额</dt>
-          <dd>{{ creditQuote.amountUsd }} USD</dd>
+          <dd>{{ creditQuote.amountPoints }} 积分</dd>
           <dt>当前余额</dt>
-          <dd>{{ creditQuote.balanceUsd ?? "核对中" }} USD</dd>
+          <dd>{{ creditQuote.balancePoints ?? "核对中" }} 积分</dd>
         </dl>
         <p v-if="creditQuote?.status === 'charged'" role="status">
           扣款已确认，继续原操作只会尝试启动，不会再次扣款。

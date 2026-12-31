@@ -39,8 +39,8 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
         this.operations = operations; this.contracts = contracts;
     }
     @Override public String inputOwner() { return BatchCheckTaskService.PROJECT; }
-    public record View(String taskId, String userId, String unitPriceUsd, long itemCount, long seedCount, String amountUsd,
-                       String balanceUsd, String status, @Nullable String requestId, String requestStatus,
+    public record View(String taskId, String userId, String unitPricePoints, long itemCount, long seedCount, String amountPoints,
+                       String balancePoints, String status, @Nullable String requestId, String requestStatus,
                        @Nullable String rejectionCode, @Nullable Charge transaction) {}
     private record Quote(long itemCount, long seedCount, long unitPrice) { long amount() { return unitPrice * seedCount; } }
 
@@ -49,7 +49,7 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
         return operations.taskMutation(taskId, () -> {
             var task = data.requireFiniteInputTask(caller, inputOwner(), taskId);
             var state = queries.get(caller, inputOwner(), taskId).scoreBand();
-            if (!task.metadata().containsKey("unitPriceUsd")) {
+            if (savedPrice(task)==null) {
                 return new View(taskId, TaskAttribution.require(task.metadata()).userId(), null,0,0,null,null,
                         "legacy",requestId,"not_observed",null,null);
             }
@@ -61,7 +61,7 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
                 caller.requirePlatformManagement();
                 caller.requirePermission("credits.manage");
             }
-            String balance=accounts.balance(owner).availableUsd();
+            String balance=accounts.balance(owner).availablePoints();
             Quote quote;
             if (saved != null) {
                 var start = saved.start();
@@ -75,20 +75,20 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
                 case "rejected" -> "rejected";
                 default -> "debit_unconfirmed";
             };
-            return new View(taskId, owner, BatchCharge.usd(quote.unitPrice()), quote.itemCount(), quote.seedCount(), BatchCharge.usd(quote.amount()), balance,
+            return new View(taskId, owner, BatchCharge.points(quote.unitPrice()), quote.itemCount(), quote.seedCount(), BatchCharge.points(quote.amount()), balance,
                     status, observed == null ? requestId : observed.start().requestId(), receiptStatus,
                     observed == null ? null : observed.receipt().rejectionCode(), observed == null ? null : observed.receipt().transaction());
         });
     }
     @Override public void beforeApprove(TaskCaller caller, TaskDescriptor task, long expectedItemCount, @Nullable TaskCreditConfirmation confirmation) {
         caller.requireInput(task, inputOwner());
-        if (!task.metadata().containsKey("unitPriceUsd")) throw invalid("旧积分任务不能再次批准");
+        if (savedPrice(task)==null) throw invalid("旧积分任务不能再次批准");
         if (confirmation == null) throw invalid("Batch Checks 启动需要费用确认");
         final long expected;
         try {
-            expected = BatchCharge.micros(confirmation.expectedAmountUsd());
+            expected = BatchCharge.micros(confirmation.expectedAmountPoints());
         } catch (IllegalArgumentException badPrice) {
-            throw invalid("请确认有效的 USD 金额");
+            throw invalid("请确认有效的 points 金额");
         }
 
         // The shared Task mutation guard covers observation, the receipt and Kernel approval.
@@ -155,7 +155,7 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
     }
 
     @Override public void beforeClose(TaskCaller caller, TaskDescriptor task) {
-        if (!task.metadata().containsKey("unitPriceUsd")) return;
+        if (savedPrice(task)==null) return;
         var active = observe(caller, task, null);
         if (active != null && active.receipt().status().equals("not_observed"))
             throw unavailable("请核对或继续原启动请求，再关闭任务", null);
@@ -186,14 +186,21 @@ public final class BatchCheckCredits implements FiniteTaskApprovalAdmission {
             var input = snapshot.inputSeeds(item.payload());
             if (!snapshot.eventCode().equals(item.eventCode()) || !snapshot.messageId(input).equals(item.messageId()))
                 throw invalid("存储输入与任务检查配置不一致");
-            if (seeds[0] > BatchCharge.MAX_MICROS / price - input.size()) throw invalid("USD 总额超出计价范围");
+            if (seeds[0] > BatchCharge.MAX_MICROS / price - input.size()) throw invalid("积分总额超出计价范围");
             seeds[0] += input.size();
         });
         return new Quote(items, seeds[0], price);
     }
+    private static String savedPrice(TaskDescriptor task) {
+        var metadata=task.metadata();
+        // The request and purchase identity of an already created Task must survive the unit cutover.
+        if (metadata.containsKey("unitPricePoints") && metadata.containsKey("unitPriceUsd")) throw conflict();
+        return metadata.getOrDefault("unitPricePoints",metadata.get("unitPriceUsd"));
+    }
+
     private static long unitPrice(TaskDescriptor task) {
         try {
-            return BatchCharge.micros(task.metadata().get("unitPriceUsd"));
+            return BatchCharge.micros(savedPrice(task));
         } catch (IllegalArgumentException invalid) { throw invalid("任务缺少有效的固定单价"); }
     }
     private static ServerException invalid(String message) { return new ServerException(ServerErrorCode.INVALID_CREDIT_REQUEST, "batchChecks.credits", message, null); }

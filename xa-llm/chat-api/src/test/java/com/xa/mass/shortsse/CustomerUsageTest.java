@@ -44,6 +44,90 @@ class CustomerUsageTest {
         return new UsageStore.Item(e.id(),e.call(),PRICE,terms(units==3000 ? "VIP" : "Standard",units));
     }
 
+    @Test void onlyFinalVideoReceiptsEnterTheAuthorizedCustomersCombinedStatement() throws Exception {
+        try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
+             var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
+            var partner=users.authenticate(createAgent(users,"agenta","East").accessKey());
+            var other=users.authenticate(createAgent(users,"agentb","West").accessKey());
+            consumption.enroll(ADMIN,"alice","Alice","","","agenta");
+            consumption.enroll(ADMIN,"bobby","Bob","","","agenta");
+            consumption.enroll(ADMIN,"david","David","","","agentb");
+            var ledger=new UsageDatabase(db);
+            ledger.append(List.of(priced("aaa","alice",3000)),System.currentTimeMillis(),null,null);
+            awaitProjection(store);
+            var q=new UsageQueries(store,users);
+            var reports=new CustomerUsage(store,q,users,Set::of);
+            var initial=reports.list(partner,Map.of());
+            long now=System.currentTimeMillis();
+            receipt(db,"david","hidden",now);
+            assertThat(reports.list(partner,Map.of("snapshot",initial.snapshot())).total()).isEqualTo(2);
+            assertThat(reports.statistics(other,Map.of()).totals().consumptionPoints()).isEqualTo("2.035404");
+            receipt(db,"bobby","first",now);
+            receipt(db,"alice","second",now);
+            assertThatThrownBy(()->reports.list(partner,Map.of("snapshot",initial.snapshot())))
+                    .hasMessageContaining("usage_snapshot_changed");
+            var totals=reports.statistics(partner,Map.of());
+            var m=totals.totals();
+            assertThat(totals.activeCustomers()).isEqualTo(2);
+            assertThat(m.requests()).isOne();
+            assertThat(m.tokens()).isEqualTo(102000);
+            assertThat(m.services().videoTasks()).isEqualTo(2);
+            assertThat(m.services().videoTokens()).isEqualTo(161540);
+            assertThat(m.services().messageConsumptionPoints()).isEqualTo("0.0087");
+            assertThat(m.services().videoConsumptionPoints()).isEqualTo("4.070808");
+            assertThat(m.consumptionPoints()).isEqualTo("4.079508");
+            assertThat(m.debitedPoints()).isEqualTo("4.070808");
+            assertThat(CustomerUsage.monthly(store).forAgent("agenta").consumptionPoints()).isEqualTo(m.consumptionPoints());
+            assertThat(totals.trend()).filteredOn(p->p.services()!=null&&p.services().videoTasks()>0).hasSize(1);
+            assertThat(reports.list(partner,Map.of("activity","unused")).rows()).isEmpty();
+            assertThat(reports.list(partner,Map.of("activity","active")).rows())
+                    .extracting(CustomerUsage.Customer::userId).containsExactly("alice","bobby");
+            var analysis=reports.statistics(partner,Map.of("user","alice","view","analysis","model","movie"));
+            assertThat(analysis.totals().requests()).isZero();
+            assertThat(analysis.models()).extracting(CustomerUsage.Point::consumptionPoints).containsExactly("2.035404");
+            var history=reports.history(partner,Map.of("user","alice","limit","1"));
+            assertThat(history.rows()).singleElement().satisfies(v->{
+                assertThat(v.service()).isEqualTo("video");
+                assertThat(v.input()).isNull();
+                assertThat(v.videoTokens()).isEqualTo(80770);
+                assertThat(v.debitedPoints()).isEqualTo("2.035404");
+            });
+            var next=Map.of("user","alice","limit","1","cursor",history.nextCursor());
+            assertThat(reports.history(partner,next).rows()).extracting(CustomerUsage.Detail::service).containsExactly("messages");
+            var out=new MockHttpServletResponse();
+            reports.export(partner,Map.of("snapshot",totals.snapshot()),new CustomerCsv(out));
+            assertThat(out.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("视频实扣积分","实扣合计积分","2.035404","2.044104","80770").doesNotContain("david","hidden");
+            assertThat(JSON.writeValueAsString(List.of(totals,history,analysis))).doesNotContain("david","private",
+                    "channel","upstream","host","multiplier","wallet","keyId","requestId","groupIdentity");
+            receipt(db,"alice","late",now);
+            assertThatThrownBy(()->reports.history(partner,next)).hasMessageContaining("usage_snapshot_changed");
+            assertThat(reports.history(partner,Map.of("user","alice")).rows()).hasSize(3);
+            assertThat(q.statistics(ADMIN,Map.of("scope","global")).totals().consumptionPoints()).isEqualTo("0.0087");
+        }
+    }
+
+    private static void receipt(RuntimeDatabase db,String owner,String id,long now) throws Exception {
+        db.inTransaction(c->{
+            try(var q=c.prepareStatement("""
+                    INSERT INTO llm.video_tasks(id,user_id,key_id,model,requested_model,channel,host,instance,
+                         upstream_id,state,submitted_at,created_at,updated_at,completion_tokens)
+                      VALUES (?,?,'private','movie','alias','private','private','private',?,'succeeded',?,0,0,80770)
+                    """)){
+                UsageDatabase.bind(q,id,owner,id,now);
+                q.executeUpdate();
+            }
+            try(var q=c.prepareStatement("""
+                    INSERT INTO llm.video_receipts(task_id,status,finished,recorded_at,standard,consumption,debited,posting_day)
+                      VALUES (?,'settled',?,?,22615600000000000,20354040000000000,20354040000000000,current_date)
+                    """)){
+                UsageDatabase.bind(q,id,now,now);
+                q.executeUpdate();
+            }
+            return null;
+        });
+    }
+
     @Test void theSameGroupsCanCrossCustomersWhileOnlyTheCallerRosterIsReadable() throws Exception {
         try (var db=PgFixture.open(root); var users=directory(db); var d=new SupplyDefinitions(db);
              var consumption=new Consumption(db,d,()->users); var store=new UsageStore(db,ZONE)) {
@@ -76,10 +160,10 @@ class CustomerUsageTest {
             var stats=customers.statistics(a,Map.of());
             var monthly=CustomerUsage.monthly(store);
             assertThat(monthly.forAgent("agenta").activeCustomers()).isEqualTo(2);
-            assertThat(monthly.forAgent("agenta").consumptionUsd()).isEqualTo("0.0261");
+            assertThat(monthly.forAgent("agenta").consumptionPoints()).isEqualTo("0.0261");
             assertThat(stats.customers()).isEqualTo(3);
             assertThat(stats.activeCustomers()).isEqualTo(2);
-            assertThat(stats.totals().consumptionUsd()).isEqualTo("0.0261");
+            assertThat(stats.totals().consumptionPoints()).isEqualTo("0.0261");
             assertThat(stats.totals().tokens()).isEqualTo(204000);
             assertThat(stats.models()).isEmpty();
             assertThat(customers.statistics(a,Map.of("user","alice","view","analysis")).models()).singleElement()
@@ -87,20 +171,20 @@ class CustomerUsageTest {
             assertThat(stats.users()).extracting(CustomerUsage.Point::id).containsExactly("bobby","alice");
             var report=customers.list(a,Map.of("snapshot",stats.snapshot()));
             assertThat(report.rows()).extracting(CustomerUsage.Customer::userId).containsExactly("bobby","alice","eric");
-            assertThat(report.rows().getLast().usage().consumptionUsd()).isNull();
+            assertThat(report.rows().getLast().usage().consumptionPoints()).isNull();
             assertThat(customers.list(a,Map.of("activity","unassigned")).rows())
                     .extracting(CustomerUsage.Customer::userId).containsExactly("eric");
             assertThat(customers.list(a,Map.of("search","arli")).total()).isZero();
-            assertThat(customers.statistics(b,Map.of()).totals().consumptionUsd()).isEqualTo("0.0087");
+            assertThat(customers.statistics(b,Map.of()).totals().consumptionPoints()).isEqualTo("0.0087");
             assertThat(customers.list(ADMIN,Map.of("customerKind","direct")).rows())
                     .extracting(CustomerUsage.Customer::userId).containsExactly("david");
             var global=q.statistics(ADMIN,Map.of("scope","global","groupBy","agent","sort","consumption"));
-            assertThat(global.totals().consumptionUsd()).isEqualTo("0.0435");
+            assertThat(global.totals().consumptionPoints()).isEqualTo("0.0435");
             assertThat(global.ranking()).extracting(UsageQueries.Bucket::id,
-                    UsageQueries.Bucket::activeCustomers,UsageQueries.Bucket::consumptionUsd)
+                    UsageQueries.Bucket::activeCustomers,UsageQueries.Bucket::consumptionPoints)
                     .containsExactlyInAnyOrder(tuple("agent:agenta",2L,"0.0261"),tuple("agent:agentb",1L,"0.0087"),
                             tuple("direct",1L,"0.0087"));
-            assertThat(q.statistics(ADMIN,Map.of("scope","global","agentId","agenta")).totals().consumptionUsd())
+            assertThat(q.statistics(ADMIN,Map.of("scope","global","agentId","agenta")).totals().consumptionPoints())
                     .isEqualTo("0.0261");
             assertThat(q.history(ADMIN,Map.of("scope","global","customerKind","managed")).rows()).hasSize(3);
             assertThat(q.history(ADMIN,Map.of("scope","global","customerKind","other")).rows()).isEmpty();
@@ -111,7 +195,7 @@ class CustomerUsageTest {
             assertThat(page.nextCursor()).isNull();
             var safe=JSON.writeValueAsString(List.of(stats,report,page));
             assertThat(safe).doesNotContain("agenta","agentId","VIP","Standard","key-","multiplier",
-                    "channel","Worker","worker","host","messageId","msg-","task","upstream","standardUsd","charlie");
+                    "channel","Worker","worker","host","messageId","msg-","task","upstream","standardPoints","charlie");
             for (var id : List.of("charlie","david","ghost")) {
                 var bad=Map.of("user",id);
                 assertThatThrownBy(() -> customers.history(a,bad)).isInstanceOf(Failure.class).hasMessageContaining("customer_unavailable");
@@ -135,7 +219,7 @@ class CustomerUsageTest {
             customers.export(a,Map.of("snapshot",stats.snapshot()),new CustomerCsv(saved));
             assertThat(saved.getHeader("X-XA-Export-Rows")).isEqualTo("3");
             ledger.append(List.of(priced("ae","alice",6000)),System.currentTimeMillis(),null,null);
-            assertThat(customers.statistics(a,Map.of("snapshot",stats.snapshot())).totals().consumptionUsd()).isEqualTo("0.0261");
+            assertThat(customers.statistics(a,Map.of("snapshot",stats.snapshot())).totals().consumptionPoints()).isEqualTo("0.0261");
             var latest=customers.history(a,Map.of("user","alice","limit","1"));
             assertThat(latest.nextCursor()).isNotNull();
             var next=customers.history(a,Map.of("user","alice","cursor",latest.nextCursor()));
@@ -148,8 +232,8 @@ class CustomerUsageTest {
                     .hasMessageContaining("usage_snapshot_changed");
             assertThatThrownBy(() -> customers.export(a,Map.of("snapshot",stats.snapshot()),
                     new CustomerCsv(new MockHttpServletResponse()))).hasMessageContaining("usage_snapshot_changed");
-            assertThat(customers.statistics(a,Map.of()).totals().consumptionUsd()).isEqualTo("0.0435");
-            assertThat(q.statistics(ADMIN,Map.of("scope","global","customerKind","other")).totals().consumptionUsd())
+            assertThat(customers.statistics(a,Map.of()).totals().consumptionPoints()).isEqualTo("0.0435");
+            assertThat(q.statistics(ADMIN,Map.of("scope","global","customerKind","other")).totals().consumptionPoints())
                     .isEqualTo("0.029");
             assertThatThrownBy(() -> users.update(ADMIN,"alice",new UserDirectory.UpdateUser("Alice","admin",List.of("chat"))))
                     .isInstanceOf(ServerException.class);
@@ -157,7 +241,7 @@ class CustomerUsageTest {
             assertThatThrownBy(() -> customers.list(a,Map.of("snapshot",stats.snapshot()))).isInstanceOf(Failure.class);
             users.setEnabled(ADMIN,"agenta", false);
             assertThatThrownBy(() -> customers.list(a,Map.of())).isInstanceOf(Failure.class);
-            assertThat(customers.statistics(ADMIN,Map.of("agentId","agenta")).totals().consumptionUsd()).isEqualTo("0.0435");
+            assertThat(customers.statistics(ADMIN,Map.of("agentId","agenta")).totals().consumptionPoints()).isEqualTo("0.0435");
         }
     }
 
@@ -192,8 +276,8 @@ class CustomerUsageTest {
             assertThat(m.requests()).isEqualTo(7);
             assertThat(m.completed()).isEqualTo(5);
             assertThat(m.tokens()).isEqualTo(55);
-            assertThat(m.consumptionUsd()).isEqualTo("0.0000000000000075");
-            assertThat(m.failedUsd()).isEqualTo("0.0000000000000023");
+            assertThat(m.consumptionPoints()).isEqualTo("0.0000000000000075");
+            assertThat(m.failedPoints()).isEqualTo("0.0000000000000023");
             assertThat(m.failedTokens()).isEqualTo(22);
             assertThat(m.failedSamples()).isEqualTo(2);
             assertThat(m.valued()).isEqualTo(2);
@@ -208,9 +292,9 @@ class CustomerUsageTest {
                     .satisfies(line->assertThat(line.outcome()).isEqualTo("failed"));
             filtered.remove("outcome");
             filtered.put("consumptionPricing","free");
-            assertThat(reports.statistics(agent,analysis(filtered)).totals().consumptionUsd()).isEqualTo("0");
+            assertThat(reports.statistics(agent,analysis(filtered)).totals().consumptionPoints()).isEqualTo("0");
             filtered.put("consumptionPricing","legacy");
-            assertThat(reports.statistics(agent,analysis(filtered)).totals().consumptionUsd()).isNull();
+            assertThat(reports.statistics(agent,analysis(filtered)).totals().consumptionPoints()).isNull();
             filtered.remove("consumptionPricing");
             filtered.put("groupBy","agent");
             filtered.put("scope","global");
@@ -219,7 +303,7 @@ class CustomerUsageTest {
                     .isInstanceOf(Failure.class);
             var empty=reports.statistics(agent,Map.of("period","today","model","missing","user","alice","view","analysis"));
             assertThat(empty.activeCustomers()).isZero();
-            assertThat(empty.totals().consumptionUsd()).isNull();
+            assertThat(empty.totals().consumptionPoints()).isNull();
             assertThat(empty.users()).isEmpty();
         }
     }

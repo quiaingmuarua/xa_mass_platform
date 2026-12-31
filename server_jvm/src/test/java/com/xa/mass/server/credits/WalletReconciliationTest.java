@@ -35,9 +35,9 @@ class WalletReconciliationTest {
             var page=reports.overview("admin",day,day,"all",null,null,1);
             assertThat(page.period().partialHistory()).isTrue();
             assertThat(page.discrepancies()).isZero();
-            assertThat(page.totals().incomingUsd()).isEqualTo("15");
-            assertThat(page.totals().outgoingUsd()).isEqualTo("10");
-            assertThat(page.totals().closingUsd()).isEqualTo("5");
+            assertThat(page.totals().incomingPoints()).isEqualTo("15");
+            assertThat(page.totals().outgoingPoints()).isEqualTo("10");
+            assertThat(page.totals().closingPoints()).isEqualTo("5");
             assertThat(page.nextCursor()).isNotNull();
             assertThat(reports.overview("admin",day,day,"all",null,page.nextCursor(),1).rows().getFirst().userId())
                     .isNotEqualTo(page.rows().getFirst().userId());
@@ -59,17 +59,17 @@ class WalletReconciliationTest {
             assertThat(result.discrepancies()).isOne();
             assertThat(result.rows()).hasSize(1);
             var problem=result.rows().getFirst().amounts();
-            assertThat(problem.incomingDifferenceUsd()).isEqualTo("10");
-            assertThat(problem.outgoingDifferenceUsd()).isEqualTo("10");
-            assertThat(problem.balanceDifferenceUsd()).isEqualTo("0");
+            assertThat(problem.incomingDifferencePoints()).isEqualTo("10");
+            assertThat(problem.outgoingDifferencePoints()).isEqualTo("10");
+            assertThat(problem.balanceDifferencePoints()).isEqualTo("0");
 
             s.executeUpdate("UPDATE platform.credit_accounts SET balance=balance+"+
                     "CASE WHEN user_id='1001' THEN 1 ELSE -1 END");
             var opposite=reports.overview("admin",day,day,"difference",null,null,20);
             assertThat(opposite.discrepancies()).isEqualTo(2);
             assertThat(opposite.totals().discrepancyDays()).isOne();
-            assertThat(opposite.totals().balanceDifferenceUsd()).isEqualTo("0");
-            assertThat(opposite.rows().getFirst().amounts().balanceDifferenceUsd()).isEqualTo("0.0000000000000001");
+            assertThat(opposite.totals().balanceDifferencePoints()).isEqualTo("0");
+            assertThat(opposite.rows().getFirst().amounts().balanceDifferencePoints()).isEqualTo("0.0000000000000001");
             try(var r=s.executeQuery("SELECT count(*) FROM platform.credit_days")) {
                 assertThat(r.next() && r.getLong(1)==0).isTrue();
             }
@@ -87,18 +87,18 @@ class WalletReconciliationTest {
             var before=reports.statement("1001",day,day);
             assertThat(before.period().zone()).isEqualTo("UTC+08:00");
             assertThat(before.period().fixedSeconds()).isEqualTo(28800L);
-            assertThat(before.days().getFirst().amounts().sourcesUsd()).isEmpty();
+            assertThat(before.days().getFirst().amounts().sourcesPoints()).isEmpty();
             wallet.adjust("1001","1000",change("5"));
             wallet.adjust("1001","1000",change("2"));
             var first=reports.receipts("admin","1001",day,"topup",null,1);
             assertThat(first.rows()).hasSize(1);
-            assertThat(first.dayAmounts().sourcesUsd()).containsEntry("topup","7");
+            assertThat(first.dayAmounts().sourcesPoints()).containsEntry("topup","7");
             wallet.adjust("1001","1000",change("-1"));
             var next=reports.receipts("admin","1001",day,"topup",first.nextCursor(),1);
             assertThat(next.rows()).hasSize(1).doesNotContainAnyElementsOf(first.rows());
-            assertThat(next.dayAmounts().sourcesUsd()).containsEntry("topup","7").containsEntry("correction_out","-1");
-            assertThat(next.dayAmounts().closingUsd()).isEqualTo("6");
-            assertThat(first.dayAmounts().closingUsd()).isEqualTo("7");
+            assertThat(next.dayAmounts().sourcesPoints()).containsEntry("topup","7").containsEntry("correction_out","-1");
+            assertThat(next.dayAmounts().closingPoints()).isEqualTo("6");
+            assertThat(first.dayAmounts().closingPoints()).isEqualTo("7");
             assertThat(reports.receipts("admin","1001",day,"finished",null,1).dayAmounts()).isNull();
         }
     }
@@ -111,7 +111,7 @@ class WalletReconciliationTest {
             assertThat(first.firstDay()).isEqualTo(first.started().atZone(zone).toLocalDate());
             wallet.adjust("1001","1000",change("5"));
             var result=new WalletReconciliation(db,wallet).statement("1001",first.firstDay(),first.firstDay());
-            assertThat(result.account().amounts().closingUsd()).isEqualTo("5");
+            assertThat(result.account().amounts().closingPoints()).isEqualTo("5");
             assertThat(result.account().amounts().discrepancyDays()).isZero();
         }
         try (var db=PgFixture.open(root)) {
@@ -147,13 +147,13 @@ class WalletReconciliationTest {
                     """);
             var receiptOnly=reports.overview("admin",day,day,"difference",null,null,20);
             assertThat(receiptOnly.rows()).singleElement().extracting(WalletReconciliation.Account::userId).isEqualTo("1002");
-            assertThat(receiptOnly.totals().incomingDifferenceUsd()).isEqualTo("-0.0000000000000003");
+            assertThat(receiptOnly.totals().incomingDifferencePoints()).isEqualTo("-0.0000000000000003");
             db.inTransaction(c -> {
                 db.requireOwner(c);
                 wallet.debit(c,Map.of("1001",new BigDecimal("50000000000000000")));
                 return null;
             });
-            assertThat(reports.statement("1001",day,day).account().amounts().outgoingDifferenceUsd()).isEqualTo("5");
+            assertThat(reports.statement("1001",day,day).account().amounts().outgoingDifferencePoints()).isEqualTo("5");
             // A synthetic purchase can explain the same total debit. The wallet must not
             // claim that application attribution was independently verified.
             sql.execute("""
@@ -164,7 +164,7 @@ class WalletReconciliationTest {
                     """);
             var explained=reports.statement("1001",day,day).account().amounts();
             assertThat(explained.discrepancyDays()).isZero();
-            assertThat(explained.sourcesUsd()).containsEntry("batch","-5").doesNotContainKey("llm");
+            assertThat(explained.sourcesPoints()).containsEntry("batch","-5").doesNotContainKey("llm");
             assertThat(reports.receipts("manager","1001",day,"batch",null,20).rows().getFirst().related()).isEqualTo("task-a");
         }
     }
@@ -186,25 +186,25 @@ class WalletReconciliationTest {
             var left=reports.statement("1001",first,first);
             var right=reports.statement("1001",today,today);
             var both=reports.statement("1001",first,today);
-            assertThat(left.account().amounts().closingUsd()).isEqualTo("100");
-            assertThat(left.account().amounts().balanceDifferenceUsd()).isEqualTo("0");
+            assertThat(left.account().amounts().closingPoints()).isEqualTo("100");
+            assertThat(left.account().amounts().balanceDifferencePoints()).isEqualTo("0");
             assertThat(left.days().getFirst().amounts()).isEqualTo(both.days().getFirst().amounts());
-            assertThat(right.account().amounts().openingUsd()).isEqualTo("90");
-            assertThat(right.account().amounts().closingUsd()).isEqualTo("120");
+            assertThat(right.account().amounts().openingPoints()).isEqualTo("90");
+            assertThat(right.account().amounts().closingPoints()).isEqualTo("120");
             assertThat(right.days().getFirst().amounts()).isEqualTo(both.days().getLast().amounts());
             assertThat(both.account().amounts().brokenContinuity()).isTrue();
-            assertThat(both.account().amounts().closingUsd()).isEqualTo("120");
-            assertThat(reports.overview("admin",first,first,"all",null,null,10).totals().closingUsd()).isEqualTo("100");
+            assertThat(both.account().amounts().closingPoints()).isEqualTo("120");
+            assertThat(reports.overview("admin",first,first,"all",null,null,10).totals().closingPoints()).isEqualTo("100");
             var gap=reports.statement("1001",first.plusDays(1),first.plusDays(1));
-            assertThat(gap.account().amounts().openingUsd()).isNull();
-            assertThat(gap.account().amounts().closingUsd()).isNull();
-            assertThat(gap.account().amounts().balanceDifferenceUsd()).isNull();
+            assertThat(gap.account().amounts().openingPoints()).isNull();
+            assertThat(gap.account().amounts().closingPoints()).isNull();
+            assertThat(gap.account().amounts().balanceDifferencePoints()).isNull();
             assertThat(gap.account().amounts().brokenContinuity()).isTrue();
             assertThat(reports.overview("admin",first,today,"incomplete",null,null,10).rows())
                     .extracting(WalletReconciliation.Account::userId).containsExactly("1001");
             assertThat(gap.days().getFirst().amounts()).isEqualTo(both.days().get(1).amounts());
             assertThat(reports.overview("admin",first,first.plusDays(1),"all",null,null,10)
-                    .totals().closingUsd()).isNull();
+                    .totals().closingPoints()).isNull();
         }
     }
 
@@ -230,17 +230,17 @@ class WalletReconciliationTest {
             var statement=reports.statement("1001",today.minusDays(21),today);
             assertThat(statement.days()).hasSize(22);
             assertThat(statement.account().amounts().discrepancyDays()).isZero();
-            assertThat(statement.account().amounts().closingUsd()).isEqualTo("5");
+            assertThat(statement.account().amounts().closingPoints()).isEqualTo("5");
             var idle=reports.statement("1001",today.minusDays(18),today.minusDays(3));
             assertThat(idle.days()).hasSize(16).allSatisfy(d -> {
-                assertThat(d.amounts().openingUsd()).isEqualTo("8");
-                assertThat(d.amounts().closingUsd()).isEqualTo("8");
+                assertThat(d.amounts().openingPoints()).isEqualTo("8");
+                assertThat(d.amounts().closingPoints()).isEqualTo("8");
             });
             assertThat(s.executeUpdate("DELETE FROM platform.credit_days")).isOne();
             assertThat(reports.statement("1001",today.minusDays(2),today).account().amounts().brokenContinuity()).isTrue();
             s.execute("UPDATE platform.credit_accounts SET posting_day=posting_day+1 WHERE user_id='1002'");
             assertThatThrownBy(()->wallet.adjust("1002","1000",change("1"))).isInstanceOf(ServerException.class);
-            assertThat(wallet.balance("1002").settledUsd()).isEqualTo("4");
+            assertThat(wallet.balance("1002").settledPoints()).isEqualTo("4");
         }
     }
 }

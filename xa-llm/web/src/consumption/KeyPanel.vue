@@ -725,17 +725,23 @@ function revoke(key: PersonalKey) {
       </header>
       <dl class="figures">
         <div>
-          <dt>今日扣款 · USD</dt>
+          <dt>今日扣款 · 积分</dt>
           <dd>
-            {{ amount(key.spend?.dailyUsd) }}
-            <span>/ {{ key.dailyLimitUsd ? amount(key.dailyLimitUsd) : "不限" }}</span>
+            {{ amount(key.spend?.dailyPoints) }}
+            <span
+              >/
+              {{ key.dailyLimitPoints ? amount(key.dailyLimitPoints) : "不限" }}</span
+            >
           </dd>
         </div>
         <div>
-          <dt>累计扣款 · USD</dt>
+          <dt>累计扣款 · 积分</dt>
           <dd>
-            {{ amount(key.spend?.totalUsd) }}
-            <span>/ {{ key.totalLimitUsd ? amount(key.totalLimitUsd) : "不限" }}</span>
+            {{ amount(key.spend?.totalPoints) }}
+            <span
+              >/
+              {{ key.totalLimitPoints ? amount(key.totalLimitPoints) : "不限" }}</span
+            >
           </dd>
         </div>
         <div>
@@ -750,6 +756,9 @@ function revoke(key: PersonalKey) {
           <dd>{{ key.expiresAt ? date(key.expiresAt) : "永久" }}</dd>
         </div>
       </dl>
+      <p v-if="key.spend?.reservedPoints && key.spend.reservedPoints !== '0'">
+        在途视频预留 {{ amount(key.spend.reservedPoints) }} 积分 · 占用限额，未计入已用
+      </p>
       <p v-for="maker in key.unavailable" :key="maker" class="llm-warning">
         {{ makerName(maker) }} 原渠道授权已移除，请编辑 Key 重新选择。
       </p>
@@ -760,7 +769,7 @@ function revoke(key: PersonalKey) {
           {{ key.keyId.slice(0, 8) }}
         </summary>
         <p v-if="videoModel(key)">
-          Seedance 视频内测 · 记录生成 Token，平台钱包不扣款。
+          Seedance 视频预留计入后续付费准入。完成后按实际用量结算。
         </p>
         <code>{{ key.keyId }}</code
         ><CopyValue :value="key.keyId" label=" ID" caption />
@@ -828,8 +837,8 @@ function revoke(key: PersonalKey) {
         @submit.prevent="save"
       >
         <small
-          >当前组 · {{ liveGroup?.name || "未分组" }}。同一账号的所有 Key 共享 Credits
-          余额及收费组并发。</small
+          >当前组 · {{ liveGroup?.name || "未分组" }}。同一账号的所有 Key
+          共享积分余额和用户组并发额度。</small
         >
         <label
           >名称<input
@@ -844,8 +853,8 @@ function revoke(key: PersonalKey) {
           :open="
             !!(
               prior?.expiresAt ||
-              prior?.dailyLimitUsd ||
-              prior?.totalLimitUsd ||
+              prior?.dailyLimitPoints ||
+              prior?.totalLimitPoints ||
               prior?.maxConcurrency
             )
           "
@@ -881,21 +890,21 @@ function revoke(key: PersonalKey) {
                 placeholder="不限 · 1～1024"
             /></label>
             <label
-              >每日消费上限（USD）<input
+              >每日消费上限（积分）<input
                 v-model.trim="limits.daily"
                 inputmode="decimal"
                 placeholder="不限"
               /><small v-if="prior"
-                >今日已扣 {{ amount(prior.spend?.dailyUsd) }}</small
+                >今日已扣 {{ amount(prior.spend?.dailyPoints) }}</small
               ></label
             >
             <label
-              >累计消费上限（USD）<input
+              >累计消费上限（积分）<input
                 v-model.trim="limits.total"
                 inputmode="decimal"
                 placeholder="不限"
               /><small v-if="prior"
-                >累计已扣 {{ amount(prior.spend?.totalUsd) }}</small
+                >累计已扣 {{ amount(prior.spend?.totalPoints) }}</small
               ></label
             >
           </fieldset>
@@ -1019,8 +1028,12 @@ function revoke(key: PersonalKey) {
                   row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
                 }}</small>
               </details>
+              <small v-if="choices[row.channel]?.videoDeleteSupported != null"
+                >视频按实际生成 Token
+                计价。保存后在视频接入指南中核对规格与预留。</small
+              >
               <details
-                v-if="choices[row.channel]"
+                v-else-if="choices[row.channel]"
                 class="key-prices"
                 @toggle="
                   openPrices[row.maker] = ($event.target as HTMLDetailsElement).open

@@ -4,13 +4,13 @@ import type { z } from "zod";
 import { captureTaskCaller, identityLabel } from "@/console-identity";
 import { can, canReconcileWallets } from "@/access-policy";
 import {
-  usdSource,
+  pointsSource,
   balanceSchema,
   adjustmentsSchema,
   categories,
   receiptSchema,
   type Adjustment
-} from "./usd";
+} from "./points";
 const props = defineProps<{ userId: string }>();
 const emit = defineEmits<{ unsettled: [value: boolean] }>();
 const caller = captureTaskCaller();
@@ -19,7 +19,7 @@ onUnmounted(() => {
   disposed = true;
 });
 const manage = can(caller, "credits.manage") && can(caller, "platform.manage");
-const send = inject(usdSource)!;
+const send = inject(pointsSource)!;
 const balance = shallowRef<z.infer<typeof balanceSchema>>();
 const history = shallowRef<z.infer<typeof adjustmentsSchema>>();
 const busy = ref(false);
@@ -69,7 +69,7 @@ function prepare() {
   notice.value = "";
   pending.value = {
     requestId: crypto.randomUUID(),
-    amountUsd: value,
+    amountPoints: value,
     kind: kind.value,
     reason: reason.value.trim(),
     reference: reference.value.trim()
@@ -99,14 +99,14 @@ async function submit(check = false) {
       receipt.kind !== input.kind ||
       receipt.reason !== input.reason ||
       receipt.reference !== input.reference ||
-      receipt.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") !==
-        input.amountUsd.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
+      receipt.amountPoints.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") !==
+        input.amountPoints.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
     )
       throw new Error();
     pending.value = undefined;
     submitted.value = false;
     notice.value = receipt.applied
-      ? "调整已入账 · " + receipt.amountUsd + " USD"
+      ? "调整已入账 · " + receipt.amountPoints + " 积分"
       : "本次纠错未执行，可用余额不足。";
     amount.value = reason.value = reference.value = "";
     await read();
@@ -125,9 +125,9 @@ async function submit(check = false) {
 onMounted(() => load());
 </script>
 <template>
-  <section aria-label="平台钱包" class="usd-account">
+  <section aria-label="平台钱包" class="points-account">
     <header>
-      <h2>{{ identityLabel(userId) }} · Credits</h2>
+      <h2>{{ identityLabel(userId) }} · 积分钱包</h2>
       <router-link
         v-if="canReconcileWallets(caller) && !busy && !pending"
         :to="{ path: '/', query: { view: 'reconciliation', userId } }"
@@ -137,16 +137,19 @@ onMounted(() => load());
     </header>
     <div v-if="balance" class="balances">
       <div>
-        可用余额 · USD<strong>{{ balance.availableUsd ?? "核对中" }}</strong>
+        可用余额 · 积分<strong>{{ balance.availablePoints ?? "核对中" }}</strong>
       </div>
       <div>
-        已结算余额<b>{{ balance.reconciling ? "核对中" : balance.settledUsd }}</b>
+        已结算余额<b>{{ balance.reconciling ? "核对中" : balance.settledPoints }}</b>
       </div>
       <div>
-        待结算消费<b>{{ balance.pendingUsd }}</b>
+        待结算消费<b>{{ balance.pendingPoints }}</b>
       </div>
-      <div v-if="balance.reservedUsd !== '0'">
-        处理中<b>{{ balance.reservedUsd }}</b>
+      <div v-if="balance.reservedPoints !== '0'">
+        预留合计<b>{{ balance.reservedPoints }}</b>
+        <small v-if="balance.heldPoints && balance.heldPoints !== '0'"
+          >含视频预留 {{ balance.heldPoints }}</small
+        >
       </div>
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
@@ -163,7 +166,7 @@ onMounted(() => load());
         </select></label
       >
       <label
-        >金额 · USD<input v-model="amount" placeholder="10.00" required maxlength="26"
+        >金额 · 积分<input v-model="amount" placeholder="10.00" required maxlength="26"
       /></label>
       <label>调整原因<input v-model="reason" required maxlength="200" /></label>
       <label>关联编号（可选）<input v-model="reference" maxlength="128" /></label>
@@ -173,7 +176,7 @@ onMounted(() => load());
     </form>
     <div v-if="pending">
       <p>
-        {{ userId }} · {{ categories[pending.kind] }} {{ pending.amountUsd }} USD ·
+        {{ userId }} · {{ categories[pending.kind] }} {{ pending.amountPoints }} 积分 ·
         {{ pending.reason }}
       </p>
       <p>请求编号 {{ pending.requestId }}</p>
@@ -190,7 +193,7 @@ onMounted(() => load());
     </div>
     <strong>人工调整记录</strong>
     <p>
-      各应用共享钱包中的 Credits。模型扣款请在 XA LLM
+      各应用共享同一份积分余额。模型扣款请在 XA LLM
       使用情况中核对，批量检查费用请查看任务启动回执。
     </p>
     <p v-if="!history?.rows.length">暂无调整记录。</p>
@@ -199,7 +202,7 @@ onMounted(() => load());
         >{{ new Date(row.createdAt).toLocaleString() }} · {{ categories[row.kind] }} ·
         {{ row.actor }}</span
       >
-      <b>{{ row.applied ? row.amountUsd + " USD" : "已拒绝" }}</b
+      <b>{{ row.applied ? row.amountPoints + " 积分" : "已拒绝" }}</b
       ><span>{{ row.reason }} {{ row.reference }}</span>
       <small>{{ row.requestId }}</small>
     </div>
@@ -212,7 +215,7 @@ onMounted(() => load());
   </section>
 </template>
 <style scoped>
-.usd-account {
+.points-account {
   display: grid;
   gap: 16px;
   margin-bottom: 24px;

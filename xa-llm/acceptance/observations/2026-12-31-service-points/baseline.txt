@@ -1,0 +1,14 @@
+WALLET mode=same users=1 batches=600 p50us=1781 p95us=2583 p99us=3082 walletP50us=664 walletP95us=1029 walPerBatch=277 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=1755 p95us=2704 p99us=4021 walletP50us=694 walletP95us=1138 walPerBatch=1989 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=2905 p95us=4609 p99us=5774 walletP50us=1435 walletP95us=2917 walPerBatch=18148 archived=0 historyBytes=0
+WALLET mode=one users=100 batches=60 p50us=2645 p95us=3561 p99us=5684 walletP50us=1457 walletP95us=2119 walPerBatch=18431 archived=60 historyBytes=24576
+WALLET mode=all users=100 batches=60 p50us=3571 p95us=4708 p99us=5066 walletP50us=2371 walletP95us=2825 walPerBatch=47429 archived=6000 historyBytes=1032192
+CREDITS users=1 keys=1 cpuMs=3670 paid=false n=10000 elapsed=10.049 visibleP99=103 peak=120 wal=10253272
+ADMIT users=1 keys=1 n=10000 p50ns=1253 p95ns=85272 p99ns=728435 alloc50=192 alloc95=256
+CREDITS users=1 keys=1 cpuMs=3760 paid=true n=10000 elapsed=10.010 visibleP99=104 peak=120 wal=10200672
+ADMIT users=1 keys=3 n=10000 p50ns=535 p95ns=7192 p99ns=29351 alloc50=136 alloc95=136
+CREDITS users=1 keys=3 cpuMs=1180 paid=true n=10000 elapsed=10.014 visibleP99=106 peak=100 wal=10217808
+CREDITS users=1000 keys=3000 cpuMs=2550 paid=false n=10000 elapsed=10.008 visibleP99=105 peak=100 wal=10593080
+ADMIT users=1000 keys=3000 n=10000 p50ns=1005 p95ns=7659 p99ns=23464 alloc50=136 alloc95=184
+CREDITS users=1000 keys=3000 cpuMs=1450 paid=true n=10000 elapsed=10.009 visibleP99=106 peak=100 wal=15313208
+REPORT bootstrapMs=45873 batches=71 rebuildMs=34292 allMs=[693, 694, 709, 734, 751, 818, 869] accountMs=[20, 20, 20, 20, 21, 22, 25] detailMs=[8, 8, 8, 8, 9, 10, 20] historyBytes=20955136 creditProjectionBytes=26910720 usageBytes=336609280

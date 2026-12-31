@@ -4,7 +4,7 @@ import { callerHeaders, HttpOriginError, type TaskCaller } from "@/task-caller";
 import { captureTaskCaller, expireLogin, llmIdentity, recheckLogin } from "../identity";
 
 export const accessReasons: Record<string, string> = {
-  insufficient_credits: "余额不足，请联系管理员补充 Credits。免费渠道仍可使用。",
+  insufficient_credits: "余额不足，请联系管理员补充积分。免费渠道仍可使用。",
   user_concurrency_exceeded: "已达到此账号的共享并发上限，请等其他请求完成。",
   settlement_unavailable: "消费结算暂时不可用，请稍后再试。",
   model_price_unavailable: "模型缺少标准单价，请联系管理员核对或使用其他模型。",
@@ -32,11 +32,16 @@ export const accessReasons: Record<string, string> = {
 };
 
 export const apiErrors: Record<string, string> = {
+  video_price_unavailable: "该型号或规格缺少可核对的价卡，无法付费生成。",
+  video_state_changed: "任务状态已变化，请刷新任务后确认。",
+  video_recheck_required: "请使用原账号复查后再核实是否免收。",
+  invalid_video_request: "请核对视频型号、参数与时长范围。",
+  video_lookup_delayed: "该账号正在查询，请稍后再试。",
   invalid_invitation: "邀请链接已失效，请联系邀请人获取新链接。",
   invitation_disabled: "当前环境未开放邀请注册，请联系管理员。",
   invitation_changed: "邀请条件或授权已更新，请重新核对方案。",
   invitation_unavailable: "暂时无法核对邀请，请稍后刷新。",
-  invalid_amount: "赠送金额和预算须为非负美元金额，最多六位小数。",
+  invalid_amount: "赠送金额和预算须为非负积分数，最多六位小数。",
   invalid_name: "请填写有效的显示名称。",
   invalid_limit: "开户人数上限须为正整数。",
   already_enrolled: "此身份已领取过注册赠送，请使用原账号登录或联系邀请人。",
@@ -171,7 +176,8 @@ export async function workspaceRequest(
   signal: AbortSignal,
   suffix: string,
   body?: Record<string, unknown>,
-  caller?: TaskCaller
+  caller?: TaskCaller,
+  keyId?: string
 ): Promise<unknown> {
   const invitation = suffix.startsWith("/invitations/");
   const enrollment =
@@ -194,6 +200,9 @@ export async function workspaceRequest(
         : invitation && enrollment
           ? bindingHeaders()
           : {}),
+      ...(keyId && suffix === "/usage/videos/quote"
+        ? { "X-XA-Consumption-Key-Id": keyId }
+        : {}),
       ...(body ? { "Content-Type": "application/json" } : {})
     },
     redirect: "error",
@@ -226,7 +235,10 @@ export async function workspaceRequest(
   if (!signal.aborted && response.status === 403 && String(json?.code) === "12013")
     await recheckLogin(auth?.browser ?? auth?.accessKey);
   if (!response.ok)
-    throw new WorkspaceApiError(String(json?.code ?? ""), response.status);
+    throw new WorkspaceApiError(
+      String(json?.code ?? json?.error?.code ?? ""),
+      response.status
+    );
   if (signal.aborted) throw new WorkspaceApiError("expired");
   return json;
 }
@@ -275,7 +287,8 @@ export type WorkspaceTransport = (
   signal: AbortSignal,
   suffix: string,
   body?: Record<string, unknown>,
-  caller?: TaskCaller
+  caller?: TaskCaller,
+  keyId?: string
 ) => Promise<unknown>;
 
 export const apiTransportKey: InjectionKey<WorkspaceTransport> =
@@ -290,8 +303,9 @@ export function useWorkspaceApi() {
       signal: AbortSignal,
       suffix: string,
       body?: Record<string, unknown>,
-      caller?: TaskCaller
-    ) => transport(base, signal, suffix, body, caller),
+      caller?: TaskCaller,
+      keyId?: string
+    ) => transport(base, signal, suffix, body, caller, keyId),
     supply: (
       base: string,
       signal: AbortSignal,

@@ -1,8 +1,8 @@
 import type { PersonalKey } from "./keys";
 export function protection(key?: PersonalKey) {
   return {
-    daily: key?.dailyLimitUsd ?? "",
-    total: key?.totalLimitUsd ?? "",
+    daily: key?.dailyLimitPoints ?? "",
+    total: key?.totalLimitPoints ?? "",
     concurrency: String(key?.maxConcurrency ?? ""),
     expiry: key?.expiresAt ? "keep" : "never",
     custom: ""
@@ -18,7 +18,7 @@ export function protectionChange(
     (form.daily && !valid.test(form.daily)) ||
     (form.total && !valid.test(form.total))
   )
-    throw new Error("请输入非负美元金额，整数最多 18 位，小数最多 6 位。");
+    throw new Error("请输入非负积分数，整数最多 18 位，小数最多 6 位。");
   if (
     form.concurrency &&
     (!/^[1-9][0-9]{0,3}$/.test(form.concurrency) || Number(form.concurrency) > 1024)
@@ -31,8 +31,8 @@ export function protectionChange(
   if (form.expiry === "custom" && !(until > now))
     throw new Error("请选择未来的截止时间。");
   return {
-    dailyLimitUsd: form.daily || null,
-    totalLimitUsd: form.total || null,
+    dailyLimitPoints: form.daily || null,
+    totalLimitPoints: form.total || null,
     maxConcurrency: form.concurrency ? Number(form.concurrency) : null,
     ...(form.expiry === "keep"
       ? {}
@@ -55,22 +55,22 @@ export function statuses(key: PersonalKey, usable: boolean) {
   if (key.maxConcurrency && spend && spend.activeCalls >= key.maxConcurrency)
     labels.push("并发已满");
   if (
-    key.dailyLimitUsd &&
-    spend?.dailyUsd &&
-    units(spend.dailyUsd) >= units(key.dailyLimitUsd)
+    key.dailyLimitPoints &&
+    spend?.dailyPoints &&
+    units(spend.dailyPoints) >= units(key.dailyLimitPoints)
   )
     labels.push("今日达限");
   if (
-    key.totalLimitUsd &&
-    spend?.totalUsd &&
-    units(spend.totalUsd) >= units(key.totalLimitUsd)
+    key.totalLimitPoints &&
+    spend?.totalPoints &&
+    units(spend.totalPoints) >= units(key.totalLimitPoints)
   )
     labels.push("累计达限");
   return labels.join(" · ") || "使用中";
 }
 
 export function amount(value?: string | null) {
-  return value == null ? "—" : "$" + value;
+  return value == null ? "—" : value + " 积分";
 }
 export function date(value?: string | null) {
   return value ? new Date(value).toLocaleString() : "—";

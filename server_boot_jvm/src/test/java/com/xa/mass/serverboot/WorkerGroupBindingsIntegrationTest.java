@@ -87,7 +87,7 @@ class WorkerGroupBindingsIntegrationTest {
                 document = Jsons.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
             }
             var checks = (Map<String,Object>) document.get("checks");
-            checks.put("group-c-md5", Map.of("unitPriceUsd", "0.000001", "label", "Group C MD5", "checkType", "md5-prefix-demo-batch-v1", "workerGroupId", GROUP,
+            checks.put("group-c-md5", Map.of("unitPricePoints", "0.000001", "label", "Group C MD5", "checkType", "md5-prefix-demo-batch-v1", "workerGroupId", GROUP,
                     "execution", Map.of("eventCode", EVENT, "refill", supply(), "seedsPerItem", 10,
                             "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of()))));
             Files.writeString(configurationFile, Jsons.toJson(document));
@@ -167,15 +167,15 @@ class WorkerGroupBindingsIntegrationTest {
                 } else {
                     assertThat(call(http, base, "GET", "/api/v1/batch-checks/configuration", null).toString()).doesNotContain("poolGroups", "newScopeRequired");
                     call(http, base, "POST", "/api/v1/credits/accounts/proof/adjustments", Map.of(
-                            "requestId", UUID.randomUUID().toString(), "kind", "grant", "amountUsd", "0.0001", "reason", "Group binding proof fixture"));
+                            "requestId", UUID.randomUUID().toString(), "kind", "grant", "amountPoints", "0.0001", "reason", "Group binding proof fixture"));
                     String business = (String) call(http, base, "POST", "/api/v1/batch-checks/tasks", Map.of("requestId", "business-group-c", "checkId", "group-c-md5")).get("taskId");
                     var imported = send(http, base, "POST", "/api/v1/batch-checks/tasks/" + business + "/seeds:import", String.join("\n", seeds), "text/plain");
                     assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("uniqueCount", 23L);
                     var quote = call(http, base, "GET", "/api/v1/batch-checks/tasks/" + business + "/credits", null);
-                    assertThat(quote).containsEntry("seedCount", 23L).containsEntry("amountUsd", "0.000023");
+                    assertThat(quote).containsEntry("seedCount", 23L).containsEntry("amountPoints", "0.000023");
                     call(http, base, "POST", "/api/v1/tasks/" + business + "/approve", Map.of("expectedItemCount", 3,
                             "credits", Map.of("requestId", UUID.randomUUID().toString(),
-                                    "expectedSeedCount", quote.get("seedCount"), "expectedAmountUsd", quote.get("amountUsd"))));
+                                    "expectedSeedCount", quote.get("seedCount"), "expectedAmountPoints", quote.get("amountPoints"))));
                     await(() -> {
                         if (hostFailure.get() != null) throw new AssertionError("Proof Host failed", hostFailure.get());
                         return "terminal".equals(call(http, base, "GET", "/api/v1/projects/batch-checks/tasks/" + business, null).get("scoreBand"));

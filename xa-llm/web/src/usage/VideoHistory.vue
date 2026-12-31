@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { z } from "zod";
-import { useWorkspaceApi } from "../shared/api";
+import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
+import { ElDialog } from "element-plus";
+import { billing, quoteSchema, receiptSchema } from "./video";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
 import { usageSelection } from "./selection";
@@ -31,6 +33,7 @@ const explanations: Record<string, string> = {
   video_parameter_rejected: "上游未接受生成参数。",
   video_generation_failed: "上游生成失败。",
   video_lookup_missing: "暂时未找到上游任务，保留最后确认状态。",
+  video_lookup_unavailable: "原账号查询连续失败，保留最后确认状态。",
   video_rate_limited: "上游请求过于频繁。",
   video_model_unavailable: "上游账号未开通该型号，或型号已下线。请联系管理员核对。",
   video_supply_forbidden: "上游账号没有生成权限，请联系管理员核对。",
@@ -46,6 +49,7 @@ const video = z.strictObject({
   model: z.string(),
   channel: z.string(),
   status: z.enum(Object.keys(statuses) as (keyof typeof statuses)[]),
+  submittedAt: count,
   createdAt: count,
   updatedAt: count,
   details: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])),
@@ -54,9 +58,89 @@ const video = z.strictObject({
   error: z.string().nullish(),
   userId: z.string().nullish(),
   host: z.string().nullish(),
-  instance: z.string().nullish()
+  instance: z.string().nullish(),
+  billing: z.enum(Object.keys(billing) as (keyof typeof billing)[]),
+  quote: quoteSchema.nullish(),
+  receipt: receiptSchema.nullish(),
+  review: z.string().nullish(),
+  checkedAt: count.nullish(),
+  finishedAt: count.nullish(),
+  lateEvidence: z.boolean(),
+  deleted: z.boolean()
 });
-const page = z.strictObject({ total: count, items: z.array(video) });
+const page = z.strictObject({
+  total: count,
+  items: z.array(video),
+  canWaive: z.boolean()
+});
+type Video = z.infer<typeof video>;
+const issues: Record<string, string> = {
+  submission_unknown: "提交结果未知，请勿重新生成",
+  missing_usage: "最终计量缺失或与原报价不符",
+  lookup_missing: "无法确认原上游任务",
+  lookup_unavailable: "原账号暂时无法核实执行结果"
+};
+const inspected = ref<Video>(),
+  acting = ref(false),
+  detailError = ref(""),
+  reason = ref("");
+let detail: AbortController | undefined;
+let waiver: { id: string; requestId: string; reason: string } | undefined;
+function close() {
+  detail?.abort();
+  inspected.value = undefined;
+  acting.value = false;
+  detailError.value = "";
+  reason.value = "";
+  waiver = undefined;
+}
+async function inspect(row: Video, action: "" | "recheck" | "waive" = "") {
+  if (acting.value) return;
+  if (!action) {
+    close();
+    inspected.value = row;
+  }
+  const id = row.id;
+  if (action === "waive") {
+    if (!reason.value.trim() || !result.value?.canWaive || !row.checkedAt) return;
+    if (!window.confirm("确认免收本任务并释放预留？后续收到用量也不会自动扣款。"))
+      return;
+    if (waiver?.id !== id || waiver.reason !== reason.value.trim())
+      waiver = { id, requestId: crypto.randomUUID(), reason: reason.value.trim() };
+  }
+  const request = (detail = new AbortController());
+  acting.value = true;
+  detailError.value = "";
+  try {
+    const response = video.parse(
+      await api.request(
+        props.base,
+        request.signal,
+        "/usage/videos/" +
+          id +
+          (action ? "/" + action : "?scope=" + (global.value ? "global" : "me")),
+        !action
+          ? undefined
+          : action === "waive"
+            ? { requestId: waiver!.requestId, reason: waiver!.reason }
+            : {}
+      )
+    );
+    if (request.signal.aborted) return;
+    if (response.id !== id) throw new Error();
+    inspected.value = response;
+    if (action) await load(true);
+  } catch (e) {
+    if (!request.signal.aborted)
+      detailError.value =
+        e instanceof WorkspaceApiError ? e.message : "结果未确认，请刷新任务后核对。";
+  } finally {
+    if (!request.signal.aborted) acting.value = false;
+  }
+}
+function timestamp(ms: number) {
+  return new Date(ms).toLocaleString();
+}
 const url = z
   .string()
   .url()
@@ -97,7 +181,11 @@ function resetScope() {
   target.value = undefined;
   global.value = !global.value;
 }
-async function load() {
+const bill = computed(() =>
+  typeof route.query.billing === "string" ? route.query.billing : ""
+);
+async function load(retainDetail = false) {
+  if (!retainDetail) close();
   active?.abort();
   clearLinks();
   const session = (active = new AbortController());
@@ -107,6 +195,7 @@ async function load() {
   if (
     (route.query.key !== undefined && !selected.value.key) ||
     (route.query.model !== undefined && !selected.value.model) ||
+    (route.query.billing !== undefined && !Object.hasOwn(billing, bill.value)) ||
     (route.query.status !== undefined && !Object.hasOwn(statuses, state.value))
   ) {
     error.value = "视频筛选条件无效，请清除后重新查询。";
@@ -118,6 +207,7 @@ async function load() {
   });
   if (selected.value.key) params.set("key", selected.value.key);
   if (selected.value.model) params.set("model", selected.value.model);
+  if (bill.value) params.set("billing", bill.value);
   if (state.value) params.set("status", state.value);
   if (global.value && target.value) {
     params.set("host", target.value.host);
@@ -135,7 +225,7 @@ async function load() {
     if (!session.signal.aborted) result.value = data;
   } catch {
     if (!session.signal.aborted)
-      error.value = "暂时无法读取视频任务，请核对内测资格或稍后刷新。";
+      error.value = "暂时无法读取视频任务，请核对访问权限或稍后刷新。";
   } finally {
     if (!session.signal.aborted) pending.value = false;
   }
@@ -176,6 +266,7 @@ function turn(next: number) {
   void load();
 }
 onBeforeUnmount(() => {
+  close();
   active?.abort();
   clearLinks();
 });
@@ -191,7 +282,7 @@ function date(seconds: number) {
     <header>
       <div>
         <h2>{{ global ? "应用视频任务" : "我的视频任务" }}</h2>
-        <p>内测仅记录生成 Token · XA Mass 钱包扣款 $0 · 任务进度约每 10 秒核对一次</p>
+        <p>按任务查看实际用量和积分。预留仅占用可用余额，最终结算后计入消费。</p>
       </div>
       <div class="llm-inline">
         <button
@@ -202,7 +293,7 @@ function date(seconds: number) {
         >
           {{ global ? "返回本人" : "查看全部" }}
         </button>
-        <button type="button" :disabled="pending" class="llm-button" @click="load">
+        <button type="button" :disabled="pending" class="llm-button" @click="load()">
           刷新任务
         </button>
       </div>
@@ -260,6 +351,14 @@ function date(seconds: number) {
           </option>
         </select></label
       >
+      <label
+        >结算状态<select :value="bill" @change="change('billing', $event)">
+          <option value="">全部结算状态</option>
+          <option v-for="(caption, key) in billing" :key="key" :value="key">
+            {{ caption }}
+          </option>
+        </select></label
+      >
       <router-link :to="{ path: '/llm/usage', query: { kind: 'video' } }"
         >清除筛选</router-link
       >
@@ -277,6 +376,7 @@ function date(seconds: number) {
               <th>状态</th>
               <th>规格</th>
               <th>生成 Token</th>
+              <th>积分与凭证</th>
               <th>结果</th>
             </tr>
           </thead>
@@ -328,7 +428,22 @@ function date(seconds: number) {
                 >
               </td>
               <td>
-                <template v-if="!global && row.status === 'succeeded'">
+                <button type="button" class="llm-text" @click="inspect(row)">
+                  {{ billing[row.billing] }}
+                </button>
+                <small v-if="row.receipt"
+                  >实扣 {{ row.receipt.debitedPoints }} 积分</small
+                >
+                <small v-else-if="row.quote?.mode === 'paid'"
+                  >预留 {{ row.quote.reservedPoints }} 积分</small
+                >
+                <small v-if="row.lateEvidence" class="llm-warning"
+                  >回执有变化，请核对</small
+                >
+              </td>
+              <td>
+                <span v-if="row.deleted">已删除 · 保留凭证</span>
+                <template v-else-if="!global && row.status === 'succeeded'">
                   <button type="button" class="llm-text" @click="downloadLinks(row.id)">
                     获取下载链接
                   </button>
@@ -369,9 +484,164 @@ function date(seconds: number) {
         </button>
       </footer>
     </template>
+    <ElDialog
+      v-if="inspected"
+      :model-value="true"
+      width="min(580px,95vw)"
+      title="视频任务凭证"
+      @close="close"
+    >
+      <div class="receipt">
+        <strong
+          >{{ inspected.model }} · {{ statuses[inspected.status] }} ·
+          {{ billing[inspected.billing] }}</strong
+        >
+        <small
+          >{{ inspected.id }} · 提交于 {{ timestamp(inspected.submittedAt) }}</small
+        >
+        <p v-if="inspected.quote?.mode === 'paid' && !inspected.receipt">
+          当前预留 {{ inspected.quote.reservedPoints }} 积分 · 已等待约
+          {{ Math.max(0, Math.floor((Date.now() - inspected.submittedAt) / 60000)) }}
+          分钟
+        </p>
+        <p v-if="inspected.finishedAt">
+          任务完成于 {{ timestamp(inspected.finishedAt) }}
+        </p>
+        <template v-if="inspected.quote">
+          <p>
+            {{ inspected.quote.groupName }} · {{ inspected.channel }} ·
+            {{
+              inspected.quote.mode === "paid"
+                ? "钱包扣款"
+                : inspected.quote.mode === "free"
+                  ? "免费"
+                  : "仅统计"
+            }}
+            · 倍率 {{ inspected.quote.multiplier }}
+          </p>
+          <p>
+            {{ inspected.quote.draft ? "样片" : "视频" }} ·
+            {{ inspected.quote.resolution }} · {{ inspected.quote.ratio }} ·
+            {{
+              inspected.quote.automaticDuration
+                ? "智能时长"
+                : inspected.quote.outputSecondsLimit
+                  ? inspected.quote.outputSecondsLimit + " 秒"
+                  : "时长未核实"
+            }}
+            {{ inspected.quote.videoInput ? " · 含参考视频" : "" }}
+          </p>
+          <p>
+            {{ inspected.quote.version }} ·
+            {{ inspected.quote.upstreamModel ?? inspected.model }} ·
+            {{
+              inspected.quote.unitPricePoints == null
+                ? "缺少标准价"
+                : inspected.quote.unitPricePoints + " 积分 / 百万 Token"
+            }}
+          </p>
+          <p v-if="inspected.quote.inputSecondsLimit">
+            参考视频预估按合计 {{ inspected.quote.inputSecondsLimit }} 秒上限
+          </p>
+          <p>
+            预估 {{ inspected.quote.estimatedTokens?.toLocaleString() ?? "未知" }} Token
+            · 创建时预留 {{ inspected.quote.reservedPoints }} 积分
+          </p>
+        </template>
+        <p v-else>内测任务仅保留历史用量，不补扣。</p>
+        <p>
+          实际生成 {{ inspected.completionTokens?.toLocaleString() ?? "未确认" }} Token
+        </p>
+        <template v-if="inspected.receipt">
+          <p>
+            标准价值 {{ inspected.receipt.valuePoints ?? "—" }} · 消费计价
+            {{ inspected.receipt.consumptionPoints ?? "—" }}
+          </p>
+          <strong>钱包实扣 {{ inspected.receipt.debitedPoints }} 积分</strong>
+          <p>
+            结算处理 {{ timestamp(inspected.receipt.recordedAt) }}
+            <template v-if="inspected.receipt.postingDay">
+              · 记账日 {{ inspected.receipt.postingDay }}</template
+            >
+          </p>
+          <p v-if="inspected.receipt.actor">
+            免收操作人 {{ inspected.receipt.actor }} · {{ inspected.receipt.reason }}
+          </p>
+        </template>
+        <p v-if="inspected.review && !inspected.receipt" class="llm-warning">
+          {{ issues[inspected.review] ?? "等待原账号核实"
+          }}<template v-if="inspected.checkedAt">
+            · 上次复查 {{ timestamp(inspected.checkedAt) }}，仍缺可靠回执</template
+          >
+        </p>
+        <p v-if="inspected.lateEvidence" role="alert">
+          后续回执与已确认结果有差异，原结算保持不变。
+        </p>
+        <template
+          v-if="
+            global &&
+            (inspected.billing === 'review' ||
+              (inspected.billing === 'waived' && inspected.status !== 'uncertain'))
+          "
+        >
+          <small v-if="inspected.review === 'submission_unknown'"
+            >未取得上游任务号，无法自动匹配。请核对原账号的提交记录，避免重复生成。</small
+          >
+          <button
+            type="button"
+            class="llm-text"
+            :disabled="acting"
+            @click="inspect(inspected, 'recheck')"
+          >
+            {{
+              inspected.review === "submission_unknown"
+                ? "核对提交凭证"
+                : "用原账号复查"
+            }}
+          </button>
+          <template
+            v-if="
+              result?.canWaive && inspected.billing === 'review' && inspected.checkedAt
+            "
+          >
+            <label
+              >免收原因<input v-model="reason" maxlength="256" :disabled="acting"
+            /></label>
+            <button
+              type="button"
+              class="llm-button"
+              :disabled="acting || !reason.trim()"
+              @click="inspect(inspected, 'waive')"
+            >
+              免收并释放预留
+            </button>
+          </template>
+        </template>
+        <p v-if="detailError" role="alert">{{ detailError }}</p>
+      </div>
+    </ElDialog>
   </section>
 </template>
 <style scoped>
+.receipt {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.receipt p {
+  margin: 0;
+}
+.receipt small {
+  max-width: none;
+}
+.receipt input {
+  margin-left: 8px;
+  width: min(320px, 75%);
+}
+.receipt button {
+  justify-self: start;
+}
+
 header,
 footer,
 .filters {

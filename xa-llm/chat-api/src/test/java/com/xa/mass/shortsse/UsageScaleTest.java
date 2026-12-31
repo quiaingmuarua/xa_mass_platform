@@ -168,7 +168,7 @@ class UsageScaleTest {
                     var r=q.statistics(admin,filter);
                     times.add((System.nanoTime()-t)/1_000_000);
                     assertThat(r.totals().completed()).isPositive();
-                    assertThat(r.totals().consumptionUsd()).isEqualTo(r.totals().valueUsd());
+                    assertThat(r.totals().consumptionPoints()).isEqualTo(r.totals().valuePoints());
                     assertThat(r.totals().consumptionValued()).isEqualTo(r.totals().completed());
                 }
                 Collections.sort(times);

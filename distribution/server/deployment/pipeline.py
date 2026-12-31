@@ -134,7 +134,7 @@ class Pipeline:
             recordedAt=current.get("completedAt", current.get("createdAt")),
             continuity=current.get("continuity"),
             standingWorkers=current.get("standingAfter", current.get("standingBefore")),
-            pricesUsd=current.get("effectivePricesUsd"),
+            pricesPoints=current.get("effectivePricesPoints"),
             acceptance=self.acceptance_report(current),
             **self.plan,
             **self.detail,

@@ -304,7 +304,7 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     };
     const endpoint = "https://video.example.com/api/v3/contents/generations/tasks";
     directory.apiProviders.video = {
-      displayName: "Seedance 内测",
+      displayName: "Seedance 视频",
       addressMode: "fixed",
       authentication: "bearer",
       protocol: "seedance",
@@ -543,8 +543,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
         trackingSince: key.createdAt,
         reportingDay: new Date().toISOString().slice(0, 10),
         reportingZone: "UTC",
-        dailyUsd: "0",
-        totalUsd: "0",
+        dailyPoints: "0",
+        totalPoints: "0",
         available: true,
         activeCalls: calls.get(key.keyId) ?? 0,
         lastUsedAt: used.get(key.keyId)
@@ -647,7 +647,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
       secretRevision: old?.secretRevision ?? 1,
       secretResetAt: old?.secretResetAt,
       ...Object.fromEntries(
-        ["expiresAt", "dailyLimitUsd", "totalLimitUsd", "maxConcurrency"].map(
+        ["expiresAt", "dailyLimitPoints", "totalLimitPoints", "maxConcurrency"].map(
           (field) => [
             field,
             Object.hasOwn(body, field) ? body[field] : old?.[field as keyof PersonalKey]

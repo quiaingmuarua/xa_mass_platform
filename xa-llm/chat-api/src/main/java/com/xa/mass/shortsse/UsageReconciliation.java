@@ -24,11 +24,12 @@ public final class UsageReconciliation {
     public record Totals(long requests,long completed,long failures,long interruptions,long refused,
                          String tokens,Portion input,Portion output,Portion cacheRead,Portion cacheWrite,
                          long priced,long estimated,long unpriced,long incomplete,long missingFinal,
-                         String valueUsd,String exactUsd,String estimatedUsd,String consumptionUsd,long valued,
-                         long free,long legacy,long observationOnly,long unbillable,String debitedUsd,long debitCount,
+                         String valuePoints,String exactPoints,String estimatedPoints,String consumptionPoints,long valued,
+                         long free,long legacy,long observationOnly,long unbillable,String debitedPoints,long debitCount,
                          long legacyDebit,long legacyMeter,String legacyValueUsd,long conditionalCount,
-                         long unattributed,long anomalies,Portion failedTokens,String failedUsd,
-                         String failedConsumptionUsd,long failedValued,long failedConsumptionValued) {}
+                         long unattributed,long anomalies,Portion failedTokens,String failedPoints,
+                         String failedConsumptionPoints,long failedValued,long failedConsumptionValued,
+                         String priorValueUsd,String priorExactUsd,String priorEstimatedUsd,String priorFailedUsd) {}
     @Schema(name="UsageBusinessSubject")
     public record Subject(String kind,String userId,String agentId,String host,String instance) {}
     @Schema(name="UsageBusinessRow")
@@ -42,8 +43,8 @@ public final class UsageReconciliation {
                          Long createdAt,LocalDate coveredFrom,boolean partialHistory,boolean catchingUp,
                          boolean gap,Long gapFrom,Long gapTo,boolean settlementPending) {}
     @Schema(name="UsageBusinessWallet")
-    public record Wallet(String zone,long enabledAt,String status,String businessUsd,String completedUsd,String postedUsd,
-                         String calendarDifferenceUsd,String postedFromOutsideUsd,String postedLaterUsd,String postingDifferenceUsd) {}
+    public record Wallet(String zone,long enabledAt,String status,String businessPoints,String completedPoints,String postedPoints,
+                         String calendarDifferencePoints,String postedFromOutsidePoints,String postedLaterPoints,String postingDifferencePoints) {}
     @Schema(name="UsageBusinessReport")
     public record Report(Period period,String snapshot,Totals global,Totals users,Totals agents,Totals instances,
                          List<Difference> differences,String groupBy,Row selected,List<Day> trend,
@@ -261,7 +262,7 @@ public final class UsageReconciliation {
         if (target!=null && !axis.equals(target.userId!=null?"user":Set.of("instance","unassigned").contains(target.kind)?"instance":"agent")
                 || !Set.of("user","agent","instance").contains(axis)) throw invalid();
         var order=switch(p.getOrDefault("sort","value")) {
-            case "value" -> Field.dollars;
+            case "value" -> Field.service_points;
             case "consumption" -> Field.consumption;
             case "debited" -> Field.debited;
             case "requests" -> Field.requests;

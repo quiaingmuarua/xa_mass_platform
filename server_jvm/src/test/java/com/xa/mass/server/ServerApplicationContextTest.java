@@ -511,7 +511,7 @@ class ServerApplicationContextTest {
         assertPositiveOptionalBound(schemas, TaskItemRequest.class, "ttlMillis", null);
         assertPositiveOptionalBound(schemas, TaskRpcCallRequest.class, "waitTimeoutMillis", 60_000L);
         assertPositiveOptionalBound(schemas, DirectCallRequest.class, "waitTimeoutMillis", 10_000L);
-        assertThat(schemas.path("Adjustment").path("properties").path("amountUsd").path("type").asText())
+        assertThat(schemas.path("Adjustment").path("properties").path("amountPoints").path("type").asText())
                 .isEqualTo("string");
     }
 

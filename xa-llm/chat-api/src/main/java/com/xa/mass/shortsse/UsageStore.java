@@ -33,6 +33,8 @@ public final class UsageStore implements AutoCloseable, WalletReconciliation.Liv
     public record SettlementHealth(String status,int inFlight,int waiting,Long oldestMs,
                                    int maxOutstanding,long maxWaitMs,String reason) {}
 
+    PlatformWallet wallet() { return accounts; }
+    UsageDatabase ledger() { return db; }
     PlatformWallet.Balance balance(String user) { return accounts.balance(user); }
 
     synchronized SettlementHealth settlementHealth() {

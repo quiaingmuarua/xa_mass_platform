@@ -164,7 +164,7 @@ refresh or logout/login; it never retries a write or changes the caller.
 
 ## User credit accounts
 
-Open **我的钱包** for personal USD Credits, or **用户管理 → 钱包** for a directory user.
+Open **我的钱包** for personal service points, or **用户管理 → 钱包** for a directory user.
 Platform Wallet is shared by the user across authorized applications. It shows available and settled funds, unconfirmed spend and manual adjustments.
 Use **核对调整** and **确认调整** to fund a directory account. Never invent a new
 request ID after losing a reply. Use **查询原结果** first. Account data is scoped to
@@ -172,6 +172,7 @@ the current login. Project permissions alone never grant cross-user access.
 While the wallet reports an unconfirmed balance, adjustment history and original
 receipt lookup remain available. The panel hides stale balances and pauses new edits.
 
+All customer balances and limits use points. Source currency labels describe the original reference only.
 Platform wallet managers can open **钱包对账** or **期间对账** in a user's wallet.
 Select up to 62 site dates. The overview includes every wallet in its totals even
 when filtering the user list. Choose **存在差异** or **证据不足或待确认**, open a
@@ -183,13 +184,13 @@ against the projection or choose the completion-date view to investigate late
 settlement. Refresh manually. The Mock has no authoritative database evidence.
 See [the report contract](../server_jvm/README.md#wallet-reconciliation).
 
-The Batch Checks editor takes `unitPriceUsd` as a decimal string. An empty migrated
+The Batch Checks editor takes `unitPricePoints` as a decimal string. An empty migrated
 price means that creation is disabled. Set a positive price to at most six decimal
 places and activate the saved settings. Creating a Task fixes its price. Before
 approval the dialog loads the actual seed count, amount and account availability.
 The original attempt remains available when approval is interrupted.
 The mock Console and Batch Checks use one shared account per user and store integer
-micro-USD for the demonstration. Live balances can have up to 16 decimal places.
+millionths of a point for the demonstration. Live balances can have up to 16 decimal places.
 
 ## Requirements and local run
 
@@ -475,6 +476,15 @@ late preparation/call responses stay attached to their original operation.
 SDK guide and task history. Enter through the model or personal Key. Personal
 history can request temporary media links for its owner. Global account
 tracing exposes no customer media. The Preview uses synthetic task rows only.
+In **用户组** review the mapped video prices, multiplier, affected users and
+Keys before activating a channel. Permission withdrawal preserves accepted
+work and saved Key selections. **视频接入指南** quotes an owned Key on demand.
+**视频任务** separates the original reservation from the confirmed charge and
+can filter unresolved tasks. Managers can recheck the original account. Only
+a platform wallet manager who also manages chat can record a waiver.
+Show video reservations within reserved points and Key occupancy. Customer
+lists, exports, trends and agent months separate Messages and video pricing,
+generation counts and actual debits. A video's tokens never enter text totals.
 
 In a [local Preview](../distribution/server/PREVIEW.md#console-chat), use the printed
 HTTP origin for both workspaces in the same tab. The integration guide uses the

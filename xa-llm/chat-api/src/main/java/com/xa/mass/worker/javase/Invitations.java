@@ -12,38 +12,38 @@ import java.sql.*;
 import java.util.*;
 import java.util.function.BiPredicate;
 
-import static com.xa.mass.server.credits.PlatformWallet.usd;
+import static com.xa.mass.server.credits.PlatformWallet.points;
 
 /** Public links are mutable. A customer's original attribution and the amount actually sent are not. */
 public final class Invitations {
     public record InvitationOption(String id,String name,String authorization,List<String> models,
                          boolean playground,boolean chargeCredits,boolean freePlayground) {}
-    public record InvitationSettings(long revision,String group,String authorization,String giftUsd,
-                           String budgetUsd,Long maxEnrollments) {}
-    public record InvitationLink(long revision,String token,boolean enabled,String group,String giftUsd,String budgetUsd,
-                       Long maxEnrollments,long enrolled,String grantedUsd,String status) {
+    public record InvitationSettings(long revision,String group,String authorization,String giftPoints,
+                           String budgetPoints,Long maxEnrollments) {}
+    public record InvitationLink(long revision,String token,boolean enabled,String group,String giftPoints,String budgetPoints,
+                       Long maxEnrollments,long enrolled,String grantedPoints,String status) {
         @Override public String toString() { return "InvitationLink"; }
     }
-    public record InvitationManagement(boolean direct,String availableUsd,boolean reconciling,
+    public record InvitationManagement(boolean direct,String availablePoints,boolean reconciling,
                              boolean configured,List<InvitationOption> options,InvitationLink invitation) {}
     public record InvitationPreview(String sponsor,boolean direct,String group,List<String> models,boolean playground,
-                          boolean chargeCredits,String giftUsd,long revision,String status) {}
+                          boolean chargeCredits,String giftPoints,long revision,String status) {}
     public record InvitationActivation(String token,long revision,UUID requestId,String userId,String displayName) {
         @Override public String toString() { return "InvitationActivation"; }
     }
     /** Restricted to the existing offer editor. No link token or wallet data. */
-    public record InvitationSummary(boolean enabled,long enrolled,String giftUsd,String grantedUsd) {}
+    public record InvitationSummary(boolean enabled,long enrolled,String giftPoints,String grantedPoints) {}
     static InvitationSummary summary(Connection c,String agent) throws SQLException {
         try (var q=c.prepareStatement("SELECT enabled,enrolled,gift,granted FROM llm.invitations WHERE agent_id=?")) {
             q.setString(1,agent);
             try (var r=q.executeQuery()) {
                 return r.next() ? new InvitationSummary(r.getBoolean(1),r.getLong(2),
-                        usd(r.getBigDecimal(3)),usd(r.getBigDecimal(4))) : null;
+                        points(r.getBigDecimal(3)),points(r.getBigDecimal(4))) : null;
             }
         }
     }
 
-    public record InvitationReceipt(UUID requestId,String userId,String giftUsd) {}
+    public record InvitationReceipt(UUID requestId,String userId,String giftPoints) {}
     private record Row(UUID id,String agent,String token,long revision,boolean enabled,UUID group,
                        String offer,BigDecimal gift,BigDecimal budget,Long max,long enrolled,BigDecimal granted) {
         @Override public String toString() { return "InvitationRow"; }
@@ -152,7 +152,7 @@ public final class Invitations {
         if (row.max!=null && row.enrolled>=row.max) return "full";
         if (row.gift.signum()>0) {
             if (row.budget!=null && row.granted.add(row.gift).compareTo(row.budget)>0) return "budget";
-            if (wallet.reconciling() || new BigDecimal(wallet.availableUsd()).movePointRight(16).compareTo(row.gift)<0)
+            if (wallet.reconciling() || new BigDecimal(wallet.availablePoints()).movePointRight(16).compareTo(row.gift)<0)
                 return "funds";
         }
         return "ready";
@@ -173,18 +173,18 @@ public final class Invitations {
             if (row!=null) {
                 var selected=selected(options,row);
                 link=new InvitationLink(row.revision,row.token,row.enabled,selected==null ? null : selected.id,
-                        usd(row.gift),row.budget==null ? null : usd(row.budget),row.max,row.enrolled,
-                        usd(row.granted),status(row,selected,wallet));
+                        points(row.gift),row.budget==null ? null : points(row.budget),row.max,row.enrolled,
+                        points(row.granted),status(row,selected,wallet));
             }
-            return new InvitationManagement(agent==null,wallet==null ? null : wallet.availableUsd(),
+            return new InvitationManagement(agent==null,wallet==null ? null : wallet.availablePoints(),
                     wallet!=null && wallet.reconciling(),configured,options,link);
         }));
     }
 
     public InvitationManagement save(TaskCaller actor,InvitationSettings input) {
         if (!configured) throw new Failure(409,"invitation_disabled");
-        var gift=amount(input.giftUsd);
-        var budget=input.budgetUsd==null ? null : amount(input.budgetUsd);
+        var gift=amount(input.giftPoints);
+        var budget=input.budgetPoints==null ? null : amount(input.budgetPoints);
         if (input.maxEnrollments!=null && input.maxEnrollments<=0) throw new Failure(400,"invalid_limit");
         return consumption.withPolicy(() -> {
             var agent=source(actor);
@@ -276,7 +276,7 @@ public final class Invitations {
             var plan=review.option;
             return new InvitationPreview(row.agent==null ? "XA LLM" : directory.findUser(row.agent).displayName(),
                     row.agent==null,plan.name,plan.models,plan.playground,plan.chargeCredits,
-                    usd(row.gift),row.revision,review.status);
+                    points(row.gift),row.revision,review.status);
         });
     }
 
@@ -288,7 +288,7 @@ public final class Invitations {
                 try (var r=q.executeQuery()) {
                     if (!r.next()) return null;
                     if (!id.equals(r.getString(1)) || digest!=null && !digest.equals(r.getString(3))) throw changed();
-                    return new InvitationReceipt(request,id,usd(r.getBigDecimal(2)));
+                    return new InvitationReceipt(request,id,points(r.getBigDecimal(2)));
                 }
             }
         });
@@ -316,7 +316,7 @@ public final class Invitations {
             if (!review.status.equals("ready")) throw new Failure(409,review.status);
             consumption.enrollInvited(applicant,name,row.agent,row.gift,wallets,review.option.id,
                     (c,claims,day) -> record(c,row,input,digest,claims,day));
-            return new InvitationReceipt(input.requestId,input.userId,usd(row.gift));
+            return new InvitationReceipt(input.requestId,input.userId,points(row.gift));
         });
     }
 

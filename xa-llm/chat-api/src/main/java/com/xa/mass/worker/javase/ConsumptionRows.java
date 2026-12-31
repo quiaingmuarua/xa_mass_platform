@@ -92,10 +92,10 @@ final class ConsumptionRows {
         var approvals = new ArrayList<Approval>();
         read(c,"SELECT group_id,provider,model FROM llm.group_channel_models",r ->
                 selected.computeIfAbsent(List.of(r.getString(1),r.getString(2)), x -> new TreeSet<>()).add(r.getString(3)));
-        read(c,"SELECT group_id,provider,scope,multiplier_units FROM llm.group_channels",r ->
+        read(c,"SELECT group_id,provider,scope,multiplier_units,video_enabled FROM llm.group_channels",r ->
                 grants.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),
                         new ModelGroups.Grant(r.getString(3),selected.getOrDefault(
-                                List.of(r.getString(1),r.getString(2)),Set.of()),ModelGroups.multiplier(r.getLong(4)))));
+                                List.of(r.getString(1),r.getString(2)),Set.of()),ModelGroups.multiplier(r.getLong(4)),r.getBoolean(5))));
         read(c,"SELECT group_id,maker,provider FROM llm.group_defaults",r ->
                 defaults.computeIfAbsent(r.getString(1), x -> new HashMap<>()).put(r.getString(2),r.getString(3)));
         read(c,"SELECT id,name,description,enabled,revision,group_identity,charge_credits,user_concurrency FROM llm.user_groups",r ->
@@ -112,7 +112,7 @@ final class ConsumptionRows {
             var id = r.getString(1);
             keys.put(id,new Credential(r.getString(2),r.getString(3),new PersonalKey(id,r.getString(4),
                     r.getLong(5),r.getString(6),choices.getOrDefault(id,Map.of()),unavailable.getOrDefault(id,Set.of()),
-                    r.getBoolean(7), instant(r,8), usd(r,9), usd(r,10), r.getObject(11)==null ? null : Math.toIntExact(r.getLong(11)),
+                    r.getBoolean(7), instant(r,8), points(r,9), points(r,10), r.getObject(11)==null ? null : Math.toIntExact(r.getLong(11)),
                     r.getLong(12), instant(r,13))));
         });
         read(c,"SELECT user_id,host,local_id,definition,review FROM llm.remote_approvals ORDER BY 1,2,3",r ->
@@ -155,8 +155,8 @@ final class ConsumptionRows {
                         """,id,g.name(),g.description(),g.enabled(),g.revision(),g.groupIdentity(),g.chargeCredits(),g.userConcurrency());
                 update(c,"DELETE FROM llm.group_channels WHERE group_id=?",id);
                 for (var grant : g.channels().entrySet()) {
-                    update(c,"INSERT INTO llm.group_channels(group_id,provider,scope,multiplier_units) VALUES(?,?,?,?)",
-                            id,grant.getKey(),grant.getValue().scope(),grant.getValue().units());
+                    update(c,"INSERT INTO llm.group_channels(group_id,provider,scope,multiplier_units,video_enabled) VALUES(?,?,?,?,?)",
+                            id,grant.getKey(),grant.getValue().scope(),grant.getValue().units(),grant.getValue().videoEnabled());
                     for (var model : grant.getValue().models())
                         update(c,"INSERT INTO llm.group_channel_models VALUES(?,?,?)",id,grant.getKey(),model);
                 }
@@ -194,9 +194,9 @@ final class ConsumptionRows {
     private static Long epoch(String time) {
         return time == null ? null : java.time.Instant.parse(time).toEpochMilli();
     }
-    private static String usd(ResultSet r,int column) throws SQLException {
+    private static String points(ResultSet r,int column) throws SQLException {
         var units = r.getBigDecimal(column);
-        return units == null ? null : KeySpend.usd(units);
+        return units == null ? null : KeySpend.points(units);
     }
 
     static Map<String,KeySpend> loadSpend(Connection c, java.time.Clock clock, State state) throws SQLException {
@@ -209,9 +209,14 @@ final class ConsumptionRows {
         }
         // Executed only after changing the reporting zone. Never reprice or rebuild lifetime totals.
         if (changed) update(c,"""
-            WITH amounts AS (
+            WITH charges AS (
+                SELECT user_id,key_id,finished,debited FROM llm.usage_calls WHERE debited>0
+                UNION ALL
+                SELECT t.user_id,t.key_id,v.finished,v.debited FROM llm.video_receipts v
+                    JOIN llm.video_tasks t ON t.id=v.task_id WHERE v.debited>0
+            ), amounts AS (
                 SELECT s.key_id,coalesce(sum(u.debited),0) AS amount
-                FROM llm.key_spend s LEFT JOIN llm.usage_calls u
+                FROM llm.key_spend s LEFT JOIN charges u
                   ON u.user_id=s.user_id AND u.key_id=s.key_id AND u.finished>=s.tracking_since
                  AND u.finished>=? AND u.finished<? AND u.debited>0
                 WHERE s.reporting_zone<>? GROUP BY s.key_id
@@ -227,6 +232,13 @@ final class ConsumptionRows {
             if (credential==null || !credential.owner().equals(r.getString(2))) throw new SQLException("Key spend owner mismatch");
             result.put(id,new KeySpend(clock,r.getLong(3),r.getBigDecimal(4),
                     r.getObject(5,java.time.LocalDate.class),r.getBigDecimal(6)));
+        });
+        read(c,"SELECT key_id,user_id,amount FROM llm.video_holds",r -> {
+            var id=r.getString(1);
+            var key=state.keys().get(id);
+            if (key!=null && !key.owner().equals(r.getString(2))) throw new SQLException("Video hold owner mismatch");
+            var meter=result.get(id);
+            if (meter!=null) meter.hold(r.getBigDecimal(3));
         });
         for (String id:state.keys().keySet()) {
             if (!result.containsKey(id)) {
@@ -252,8 +264,8 @@ final class ConsumptionRows {
                         enabled,expires_at,daily_limit,total_limit,max_concurrency,secret_revision,secret_reset_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,id,credential.owner(),credential.hash(),key.name(),key.revision(),key.createdAt(),
-                    key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitUsd()),
-                    KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
+                    key.enabled(),epoch(key.expiresAt()),KeySpend.units(key.dailyLimitPoints()),
+                    KeySpend.units(key.totalLimitPoints()),key.maxConcurrency(),key.secretRevision(),epoch(key.secretResetAt())));
             revision(update(c,"INSERT INTO llm.key_spend(key_id,user_id,tracking_since) VALUES(?,?,?)",
                     id,credential.owner(),epoch(key.createdAt())));
         } else {
@@ -264,7 +276,7 @@ final class ConsumptionRows {
                       daily_limit=?,total_limit=?,max_concurrency=?,secret_revision=?,secret_reset_at=?
                     WHERE id=? AND user_id=? AND revision=? AND credential_hash=?
                     """,credential.hash(),key.name(),key.revision(),key.enabled(),epoch(key.expiresAt()),
-                    KeySpend.units(key.dailyLimitUsd()),KeySpend.units(key.totalLimitUsd()),key.maxConcurrency(),
+                    KeySpend.units(key.dailyLimitPoints()),KeySpend.units(key.totalLimitPoints()),key.maxConcurrency(),
                     key.secretRevision(),epoch(key.secretResetAt()),id,credential.owner(),prior.key().revision(),prior.hash()));
             if (prior.key().assignments().equals(key.assignments()) && prior.key().unavailable().equals(key.unavailable())) return;
         }

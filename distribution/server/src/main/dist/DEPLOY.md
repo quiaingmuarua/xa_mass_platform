@@ -121,7 +121,7 @@ browser provider above. Upgrading creates no enabled invitation. In the XA LLM
 customer view, a Project manager can create **直营邀请** for a free Playground
 or observation-only group. For an agent, authorize a group in **可发放方案**.
 The agent opens **邀请客户** and chooses a gift from their own shared wallet.
-Optional limits count all successful signups and USD sent across link rotations.
+Optional limits count all successful signups and points sent across link rotations.
 Verify /llm/invite through the HTTPS console origin. Keep the fragment private.
 A blocked grant requires available funds and remaining budget. After a lost
 response sign in with the same identity and check the workspace before retrying.
@@ -139,6 +139,21 @@ later switch, compare the installed model reference with the candidate for paid 
 Check changed prices, missing offers and zero multipliers with the Project administrator.
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
+
+V21 requires Runtime contract 14. Managed XA LLM with qualified supply and
+Usage includes the [video service](examples/xa-llm/README.md#video-service).
+Existing video grants initially pause new generation. Review eligible models,
+group members, Keys, multiplier and charge mode before opening each group
+in the workspace. No restart or deployment user list is required. Historical
+video tasks remain unbilled. Restore wallet, holds, Keys and application
+receipts from the same database point. Keep original provider identities
+for accepted tasks. Do not generate a video as an upgrade check.
+
+V20 requires Runtime contract 13. Preview balances, adjustments, limits and existing charges
+keep their numeric values as service points. Deploy the matching clients with the server.
+One point represents CNY 1 of service. All model price numbers are used directly as
+point prices. Historical USD reference values retain their source currency.
+Confirm the wallet value and Key limits without adding funds for this cutover.
 
 V19 requires Runtime contract 12. Preserve call history and drain the Usage
 Writer before upgrading. Resume with the same package and recovery point if
@@ -166,8 +181,8 @@ after restoration and reconcile rotations and revocations before reopening traff
 When crossing V12, run the dry run with the previous Runtime online.
 Finish or close pending Batch Checks Tasks there. Resolve any unconfirmed charge by
 its original request ID. Take a stopped recovery point including the bound Redis scope.
-The installer checks the old point ledger and archives it without converting points to USD.
-For enabled Batch Checks enter each approved positive USD unit price as a decimal
+The installer checks the old point ledger and archives it without converting the retired ledger into new balances.
+For enabled Batch Checks enter each approved positive unit price in service points as a decimal
 string in the proposed input. Use at most six fractional digits. The installer applies
 only those fields, checks the configuration fingerprint and confirms the live catalog.
 It does not fund any wallet. Funding and approving a Task each require separate authority.

@@ -5,7 +5,7 @@
       "label": "Android MD5 前缀命中（演示）",
       "checkType": "string-digest-md5-prefix-v1",
       "workerGroupId": "android-demo-workers",
-      "unitPriceUsd": "0.000001",
+      "unitPricePoints": "0.000001",
       "parameters": {},
       "execution": {
         "eventCode": "extension.worker.android.string.digest",

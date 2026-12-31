@@ -141,7 +141,7 @@ def verify_row(line, request, selection, state, activated_at, *, mid=None):
         row["appliedDefinitionRevision"] == state["definitionRevision"]
         and row["streaming"] is (request["entrypoint"] == "playground")
         and line["debitStatus"] == "observation_only"
-        and Decimal(line.get("debitedUsd") or "0") == 0,
+        and Decimal(line.get("debitedPoints") or "0") == 0,
         "CALL_MISMATCH",
         "Reconcile the recorded definition, delivery and wallet. Do not replay.",
     )

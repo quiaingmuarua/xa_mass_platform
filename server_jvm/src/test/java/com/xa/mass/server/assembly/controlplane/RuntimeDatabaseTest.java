@@ -9,6 +9,87 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void servicePointsKeepV19RowsAndHeapWithoutRepricing() throws Exception {
+        var base=PgFixture.initialize(directory,null,null,c -> {});
+        var migrator=PgFixture.migrator(base);
+        String id=base.deploymentId()+"_points";
+        try(var c=migrator.exclusiveConnection();var sql=c.createStatement()) {
+            sql.execute("CREATE DATABASE "+id+" OWNER xa_mass_owner");
+        }
+        var old=new DatabaseProperties(base.url()+"_points",migrator.username(),migrator.passwordFile(),id,12,null);
+        var env=java.util.Map.of("XA_MASS_DATABASE_URL",old.url(),"XA_MASS_DATABASE_USERNAME",old.username(),
+                "XA_MASS_DATABASE_PASSWORD_FILE",old.passwordFile().toString(),"XA_MASS_DATABASE_DEPLOYMENT_ID",id,
+                "XA_MASS_REDIS_SCOPE",id);
+        try(var pool=old.pool(true);var c=pool.getConnection();var sql=c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("19").load().migrate();
+            int samples="1".equals(System.getenv("XA_CREDITS_STUDY")) ? 1000000 : 1000;
+            sql.execute("""
+                INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                  VALUES('%1$s','%1$s',true,12);
+                INSERT INTO platform.roles VALUES ('member',0,'Member','["platform.use"]','own','assigned','/');
+                INSERT INTO platform.users(user_id,ordinal,display_name,role_id,enabled,all_projects)
+                  VALUES('alice',0,'Alice','member',true,false);
+                INSERT INTO llm.model_providers VALUES('maker','Maker');
+                INSERT INTO llm.actual_models VALUES('movie','maker','Movie',false,'video');
+                INSERT INTO llm.api_providers VALUES('film','Film','fixed','https://video.example.com','bearer',1,'seedance');
+                INSERT INTO llm.api_provider_models VALUES('film','movie','doubao-seedance-2-0-260128');
+                INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity,charge_credits)
+                    VALUES ('pilot','Pilot','',true,4,gen_random_uuid(),true);
+                INSERT INTO llm.group_channels VALUES('pilot','film','selected',9000);
+                INSERT INTO llm.group_channel_models VALUES('pilot','film','movie');
+                INSERT INTO llm.group_members VALUES('alice','pilot');
+                INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at)
+                    VALUES('key','alice','hash','Pilot',1,'2026-12-30T12:00:00Z');
+                INSERT INTO llm.key_assignments VALUES('key','maker','film');
+                INSERT INTO llm.video_tasks(id,user_id,key_id,model,requested_model,channel,host,instance,
+                                             upstream_id,state,submitted_at,created_at,updated_at)
+                    VALUES('old-task','alice','key','movie','alias','film','host','account','original','running',1,1,1);
+                """.formatted(id));
+            // Keep fixture generation out of the migration timing and under the standard statement timeout.
+            for(int offset=0;offset<samples;offset+=50000) {
+                sql.execute("""
+                    INSERT INTO llm.usage_calls(call_id,user_id,started,finished,duration,outcome,pricing,amount,
+                                                consumption_pricing,consumption_amount,charge_credits,debit_status,debited)
+                      SELECT gen_random_uuid(),'alice',1,n,1,'completed','priced',47,'priced',470000,true,'charged',470000
+                      FROM generate_series(%d,%d) n
+                    """.formatted(offset+1,Math.min(offset+50000,samples)));
+            }
+            sql.execute("CREATE TEMP TABLE original_heap AS SELECT pg_relation_filenode('llm.usage_calls') AS heap");
+            DatabaseCommand.grant(c);
+            long start=System.nanoTime();
+            RuntimeDatabase.migrations(pool).migrate();
+            System.out.println("POINTS migration rows="+samples+" elapsedMs="+(System.nanoTime()-start)/1000000);
+            try(var result=sql.executeQuery("""
+                    SELECT heap=pg_relation_filenode('llm.usage_calls'),
+                         (SELECT count(*) FROM llm.usage_calls WHERE amount=47 AND consumption_amount=470000
+                             AND debited=470000 AND price_currency IS NULL),
+                         (SELECT validated_rank FROM platform.deployment)
+                    FROM original_heap""")) {
+                assertThat(result.next() && result.getBoolean(1)).isTrue();
+                assertThat(result.getInt(2)).isEqualTo(samples);
+                assertThat(result.getInt(3)).isEqualTo(19);
+            }
+            for (String action:java.util.List.of("migrate","verify","verify-restore"))
+                DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
+            try(var result=sql.executeQuery("""
+                    SELECT NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
+                        AND has_column_privilege('xa_mass_runtime','llm.usage_calls','price_currency','INSERT')
+                        AND (SELECT minimum_runtime_contract=14 FROM platform.deployment)
+                        AND (SELECT NOT video_enabled AND multiplier_units=9000 AND scope='selected'
+                             FROM llm.group_channels WHERE group_id='pilot' AND provider='film')
+                        AND (SELECT count(*)=1 FROM llm.key_assignments)
+                        AND (SELECT billing='legacy' AND state='running' AND upstream_id='original'
+                             FROM llm.video_statement WHERE id='old-task')
+                        AND NOT EXISTS(SELECT FROM platform.credit_holds)
+                        AND NOT EXISTS(SELECT FROM llm.video_receipts)
+                        AND NOT has_column_privilege('xa_mass_runtime','llm.video_tasks','quote','UPDATE')
+                        AND NOT has_table_privilege('xa_mass_runtime','llm.video_receipts','UPDATE,DELETE')
+                    """)) {
+                assertThat(result.next() && result.getBoolean(1)).isTrue();
+            }
+        }
+    }
+
     @Test void v19KeepsV18CallsAndFinancialProgressAndResumesBeforePublishingGrants() throws Exception {
         var current=PgFixture.initialize(directory,null,null,c -> {});
         var migrator=PgFixture.migrator(current);
@@ -40,7 +121,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.grant(c);
             RuntimeDatabase.migrations(pool).migrate();
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==18).isTrue();
+                assertThat(r.next() && r.getInt(1)==14 && r.getInt(2)==18).isTrue();
             }
             for (String action:java.util.List.of("migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
@@ -49,7 +130,7 @@ class RuntimeDatabaseTest {
                         AND conditional_price IS NULL AND pricing_reason IS NULL
                         AND (SELECT applied FROM llm.credit_progress)=1
                         AND (SELECT format FROM llm.usage_rollup_state)=1
-                        AND (SELECT validated_rank FROM platform.deployment)=19
+                        AND (SELECT validated_rank FROM platform.deployment)=21
                         AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_table_privilege('xa_mass_runtime','llm.usage_instance_day','UPDATE')
                     FROM llm.usage_calls
@@ -87,7 +168,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.run(new String[]{"db","plan-accounts"},unused -> {},env,null);
             RuntimeDatabase.migrations(pool).migrate(); // client stopped before grant/rank publication
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==17).isTrue();
+                assertThat(r.next() && r.getInt(1)==14 && r.getInt(2)==17).isTrue();
             }
             for (String action: java.util.List.of("migrate","migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused -> {},env,null);
@@ -107,11 +188,11 @@ class RuntimeDatabaseTest {
         try (var db=new RuntimeDatabase(settings,id,() -> {})) {
             var wallet=new com.xa.mass.server.credits.PlatformWallet(db);
             var report=new com.xa.mass.server.credits.WalletReconciliation(db,wallet);
-            assertThat(wallet.balance("bobb").settledUsd()).isEqualTo("-0.0000000000000002");
+            assertThat(wallet.balance("bobb").settledPoints()).isEqualTo("-0.0000000000000002");
             assertThat(report.overview("root",null,null,"all",null,null,10).discrepancies()).isZero();
             var alice=report.statement("alice",null,null);
-            assertThat(alice.account().amounts().openingUsd()).isEqualTo("1");
-            assertThat(alice.account().amounts().outgoingUsd()).isEqualTo("0");
+            assertThat(alice.account().amounts().openingPoints()).isEqualTo("1");
+            assertThat(alice.account().amounts().outgoingPoints()).isEqualTo("0");
             assertThat(alice.period().partialHistory()).isTrue();
         }
     }
@@ -173,7 +254,7 @@ class RuntimeDatabaseTest {
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
             try (var row = sql.executeQuery("""
-                    SELECT minimum_runtime_contract=12
+                    SELECT minimum_runtime_contract=14
                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
                       AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
                       AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
@@ -310,7 +391,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=12 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=14 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

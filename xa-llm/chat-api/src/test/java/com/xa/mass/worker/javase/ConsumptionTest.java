@@ -645,7 +645,7 @@ class ConsumptionTest {
             var issued=issue(c,Map.of("name","agent"));
             var id=issued.key().keyId();
             var other=issue(c,Map.of("name","other"));
-            var key=c.issue("alice",id,Map.of("revision",1L,"dailyLimitUsd","10","totalLimitUsd","30",
+            var key=c.issue("alice",id,Map.of("revision",1L,"dailyLimitPoints","10","totalLimitPoints","30",
                     "maxConcurrency",2L,"expiresAt","2099-01-01T00:00:00Z")).key();
             assertThat(key.assignments()).isEqualTo(issued.key().assignments());
             var scope=c.scope("alice",id);
@@ -689,12 +689,12 @@ class ConsumptionTest {
             b.admit(terms,true,()->{});
             b.release();
             var changes=new java.util.HashMap<String,Object>();
-            changes.put("dailyLimitUsd",null);
-            changes.put("totalLimitUsd","10.3");
+            changes.put("dailyLimitPoints",null);
+            changes.put("totalLimitPoints","10.3");
             changes.put("revision",6L);
             c.issue("alice",id,changes);
             assertThatThrownBy(()->next.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
-            assertThatThrownBy(()->c.issue("alice",id,Map.of("revision",7L,"totalLimitUsd","0.0000001")))
+            assertThatThrownBy(()->c.issue("alice",id,Map.of("revision",7L,"totalLimitPoints","0.0000001")))
                     .isInstanceOf(IllegalArgumentException.class);
             c.issue("alice",id,Map.of("revision",7L,"expiresAt","2000-01-01T00:00:00Z"));
             assertThatThrownBy(()->c.scope("alice",id)).hasMessageContaining("key_expired");
@@ -704,7 +704,7 @@ class ConsumptionTest {
             var changed=c.keyAccess("alice").stream().filter(k->k.key().keyId().equals(id)).findFirst().orElseThrow();
             assertThat(changed.key().unavailable()).contains("one");
             assertThat(changed.key().maxConcurrency()).isEqualTo(2);
-            assertThat(changed.spend().totalUsd()).isEqualTo("10.3");
+            assertThat(changed.spend().totalPoints()).isEqualTo("10.3");
             assertThat(changed.spend().activeCalls()).isZero();
             try(var reopened=open(defs)){
                 assertThat(reopened.resolve(expired.token())).isNotNull();
@@ -739,20 +739,72 @@ class ConsumptionTest {
             try(var restored=new Consumption(db,defs,()->users,clock)){
                 var view=restored.keyAccess("alice").getFirst().spend();
                 assertThat(view.reportingDay()).isEqualTo("2027-01-01");
-                assertThat(view.dailyUsd()).isEqualTo("1");
-                assertThat(view.totalUsd()).isEqualTo("3");
+                assertThat(view.dailyPoints()).isEqualTo("1");
+                assertThat(view.totalPoints()).isEqualTo("3");
                 assertThat(view.lastUsedAt()).isNull();
             }
             db.inTransaction(conn->LlmRows.update(conn,"DELETE FROM llm.key_spend WHERE key_id=?",id));
             try(var broken=new Consumption(db,defs,()->users,clock)){
                 var view=broken.keyAccess("alice").getFirst().spend();
                 assertThat(view.available()).isFalse();
-                assertThat(view.totalUsd()).isNull();
+                assertThat(view.totalPoints()).isNull();
                 var call=broken.new Selection("alice",broken.scope("alice",id),"flash");
                 assertThatThrownBy(()->call.admit(call.requireActive(),true,()->{})).hasMessageContaining("key_spend_unavailable");
                 call.admit(call.requireActive(),false,()->{});
                 call.release();
             }
+        }
+    }
+
+    @Test void videoOccupancyFollowsTheKeyAcrossMidnightWithoutDoubleCountingText() throws Exception {
+        var clock=mock(java.time.Clock.class);
+        var before=java.time.Instant.parse("2026-12-31T15:59:59Z");
+        var after=before.plusSeconds(2);
+        when(clock.getZone()).thenReturn(java.time.ZoneId.of("Asia/Shanghai"));
+        when(clock.instant()).thenReturn(before);
+        when(clock.millis()).thenAnswer(invocation->clock.instant().toEpochMilli());
+        try(var defs=definitions();var c=new Consumption(pg().database,defs,()->users,clock)) {
+            configure(defs);
+            assign(c,"direct");
+            var id=issue(c,Map.of("name","shared")).key().keyId();
+            c.issue("alice",id,Map.of("revision",1L,"dailyLimitPoints","10","totalLimitPoints","30"));
+            var scope=c.scope("alice",id);
+            var text=c.new Selection("alice",scope,"flash");
+            var video=c.new Selection("alice",scope,"flash");
+            var terms=text.requireActive();
+            text.admit(terms,true,()->{});
+            text.debit(clock.millis(),KeySpend.units("8"));
+            text.release();
+            video.admitVideo(terms,KeySpend.units("5"));
+            video.release();
+            var spend=c.keyAccess("alice").getFirst().spend();
+            assertThat(spend.dailyPoints()).isEqualTo("8");
+            assertThat(spend.reservedPoints()).isEqualTo("5");
+            assertThat(spend.activeCalls()).isZero();
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            assertThatThrownBy(()->video.admitVideo(terms,KeySpend.units("1"))).hasMessageContaining("key_daily_limit_reached");
+            text.admit(terms,false,()->{});
+            text.release();
+            c.resolveVideo("alice",id,KeySpend.units("5"),KeySpend.units("1"),clock.millis());
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("9");
+            video.admitVideo(terms,KeySpend.units("11"));
+            video.release();
+            when(clock.instant()).thenReturn(after);
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("0");
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_daily_limit_reached");
+            c.resolveVideo("alice",id,KeySpend.units("11"),KeySpend.units("1"),before.toEpochMilli());
+            text.admit(terms,true,()->{});
+            text.release();
+            spend=c.keyAccess("alice").getFirst().spend();
+            assertThat(spend.dailyPoints()).isEqualTo("0");
+            assertThat(spend.totalPoints()).isEqualTo("10");
+            assertThat(spend.reservedPoints()).isEqualTo("0");
+            video.admitVideo(terms,KeySpend.units("20"));
+            video.release();
+            assertThatThrownBy(()->text.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
+            c.revoke("alice",id,Map.of("revision",2L));
+            c.resolveVideo("alice",id,KeySpend.units("20"),KeySpend.units("22"),clock.millis());
+            assertThat(c.keyAccess("alice")).isEmpty();
         }
     }
 
@@ -767,7 +819,7 @@ class ConsumptionTest {
             configure(defs);
             assign(c,"direct");
             var id=issue(c,Map.of("name","budget")).key().keyId();
-            c.issue("alice",id,Map.of("revision",1L,"dailyLimitUsd","10","totalLimitUsd","30"));
+            c.issue("alice",id,Map.of("revision",1L,"dailyLimitPoints","10","totalLimitPoints","30"));
             var scope=c.scope("alice",id);
             var early=c.new Selection("alice",scope,"flash");
             var crossing=c.new Selection("alice",scope,"flash");
@@ -783,11 +835,11 @@ class ConsumptionTest {
             crossing.release();
             late.debit(before.toEpochMilli(),KeySpend.units("0.1"));
             late.release();
-            assertThat(c.keyAccess("alice").getFirst().spend().dailyUsd()).isEqualTo("2");
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("2");
             early.debit(after.toEpochMilli(),KeySpend.units("17.6"));
             early.release();
             when(clock.instant()).thenReturn(after.plusSeconds(86400));
-            assertThat(c.keyAccess("alice").getFirst().spend().dailyUsd()).isEqualTo("0");
+            assertThat(c.keyAccess("alice").getFirst().spend().dailyPoints()).isEqualTo("0");
             assertThatThrownBy(()->early.admit(terms,true,()->{})).hasMessageContaining("key_total_limit_reached");
         }
     }

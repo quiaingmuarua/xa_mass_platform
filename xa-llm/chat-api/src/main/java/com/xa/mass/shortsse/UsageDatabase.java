@@ -83,7 +83,8 @@ final class UsageDatabase {
 
     private static Price price(ResultSet r, int i) throws SQLException {
         return new Price(r.getLong(i),r.getString(i+1) == null ? null : new Rates(
-                r.getString(i+1),r.getString(i+2),r.getString(i+3),r.getString(i+4)),r.getObject("conditional_price", Boolean.class));
+                r.getString(i+1),r.getString(i+2),r.getString(i+3),r.getString(i+4)),r.getObject("conditional_price", Boolean.class),
+                java.util.Objects.requireNonNullElse(r.getString("price_currency"),"USD"));
     }
 
     static void bind(PreparedStatement p, Object... values) throws SQLException {
@@ -108,8 +109,8 @@ final class UsageDatabase {
                     price_revision,input_price,output_price,read_price,write_price,pricing,amount,input_value,
                     output_value,read_value,write_value,group_identity,group_id,group_name,multiplier_units,
                     consumption_pricing,consumption_amount,charge_credits,debit_status,debited,
-                    final_output,pricing_reason,conditional_price) VALUES(
-                    """ + "?,".repeat(67)
+                    final_output,pricing_reason,conditional_price,price_currency) VALUES(
+                    """ + "?,".repeat(68)
                     + "?) ON CONFLICT(call_id) DO NOTHING")) {
                 for (var item : batch) {
                     var c = item.call();
@@ -136,7 +137,8 @@ final class UsageDatabase {
                             terms == null ? null : terms.groupIdentity(), terms == null ? null : terms.groupId(),
                             terms == null ? null : terms.groupName(), terms == null ? null : terms.multiplierUnits(),
                             charge.status().name(), charge.amount(),terms!=null && terms.chargeCredits(),
-                            item.decision().status(),item.decision().debit(),c.finalOutput(),v.reason(),item.price().conditional());
+                            item.decision().status(),item.decision().debit(),c.finalOutput(),v.reason(),item.price().conditional(),
+                            item.price().currency());
                     p.addBatch();
                 }
                 // pgJDBC reports the actual affected row count for each statement in this single batch.
@@ -186,6 +188,14 @@ final class UsageDatabase {
                 daily = value;
             } else if (date.equals(day)) daily = daily.add(value);
         }
+    }
+
+    void videoSpend(Connection db,String owner,String key,long finished,BigDecimal amount) throws SQLException {
+        var delta=new KeyDelta(owner);
+        delta.add(owner,LocalDate.ofInstant(Instant.ofEpochMilli(finished),zone),amount);
+        var byKey=new HashMap<String,KeyDelta>();
+        byKey.put(key,delta);
+        updateSpend(db,byKey);
     }
 
     private void updateSpend(Connection db, Map<String,KeyDelta> keys) throws SQLException {
@@ -274,6 +284,8 @@ final class UsageDatabase {
             AND final_output IS NOT DISTINCT FROM ? AND pricing_reason IS NOT DISTINCT FROM ?
             AND conditional_price IS NOT DISTINCT FROM ? AND pricing=? AND amount IS NOT DISTINCT FROM ?
             AND host IS NOT DISTINCT FROM ? AND instance IS NOT DISTINCT FROM ?
+            AND price_currency IS NOT DISTINCT FROM ?
+            AND consumption_pricing=? AND consumption_amount IS NOT DISTINCT FROM ?
             """)) {
             var c=item.call();
             var t=c.tokens();
@@ -285,7 +297,9 @@ final class UsageDatabase {
                     c.model(),c.actualApiProvider(),c.consumptionKeyId(),t.input(),t.output(),t.cacheRead(),t.cacheCreation(),
                     c.outcome().name(),r.input(),r.output(),r.cacheRead(),r.cacheWrite(),c.finalOutput(),
                     value.reason(),item.price().conditional(),value.status().name(),value.amount(),
-                    actual==null ? null : actual.hostKey(),actual==null ? null : actual.providerId());
+                    actual==null ? null : actual.hostKey(),actual==null ? null : actual.providerId(),
+                    item.price().currency(),
+                    item.decision().consumption().status().name(),item.decision().consumption().amount());
             try (var rows=q.executeQuery()) {
                 if (!rows.next()) throw new SQLException("Conflicting settlement evidence");
             }
@@ -328,9 +342,11 @@ final class UsageDatabase {
                 r.getString("desktop_maker"));
         var units = lng(r,"multiplier_units");
         var status = r.getString("consumption_pricing");
+        var recorded=price(r,r.findColumn("price_revision"));
+        var raw=lng(r,"amount");
         return new UsageQueries.Line(r.getString("call_id"),
                 UsageController.project(new InMemoryCallObserver.Entry(ordinal,ordinal,call),false,access),
-                price(r,r.findColumn("price_revision")),Status.valueOf(r.getString("pricing")),usd(lng(r,"amount")),
+                recorded,Status.valueOf(r.getString("pricing")),r.getString("price_currency")==null ? null : usd(raw),usd(raw),
                 global ? r.getString("group_identity") : null, global ? r.getString("group_id") : null,
                 r.getString("group_name"), units == null ? null : com.xa.mass.worker.javase.ModelGroups.multiplier(units),
                 status == null ? ConsumptionStatus.legacy : ConsumptionStatus.valueOf(status),

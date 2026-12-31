@@ -75,7 +75,9 @@ const search = ref(""),
   review = ref(false),
   message = ref("");
 const self = computed(() => user.value.id === llmIdentity.current.value?.userId);
-const selectedChannels = computed(() => grants(selected.value, directory.value));
+const selectedChannels = computed(() =>
+  grants(selected.value, directory.value).filter((r) => !r.stopped)
+);
 const effective = computed(() => new Set(groupModels(selected.value, directory.value)));
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
 function restore(suggest = false) {
@@ -263,7 +265,12 @@ async function save() {
           <span
             ><strong>{{ g.name }}</strong>
             {{ g.suggested ? " · 目标分组" : g.id === recommended ? " · 推荐" : "" }}
-            <small>{{ Object.keys(g.channels).map(channel).join(" · ") }}</small></span
+            <small>{{
+              grants(g, directory)
+                .filter((r) => !r.stopped)
+                .map((r) => channel(r.channel))
+                .join(" · ")
+            }}</small></span
           >
           <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
         </label>

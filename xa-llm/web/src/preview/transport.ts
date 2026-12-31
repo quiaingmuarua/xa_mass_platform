@@ -29,7 +29,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   const { customers } = demo;
   const enrollments = enrollmentPreview(demo);
   const invites = new Map<string, Management["invitation"]>();
-  return async (_base, signal, suffix, body, caller) => {
+  return async (_base, signal, suffix, body, caller, keyId) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
     const [pathname, queryString] = suffix.split("?", 2);
@@ -90,12 +90,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
             token: link?.token ?? token(),
             enabled: link?.enabled ?? true,
             group: group.id,
-            giftUsd: manager ? "0" : String(body.giftUsd),
-            budgetUsd: body.budgetUsd == null ? null : String(body.budgetUsd),
+            giftPoints: manager ? "0" : String(body.giftPoints),
+            budgetPoints: body.budgetPoints == null ? null : String(body.budgetPoints),
             maxEnrollments:
               body.maxEnrollments == null ? null : Number(body.maxEnrollments),
             enrolled: 0,
-            grantedUsd: "0",
+            grantedPoints: "0",
             status: "ready"
           };
         } else if (link) {
@@ -114,7 +114,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       }
       return {
         direct: manager,
-        availableUsd: manager ? null : "100",
+        availablePoints: manager ? null : "100",
         configured: true,
         reconciling: false,
         options,
@@ -180,8 +180,10 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const prices: Record<string, Price> = Object.create(null);
       for (const channel of Object.values(channels))
         for (const [model, maker] of Object.entries(channel.models)) {
+          if (channel.videoDeleteSupported != null) continue;
           const rates = suggested(suggestions(reference, maker, model));
           prices[model] = {
+            currency: "USD",
             revision: rates ? Number(reference.date.replaceAll("-", "")) : 0,
             rates
           };
@@ -429,7 +431,68 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       });
     }
 
-    if (pathname === "/usage/videos" && !body) {
+    const videoModel = "doubao-seedance-2-0-fast-260128";
+    if (pathname === "/usage/videos/prices" && !body && manager) {
+      return {
+        version: "preview",
+        definitionRevision: demo.data.value.directory.revision,
+        channels: {
+          video: {
+            [videoModel]: {
+              upstreamModel: videoModel,
+              standard: { base: "37", reference: "22" },
+              draft: false
+            }
+          }
+        }
+      };
+    }
+    if (pathname === "/usage/videos/quote" && body) {
+      const group = demo.groups.groupFor(userId);
+      const keys = demo.consumer(userId, "/keys") as {
+        keyId: string;
+        assignments: Record<string, string>;
+      }[];
+      if (
+        !group?.channels.video?.videoEnabled ||
+        !keys.some((k) => k.keyId === keyId && k.assignments.ByteDance === "video")
+      )
+        throw new WorkspaceApiError("key_required", 403);
+      if (
+        body.model !== videoModel ||
+        body.duration !== 4 ||
+        body.ratio !== "16:9" ||
+        body.resolution !== "480p" ||
+        (body.content as { type: string }[])[0].type !== "text" ||
+        group.chargeCredits
+      )
+        throw new WorkspaceApiError("video_price_unavailable", 503);
+      return {
+        version: "preview",
+        upstreamModel: videoModel,
+        currency: "CNY",
+        resolution: "480p",
+        ratio: "16:9",
+        videoInput: false,
+        draft: false,
+        inputSecondsLimit: 0,
+        outputSecondsLimit: 4,
+        automaticDuration: false,
+        pixels: 428544,
+        minimumTokens: 0,
+        estimatedTokens: 40595,
+        unitPricePoints: "37",
+        groupName: group.name,
+        multiplier: group.channels.video.multiplier,
+        mode: "observation_only",
+        reservedPoints: "0"
+      };
+    }
+    if (
+      (pathname === "/usage/videos" ||
+        pathname.match(/^\/usage\/videos\/cgt-[a-f0-9]{32}$/)) &&
+      !body
+    ) {
       const query = new URLSearchParams(queryString);
       const global = query.get("scope") === "global";
       const model = "doubao-seedance-2-0-fast-260128";
@@ -448,8 +511,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           model,
           channel: key.assignments.ByteDance,
           status: "succeeded",
+          submittedAt: Date.now() - (90 + index) * 1000,
           createdAt: Math.floor(Date.now() / 1000) - 90 - index,
           updatedAt: Math.floor(Date.now() / 1000) - 30 - index,
+          billing: "legacy",
+          lateEvidence: false,
+          deleted: false,
           completionTokens: 50638,
           totalTokens: 50638,
           details: {
@@ -466,12 +533,16 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           [
             ["model", model],
             ["status", row.status],
+            ["billing", row.billing],
             ["key", row.keyId],
             ["host", row.host],
             ["instance", row.instance]
           ].every(([name, v]) => !query.has(name!) || query.get(name!) === v)
         );
+      if (pathname !== "/usage/videos")
+        return items.find((r) => pathname.endsWith("/" + r.id));
       return {
+        canWaive: false,
         total: items.length,
         items: items.slice(
           ((Number(query.get("page")) || 1) - 1) * 25,
@@ -485,11 +556,11 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const group = demo.groups.groupFor(userId);
       return {
         balance: {
-          currency: "USD",
-          availableUsd: "0",
-          settledUsd: "0",
-          pendingUsd: "0",
-          reservedUsd: "0",
+          currency: "POINTS",
+          availablePoints: "0",
+          settledPoints: "0",
+          pendingPoints: "0",
+          reservedPoints: "0",
           reconciling: false
         },
         chargeCredits: !!group?.chargeCredits,

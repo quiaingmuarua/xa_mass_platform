@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { siteTime } from "@/report-calendar";
 import type { Line } from "./history";
-import { usd, debitLabels, consumptionLabels, pricingLabels } from "./history";
+import { points, debitLabels, consumptionLabels, pricingLabels } from "./history";
 import { number, duration, stamp, deliveredChannel, results, percent } from "./usage";
 import { outputSpeed, speedLabel, cacheInput } from "./metrics";
 defineProps<{
@@ -68,14 +68,22 @@ defineEmits<{ select: [row: Line] }>();
             >
           </td>
           <td data-label="实际消费">
-            <b>{{ usd(s.consumptionUsd, true) }}</b>
+            <b>{{ points(s.consumptionPoints, true) }}</b>
             <small>{{ consumptionLabels[s.consumptionPricing] }}</small>
             <small v-if="s.debitStatus && s.debitStatus !== 'legacy'"
               >{{ debitLabels[s.debitStatus] }}
-              {{ s.debitStatus === "charged" ? usd(s.debitedUsd, true) : "" }}</small
+              {{
+                s.debitStatus === "charged" ? points(s.debitedPoints, true) : ""
+              }}</small
             >
             <small v-if="expanded"
-              >标准 {{ usd(s.valueUsd, true) }} · {{ pricingLabels[s.pricing] }}</small
+              >标准
+              {{
+                s.valuePoints == null && s.originalValue != null
+                  ? s.originalValue + " USD（历史）"
+                  : points(s.valuePoints, true)
+              }}
+              · {{ pricingLabels[s.pricing] }}</small
             >
           </td>
           <td v-if="expanded" class="tokens" data-label="Token">

@@ -144,7 +144,9 @@ export function savedTaskConfiguration(task: CheckTask, mode: "api" | "mock") {
         row("业务契约", task.checkType),
         row(
           "固定单价",
-          task.unitPriceUsd === undefined ? undefined : `${task.unitPriceUsd} USD／种子`
+          task.unitPricePoints === undefined
+            ? undefined
+            : `${task.unitPricePoints} 积分／种子`
         ),
         row("执行事件", task.eventCode),
         row(

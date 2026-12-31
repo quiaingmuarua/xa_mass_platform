@@ -40,12 +40,12 @@ $seedFile = Join-Path $PWD 'examples/runtime-client/build/seeds.txt'
 & $example quote $task
 ```
 
-Read the import receipt and quote before approving. With the shipped Preview seed, these three inputs produce one Item and cost 0.000003 USD.
+Read the import receipt and quote before approving. With the shipped Preview seed, these three inputs produce one Item and cost 0.000003 积分.
 
 ```powershell
 $items = Read-Host 'itemCount from the import receipt'
 $seeds = Read-Host 'seedCount from the quote'
-$amount = Read-Host 'amountUsd from the quote'
+$amount = Read-Host 'amountPoints from the quote'
 $debitId = [guid]::NewGuid().ToString('D')
 & $example approve $task $debitId $items $seeds $amount
 & $example quote $task $debitId

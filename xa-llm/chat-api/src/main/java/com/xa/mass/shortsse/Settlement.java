@@ -36,7 +36,7 @@ final class Settlement {
 
     int active(String id) { var user=users.get(id); return user==null ? 0 : user.active; }
 
-    /** Video occupies the same user slots for submission only. No price, wallet ticket or chat Usage. */
+    /** A video shares the short submission slots. Unfinished videos do not occupy Messages slots. */
     Runnable reserveVideo(String user, Terms terms) {
         var state = users.computeIfAbsent(user, k -> new User());
         synchronized (state) {

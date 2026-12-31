@@ -22,14 +22,15 @@ Keep the original master key for managed supply. Remote management also requires
 `management.enabled` on participating Hosts and a supplier grant for `llm-host-managers`.
 External inference only needs `chat-workers`. Never disable a required check to open traffic.
 
-## Video pilot
+## Video service
 
-The optional native Seedance API needs managed supply, Usage and personal
+The native Seedance API is assembled with managed supply, PostgreSQL, Usage and personal
 consumption. It shares `chat-workers`. In `deployment.yaml` set
 `applications.llm.candidate-count` for your fleet. Provide the following
 through `runtime.host-config`, merging the complete pool declaration with
 your existing topology. Keep the existing `channel-id` and physical Task
-registrations. An empty `video.users` list (the default) disables the API.
+registrations. The `video` block below is optional and only sets capacity.
+Old `video.users` entries no longer grant or limit access.
 
 ```yaml
 xa:
@@ -37,7 +38,6 @@ xa:
     scenarios:
       llm:
         video:
-          users: [pilot01]
           max-pending: 32
           max-request-bytes: 4194304
     worker-assembly:
@@ -58,11 +58,11 @@ xa:
 ```
 
 Check the required Host and provider properties on existing Workers before
-changing pool dimensions. Use real user IDs and one authorized test group.
+changing pool dimensions. Authorize groups in the workspace.
 The maximum encoded request can be set up to 8 MiB. Incomplete submissions
 and active work share a configurable 1–4,096 task limit. The default shared
 stock of 32 cannot guarantee coverage of a rare account. Size it to cover
-the pilot fleet and configure an explicit model or channel refill target.
+the active fleet and configure an explicit model or channel refill target.
 In one controlled setup, 112 shared candidates covered 100 chat and
 11 video replicas. This is a topology example, not a capacity guarantee.
 
@@ -73,15 +73,18 @@ only in the account editor. For
 Beijing Ark use `https://ark.cn-beijing.volces.com/api/v3`. For Krill use
 `https://api.kbsfdxc.net/api/v3`. Do not interchange credentials. The
 connection check validates list access only. After enabling the account,
-authorize the test group and its members' personal Keys. Clients use
+select the channel in **用户组**. Review pricing, billing mode, models,
+members and existing Keys before enabling **允许本组提交视频任务**. The
+change takes effect online. Pausing preserves accepted work. Clients use
 `https://CONSOLE_HOST/api/v1/llm/ark/v3` and their own personal Key.
 Observe the account's outstanding tasks before decommissioning. Stop new
 orders first and retain the original account for lookup. Emergency disable
 also suspends lookup. An offline account cannot renew download links.
 
 Video generation incurs upstream costs and requires explicit authorization.
-It is never part of a normal install, upgrade, or hourly smoke check. This
-pilot records provider video tokens without charging the XA wallet.
+It is never part of a normal install, upgrade, or hourly smoke check.
+Paid tasks reserve points on acceptance and settle from confirmed generation
+tokens. **使用情况 → 视频任务** shows holds, receipts and outstanding reviews.
 
 ## Reach the restricted console
 

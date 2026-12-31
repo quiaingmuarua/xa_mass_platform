@@ -165,9 +165,9 @@ def main():
                 case["importSeconds"] = time.monotonic() - started
                 case["imported"] = snapshot(client, prefix, task)
                 quote = request(run.url, f"/batch-checks/tasks/{task}/credits")
-                request(run.url, "/credits/accounts/1000/adjustments", {"requestId": str(uuid.uuid4()), "kind": "grant", "amountUsd": quote["amountUsd"], "reason": "Finite retention workload"})
+                request(run.url, "/credits/accounts/1000/adjustments", {"requestId": str(uuid.uuid4()), "kind": "grant", "amountPoints": quote["amountPoints"], "reason": "Finite retention workload"})
                 request(run.url, f"/tasks/{task}/approve", {"expectedItemCount": count, "credits": {
-                    "requestId": str(uuid.uuid4()), "expectedSeedCount": quote["seedCount"], "expectedAmountUsd": quote["amountUsd"]}})
+                    "requestId": str(uuid.uuid4()), "expectedSeedCount": quote["seedCount"], "expectedAmountPoints": quote["amountPoints"]}})
                 began = time.monotonic()
                 if mode == "closed":
                     run.wait_for(lambda: client.hlen(prefix + f":task:{task}:results") > 0, 60, "first actual result")

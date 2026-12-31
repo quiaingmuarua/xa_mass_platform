@@ -15,6 +15,7 @@ final class BusinessTotals {
         requests, completed, failures, interruptions, refused,
         tokens, input, input_samples, output, output_samples, cache_read, cache_read_samples,
         cache_write, cache_write_samples, priced, estimated, unpriced, incomplete, missing_final,
+        service_points(12), exact_points(12), estimated_points(12), failed_points(12),
         dollars(12), exact_value(12), estimates(12), consumption(16), valued, free, legacy,
         observed_only, unbillable, debited(16), debit_count, legacy_debit, legacy_meter,
         legacy_value(12), conditional_count, unattributed, anomalies,
@@ -70,9 +71,10 @@ final class BusinessTotals {
                 count(refused),text(tokens),portion(input,input_samples),portion(output,output_samples),
                 portion(cache_read,cache_read_samples),portion(cache_write,cache_write_samples),
                 count(priced),count(estimated),count(unpriced),count(incomplete),count(missing_final),
-                text(dollars),text(exact_value),text(estimates),text(consumption),count(valued),count(free),
+                text(service_points),text(exact_points),text(estimated_points),text(consumption),count(valued),count(free),
                 count(legacy),count(observed_only),count(unbillable),text(debited),count(debit_count),count(legacy_debit),
                 count(legacy_meter),text(legacy_value),count(conditional_count),count(unattributed),count(anomalies),
-                portion(failed_tokens,failed_samples),text(failed_usd),text(failed_amount),count(failed_valued),count(failed_actual));
+                portion(failed_tokens,failed_samples),text(failed_points),text(failed_amount),count(failed_valued),count(failed_actual),
+                text(dollars),text(exact_value),text(estimates),text(failed_usd));
     }
 }

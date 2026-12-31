@@ -220,7 +220,7 @@ describe("Batch Checks JSON configuration workspace", () => {
         delayMs: [0, 0]
       };
       value.checks["app-c"] = {
-        unitPriceUsd: "0.000001",
+        unitPricePoints: "0.000001",
         label: "App C",
         workerGroupId: "app-c-sim",
         checkType: "registration-v1",

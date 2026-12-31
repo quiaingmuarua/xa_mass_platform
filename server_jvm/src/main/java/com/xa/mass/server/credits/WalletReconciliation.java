@@ -1,5 +1,6 @@
 package com.xa.mass.server.credits;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
@@ -19,28 +20,31 @@ import java.util.*;
 import java.util.concurrent.Semaphore;
 
 import static com.xa.mass.server.credits.PlatformWallet.invalid;
-import static com.xa.mass.server.credits.PlatformWallet.usd;
+import static com.xa.mass.server.credits.PlatformWallet.points;
 
 /** A fresh, read-only committed cut for every report. No writer lock, long-lived snapshot or result cache. */
 @Service
 public final class WalletReconciliation {
     public record Period(LocalDate from,LocalDate to,String zone,Long fixedSeconds,long asOf,long enabledAt,LocalDate coveredFrom,
                          boolean partialHistory,boolean catchingUp,boolean missingEvidence,Long gapFrom,Long gapTo) {}
-    public record Amounts(String openingUsd,String incomingUsd,String outgoingUsd,String closingUsd,
-                          Map<String,String> sourcesUsd,String incomingDifferenceUsd,String outgoingDifferenceUsd,
-                          String expectedClosingUsd,String balanceDifferenceUsd,String finishedOutsideUsd,
-                          String postedOutsideUsd,int discrepancyDays,boolean brokenContinuity) {}
+    public record Amounts(String openingPoints,String incomingPoints,String outgoingPoints,String closingPoints,
+                          Map<String,String> sourcesPoints,String incomingDifferencePoints,String outgoingDifferencePoints,
+                          String expectedClosingPoints,String balanceDifferencePoints,String finishedOutsidePoints,
+                          String postedOutsidePoints,int discrepancyDays,boolean brokenContinuity) {}
     public record Account(String userId,Amounts amounts,boolean reconciling) {}
     public record Day(LocalDate day,Amounts amounts) {}
+    @Schema(name="WalletOverview")
     public record Overview(Period period,Amounts totals,int accounts,int discrepancies,int reconciling,
                            int matches,List<Account> rows,String nextCursor) {}
     public record Statement(Period period,Account account,List<Day> days,PlatformWallet.Balance live) {}
-    public record Receipt(String source,String id,String amountUsd,long occurredAt,LocalDate postingDay,String related) {}
+    @Schema(name="WalletReceipt")
+    public record Receipt(String source,String id,String amountPoints,long occurredAt,LocalDate postingDay,String related) {}
+    @Schema(name="WalletReceipts")
     public record Receipts(Period period,String userId,String source,List<Receipt> rows,String nextCursor,
-                           String rawDebitUsd,String projectedDebitUsd,Amounts dayAmounts) {}
+                           String rawDebitPoints,String projectedDebitPoints,Amounts dayAmounts) {}
 
     private static final int TAIL=16_384;
-    private static final Set<String> SOURCES=Set.of("all","llm","finished","batch","transfer_in","transfer_out",
+    private static final Set<String> SOURCES=Set.of("all","llm","finished","video","batch","transfer_in","transfer_out",
             "topup","grant","correction_in","correction_out","return");
     /** A writer may have already dropped observations before its next successful state commit. */
     public record Gap(Long from,Long to) {}
@@ -220,9 +224,21 @@ public final class WalletReconciliation {
             WITH span AS (SELECT ?::date AS lo,?::date AS hi,?::text AS who),
             calls AS MATERIALIZED (
                 SELECT f.* FROM (%s) f WHERE ?::text IS NULL OR f.user_id=?
+            ), videos AS MATERIALIZED (
+                SELECT v.* FROM platform.credit_videos v,span
+                WHERE (who IS NULL OR v.user_id=who)
+                  AND (v.posting_day>=lo AND v.posting_day<hi OR v.finished>=? AND v.finished<?)
             ), movements AS (
                 SELECT user_id,posting_day,source,delta FROM platform.credit_receipts,span
                 WHERE posting_day>=lo AND posting_day<hi AND (who IS NULL OR user_id=who)
+                UNION ALL
+                SELECT user_id,posting_day,'video',-debited FROM videos,span WHERE posting_day>=lo AND posting_day<hi
+                UNION ALL
+                SELECT user_id,posting_day,'outside_finish',debited FROM videos,span
+                WHERE posting_day>=lo AND posting_day<hi AND (finished_day<lo OR finished_day>=hi)
+                UNION ALL
+                SELECT user_id,finished_day,'outside_posting',debited FROM videos,span
+                WHERE finished_day>=lo AND finished_day<hi AND (posting_day<lo OR posting_day>=hi)
                 UNION ALL
                 SELECT user_id,posting_day,'llm',-debited FROM calls,span
                 WHERE posting_day>=lo AND posting_day<hi AND (who IS NULL OR user_id=who)
@@ -276,6 +292,9 @@ public final class WalletReconciliation {
                 p.setLong(9,cut.applied()); p.setLong(10,cut.high());
                 p.setString(11,user); p.setString(12,user);
             }
+            var zone=wallet.calendar().zone();
+            p.setLong(cut.complete()?13:6,lo.atStartOfDay(zone).toInstant().toEpochMilli());
+            p.setLong(cut.complete()?14:7,hi.atStartOfDay(zone).toInstant().toEpochMilli());
             p.setFetchSize(1024);
             try (var r=p.executeQuery()) {
                 while (r.next()) {
@@ -385,10 +404,13 @@ public final class WalletReconciliation {
                     """;
             String sql="""
                     WITH facts AS (
-                      SELECT source,id,delta,created_at,posting_day,related FROM platform.credit_receipts
+                      SELECT source,id::text,delta,created_at,posting_day,related FROM platform.credit_receipts
                       WHERE user_id=? AND posting_day=? AND (?='all' OR source=?)
                       UNION ALL
-                      SELECT 'llm',call_id,-debited,finished,posting_day,NULL FROM platform.credit_calls
+                      SELECT 'video',id,-debited,finished,posting_day,NULL FROM platform.credit_videos
+                      WHERE user_id=? AND ? AND CASE WHEN ? THEN finished_day=? ELSE posting_day=? END
+                      UNION ALL
+                      SELECT 'llm',call_id::text,-debited,finished,posting_day,NULL FROM platform.credit_calls
                       WHERE user_id=? AND ? AND
                     """+calls+"""
                     )
@@ -396,19 +418,20 @@ public final class WalletReconciliation {
                     """+(after==null ? "" : " WHERE (created_at,id,source)<(?,?,?)")+
                     " ORDER BY created_at DESC,id DESC,source DESC LIMIT ?";
             try (var p=c.prepareStatement(sql)) {
-                bind(p,user,day,source,source,user,finished || source.equals("llm") || source.equals("all"),
+                bind(p,user,day,source,source,user,finished || source.equals("video") || source.equals("all"),finished,day,day,
+                        user,finished || source.equals("llm") || source.equals("all"),
                         finished ? day.atStartOfDay(zone).toInstant().toEpochMilli() : day,
                         finished ? day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() : day);
-                int i=9;
+                int i=14;
                 if (after!=null) {
                     var parts=after.split(",");
                     p.setLong(i++,Long.parseLong(parts[0]));
-                    p.setObject(i++,UUID.fromString(parts[1]));
+                    p.setString(i++,parts[1]);
                     p.setString(i++,parts[2]);
                 }
                 p.setInt(i,limit+1);
                 try (var r=p.executeQuery()) {
-                    while (r.next()) page.add(new Receipt(r.getString(1),r.getString(2),usd(r.getBigDecimal(3)),
+                    while (r.next()) page.add(new Receipt(r.getString(1),r.getString(2),points(r.getBigDecimal(3)),
                             r.getLong(4),r.getObject(5,LocalDate.class),r.getString(6)));
                 }
             }
@@ -427,9 +450,9 @@ public final class WalletReconciliation {
                 // paginated rows and the projection being checked.
                 try (var p=c.prepareStatement("SELECT coalesce(sum(debited),0) FROM platform.credit_calls WHERE user_id=? AND "+calls)) {
                     bind(p,user,day,day);
-                    try (var r=p.executeQuery()) { r.next(); raw=usd(r.getBigDecimal(1)); }
+                    try (var r=p.executeQuery()) { r.next(); raw=points(r.getBigDecimal(1)); }
                 }
-                if (cut.complete()) projected=usd(summary.sources.getOrDefault("llm",BigDecimal.ZERO).negate());
+                if (cut.complete()) projected=points(summary.sources.getOrDefault("llm",BigDecimal.ZERO).negate());
             }
             return new Receipts(cut.period,user,source,page,next,raw,projected,
                     summary==null ? null : summary.result(cut.complete()));

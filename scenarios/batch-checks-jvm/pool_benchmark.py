@@ -72,15 +72,15 @@ def benchmark_configuration(baseline):
 
 def approval_input(run, api, task_id, item_count):
     quote = api(run.url, f"/api/v1/batch-checks/tasks/{task_id}/credits")
-    require(quote["itemCount"] == item_count and Decimal(quote["amountUsd"]) == quote["seedCount"] * Decimal(quote["unitPriceUsd"]),
+    require(quote["itemCount"] == item_count and Decimal(quote["amountPoints"]) == quote["seedCount"] * Decimal(quote["unitPricePoints"]),
             "Charge quote differs from persisted input")
     return {"expectedItemCount": item_count, "credits": {"requestId": str(uuid.uuid4()),
-            "expectedSeedCount": quote["seedCount"], "expectedAmountUsd": quote["amountUsd"]}}
+            "expectedSeedCount": quote["seedCount"], "expectedAmountPoints": quote["amountPoints"]}}
 
 
 def prepare_input(run, api, headers):
     api(run.url, "/api/v1/credits/accounts/1000/adjustments", {
-        "requestId": str(uuid.uuid4()), "kind": "grant", "amountUsd": "1", "reason": "Batch Checks acceptance fixture"})
+        "requestId": str(uuid.uuid4()), "kind": "grant", "amountPoints": "1", "reason": "Batch Checks acceptance fixture"})
     task_id = api(run.url, "/api/v1/batch-checks/tasks", {
         "requestId": "benchmark", "checkId": "app-a-registration", "country": "CN"})["taskId"]
     require(api(run.url, "/api/v1/projects/batch-checks/tasks:stats", [task_id])[task_id]["total"] == 0,

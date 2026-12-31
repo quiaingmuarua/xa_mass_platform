@@ -1,0 +1,20 @@
+WALLET mode=same users=1 batches=600 p50us=1920 p95us=3442 p99us=4097 walletP50us=692 walletP95us=1353 walPerBatch=277 archived=0 historyBytes=0
+WALLET mode=same users=10 batches=600 p50us=1579 p95us=2378 p99us=2930 walletP50us=614 walletP95us=974 walPerBatch=1989 archived=0 historyBytes=0
+WALLET mode=same users=100 batches=600 p50us=2258 p95us=3911 p99us=4339 walletP50us=1148 walletP95us=2618 walPerBatch=18148 archived=0 historyBytes=0
+WALLET mode=one users=100 batches=60 p50us=2220 p95us=3177 p99us=3381 walletP50us=1148 walletP95us=1556 walPerBatch=18432 archived=60 historyBytes=24576
+WALLET mode=all users=100 batches=60 p50us=3540 p95us=5062 p99us=7254 walletP50us=2283 walletP95us=3318 walPerBatch=47426 archived=6000 historyBytes=1032192
+CREDITS users=1 keys=1 cpuMs=3890 paid=false n=10000 elapsed=10.045 visibleP99=102 peak=100 wal=10253248
+ADMIT users=1 keys=1 n=10000 p50ns=1673 p95ns=78156 p99ns=656509 alloc50=152 alloc95=216
+CREDITS users=1 keys=1 cpuMs=2520 paid=true n=10000 elapsed=10.015 visibleP99=103 peak=100 wal=10204416
+ADMIT users=1 keys=3 n=10000 p50ns=545 p95ns=9243 p99ns=126200 alloc50=96 alloc95=96
+CREDITS users=1 keys=3 cpuMs=1130 paid=true n=10000 elapsed=10.006 visibleP99=105 peak=100 wal=10214296
+CREDITS users=1000 keys=3000 cpuMs=2340 paid=false n=10000 elapsed=10.007 visibleP99=105 peak=0 wal=10611568
+ADMIT users=1000 keys=3000 n=10000 p50ns=981 p95ns=7689 p99ns=18098 alloc50=56 alloc95=104
+CREDITS users=1000 keys=3000 cpuMs=1440 paid=true n=10000 elapsed=10.009 visibleP99=107 peak=100 wal=15298680
+VIDEO paid=false active=1 intentUs=2636/2636/2636 linkUs=3344/3344/3344 finishUs=3096/3096/3096 restoreUs=6545 createWal=2048 finishWal=1696 reportUs=0 drillUs=0
+VIDEO paid=true active=1 intentUs=3245/3245/3245 linkUs=2052/2052/2052 finishUs=6053/6053/6053 restoreUs=6755 createWal=2592 finishWal=2216 reportUs=9800 drillUs=19608
+VIDEO paid=false active=100 intentUs=1700/2653/8976 linkUs=1494/2220/2445 finishUs=1481/3102/3739 restoreUs=5449 createWal=2377 finishWal=1795 reportUs=0 drillUs=0
+VIDEO paid=true active=100 intentUs=2834/5093/17709 linkUs=1996/4173/6672 finishUs=3887/5178/6129 restoreUs=10640 createWal=2749 finishWal=2203 reportUs=5760 drillUs=8424
+VIDEO paid=false active=1000 intentUs=1602/3047/4767 linkUs=1479/2662/4305 finishUs=1472/2582/3546 restoreUs=20712 createWal=2366 finishWal=1766 reportUs=0 drillUs=0
+VIDEO paid=true active=1000 intentUs=1457/2492/4021 linkUs=1140/1887/3933 finishUs=2870/4752/5957 restoreUs=14135 createWal=2704 finishWal=2217 reportUs=9283 drillUs=13717
+REPORT bootstrapMs=44871 batches=71 rebuildMs=38356 allMs=[719, 727, 741, 758, 788, 857, 1086] accountMs=[19, 20, 21, 21, 22, 27, 27] detailMs=[9, 10, 12, 13, 13, 15, 24] historyBytes=20955136 creditProjectionBytes=24895488 usageBytes=336404480

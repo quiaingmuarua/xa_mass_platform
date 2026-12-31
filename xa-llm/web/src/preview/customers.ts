@@ -244,7 +244,7 @@ export function customerPreview(
   if (path === "/customers/export") {
     // The sample is deliberately unpriced. Avoid inventing a customer amount from current group terms.
     const csv =
-      "\uFEFF客户 ID,请求数,成功调用,Token,实际消费 USD,历史未启用\r\n" +
+      "\uFEFF客户 ID,请求数,成功调用,Token,实际消费 积分,历史未启用\r\n" +
       rows
         .map(
           (r) =>

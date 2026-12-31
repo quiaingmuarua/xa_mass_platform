@@ -8,7 +8,7 @@ import { siteDay, siteTime } from "@/report-calendar";
 import { TaskApiError } from "@/task-caller";
 import {
   sourceNames,
-  formatUsd as money,
+  formatPoints as money,
   walletReports,
   type AccountStatement,
   type Overview,
@@ -58,34 +58,34 @@ const datesChanged = computed(
     period.value && (from.value !== period.value.from || to.value !== period.value.to)
 );
 const columns = [
-  ["openingUsd", "期初"],
-  ["incomingUsd", "流入"],
-  ["outgoingUsd", "流出"],
-  ["closingUsd", "实际期末"],
-  ["balanceDifferenceUsd", "余额差异"]
+  ["openingPoints", "期初"],
+  ["incomingPoints", "流入"],
+  ["outgoingPoints", "流出"],
+  ["closingPoints", "实际期末"],
+  ["balanceDifferencePoints", "余额差异"]
 ] as const;
 const metrics = computed(() => {
   const a = totals.value;
   if (!a) return [];
   return [
-    ["期初余额", a.openingUsd],
-    ["累计流入", a.incomingUsd],
-    ["累计流出", a.outgoingUsd],
-    ["实际期末", a.closingUsd],
-    ["凭证推算期末", a.expectedClosingUsd]
+    ["期初余额", a.openingPoints],
+    ["累计流入", a.incomingPoints],
+    ["累计流出", a.outgoingPoints],
+    ["实际期末", a.closingPoints],
+    ["凭证推算期末", a.expectedClosingPoints]
   ];
 });
 const differences = computed(() => {
   const a = totals.value;
   if (!a) return [];
   return [
-    ["流入差异", a.incomingDifferenceUsd],
-    ["流出差异", a.outgoingDifferenceUsd],
-    ["余额差异", a.balanceDifferenceUsd]
+    ["流入差异", a.incomingDifferencePoints],
+    ["流出差异", a.outgoingDifferencePoints],
+    ["余额差异", a.balanceDifferencePoints]
   ];
 });
 const positive = ["topup", "grant", "return", "correction_in", "transfer_in"];
-const negative = ["llm", "batch", "correction_out", "transfer_out"];
+const negative = ["llm", "video", "batch", "correction_out", "transfer_out"];
 function nonzero(v?: string | null) {
   return v != null && v !== "0";
 }
@@ -93,7 +93,7 @@ function stamp(value: number, calendar = period.value!) {
   return siteTime(value, calendar.zone, calendar.fixedSeconds);
 }
 function state(a: Amounts | null | undefined, unknown = false) {
-  if (a && a.incomingUsd == null) return "余额证据不足";
+  if (a && a.incomingPoints == null) return "余额证据不足";
   if (a?.discrepancyDays) return a.brokenContinuity ? "余额不连续" : "存在差异";
   if (unknown) return "待确认";
   if (!a || period.value?.missingEvidence) return "证据不足";
@@ -250,7 +250,7 @@ onBeforeUnmount(() => request?.abort());
         </button>
         <h2>
           {{ user ? identityLabel(user) : "全平台收支" }}
-          <small>{{ user || "USD" }}</small>
+          <small>{{ user || "积分" }}</small>
         </h2>
       </div>
       <form @submit.prevent="submit">
@@ -279,7 +279,7 @@ onBeforeUnmount(() => request?.abort());
       <div
         v-if="
           period.partialHistory ||
-          (totals && totals.incomingUsd == null) ||
+          (totals && totals.incomingPoints == null) ||
           incomplete ||
           period.gapFrom != null ||
           statement?.live.reconciling
@@ -294,11 +294,11 @@ onBeforeUnmount(() => request?.abort());
               : "所选期间尚未启用对账。"
           }}
         </p>
-        <p v-if="totals && totals.incomingUsd == null">
+        <p v-if="totals && totals.incomingPoints == null">
           相邻记录不连续，无法确认的余额、收支和差额显示为“—”。
         </p>
         <p v-if="period.catchingUp">
-          XA LLM 汇总追赶中。实扣和相关差额暂不下结论，请稍后刷新。
+          Messages 汇总追赶中。实扣和相关差额暂不下结论，请稍后刷新。
         </p>
         <p v-if="period.missingEvidence">缺少完整的记账证据，暂时无法确认全部实扣。</p>
         <p v-if="period.gapFrom != null">
@@ -317,7 +317,7 @@ onBeforeUnmount(() => request?.abort());
 
       <section v-if="totals" class="panel totals">
         <header>
-          <h3>期间核对 <small>USD</small></h3>
+          <h3>期间核对 <small>积分</small></h3>
           <span
             class="status"
             :class="{
@@ -360,7 +360,7 @@ onBeforeUnmount(() => request?.abort());
               ><b>{{
                 kind === "llm" && incomplete
                   ? "—"
-                  : money(totals.sourcesUsd[kind] ?? "0")
+                  : money(totals.sourcesPoints[kind] ?? "0")
               }}</b>
             </dd>
           </dl>
@@ -368,11 +368,11 @@ onBeforeUnmount(() => request?.abort());
             <dt>XA LLM 跨期实扣</dt>
             <dd>
               <span>期外完成 · 期内入账</span
-              ><b>{{ money(totals.finishedOutsideUsd) }}</b>
+              ><b>{{ money(totals.finishedOutsidePoints) }}</b>
             </dd>
             <dd>
               <span>期内完成 · 期外入账</span
-              ><b>{{ money(totals.postedOutsideUsd) }}</b>
+              ><b>{{ money(totals.postedOutsidePoints) }}</b>
             </dd>
             <p>按钱包记账日计入支出。跨期金额仅用于解释时间差。</p>
           </dl>
@@ -427,7 +427,8 @@ onBeforeUnmount(() => request?.abort());
                   :key="key"
                   :data-label="label"
                   :class="{
-                    bad: key === 'balanceDifferenceUsd' && nonzero(row.amounts?.[key])
+                    bad:
+                      key === 'balanceDifferencePoints' && nonzero(row.amounts?.[key])
                   }"
                 >
                   {{ money(row.amounts?.[key]) }}
@@ -456,16 +457,25 @@ onBeforeUnmount(() => request?.abort());
 
       <template v-if="statement">
         <aside class="live">
-          <b>当前钱包 · USD</b>
+          <b>当前钱包 · 积分</b>
           <span
             >已结算
             {{
-              statement.live.reconciling ? "待确认" : money(statement.live.settledUsd)
+              statement.live.reconciling
+                ? "待确认"
+                : money(statement.live.settledPoints)
             }}</span
           >
-          <span>待结算 {{ money(statement.live.pendingUsd) }}</span>
-          <span>预留 {{ money(statement.live.reservedUsd) }}</span>
-          <span>可用 {{ money(statement.live.availableUsd) }}</span>
+          <span>待结算 {{ money(statement.live.pendingPoints) }}</span>
+          <span
+            >预留 {{ money(statement.live.reservedPoints) }}
+            <template
+              v-if="statement.live.heldPoints && statement.live.heldPoints !== '0'"
+            >
+              · 含视频 {{ money(statement.live.heldPoints) }}</template
+            >
+          </span>
+          <span>可用 {{ money(statement.live.availablePoints) }}</span>
         </aside>
         <section v-if="statement.days.length" class="panel">
           <header>
@@ -500,22 +510,23 @@ onBeforeUnmount(() => request?.abort());
                     :key="key"
                     :data-label="label"
                     :class="{
-                      bad: key === 'balanceDifferenceUsd' && nonzero(row.amounts[key])
+                      bad:
+                        key === 'balanceDifferencePoints' && nonzero(row.amounts[key])
                     }"
                   >
                     {{ money(row.amounts[key]) }}
                   </td>
                   <td
                     data-label="流入差异"
-                    :class="{ bad: nonzero(row.amounts.incomingDifferenceUsd) }"
+                    :class="{ bad: nonzero(row.amounts.incomingDifferencePoints) }"
                   >
-                    {{ money(row.amounts.incomingDifferenceUsd) }}
+                    {{ money(row.amounts.incomingDifferencePoints) }}
                   </td>
                   <td
                     data-label="流出差异"
-                    :class="{ bad: nonzero(row.amounts.outgoingDifferenceUsd) }"
+                    :class="{ bad: nonzero(row.amounts.outgoingDifferencePoints) }"
                   >
-                    {{ money(row.amounts.outgoingDifferenceUsd) }}
+                    {{ money(row.amounts.outgoingDifferencePoints) }}
                   </td>
                   <td>
                     <button class="link" @click="inspect(row.day)">
@@ -541,16 +552,16 @@ onBeforeUnmount(() => request?.abort());
           </select>
         </header>
         <div v-if="daily" class="diff">
-          <span>记账日汇总 · USD</span>
+          <span>记账日汇总 · 积分</span>
           <button
-            v-for="(value, key) in daily.sourcesUsd"
+            v-for="(value, key) in daily.sourcesPoints"
             :key="key"
             class="link"
             @click="inspect(day, String(key))"
           >
             {{ sourceNames[key] ?? key }} {{ money(value) }}
           </button>
-          <span v-if="!Object.keys(daily.sourcesUsd).length">{{
+          <span v-if="!Object.keys(daily.sourcesPoints).length">{{
             detailIncomplete ? "部分凭证尚未确认" : "当日汇总无分项"
           }}</span>
         </div>
@@ -560,23 +571,25 @@ onBeforeUnmount(() => request?.abort());
           <p>
             本次读取截至 {{ stamp(receipts.period.asOf, receipts.period) }} ·
             {{
-              source === "finished" ? "按完成日筛选，仅含已实扣的调用" : "按记账日筛选"
+              source === "finished"
+                ? "按完成日筛选，仅含已实扣的对话和视频"
+                : "按记账日筛选"
             }}
           </p>
           <p
-            v-if="receipts.rawDebitUsd != null"
+            v-if="receipts.rawDebitPoints != null"
             :class="{
               bad:
-                receipts.projectedDebitUsd != null &&
-                receipts.projectedDebitUsd !== receipts.rawDebitUsd
+                receipts.projectedDebitPoints != null &&
+                receipts.projectedDebitPoints !== receipts.rawDebitPoints
             }"
           >
-            XA LLM 当日原始实扣 {{ money(receipts.rawDebitUsd) }} · 汇总实扣
-            {{ money(receipts.projectedDebitUsd) }}
+            Messages 当日原始实扣 {{ money(receipts.rawDebitPoints) }} · 汇总实扣
+            {{ money(receipts.projectedDebitPoints) }}
             <strong
               v-if="
-                receipts.projectedDebitUsd != null &&
-                receipts.projectedDebitUsd !== receipts.rawDebitUsd
+                receipts.projectedDebitPoints != null &&
+                receipts.projectedDebitPoints !== receipts.rawDebitPoints
               "
               >汇总与原始凭证不符</strong
             >
@@ -586,7 +599,7 @@ onBeforeUnmount(() => request?.abort());
               <thead>
                 <tr>
                   <th>来源</th>
-                  <th>变动 · USD</th>
+                  <th>变动 · 积分</th>
                   <th>业务时间</th>
                   <th>记账日</th>
                   <th>关联用户或任务</th>
@@ -596,7 +609,7 @@ onBeforeUnmount(() => request?.abort());
               <tbody>
                 <tr v-for="row of receipts.rows" :key="row.source + row.id">
                   <td>{{ sourceNames[row.source] ?? row.source }}</td>
-                  <td data-label="变动 · USD">{{ money(row.amountUsd) }}</td>
+                  <td data-label="变动 · 积分">{{ money(row.amountPoints) }}</td>
                   <td data-label="业务时间">
                     {{ stamp(row.occurredAt, receipts.period) }}
                   </td>
@@ -604,7 +617,7 @@ onBeforeUnmount(() => request?.abort());
                     {{ row.postingDay ?? "证据不足" }}
                     <b
                       v-if="
-                        row.source === 'llm' &&
+                        (row.source === 'llm' || row.source === 'video') &&
                         row.postingDay &&
                         siteDay(
                           row.occurredAt,

@@ -135,7 +135,7 @@ function toggle() {
         :keys="keys"
         :models="context.videoModels ?? []"
       />
-      <p v-else role="alert">本账号尚未开放视频内测。</p>
+      <p v-else role="alert">当前环境未提供视频任务查询。</p>
     </template>
     <template v-else>
       <div class="usage-mode">

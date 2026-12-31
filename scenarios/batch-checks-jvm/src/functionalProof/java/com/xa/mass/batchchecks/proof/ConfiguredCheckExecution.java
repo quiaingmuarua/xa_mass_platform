@@ -26,7 +26,7 @@ final class ConfiguredCheckExecution {
             input.forEach((name, value) -> pinned.put(name, array(value).stream().map(ProofData::text).toList()));
             String group = text(entry.get("workerGroupId"));
             require(binding(entry, group, pinned), "Check must use an installed registration/TargetPool binding");
-            return new Check(id, text(entry.get("label")), group, com.xa.mass.client.BatchChecks.micros(text(entry.get("unitPriceUsd"))), object(parameters), pinned);
+            return new Check(id, text(entry.get("label")), group, com.xa.mass.client.BatchChecks.micros(text(entry.get("unitPricePoints"))), object(parameters), pinned);
         }
     }
 
@@ -85,7 +85,7 @@ final class ConfiguredCheckExecution {
                 && "3".equals(object(descriptor.get("config")).get("maxRetryTimes")), "Finite task, retry limit and actual refill");
         require(check.id.equals(metadata.get("checkId")) && check.label.equals(metadata.get("checkLabel"))
                 && TYPE.equals(metadata.get("checkType")) && EVENT.equals(metadata.get("eventCode"))
-                && owner.equals(metadata.get("userId")) && com.xa.mass.client.BatchChecks.usd(check.price).equals(metadata.get("unitPriceUsd"))
+                && owner.equals(metadata.get("userId")) && com.xa.mass.client.BatchChecks.points(check.price).equals(metadata.get("unitPricePoints"))
                 && check.parameters.equals(parsed(metadata.get("contractParameters"))) && selector(merged).equals(parsed(metadata.get("workerSelector"))),
                 "Task descriptor did not freeze the submitted check");
         if (!target.isEmpty()) require(target.equals(parsed(metadata.get("workerTarget"))), "Original task target snapshot");
@@ -218,11 +218,11 @@ final class ConfiguredCheckExecution {
         var businessCharge = transaction;
         // The ledger owns its transaction ID. The quote above correlates the caller's approval request.
         require(number(transaction.get("sequence")) > 0 && owner.equals(transaction.get("userId"))
-                && owner.equals(transaction.get("actorUserId")) && com.xa.mass.client.BatchChecks.usd(charge.amount()).equals(transaction.get("amountUsd"))
-                && new java.math.BigDecimal(text(transaction.get("balanceBeforeUsd"))).subtract(java.math.BigDecimal.valueOf(charge.amount(),6))
-                        .compareTo(new java.math.BigDecimal(text(transaction.get("balanceAfterUsd"))))==0
+                && owner.equals(transaction.get("actorUserId")) && com.xa.mass.client.BatchChecks.points(charge.amount()).equals(transaction.get("amountPoints"))
+                && new java.math.BigDecimal(text(transaction.get("balanceBeforePoints"))).subtract(java.math.BigDecimal.valueOf(charge.amount(),6))
+                        .compareTo(new java.math.BigDecimal(text(transaction.get("balanceAfterPoints"))))==0
                 && task.taskId.equals(businessCharge.get("taskId")) && task.check.id.equals(businessCharge.get("checkId"))
-                && com.xa.mass.client.BatchChecks.micros(text(businessCharge.get("unitPriceUsd"))) == task.check.price
+                && com.xa.mass.client.BatchChecks.micros(text(businessCharge.get("unitPricePoints"))) == task.check.price
                 && number(businessCharge.get("quantity")) == task.seeds.size(), "Ledger debit for the executing check and operator");
         return Map.of("checkId", task.check.id, "taskId", task.taskId, "items", task.seeds.size(), "succeeded", successes,
                 "failed", failures, "csvRows", exports, "unitPrice", task.check.price, "charged", charge.amount(),

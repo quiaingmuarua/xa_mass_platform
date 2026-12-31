@@ -1,3 +1,5 @@
+import { quoteSchema, receiptSchema } from "@/llm/usage/video";
+import { services } from "@/llm/shared/agents";
 import { businessSchema } from "@/llm/usage/business";
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
 import {
@@ -150,9 +152,40 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     );
   });
 
+  it("keeps wallet, customer, adjustment and video receipts distinct in the published API", () => {
+    const paths = openapi.paths;
+    const ref = (url: string, method = "get") => {
+      const contract = paths["/api/v1/" + url]?.[method] as {
+        responses: Record<
+          string,
+          { content: Record<string, { schema: OpenApiSchema }> }
+        >;
+      };
+      return contract.responses[200].content["*/*"].schema.$ref;
+    };
+    expect(ref("credits/reconciliation")).toBe("#/components/schemas/WalletOverview");
+    expect(ref("credits/accounts/{userId}/adjustments")).toBe(
+      "#/components/schemas/CreditAdjustmentHistory"
+    );
+    expect(ref("credits/accounts/{userId}/adjustments", "post")).toBe(
+      "#/components/schemas/CreditAdjustmentReceipt"
+    );
+    expect(openapi.components.schemas.WalletReceipts.properties?.rows).toMatchObject({
+      items: { $ref: "#/components/schemas/WalletReceipt" }
+    });
+    expect(openapi.components.schemas.VideoRow.properties?.receipt).toMatchObject({
+      $ref: "#/components/schemas/VideoReceipt"
+    });
+  });
+
   it("preserves explicit contracts for protocols and operations outside observed workspace requests", () => {
     const consumed: Array<[string, "get" | "post"]> = [
       ["/api/v1/llm/catalog", "get"],
+      ["/api/v1/llm/usage/videos/prices", "get"],
+      ["/api/v1/llm/usage/videos/quote", "post"],
+      ["/api/v1/llm/usage/videos/{id}", "get"],
+      ["/api/v1/llm/usage/videos/{id}/recheck", "post"],
+      ["/api/v1/llm/usage/videos/{id}/waive", "post"],
       ["/api/v1/llm/configuration", "get"],
       ["/api/v1/llm/consumption/groups/options", "get"],
       ["/api/v1/llm/desktop/{modelProvider}/v1/messages", "post"],
@@ -234,6 +267,24 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         name: "usage/business.ts#totals",
         zodSchema: businessSchema.shape.global,
         openapiName: "UsageBusinessTotals",
+        strict: true
+      },
+      {
+        name: "usage/video.ts#quote",
+        zodSchema: quoteSchema,
+        openapiName: "VideoQuote",
+        strict: true
+      },
+      {
+        name: "usage/video.ts#receipt",
+        zodSchema: receiptSchema,
+        openapiName: "VideoReceipt",
+        strict: true
+      },
+      {
+        name: "shared/agents.ts#services",
+        zodSchema: services,
+        openapiName: "CustomerServices",
         strict: true
       },
       {

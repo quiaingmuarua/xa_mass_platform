@@ -43,7 +43,7 @@ public final class UsageHistoryController {
             + "period=today,yesterday,7d (default),30d,month,previous or from/to ISO dates [from,to) within today and the previous 61 report days. "
             + "Exact messageId or callId without a period searches all history. Filter by user (global only), key, "
             + "model, maker, channel (delivered), requestedChannel, entrypoint, streaming (true or false), outcome, pricing (standard), "
-            + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). All amounts are USD. "
+            + "consumptionPricing, group (global only, historical UUID or legacy/unassigned). Amounts in points. Original reference values keep the source currency. "
             + "Global only: agentId or customerKind (direct, managed or other). "
             + "host and instance require projects.manage for chat or runtime.view. Worker and Task IDs require runtime.view. Reuse snapshot with identical filters.";
 
@@ -157,7 +157,7 @@ public final class UsageHistoryController {
 
     @GetMapping("/customers/statistics")
     @Capability({"chat.customers.view","projects.manage"})
-    @Operation(summary="Customer totals, trend and rankings in USD",description=CUSTOMERS+
+    @Operation(summary="Customer totals, trend and rankings in points",description=CUSTOMERS+
             " Basic reports use user days. Analysis requires a single user and supports model, outcome, consumptionPricing, "+
             "period=15m and model ranking within 50000 indexed candidates.",parameters={
             @Parameter(in=ParameterIn.QUERY,name="view",schema=@Schema(allowableValues={"basic","analysis"},defaultValue="basic"))})
@@ -179,7 +179,7 @@ public final class UsageHistoryController {
 
     @GetMapping(value="/customers/export",produces="text/csv")
     @Capability({"chat.customers.view","projects.manage"})
-    @Operation(summary="Export all matching customer summaries in USD",description=CUSTOMERS+
+    @Operation(summary="Export all matching customer summaries in points",description=CUSTOMERS+
             " Requires an identical basic list or overview snapshot and filters. Exclude page and limit. "+
             "UTF-8 BOM CSV, maximum 5000 rows and 4 MiB. Oversized exports are refused in full.")
     @ApiResponse(responseCode="200",description="Customer summary CSV. X-XA-Export-Rows excludes header.",
@@ -194,7 +194,7 @@ public final class UsageHistoryController {
 
     @GetMapping("/credits")
     @Capability("chat.use")
-    @Operation(summary="Read only the logged-in member's USD balance and XA LLM charging conditions")
+    @Operation(summary="Read only the logged-in member's point balance and XA LLM charging conditions")
     public Credits credits(@Parameter(hidden=true) TaskCaller caller,HttpServletRequest req,HttpServletResponse res) {
         if (!params(caller,req,res).isEmpty()) throw new Failure(400,"invalid_request");
         if (store==null || consumption==null) throw new Failure(404,"usage_disabled");
