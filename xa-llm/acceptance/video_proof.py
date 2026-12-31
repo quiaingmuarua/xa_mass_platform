@@ -653,11 +653,11 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
         require(result.id == ticket and result.model == expected and result.usage.total_tokens == 884,
                 "Original model or task was lost")
         require(result.duration == 4 and result.generate_audio is (case == "multi") and
-                result.resolution == ("720p" if case in ("first", "ends") else "480p"), "Wrong effective parameters")
+                result.resolution == ("720p" if case == "ends" else "480p"), "Wrong effective parameters")
         require(result.draft is (case == "preview"), "Lost draft status after restart")
         require(result.content.video_url == "https://media.example.com/demo.mp4?signed=temporary",
                 "Expected direct result link")
-        if case == "ends":
+        if case in ("first", "ends"):
             require(result.content.last_frame_url == "https://media.example.com/tail.jpg?signed=temporary",
                     "Missing temporary last frame")
     denied(409, lambda: tasks.delete(task_id=tickets["text"]))
@@ -679,13 +679,14 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
 def submit_doubao(tasks, case, model):
     frames = []
     if case in ("first", "ends"):
-        urls = ("https://media.example.com/a.png", "https://media.example.com/b.png")
+        # Exercise the SDK's inline JPEG path as well as remote frame URLs. Only the wire shape is simulated.
+        urls = ("data:image/jpeg;base64,/9j/2Q==", "https://media.example.com/b.png")
         for i, role in enumerate(("first_frame", "last_frame")[:1 if case == "first" else 2]):
             frames.append(dict(type="image_url", role=role, image_url=dict(url=urls[i])))
     text = "A smooth transition of the background and circle colours. Fixed camera. Silent." if frames else PROMPT
     return tasks.create(model=model, content=[dict(type="text", text=text), *frames], duration=4,
-                        resolution="480p" if case == "480p" else "720p", ratio="16:9",
-                        watermark=False, generate_audio=False, return_last_frame=(case == "ends")).id
+                        resolution="720p" if case == "ends" else "480p", ratio="16:9",
+                        watermark=False, generate_audio=False, return_last_frame=bool(frames)).id
 
 
 def browser_proof(stack, gate, admin, member, ticket, key_id, args):
