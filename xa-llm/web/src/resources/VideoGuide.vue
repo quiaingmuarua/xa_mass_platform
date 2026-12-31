@@ -23,20 +23,26 @@ const selected = computed(() =>
 const provider = computed(() => {
   const account = selected.value;
   const id = account && eligible(account, choices.value, props.model);
-  return id ? choices.value[id].displayName : "";
+  return id ? choices.value[id] : undefined;
 });
+const options = computed(() => provider.value?.videoOptions);
 if (props.catalog.videoEnabled) void run(load);
 const modes = ["Python SDK", "cURL", "视频 API"] as const;
 const mode = ref<(typeof modes)[number]>("Python SDK");
 const sample = computed(() => {
   const address = JSON.stringify(url.value),
     model = JSON.stringify(props.model);
+  const o = options.value;
+  const duration = o?.duration ?? 5;
+  const spec = o
+    ? `,"resolution":"${o.resolutions[0]}","ratio":"${o.ratio}","watermark":false`
+    : "";
   if (mode.value === "cURL")
     return `base=${address}
 curl -sS "$base/contents/generations/tasks" \\
   -H "Authorization: Bearer $XA_LLM_API_KEY" \\
   -H 'Content-Type: application/json' \\
-  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":5,"generate_audio":false}'
+  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":${duration},"generate_audio":false${spec}}'
 
 # 使用创建结果的 id
 curl -sS "$base/contents/generations/tasks/$TASK_ID" \\
@@ -53,13 +59,20 @@ tasks = client.content_generation.tasks
 job = tasks.create(
     model=${model},
     content=[{"type": "text", "text": "一只蓝色纸船漂过湖面"}],
-    duration=5, generate_audio=False,
+    duration=${duration}, generate_audio=False,${
+      o
+        ? `
+    resolution="${o.resolutions[0]}", ratio="${o.ratio}", watermark=False,`
+        : ""
+    }
 )
 print(job.id)
 while True:
     time.sleep(10)
     video = tasks.get(task_id=job.id)
     if video.status == "succeeded":
+        if not video.content or not video.content.video_url:
+            raise RuntimeError("成片链接暂不可用，请稍后用原任务 ID 查询")
         print(video.content.video_url)
         break
     if video.status in ("failed", "expired", "cancelled"):
@@ -77,6 +90,12 @@ content = [
     {"type": "text", "text": "从清晨过渡到傍晚"},
     image("start.jpg", "first_frame"),
     image("end.jpg", "last_frame"),
+]`;
+const frames = `# 替换为上游可访问的图片地址，只需要首帧时移除最后一项。
+content = [
+    {"type": "text", "text": "从清晨过渡到傍晚"},
+    {"type": "image_url", "image_url": {"url": "https://example.com/start.jpg"}, "role": "first_frame"},
+    {"type": "image_url", "image_url": {"url": "https://example.com/end.jpg"}, "role": "last_frame"},
 ]`;
 const operations = [
   ["POST", "", "创建任务，保留返回的 id"],
@@ -129,7 +148,7 @@ function changeKey(event: Event) {
           </option>
         </select></label
       >
-      <span v-if="provider">渠道 · {{ provider }}</span>
+      <span v-if="provider">渠道 · {{ provider.displayName }}</span>
       <router-link
         v-if="selected"
         :to="{
@@ -163,6 +182,14 @@ function changeKey(event: Event) {
       内测仅记录视频生成 Token，平台钱包扣款为
       $0。生成可能产生上游费用，提交结果不确定时先在视频任务中核对。
     </p>
+    <p v-if="options" class="llm-hint">
+      当前渠道支持文生视频 {{ options.resolutions.join(" / ") }}。
+      <template v-if="options.frameResolutions.length"
+        >首帧和首尾帧支持 {{ options.frameResolutions.join(" / ") }}。</template
+      >
+      {{ options.duration }} 秒 · {{ options.ratio }} ·
+      关闭声音和水印。暂不支持取消或删除。
+    </p>
     <nav aria-label="视频接入方式">
       <button
         v-for="item in modes"
@@ -187,17 +214,29 @@ function changeKey(event: Event) {
       <pre><code>{{sample}}</code></pre>
     </template>
     <template v-else>
-      <div v-for="op in operations" :key="op[0] + op[1]" class="route">
+      <div
+        v-for="op in operations.filter((row) => !options || row[0] !== 'DELETE')"
+        :key="op[0] + op[1]"
+        class="route"
+      >
         <strong>{{ op[0] }}</strong
         ><code>/contents/generations/tasks{{ op[1] }}</code
         ><span>{{ op[2] }}</span>
       </div>
       <p>
         模型 ID <code>{{ model }}</code
-        >。规范使用 Bearer 认证，只有创建任务的 Key 可以查询和删除。
+        >。规范使用 Bearer 认证，仅创建任务的 Key 可以访问该任务。
       </p>
     </template>
-    <details>
+    <details v-if="options?.frameResolutions.length">
+      <summary>首帧与首尾帧</summary>
+      <p>
+        选择 {{ options.frameResolutions.join(" / ") }}，使用上游可读取的 HTTPS
+        图片链接。暂不支持 Base64、本地文件或其他参考素材。
+      </p>
+      <pre><code>{{ frames }}</code></pre>
+    </details>
+    <details v-else-if="!options">
       <summary>首帧、首尾帧与多模态参考</summary>
       <p>
         根据型号支持情况使用 image_url、video_url、audio_url 和

@@ -36,6 +36,30 @@ describe("Seedance consumer and operator surfaces", () => {
     d.actualModels[id].kind = "chat";
     expect(directorySchema.safeParse(d).success).toBe(false);
   });
+  it("normalizes only a matching fixed New API route and keeps its model and video capability together", () => {
+    const host = "https://video.example.com";
+    const endpoint = host + "/v1/video/generations";
+    for (const base of [host, host + "/v1/", endpoint])
+      expect(videoAddress(base, "newapi_video")).toBe(endpoint);
+    for (const bad of [
+      host + "/v1/videos",
+      host + "/api/v3",
+      host + "/v1/../v1",
+      endpoint + "?q=secret",
+      "https://user@video.example.com"
+    ])
+      expect(videoAddress(bad, "newapi_video")).toBe("");
+    expect(videoAddress(endpoint)).toBe("");
+    const demo = createDemo({ strict: true });
+    const d = directorySchema.parse(demo.data.value.directory);
+    const channel = d.apiProviders.video;
+    channel.protocol = "newapi_video";
+    expect(directorySchema.safeParse(d).success).toBe(false);
+    channel.endpoint = endpoint;
+    expect(directorySchema.safeParse(d).success).toBe(true);
+    channel.modelMapping[id] = "unsupported";
+    expect(directorySchema.safeParse(d).success).toBe(false);
+  });
   it("preserves video Key intent without advertising the model to any chat client", async () => {
     const demo = createDemo({ strict: true });
     const catalog = await demo.source("alice", false, false).catalog(signal);

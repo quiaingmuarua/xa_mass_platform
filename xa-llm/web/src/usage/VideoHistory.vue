@@ -159,7 +159,8 @@ async function downloadLinks(id: string) {
     }
   } catch {
     if (!session.signal.aborted)
-      mediaError.value = "暂时无法获取下载链接，请稍后重试。";
+      mediaError.value =
+        "视频已完成，下载链接暂不可用。请稍后用原任务 ID 查询，避免重复生成。";
   }
 }
 watch(

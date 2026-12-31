@@ -139,6 +139,18 @@ export function createGroupAccess(
         if (!maker || !Object.hasOwn(channel.modelMapping, model)) continue;
         (result[id] ??= {
           displayName: channel.displayName,
+          ...(channel.protocol === "newapi_video"
+            ? {
+                videoOptions: {
+                  duration: 4,
+                  ratio: "16:9",
+                  resolutions: ["720p", "480p"],
+                  frameResolutions: ["720p"],
+                  generateAudio: false,
+                  watermark: false
+                }
+              }
+            : {}),
           multiplier,
           models: Object.create(null)
         }).models[model] = maker;

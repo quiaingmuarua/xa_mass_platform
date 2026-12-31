@@ -52,6 +52,16 @@ const channels = z.record(
   z.strictObject({
     displayName: z.string(),
     multiplier: multiplierSchema,
+    videoOptions: z
+      .strictObject({
+        duration: z.number().int().positive(),
+        ratio: z.string(),
+        resolutions: z.array(z.string()).min(1),
+        frameResolutions: z.array(z.string()),
+        generateAudio: z.boolean(),
+        watermark: z.boolean()
+      })
+      .optional(),
     models: z.record(z.string().refine(validModel), id)
   })
 );

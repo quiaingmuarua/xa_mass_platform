@@ -437,21 +437,24 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         keyId: string;
         assignments: Record<string, string>;
       }[];
+      const choices = demo.choicesFor(userId);
       const candidates = demoKeys.filter(
-        (key) => key.assignments.ByteDance === "video"
+        (key) => choices[key.assignments.ByteDance]?.models[model] === "ByteDance"
       );
       const items = candidates
         .map((key, index) => ({
           id: "cgt-" + key.keyId.replaceAll("-", ""),
           keyId: key.keyId,
           model,
-          channel: "video",
+          channel: key.assignments.ByteDance,
           status: "succeeded",
           createdAt: Math.floor(Date.now() / 1000) - 90 - index,
           updatedAt: Math.floor(Date.now() / 1000) - 30 - index,
           completionTokens: 50638,
           totalTokens: 50638,
-          details: { duration: 5, resolution: "480p", ratio: "16:9" },
+          details: choices[key.assignments.ByteDance]?.videoOptions
+            ? { duration: 4, resolution: "720p", ratio: "16:9", generate_audio: false }
+            : { duration: 5, resolution: "480p", ratio: "16:9" },
           ...(global
             ? { userId, host: demo.managed().hostKey, instance: "video-01" }
             : {})

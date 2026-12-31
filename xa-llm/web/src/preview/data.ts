@@ -5,6 +5,7 @@ import {
   type EditSupply,
   type Verification
 } from "../supply/managed";
+import { isVideoProtocol } from "../supply/draft";
 import { makers, presets } from "../supply/references";
 import { createGroupAccess } from "./groups";
 import type { PersonalKey } from "../consumption/keys";
@@ -910,9 +911,10 @@ export function createDemo({ prepared = true, official = false, strict = false }
             verifying: false,
             state: p.draining ? "draining" : p.disabled ? "disabled" : "enabled",
             installedWorkers: p.disabled ? 0 : p.count,
-            ...(state.directory.apiProviders[
-              apiProviders[p.channel]?.definitionId ?? ""
-            ]?.protocol === "seedance"
+            ...(isVideoProtocol(
+              state.directory.apiProviders[apiProviders[p.channel]?.definitionId ?? ""]
+                ?.protocol
+            )
               ? {
                   video: {
                     stopped: !!p.stopVideo,
@@ -1073,6 +1075,15 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (revision !== d.revision) throw new SupplyFailure("revision_conflict");
     if (kind === "apiProviders") {
       const was = d.apiProviders[id];
+      if (
+        was &&
+        ((was.protocol ?? "anthropic_messages") !==
+          (values.protocol ?? "anthropic_messages") ||
+          was.endpoint !== values.endpoint ||
+          was.authentication !== values.authentication ||
+          was.addressMode !== values.addressMode)
+      )
+        throw new SupplyFailure("fixed_target");
       if (
         strict &&
         was &&

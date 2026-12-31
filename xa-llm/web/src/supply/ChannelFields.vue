@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { messagesAddress, videoAddress } from "./draft";
+import {
+  messagesAddress,
+  videoAddress,
+  isVideoProtocol,
+  newApiModel,
+  type Protocol
+} from "./draft";
 import ProtocolField from "./ProtocolField.vue";
 import { presets, type Preset } from "./references";
 import type { Pair } from "./onboarding";
@@ -69,10 +75,10 @@ const address = defineModel<string>("address", { required: true });
 const auth = defineModel<string>("auth", { required: true });
 const id = defineModel<string>("channelId", { required: true });
 const mode = defineModel<string>("mode", { default: "fixed" });
-const protocol = defineModel<"seedance" | "anthropic_messages">("protocol", {
+const protocol = defineModel<Protocol>("protocol", {
   default: "anthropic_messages"
 });
-const video = computed(() => protocol.value === "seedance");
+const video = computed(() => isVideoProtocol(protocol.value));
 function changeProtocol() {
   mode.value = "fixed";
   auth.value = "bearer";
@@ -85,7 +91,9 @@ const manual = computed(
   () => props.creating && !props.preset && mode.value === "fixed"
 );
 const finalAddress = computed(() =>
-  video.value ? videoAddress(typed.value) : messagesAddress(typed.value, full.value)
+  video.value
+    ? videoAddress(typed.value, protocol.value)
+    : messagesAddress(typed.value, full.value)
 );
 function update() {
   if (manual.value) address.value = finalAddress.value;
@@ -212,6 +220,7 @@ const existing = computed(() =>
           >
             <option value="anthropic_messages">对话 · Anthropic Messages</option>
             <option value="seedance">视频 · Seedance Native</option>
+            <option value="newapi_video">视频 · New API Video</option>
           </select>
         </label>
         <label v-if="!preset && creating && !video">
@@ -268,9 +277,11 @@ const existing = computed(() =>
             :readonly="!creating || !!preset"
             autocomplete="off"
             :placeholder="
-              video
-                ? 'https://api.kbsfdxc.net/api/v3'
-                : 'https://gateway.example.com/v1/messages'
+              protocol === 'newapi_video'
+                ? 'https://luo.cheapi.cc/v1'
+                : video
+                  ? 'https://api.kbsfdxc.net/api/v3'
+                  : 'https://gateway.example.com/v1/messages'
             "
             @input="
               typed = ($event.target as HTMLInputElement).value.trim();
@@ -308,6 +319,10 @@ const existing = computed(() =>
         </p>
       </div>
       <ProtocolField v-if="!video" show-options />
+      <p v-else-if="protocol === 'newapi_video'">
+        上游模型为 {{ newApiModel }}。客户继续使用方舟
+        SDK。平台仅记录用量，生成会消耗上游额度。
+      </p>
       <p v-else>Seedance Native · 内测只记录视频用量，实际生成可能消耗上游额度。</p>
       <details :open="collision || !validId(id)">
         <summary>高级设置 · 渠道 ID</summary>
