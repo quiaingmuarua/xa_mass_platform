@@ -50,7 +50,10 @@ final class VideoTasks implements AutoCloseable {
             if (model == null || !scope.directory().actualModels().get(model.modelId()).video())
                 throw new Failure(400, "video_model_required");
             var selection = channel.consumption.new Selection(caller.userId(), scope, model.modelId(), true);
-            String raw = input.resolve(model.modelId(), admission);
+            var target = scope.directory().apiProviders().get(selection.channel);
+            String raw = target.newApiVideo()
+                    ? NewApiVideo.create(input, model.modelId(), target.modelMapping().get(model.modelId()), admission)
+                    : input.resolve(model.modelId(), admission);
             var terms = selection.requireActive();
             var call = exchange.new Submission(model.modelId(), selection.channel);
             selection.admit(terms, false, () -> {});
@@ -58,7 +61,7 @@ final class VideoTasks implements AutoCloseable {
                 var release = settlement.reserveVideo(caller.userId(), terms);
                 try {
                     var task = store.begin(caller.userId(), scope.key().keyId(), model.modelId(),
-                            input.model(), selection.channel, input.details());
+                            input.model(), selection.channel, target.newApiVideo() ? java.util.Map.of() : input.details());
                     response.setHeader("X-XA-Video-Id", task.id());
                     return submit(task, call, caller, raw, selection, admission);
                 } finally { release.run(); }
@@ -77,7 +80,7 @@ final class VideoTasks implements AutoCloseable {
                 var reason = REFUSED.contains(reply.body()) ? reply.body() : "video_upstream_rejected";
                 throw new Failure(status == 400 || status == 422 || status == 429 ? status : 502, reason);
             }
-            upstream = SeedanceProtocol.accepted(reply.body());
+            upstream = call.newApi ? NewApiVideo.accepted(reply.body()) : SeedanceProtocol.accepted(reply.body());
             if (call.origin() == null) throw new Failure(502, "video_submission_unknown");
         } catch (RuntimeException problem) {
             boolean rejected = problem instanceof Failure f && REFUSED.contains(f.reason);

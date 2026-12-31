@@ -50,7 +50,7 @@ public final class ApiProviderConfig {
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages") && !(videoEndpoint(endpoint)
                 && !hostAddress && definitionId != null && "bearer".equals(authentication)))
-            throw invalid("use /v1/messages for chat or a managed fixed HTTPS Seedance task endpoint");
+            throw invalid("use /v1/messages for chat or a managed fixed HTTPS video task endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
@@ -60,10 +60,17 @@ public final class ApiProviderConfig {
         review = definitionId == null ? null : ChannelReview.capture(this);
     }
 
-    static boolean videoEndpoint(URI endpoint) {
-        return "https".equals(endpoint.getScheme()) &&
-                "/api/v3/contents/generations/tasks".equals(endpoint.getRawPath());
+    static String videoProtocol(URI endpoint) {
+        if (!"https".equals(endpoint.getScheme())) return null;
+        return switch (endpoint.getRawPath()) {
+            case "/api/v3/contents/generations/tasks" -> "seedance";
+            case "/v1/video/generations" -> "newapi_video";
+            default -> null;
+        };
     }
+
+    static boolean videoEndpoint(URI endpoint) { return videoProtocol(endpoint) != null; }
+    boolean newApiVideo() { return "newapi_video".equals(videoProtocol(endpoint)); }
 
     boolean video() { return videoEndpoint(endpoint); }
 

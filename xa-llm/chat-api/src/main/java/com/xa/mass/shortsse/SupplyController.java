@@ -144,7 +144,7 @@ public final class SupplyController {
                               @Schema(allowableValues = {"chat","video"}) String kind) {}
     public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
                                 String endpoint, String authentication, Map<String,String> modelMapping, String confirmation,
-                                @Schema(allowableValues = {"anthropic_messages","seedance"}) String protocol) {
+                                @Schema(allowableValues = {"anthropic_messages","seedance","newapi_video"}) String protocol) {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
     public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,

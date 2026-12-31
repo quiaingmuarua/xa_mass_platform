@@ -27,8 +27,10 @@ final class SeedanceHandler {
     }
 
     static Request probe(MessagesProvider provider, String model) {
-        return provider.videoRequest().tag(String.class, provider.channel.modelMapping.get(model))
-                .url(HttpUrl.get(provider.channel.endpoint).newBuilder()
+        var request = provider.videoRequest().tag(String.class, provider.channel.modelMapping.get(model));
+        if (provider.channel.newApiVideo())
+            return request.url(provider.channel.endpoint.resolve("/v1/models").toString()).get().build();
+        return request.url(HttpUrl.get(provider.channel.endpoint).newBuilder()
                         .addQueryParameter("page_num", "1").addQueryParameter("page_size", "1").build()).get().build();
     }
 
@@ -41,6 +43,8 @@ final class SeedanceHandler {
             if (!token.model.equals(model)) throw new IOException("video_model");
             return request.post(MessagesProvider.once(token.replace(body, provider.channel.modelMapping.get(model)))).build();
         }
+        if (provider.channel.newApiVideo() && !"lookup".equals(input.get("operation")))
+            throw new IOException("video_operation");
         var url = HttpUrl.get(provider.channel.endpoint).newBuilder();
         if ("batch".equals(input.get("operation")) && input.get("ids") instanceof List<?> ids &&
                 !ids.isEmpty() && ids.size() <= 20) {

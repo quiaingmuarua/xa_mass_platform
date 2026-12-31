@@ -35,6 +35,7 @@ final class VideoLookup implements AutoCloseable {
         volatile long ignoredResults;
         void ignored(int count) { ignoredResults += count; } // Only written under this account's lock.
         long resumeAt;
+        String lastLookup = "";
     }
 
     private record Link(long expires, Map<String,String> content) {
@@ -86,6 +87,21 @@ final class VideoLookup implements AutoCloseable {
             try {
                 // Distinct models on one credential share an account lock and rate limit. Skipping a
                 // contended lock here could indefinitely starve the second model after a restart.
+                // Each immutable instance points to one channel. New API has no batch endpoint.
+                if (exchange.newApi(models.keySet().iterator().next().channel())) {
+                    var ready = models.values().stream().flatMap(List::stream)
+                            .sorted(java.util.Comparator.comparing(Task::id)).toList();
+                    int start = 0;
+                    while (start < ready.size() && ready.get(start).id().compareTo(account.lastLookup) <= 0) start++;
+                    for (int i = 0; i < Math.min(BATCH, ready.size()); i++) {
+                        if (!eligible(account) || Thread.currentThread().isInterrupted()) break;
+                        var task = ready.get((start + i) % ready.size());
+                        account.lastLookup = task.id();
+                        var result = exact(account, task);
+                        if (result != null) apply(account, task, result);
+                    }
+                    return null;
+                }
                 for (var group : models.entrySet()) {
                     var tasks = group.getValue();
                     for (int from = 0; from < tasks.size() && !Thread.currentThread().isInterrupted(); from += BATCH) {
@@ -148,6 +164,12 @@ final class VideoLookup implements AutoCloseable {
             defer(account, Math.max(10, reply.retryAfter()));
             return null;
         }
+        if (exchange.newApi(task.channel())) {
+            var result = NewApiVideo.result(reply.body(), task.upstream());
+            if (result == null) account.ignored(1);
+            else account.largestBatch = Math.max(1, account.largestBatch);
+            return result;
+        }
         return SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream()), account::ignored)
                 .get(task.upstream());
     }
@@ -194,6 +216,7 @@ final class VideoLookup implements AutoCloseable {
     }
 
     void delete(Task task) {
+        if (exchange.newApi(task.channel())) throw new Failure(409, "video_delete_unsupported");
         boolean cancel = task.state().equals("queued") && exchange.cancelsQueued(task.origin());
         if (task.active() && !cancel) throw new Failure(400, "video_not_terminal");
         var account = account(task.origin());

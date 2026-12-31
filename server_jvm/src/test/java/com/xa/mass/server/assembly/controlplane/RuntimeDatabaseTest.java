@@ -9,6 +9,37 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void v20ExtendsOnlyTheChannelProtocolAndRequiresItsRuntime() throws Exception {
+        var current = PgFixture.initialize(directory,null,null,c -> {});
+        var migrator = PgFixture.migrator(current);
+        String id = current.deploymentId() + "_newvideo";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var old = new DatabaseProperties(current.url()+"_newvideo", migrator.username(), migrator.passwordFile(), id, 12, null);
+        try (var pool = old.pool(true); var c = pool.getConnection(); var sql = c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("19").load().migrate();
+            sql.execute("""
+                    INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract)
+                        VALUES('%s','%s',true,12);
+                    INSERT INTO llm.api_providers VALUES ('original','Ark','fixed','https://video.example.org/api/v3/contents/generations/tasks','bearer',7,'seedance')
+                    """.formatted(id,id));
+            String insert = "INSERT INTO llm.api_providers VALUES ('extra','Video','fixed','https://video.example.org/v1/video/generations','bearer',1,'newapi_video')";
+            assertThatThrownBy(() -> sql.execute(insert)).isInstanceOf(SQLException.class);
+            RuntimeDatabase.migrations(pool).migrate();
+            sql.execute(insert);
+            assertThatThrownBy(() -> sql.execute("UPDATE llm.api_providers SET protocol='other'")).isInstanceOf(SQLException.class);
+            try (var rows = sql.executeQuery("""
+                    SELECT minimum_runtime_contract=13 AND
+                         (SELECT count(*) FROM llm.api_providers)=2 AND
+                         EXISTS(SELECT FROM llm.api_providers WHERE id='original' AND revision=7 AND protocol='seedance')
+                    FROM platform.deployment
+                    """)) {
+                assertThat(rows.next() && rows.getBoolean(1)).isTrue();
+            }
+        }
+    }
+
     @Test void v19KeepsV18CallsAndFinancialProgressAndResumesBeforePublishingGrants() throws Exception {
         var current=PgFixture.initialize(directory,null,null,c -> {});
         var migrator=PgFixture.migrator(current);
@@ -40,7 +71,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.grant(c);
             RuntimeDatabase.migrations(pool).migrate();
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==18).isTrue();
+                assertThat(r.next() && r.getInt(1)==RuntimeDatabase.CONTRACT && r.getInt(2)==18).isTrue();
             }
             for (String action:java.util.List.of("migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
@@ -49,7 +80,7 @@ class RuntimeDatabaseTest {
                         AND conditional_price IS NULL AND pricing_reason IS NULL
                         AND (SELECT applied FROM llm.credit_progress)=1
                         AND (SELECT format FROM llm.usage_rollup_state)=1
-                        AND (SELECT validated_rank FROM platform.deployment)=19
+                        AND (SELECT validated_rank FROM platform.deployment)=20
                         AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_table_privilege('xa_mass_runtime','llm.usage_instance_day','UPDATE')
                     FROM llm.usage_calls
@@ -87,7 +118,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.run(new String[]{"db","plan-accounts"},unused -> {},env,null);
             RuntimeDatabase.migrations(pool).migrate(); // client stopped before grant/rank publication
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==12 && r.getInt(2)==17).isTrue();
+                assertThat(r.next() && r.getInt(1)==RuntimeDatabase.CONTRACT && r.getInt(2)==17).isTrue();
             }
             for (String action: java.util.List.of("migrate","migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused -> {},env,null);
@@ -173,7 +204,7 @@ class RuntimeDatabaseTest {
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
             try (var row = sql.executeQuery("""
-                    SELECT minimum_runtime_contract=12
+                    SELECT minimum_runtime_contract=13
                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
                       AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
                       AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
@@ -310,7 +341,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=12 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=13 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

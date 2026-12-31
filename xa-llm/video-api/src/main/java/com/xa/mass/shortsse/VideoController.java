@@ -48,7 +48,7 @@ public final class VideoController implements AutoCloseable {
     @Capability("chat.use")
     @PostMapping(value=VIDEO_TASKS, consumes="application/json")
     @Operation(summary="Create an Ark video generation task", description=NATIVE +
-            " Native text, image_url, audio_url and video_url input. Callbacks, assets and drafts are unavailable. "
+            " Native text, image_url, audio_url and video_url input where supported. Check channel videoOptions for restricted text and HTTPS frame inputs. Callbacks, assets and drafts are unavailable. "
             + "X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
             requestBody=@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@Content(schema=@Schema(implementation=Creation.class))))
@@ -72,7 +72,7 @@ public final class VideoController implements AutoCloseable {
     @Capability("chat.use")
     @DeleteMapping(VIDEO_TASKS + "/{id}")
     @Operation(summary="Cancel an Ark queued task or delete a terminal video", description=NATIVE +
-            " Only the official Beijing Ark endpoint supports queued cancellation. Krill requires a terminal task. Usage facts remain after deletion.")
+            " Only Beijing Ark supports queued cancellation. Krill requires a terminal task. New API Video cannot cancel or delete. Usage facts remain after deletion.")
     public Map<String,Object> deleteVideo(@Parameter(hidden=true) TaskCaller caller, @PathVariable String id,
                                           HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("x-should-retry", "false");
@@ -179,7 +179,10 @@ public final class VideoController implements AutoCloseable {
                                            HttpServletResponse res) {
         authorize(caller, res);
         video.requirePilot(caller);
-        return video.lookup.media(video.store.owned(caller.userId(), null, id), true);
+        var task = video.store.owned(caller.userId(), null, id);
+        var links = video.lookup.media(task, true);
+        if (task.state().equals("succeeded") && links.isEmpty()) throw new Failure(503, "video_media_unavailable");
+        return links;
     }
 
     @ExceptionHandler(Failure.class)
@@ -187,6 +190,8 @@ public final class VideoController implements AutoCloseable {
         String message = switch (failure.reason) {
             case "video_submission_unknown" -> "Submission uncertain. Check your task history before attempting another creation.";
             case "video_not_found" -> "Video task not found.";
+            case "video_delete_unsupported" -> "This channel does not support cancellation or deletion.";
+            case "video_media_unavailable" -> "The video is complete but its temporary link is unavailable. Check the same task later.";
             case "video_not_terminal" -> "This task cannot be cancelled in its current state.";
             case "video_state_changed" -> "Task status changed. Read it again before deciding whether to delete it.";
             case "video_cancel_unconfirmed", "video_delete_unconfirmed" -> "Outcome unconfirmed. Check the task before taking another action.";
@@ -198,7 +203,8 @@ public final class VideoController implements AutoCloseable {
             case "video_content_rejected" -> "The provider rejected this content.";
             case "video_disabled" -> "Video generation is disabled.";
             case "video_model_required" -> "Choose an authorized video model.";
-            case "unsupported_video_option", "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";
+            case "unsupported_video_option" -> "Check the channel's supported duration, resolution, ratio and frame inputs in the video guide.";
+            case "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";
             default -> "Video operation unavailable.";
         };
         return ResponseEntity.status(failure.status).header("Cache-Control","no-store")

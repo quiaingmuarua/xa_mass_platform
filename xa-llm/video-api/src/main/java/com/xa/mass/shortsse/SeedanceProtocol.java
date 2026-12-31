@@ -23,7 +23,9 @@ final class SeedanceProtocol {
     static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    record Input(String model, String raw, int bytes, Map<String, Object> details) {
+    record Input(String model, String raw, int bytes, Map<?,?> fields) {
+        Map<String,Object> details() { return SeedanceProtocol.details(fields); }
+
         String resolve(String actual, MessageInputs.Admission admission) {
             if (model.equals(actual)) return raw;
             var token = MessagesModelToken.read(raw);
@@ -78,7 +80,7 @@ final class SeedanceProtocol {
                     } else if (!https(url)) throw invalid();
                 }
             }
-            return new Input(model, raw, bytes.length, details(data));
+            return new Input(model, raw, bytes.length, data);
         } catch (JacksonException | java.nio.charset.CharacterCodingException error) {
             throw invalid();
         }
@@ -86,7 +88,7 @@ final class SeedanceProtocol {
 
     private static Failure invalid() { return new Failure(400, "invalid_video_request"); }
 
-    private static boolean https(String url) {
+    static boolean https(String url) {
         if (url.length() > 16384) return false;
         try {
             URI uri = URI.create(url);
@@ -96,7 +98,7 @@ final class SeedanceProtocol {
     }
 
     // Neither caller nor provider may smuggle text, file references or signed URLs through a detail field.
-    private static Map<String,Object> details(Map<?,?> input) {
+    static Map<String,Object> details(Map<?,?> input) {
         var fields = new LinkedHashMap<String,Object>();
         for (var name : List.of("duration", "frames", "framespersecond", "seed", "execution_expires_after", "priority")) {
             Object n = input.get(name);
@@ -119,7 +121,7 @@ final class SeedanceProtocol {
         return id;
     }
 
-    private static Map<?,?> object(String body) {
+    static Map<?,?> object(String body) {
         try {
             var map = JSON.readValue(body, Map.class);
             if (map != null) return map;
@@ -161,7 +163,7 @@ final class SeedanceProtocol {
         return results;
     }
 
-    private static Long integer(Object value) {
+    static Long integer(Object value) {
         if (!(value instanceof Integer || value instanceof Long)) return null;
         long n = ((Number) value).longValue();
         return n < 0 ? null : n;

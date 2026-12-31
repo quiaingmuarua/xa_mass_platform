@@ -46,10 +46,12 @@ final class VideoExchange {
         private volatile String instance;
         private final String model, definition;
         private final Set<String> eligible;
+        final boolean newApi;
 
         Submission(String model, String definition) {
             this.model = model;
             this.definition = definition;
+            this.newApi = newApi(definition);
             eligible = host.videoInstances(definition, model);
             if (eligible.isEmpty()) throw new Failure(503, "video_supply_unavailable");
         }
@@ -63,6 +65,13 @@ final class VideoExchange {
             return run(caller, id, selector(model, definition, host.hostKey(), eligible),
                     () -> admission.transfer(Map.of("operation", "create", "model", model, "body", raw), guard));
         }
+    }
+
+    // Protocol is immutable for the lifetime of a channel, including after a restart.
+    boolean newApi(String definition) {
+        var provider = channel.consumption.catalog().directory().apiProviders().get(definition);
+        if (provider == null) throw new Failure(503, "video_supply_unavailable");
+        return provider.newApiVideo();
     }
 
     boolean cancelsQueued(Origin origin) {

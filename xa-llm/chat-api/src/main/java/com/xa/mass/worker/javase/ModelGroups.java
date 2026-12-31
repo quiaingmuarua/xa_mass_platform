@@ -88,7 +88,8 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                         throw new Failure(409, "invalid_group_mapping");
                     models.put(id, actual.modelProvider());
                 }
-                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier));
+                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier,
+                        target.newApiVideo() ? com.xa.mass.shortsse.NewApiVideo.OPTIONS : null));
             });
             return Map.copyOf(result);
         }
