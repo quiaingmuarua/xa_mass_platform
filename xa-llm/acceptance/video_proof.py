@@ -44,6 +44,7 @@ class Origin:
         self.frame_roles = []
         self.catalog_reads = 0
         self.new_api_lookups = 0
+        self.media_missing = False
         self.chats = []
         self.batches = []
         self.singles = []
@@ -106,7 +107,12 @@ class Origin:
                     if self.command == "GET":
                         result["data"]["properties"] = dict(input="private-supplier-echo")
                         if "result_url" in result["data"]:
-                            result["data"]["result_url"] += "?signed=temporary"
+                            if state.media_missing:
+                                row = result["data"]
+                                row["result_url"] = "https://" + HOST + "/v1/videos/" + row["task_id"] + "/content"
+                                row["data"].pop("content")
+                            else:
+                                result["data"]["result_url"] += "?signed=temporary"
                     elif state.next_failure == "disconnect":
                         state.next_failure = None
                         self.close_connection = True
@@ -456,7 +462,7 @@ def exercise(args, root, runtime, live=None):
         )
         admin.request(BASE + "/usage/videos/" + ticket + "/media", expected=403)
         if args.browser:
-            browser_proof(stack, gate, api.key, logins["alice"], ticket, key["key"]["keyId"], args)
+            ui = browser_proof(stack, gate, api.key, logins["alice"], ticket, key["key"]["keyId"], args)
         reset = alice.request(
             BASE + "/keys/" + key["key"]["keyId"] + "/reset", dict(revision=key["key"]["revision"])
         )
@@ -543,10 +549,21 @@ def exercise(args, root, runtime, live=None):
         print(
             "PASS Official Ark SDK, isolated video identities, batch, restart, media and deletion", flush=True
         )
-        new_api_proof(change, origin, buyer, admin, save, stack, run, witness, official)
+        new_api_proof(change, origin, buyer, save, stack, run, witness, official)
+        if args.browser:
+            from playwright.sync_api import expect
+
+            page = ui.login(logins["bobby"])
+            page.goto(run.url + "/llm/guide?model=studio-fast")
+            expect(page.get_by_text("渠道 · New API", exact=True)).to_be_visible()
+            expect(page.locator("pre").first).to_contain_text("duration=4")
+            expect(page.locator("pre").first).to_contain_text('resolution="720p"')
+            page.get_by_role("link", name="查看视频任务").click()
+            expect(page.get_by_role("row").filter(has_text="480p").first).to_contain_text("关闭声音")
+            page.context.close()
 
 
-def new_api_proof(change, origin, buyer, admin, save, stack, run, witness, official):
+def new_api_proof(change, origin, buyer, save, stack, run, witness, official):
     """Exercise both sides of the adapter, including a physical model mapping and original-Key isolation."""
     local = "studio-fast"
     alias = "studio-video"
@@ -588,9 +605,16 @@ def new_api_proof(change, origin, buyer, admin, save, stack, run, witness, offic
     denied(503, lambda: submit_new_api(tasks, "480p", alias))
     run.wait_for(lambda: tasks.get(task_id=tickets[0]).status == "running", 45, "premature completion")
     run.restart()
+    origin.media_missing = True
     origin.video.configure("newapi", "succeeded")
-    run.wait_for(lambda: tasks.list().total == 3 and all(t.status == "succeeded" for t in tasks.list().items),
-                 50, "recovered video status")
+
+    def confirmed():
+        result = tasks.list()
+        return result.total == 3 and all(t.status == "succeeded" for t in result.items)
+
+    run.wait_for(confirmed, 50, "recovered video status")
+    require(all(not item.content for item in tasks.list().items), "Exposed a supplier-only download")
+    origin.media_missing = False
     for ticket in tickets:
         result = tasks.get(task_id=ticket)
         require(result.id == ticket and result.model == alias and result.usage.total_tokens == 884,
@@ -681,6 +705,7 @@ def browser_proof(stack, gate, admin, member, ticket, key_id, args):
     expect(page.get_by_text("实际请求地址 · https://video.example.com" + NEW_API, exact=True)).to_be_visible()
     page.context.close()
     print("PASS member and administrator video workspaces", flush=True)
+    return ui
 
 
 def balances(run, user="alice"):

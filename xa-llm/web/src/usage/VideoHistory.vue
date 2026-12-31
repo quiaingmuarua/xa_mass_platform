@@ -312,9 +312,13 @@ function date(seconds: number) {
               </td>
               <td>
                 {{ row.details.resolution || "—" }} · {{ row.details.ratio || "—"
-                }}<small>{{
-                  row.details.duration ? row.details.duration + " 秒" : "—"
-                }}</small>
+                }}<small
+                  >{{ row.details.duration ? row.details.duration + " 秒" : "—"
+                  }}<template v-if="typeof row.details.generate_audio === 'boolean'">
+                    ·
+                    {{ row.details.generate_audio ? "开启声音" : "关闭声音" }}</template
+                  ></small
+                >
               </td>
               <td>
                 {{ row.completionTokens?.toLocaleString() ?? "—"

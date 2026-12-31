@@ -74,7 +74,7 @@ final class VideoLookup implements AutoCloseable {
                 account == null ? 0 : account.ignoredResults);
     }
 
-    private void tick() {
+    void tick() {
         if (pending.isEmpty()) return;
         // One lane per original account. No concurrent poll of the same IDs, even if one supplier stalls.
         var groups = new LinkedHashMap<String,Map<Origin,List<Task>>>();
