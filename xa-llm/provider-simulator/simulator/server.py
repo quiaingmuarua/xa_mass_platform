@@ -10,7 +10,7 @@ import sys
 
 from .accounts import MAX_ACTIVE, Call, Problem, Simulation, presets
 from .messages import Deadline, Writer, encode, validate
-from .video import PATH as VIDEO
+from .video import NEW_API, FAST, PATH as VIDEO
 
 
 ASSETS = {
@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [origin[7:]]:
             raise Problem(403, "invalid_host")
         path = self.path
-        if path.partition("?")[0] == VIDEO or path.startswith(VIDEO + "/"):
+        if any(path.partition("?")[0] == base or path.startswith(base + "/") for base in (VIDEO, NEW_API)):
             account = self.identity()
             if account in ("free", "exhausted"):
                 raise Problem(403, "video_not_granted")
@@ -190,7 +190,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/usage":
                 return self.json(200, sim.usage(self.identity()))
             if path.partition("?")[0] == "/v1/models":
-                models = sim.accounts[self.identity()].models
+                account = self.identity()
+                models = list(sim.accounts[account].models)
+                if account not in ("free", "exhausted"):
+                    models.append(FAST)
                 rows = [
                     dict(
                         id=m,

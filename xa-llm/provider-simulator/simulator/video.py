@@ -9,9 +9,11 @@ from urllib.parse import parse_qs
 from . import Problem
 
 PATH = "/api/v3/contents/generations/tasks"
+NEW_API = "/v1/video/generations"
+FAST = "doubao-seedance-2-0-fast-260128"
 MODELS = (
     "fake-seedance",
-    "doubao-seedance-2-0-fast-260128",
+    FAST,
     "doubao-seedance-2-0-260128",
     "doubao-seedance-2-5-260628",
     "doubao-seedance-2-0-mini-260615",
@@ -86,8 +88,38 @@ class Videos:
                     break
             return dict(recent=recent, modes=dict(self.modes), count=len(self.tasks))
 
+    def new_api(self, account, method, path, data, origin):
+        # Same clock, task storage and account isolation. Only metadata controls the actual tier.
+        if method == "POST" and path == NEW_API:
+            if not isinstance(data, dict) or data.get("model") != FAST or not isinstance(data.get("prompt"), str):
+                raise Problem(400, "invalid_video")
+            meta = data.get("metadata", {})
+            if not isinstance(meta, dict):
+                raise Problem(400, "invalid_video")
+            spec = dict(resolution="720p", duration=4, generate_audio=True,
+                        content=[dict(type="text", text=data["prompt"])])
+            spec.update(meta)
+            spec["model"] = FAST
+            ack = self.request(account, "POST", PATH, spec, origin)
+            return dict(id=ack["id"], task_id=ack["id"], status="queued")
+        if method != "GET" or not path.startswith(NEW_API + "/"):
+            raise Problem(404, "not_found")
+        item = self.request(account, "GET", PATH + path[len(NEW_API):], None, origin)
+        state = {"queued": "SUBMITTED", "running": "IN_PROGRESS", "succeeded": "SUCCESS",
+                 "failed": "FAILURE"}.get(item["status"], item["status"].upper())
+        task_id = item.pop("id")
+        row = dict(id=7, task_id=task_id, status=state, created_at=item["created_at"],
+                   updated_at=item["updated_at"], data=dict(item, id="upstream-private"))
+        if state == "SUCCESS":
+            row["result_url"] = item["content"]["video_url"]
+        elif state == "IN_PROGRESS":
+            row["completed_at"] = item["updated_at"]
+        return dict(code="success", data=row)
+
     def request(self, account, method, path, data, origin):
         base, _, query = path.partition("?")
+        if base == NEW_API or base.startswith(NEW_API + "/"):
+            return self.new_api(account, method, path, data, origin)
         with self.lock:
             now = self.clock()
             mode = self.modes.get(account, "normal")
@@ -117,6 +149,8 @@ class Videos:
                 for field in ("duration", "frames", "seed"):
                     if type(data.get(field)) is int:
                         options[field] = data[field]
+                if type(data.get("generate_audio")) is bool:
+                    options["generate_audio"] = data["generate_audio"]
                 if data.get("service_tier") in ("default", "flex"):
                     options["service_tier"] = data["service_tier"]
                 # Raw prompts, media, incoming headers, safety IDs and callbacks are never retained.

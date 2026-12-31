@@ -22,6 +22,7 @@ from standard_runtime import standard_runtime
 PATH = "/contents/generations/tasks"
 NATIVE = BASE + "/ark/v3"
 HOST = "video.example.com"
+NEW_API = "/v1/video/generations"
 MODEL = "doubao-seedance-2-0-fast-260128"
 NEXT = "doubao-seedance-2-5-260628"
 ARK_MODEL = MODEL
@@ -40,11 +41,14 @@ class Origin:
         self.hold = threading.Event()
         self.video = Videos(lambda: 60 if self.hold.is_set() else 0)
         self.creates = []
+        self.frame_roles = []
+        self.catalog_reads = 0
+        self.new_api_lookups = 0
         self.chats = []
         self.batches = []
         self.singles = []
         self.deletes = []
-        self.secrets = {name: secrets.token_hex(24) for name in ("primary", "second", "chat")}
+        self.secrets = {name: secrets.token_hex(24) for name in ("primary", "second", "chat", "newapi")}
         self.bad_route = False
         self.partial = False
         self.next_failure = None
@@ -77,6 +81,37 @@ class Origin:
                         ),
                     )
                 parsed = urlsplit(self.path)
+                if account == "newapi":
+                    if self.command == "GET" and self.path == "/v1/models":
+                        state.catalog_reads += 1
+                        return self.json(200, {"data": [{"id": MODEL}]})
+                    if self.command == "POST" and self.path == NEW_API:
+                        state.creates.append(account)
+                        spec = body.get("metadata", {})
+                        parts = spec.get("content", [])
+                        if not (set(body) == {"model", "prompt", "metadata"} and body["model"] == MODEL
+                                and parts and parts[0] == {"type": "text", "text": body["prompt"]}
+                                and spec.get("ratio") == "16:9" and type(spec.get("duration")) is int
+                                and spec["duration"] == 4 and spec.get("generate_audio") is False
+                                and spec.get("watermark") is False and spec.get("resolution") in ("480p", "720p")):
+                            state.bad_route = True
+                            raise Problem(400, "wrong_metadata")
+                        state.frame_roles.append([p.get("role") for p in parts[1:]])
+                    elif self.command == "GET" and self.path.startswith(NEW_API + "/") and not parsed.query:
+                        state.new_api_lookups += 1
+                    else:
+                        state.bad_route = True
+                        raise Problem(400, "wrong_video_operation")
+                    result = state.video.request(account, self.command, self.path, body, "https://media.example.com")
+                    if self.command == "GET":
+                        result["data"]["properties"] = dict(input="private-supplier-echo")
+                        if "result_url" in result["data"]:
+                            result["data"]["result_url"] += "?signed=temporary"
+                    elif state.next_failure == "disconnect":
+                        state.next_failure = None
+                        self.close_connection = True
+                        return
+                    return self.json(200, result)
                 if not account or account == "chat" or not parsed.path.startswith(native):
                     state.bad_route = True
                     raise Problem(403, "wrong_route")
@@ -160,11 +195,11 @@ def client(url, token, stack, live=False):
     return sdk.content_generation.tasks
 
 
-def submit(tasks, model=MODEL, content=None, duration=5):
+def submit(tasks, model=MODEL, content=None, duration=5, resolution="480p"):
     return tasks.create(
         model=model,
         content=content or [{"type": "text", "text": PROMPT}],
-        resolution="480p",
+        resolution=resolution,
         ratio="16:9",
         duration=duration,
         generate_audio=False,
@@ -176,7 +211,9 @@ def exercise(args, root, runtime, live=None):
     work = root / "work"
     work.mkdir(mode=0o700)
     name = ("ark.cn-beijing.volces.com" if args.live_ark else "api.kbsfdxc.net") if live else HOST
-    models = [ARK_MODEL] if args.live_ark else [MODEL, NEXT]
+    if args.live_cheapi:
+        name = "luo.cheapi.cc"
+    models = [MODEL] if args.live_cheapi else [ARK_MODEL] if args.live_ark else [MODEL, NEXT]
     ip = public_ipv4(name, args.public_dns) if live else IP
     (work / "hosts").write_text(f"127.0.0.1 localhost\n{ip} {name}\n")
     if not live:
@@ -227,9 +264,9 @@ def exercise(args, root, runtime, live=None):
             "film",
             displayName="Video",
             addressMode="fixed",
-            protocol="seedance",
+            protocol="newapi_video" if args.live_cheapi else "seedance",
             authentication="bearer",
-            endpoint="https://" + name + "/api/v3" + PATH,
+            endpoint="https://" + name + (NEW_API if args.live_cheapi else "/api/v3" + PATH),
             modelMapping={m: m for m in models},
         )
         change.edit(
@@ -506,6 +543,84 @@ def exercise(args, root, runtime, live=None):
         print(
             "PASS Official Ark SDK, isolated video identities, batch, restart, media and deletion", flush=True
         )
+        new_api_proof(change, origin, buyer, admin, save, stack, run, witness, official)
+
+
+def new_api_proof(change, origin, buyer, admin, save, stack, run, witness, official):
+    """Exercise both sides of the adapter, including a physical model mapping and original-Key isolation."""
+    local = "studio-fast"
+    alias = "studio-video"
+    change.define("models", local, modelProvider="byte", kind="video", codingOnly=False, aliases=[alias])
+    before = len(origin.creates)
+    directory = change.define(
+        "channels", "studio", displayName="New API", addressMode="fixed", protocol="newapi_video",
+        authentication="bearer", endpoint="https://" + HOST + NEW_API, modelMapping={local: MODEL},
+    )
+    change.edit("/channels/reference", id="studio", definitionId="studio",
+                definitionRevision=directory["apiProviders"]["studio"]["definitionRevision"])
+    witness.add_credentials({"newapi": origin.secrets["newapi"]})
+    change.edit("/instances", id="studio", apiProvider="studio", models=[local], maxParallel=2,
+                apiKey=origin.secrets["newapi"])
+    probe = change.edit("/instances/studio/verify", model=local)
+    require(probe["passed"] and origin.catalog_reads == 1, "Expected one mapped model discovery")
+    change.edit("/instances/studio/enable")
+    save(group=dict(id="studio", name="Studio", description="", enabled=True, revision=0,
+                    recommended=False, channels={"studio": dict(scope="all", models=[])}, defaults={}))
+    save(userId="bobby", groupId="studio")
+    access = buyer.request(BASE + "/consumption")
+    options = access["channels"]["studio"]["videoOptions"]
+    require(options["duration"] == 4 and options["ratio"] == "16:9", "Guide lost channel limits")
+    cred = buyer.request(BASE + "/keys", dict(name="Studio", assignments={"byte":"studio"},
+                                            authorization=access["authorization"]))
+    witness.add_credentials({"studio": cred["token"]})
+    tasks = client(run.url, cred["token"], stack)
+    denied(400, lambda: submit(tasks, alias, duration=5))
+    denied(400, lambda: submit(tasks, alias, duration=4, resolution="1080p"))
+    require(len(origin.creates) == before, "Probe or unsupported specification generated a video")
+    origin.video.configure("newapi", "running")
+    tickets = []
+    for case in ("480p", "first", "ends"):
+        tickets.append(submit_new_api(tasks, case, alias))
+    require(origin.frame_roles == [[], ["first_frame"], ["first_frame", "last_frame"]], "Lost frame roles")
+    denied(404, lambda: official.get(task_id=tickets[0]))
+    denied(409, lambda: tasks.delete(task_id=tickets[0]))
+    change.edit("/instances/studio/configure", stopVideo=True)
+    denied(503, lambda: submit_new_api(tasks, "480p", alias))
+    run.wait_for(lambda: tasks.get(task_id=tickets[0]).status == "running", 45, "premature completion")
+    run.restart()
+    origin.video.configure("newapi", "succeeded")
+    run.wait_for(lambda: tasks.list().total == 3 and all(t.status == "succeeded" for t in tasks.list().items),
+                 50, "recovered video status")
+    for ticket in tickets:
+        result = tasks.get(task_id=ticket)
+        require(result.id == ticket and result.model == alias and result.usage.total_tokens == 884,
+                "Original model or task was lost")
+        require(result.duration == 4 and result.generate_audio is False and
+                result.resolution == ("480p" if ticket == tickets[0] else "720p"), "Wrong effective parameters")
+        require(result.content.video_url == "https://media.example.com/demo.mp4?signed=temporary",
+                "Expected direct result link")
+    denied(409, lambda: tasks.delete(task_id=tickets[0]))
+    require(not origin.bad_route and origin.new_api_lookups >= 3, "Incorrect New API lookup or deletion")
+    history = buyer.request(BASE + "/usage/videos?model=" + local)
+    require(history["total"] == 3 and all(v not in json.dumps(history) for v in ("signed=", "private-supplier-echo")),
+            "New API history leaked private media or metadata")
+    change.edit("/instances/studio/configure", stopVideo=False)
+    origin.next_failure = "disconnect"
+    denied(502, lambda: submit_new_api(tasks, "480p", alias))
+    require(len(origin.creates) == before + 4, "Replayed billable video creation")
+    require(balances(run, "bobby") == "0|0|0", "New API charged wallet or Key")
+    print("PASS New API Video: mapped probe, native SDK, metadata, frames, precise lookup and recovery", flush=True)
+
+
+def submit_new_api(tasks, case, model=MODEL, images=()):
+    frames = []
+    if case in ("first", "ends"):
+        urls = images or ("https://media.example.com/a.png", "https://media.example.com/b.png")
+        for i, role in enumerate(("first_frame", "last_frame")[:1 if case == "first" else 2]):
+            frames.append(dict(type="image_url", role=role, image_url=dict(url=urls[i])))
+    text = "A smooth transition of the background and circle colours. Fixed camera. Silent." if frames else PROMPT
+    return submit(tasks, model, [dict(type="text", text=text), *frames], duration=4,
+                  resolution="480p" if case == "480p" else "720p")
 
 
 def browser_proof(stack, gate, admin, member, ticket, key_id, args):
@@ -561,16 +676,20 @@ def browser_proof(stack, gate, admin, member, ticket, key_id, args):
     expect(
         page.get_by_text("实际请求地址 · https://video.example.com/api/v3" + PATH, exact=True)
     ).to_be_visible()
+    page.get_by_label("接口协议", exact=True).select_option("newapi_video")
+    page.get_by_label("Base URL", exact=True).fill("https://video.example.com/v1")
+    expect(page.get_by_text("实际请求地址 · https://video.example.com" + NEW_API, exact=True)).to_be_visible()
     page.context.close()
     print("PASS member and administrator video workspaces", flush=True)
 
 
-def balances(run):
+def balances(run, user="alice"):
+    assert user in ("alice", "bobby")
     return run.postgres.sql(
-        """
-        SELECT coalesce((SELECT balance FROM platform.credit_accounts WHERE user_id='alice'),0),
-               coalesce((SELECT sum(total_debited) FROM llm.key_spend WHERE user_id='alice'),0),
-               (SELECT count(*) FROM llm.usage_calls WHERE user_id='alice')
+        f"""
+        SELECT coalesce((SELECT balance FROM platform.credit_accounts WHERE user_id='{user}'),0),
+               coalesce((SELECT sum(total_debited) FROM llm.key_spend WHERE user_id='{user}'),0),
+               (SELECT count(*) FROM llm.usage_calls WHERE user_id='{user}')
     """
     ).strip()
 
@@ -651,6 +770,40 @@ def download(url, target, resolve):
     return dict(bytes=size, sha256=digest.hexdigest())
 
 
+def check_media(path, case, record):
+    # Manual CheAPI proof only. Decode the actual file and sample the two original colour cards.
+    import imageio_ffmpeg
+    from PIL import Image
+
+    frames = imageio_ffmpeg.read_frames(str(path), pix_fmt="rgb24")
+    info = next(frames)
+    width, height = info["size"]
+    first = last = None
+    count = 0
+    for frame_bytes in frames:
+        if first is None:
+            first = frame_bytes
+        last = frame_bytes
+        count += 1
+    require(first is not None and count > 0, "No playable frames")
+    record(stage="decoded", case=case, width=width, height=height, frames=count, fps=info["fps"])
+    require(abs(count / info["fps"] - 4) < 0.1, "Unexpected video duration")
+    if case == "480p":
+        require(832 <= width <= 896 and 464 <= height <= 512 and abs(width / height - 16 / 9) < 0.06,
+                "Unexpected 480p dimensions")
+    else:
+        require((width, height) == (1280, 720), "Unexpected 720p dimensions")
+    if case in ("first", "ends"):
+        def background(raw):
+            im = Image.frombytes("RGB", (width, height), raw)
+            red, _, blue = im.crop((0, 0, width // 4, height // 4)).resize((1, 1)).getpixel((0, 0))
+            return red - blue
+
+        require(background(first) < -30, "First blue card not honoured")
+        if case == "ends":
+            require(background(last) > 30, "Last gold card not honoured")
+
+
 def live_proof(args, tasks, alice, run, admin):
     # Explicit operator command, never a CI or deployment dependency. Keep a receipt before any possible charge.
     receipt = args.evidence / "receipt.jsonl"
@@ -666,6 +819,8 @@ def live_proof(args, tasks, alice, run, admin):
     cases = [(args.live_krill, MODEL, None)]
     if args.live_ark:
         cases = [("ark", ARK_MODEL, None)]
+    if args.live_cheapi:
+        cases = [(args.live_cheapi, MODEL, None)]
     if args.live_krill == "multimodal":
         text = dict(
             type="text",
@@ -680,7 +835,12 @@ def live_proof(args, tasks, alice, run, admin):
     for label, model, content in cases:
         record(case=label, model=model, stage="intent")
         try:
-            if args.live_ark:
+            if args.live_cheapi:
+                ticket = submit_new_api(tasks, label, images=(
+                    "https://placehold.co/960x540/174d91/ffd362.png?text=O",
+                    "https://placehold.co/960x540/ffd362/174d91.png?text=O",
+                ))
+            elif args.live_ark:
                 ticket = tasks.create(
                     model=model,
                     content=[dict(type="text", text=PROMPT)],
@@ -734,6 +894,13 @@ def live_proof(args, tasks, alice, run, admin):
             proof = download(
                 result.content.video_url, args.evidence / (accepted[ticket] + ".mp4"), args.public_dns
             )
+            if args.live_cheapi:
+                size = "480p" if args.live_cheapi == "480p" else "720p"
+                record(case=args.live_cheapi, stage="spec", duration=result.duration,
+                       resolution=result.resolution, ratio=result.ratio, audio=result.generate_audio)
+                require(result.duration == 4 and result.resolution == size and result.ratio == "16:9"
+                        and result.generate_audio is False, "Confirmed output does not match the requested video")
+                check_media(args.evidence / (args.live_cheapi + ".mp4"), args.live_cheapi, record)
             ok += 1
             record(
                 id=ticket,
@@ -790,6 +957,10 @@ def main():
         choices=("fast", "multimodal"),
         help="Explicitly run PAID Krill calls with KRILL_API_KEY",
     )
+    group.add_argument(
+        "--live-cheapi", choices=("480p", "720p", "first", "ends"),
+        help="Explicitly run ONE paid Fast task through the managed New API Video channel",
+    )
     parser.add_argument("--evidence", type=Path)
     parser.add_argument(
         "--public-dns", action="store_true", help="Use DNS over HTTPS for live test hostnames only"
@@ -801,8 +972,14 @@ def main():
         parser.error("--runtime-zip is required")
     official = os.environ.pop("ARK_API_KEY", "").strip()
     krill = os.environ.pop("KRILL_API_KEY", "").strip()
-    live = official if args.live_ark else krill
-    if args.live_krill or args.live_ark:
+    cheapi = os.environ.pop("CHEAPI_API_KEY", "").strip()
+    live = cheapi if args.live_cheapi else official if args.live_ark else krill
+    if args.live_cheapi:
+        import imageio_ffmpeg
+        from PIL import Image
+
+        require(imageio_ffmpeg.get_ffmpeg_version() and Image, "Install the manual media check dependencies")
+    if args.live_krill or args.live_ark or args.live_cheapi:
         require(
             not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS"),
             "Live video proof is manual only",
