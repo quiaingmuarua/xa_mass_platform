@@ -99,8 +99,9 @@ task, or remove a terminal result. Running tasks cannot be deleted. Repeated
 have no video access. Only use the fake credentials on loopback.
 
 The same simulator accepts New API Video on `POST /v1/video/generations`
-and `GET /v1/video/generations/{id}`. Its eligible test accounts list Fast
-at `GET /v1/models`. For this protocol the resolution and audio flags come
+and `GET /v1/video/generations/{id}`. Eligible accounts see Fast when
+using Bearer discovery at `GET /v1/models`. Requests with an Anthropic
+version or `x-api-key` keep the Messages-only catalog. For this protocol the resolution and audio flags come
 from `metadata`. Top-level options intentionally leave the defaults
 (720p and audio enabled) intact. The authenticated result wraps an
 independent task ID and a direct synthetic clip. Its pixels do not prove

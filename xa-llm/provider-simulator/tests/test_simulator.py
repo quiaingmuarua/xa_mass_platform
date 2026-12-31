@@ -207,6 +207,10 @@ class HTTPTest(unittest.TestCase):
 
     def test_new_api_bills_and_reports_only_the_nested_video_parameters(self):
         self.assertIn(FAST, [m["id"] for m in self.read("/v1/models")["data"]])
+        for who, headers in ((A, {"anthropic-version": "2023-06-01"}), (None, {"x-api-key": "sk-fake-" + A})):
+            code, response = self.query("/v1/models", who=who, headers=headers)
+            self.assertEqual(code, 200)
+            self.assertNotIn(FAST, [m["id"] for m in json.loads(response)["data"]])
         for nested in (False, True):
             options = dict(resolution="480p", generate_audio=False, duration=4, ratio="16:9")
             body = dict(model=FAST, prompt=MARKER)

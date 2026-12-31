@@ -192,7 +192,10 @@ class Handler(BaseHTTPRequestHandler):
             if path.partition("?")[0] == "/v1/models":
                 account = self.identity()
                 models = list(sim.accounts[account].models)
-                if account not in ("free", "exhausted"):
+                # New API uses Bearer discovery. The Anthropic SDK also sends its API version
+                # with auth tokens and must never advertise a video model for Messages.
+                messages = "anthropic-version" in self.headers or "x-api-key" in self.headers
+                if not messages and account not in ("free", "exhausted"):
                     models.append(FAST)
                 rows = [
                     dict(
