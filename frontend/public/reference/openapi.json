@@ -967,6 +967,9 @@
             },
             "type" : "array"
           },
+          "draft" : {
+            "type" : "boolean"
+          },
           "duration" : {
             "format" : "int32",
             "type" : "integer"
@@ -1528,6 +1531,12 @@
           },
           "videoDeleteSupported" : {
             "type" : "boolean"
+          },
+          "videoDraftModels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -8798,7 +8807,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Use draft=true with resolution=480p only on models in the channel's videoDraftModels. Callbacks, asset IDs and draft_task references are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
         "operationId" : "createVideo",
         "requestBody" : {
           "content" : {

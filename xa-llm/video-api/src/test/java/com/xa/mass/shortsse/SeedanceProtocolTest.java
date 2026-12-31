@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import com.xa.mass.worker.javase.SupplyDefinitions.ApiProvider;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
@@ -8,6 +9,13 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 
 class SeedanceProtocolTest {
+    private static final String DRAFT_MODEL = "doubao-seedance-2-5-260628";
+    private static ApiProvider provider(String prefix, String upstream) {
+        return new ApiProvider("Video", "fixed",
+                "https://video.example.org" + prefix + "/api/v3/contents/generations/tasks",
+                "bearer", Map.of("real", upstream), 1, "seedance");
+    }
+
     private SeedanceProtocol.Input read(String raw) {
         return SeedanceProtocol.read(raw.getBytes(StandardCharsets.UTF_8));
     }
@@ -22,15 +30,65 @@ class SeedanceProtocolTest {
         var inputs = new MessageInputs(body.length + 3, body.length + 3);
         try (var admission = inputs.new Admission()) {
             var input = SeedanceProtocol.read(admission.read(request));
-            assertThat(input.resolve("s", admission)).isSameAs(input.raw());
-            assertThatThrownBy(() -> input.resolve("longer", admission))
+            var ark = provider("", DRAFT_MODEL);
+            assertThat(input.resolve("s", ark, admission)).isSameAs(input.raw());
+            assertThatThrownBy(() -> input.resolve("longer", ark, admission))
                     .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
                             e -> assertThat(e.getStatusCode().value()).isEqualTo(413));
             assertThat(inputs.used()).isEqualTo(body.length);
-            assertThat(input.resolve("real", admission)).isEqualTo(raw.replace("\"s\"", "\"real\""));
+            assertThat(input.resolve("real", ark, admission)).isEqualTo(raw.replace("\"s\"", "\"real\""));
             assertThat(inputs.used()).isEqualTo(body.length + 3);
         }
         assertThat(inputs.used()).isZero();
+    }
+
+    @Test void onlyTheRelayDropsUnsetSdkOptionsAndRecountsTheResolvedBody() throws Exception {
+        String raw = """
+            {"model":"s","content":[{"type":"text","text":"中文 null s"}],
+             "callback_url":null,"service_tier":null,"draft":null,"watermark":false,"seed":0,
+             "generate_audio":false,"return_last_frame":true}
+            """;
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContent(raw.getBytes(StandardCharsets.UTF_8));
+        var inputs = new MessageInputs(4096, 4096);
+        try (var admission = inputs.new Admission()) {
+            var input = SeedanceProtocol.read(admission.read(request));
+            assertThat(input.resolve("s", provider("", DRAFT_MODEL), admission)).isEqualTo(raw);
+            String body = input.resolve("real", provider("/doubao", DRAFT_MODEL), admission);
+            assertThat(inputs.used()).isEqualTo(body.getBytes(StandardCharsets.UTF_8).length);
+            var expected = Map.of("model", "real", "content", java.util.List.of(Map.of("type","text","text","中文 null s")),
+                    "watermark", false, "seed", 0, "generate_audio", false, "return_last_frame", true);
+            assertThat((Object)SeedanceProtocol.JSON.readValue(body, Map.class)).isEqualTo(expected);
+            assertThat(input.toString()).doesNotContain("中文");
+        }
+        assertThat(inputs.used()).isZero();
+    }
+
+    @Test void draftIsBoundToTheMappedModelAndConfirmedOnlyByTheReceipt() {
+        String raw = """
+            {"model":"alias","content":[{"type":"text","text":"example"}],"resolution":"480p","draft":true}
+            """;
+        var input = read(raw);
+        try (var admission = new MessageInputs(4096, 4096).new Admission()) {
+            for (var wrong : java.util.List.of(provider("", DRAFT_MODEL),
+                    provider("/doubao", "doubao-seedance-2-5-flash-261115"), provider("/doubao", "fast")))
+                assertThatThrownBy(() -> input.resolve("real", wrong, admission))
+                        .isInstanceOfSatisfying(Failure.class, e -> assertThat(e.reason).isEqualTo("video_draft_unsupported"));
+            assertThat(input.resolve("real", provider("/doubao", DRAFT_MODEL), admission))
+                    .isEqualTo(raw.replace("alias","real"));
+        }
+        assertThat(input.details()).doesNotContainKey("draft");
+        assertThatThrownBy(() -> read(raw.replace("480p", "1080p"))).isInstanceOf(Failure.class);
+        assertThatThrownBy(() -> read(raw.replace("true", "\"true\""))).isInstanceOf(Failure.class);
+        assertThatThrownBy(() -> read("""
+            {"model":"alias","content":[{"type":"draft_task","draft_task":{"id":"foreign"}}],"resolution":"1080p"}
+            """)).isInstanceOf(Failure.class);
+        var result = SeedanceProtocol.results("""
+            {"id":"sample","status":"succeeded","draft":true,"draft_task_id":"private","resolution":"480p",
+             "content":{"last_frame_url":"https://assets.example.org/frame.jpg"}}
+            """, false, Set.of("sample"), ignored -> {}).get("sample");
+        assertThat(result.details()).isEqualTo(Map.of("draft", true, "resolution", "480p"));
+        assertThat(result.links()).containsOnlyKeys("last_frame_url");
     }
 
     @Test void preservesNativeMediaAndParametersButOnlyStoresRecognizedGenerationFacts() {

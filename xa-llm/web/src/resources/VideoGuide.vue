@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
@@ -25,10 +25,18 @@ const provider = computed(() => {
   const id = account && eligible(account, choices.value, props.model);
   return id ? choices.value[id] : undefined;
 });
+const canDraft = computed(() =>
+  provider.value?.videoDraftModels?.includes(props.model)
+);
+const draftExample = ref(false);
+watch([selected, () => props.model], () => {
+  draftExample.value = false;
+});
 if (props.catalog.videoEnabled) void run(load);
 const modes = ["Python SDK", "cURL", "视频 API"] as const;
 const mode = ref<(typeof modes)[number]>("Python SDK");
 const sample = computed(() => {
+  const draft = canDraft.value && draftExample.value;
   const address = JSON.stringify(url.value),
     model = JSON.stringify(props.model);
   if (mode.value === "cURL")
@@ -36,7 +44,7 @@ const sample = computed(() => {
 curl -sS "$base/contents/generations/tasks" \\
   -H "Authorization: Bearer $XA_LLM_API_KEY" \\
   -H 'Content-Type: application/json' \\
-  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":4,"resolution":"480p","ratio":"16:9","generate_audio":false,"watermark":false}'
+  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":4,"resolution":"480p","ratio":"16:9","generate_audio":false,"watermark":false${draft ? ',"draft":true' : ""}}'
 
 # 使用创建结果的 id
 curl -sS "$base/contents/generations/tasks/$TASK_ID" \\
@@ -53,7 +61,7 @@ tasks = client.content_generation.tasks
 job = tasks.create(
     model=${model},
     content=[{"type": "text", "text": "一只蓝色纸船漂过湖面"}],
-    duration=4, resolution="480p", ratio="16:9", generate_audio=False, watermark=False,
+    duration=4, resolution="480p", ratio="16:9", generate_audio=False, watermark=False,${draft ? "\n    draft=True," : ""}
 )
 print(job.id)
 while True:
@@ -79,6 +87,13 @@ content = [
     {"type": "text", "text": "从清晨过渡到傍晚"},
     image("start.jpg", "first_frame"),
     image("end.jpg", "last_frame"),
+]`;
+const referenceExample = `# 将示例域名替换为上游可访问的素材地址
+content = [
+    {"type": "text", "text": "按参考视频的节奏移动画面中的圆形，保留风声"},
+    {"type": "image_url", "role": "reference_image", "image_url": {"url": "https://example.com/card.jpg"}},
+    {"type": "video_url", "role": "reference_video", "video_url": {"url": "https://example.com/motion.mp4"}},
+    {"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "https://example.com/wind.wav"}},
 ]`;
 const operations = computed(() =>
   [
@@ -185,6 +200,12 @@ function changeKey(event: Event) {
       </button>
     </nav>
     <template v-if="mode !== '视频 API'">
+      <div v-if="canDraft" class="line">
+        <label
+          ><input v-model="draftExample" type="checkbox" /> 示例使用 480p 样片</label
+        >
+        <small>仅修改示例。实际提交样片会产生上游费用，暂不支持转为正式片。</small>
+      </div>
       <div class="line">
         <span v-if="mode === 'Python SDK'"
           >安装 <code>pip install volcengine-ark-runtime==5.0.65</code></span
@@ -206,18 +227,33 @@ function changeKey(event: Event) {
         模型 ID <code>{{ model }}</code
         >。规范使用 Bearer 认证，仅创建任务的 Key 可以访问该任务。
       </p>
+      <p v-if="canDraft">
+        当前型号支持样片。创建时同时指定 <code>draft=true</code> 和
+        <code>resolution="480p"</code>。查询结果的
+        <code>draft</code> 表示上游确认的样片状态。
+      </p>
     </template>
     <details>
-      <summary>首帧、首尾帧与多模态参考</summary>
+      <summary>首帧、首尾帧与返回尾帧</summary>
       <p>
-        根据型号支持情况使用 image_url、video_url、audio_url 和
-        reference_image、reference_video、reference_audio 角色。优先填写上游可访问的
-        HTTPS 地址。小素材可用 Base64，整份请求默认上限 4 MiB。
+        用下面的 <code>content</code> 替换创建示例中的输入。需要取回尾帧时，
+        在支持的型号上加 <code>return_last_frame=True</code>，完成后读取
+        <code>video.content.last_frame_url</code>
+        或在视频任务中下载。图片格式以实际响应为准。
       </p>
       <pre><code>{{example}}</code></pre>
+    </details>
+    <details>
+      <summary>图片、视频和音频组合参考</summary>
       <p>
-        时长、分辨率、画面比例、声音、水印和返回尾帧按所选上游规格传递。当前不支持
-        callback_url、asset:// 或引用草稿任务。
+        参考素材和首尾帧分开使用。需要声音时将创建示例改为
+        <code>generate_audio=True</code>。优先使用上游可访问的 HTTPS 地址。
+        小图片和音频也可用 Base64，整份请求默认上限 4 MiB。
+      </p>
+      <pre><code>{{referenceExample}}</code></pre>
+      <p>
+        素材类型和数量取决于型号。当前不支持回调地址、<code>asset://</code> 素材库引用或
+        <code>draft_task</code> 转正式片。
       </p>
     </details>
     <details>

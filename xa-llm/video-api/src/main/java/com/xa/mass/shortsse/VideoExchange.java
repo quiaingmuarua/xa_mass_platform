@@ -68,7 +68,7 @@ final class VideoExchange {
     boolean singleLookup(String definition) {
         var provider = channel.consumption.catalog().directory().apiProviders().get(definition);
         if (provider == null || !provider.video()) throw new Failure(503, "video_supply_unavailable");
-        return provider.singleVideoLookup();
+        return provider.doubaoVideo();
     }
 
     boolean cancelsQueued(Origin origin) {

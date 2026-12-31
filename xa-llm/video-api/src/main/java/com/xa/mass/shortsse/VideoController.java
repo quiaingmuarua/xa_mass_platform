@@ -39,7 +39,7 @@ public final class VideoController implements AutoCloseable {
     }
 
     public record Creation(String model, List<Map<String,Object>> content, String resolution, String ratio, Integer duration,
-                           Boolean generate_audio, Boolean watermark, Long seed, Boolean return_last_frame) {}
+                           Boolean generate_audio, Boolean watermark, Long seed, Boolean return_last_frame, Boolean draft) {}
     public record Created(String id) {}
     public record Page(long total, List<Map<String,Object>> items) {}
     public record Error(String code, String message) {}
@@ -48,7 +48,7 @@ public final class VideoController implements AutoCloseable {
     @Capability("chat.use")
     @PostMapping(value=VIDEO_TASKS, consumes="application/json")
     @Operation(summary="Create an Ark video generation task", description=NATIVE +
-            " Native text, image_url, audio_url and video_url input where supported. Callbacks, assets and drafts are unavailable. "
+            " Native text, image_url, audio_url and video_url input where supported. Use draft=true with resolution=480p only on models in the channel's videoDraftModels. Callbacks, asset IDs and draft_task references are unavailable. "
             + "X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
             requestBody=@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@Content(schema=@Schema(implementation=Creation.class))))
@@ -203,6 +203,7 @@ public final class VideoController implements AutoCloseable {
             case "video_content_rejected" -> "The provider rejected this content.";
             case "video_disabled" -> "Video generation is disabled.";
             case "video_model_required" -> "Choose an authorized video model.";
+            case "video_draft_unsupported" -> "Drafts require an eligible Seedance 2.5 channel and explicit 480p resolution.";
             case "unsupported_video_option", "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";
             default -> "Video operation unavailable.";
         };

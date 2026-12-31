@@ -595,8 +595,10 @@ Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. Choose Anthropic Messages
 for chat. Choose Seedance Native for video, including the CheAPI main site at
 `https://cheapi.cc/doubao/api/v3`. The Ark guide hides unsupported cancellation
-and deletion for the selected Key. Client instructions
-live in **接入指南**.
+and deletion for the selected Key. For eligible 2.5 models, **视频接入指南**
+can switch its Python and cURL examples to a 480p draft without making a
+request. The video history labels supplier-confirmed drafts. Client
+instructions live in **接入指南**.
 
 The model library lists the current upstream name per channel. In chat call
 details the names and HTTP status come from the recorded exchange. A Gateway

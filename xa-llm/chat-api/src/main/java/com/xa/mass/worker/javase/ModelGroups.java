@@ -88,8 +88,10 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                         throw new Failure(409, "invalid_group_mapping");
                     models.put(id, actual.modelProvider());
                 }
+                var drafts = target.doubaoVideo()
+                        ? models.keySet().stream().filter(target::supportsVideoDraft).toList() : List.<String>of();
                 result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier,
-                        target.video() ? !target.singleVideoLookup() : null));
+                        target.video() ? !target.doubaoVideo() : null, drafts));
             });
             return Map.copyOf(result);
         }

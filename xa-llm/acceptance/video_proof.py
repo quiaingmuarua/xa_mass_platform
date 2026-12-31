@@ -26,6 +26,13 @@ DOUBAO = "/doubao/api/v3" + PATH
 MODEL = "doubao-seedance-2-0-fast-260128"
 NEXT = "doubao-seedance-2-5-260628"
 ARK_MODEL = MODEL
+STUDIO = {
+    "studio-fast": MODEL,
+    "studio-mini": "doubao-seedance-2-0-mini-260615",
+    "studio-multi": "doubao-seedance-2-0-260128",
+    "studio-preview": NEXT,
+    "studio-flash": "doubao-seedance-2-5-flash-261115",
+}
 PROMPT = "An original abstract kinetic sculpture. A cobalt cube rotates slowly on a yellow plain. Silent."
 
 
@@ -85,15 +92,17 @@ class Origin:
                 if account == "doubao":
                     if self.command == "GET" and self.path == "/v1/models":
                         state.catalog_reads += 1
-                        return self.json(200, {"data": [{"id": MODEL}]})
+                        return self.json(200, {"data": [{"id": name} for name in STUDIO.values()]})
                     if self.command == "POST" and self.path == DOUBAO:
                         state.creates.append(account)
                         parts = body.get("content", [])
-                        if not (body.get("model") == MODEL and "metadata" not in body and "prompt" not in body
+                        # Omitted SDK fields arrive as null. A relay can reject callback_url even when it is null.
+                        if not (body.get("model") in STUDIO.values() and None not in body.values()
+                                and "metadata" not in body and "prompt" not in body
                                 and parts and parts[0]["type"] == "text" and parts[0].get("text")
                                 and body.get("ratio") == "16:9" and body.get("duration") == 4
-                                and body.get("generate_audio") is False and body.get("watermark") is False
-                                and body.get("resolution") in ("480p", "720p")):
+                                and body.get("generate_audio") is (body.get("model") == STUDIO["studio-multi"])
+                                and body.get("watermark") is False and body.get("resolution") in ("480p", "720p")):
                             state.bad_route = True
                             raise Problem(400, "wrong_native_request")
                         state.frame_roles.append([p.get("role") for p in parts[1:]])
@@ -110,6 +119,8 @@ class Origin:
                                 result.pop("content")
                             else:
                                 result["content"]["video_url"] += "?signed=temporary"
+                                if result.get("return_last_frame"):
+                                    result["content"]["last_frame_url"] = "https://media.example.com/tail.jpg?signed=temporary"
                     elif state.next_failure == "disconnect":
                         state.next_failure = None
                         self.close_connection = True
@@ -558,6 +569,11 @@ def exercise(args, root, runtime, live=None):
             expect(page.get_by_text("当前渠道暂不支持取消或删除", exact=False)).to_be_visible()
             page.get_by_role("link", name="查看视频任务").click()
             expect(page.get_by_role("row").filter(has_text="480p").first).to_contain_text("关闭声音")
+            page.goto(run.url + "/llm/guide?model=studio-preview")
+            page.get_by_role("checkbox", name="示例使用 480p 样片").check()
+            expect(page.locator("pre").first).to_contain_text("draft=True")
+            page.get_by_role("link", name="查看视频任务").click()
+            expect(page.get_by_role("row").filter(has_text="样片")).to_have_count(1)
             page.context.close()
 
 
@@ -565,16 +581,18 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     """Native relay with mapped model discovery and no upstream task list or deletion."""
     local = "studio-fast"
     alias = "studio-video"
-    change.define("models", local, modelProvider="byte", kind="video", codingOnly=False, aliases=[alias])
+    for name in STUDIO:
+        change.define("models", name, modelProvider="byte", kind="video", codingOnly=False,
+                      aliases=[alias] if name == local else [])
     before = len(origin.creates)
     directory = change.define(
         "channels", "studio", displayName="CheAPI", addressMode="fixed", protocol="seedance",
-        authentication="bearer", endpoint="https://" + HOST + DOUBAO, modelMapping={local: MODEL},
+        authentication="bearer", endpoint="https://" + HOST + DOUBAO, modelMapping=STUDIO,
     )
     change.edit("/channels/reference", id="studio", definitionId="studio",
                 definitionRevision=directory["apiProviders"]["studio"]["definitionRevision"])
     witness.add_credentials({"doubao": origin.secrets["doubao"]})
-    change.edit("/instances", id="studio", apiProvider="studio", models=[local], maxParallel=2,
+    change.edit("/instances", id="studio", apiProvider="studio", models=list(STUDIO), maxParallel=2,
                 apiKey=origin.secrets["doubao"])
     probe = change.edit("/instances/studio/verify", model=local)
     require(probe["passed"] and origin.catalog_reads == 1, "Expected one mapped model discovery")
@@ -584,51 +602,78 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     save(userId="bobby", groupId="studio")
     access = buyer.request(BASE + "/consumption")
     require(access["channels"]["studio"]["videoDeleteSupported"] is False, "Guide offered unsupported deletion")
+    require(access["channels"]["studio"]["videoDraftModels"] == ["studio-preview"], "Wrong mapped draft access")
     cred = buyer.request(BASE + "/keys", dict(name="Studio", assignments={"byte":"studio"},
                                             authorization=access["authorization"]))
     witness.add_credentials({"studio": cred["token"]})
     tasks = client(run.url, cred["token"], stack)
-    require(len(origin.creates) == before, "Model discovery generated a video")
+    prompt = [dict(type="text", text=PROMPT)]
+    for wrong, resolution in ((alias, "480p"), ("studio-flash", "480p"), ("studio-preview", "720p")):
+        denied(400, lambda: tasks.create(model=wrong, content=prompt, resolution=resolution, draft=True))
+    denied(400, lambda: tasks.create(model="studio-preview", resolution="1080p",
+                                    content=[dict(type="draft_task", draft_task={"id": "untrusted"})]))
+    require(len(origin.creates) == before, "Model check or rejected draft reached supply")
     origin.video.configure("doubao", "running")
-    tickets = []
-    for case in ("480p", "first", "ends"):
-        tickets.append(submit_doubao(tasks, case, alias))
-    require(origin.frame_roles == [[], ["first_frame"], ["first_frame", "last_frame"]], "Lost frame roles")
-    denied(404, lambda: official.get(task_id=tickets[0]))
-    denied(409, lambda: tasks.delete(task_id=tickets[0]))
+    tickets = {
+        "text": submit_doubao(tasks, "480p", alias),
+        "first": submit_doubao(tasks, "first", "studio-mini"),
+        "ends": submit_doubao(tasks, "ends", alias),
+        "multi": tasks.create(model="studio-multi", duration=4, resolution="480p", ratio="16:9",
+                              generate_audio=True, watermark=False, content=prompt + [
+                                  dict(type="image_url", role="reference_image", image_url={"url": "https://media.example.com/a.jpg"}),
+                                  dict(type="video_url", role="reference_video", video_url={"url": "https://media.example.com/m.mp4"}),
+                                  dict(type="audio_url", role="reference_audio", audio_url={"url": "data:audio/wav;base64,YQ=="}),
+                              ]).id,
+        "preview": tasks.create(model="studio-preview", duration=4, resolution="480p", ratio="16:9",
+                                generate_audio=False, watermark=False, draft=True, content=prompt).id,
+        "flash": submit_doubao(tasks, "480p", "studio-flash"),
+    }
+    require(origin.frame_roles == [[], ["first_frame"], ["first_frame", "last_frame"],
+                                   ["reference_image", "reference_video", "reference_audio"], [], []],
+            "Lost native media roles")
+    denied(404, lambda: official.get(task_id=tickets["preview"]))
+    denied(409, lambda: tasks.delete(task_id=tickets["text"]))
     change.edit("/instances/studio/configure", stopVideo=True)
     denied(503, lambda: submit_doubao(tasks, "480p", alias))
-    run.wait_for(lambda: tasks.get(task_id=tickets[0]).status == "running", 45, "premature completion")
+    run.wait_for(lambda: tasks.get(task_id=tickets["text"]).status == "running", 45, "premature completion")
     run.restart()
     origin.media_missing = True
     origin.video.configure("doubao", "succeeded")
 
     def confirmed():
         result = tasks.list()
-        return result.total == 3 and all(t.status == "succeeded" for t in result.items)
+        return result.total == len(tickets) and all(t.status == "succeeded" for t in result.items)
 
     run.wait_for(confirmed, 50, "recovered video status")
     require(all(not item.content for item in tasks.list().items), "Unexpected media before the original account supplied a link")
     origin.media_missing = False
-    for ticket in tickets:
+    for case, ticket in tickets.items():
         result = tasks.get(task_id=ticket)
-        require(result.id == ticket and result.model == alias and result.usage.total_tokens == 884,
+        expected = alias if case in ("text", "ends") else "studio-mini" if case == "first" else "studio-" + case
+        require(result.id == ticket and result.model == expected and result.usage.total_tokens == 884,
                 "Original model or task was lost")
-        require(result.duration == 4 and result.generate_audio is False and
-                result.resolution == ("480p" if ticket == tickets[0] else "720p"), "Wrong effective parameters")
+        require(result.duration == 4 and result.generate_audio is (case == "multi") and
+                result.resolution == ("720p" if case in ("first", "ends") else "480p"), "Wrong effective parameters")
+        require(result.draft is (case == "preview"), "Lost draft status after restart")
         require(result.content.video_url == "https://media.example.com/demo.mp4?signed=temporary",
                 "Expected direct result link")
-    denied(409, lambda: tasks.delete(task_id=tickets[0]))
-    require(not origin.bad_route and origin.doubao_lookups >= 3, "Unexpected batch, deletion or missing exact lookup")
+        if case == "ends":
+            require(result.content.last_frame_url == "https://media.example.com/tail.jpg?signed=temporary",
+                    "Missing temporary last frame")
+    denied(409, lambda: tasks.delete(task_id=tickets["text"]))
+    require(not origin.bad_route and origin.doubao_lookups >= len(tickets), "Unexpected batch, deletion or missing lookup")
+    history = buyer.request(BASE + "/usage/videos?model=studio-preview")
+    require(history["total"] == 1 and history["items"][0]["details"]["draft"] is True,
+            "Wrong draft history")
     history = buyer.request(BASE + "/usage/videos?model=" + local)
-    require(history["total"] == 3 and all(v not in json.dumps(history) for v in ("signed=", "private-supplier-echo")),
+    require(history["total"] == 2 and all(v not in json.dumps(history) for v in ("signed=", "private-supplier-echo")),
             "CheAPI history leaked private media or metadata")
     change.edit("/instances/studio/configure", stopVideo=False)
     origin.next_failure = "disconnect"
     denied(502, lambda: submit_doubao(tasks, "480p", alias))
-    require(len(origin.creates) == before + 4, "Replayed billable video creation")
+    require(len(origin.creates) == before + len(tickets) + 1, "Replayed billable video creation")
     require(balances(run, "bobby") == "0|0|0", "CheAPI charged wallet or Key")
-    print("PASS CheAPI native: mapped probe, SDK options, exact lookup, media and recovery", flush=True)
+    print("PASS CheAPI native: model probe, unset fields, references, returned frame, 480p draft, recovery", flush=True)
 
 
 def submit_doubao(tasks, case, model):
@@ -638,8 +683,9 @@ def submit_doubao(tasks, case, model):
         for i, role in enumerate(("first_frame", "last_frame")[:1 if case == "first" else 2]):
             frames.append(dict(type="image_url", role=role, image_url=dict(url=urls[i])))
     text = "A smooth transition of the background and circle colours. Fixed camera. Silent." if frames else PROMPT
-    return submit(tasks, model, [dict(type="text", text=text), *frames], duration=4,
-                  resolution="480p" if case == "480p" else "720p")
+    return tasks.create(model=model, content=[dict(type="text", text=text), *frames], duration=4,
+                        resolution="480p" if case == "480p" else "720p", ratio="16:9",
+                        watermark=False, generate_audio=False, return_last_frame=(case == "ends")).id
 
 
 def browser_proof(stack, gate, admin, member, ticket, key_id, args):

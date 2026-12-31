@@ -82,6 +82,33 @@ a task ID. Verification checks the mapped upstream ID in the same origin's
 `GET /v1/models`. It costs no generation and establishes model visibility
 only. The Fast example above uses four seconds at 480p with audio off.
 Other models and inputs depend on the provider's actual grants and support.
+The Ark SDK sends some unset creation fields as JSON null, including
+`callback_url`. The relay path omits these top-level entries. Explicit
+`false` and zero values survive, and the final encoded input still has to
+fit the request budget. The standard Ark path keeps its original body.
+
+Use `first_frame` and optionally `last_frame` with `image_url` inputs for
+frame guidance. For reference generation, supply `reference_image`,
+`reference_video` and `reference_audio` in a separate request from frame
+guidance. The guide includes examples. With `return_last_frame=True`,
+read `video.content.last_frame_url` on success if the supplier returned it.
+Check the actual media type before saving a frame. A JPEG can be returned.
+
+### Seedance 2.5 previews
+
+The channel's `videoDraftModels` lists only granted local model IDs mapped
+to `doubao-seedance-2-5-260628` on this mount. Select the corresponding Key
+in the video guide and enable **示例使用 480p 样片**, or add `draft=True`
+and `resolution="480p"` to the Python creation example. The checkbox only
+changes the example. Sending that request is a separate billable generation
+at the supplier. A normal generation remains the default.
+
+A supported preview has its own task ID. Read it using the original Key.
+The returned `draft` flag and the history label reflect the supplier's
+receipt. Unsupported models, other channels and missing or incorrect
+resolutions fail before dispatch. Turning a preview into another billable
+generation with `draft_task` is outside the pilot. No supplier-side task ID
+or library asset ID is accepted as a reference.
 
 XA LLM serves the customer's list from owned task records. It only sends
 individual status requests to this upstream. Unsupported cancellation and

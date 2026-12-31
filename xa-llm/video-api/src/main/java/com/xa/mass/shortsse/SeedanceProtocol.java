@@ -2,6 +2,7 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.worker.javase.MessagesModelToken;
+import com.xa.mass.worker.javase.SupplyDefinitions.ApiProvider;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -23,8 +24,24 @@ final class SeedanceProtocol {
     static final JsonMapper JSON = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    record Input(String model, String raw, int bytes, Map<String, Object> details) {
-        String resolve(String actual, MessageInputs.Admission admission) {
+    record Input(String model, String raw, int bytes, Map<?, ?> fields) {
+        Map<String, Object> details() {
+            return SeedanceProtocol.details(fields, false);
+        }
+
+        String resolve(String actual, ApiProvider provider, MessageInputs.Admission admission) {
+            if (Boolean.TRUE.equals(fields.get("draft")) && !provider.supportsVideoDraft(actual))
+                throw new Failure(400, "video_draft_unsupported");
+            // The Ark SDK writes unset options (including callback_url) as null.
+            // Some relay routes validate the presence of the key, even for a null value.
+            if (provider.doubaoVideo() && fields.containsValue(null)) {
+                var clean = new LinkedHashMap<String, Object>();
+                fields.forEach((k, v) -> { if (v != null) clean.put((String) k, v); });
+                clean.put("model", actual);
+                byte[] encoded = JSON.writeValueAsBytes(clean);
+                admission.resize(encoded.length);
+                return new String(encoded, StandardCharsets.UTF_8);
+            }
             if (model.equals(actual)) return raw;
             var token = MessagesModelToken.read(raw);
             admission.resize(bytes + token.byteDelta(actual));
@@ -51,7 +68,13 @@ final class SeedanceProtocol {
                 throw invalid();
             for (Object name : data.keySet()) {
                 Object value = data.get(name);
-                if (value == null || ("draft".equals(name) && Boolean.FALSE.equals(value))) continue;
+                if (value == null) continue;
+                if ("draft".equals(name)) {
+                    if (!(value instanceof Boolean enabled)) throw invalid();
+                    if (enabled && !"480p".equals(data.get("resolution")))
+                        throw new Failure(400, "video_draft_unsupported");
+                    continue;
+                }
                 if (!OPTIONS.contains(name)) throw new Failure(400, "unsupported_video_option");
                 if ("tools".equals(name)) {
                     if (!(value instanceof List<?> tools) || tools.stream().anyMatch(tool ->
@@ -78,7 +101,7 @@ final class SeedanceProtocol {
                     } else if (!https(url)) throw invalid();
                 }
             }
-            return new Input(model, raw, bytes.length, details(data));
+            return new Input(model, raw, bytes.length, data);
         } catch (JacksonException | java.nio.charset.CharacterCodingException error) {
             throw invalid();
         }
@@ -96,14 +119,16 @@ final class SeedanceProtocol {
     }
 
     // Neither caller nor provider may smuggle text, file references or signed URLs through a detail field.
-    private static Map<String,Object> details(Map<?,?> input) {
+    private static Map<String,Object> details(Map<?,?> input, boolean reported) {
         var fields = new LinkedHashMap<String,Object>();
         for (var name : List.of("duration", "frames", "framespersecond", "seed", "execution_expires_after", "priority")) {
             Object n = input.get(name);
             if (n instanceof Integer || n instanceof Long) fields.put(name, n);
         }
-        for (var name : List.of("generate_audio", "camera_fixed", "watermark", "draft", "return_last_frame"))
+        for (var name : List.of("generate_audio", "camera_fixed", "watermark", "return_last_frame"))
             if (input.get(name) instanceof Boolean b) fields.put(name, b);
+        // Only a supplier receipt can confirm that an output is a draft.
+        if (reported && input.get("draft") instanceof Boolean draft) fields.put("draft", draft);
         if (input.get("ratio") instanceof String r && r.matches("[0-9]{1,4}:[0-9]{1,4}|adaptive"))
             fields.put("ratio", r);
         if (input.get("resolution") instanceof String r && r.matches("[0-9]{2,5}[pP]|[1248][kK]"))
@@ -153,7 +178,7 @@ final class SeedanceProtocol {
                 else if (code.startsWith("InvalidParameter")) error = "video_parameter_rejected";
             }
             results.put(id, new Status(state, created == null ? 0 : created, updated == null ? 0 : updated,
-                    details(fields), integer(usage.get("completion_tokens")), integer(usage.get("total_tokens")),
+                    details(fields, true), integer(usage.get("completion_tokens")), integer(usage.get("total_tokens")),
                     error, Map.copyOf(links)));
         }
         // Retain only a count. A foreign task ID or link must never become diagnostic content.
